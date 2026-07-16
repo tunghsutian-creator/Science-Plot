@@ -11,7 +11,8 @@ Veusz `Document`、`PlotWindow`、命令接口、VSZ 和导出内核。SciPlot �
 也不重造覆盖任意 Veusz 属性的通用高级编辑器。
 
 完整阶段、架构边界和验收门见
-[DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md)。
+[DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md)。原生前端的操作流、窗口结构和视觉原则见
+[docs/SCIPLOT_OPERATION_FLOW_PLAN.md](docs/SCIPLOT_OPERATION_FLOW_PLAN.md)。
 
 ## 产品方向：AI-enhanced Canvas
 
@@ -28,10 +29,11 @@ fixture、策略或 QA，使下一次能够少用或不用 AI。
 项目的目标不是提高 AI 占比，而是让 AI 只处理未知性。对于已验收的数据和绘图规则，
 程序应直接返回 `ready_to_use=true`，无需 AI 看图；不确定时必须停在确认或修复状态。
 
-当前完成到 M0：统一 Canvas 会话、类型化操作、审阅批注和数据映射合同已经建立，并已在
-授权真实曲线、人工编辑 VSZ 和真实四面板云图上证明嵌入式 `PlotWindow` 的实时重绘、
-撤销/重做、恢复快照、保存重开和精确导出。用户可见的 SciPlot Canvas shell 属于下一阶段
-M1，因此当前日常入口仍保持不变。
+当前完成到 M1：统一 Canvas 会话、类型化操作、审阅批注和数据映射合同已经建立；用户可见
+的原生 Qt Canvas shell 已能嵌入 `PlotWindow`，处理选择、可见文字编辑、撤销/重做、保存、
+恢复、精确导出、QA 和项目交付。50 次连续实时操作门禁以及授权真实曲线、人工编辑 VSZ 和
+真实四面板云图回归均已通过。M2 将扩展为日常页面/轴/曲线/图例检查器、批注和直接操作，
+因此当前 `studio` 默认入口暂不切换。
 
 ## 日常主流程
 
@@ -80,6 +82,30 @@ skill/scripts/sciplot studio PATH \
 
 `--rule` 是明确的科学语义选择，会绕过自动猜测；`--template` 是明确的呈现选择，可单独使用，
 也可省略并采用该规则的默认模板。ExampleStudy/Codex 可以根据用户自然语言直接填写这两个参数。
+
+## 原生 Canvas（M1 实验入口）
+
+对已有 SciPlot project、`plot_request.json` 或独立 VSZ 进行实时编辑：
+
+```bash
+skill/scripts/sciplot canvas PROJECT_OR_VSZ
+```
+
+也可以传入 Studio 能准备的原始数据路径，并用 `--out`、`--rule`、`--template` 和 `--name`
+提供显式项目意图。Canvas 不构造 Veusz `MainWindow`；它直接加载 exact-current VSZ，在
+SciPlot 窗口中显示实时画布和从属检查器。当前高频能力包括：
+
+- 页面与缩放导航；
+- PlotWindow 点击选择和可见文本编辑；
+- Save、Undo、Redo；
+- PDF/TIFF exact-current Export + QA；
+- QA/export revision 状态；
+- 显式未保存恢复；
+- `F9` 收起检查器；
+- `More` 中的 Advanced Editor 恢复入口。
+
+这是 M1 内核，不代表 M2 的完整日常编辑器。页面、轴、曲线、图例、外观、批注、数据点选择
+和直接操作仍在下一阶段。日常自动绘图与交付目前仍优先使用 `studio`。
 
 ## 高级修图（过渡期恢复入口）
 
@@ -159,7 +185,8 @@ PROJECT/
   GPC/SEC、扭矩和溶胀等生产规则；
 - 同指标多样品比较、谱图堆叠、replicate 处理和事件段选择；
 - Veusz `.vsz` 生成、完整 Veusz 高级编辑和 exact-current export；
-- M0 Canvas 内核合同、嵌入式 PlotWindow 生命周期探针、稳定对象 ID、恢复快照和冲突门禁；
+- M0 Canvas 内核合同、稳定对象 ID、恢复快照和冲突门禁；
+- M1 原生 Qt Canvas shell、实时选择/文字编辑、50 次连续操作门禁、精确导出和显式恢复；
 - 60/120/180 mm 单图尺寸以及 183 mm 组合图布局；
 - publication intent、transform ledger、研究模型和证据绑定；
 - PDF 页面/字体/尺寸/可见墨迹、TIFF 分辨率、PDF-TIFF 配对和哈希 QA；
@@ -247,11 +274,13 @@ python3 -m venv .venv
 - `src/sciplot_core/materials_rules.py`：实验族、轴/单位语义与规则 readiness；
 - `src/sciplot_core/semantic.py`：识别和预处理；
 - `src/sciplot_core/studio.py`：VSZ 生命周期、Veusz 打开/导出与 Studio 交付；
+- `src/sciplot_core/canvas_app_probe.py`：原生 Canvas 用户路径、视觉与恢复门禁；
 - `src/sciplot_core/launchers.py`：可移动项目和 delivery 的启动器发现合同；
 - `src/sciplot_core/workflow.py`：request 编排和辅助修复闭环；
 - `src/sciplot_core/qa.py`、`delivery.py`：制品 QA 与交付门禁；
 - `src/sciplot_core/publication.py`、`study_model.py`：出版与证据合同；
 - `src/sciplot_recipes/`：经过测试的实验族 recipe；
+- `src/sciplot_gui/`：SciPlot Qt shell、workspace、DocumentController 和 Veusz Canvas adapter；
 - `src/sciplot_core/_vendor/`：迁移兼容层，默认不直接修改；
 - `third_party/veusz/`：固定版本的上游生产渲染器与高级编辑器。
 
