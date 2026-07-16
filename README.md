@@ -12,7 +12,9 @@ Veusz `Document`、`PlotWindow`、命令接口、VSZ 和导出内核。SciPlot �
 
 完整阶段、架构边界和验收门见
 [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md)。原生前端的操作流、窗口结构和视觉原则见
-[docs/SCIPLOT_OPERATION_FLOW_PLAN.md](docs/SCIPLOT_OPERATION_FLOW_PLAN.md)。
+[docs/SCIPLOT_OPERATION_FLOW_PLAN.md](docs/SCIPLOT_OPERATION_FLOW_PLAN.md)；确定性数据映射的
+安全边界与验收证据见
+[docs/SCIPLOT_DATA_MAPPING_M3_AUDIT.md](docs/SCIPLOT_DATA_MAPPING_M3_AUDIT.md)。
 
 ## 产品方向：AI-enhanced Canvas
 
@@ -29,9 +31,11 @@ fixture、策略或 QA，使下一次能够少用或不用 AI。
 项目的目标不是提高 AI 占比，而是让 AI 只处理未知性。对于已验收的数据和绘图规则，
 程序应直接返回 `ready_to_use=true`，无需 AI 看图；不确定时必须停在确认或修复状态。
 
-当前已完成 M0/M1、M2 的工程内核，以及 M3 的第一段可逆 Assistant 事务内核：统一
+当前已完成 M0/M1、M2 的工程内核，以及 M3 的可逆 Assistant 事务内核和确定性数据映射
+执行内核：统一
 Canvas 会话、封闭的类型化操作、选择驱动的页面/图区/轴/曲线/箱线/图例/标量场/标注
-检查器、数据点选择、直接标注拖动、结构 QA、审阅批注和数据映射合同已经建立。原生 Qt
+检查器、数据点选择、直接标注拖动、结构 QA、审阅批注、`DataMappingProposal` v2、
+独立确认收据和 transform ledger 已经建立。原生 Qt
 Canvas 直接嵌入 `PlotWindow`，处理选择、编辑、撤销/重做、保存、恢复、精确导出、QA
 和项目交付。界面支持系统 palette 驱动的明暗/高对比主题、窄窗口浮动检查器、`Tab`
 Canvas-only、菜单/快捷键对等、可访问名称和跨重开状态持久化。
@@ -44,8 +48,9 @@ M3 的 Assistant 现在是 Inspector 中的第三个自适应工作区，而不�
 类型化 `CanvasOperationBatch` 可以先完整预览 Before/After，再暂停、接受、拒绝、逐批撤销、
 提交或整轮回滚；事务关闭重开、apply 中断、冲突、日志重试、页面/缩放变化和 exact-current
 导出均有自动门禁。没有 AI provider 时，普通 Canvas 编辑、审阅、QA、保存和导出仍完整
-可用。当前尚未接入真实模型，也尚未实现确定性的 `DataMappingProposal` 执行，因此 M3
-仍处于开发中。
+可用。数据映射现在支持零写入预览、精确哈希确认、封闭变换、原始数据不变、原子执行、
+标准 Studio 项目、执行清单防篡改、确定性输出复算、样本覆盖门禁和完整交付。当前尚未
+接入真实模型，也尚未把映射确认流接入 Canvas Assistant UI，因此 M3 仍处于开发中。
 
 ## 日常主流程
 
@@ -94,6 +99,38 @@ skill/scripts/sciplot studio PATH \
 
 `--rule` 是明确的科学语义选择，会绕过自动猜测；`--template` 是明确的呈现选择，可单独使用，
 也可省略并采用该规则的默认模板。ExampleStudy/Codex 可以根据用户自然语言直接填写这两个参数。
+
+## 确定性数据映射（M3 受控入口）
+
+AI 或规则只能生成封闭的 `DataMappingProposal` JSON，不能自我授权执行。先做零写入预览，
+再由独立确认收据绑定提案 SHA、请求 SHA 和每个源文件 SHA，最后由程序执行：
+
+```bash
+skill/scripts/sciplot mapping preview proposal.json \
+  --source-root RAW_DIR --request plot_request.json --json
+
+skill/scripts/sciplot mapping confirm proposal.json \
+  --source-root RAW_DIR --request plot_request.json \
+  --by USER_OR_OPERATOR --out confirmation.json --json
+
+skill/scripts/sciplot mapping execute proposal.json \
+  --confirmation confirmation.json \
+  --source-root RAW_DIR --request plot_request.json \
+  --out outputs/mapped_projects --json
+```
+
+执行结果是隔离的新项目目录，入口仍是标准 `plot_request.json`；它保留旧请求的原始 `input`
+权威，通过 `execution.json` 指向哈希验证后的映射数据。后续直接运行
+`sciplot studio MAPPED_PROJECT --export pdf,tiff_300 --json`。任何旧 transform ledger 都只
+作为已取代证据归档，新活动链路必须从确认映射开始。消费前还会重新执行已确认的数据变换，
+核对映射输出、活动谱系、请求补丁和有效输入，执行清单不能把渲染静默重定向到其他数据。
+隔离项目还保存与确认 SHA 完全一致的 `base_request.json`，因此即使有人同时修改种子、
+谱系和清单里的相邻哈希，也不能改写原始输入权威或伪造活动链路。
+当前支持 rename、select、exclude、drop-missing、sort、单位换算、比值派生、基线归一化和
+显式 replicate 聚合；外部变换必须携带稳定 ID，声明为逗号小数的数值列会按数值语义归一化
+和排序，所有文本字段拒绝布尔值/数字偷转字符串；不接受 Python、shell、表达式或任意脚本。
+如果变换后只剩 category、变成 0 行、x/y/z/value 仍是文本，或不存在有限数值，预览会在
+确认前阻断，不把无效候选交给后续绘图器兜底。
 
 ## 原生 Canvas（M2 + M3 事务内核受控入口）
 
@@ -221,6 +258,8 @@ PROJECT/
   五类锚点和四类原生标注晋升；
 - M3 provider-neutral Assistant 面板、`CanvasSession` v4 事务状态机、零修改预览、实时
   apply、暂停/拒绝/逐批撤销/提交/整轮回滚、冲突与中断恢复、幂等日志 outbox；
+- M3 `DataMappingProposal` v2、外部确认收据、零写预览、封闭确定性变换、原子候选项目、
+  transform ledger、映射样本覆盖门禁，以及 run/Studio/QA/delivery 接入；
 - 60/120/180 mm 单图尺寸以及 183 mm 组合图布局；
 - publication intent、transform ledger、研究模型和证据绑定；
 - PDF 页面/字体/尺寸/可见墨迹、TIFF 分辨率、PDF-TIFF 配对和哈希 QA；
