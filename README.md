@@ -18,7 +18,9 @@ Veusz `Document`、`PlotWindow`、命令接口、VSZ 和导出内核。SciPlot �
 请求生命周期与界面审计见
 [docs/SCIPLOT_CANVAS_M3_PROVIDER_UI_AUDIT.md](docs/SCIPLOT_CANVAS_M3_PROVIDER_UI_AUDIT.md)。
 原生拼图模型、编译、画板和交付证据见
-[docs/SCIPLOT_COMPOSITION_M4_AUDIT.md](docs/SCIPLOT_COMPOSITION_M4_AUDIT.md)。
+[docs/SCIPLOT_COMPOSITION_M4_AUDIT.md](docs/SCIPLOT_COMPOSITION_M4_AUDIT.md)；
+确定性 `ready_to_use` 的证书、权威边界和验收证据见
+[docs/SCIPLOT_READINESS_M5_AUDIT.md](docs/SCIPLOT_READINESS_M5_AUDIT.md)。
 
 ## 产品方向：AI-enhanced Canvas
 
@@ -71,7 +73,20 @@ M4 原生 Composition Board 的工程基线也已实现。`composition.json` 记
 VSZ 不会被一次拖放静默覆盖，必须显式归档后再生成。PDF、300 dpi TIFF、物理尺寸、文本/
 矢量保留、源哈希和 delivery parity 已进入自动门禁。合成 probe 当前通过 `11/11`；它是
 合成合同证据，不替代后续跨真实图族的日常使用验收。runtime smoke version 17 当前通过
-`33/33`，其中包含这条原生 composition 生命周期门禁。
+`33/33`，其中包含这条原生 composition 生命周期门禁。当前 version 18 已扩展为
+`34/34`，并加入 deterministic-readiness 门禁。
+
+M5 的确定性 Ready 基线也已实现。源码证书绑定每条规则的识别条件、完整语义/渲染合同和
+版本化运行时请求策略；
+新输入还必须通过 source/mapping 身份、置信度、严格 QA、exact-current export 和 delivery
+门禁。AI、自定义请求、旧 manifest 或只有相同 `rule_id` 的篡改载荷都不能自报 ready。
+当前 23/23 ready 规则已经用授权真实数据重新跑完 version-3 生命周期和最终尺寸视觉审阅；
+纯视觉样式覆盖可留在自动包络内，换模板、直连 recipe、改变轴域/尺度/标签、数据筛选/
+变换、拟合、科学标注或 split policy 则必须退出自动资格。readiness 对抗 probe 通过
+`29/29`，runtime smoke version 18 通过 `34/34`。其中 13 条证据
+拥有注册 fixture/source/units，2 条缺 source-unit 注册，8 条仍是 computed-unregistered
+fixture hash；这些来源强度差异会保留显示。M5 的 AI 成功晋升/学习闭环以及 M6 的真人日常
+会话和默认入口切换仍未完成。
 
 ## 日常主流程
 
@@ -106,6 +121,18 @@ skill/scripts/sciplot studio PATH \
 - `needs_rule_repair`：解析、规则、转换或 QA 阻断，此时才让 ExampleStudy/Codex 修规则或数据。
 
 程序不会用占位曲线或假数据工作簿伪造成功。
+
+检查当前安装是否仍覆盖全部已验收输入范围：
+
+```bash
+skill/scripts/sciplot readiness status --json
+```
+
+要求 `status=ready` 且 `ready_without_ai_rule_count` 等于当前 ready 规则数。修改规则识别、
+轴/单位、recipe、template、分析或 render contract 后，证书会立即变成 stale；必须重新运行
+全量授权真实数据 acceptance、显式审阅 contact sheets，并用 `readiness certify` 生成候选
+证书。旧工程仍可打开，但缺少当前 envelope 的旧 one-step/autoplot 状态不能继续宣称
+`ready_to_use=true`。
 
 用户已经选好实验类型或直接告诉 ExampleStudy/Codex 要画什么时，不必强行依赖自动识别：
 
@@ -249,7 +276,11 @@ SciPlot 窗口中显示实时画布和从属检查器。当前高频能力包括
 - 系统 palette 驱动的明暗与高对比应用 chrome；
 - 窄窗口检查器自动浮动，保持画布宽度；
 - 界面状态、菜单/快捷键和可访问名称门禁；
-- `More` 中的 Advanced Editor 恢复入口。
+- `More` 中的 Advanced Editor 低频/暂未支持属性与恢复入口。
+
+SciPlot 只吸收日常高频编辑，不在第一阶段复制 Veusz 的完整属性树。遇到少见对象属性或
+暂未进入类型化网关的高级操作时，用户可以显式打开 Advanced Editor；该回退会被记录，
+但不会把 Veusz MainWindow 重新变成普通主流程。
 
 技术功能已进入 M2 受控日常使用阶段，但默认前端切换仍由真实会话零丢失门禁控制。日常
 自动绘图与交付目前仍优先使用 `studio`；`canvas` 用于积累真实编辑/审阅证据。
