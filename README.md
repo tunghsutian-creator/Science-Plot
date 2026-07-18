@@ -5,13 +5,13 @@ SciPlot 是面向材料科研日常出图的本地、可复现、AI-enhanced 工
 数据工作簿、分析记录和机器可读 QA。ExampleStudy/Codex 用于理解新的科学意图、长尾数据和复杂
 视觉修改；已覆盖路径必须在没有 AI 时独立工作。
 
-正式渲染器只有 Veusz。当前完整 Veusz GUI 仍是高级编辑和恢复入口，但产品路线已经确定：
-SciPlot 将用聚焦科研任务的原生实时 Canvas 取代 Veusz `MainWindow` 作为默认前端，同时保留
-Veusz `Document`、`PlotWindow`、命令接口、VSZ 和导出内核。SciPlot 不开发第二个渲染器，
-也不重造覆盖任意 Veusz 属性的通用高级编辑器。
+正式渲染器和默认日常前端都是 Veusz。SciPlot 直接保留原生 `MainWindow` 的对象树、属性
+编辑器、Datasets、菜单、快捷键和 Undo/Redo，并以同一个 Veusz `Document` 和 exact-current
+VSZ 为视觉权威。新增能力只通过 `SciPlot` 菜单、按需显示且可关闭的 dock，以及轻量状态提示
+接入；不替换、重排或复制 Veusz 的核心交互，也不开发第二个渲染器或第二套文档/撤销模型。
 
 完整阶段、架构边界和验收门见
-[DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md)。原生前端的操作流、窗口结构和视觉原则见
+[DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md)。Veusz 集成的操作流、窗口结构和视觉原则见
 [docs/SCIPLOT_OPERATION_FLOW_PLAN.md](docs/SCIPLOT_OPERATION_FLOW_PLAN.md)；确定性数据映射的
 安全边界与验收证据见
 [docs/SCIPLOT_DATA_MAPPING_M3_AUDIT.md](docs/SCIPLOT_DATA_MAPPING_M3_AUDIT.md)；Assistant
@@ -22,13 +22,13 @@ Veusz `Document`、`PlotWindow`、命令接口、VSZ 和导出内核。SciPlot �
 确定性 `ready_to_use` 的证书、权威边界和验收证据见
 [docs/SCIPLOT_READINESS_M5_AUDIT.md](docs/SCIPLOT_READINESS_M5_AUDIT.md)。
 
-## 产品方向：AI-enhanced Canvas
+## 产品方向：Veusz 原生界面上的 AI-enhanced SciPlot
 
 未来的日常工作台遵循三个分工：
 
-- 用户在实时画布上选择、拖动、对齐、圈选、批注和拼图；
-- AI 把自然语言、选择上下文和批注转换为经过验证的结构化数据映射或画布操作；
-- 确定性程序执行数据变换、Veusz 文档修改、撤销/恢复、QA、导出和交付。
+- 用户继续用 Veusz 原生对象树、属性面板、Datasets、画布、菜单和快捷键完成日常编辑；
+- AI 把自然语言、当前 Veusz 选择和 QA 上下文转换为经过验证的类型化操作；
+- 确定性程序在同一个 `Document` 上执行数据变换、文档修改、Undo/Redo、QA、导出和交付。
 
 AI 和用户必须经过同一套操作接口。AI 不通过鼠标点击 Veusz GUI，不直接把 VSZ 当任意文本
 改写，也不把不可追溯的“最终清洗数据”作为交付结果。重复成功的 AI 决策应固化为规则、
@@ -41,16 +41,17 @@ fixture、策略或 QA，使下一次能够少用或不用 AI。
 执行内核、provider-neutral 请求生命周期和生产 OpenAI Responses adapter：统一
 Canvas 会话、封闭的类型化操作、选择驱动的页面/图区/轴/曲线/箱线/图例/标量场/标注
 检查器、数据点选择、直接标注拖动、结构 QA、审阅批注、`DataMappingProposal` v2、
-独立确认收据和 transform ledger 已经建立。原生 Qt
-Canvas 直接嵌入 `PlotWindow`，处理选择、编辑、撤销/重做、保存、恢复、精确导出、QA
-和项目交付。界面支持系统 palette 驱动的明暗/高对比主题、窄窗口浮动检查器、`Tab`
-Canvas-only、菜单/快捷键对等、可访问名称和跨重开状态持久化。
+独立确认收据和 transform ledger 已经建立。原生 Qt Canvas 原型直接嵌入 `PlotWindow`，
+验证了选择、编辑、撤销/重做、保存、恢复、精确导出、QA 和项目交付等能力。它的实现和
+探针继续作为能力库与实验入口；其中经过验证且有日常价值的组件将逐步接入 Veusz
+`MainWindow`，而不是把该原型晋升为替代前端。
 
 M2 的非导出审阅层也已实现：五种工具、五类坐标锚点、独立 sidecar、关闭重开、审阅到
-Veusz 原生标注的类型化晋升，以及撤销/重做和精确导出门禁均已通过。当前仍需至少十次
-真实日常编辑/审阅会话和用户批准的 `studio` 默认入口切换，因此不把自动探针冒充真人验收。
+Veusz 原生标注的类型化晋升，以及撤销/重做和精确导出门禁均已通过。自动探针不冒充真人
+验收；早期“完成真实会话后把 `studio` 切换到 Canvas-default”的路线已于 2026-07-18
+superseded，`studio` 保持 Veusz 原生界面。
 
-M3 的 Assistant 现在是 Inspector 中的第三个自适应工作区，而不是第二个侧栏或伪聊天框。
+在独立 Canvas 原型中，M3 Assistant 已实现为 Inspector 的第三个自适应工作区。
 类型化 `CanvasOperationBatch` 可以先完整预览 Before/After，再暂停、接受、拒绝、逐批撤销、
 提交或整轮回滚；事务关闭重开、apply 中断、冲突、日志重试、页面/缩放变化和 exact-current
 导出均有自动门禁。没有 AI provider 时，普通 Canvas 编辑、审阅、QA、保存和导出仍完整
@@ -63,7 +64,8 @@ Assistant 工作区完成零写入预览、显式用户确认、精确哈希收�
 及原 VSZ。旧 v1 无路径收据只能审计，必须显式重新确认 v2 后才能执行或交接。候选工程仍
 通过标准 Studio、执行清单防篡改、确定性输出复算、样本覆盖门禁和完整交付。生产 adapter
 已经接入，但当前开发环境没有 API key；真实端点、真实模型质量和六项自然语言验收尚未
-完成，因此 M3 仍处于开发中。
+完成，因此 M3 仍处于开发中。当前路线会把这套事务和请求界面提取为 Veusz
+`MainWindow` 的可关闭 dock，而不是继续扩张独立 Inspector 外壳。
 
 M4 原生 Composition Board 的工程基线也已实现。`composition.json` 记录精确 183 mm
 布局、不可变源模块、独立变体和 exact-current 合成文档权威；Qt 画板提供毫米标尺、模块
@@ -86,7 +88,7 @@ M5 的确定性 Ready 基线也已实现。源码证书绑定每条规则的识�
 `29/29`，runtime smoke version 18 通过 `34/34`。其中 13 条证据
 拥有注册 fixture/source/units，2 条缺 source-unit 注册，8 条仍是 computed-unregistered
 fixture hash；这些来源强度差异会保留显示。M5 的真实晋升结果以及 M6 的真人日常
-会话和默认入口切换仍未完成；M3 的真实生产模型六项自然语言任务也仍需实测，不能用内存
+会话仍未完成；M3 的真实生产模型六项自然语言任务也仍需实测，不能用内存
 wire fixture 冒充。M5a 的审阅式晋升机制已经实现，但当前没有伪造任何真实晋升：它只从
 交付门 G0 复验通过的 executed mapping 或 committed Canvas transaction 收集规范化决策；路径、
 provider、时间、实例 ID、原始值和自由文本不会参与比较。候选必须同时来自至少三个不同的
@@ -108,11 +110,11 @@ blob 对比；SHA-1 与 SHA-256 仓库都使用完整 object ID。签名回执�
 ledger 均不计作真实候选。正式路线下一步完成 M3
 “任务—类型化能力”矩阵，然后运行真实模型、五类探索会话并修复完整性/P0/P1 缺口。代码
 与运行时冻结为一个候选版本后，重新累计每类至少三次、合计至少十五次合格会话；探索次数
-不凑正式指标，冻结后任何运行时代码变化都会重新计数。该候选本身已包含最终 Canvas 默认
-入口；只有用户审阅证据并明确批准后，才把同一提交/同一包原样晋升到正常工作区并运行可
-回滚 canary，不在验收后另改入口或清理代码；所有正常路径清理必须已经包含在被冻结并完成
-十五次验收的候选中。Veusz `MainWindow` 保留为低频高级编辑和恢复入口。M7 分发不在当前
-目标内。
+不凑正式指标，冻结后任何运行时代码变化都会重新计数。候选必须已经包含最终的
+Veusz-first 集成形态；只有用户审阅证据并明确批准后，才把同一提交/同一包原样晋升到正常
+工作区并运行可回滚 canary，不在验收后另改入口或清理代码。早期候选要求的
+Canvas-default 切换已 superseded；Veusz `MainWindow` 始终是日常编辑入口。M7 分发不在
+当前目标内。
 
 交付门 G0 的会话证据合同现已落为 `sciplot sessions`。正式 M3/M6 轮次必须在操作前把自然任务、
 授权来源哈希、owner、统一 `round_id`、入口、干净 Git 提交、冻结 wheel/package、规则
@@ -280,15 +282,15 @@ skill/scripts/sciplot mapping execute proposal.json \
 如果变换后只剩 category、变成 0 行、x/y/z/value 仍是文本，或不存在有限数值，预览会在
 确认前阻断，不把无效候选交给后续绘图器兜底。
 
-## 原生 Canvas（M2 + M3 事务内核受控入口）
+## 原生 Canvas（保留的实验入口与能力库）
 
-对已有 SciPlot project、`plot_request.json` 或独立 VSZ 进行实时编辑：
+以下命令保留用于回归、实验和提取已验证组件，不是默认日常前端：
 
 ```bash
 skill/scripts/sciplot canvas PROJECT_OR_VSZ
 ```
 
-普通 Canvas 不需要 AI。若要在同一窗口启用 OpenAI Assistant，只在 shell 环境提供密钥；
+实验 Canvas 不需要 AI。若要在同一窗口启用 OpenAI Assistant，只在 shell 环境提供密钥；
 不要把密钥写进仓库、请求文件或项目目录：
 
 ```bash
@@ -343,8 +345,9 @@ QA 和 zip。`ready_to_use=true` 只表示该次 native composition lifecycle �
 artifact QA 通过，不宣称更广泛期刊合规。
 
 也可以传入 Studio 能准备的原始数据路径，并用 `--out`、`--rule`、`--template` 和 `--name`
-提供显式项目意图。Canvas 不构造 Veusz `MainWindow`；它直接加载 exact-current VSZ，在
-SciPlot 窗口中显示实时画布和从属检查器。当前高频能力包括：
+提供显式项目意图。下列清单记录独立 Canvas 原型已经验证的能力；其中 AI 事务、Review、
+QA、来源审计和类型化操作是后续 Veusz 集成的候选组件，并不意味着继续建设替代
+`MainWindow` 的产品外壳：
 
 - 页面与缩放导航；
 - PlotWindow 点击选择、数据点选择和选择边界；
@@ -373,16 +376,14 @@ SciPlot 窗口中显示实时画布和从属检查器。当前高频能力包括
 - 界面状态、菜单/快捷键和可访问名称门禁；
 - `More` 中的 Advanced Editor 低频/暂未支持属性与恢复入口。
 
-SciPlot 只吸收日常高频编辑，不在第一阶段复制 Veusz 的完整属性树。遇到少见对象属性或
-暂未进入类型化网关的高级操作时，用户可以显式打开 Advanced Editor；该回退会被记录，
-但不会把 Veusz MainWindow 重新变成普通主流程。
+SciPlot 不复制 Veusz 的完整属性树。日常对象和属性操作继续由原生 Veusz 完成；SciPlot
+只接入自身独有的 AI、QA、来源与交付能力。`canvas` 继续用于组件回归和受控实验，不再
+承担默认前端切换目标。
 
-技术功能已进入 M2 受控日常使用阶段，但默认前端切换仍由真实会话零丢失门禁控制。日常
-自动绘图与交付目前仍优先使用 `studio`；`canvas` 用于积累真实编辑/审阅证据。
+## Veusz 原生日常编辑
 
-## 高级修图（过渡期恢复入口）
-
-需要高级修正时，打开运行交付包内的 `delivery/Open_in_Veusz.command`，或运行：
+需要打开或继续编辑 exact-current VSZ 时，运行交付包内的
+`delivery/Open_in_Veusz.command`，或运行：
 
 ```bash
 skill/scripts/sciplot studio PROJECT/studio/document.vsz --advanced-editor
@@ -395,8 +396,8 @@ skill/scripts/sciplot studio PROJECT --export pdf,tiff_300 --json
 ```
 
 这一步不会重新生成 VSZ。手工保存的 `.vsz` 是视觉权威；显式再生成前会先归档旧文档。
-该入口将在 SciPlot Canvas 覆盖实时编辑、批注、AI 操作和拼图并通过真实日常使用验收后，
-退为隐藏的恢复/开发入口。
+该入口是默认日常编辑路径，不会在 Canvas 验收后退为隐藏或恢复入口。后续 AI、Review、
+QA 和来源能力都在同一个 Veusz `MainWindow` 中按需接入。
 
 对于不带 SciPlot project/request 的独立 Veusz master，可直接导出到指定目录：
 
@@ -596,10 +597,10 @@ python3 -m venv .venv
 - `src/sciplot_core/qa.py`、`delivery.py`：制品 QA 与交付门禁；
 - `src/sciplot_core/publication.py`、`study_model.py`：出版与证据合同；
 - `src/sciplot_recipes/`：经过测试的实验族 recipe；
-- `src/sciplot_gui/`：SciPlot Qt shell、Canvas adapter、Composition Board、controller 和
-  原生 Veusz composition compiler；
+- `src/sciplot_gui/`：实验 Canvas、可提取的 AI/Review/QA 组件、Composition Board、
+  controller 和原生 Veusz composition compiler；它不承担默认日常外壳；
 - `src/sciplot_core/_vendor/`：迁移兼容层，默认不直接修改；
-- `third_party/veusz/`：固定版本的上游生产渲染器与高级编辑器。
+- `third_party/veusz/`：固定版本的上游生产渲染器与默认日常 `MainWindow`。
 
 第三方许可见 [THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md)。GitHub 仓库只发布运行所需内容
 和产品方向合同；本地参考数据、详细开发日志及私有验收材料保留在开发工作区，不进入最小运行
