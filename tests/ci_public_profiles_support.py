@@ -30,6 +30,15 @@ def exercise_profile_stage_route(tmp_path, monkeypatch, capsys):
         path = tmp_path / ".tmp_verify" / f"ci_public_{lane}" / "result.json"
         path.parent.mkdir(parents=True)
         path.write_text(json.dumps({**result, "profile": name, "canonical_profile_executed": canonical}))
+    timing_node = "tests/test_generated.py::test_timing"
+    receipt = {"session_start_to_collection_finish_seconds": 0.125, "reports": [
+        {"nodeid": timing_node, "when": "setup", "seconds": 0.025, "outcome": "passed"},
+        {"nodeid": timing_node, "when": "call", "seconds": 0.625, "outcome": "failed"},
+        {"nodeid": timing_node, "when": "teardown", "seconds": 0.05, "outcome": "passed"},
+    ]}
+    for path in ("ci_public_primary/public-focused", "ci_public_primary/public-comprehensive-second",
+                 "ci_public_comprehensive-first"):
+        (tmp_path / ".tmp_verify" / path / "reports.json").write_text(json.dumps(receipt))
     exit_code = [0]
 
     class Process:
@@ -63,6 +72,15 @@ def exercise_profile_stage_route(tmp_path, monkeypatch, capsys):
         for profile, name in (("primary", "public-ci-primary"), ("comprehensive-first", "public-comprehensive-first")):
             assert profiles.run_profile(tmp_path, profile) == 0
             assert calls[-1][4] == name
+        base = tmp_path / ".tmp_verify"
+        first = json.loads((base / "ci_public_comprehensive-first/timing.json").read_bytes())
+        focused = json.loads((base / "ci_public_primary/public-focused/timing.json").read_bytes())
+        assert first["session_start_to_collection_finish_seconds"] == 0.125
+        assert first["origin_head"] == "a" * 40
+        assert first["node_phase_seconds"][timing_node] == {"setup": 0.025, "call": 0.625, "teardown": 0.05}
+        assert focused["phase_seconds"] == first["phase_seconds"] and "node_phase_seconds" not in focused
+        assert first["timed_nodes"] == focused["timed_nodes"] == 1
+        assert json.loads((base / "ci_public_comprehensive-first/reports.json").read_bytes()) == receipt
         mismatched = tmp_path / "wrong-profile"
         wrong_profile = mismatched / ".tmp_verify/ci_public_comprehensive-first/result.json"
         wrong_profile.parent.mkdir(parents=True)

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from math import isfinite
 import os
 from pathlib import Path
+from time import perf_counter
 from typing import Any
 
 PLATFORM_SKIPS = {
@@ -26,6 +28,8 @@ PLATFORM_SKIPS = {
     "tests/test_native_exit_boundary.py::test_real_nonparent_status_matches_original_parent_wait[sigterm-15--15]": ("setup", "Skipped: Darwin public kqueue/libproc capability"),
 }
 _reports: list[dict[str, Any]] = []
+_session_start = 0.0
+_collection_seconds: float | None = None
 
 
 def review_stage_reports(marker: dict[str, Any], reports: dict[str, Any], *, platform: str) -> list[str]:
@@ -72,12 +76,22 @@ def review_stage_reports(marker: dict[str, Any], reports: dict[str, Any], *, pla
 
 
 def reset_reports(session: Any) -> None:
+    global _session_start, _collection_seconds
     _reports.clear()
+    _session_start = perf_counter()
+    _collection_seconds = None
+
+
+def record_collection(session: Any) -> None:
+    global _collection_seconds
+    _collection_seconds = round(perf_counter() - _session_start, 6)
 
 
 def record_report(report: Any) -> None:
     reason = str(report.longrepr[2]) if report.skipped and isinstance(report.longrepr, tuple) else None
-    _reports.append({"nodeid": report.nodeid, "when": report.when, "outcome": report.outcome, "skip_reason": reason})
+    duration = report.duration
+    _reports.append({"nodeid": report.nodeid, "when": report.when, "outcome": report.outcome, "skip_reason": reason,
+                     "seconds": round(duration, 6) if isfinite(duration) and duration >= 0 else None})
 
 
 def take_reports() -> list[dict[str, Any]]:
@@ -91,4 +105,5 @@ def publish_reports(session: Any, exitstatus: Any) -> None:
     destination = os.environ.get("SCIPLOT_PUBLIC_STAGE_REPORT")
     if destination:
         atomic_json(Path(destination), {"selected_tests": [item.nodeid for item in session.items],
-                                       "exit_code": int(exitstatus), "reports": take_reports()})
+                                       "exit_code": int(exitstatus), "reports": take_reports(),
+                                       "session_start_to_collection_finish_seconds": _collection_seconds})

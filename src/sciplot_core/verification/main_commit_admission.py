@@ -34,6 +34,7 @@ SKIPPED_FULL_STEPS = {
                        "Preserve public failure evidence"},
     "public-native-first": {"Preserve first-shard failure evidence"},
 }
+OPTIONAL_TIMING_STEPS = {"public-primary": "Preserve primary timing", "public-native-first": "Preserve native-first timing"}
 RUN_STATE = ("id", "run_number", "run_attempt", "status", "conclusion", "head_sha", "event", "path")
 
 
@@ -146,7 +147,11 @@ def verify_origin_jobs(jobs: list[dict[str, Any]], run: dict[str, Any], sha: str
         skipped = SKIPPED_FULL_STEPS.get(role, set())
         if any(not _successful(step) if name in PLATFORM_STEPS else
                name not in skipped or step.get("status") != "completed" or step.get("conclusion") != "skipped"
-               for name, step in by_name.items() if name not in required):
+               for name, step in by_name.items()
+               if name not in required and not (
+                   name == OPTIONAL_TIMING_STEPS.get(role) and step.get("status") == "completed"
+                   and step.get("conclusion") in {"success", "failure", "skipped"}
+               )):
             raise Unavailable("unknown_or_nonfull_step")
 
 

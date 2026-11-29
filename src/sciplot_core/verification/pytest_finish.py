@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from sciplot_core.verification.evidence import atomic_json
+from sciplot_core.verification.public_stage_reports import record_collection
 from sciplot_core.verification.run_progress import PytestProgress
 
 _passed: list[str] = []
@@ -23,6 +24,8 @@ def pytest_collection_finish(session) -> None:
     global _progress
     destination = os.environ.get("SCIPLOT_VERIFY_FINISH")
     if destination:
+        if os.environ.get("SCIPLOT_PUBLIC_STAGE_REPORT"):
+            record_collection(session)
         try:
             _progress = PytestProgress(Path(destination).parent, [item.nodeid for item in session.items])
         except Exception:

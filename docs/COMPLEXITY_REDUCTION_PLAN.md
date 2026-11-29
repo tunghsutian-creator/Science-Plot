@@ -79,3 +79,8 @@ reclassified. Preserve protected raw data, dirty and unmerged worktrees,
 undelivered outputs, original verification records and cancelled candidate
 evidence. Remove generated artifacts only after proving ownership and that
 their reproducible content is preserved or no longer necessary.
+
+
+### Timing the next public long run
+
+The public pytest report records each setup, test body and teardown duration, plus the interval from session start to collection finish. CI uploads a compact summary: aggregate timings for focused tests, and the exact node timings for the comprehensive shards. These files are diagnostic, not a pass condition. Keep the current isolated runners and exact selected-node union until real timings support a faster assignment; compare the two runners' complete critical paths, not just the count of tests.
