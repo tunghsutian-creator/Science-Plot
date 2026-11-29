@@ -192,11 +192,29 @@ def test_reopening_project_focuses_editor_until_it_is_closed() -> None:
     driver = """
 import sys, types
 from pathlib import Path
-from PyQt6.QtCore import QCoreApplication, QEvent
-from PyQt6.QtWidgets import QWidget
+from PyQt6.QtCore import QCoreApplication, QEvent, QUrl
+from PyQt6.QtWidgets import QFileDialog, QMessageBox, QPushButton, QWidget
+from distribution.macos import finder
 from distribution.macos.finder import FinderApplication, main
 
 created = []
+launched = []
+finder.subprocess.Popen = launched.append
+mode = sys.argv[1]
+sys.argv = ["sciplot"]
+
+class OpenEvent(QEvent):
+    def __init__(self, path):
+        super().__init__(QEvent.Type.FileOpen)
+        self.path = path
+    def url(self):
+        return QUrl.fromLocalFile(self.path)
+
+def start(self, arguments, show_empty):
+    assert not arguments
+    show_empty()
+
+FinderApplication.start = start
 class Editor(QWidget):
     def __init__(self, path, **kwargs):
         super().__init__()
@@ -209,7 +227,29 @@ stub = types.ModuleType("sciplot_core.plot_editor")
 stub.PlotEditor = Editor
 sys.modules[stub.__name__] = stub
 def exercise(self):
-    self._open_document(Path("first.sciplot"))
+    empty, = self.topLevelWidgets()
+    actions = {b.text(): b for b in empty.findChildren(QPushButton)}
+    assert set(actions) == {"打开 .sciplot 项目…", "连接 AI"}
+    actions["连接 AI"].click()
+    assert len(launched) == 1 and Path(launched[0][0]).name == "sciplot" and launched[0][1:] == ["--welcome"]
+    choose = actions["打开 .sciplot 项目…"]
+    QFileDialog.getOpenFileName = lambda *a, **kw: ("", "")
+    choose.click()
+    assert empty.isVisible() and not created
+    QFileDialog.getOpenFileName = lambda *a, **kw: ("incorrect.txt", "")
+    choose.click()
+    warning, = [w for w in self.topLevelWidgets() if isinstance(w, QMessageBox)]
+    assert warning.isVisible() and ".sciplot" in warning.text() and empty.isVisible() and not created
+    warning.close()
+
+    if mode == "chooser":
+        QFileDialog.getOpenFileName = lambda *a, **kw: ("first.sciplot", "")
+        choose.click()
+    else:
+        late_path = str(Path("first.sciplot").absolute())
+        QCoreApplication.sendEvent(self, OpenEvent(late_path))
+        QCoreApplication.processEvents()
+    assert not empty.isVisible()
     first, = created
     first.showMinimized()
     self._open_document(Path("first.sciplot").absolute())
@@ -224,11 +264,12 @@ def exercise(self):
 FinderApplication.exec = exercise
 assert main() == 0
 """
-    result = subprocess.run(
-        [sys.executable, "-c", driver], capture_output=True, text=True, timeout=10,
-        env=os.environ | {"QT_QPA_PLATFORM": "offscreen"},
-    )
-    assert result.returncode == 0, result.stderr
+    for mode in ("chooser", "late"):
+        result = subprocess.run(
+            [sys.executable, "-c", driver, mode], capture_output=True, text=True, timeout=10,
+            env=os.environ | {"QT_QPA_PLATFORM": "offscreen"},
+        )
+        assert result.returncode == 0, result.stderr
 
 
 def test_build_refuses_a_checkout_without_compiled_veusz_helpers(

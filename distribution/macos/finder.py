@@ -10,7 +10,7 @@ from typing import cast
 
 from PyQt6.QtCore import QEvent, QTimer, Qt
 from PyQt6.QtGui import QFileOpenEvent
-from PyQt6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QLabel, QMessageBox, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QApplication, QFileDialog, QLabel, QMessageBox, QPushButton, QVBoxLayout, QWidget
 
 from sciplot_core.project_lifecycle.errors import EngineError
 
@@ -26,18 +26,17 @@ class FinderApplication(QApplication):
         self._received_document_event = False
         super().__init__(argv)
 
-    def start(self, arguments: list[str], welcome: Callable[[], None]) -> None:
+    def start(self, arguments: list[str], show_empty: Callable[[], None]) -> None:
         if arguments:
             for argument in arguments:
                 self._queue_document(argument)
         else:
-            # Avoid briefly showing Welcome when the initial open arrives promptly.
-            # Welcome itself keeps taking events if the document arrives later.
-            QTimer.singleShot(400, lambda: self._welcome_if_empty(welcome))
+            # Avoid flashing the empty state when Finder opens a project promptly.
+            QTimer.singleShot(400, lambda: self._show_if_empty(show_empty))
 
-    def _welcome_if_empty(self, welcome: Callable[[], None]) -> None:
+    def _show_if_empty(self, show_empty: Callable[[], None]) -> None:
         if not self._received_document_event:
-            welcome()
+            show_empty()
 
     def _queue_document(self, local_path: str) -> None:
         self._received_document_event = True
@@ -59,11 +58,11 @@ class FinderApplication(QApplication):
 
 
 def main() -> int:
-    """Open its saved figure editor, or the connection guide without a file."""
+    """Open a saved figure editor, or show the no-document actions."""
     command = Path(__file__).resolve().parents[2] / "MacOS" / "sciplot"
     dialogs: list[QMessageBox] = []
     windows: dict[Path, QWidget] = {}
-    welcome_window: QDialog | None = None
+    empty_window: QWidget | None = None
 
     def message(title: str, detail: str, icon: QMessageBox.Icon) -> None:
         dialog = QMessageBox()
@@ -91,7 +90,7 @@ def main() -> int:
             existing.raise_()
             existing.activateWindow()
             return
-        if path.is_dir() and not path.is_symlink():
+        if path.suffix != ".sciplot" or (path.is_dir() and not path.is_symlink()):
             rejected()
             return
         try:
@@ -112,8 +111,8 @@ def main() -> int:
         window.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         window.destroyed.connect(lambda: windows.pop(key, None))
         window.show()
-        if welcome_window is not None and welcome_window.isVisible():
-            welcome_window.close()
+        if empty_window is not None:
+            empty_window.close()
         window.raise_()
         window.activateWindow()
 
@@ -123,24 +122,32 @@ def main() -> int:
         except OSError:
             message("无法打开", "无法启动 AI 连接指南。", QMessageBox.Icon.Warning)
 
-    def show_welcome() -> None:
-        nonlocal welcome_window
-        welcome_window = QDialog()
-        welcome_window.setWindowTitle("SciPlot · 开始使用")
-        layout = QVBoxLayout(welcome_window)
-        layout.addWidget(QLabel("在 Finder 双击 .sciplot 项目打开已有图，或查看 AI 连接指南。"))
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
-        guide = buttons.addButton("打开 AI 连接指南", QDialogButtonBox.ButtonRole.ActionRole)
-        guide.clicked.connect(open_guide)
-        buttons.rejected.connect(welcome_window.close)
-        layout.addWidget(buttons)
-        welcome_window.show()
-        welcome_window.raise_()
-        welcome_window.activateWindow()
+    def choose_document() -> None:
+        filename, _ = QFileDialog.getOpenFileName(
+            empty_window, "打开 SciPlot 项目", filter="SciPlot 项目 (*.sciplot)",
+        )
+        if filename:
+            open_document(Path(filename))
+
+    def show_empty() -> None:
+        nonlocal empty_window
+        empty_window = QWidget()
+        empty_window.setWindowTitle("SciPlot")
+        layout = QVBoxLayout(empty_window)
+        layout.addWidget(QLabel("打开已有项目，或连接 AI 来绘制新图。"))
+        open_button = QPushButton("打开 .sciplot 项目…")
+        open_button.clicked.connect(choose_document)
+        layout.addWidget(open_button)
+        connect_button = QPushButton("连接 AI")
+        connect_button.clicked.connect(open_guide)
+        layout.addWidget(connect_button)
+        empty_window.show()
+        empty_window.raise_()
+        empty_window.activateWindow()
 
     # Positional filenames belong to this launcher, not to Qt's own flags.
     app = FinderApplication(sys.argv[:1], open_document, rejected)
-    app.start(sys.argv[1:], show_welcome)
+    app.start(sys.argv[1:], show_empty)
     return app.exec()
 
 
