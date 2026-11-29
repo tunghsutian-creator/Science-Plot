@@ -42,8 +42,30 @@ def _require_exclusive(document: dict[str, Any], layer_id: str, source_id: str) 
                           series_ids=users)
 
 
+def _rebind_literal_test(source: dict[str, Any], matches: list[dict[str, Any]],
+                         columns: dict[str, int], sha: str) -> list[dict[str, Any]]:
+    confirmations = source.get("metadata_confirmations", [])
+    if not confirmations:
+        return []
+    instruments = [item for item in matches if item.get("test_name") and "test_row" in item]
+    allowed_columns = set(columns.values())
+    if len(instruments) == 1 and len(confirmations) == len(allowed_columns):
+        instrument = instruments[0]
+        row, name, sheet = instrument["test_row"], instrument["test_name"], source["table_selection"]["sheet"]
+        if {item["column_index"] for item in confirmations} == allowed_columns and all(
+            item["field"] == "sample" and item["value"] == name and item["sheet"] == sheet
+            and item["evidence"]["kind"] == "source_cell" and item["evidence"]["sheet"] == sheet
+            and item["evidence"]["row_index"] == row and item["evidence"]["column_index"] == 1
+            for item in confirmations
+        ):
+            # select_table verifies the exact old Test cell text in the new bytes.
+            return [{**item, "source_sha256": sha} for item in confirmations]
+    raise EngineError("managed_source_reconfirmation_required",
+                      "The original has metadata confirmations not matched by the same literal Test; explicitly reconfirm the scientific source.")
+
+
 def replacement_change(request: dict[str, Any], document: dict[str, Any], root: Path,
-                       snapshot: dict[str, Any], selection: dict[str, Any]) -> dict[str, Any]:
+                       snapshot: dict[str, Any], candidates: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, Any]]:
     """Build a complete same-layout source revision; no new scientific selection is inferred."""
     document = resolve_document_content(root, document)
     identifier = request["replace_layer"]
@@ -59,13 +81,14 @@ def replacement_change(request: dict[str, Any], document: dict[str, Any], root: 
            if any(item["source_id"] == source_id for item in group)):
         raise EngineError("project_file_series_source_shared", "The original file supplies other bound observations in this figure.")
     _require_exclusive(document, identifier, source_id)
-    if columns != {axis: request[axis + "_column"] for axis in ("x", "y")} or selection != source["table_selection"]:
+    selection = source["table_selection"]
+    matches = [candidate for candidate in candidates if candidate["table_selection"] == selection]
+    if columns != {axis: request[axis + "_column"] for axis in ("x", "y")} or not matches:
         raise EngineError("project_file_series_relayout_unsupported",
                           "Choose the same exact original worksheet, physical columns and row region. A layout remap is not a source revision.",
-                          expected_selection=source["table_selection"], expected_columns=columns)
-    if source.get("metadata_confirmations"):
-        raise EngineError("managed_source_reconfirmation_required", "The original has individually confirmed metadata; use explicit scientific source reconfirmation.")
-    replacement = select_table(snapshot, selection)
+                          expected_selection=selection, expected_columns=columns)
+    confirmations = _rebind_literal_test(source, matches, columns, snapshot["file_sha256"])
+    replacement = select_table(snapshot, selection, confirmations)
     old_facts = facts[source_id]
     new_facts = {column["index"]: column for column in replacement["columns"]}
     for index in columns.values():
@@ -78,6 +101,7 @@ def replacement_change(request: dict[str, Any], document: dict[str, Any], root: 
     target = "source:" + source_id
     value = source_value(document, target)
     value.update(replacement_path=request["source"], sha256=snapshot["file_sha256"])
+    value["bindings"][source_id]["metadata_confirmations"] = confirmations
     for item in value["unit_context_bindings"]:
         item.update(source_path=request["source"], source_sha256=value["sha256"])
-    return {"op": "set", "target": [target], "property": "source.sha256", "value": value}
+    return {"op": "set", "target": [target], "property": "source.sha256", "value": value}, selection
