@@ -30,6 +30,7 @@ def register_plot_commands(subparsers: Any) -> None:
             else:
                 action.add_argument("--sample", required=True, help="Exact scientific sample label.")
                 action.add_argument("--label", help="Optional display alias only.")
+                action.add_argument("--block-id", help="Returned original row block ID when columns recur in a sheet.")
             action.add_argument("--apply", action="store_true", help="Save only the previously planned exact selection.")
             action.add_argument("--plan-id", help="Required to apply; use the exact ID from plan's apply_request.")
             action.add_argument("--source-sha256", help="Required to apply; use the exact original SHA from plan's apply_request.")

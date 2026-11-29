@@ -70,6 +70,59 @@ def test_public_add_series_plans_exact_original_and_never_writes_on_stale_or_can
     assert "sciplot_project_file_add_series" in names
 
 
+def test_public_add_series_can_select_one_same_sheet_instrument_block(tmp_path, capsys):
+    import json
+
+    from sciplot_core.project_lifecycle.capabilities import COMPATIBILITY_CAPABILITIES
+    from sciplot_core.project_lifecycle.project_file_append import project_file_create_xy
+    from sciplot_core.task_semantic_contract import validate_intent
+    from sciplot_core.task_semantic_creation import build_managed_request, prepare_plan
+    from test_instrument_source_regions import instrument
+
+    base = tmp_path / "original.csv"
+    base.write_text("Temperature,Storage Modulus\nC,Pa\nBaseline,Baseline\n279,99\n280,110\n281,125\n")
+    intent = validate_intent({"x": {"quantity": "temperature"}, "y": {"quantity": "storage_modulus"}})
+    plan = prepare_plan([base], intent)
+    assert not plan["decisions"]
+    creation = build_managed_request({"request": {"intent": intent}, "semantic_plan": plan,
+                                      "semantic_choices": {}, "task_dir": str(tmp_path), "intent_revision": 1})
+    archive = tmp_path / "original.sciplot"
+    opened = project_file_create_xy(archive, creation, capabilities=COMPATIBILITY_CAPABILITIES)
+    source = tmp_path / "same-sheet tests.csv"
+    _, facts = instrument(source, (3, 5), missing_tail=True)
+    raw, saved = source.read_bytes(), archive.read_bytes()
+
+    arguments = ["plot", "add-series", str(archive), str(source), "--plot-id", opened["plot_id"],
+                 "--revision", "0", "--expected-generation", opened["generation"], "--x-column", "3",
+                 "--y-column", "4", "--sample", facts[1]["test_name"], "--direct", "--json"]
+    assert main(arguments) == 1
+    ambiguous = json.loads(capsys.readouterr().out)
+    assert ambiguous["reason_code"] == "managed_append_table_ambiguous"
+    first, selected = ambiguous["repair"]["candidates"]
+    assert [first["test_name"], selected["test_name"]] == [fact["test_name"] for fact in facts]
+    assert main([*arguments, "--block-id", selected["block_id"]]) == 0
+    accepted = json.loads(capsys.readouterr().out)
+    assert accepted["status"] == "ready" and not accepted["saved"]
+    assert accepted["selection"]["source"]["table_selection"] == selected["table_selection"]
+    assert accepted["selection"]["physical_region"]["test_name"] == facts[1]["test_name"]
+    apply = accepted["apply_request"]
+    assert apply["block_id"] == selected["block_id"]
+    schemas = {tool.name: tool.input_schema["properties"]["request"]["properties"]
+               for tool in tool_definitions("daily") if tool.name in {
+                   "sciplot_project_file_add_series", "sciplot_project_file_replace_series_source"}}
+    assert "block_id" in schemas["sciplot_project_file_add_series"]
+    assert "block_id" not in schemas["sciplot_project_file_replace_series_source"]
+
+    with closing(PlotService()) as service:
+        method = "project.file-add-series"
+        with pytest.raises(EngineError, match="Plan again for this exact figure"):
+            invoke(service, method, {"target": str(archive), "request": {**apply, "block_id": first["block_id"]}})
+        with pytest.raises(EngineError, match="literal Test identity"):
+            invoke(service, method, {"target": str(archive), "request": {
+                **apply, "mode": "plan", "block_id": first["block_id"]}})
+    assert raw == source.read_bytes() and saved == archive.read_bytes()
+
+
 @pytest.mark.comprehensive
 def test_native_add_series_preserves_selected_plot_identity_and_independent_raw_grids(ordinary_archive):
     from sciplot_core.plot_engine.content_store import resolve_document_content

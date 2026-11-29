@@ -49,8 +49,8 @@ def dispatch_plot(args: Any, argv: list[str] | None = None) -> int | None:
             params["request"] = {"mode": "apply" if args.apply else "plan",
                 "source": str(args.source.expanduser().resolve()), "plot_id": args.plot_id,
                 "base_revision": args.revision, "expected_generation": args.expected_generation,
-                **{key: getattr(args, key) for key in ("sheet", "x_column", "y_column", "sample", "label", "replace_layer", "plan_id", "source_sha256")
-                   if getattr(args, key, None) is not None}}
+                **{key: getattr(args, key) for key in ("sheet", "x_column", "y_column", "sample", "label",
+                        "block_id", "replace_layer", "plan_id", "source_sha256") if getattr(args, key, None) is not None}}
         elif args.figure_id is not None:
             params["figure_id"] = args.figure_id
     elif action not in {"create", "deliver"}:
