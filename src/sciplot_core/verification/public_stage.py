@@ -377,6 +377,8 @@ def main() -> int:
     parser.add_argument("--profile", choices=("public-focused", "public-comprehensive", "public-all",
                         "public-ci-full", "public-ci-primary", *COMPREHENSIVE_SHARDS, *TARGETED_SCOPES), default="public-comprehensive")
     parser.add_argument("--target", action="append", dest="targets")
+    parser.add_argument("--summary", action="store_true",
+                        help="Print status and any stage error; retain full details in per-profile result files.")
     arguments = parser.parse_args()
     root = Path(__file__).resolve().parents[3]
     try:
@@ -390,7 +392,8 @@ def main() -> int:
             result = run_public_stage(root, arguments.out, arguments.profile, targets=arguments.targets)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         result = {"kind": "sciplot_public_source_stage_execution", "status": "BLOCKED", "error": str(error), "executed_test_count": 0}
-    print(json.dumps(result, sort_keys=True))
+    console = {key: result[key] for key in ("status", "error") if key in result} if arguments.summary else result
+    print(json.dumps(console, sort_keys=True))
     return 0 if result["status"] == "PASS" else 4
 
 

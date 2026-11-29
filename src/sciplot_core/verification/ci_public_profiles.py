@@ -76,7 +76,7 @@ def run_profile(root: Path, profile: str) -> int:
                "primary": ("public-ci-primary", COMPREHENSIVE_SHARDS[1])}
     name, comprehensive = grouped.get(profile, ("public-" + profile, ""))
     command = [sys.executable, "-m", "sciplot_core.verification.public_stage",
-               "--profile", name, "--out", output]
+               "--profile", name, "--summary", "--out", output]
     result_directories = ([root / output / tier for tier in ("public-focused", comprehensive)]
                           if comprehensive else [root / output])
     directory.mkdir(parents=True, exist_ok=True)
