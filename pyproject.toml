@@ -138,6 +138,7 @@ files = [
   "src/sciplot_core/panel_assembly/storage.py",
   "src/sciplot_core/panel_assembly/operations.py",
   "src/sciplot_core/panel_assembly/service.py",
+  "src/sciplot_core/panel_assembly/archive.py",
   "src/sciplot_core/panel_assembly/sources.py",
   "src/sciplot_core/panel_assembly/native.py",
   "src/sciplot_core/panel_assembly/native_styles.py",

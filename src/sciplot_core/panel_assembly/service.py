@@ -7,6 +7,8 @@ from typing import Any
 
 from jsonschema import Draft202012Validator
 
+from .schema import archive_requests
+
 
 def _intent_operations_schema() -> dict[str, Any]:
     from .model import operation_capabilities
@@ -40,10 +42,11 @@ def composition_request_schema() -> dict[str, Any]:
         "export-pdf": ({"out": path}, ["out"]),
         "export": ({"out": path, "dpi": {"type": "integer", "minimum": 72, "maximum": 1200}}, ["out"]),
     }
-    return {"oneOf": [{"type": "object", "additionalProperties": False,
+    directory = [{"type": "object", "additionalProperties": False,
                        "properties": {"action": {"const": action}, "layout": path, **properties},
                        "required": ["action", "layout", *required]}
-                      for action, (properties, required) in definitions.items()]}
+                      for action, (properties, required) in definitions.items()]
+    return {"oneOf": directory + archive_requests(path)}
 
 
 def composition_capabilities() -> dict[str, Any]:
@@ -57,6 +60,12 @@ def composition_capabilities() -> dict[str, Any]:
                 {"kind": "managed", "project": "/project/.sciplot_documents/selected", "plot_id": "selected"},
                 {"kind": "image", "path": "/original/image.tiff"}],
             "source_binding": "add/replace captures current authority locally; export rejects drift",
+            "project_file_assembly": {
+                "inspect": "archive-inspect reads the one saved layout and reports stale panels.",
+                "save": "archive-save plans or saves a full layout. Bind each panel using the exact plot summary fields. "
+                        "Pass expected_revision=null to create, or the inspected layout revision to replace.",
+                "export": "archive-export-pdf renders exactly the selected saved layout revision to a new PDF.",
+            },
             "scientific_resizing": "supported native reflow at target millimetres; never scaled PDF text"}
 
 
@@ -103,8 +112,12 @@ def compose(request: dict[str, Any]) -> dict[str, Any]:
         raise AssemblyError("assembly_request_invalid", "Layout requests must contain finite JSON values.") from exc
     if not Draft202012Validator(composition_request_schema()).is_valid(request):
         raise AssemblyError("assembly_request_invalid", "Use one closed compose action and its advertised fields.")
-    path = Path(request["layout"]).expanduser().absolute()
     action = request["action"]
+    if action.startswith("archive-"):
+        from .archive import compose_archive
+
+        return compose_archive(request)
+    path = Path(request["layout"]).expanduser().absolute()
     if action == "new":
         document = new_document(**{key: request[key] for key in ("rows", "columns", "width_mm", "height_mm") if key in request})
         save_document(document, path)

@@ -7,6 +7,26 @@ from typing import Any
 from sciplot_core.cli.value_io import _print_json
 
 
+def _json_argument(value: str) -> Any:
+    if value.startswith("@"):
+        value = Path(value[1:]).expanduser().read_text(encoding="utf-8")
+    return json.loads(value)
+
+
+def _archive_request(args: Any) -> dict[str, Any]:
+    from sciplot_core.panel_assembly.errors import AssemblyError
+
+    request = {"action": args.compose_action, "project_file": str(args.project_file)}
+    if args.compose_action == "archive-save":
+        spec = _json_argument(args.spec)
+        if not isinstance(spec, dict) or set(spec) != {"grid", "panels"}:
+            raise AssemblyError("assembly_request_invalid", "The layout spec must contain exactly grid and panels.")
+        request.update(spec, expected_revision=args.expected_revision, plan_only=args.plan)
+    elif args.compose_action == "archive-export-pdf":
+        request.update(expected_revision=args.expected_revision, out=str(args.out))
+    return request
+
+
 def dispatch_composition(args: Any) -> int | None:
     if args.command != "compose":
         return None
@@ -25,14 +45,14 @@ def dispatch_composition(args: Any) -> int | None:
     if args.compose_action == "capabilities":
         _print_json(composition_capabilities())
         return 0
+    if args.compose_action.startswith("archive-"):
+        _print_json(compose(_archive_request(args)))
+        return 0
     request: dict[str, Any] = {"action": args.compose_action, "layout": str(args.layout)}
     if args.compose_action == "new":
         request.update(rows=args.rows, columns=args.columns, width_mm=args.width_mm, height_mm=args.height_mm)
     elif args.compose_action == "apply":
-        value = args.operations
-        if value.startswith("@"):
-            value = Path(value[1:]).expanduser().read_text(encoding="utf-8")
-        request.update(operations=json.loads(value), expected_revision=args.expected_revision)
+        request.update(operations=_json_argument(args.operations), expected_revision=args.expected_revision)
     elif args.compose_action == "inspect":
         request["check_sources"] = args.check_sources
     elif args.compose_action == "export":

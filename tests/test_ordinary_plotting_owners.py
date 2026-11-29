@@ -432,6 +432,8 @@ ASSISTANT_DISCLOSURE_STRICT_ADDITIONS = frozenset(
         "src/sciplot_core/openai_provider/observations.py",
     }
 )
+ARCHIVE_ASSEMBLY_STRICT_ADDITIONS = frozenset({"src/sciplot_core/panel_assembly/archive.py"})
+
 FINAL_STRICT_ADDITIONS = (
     ROUND2_STRICT_ADDITIONS
     | CATEGORICAL_EDIT_STRICT_ADDITIONS
@@ -456,6 +458,7 @@ FINAL_STRICT_ADDITIONS = (
     | VERIFICATION_PROJECT_CORE_STRICT_ADDITIONS
     | CI_FEEDBACK_STRICT_ADDITIONS
     | ASSISTANT_DISCLOSURE_STRICT_ADDITIONS
+    | ARCHIVE_ASSEMBLY_STRICT_ADDITIONS
 )
 
 
@@ -684,6 +687,7 @@ def test_reviewed_strict_additions_extend_the_preserved_residual_scope_once():
         VERIFICATION_PROJECT_CORE_STRICT_ADDITIONS,
         CI_FEEDBACK_STRICT_ADDITIONS,
         ASSISTANT_DISCLOSURE_STRICT_ADDITIONS,
+        ARCHIVE_ASSEMBLY_STRICT_ADDITIONS,
     )
     assert all(
         scope.isdisjoint(other)

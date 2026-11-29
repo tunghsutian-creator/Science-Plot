@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import io
 from importlib import import_module
 import json
@@ -28,16 +29,20 @@ def _json(path: Path, value: Any) -> None:
     path.write_text(json.dumps(value, indent=2, ensure_ascii=False, sort_keys=True, allow_nan=False) + "\n", encoding="utf-8")
 
 
+def _native_mm(width: float, height: float) -> list[float]:
+    # Qt PDF media boxes use whole points; stay within each physical budget.
+    size = [math.floor(value * POINTS_PER_MM + 1e-8) / POINTS_PER_MM for value in (width, height)]
+    if min(size) <= 0:
+        raise AssemblyError("assembly_native_size_invalid", "The allocated scientific panel is smaller than one native PDF point.")
+    return size
+
+
 def _scientific(source: dict[str, Any], folder: Path, width: float, height: float) -> dict[str, Any]:
     from sciplot_core.veusz_runtime import veusz_worker_environment
 
     folder.mkdir(parents=True)
     request = folder / "native-request.json"
-    # Qt PDF media boxes use whole points. Reflow the native canvas to the
-    # largest whole-point size within its allocated mm budget, before painting.
-    native_size = [math.floor(value * POINTS_PER_MM + 1e-8) / POINTS_PER_MM for value in (width, height)]
-    if min(native_size) <= 0:
-        raise AssemblyError("assembly_native_size_invalid", "The allocated scientific panel is smaller than one native PDF point.")
+    native_size = _native_mm(width, height)
     _json(request, {"source": source, "output": str(folder), "width_mm": native_size[0], "height_mm": native_size[1]})
     try:
         result = subprocess.run([sys.executable, "-m", "sciplot_core.panel_assembly.native", str(request)],
@@ -233,13 +238,29 @@ def _new_page(composite: Any, solved: dict[str, Any]) -> Any:
 
 def export_pdf(document: dict[str, Any], out: str | Path) -> dict[str, Any]:
     """Place frozen diagram/image panels and publish only a new vector PDF."""
-    from sciplot_core.foundation.research_destination import require_data_destination
-
     validated, solved = validate_and_resolve(document)
     if not solved["panels"]:
         raise AssemblyError("assembly_empty", "Add at least one panel before exporting.")
     if any(panel["source"]["kind"] != "image" for panel in validated["panels"]):
         raise AssemblyError("assembly_pdf_requires_images", "PDF-only export accepts PDF diagrams and images. Use compose export for saved scientific plots.")
+
+    def place(page: Any, panel: dict[str, Any], stage: Path) -> dict[str, Any]:
+        source = panel["source"]
+        return _place_image(page, panel, source, bound_image_snapshot(source)["bytes"], check_binding=True)
+
+    def verify() -> None:
+        for panel in validated["panels"]:
+            bound_image_snapshot(panel["source"])
+
+    return _export_pdf(validated, solved, out, place=place, verify=verify)
+
+
+def _export_pdf(validated: dict[str, Any], solved: dict[str, Any], out: str | Path, *,
+                place: Callable[[Any, dict[str, Any], Path], dict[str, Any]],
+                verify: Callable[[], None]) -> dict[str, Any]:
+    """The shared PDF-only compositor and exclusive delivery owner."""
+    from sciplot_core.foundation.research_destination import require_data_destination
+
     destination = Path(out).expanduser().absolute()
     if destination.suffix.lower() != ".pdf":
         raise AssemblyError("assembly_output_invalid", "Choose a new .pdf file for PDF-only export.")
@@ -258,16 +279,12 @@ def export_pdf(document: dict[str, Any], out: str | Path) -> dict[str, Any]:
                 page = _new_page(composite, solved)
                 for placement in solved["panels"]:
                     panel = {**originals[placement["id"]], **placement}
-                    source = panel["source"]
-                    evidence = _place_image(page, panel, source, bound_image_snapshot(source)["bytes"], check_binding=True)
+                    evidence = place(page, panel, Path(stage))
                     evidence["panel_label"] = _label(page, panel["label"], panel["label_mm"], panel["cell_mm"], panel["content_mm"])
                     receipts.append({"id": panel["id"], "label": panel["label"], "cell_mm": panel["cell_mm"],
                                      "content_mm": panel["content_mm"], "evidence": evidence})
                 composite.save(candidate, garbage=4, deflate=True, no_new_id=True)
-            # Recheck exact bytes and identity immediately before publication,
-            # without reparsing source pages or rendering a TIFF.
-            for panel in validated["panels"]:
-                bound_image_snapshot(panel["source"])
+            verify()
             install_new_delivery(candidate, destination)
     except FileExistsError as exc:
         raise AssemblyError("assembly_output_exists", "The output PDF already exists; choose a new file.") from exc
