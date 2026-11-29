@@ -124,6 +124,26 @@ def test_identical_foreign_output_winning_install_race_is_never_claimed(saved_fi
     assert (file.stat().st_ino, file.read_bytes()) == original
 
 
+def test_unusable_delivery_directory_offers_exact_export_to_new_destination(saved_figure):
+    root, out, source = saved_figure
+    saved = load_task(root)
+    saved["request"]["out"] = str(out.parent / "missing-parent" / "figure")
+    save_task(root, saved)
+
+    blocked = resume_task(root, {"retry": True})
+    assert blocked["status"] == "blocked" and blocked["phase"] == "delivering"
+    assert blocked["blocker"]["reason_code"] == "figure_handoff_invalid_destination"
+    action = blocked["next_step"]
+    assert action["action"] == "export_selected_files"
+    assert action["mcp_tool"] == "sciplot_plot_export"
+    assert action["mcp_arguments"] == {"plot": saved["project"], "handoff": {
+        "output_dir": "NEW_OUTPUT_DIR", "plot_id": saved["result"]["plot_id"], "revision": 0, "formats": ["pdf"]}}
+    assert action["cli_argv"] == ["sciplot", "plot", "export", saved["project"], "--output-dir",
+                                   "NEW_OUTPUT_DIR", "--plot-id", saved["result"]["plot_id"], "--revision", "0", "--json"]
+    assert load_task(root)["result"] == saved["result"]
+    assert source.is_file() and not out.exists() and not (out.parent / "missing-parent").exists()
+
+
 @pytest.mark.comprehensive
 def test_cli_first_figure_can_deliver_only_pdf_and_reopen_same_project(tmp_path):
     from test_task_control_native import _cli
@@ -162,6 +182,31 @@ def test_cli_first_figure_can_deliver_only_pdf_and_reopen_same_project(tmp_path)
     reexported = _cli(*export_argv)
     copied, = reexported["exports"]
     assert copied["format"] == "pdf" and Path(copied["path"]).read_bytes() == pdf_bytes
+
+    from importlib.util import find_spec
+
+    # Keep the CLI covered without optional MCP dependencies; when installed,
+    # verify the same frozen recovery through the real daily transport too.
+    if find_spec("mcp") is not None:
+        import anyio
+        from mcp import Client
+        from test_mcp_stdio import _call, _parameters
+
+        async def recover_with_mcp():
+            async with Client(_parameters(cli=True, profile="daily"), read_timeout_seconds=60) as client:
+                observed = await client.call_tool("sciplot_task_inspect", {"task": str(task)})
+                assert observed.is_error
+                step = observed.structured_content["next_step"]
+                assert step["action"] == "export_selected_files"
+                arguments = step["mcp_arguments"]
+                arguments["handoff"]["output_dir"] = str(tmp_path / "mcp-fresh-output")
+                return await _call(client, step["mcp_tool"], arguments)
+
+        mcp_result = anyio.run(recover_with_mcp)
+        assert (mcp_result["plot_id"], mcp_result["revision"]) == (result["result"]["plot_id"], 0)
+        mcp_file, = mcp_result["exports"]
+        assert mcp_file["format"] == "pdf" and Path(mcp_file["path"]).read_bytes() == pdf_bytes
+        assert (task / "task.json").read_bytes() == before
     assert not list(out.iterdir())
     assert project.is_dir() and source.read_bytes() == original
 
