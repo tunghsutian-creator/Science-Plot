@@ -26,10 +26,10 @@ def recovery_action(state: dict[str, Any], code: str) -> str:
         return "release_project_then_retry"
     if code == "task_worker_timeout" and phase in {"previewing", "applying", "exporting"}:
         return "retry_same_task"
-    if phase == "previewing" and state["request"]["action"] == "edit":
-        if code in _STALE_ERRORS:
+    if state["request"]["action"] == "edit":
+        if (phase == "previewing" and code in _STALE_ERRORS) or (phase == "review" and code == "task_review_changed"):
             return "refresh_edit_context"
-        if code in _OPERATION_ERRORS:
+        if phase == "previewing" and code in _OPERATION_ERRORS:
             return "revise_operations"
     return "inspect_diagnostics"
 

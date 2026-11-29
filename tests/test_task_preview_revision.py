@@ -113,6 +113,52 @@ def test_superseded_answers_cannot_change_the_current_review(edits, answer):
     assert (edits.task / "task.json").read_bytes() == before and not edits.effects
 
 
+def test_replaced_edit_review_recovers_by_reading_current_context_without_retry(edits, capsys):
+    pytest.importorskip("mcp")
+    import anyio
+    from sciplot_core.cli import main
+    from sciplot_core.mcp_server.server import Adapter
+
+    first = task_control.start_task(edits.request, task_dir=edits.task)
+    path = edits.task / "review.json"
+    prior_review = path.read_bytes()
+    current = revision(edits, first["operation_id"])
+    path.write_bytes(prior_review)  # The task now points at a different on-disk review.
+    document = edits.document.read_bytes()
+
+    assert main(["task", "resume", str(edits.task), "--accept-preview",
+                 "--expected-operation-id", current["operation_id"], "--json"]) == 1
+    blocked = json.loads(capsys.readouterr().out)
+    assert blocked["blocker"]["reason_code"] == "task_review_changed"
+    assert blocked["phase"] == "review"
+    assert blocked["next_step"]["action"] == "refresh_edit_context"
+    assert blocked["next_step"]["cli_argv"] == [
+        "sciplot", "task", "edit-context", edits.request["project"], "--operation", "set_style",
+        "--figure", edits.request["figure_id"], "--json",
+    ]
+    assert "preview" not in blocked and "operation_id" not in blocked
+    saved_task = (edits.task / "task.json").read_bytes()
+
+    async def check():
+        result = await Adapter("daily").call("sciplot_task_resume", {
+            "task": str(edits.task), "response": {"retry": True},
+        })
+        assert result.is_error
+        payload = result.structured_content
+        assert payload["blocker"]["reason_code"] == "task_review_changed"
+        assert payload["next_step"]["action"] == blocked["next_step"]["action"]
+        assert payload["next_step"]["mcp_tool"] == "sciplot_project_inspect"
+        assert payload["next_step"]["mcp_arguments"] == {
+            "project": edits.request["project"], "figure_id": edits.request["figure_id"],
+        }
+        assert "preview_resource" not in payload and "response" not in payload["next_step"]
+
+    anyio.run(check)
+    assert len(edits.calls) == 2 and not edits.effects
+    assert (edits.task / "task.json").read_bytes() == saved_task
+    assert path.read_bytes() == prior_review and edits.document.read_bytes() == document
+
+
 @pytest.mark.parametrize("changes", [{"revise_operations": []}, {"expected_operation_id": 3},
                                      {"revise_operations": "new style"}, {"export": False},
                                      {"revise_operations": [{"op": "set_style"}]},

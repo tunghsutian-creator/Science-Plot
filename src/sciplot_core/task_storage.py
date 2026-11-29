@@ -146,9 +146,12 @@ def task_summary(state: dict[str, Any]) -> dict[str, Any]:
                                "full_evidence_path": str(Path(state["task_dir"]) / "task.json")}
         if question.get("mapping_candidates"):
             summary["question"].pop("diagnostics", None)  # Candidate bounds/counts already summarize finite ranges.
-    if state["status"] in {"complete", "cancelled"}:
+    next_step = task_next_step(state)
+    if state["status"] in {"complete", "cancelled"} or next_step["action"] == "refresh_edit_context":
         summary.pop("preview", None)
         summary.pop("previews", None)
+    if next_step["action"] == "refresh_edit_context":
+        summary.pop("operation_id", None)
     saved = (state.get("result") or {}).get("kind") == "sciplot_task_edit_result"
     if saved:
         summary.pop("edit_outcome", None)
@@ -158,7 +161,7 @@ def task_summary(state: dict[str, Any]) -> dict[str, Any]:
         summary["preview_revision"] = len(state.get("edit_revisions") or []) + 1
     return {
         **summary,
-        "next_step": task_next_step(state),
+        "next_step": next_step,
         "model_calls_by_sciplot": 0,
         "external_model_tokens": None,
         "ready_to_use": False if prepared or "intent" in state["request"] else None,

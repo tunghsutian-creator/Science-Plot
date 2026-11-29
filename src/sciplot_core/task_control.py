@@ -28,6 +28,7 @@ from sciplot_core.task_planning import accept_worksheet_response, assert_source_
 from sciplot_core.task_source_execution import accept_annotation_response, run_source_apply_export, run_source_preview, validate_source_response
 from sciplot_core.task_editing import begin_preview_revision, validate_preview_response
 from sciplot_core.task_repair import normalize_task_location, request_repair, response_repair
+from sciplot_core.task_recovery_policy import recovery_action
 from sciplot_core.task_result_projection import current_task_result
 from sciplot_core.task_output_choice import accept_output_response, creation_output
 from sciplot_core.task_request_paths import normalize_task_paths
@@ -367,6 +368,9 @@ def resume_task(task: Path, response: dict[str, Any], *, _public_mutation: bool 
     root = task_path(task)
     with external_project_session(root):
         state = load_task(root)
+        if (state["status"] == "blocked" and len(response) == 1 and response.get("retry") is True
+                and recovery_action(state, str((state.get("blocker") or {}).get("reason_code"))) == "refresh_edit_context"):
+            return task_summary(state)
         if "intent" in state["request"] and state["status"] == "complete" and response == {"retry": True}:
             current = _current_result(state)
             if current.get("ready_to_use") is True or "formats" in state["request"]:
