@@ -396,6 +396,50 @@ def test_relocated_semantic_xy_can_save_twice_across_installations(tmp_path):
                       for source_id, versions in session.store.snapshot()["sources"].items()
                       for version in versions) == sorted([raw, reference_raw])
 
+    props = ("style.point.marker", "style.point.marker_thin_factor")
+    with closing(PlotService()) as service:
+        for revision, prop, value in zip((4, 5), props, ("diamond", 3), strict=True):
+            current = service.open(target)
+            assert set(props) <= set(current["edit_targets"][targets["Selected"]]["properties"])
+            style = {**intent, "base_revision": revision, "idempotency_key": f"point-edit-{revision}",
+                     "property": prop, "value": value}
+            original_archive = file_sha256(target)
+            preview = service.intent(target, {**style, "mode": "plan"})
+            assert preview["status"] == "ready" and preview["after"] == value
+            assert preview["target_context"]["mark_id"] == targets["Selected"] + ":points"
+            assert file_sha256(target) == original_archive
+            committed = service.intent(target, style)
+            assert committed["status"] == "saved" and committed["revision"] == revision + 1
+            assert committed["scientific_hash"] == saved["scientific_hash"]
+
+        from sciplot_core.archive_plot_view import archive_plot_view
+        from sciplot_core.plot_backends.figure_marks import mark_path
+        from sciplot_core.veusz_worker.document_edit import loaded_native_document
+
+        with project_file_figure(target, saved["plot_id"]) as (session, owner, after):
+            attached = owner.attachment.root
+            before = owner.load_revision(attached, 4)["document"]
+            assert before["scientific"] == after["scientific"]
+            expected = deepcopy(figure_spec(before))
+            selected = targets["Selected"]
+            [view] = expected["views"]
+            point, = [mark for layer in view["layers"] if layer["id"] == selected
+                      for mark in layer["marks"] if mark["type"] == "point"]
+            point["style"].update(marker="diamond", marker_thin_factor=3)
+            assert figure_spec(after) == expected  # Includes the entire line and the other series.
+            prior_audit = owner.read(transaction_path(attached, "selected-alias"))["review"]["scientific_audit"]
+            new_audit = owner.read(transaction_path(attached, "point-edit-5"))["review"]["scientific_audit"]
+            assert new_audit["status"] == "passed"
+            assert {key: new_audit[key] for key in ("datasets", "layers", "scales")} == {
+                key: prior_audit[key] for key in ("datasets", "layers", "scales")}
+
+            _, artifact, _ = archive_plot_view(service, session, saved["plot_id"], expected_project_id=packed["project_id"])
+            assert artifact is not None
+            with loaded_native_document(artifact) as native:
+                path = mark_path(view["id"], selected, point["id"])
+                assert native.resolveSettingPath(None, path + "/marker").get() == "diamond"
+                assert native.resolveSettingPath(None, path + "/thinfactor").get() == 3
+
 
 def test_public_resume_confirms_a_moved_archive_key_without_edit_or_export(tmp_path):
     from sciplot_core.plot_protocol.client import call

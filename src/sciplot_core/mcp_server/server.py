@@ -80,7 +80,7 @@ DAILY_INSTRUCTIONS = (
     "Answer only current scientific questions with task_resume and returned guard IDs. "
     "For an existing figure use project_open first if its authority is unknown. "
     "A sciplot_project_file_summary identifies the saved figure in a .sciplot file. "
-    "Pass the file as plot and choose from its edit_targets for an axis title, major tick, legend display name or ordinary XY line color edit via plot_intent. "
+    "Pass the file as plot and choose from its edit_targets for an axis title, major tick, legend display name, ordinary XY line color or an existing point marker edit via plot_intent. "
     "To save the first ordinary XY figure, use task_start with sources, intent and project_file. To append to an existing .sciplot, "
     "use append_to and expected_generation from project_open instead. No request file or export is needed. Open the new figure using next_step.arguments. "
     "To add a curve to that same saved figure instead, use project_file_add_series: plan, inspect the exact source selection, then apply. "
