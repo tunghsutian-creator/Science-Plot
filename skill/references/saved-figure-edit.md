@@ -193,12 +193,12 @@ this operation retains historical requests and does not replace original data.
 
 For an ordinary XY source saved as a separate version file, use the
 `replacement_path` option only when advertised by its `source.sha256` schema.
-Use the complete value with the new absolute path and SHA-256. Reconfirm the
-saved sheet, row range, columns, sample and units against the new original.
-Update each submitted context to the new `source_path` and `source_sha256`,
-and bind any new metadata declarations to that SHA. The existing curve ID and
-other sources stay in the same figure. Compare the before and candidate images,
-then use the returned `plot.decide` request. The current revision changes only
+Use the complete value with the new absolute path and SHA-256. When one workbook
+supplies multiple bindings, give the complete physical source group once. Reconfirm every saved sheet, row range, column, sample and unit
+against the new original. Update each submitted context to the new
+`source_path` and `source_sha256`, and bind fresh metadata declarations to that SHA.
+Existing curve IDs and other source files stay in the same figure. Compare the
+before and candidate images, then use the returned `plot.decide` request. The current revision changes only
 on acceptance; neither input file is overwritten. To add another acquisition
 as a new curve instead, use [source append](source-append.md).
 

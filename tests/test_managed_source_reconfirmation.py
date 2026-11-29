@@ -114,10 +114,30 @@ def test_replacement_descriptor_and_admission_agree_on_closed_scientific_payload
     sources = grouped["scientific"]["data_sources"]
     sources.append({**deepcopy(sources[0]), "source_id": "raw:B"})
     grouped_value = {**fresh_value(grouped, replacement), "replacement_path": str(replacement)}
+    untouched = tmp_path / "unrelated.csv"
+    untouched.write_text(original.read_text())
+    independent = {**deepcopy(sources[0]), "source_id": "raw:C", "path": str(untouched)}
+    sources.append(independent)
+    grouped = seal_document(grouped)
+    grouped_schema = source_descriptor(grouped, target)["value_schema"]
+    validate_wire(grouped_value, grouped_schema, code="descriptor_invalid")
+    moved, _, risk, _ = prepare_update(grouped, patch(grouped, grouped_value))
+    assert risk == "review"
+    assert moved["scientific"]["data_sources"] == [
+        {**source, "path": str(replacement), "sha256": file_sha256(replacement)}
+        for source in grouped["scientific"]["data_sources"][:2]
+    ] + [independent]
+    # Alternate binding IDs cannot replace the same workbook group twice.
+    request = patch(grouped, grouped_value)
+    request["changes"] += patch(grouped, {**grouped_value, "replacement_path": str(untouched)},
+                                  target="source:raw:B")["changes"]
+    with pytest.raises(ValueError) as duplicated:
+        prepare_update(grouped, request)
+    assert duplicated.value.reason_code == "document_duplicate_change"
     for owner, rejected in [(document, missing), (document, {**revised, "auto_confirm": True}),
                             (document, {**revised, "replacement_path": "relative.csv"}),
                             (document, {**revised, "replacement_path": None}),
-                            (seal_document(old_rule), revised), (seal_document(grouped), grouped_value)]:
+                            (seal_document(old_rule), revised), (grouped, revised)]:
         with pytest.raises(ValueError) as descriptor_error:
             validate_wire(rejected, source_descriptor(owner, target)["value_schema"], code="descriptor_invalid")
         with pytest.raises(ValueError) as patch_error:

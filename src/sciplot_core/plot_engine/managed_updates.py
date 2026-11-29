@@ -67,7 +67,8 @@ def prepare_update(document: dict[str, Any], request: PatchRequest | dict[str, A
             if prop == "source.sha256":
                 from .managed_source_revision import prepare_source_revision, source_group
 
-                path, _sources = source_group(result, target)
+                # A prior replacement cannot make an original group eligible again.
+                path, _sources = source_group(document, target)
                 if path in source_paths:
                     raise EngineError("document_duplicate_change", "Reconfirm each physical source group once per transaction.")
                 source_paths.add(path)

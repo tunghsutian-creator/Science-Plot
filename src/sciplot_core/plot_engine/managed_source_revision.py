@@ -97,16 +97,11 @@ def source_value_descriptor(document: dict[str, Any], current: dict[str, Any]) -
         "metadata_confirmations": metadata_confirmations_schema()}) for identifier in current["bindings"]}),
         "unit_context_bindings": contexts}
     required = list(properties)
-    if _supports_replacement(document, current):
+    if document["scientific"]["provenance"]["managed"].get("rule_id") == "ordinary_xy":
         properties["replacement_path"] = {
-            "type": "string", "pattern": "^/", "description": "A separate original file for the same table and coordinates. The new version requires review."}
+            "type": "string", "pattern": "^/", "description": "A separate original file for all existing regions in this source group. The new version requires review."}
     bare_sha = {**DIGEST, "description": "A current-SHA no-op or a single source without existing confirmations/context; otherwise submit the complete group."}
     return {"value_schema": {"oneOf": [bare_sha, closed(properties, required)]}, "risk": "scientific"}
-
-
-def _supports_replacement(document: dict[str, Any], current: dict[str, Any]) -> bool:
-    return (len(current["bindings"]) == 1
-            and document["scientific"]["provenance"]["managed"].get("rule_id") == "ordinary_xy")
 
 
 def source_revision_files(document: dict[str, Any], target: str, value: Any) -> tuple[str, list[dict[str, Any]]]:
@@ -179,9 +174,9 @@ def prepare_source_revision(document: dict[str, Any], target: str, value: Any, *
     else:
         after = deepcopy(value)
     if replacement is not None:
-        _path, (revised,) = source_revision_files(document, target, value)
-        # The path changes, but not the selected sheet, row bounds or coordinates.
-        revised_path = physical_path(revised["path"])
+        source_revision_files(document, target, value)
+        # The complete physical group moves; its existing sheets, ranges and columns do not.
+        revised_path = physical_path(replacement)
     else:
         revised_path = path
     sha = after["sha256"]
