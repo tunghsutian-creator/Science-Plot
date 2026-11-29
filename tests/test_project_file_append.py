@@ -577,7 +577,8 @@ def test_saved_same_archive_assembly_exports_exact_native_figures(ordinary_archi
     assert len(stale["source_issues"]) == 1 and moved.read_bytes() == changed_bytes
 
     # Only explicit replacement of the source in this revision changes the binding.
-    panels[1]["source"]["binding"] = stale["source_issues"][0]["current_source"]
+    spec = {"grid": stale["layout"], "panels": stale["panels"]}
+    spec["panels"][1]["source"]["binding"] = stale["source_issues"][0]["current_source"]
     rebind_argv = ["compose", "archive-save", str(moved), "--spec", json.dumps(spec), "--json", "--expected-revision", "0"]
     code, rebound = cli(*rebind_argv)
     assert code == 0 and rebound["revision"] == 1 and rebound["source_validation"] == "current"
