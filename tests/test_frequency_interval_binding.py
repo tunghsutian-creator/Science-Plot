@@ -56,6 +56,7 @@ def test_explicit_frequency_intent_binds_original_intervals_and_magnitude(tmp_pa
     from sciplot_core.plot_engine.managed_sources import load_sources
     from sciplot_core.plot_ir import create_managed_document
     from sciplot_core.plot_transforms import resolve_transforms
+    from sciplot_core.task_contract import validate_task_request
 
     source = instrument_source(tmp_path / "source.csv", magnitude=magnitude)
     original = source.read_bytes()
@@ -71,6 +72,15 @@ def test_explicit_frequency_intent_binds_original_intervals_and_magnitude(tmp_pa
     state = {"request": {"intent": value}, "semantic_plan": plan, "semantic_choices": {},
              "intent_revision": 1, "task_dir": str(tmp_path / "task")}
     wire = validate_create(build_request(state))
+    archive_request = validate_task_request({
+        "version": 1, "action": "create", "sources": [str(source)], "intent": value,
+        "project_file": str(tmp_path / "frequency.sciplot"),
+    })
+    archive_wire = validate_create(build_request({**state, "request": archive_request}))
+    assert archive_wire["storage"] == "project_store_v2" and "out" not in archive_wire
+    assert archive_wire["rule_id"] == wire["rule_id"]
+    assert archive_wire["template_definition"] == wire["template_definition"]
+    assert archive_wire["data_binding"] == wire["data_binding"]
     document = create_managed_document(wire["template_definition"], wire["data_binding"], plot_id="public-control")
     assert document["plot_type"] == "ManagedPlot"
     sources = document["scientific"]["data_sources"]
