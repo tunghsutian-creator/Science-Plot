@@ -214,6 +214,19 @@ def dispatch_task(args: Any) -> int:
         result = style_task(args.target, samples=args.sample, all_samples=args.all_samples,
                             width=args.width, color=args.color, figure_id=args.figure, task_dir=args.task_dir)
     elif action == "inspect":
+        if getattr(args, "shareable_diagnostic", False):
+            from sciplot_core.task_error_feedback import shareable_task_summary
+
+            try:
+                result = inspect_task(args.target)
+            except Exception as exc:
+                # Only the ordinary local inspect may expose the original exception.
+                reason = ("task_not_found" if isinstance(exc, FileNotFoundError) else
+                          "path_access_denied" if isinstance(exc, PermissionError) else getattr(exc, "reason_code", None))
+                result = {"status": "blocked", "blocker": {"reason_code": reason}}
+            summary = shareable_task_summary(result)
+            _print_json(summary)
+            return 1 if summary["status"] == "blocked" else 0
         result = inspect_task(args.target)
     else:
         result = resume_task(args.target, _resume_response(args), _public_mutation=True)

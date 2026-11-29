@@ -42,6 +42,52 @@ def test_long_blocked_message_is_bounded_with_original_durable_diagnostics(tmp_p
     assert compact["blocker"]["reason_code"] == "fixture_worker_failure"
 
 
+def test_cli_shareable_task_diagnostic_keeps_only_fixed_facts_and_does_not_write(tmp_path, capsys):
+    from sciplot_core.cli import main
+    from sciplot_core.task_error_feedback import shareable_task_summary
+    from sciplot_core.task_execution import record_failure
+
+    marker = "synthetic_private_sample_and_credential"
+    directory = tmp_path.resolve() / marker
+    directory.mkdir()
+    private_path = str(tmp_path.resolve() / "private-file.csv")
+    original_value = 24680.117
+    state = _state(directory)
+    state.update(phase="previewing", request={"version": 1, "action": "edit", "project": private_path,
+                "expected_document_sha256": "a" * 64, "operations": [{"op": "set_sample_style",
+                    "samples": [marker], "style": {"width": "0.7pt"}}]},
+                question={"evidence": {"sample": marker, "values": [original_value]}})
+    error = TaskControlError("stale_task_preview", f"{marker}: {private_path}; raw value {original_value}")
+    record_failure(directory, state, error)
+    journal = directory / "task.json"
+    original = journal.read_bytes()
+
+    command = ["task", "inspect", str(directory)]
+    assert main([*command, "--shareable-diagnostic"]) == 1
+    response = capsys.readouterr()
+    assert not response.err
+    assert json.loads(response.out) == {
+        "kind": "sciplot_shareable_diagnostic", "version": 1, "workflow": "task_inspection",
+        "status": "blocked", "phase": "previewing", "reason_code": "stale_task_preview",
+        "next_step": {"action": "refresh_edit_context",
+                      "message": "Read the current figure and start a new preview; do not retry the old review."},
+    }
+    assert not any(value in response.out for value in (marker, private_path, str(original_value)))
+    assert main([*command, "--json", "--full"]) == 1
+    detailed = capsys.readouterr().out
+    assert all(value in detailed for value in (marker, private_path, str(original_value)))
+    assert journal.read_bytes() == original and list(directory.iterdir()) == [journal]
+
+    assert main(["task", "inspect", str(tmp_path / "missing" / marker), "--json", "--shareable-diagnostic"]) == 1
+    missing = capsys.readouterr()
+    assert not missing.err and marker not in missing.out
+    assert json.loads(missing.out)["reason_code"] == "task_not_found"
+    uncertain = shareable_task_summary({"status": marker, "phase": marker,
+        "blocker": {"reason_code": marker, "message": marker}, "next_step": {"action": marker}})
+    assert uncertain["status"] == "blocked" and uncertain["reason_code"] == "task_diagnostic_unavailable"
+    assert marker not in json.dumps(uncertain)
+
+
 def test_cli_mcp_long_errors_share_private_complete_diagnostic():
     exc = TaskControlError("fixture_failure", "head " + "worker detail\n" * 4000)
     cli, mcp = _cli_runtime_error_payload(exc), error_payload(exc)

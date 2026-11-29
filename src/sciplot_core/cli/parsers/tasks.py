@@ -106,7 +106,11 @@ def register_task_commands(subparsers: Any) -> None:
         action = actions.add_parser(name)
         action.add_argument("target", type=Path)
         action.add_argument("--json", action="store_true")
-        action.add_argument("--full", action="store_true", help="Return the detailed task response; default is a compact receipt.")
+        detail = action.add_mutually_exclusive_group() if name == "inspect" else action
+        detail.add_argument("--full", action="store_true", help="Return the detailed task response; default is a compact receipt.")
+        if name == "inspect":
+            detail.add_argument("--shareable-diagnostic", action="store_true",
+                                help="Print only fixed task status and recovery guidance, without local details.")
         if name == "resume":
             answer = action.add_mutually_exclusive_group(required=True)
             answer.add_argument("--response", type=Path, metavar="JSON_FILE", help="Path to the small source-plan/preview answer JSON file; use the returned response_template.")

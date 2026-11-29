@@ -109,3 +109,45 @@ def shareable_saved_work_summary(result: dict[str, Any]) -> dict[str, Any]:
             "status": status, "reason_code": code, "message": message,
             "next_step": {"action": action, "message": _SAVED_WORK_STEPS.get(
                 action, "Run the same command without --shareable-diagnostic to inspect the local details.")}}
+
+
+_TASK_PUBLIC_STATUSES = frozenset({"blocked", "running", "needs_input", "needs_review", "complete", "cancelled"})
+_TASK_PUBLIC_PHASES = frozenset({
+    "starting", "planning", "creating", "scientific_choice", "output_choice", "previewing",
+    "review", "applying", "exporting", "delivering", "prepared", "finished",
+})
+_TASK_PUBLIC_REASONS = frozenset({
+    "task_not_found", "invalid_task", "task_record_changed", "source_not_found", "source_is_directory",
+    "path_access_denied", "source_changed", "stale_revision", "stale_task_preview", "task_review_changed",
+    "task_execution_failed", "task_worker_timeout", "project_busy", "export_not_ready",
+    "figure_handoff_invalid_destination", "figure_handoff_destination_exists", "figure_handoff_install_changed",
+    "project_file_figure_unsupported", "scientific_presentation_unsupported",
+})
+_TASK_PUBLIC_STEPS = {
+    "check_source_access": "Check read access to the original input before starting again.",
+    "select_source_files": "Check original inputs in the local task details.",
+    "resolve_source_change": "Compare the original source locally before confirming a source revision.",
+    "refresh_edit_context": "Read the current figure and start a new preview; do not retry the old review.",
+    "export_selected_files": "Choose a new output folder for the saved revision.",
+    "repair_export_then_retry": "Read the local blocker and repair the export before retrying.",
+    "view_preview_then_decide": "Review the current preview locally before accepting it.",
+    "answer_scientific_question": "Review and answer the outstanding scientific question locally.",
+    "confirm_source_plan": "Review and confirm the current source plan locally.",
+    "inspect_local_result": "Run task inspect without --shareable-diagnostic to read the local details.",
+}
+
+
+def shareable_task_summary(result: dict[str, Any]) -> dict[str, Any]:
+    """Project only finite task facts and fixed guidance, never owner detail."""
+    status, phase = result.get("status"), result.get("phase")
+    status = status if isinstance(status, str) and status in _TASK_PUBLIC_STATUSES else "blocked"
+    phase = phase if isinstance(phase, str) and phase in _TASK_PUBLIC_PHASES else None
+    blocker, step = result.get("blocker"), result.get("next_step")
+    reason = blocker.get("reason_code") if isinstance(blocker, dict) else None
+    action = step.get("action") if isinstance(step, dict) else None
+    known_reason = reason if isinstance(reason, str) and reason in _TASK_PUBLIC_REASONS else None
+    known_action = action if isinstance(action, str) and action in _TASK_PUBLIC_STEPS else "inspect_local_result"
+    return {"kind": "sciplot_shareable_diagnostic", "version": 1, "workflow": "task_inspection",
+            "status": status, "phase": phase,
+            "reason_code": known_reason or ("task_diagnostic_unavailable" if status == "blocked" else None),
+            "next_step": {"action": known_action, "message": _TASK_PUBLIC_STEPS[known_action]}}
