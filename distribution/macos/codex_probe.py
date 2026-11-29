@@ -1,4 +1,4 @@
-"""Run the packaged first-figure test through a real, isolated Codex client."""
+"""Save and reopen the packaged first project through a real, isolated Codex client."""
 
 from __future__ import annotations
 

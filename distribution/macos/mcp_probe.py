@@ -28,48 +28,74 @@ async def verify_first_figure(
     directory.mkdir()
     source = directory / FIRST_FIGURE_NAME
     source.write_text(FIRST_FIGURE_CSV, encoding="utf-8")
+    user_output = directory / "first-figure"
+    user_output.mkdir()
+    project = user_output / "SciPlot-first-figure.sciplot"
 
     started = monotonic()
     pending = await call("sciplot_task_start", {
         "request": {"version": 1, "action": "create", "sources": [str(source)],
-                    "intent": {"x": {"quantity": "time"}, "y": {"quantity": "mass"}}},
+                    "intent": {"x": {"quantity": "time"}, "y": {"quantity": "mass"}},
+                    "project_file": str(project)},
         "task_dir": str(directory / "task"),
     })
     choices = pending.get("question", {}).get("plan", {}).get("decisions", [])
-    if (pending["status"] != "needs_input"
+    if (pending["status"] != "needs_input" or any(user_output.iterdir())
             or [(item["field"], item["options"]) for item in choices] != [("y_header", ["Mass", "Weight"])]):
-        raise RuntimeError("The training CSV must ask for exactly one original response column choice")
+        raise RuntimeError("The training CSV must ask for one original response column before saving")
     question_at = monotonic()
     answer = {**pending["next_step"]["response_template"], "choices": {"y_header": "Mass"}}
     completed = await call("sciplot_task_resume", {"task": pending["task_dir"], "response": answer})
-    if completed["status"] != "complete" or completed["ready_to_use"] is not True:
-        raise RuntimeError(f"The training task did not finish its real exports: {completed.get('blocker')}")
-    delivered = monotonic()
-    next_step = completed["next_step"]
-    files = next_step["files"]
-    if len(files) != 1 or not all(Path(files[0][name]).is_file() for name in ("pdf", "tiff_300", "editable")):
-        raise RuntimeError("The training task did not deliver a PDF, a TIFF and an editable VSZ")
-    if next_step["images"] != [files[0]["tiff_300"]] or not next_step["plotting_data"]:
-        raise RuntimeError("The training task did not expose its figure and plotted data")
-    opened = await call("sciplot_project_open", {
-        "target": completed["project"], "description": {"scope": "summary"},
-    })
-    saved = completed["result"]
-    if (opened["plot_type"] != "ManagedPlot" or opened["description_scope"] != "summary"
-            or any(opened[key] != saved[key] for key in (
-                "plot", "plot_id", "revision", "scientific_hash", "presentation_hash"))
-            or opened["object_operations"]["patch"]["available"] is not True
+    saved = completed.get("result", {})
+    if (completed["status"] != "complete" or saved.get("status") != "saved"
+            or saved.get("project_file") != str(project) or not project.is_file()
+            or set(user_output.iterdir()) != {project}):
+        raise RuntimeError(f"The training task did not save exactly one editable project: {completed.get('blocker')}")
+    saved_at = monotonic()
+    archive = project.read_bytes()
+
+    opened = await call("sciplot_project_open", saved["next_step"]["arguments"])
+    identity = ("project_file", "project_id", "generation", "plot_id", "revision",
+                "scientific_hash", "presentation_hash")
+    if (opened["kind"] != "sciplot_project_file_summary"
+            or any(opened[key] != saved[key] for key in identity)
             or source.read_text(encoding="utf-8") != FIRST_FIGURE_CSV):
-        raise RuntimeError("The training result did not reopen the same editable project with the original source intact")
+        raise RuntimeError("The training result did not reopen the same project and figure with the original source intact")
+    targets = opened["edit_targets"]
+    axes = [targets[axis]["label"] for axis in ("axis:x", "axis:y")]
+    layers = {target["label"]: identifier for identifier, target in targets.items() if target["kind"] == "layer"}
+    if axes != ["Time (s)", "Mass (%)"] or set(layers) != {"Sample A", "Sample B"}:
+        raise RuntimeError("The reopened training figure did not preserve its samples and axis units")
+
+    plan = await call("sciplot_plot_intent", {"plot": str(project), "request": {
+        "mode": "plan", "plot_id": opened["plot_id"], "base_revision": opened["revision"],
+        "idempotency_key": "first-figure-display-example", "property": "series.display_label",
+        "target_id": layers["Sample A"], "value": "Practice A",
+    }})
+    if (plan.get("status"), plan.get("before"), plan.get("after"), plan.get("saved")) != (
+            "ready", "Sample A", "Practice A", False):
+        raise RuntimeError("The reopened training figure did not support a read-only display edit plan")
+
+    export_dir = directory / "explicit-export"
+    exported = await call("sciplot_plot_export", {"plot": str(project), "handoff": {
+        "plot_id": opened["plot_id"], "revision": opened["revision"],
+        "output_dir": str(export_dir), "formats": ["pdf"],
+    }})
+    exports = exported.get("exports", [])
+    if (exported.get("ready_to_use") is not True or len(exports) != 1 or exports[0]["format"] != "pdf"
+            or any(exported[key] != opened[key] for key in ("project_id", "plot_id", "revision", "scientific_hash"))):
+        raise RuntimeError("The separate training export did not deliver the requested current PDF")
+    pdf = Path(exports[0]["path"])
+    if (set(export_dir.iterdir()) != {pdf} or not pdf.read_bytes().startswith(b"%PDF-")
+            or project.read_bytes() != archive or set(user_output.iterdir()) != {project}):
+        raise RuntimeError("The export must deliver one PDF without changing the saved project")
     return {
-        "status": "passed", "claim": claim,
-        "project": completed["project"], "files": files[0], "plotting_data": next_step["plotting_data"],
-        "summary_labels": {
-            "axes": [opened["edit_targets"][axis]["label"] for axis in ("axis:x", "axis:y")],
-            "series": [target["label"] for target in opened["edit_targets"].values() if target["kind"] == "layer"],
-        },
-        "tool_calls": 3, "scripted_user_choices": 1, "model_calls": completed["model_calls_by_sciplot"],
-        "seconds_to_question": question_at - started, "seconds_to_delivery": delivered - started,
+        "status": "passed", "claim": claim, "project": str(project),
+        "figure": {key: opened[key] for key in identity}, "files": {"pdf": str(pdf)},
+        "summary_labels": {"axes": axes, "series": list(layers)},
+        "tool_calls": 5, "scripted_user_choices": 1, "model_calls": completed["model_calls_by_sciplot"],
+        "seconds_to_question": question_at - started, "seconds_to_save": saved_at - started,
+        "seconds_to_delivery": monotonic() - started,
     }
 
 
@@ -88,7 +114,7 @@ def verify_mcp(command: Path, environment: dict[str, str], connection_directory:
             names = {tool.name for tool in tools.tools}
             daily = {"sciplot_capabilities", "sciplot_task_capabilities", "sciplot_task_start",
                      "sciplot_task_continue", "sciplot_project_open", "sciplot_task_edit",
-                     "sciplot_task_resume", "sciplot_project_legacy_redraw", "sciplot_project_legacy_convert"}
+                     "sciplot_task_resume", "sciplot_plot_intent", "sciplot_plot_export", "sciplot_project_legacy_redraw", "sciplot_project_legacy_convert"}
             if not daily <= names or "sciplot_plot_create" in names:
                 raise RuntimeError("The bundled MCP server did not advertise its daily creation, continuation and edit catalog")
             result = await client.call_tool("sciplot_capabilities", {})

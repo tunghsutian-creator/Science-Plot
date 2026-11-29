@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import csv
 import json
 import os
 import shlex
@@ -260,11 +259,12 @@ def test_welcome_downloads_embed_exact_contents_for_local_file_pages(tmp_path):
     assert [cli.parse_args(["mcp", "--profile", profile]).profile for profile in ("daily", "expert")] == ["daily", "expert"]
     create, reopen = [shlex.split(user_command) for user_command in parser.commands]
     assert create[0] == reopen[0] == str(command)
-    assert cli.parse_args(create[1:]).task_action == "create"
+    parsed_create = cli.parse_args(create[1:])
+    assert parsed_create.task_action == "create" and parsed_create.project_file == Path("/absolute/figure.sciplot")
     assert cli.parse_args(reopen[1:]).plot_action == "open"
     assert "Open_in_SciPlot.command" not in page and "Open_in_Veusz.command" not in page
     assert "sciplot_project_legacy_redraw" in page and "sciplot_project_legacy_convert" in page
-    assert "sciplot_task_continue" in page and "sciplot_task_edit" in page
+    assert all(tool in page for tool in ("sciplot_task_continue", "sciplot_task_edit", "sciplot_plot_intent"))
     assert "本地环境已就绪" in page and "你的 AI 客户端尚未验证" in page
     assert "sciplot_capabilities" in page and "mcp_stdio" in page
     assert "这是合成数据" in page and "可续编项目路径" in page
@@ -273,9 +273,12 @@ def test_welcome_downloads_embed_exact_contents_for_local_file_pages(tmp_path):
 @pytest.mark.comprehensive
 def test_synthetic_first_figure_runs_through_daily_stdio(tmp_path):
     import pymupdf
-    from PIL import Image
 
     from sciplot_core._paths import REPO_ROOT
+    from sciplot_core.plot_ir.figure_document import figure_spec
+    from sciplot_core.plot_engine.content_store import resolve_document_content
+    from sciplot_core.project_lifecycle.context import repository_scope
+    from sciplot_core.project_lifecycle.project_file_summary import project_file_figure
 
     pytest.importorskip("mcp")
     command = REPO_ROOT / "skill/scripts/sciplot"
@@ -285,22 +288,25 @@ def test_synthetic_first_figure_runs_through_daily_stdio(tmp_path):
     report = verify_mcp(command, environment, tmp_path, first_figure_directory=tmp_path / "practice")
     first = report["first_figure"]
     assert first["status"] == "passed" and first["model_calls"] == 0
-    assert first["tool_calls"] == 3 and first["scripted_user_choices"] == 1
-    assert Path(first["files"]["pdf"]).read_bytes().startswith(b"%PDF")
+    assert first["tool_calls"] == 5 and first["scripted_user_choices"] == 1
+    archive = Path(first["project"])
+    assert archive.is_file() and archive.suffix == ".sciplot" and list(archive.parent.iterdir()) == [archive]
+    pdf = Path(first["files"]["pdf"])
+    assert pdf.parent != archive.parent and list(pdf.parent.iterdir()) == [pdf]
     assert first["summary_labels"] == {"axes": ["Time (s)", "Mass (%)"], "series": ["Sample A", "Sample B"]}
-    with pymupdf.open(first["files"]["pdf"]) as figure:
+    with pymupdf.open(pdf) as figure:
         assert len(figure) == 1
         labels = [line.strip() for line in figure[0].get_text().splitlines()]
     assert all(labels.count(label) == 1 for kind in ("axes", "series")
                for label in first["summary_labels"][kind])
-    with Image.open(first["files"]["tiff_300"]) as figure:
-        assert figure.format == "TIFF" and figure.info["dpi"] == pytest.approx((300, 300))
-        assert min(figure.size) > 0
-    observed = set()
-    for path in first["plotting_data"]:
-        with Path(path).open(encoding="utf-8") as stream:
-            rows = list(csv.DictReader(stream))
-        assert [float(row["Time"]) for row in rows] == [0, 10, 20, 30, 40]
-        observed.add(tuple(float(row["Mass"]) for row in rows))
-    assert observed == {(100, 98, 95, 91, 90), (100, 97, 92, 86, 82)}
-    assert Path(first["project"]).is_dir()
+    with project_file_figure(archive, first["figure"]["plot_id"]) as (session, owner, current):
+        assert session.project_id == first["figure"]["project_id"]
+        assert current["revision"] == 0 and current["scientific_hash"] == first["figure"]["scientific_hash"]
+        with repository_scope(owner), owner.query_scope(owner.attachment.root):
+            document = resolve_document_content(owner.attachment.root, current)
+            layers = figure_spec(document)["views"][0]["layers"]
+            datasets = document["scientific"]["provenance"]["datasets"]
+            arrays = [{axis: datasets[layer["dataset_id"]]["columns"][layer["mappings"][axis]]["values"]
+                       for axis in ("x", "y")} for layer in layers]
+    assert arrays == [{"x": [0, 10, 20, 30, 40], "y": [100, 98, 95, 91, 90]},
+                      {"x": [0, 10, 20, 30, 40], "y": [100, 97, 92, 86, 82]}]

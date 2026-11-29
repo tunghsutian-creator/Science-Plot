@@ -124,18 +124,18 @@ def render_page(command: Path, doctor: dict, mcp_available: bool, status_path: P
 {mcp_setup}
 <h2>2. 先用安全示例画第一张图</h2>
 <p><a href="{example_download}" download="{FIRST_FIGURE_NAME}">下载双样品练习 CSV</a>。这是合成数据，不含任何实验记录。将它保存在你愿意保留的文件夹，连接后把本机文件路径交给 AI，再发送下面这段话。</p>
-<div class="card">用 SciPlot 把这个 CSV 的 Sample A 和 Sample B 画在同一张质量–时间图上。按原始数据叠画，不做归一化；先向我确认选哪一列作为纵轴，不要代我选。完成后给我看图，给我 PDF、300 dpi TIFF 和可继续编辑的项目路径。</div>
-<p>两列都以百分比记录，但数值不同。客户端应先让你在 <code>Mass</code> 和 <code>Weight</code> 之间选，再继续同一次任务。练习可答「用 Mass」；不用填写任何内部编号。检查图中有两个样品、横轴为秒、纵轴为百分比，再打开实际导出的文件。</p>
-<p>换成自己的原始文件时，只有影响结果的样品、工作表、列或单位不明确才需要确认。以任务返回的路径为准：交付目录通常在原数据旁，包含 PDF、TIFF、绘图 CSV 和 VSZ。保留原始文件和返回的<strong>可续编项目路径</strong>；交付文件和项目各自保留，不要把导出的 VSZ 当成原项目。</p>
+<div class="card">用 SciPlot 把这个 CSV 的 Sample A 和 Sample B 画在同一张质量–时间图上。按原始数据叠画，不做归一化；先向我确认选哪一列作为纵轴，不要代我选。完成后将这张图保存到一个新的 <code>SciPlot-first-figure.sciplot</code>，告诉我可续编项目路径；先不导出。</div>
+<p>两列都以百分比记录，但数值不同。客户端应先让你在 <code>Mass</code> 和 <code>Weight</code> 之间选，再继续同一次任务。练习可答「用 Mass」；不用填写任何内部编号。用 Finder 打开保存的项目，检查图中有两个样品、横轴为秒、纵轴为百分比。</p>
+<p>换成自己的原始文件时，只有影响结果的样品、工作表、列或单位不明确才需要确认。用受支持的普通 XY 数据画首图时，保留原始文件和返回的<strong>可续编项目路径</strong>。需要交稿时再指定格式（如 PDF）；导出文件不是项目。专用套图和已有目录项目仍可使用原有交付方式。</p>
 <h2>3. 下次找回原图，再预览修改</h2>
-<div class="card">继续这个 SciPlot 项目，不要重新建图。把图例里 Sample A 的显示名改成 Practice A，原始数据不变。先给我看候选图，确认后再保存和更新交付。</div>
+<div class="card">继续这个 SciPlot 项目，不要重新建图。把图例里 Sample A 的显示名改成 Practice A，原始数据不变。先告诉我改前和改后的值，确认后再保存，不用导出。</div>
 <p>把原项目路径或原位置的已登记交付目录交给 AI。它用 <code>sciplot_project_open</code> 识别图；只记得原始文件时，先用 <code>sciplot_task_continue</code> 查找已有项目，有多个候选时由你选择。不要用原输入再建一份来代替编辑。</p>
-<p>可编辑图按实际公布的能力用 <code>sciplot_task_edit</code> 等入口提交修改。看过候选图再确认保存和导出。如果已保存但导出失败，修正原因后用原任务重试，不要再应用一次修改。</p>
-<p><strong>交稿：</strong>让 AI 给你当前的 PDF 或论文交付包，交出去的是成果快照。<strong>搬家续编：</strong>让 AI「把整个项目迁到新位置」，先导出项目迁移包，再导入一个未用的目录，保留同一项目和历史；以后从返回的新路径继续，不要两边同时改。<strong>另存副本：</strong>让 AI「把当前这张图另存为独立副本」，在新目录单独编辑；原图不变，也不会带过去旧项目的历史。</p>
+<p>单文件的显示修改可用 <code>sciplot_plot_intent</code>，已有目录图仍按公布的能力用 <code>sciplot_task_edit</code> 等入口。核对候选图或改前改后值，再确认保存。需要交稿时另行导出；如果导出失败，不要再应用一次修改。</p>
+<p><strong>交稿：</strong>可以另发一句「把当前图导出成一份 PDF，放到新目录，不改项目」。PDF 和论文交付包都是成果快照。<strong>搬家续编：</strong>让 AI「把整个项目迁到新位置」，先导出项目迁移包，再导入一个未用的目录，保留同一项目和历史；以后从返回的新路径继续，不要两边同时改。<strong>另存副本：</strong>让 AI「把当前这张图另存为独立副本」，在新目录单独编辑；原图不变，也不会带过去旧项目的历史。</p>
 <p>如果打开结果为 <code>read_only</code>，旧图可读取，并用 <code>sciplot_project_legacy_redraw</code> 原样重画到新目录。只有要用新编辑功能时，才按返回的 <code>sciplot_project_legacy_convert</code> 指引将受支持的 XY 图转换为独立 Managed 副本；原图不变，不支持的图不强行转换。历史启动文件不作为打开入口。</p>
 <details><summary>不接入 AI 时的命令行入口</summary>
-<p>将示例中的绝对路径换成自己的路径。出图：</p><pre>{cli("task", "create", "/absolute/original.csv", "--json")}</pre>
-<p>查看已保存图的身份和可用操作：</p><pre>{cli("plot", "open", "/absolute/saved-project", "--json")}</pre>
+<p>将示例中的绝对路径换成自己的路径。把首图保存为一个新项目：</p><pre>{cli("task", "create", "/absolute/original.csv", "--x", "time", "--y", "mass", "--project-file", "/absolute/figure.sciplot", "--json")}</pre>
+<p>查看已保存图的身份和可用操作：</p><pre>{cli("plot", "open", "/absolute/figure.sciplot", "--json")}</pre>
 <p>按返回的 <code>next_step</code> 继续同一个任务；不要编造决策 ID 或接受没看过的预览。</p></details>
 <h2>遇到问题时</h2><p>记录刚才的操作、预期结果和实际现象，并附上<a href="{feedback_download}" download="SciPlot-feedback.json">本机检查摘要</a>。摘要仅包含版本、构建编号和检查状态，不包含实验数据、样品名称、文件路径、错误全文或 AI 密钥；不会自动发送。完整环境检查仅供你在本机查看。</p>
 <details><summary>构建与验收范围</summary><p>当前包的签名与公证状态以维护者提供的 release.json 为准；只有 public 渠道并通过发行检查的包才供公开分发。candidate 包用于本地候选验证。本机 Doctor、合成原生导出和 MCP 工具发现分别检查环境、渲染和协议；不能替代干净 Mac 安装、其它系统或架构的兼容性、真实 AI 客户端的连接与任务，或独立用户试用。</p><p>本页只检查环境，不启动付费模型。文件内容是否发送给模型由你使用的外部 AI 工具决定。</p></details>
