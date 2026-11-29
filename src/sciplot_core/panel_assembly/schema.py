@@ -52,7 +52,6 @@ def archive_requests(path: dict[str, Any]) -> list[dict[str, Any]]:
     grid = layout_schema()
     grid["required"] = ["rows", "columns", "width_mm", "height_mm"]
     panel = panel_schema(archive=True)
-    panel["properties"].pop("crop")
     panel["required"] = ["id", "source", "row", "column"]
     expected = {"type": ["integer", "null"], "minimum": 0}
     edit = {**project, "grid": grid, "panels": {"type": "array", "minItems": 1, "maxItems": 256, "items": panel},
