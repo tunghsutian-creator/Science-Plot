@@ -80,7 +80,11 @@ def source_value(document: dict[str, Any], target: str, *, root: Path | None = N
 
 
 def source_descriptor(document: dict[str, Any], target: str, *, root: Path | None = None) -> dict[str, Any]:
-    current = source_value(document, target, root=root)
+    return source_value_descriptor(document, source_value(document, target, root=root))
+
+
+def source_value_descriptor(document: dict[str, Any], current: dict[str, Any]) -> dict[str, Any]:
+    """Describe an already-read source group using the same admission schema."""
     schemas = [_frozen_schema(item) for item in current["unit_context_bindings"]]
     # New explicit selector context is accepted in the owner's existing shape;
     # fresh original facts and the unchanged graph are still checked at admission.
@@ -89,14 +93,15 @@ def source_descriptor(document: dict[str, Any], target: str, *, root: Path | Non
     contexts = {"type": "array", "minItems": len(current["unit_context_bindings"]),
                 "maxItems": len(current["unit_context_bindings"]) or 256,
                 "uniqueItems": True, "items": {"anyOf": schemas}}
-    complete = closed({"sha256": DIGEST, "bindings": closed({identifier: closed({
+    properties = {"sha256": DIGEST, "bindings": closed({identifier: closed({
         "metadata_confirmations": metadata_confirmations_schema()}) for identifier in current["bindings"]}),
-        "unit_context_bindings": contexts})
-    alternatives = [{**DIGEST, "description": "A current-SHA no-op or a single source without existing confirmations/context; otherwise submit the complete group."}, complete]
+        "unit_context_bindings": contexts}
+    required = list(properties)
     if _supports_replacement(document, current):
-        alternatives.append(closed({**complete["properties"], "replacement_path": {
-            "type": "string", "pattern": "^/", "description": "A separate original file for the same table and coordinates. The new version requires review."}}))
-    return {"value_schema": {"oneOf": alternatives}, "risk": "scientific"}
+        properties["replacement_path"] = {
+            "type": "string", "pattern": "^/", "description": "A separate original file for the same table and coordinates. The new version requires review."}
+    bare_sha = {**DIGEST, "description": "A current-SHA no-op or a single source without existing confirmations/context; otherwise submit the complete group."}
+    return {"value_schema": {"oneOf": [bare_sha, closed(properties, required)]}, "risk": "scientific"}
 
 
 def _supports_replacement(document: dict[str, Any], current: dict[str, Any]) -> bool:
@@ -163,7 +168,7 @@ def prepare_source_revision(document: dict[str, Any], target: str, value: Any, *
     """Mutate only the isolated candidate, after validating the complete group."""
     path, sources = source_group(document, target)
     before = source_value(document, target, root=root)
-    validate_wire(value, source_descriptor(document, target, root=root)["value_schema"], code="managed_source_hash_invalid")
+    validate_wire(value, source_value_descriptor(document, before)["value_schema"], code="managed_source_hash_invalid")
     replacement = value.get("replacement_path") if isinstance(value, dict) else None
     if isinstance(value, str):
         if value == before["sha256"]:

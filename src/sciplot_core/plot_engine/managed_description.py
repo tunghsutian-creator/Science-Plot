@@ -10,7 +10,7 @@ from .backend import PlotBackend
 from .description_scope import edit_target_summary
 from .errors import EngineError
 from .external_mutation import authority_status
-from .managed_source_revision import source_descriptor, source_value
+from .managed_source_revision import source_descriptor, source_value, source_value_descriptor
 
 
 def describe_managed(root: Path, head: dict[str, Any], result: dict[str, Any], backend: PlotBackend, *,
@@ -156,8 +156,9 @@ def _scoped_description(result: dict[str, Any], document: dict[str, Any], bindin
     compact["edit_target"] = target
     compact["edit_property"] = property_name
     if property_name == "source.sha256":
-        descriptor = source_descriptor(document, target, root=root)
-        compact["current_value"] = source_value(document, target, root=root)
+        current = source_value(document, target, root=root)
+        descriptor = source_value_descriptor(document, current)
+        compact["current_value"] = current
         compact["target_context"] = {"sources": [{key: source[key] for key in ("source_id", "path", "sha256", "table_selection")}
             for source in document["scientific"]["data_sources"] if source["source_id"] in compact["current_value"]["bindings"]]}
         compact["figure_edit_contract" if spec is not None else "object_edit_contract"] = {target: {property_name: descriptor}}

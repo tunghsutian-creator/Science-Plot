@@ -143,7 +143,7 @@ def test_stale_source_edit_has_an_actionable_scientific_step_without_parsing(tmp
 def test_source_contract_reads_only_its_frozen_binding_not_unrelated_cas_or_raw_tables(
         tmp_path, monkeypatch, figure, stored_binding):
     from sciplot_core.plot_document import seal_document
-    from sciplot_core.plot_engine import content_store, managed_sources
+    from sciplot_core.plot_engine import content_store, managed_source_revision, managed_sources
 
     service, root, document = _service(tmp_path, monkeypatch, figure=figure)
     source = document["scientific"]["data_sources"][0]
@@ -160,7 +160,8 @@ def test_source_contract_reads_only_its_frozen_binding_not_unrelated_cas_or_raw_
     before_document = deepcopy(compact)
     files = {path: path.read_bytes() for path in (root / "head.json", Path(source["path"]),
                                                   *sorted((root / "content").iterdir()))}
-    reads = []
+    reads, lookups = [], []
+    read_binding = managed_source_revision._binding
     from sciplot_core.project_lifecycle import content_references
     verified_bytes = content_references._verified_bytes
 
@@ -169,9 +170,14 @@ def test_source_contract_reads_only_its_frozen_binding_not_unrelated_cas_or_raw_
         reads.append(reference["sha256"])
         return verified_bytes(plot_root, reference, read_snapshot=read_snapshot)
 
+    def count_binding(document, root):
+        lookups.append(root)
+        return read_binding(document, root)
+
     def forbidden(*_args, **_kwargs):
         raise AssertionError("Description loaded raw tables or expanded unrelated scientific payloads")
 
+    monkeypatch.setattr(managed_source_revision, "_binding", count_binding)
     monkeypatch.setattr(content_references, "_verified_bytes", binding_only)
     monkeypatch.setattr(content_store, "resolve_document_content", forbidden)
     monkeypatch.setattr(managed_sources, "load_sources", forbidden)
@@ -180,14 +186,16 @@ def test_source_contract_reads_only_its_frozen_binding_not_unrelated_cas_or_raw_
     for selector in ({"scope": "summary"}, {"scope": "edit", "target": "scale:x", "property": "scale.domain"}
                      if figure else {"scope": "edit", "target": "series:A", "property": "style.line.width"}):
         service.describe(root, description=selector)
-        assert reads == []
+        assert reads == lookups == []
     contract_key = "figure_edit_contract" if figure else "object_edit_contract"
     edit = service.describe(root, description={"scope": "edit", "target": target, "property": "source.sha256"})
     assert edit[contract_key] == {target: {"source.sha256": expected_descriptor}}
     assert edit["current_value"] == expected_value
-    assert bool(reads) == stored_binding
+    assert len(reads) == int(stored_binding)
+    assert lookups == [root]
     reads.clear()
     assert service.describe(root)[contract_key][target]["source.sha256"] == expected_descriptor
-    assert bool(reads) == stored_binding
+    assert len(reads) == int(stored_binding)
+    assert lookups == [root, root]
     assert compact == before_document
     assert {path: path.read_bytes() for path in files} == files

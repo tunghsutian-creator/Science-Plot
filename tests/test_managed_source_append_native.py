@@ -18,6 +18,7 @@ from test_managed_source_append import append_request
 
 from sciplot_core._paths import REPO_ROOT
 from sciplot_core.foundation.file_hashing import file_sha256
+from sciplot_core.plot_document.validation import validate_wire
 from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.plot_engine.storage import load_head, transaction_path
 from sciplot_core.project_lifecycle.context import repository_scope
@@ -69,8 +70,8 @@ def test_public_source_replacement_reviews_same_curve_without_overwriting_either
     target = 'source:' + original['source_id']
     contract = _cli(tmp_path, 'describe', plot,
                     arguments=('--scope', 'edit', '--target-id', target, '--property', 'source.sha256'))
-    descriptor = contract['figure_edit_contract'][target]['source.sha256']
-    assert any('replacement_path' in shape.get('required', []) for shape in descriptor['value_schema']['oneOf'])
+    schema = contract['figure_edit_contract'][target]['source.sha256']['value_schema']
+    validate_wire(contract['current_value'], schema, code='descriptor_invalid')
 
     def replace(path, key, revision=0):
         value = deepcopy(contract['current_value'])
@@ -78,6 +79,7 @@ def test_public_source_replacement_reviews_same_curve_without_overwriting_either
         value.update(replacement_path=str(path), sha256=file_sha256(path))
         for member in value['unit_context_bindings']:
             member.update(source_path=str(path), source_sha256=value['sha256'])
+        validate_wire(value, schema, code='descriptor_invalid')
         return {'plot_id': before['document']['plot_id'], 'base_revision': revision, 'idempotency_key': key,
                 'intent_class': 'scientific',
                 'changes': [{'op': 'set', 'target': [target], 'property': 'source.sha256', 'value': value}]}
