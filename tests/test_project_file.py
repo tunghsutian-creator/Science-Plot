@@ -199,6 +199,14 @@ def test_publication_failure_before_and_after_replace(tmp_path, monkeypatch):
     with pytest.raises(FileExistsError):
         create_project_file(archive, store, expected_generation=generation)
     assert file_sha256(archive) == original.sha256
+    assert stat.S_IMODE(archive.stat().st_mode) == 0o600
+    with open_project_file(archive) as stale:
+        archive.chmod(0o640)
+        with pytest.raises(ProjectConflict, match="changed since open"):
+            stale.save(expected_generation=generation)
+    shared = archive.stat()
+    assert stat.S_IMODE(shared.st_mode) == 0o640
+    assert file_sha256(archive) == original.sha256
 
     replace = project_file.os.replace
     fsync = project_file.os.fsync
@@ -220,7 +228,19 @@ def test_publication_failure_before_and_after_replace(tmp_path, monkeypatch):
             raise OSError("after replace")
         return fsync(fd)
 
+    def fail_permission_change(fd, mode):
+        if mode == 0o640:
+            raise PermissionError("simulated denied project mode change")
+        return chmod(fd, mode)
+
+    chmod = project_file.os.fchmod
     with open_project_file(archive) as session:
+        with monkeypatch.context() as local:
+            local.setattr(project_file.os, "fchmod", fail_permission_change)
+            with pytest.raises(ProjectStoreError, match="preserve.*permissions"):
+                session.save(expected_generation=generation)
+        assert archive.stat().st_ino == shared.st_ino
+        assert stat.S_IMODE(archive.stat().st_mode) == 0o640
         with monkeypatch.context() as local:
             local.setattr(project_file.os, "replace", fail_before)
             with pytest.raises(OSError, match="before replace"):
@@ -240,6 +260,10 @@ def test_publication_failure_before_and_after_replace(tmp_path, monkeypatch):
             local.setattr(project_file.os, "replace", observe_replace)
             assert session.save(expected_generation=generation) == receipt
         assert publications == [archive.name]
+    saved = archive.stat()
+    assert saved.st_ino != shared.st_ino
+    assert (saved.st_uid, saved.st_gid) == (shared.st_uid, shared.st_gid)
+    assert stat.S_IMODE(saved.st_mode) == 0o640
     with open_project_file(archive) as reopened:
         assert reopened.store.snapshot()["generation"] == generation
 
