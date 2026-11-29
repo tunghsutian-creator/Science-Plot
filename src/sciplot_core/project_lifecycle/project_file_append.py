@@ -1,11 +1,11 @@
-"""Save independent ordinary XY figures through the standalone archive owner."""
+"""Save admitted Managed figures through the standalone archive owner."""
 
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
 from sciplot_core.foundation.writer_lease import WriterLeaseBusy, WriterLeaseChanged
-from sciplot_core.plot_engine.contracts import validate_create
+from sciplot_core.plot_engine.contracts import PROJECT_FILE_RULES, validate_create
 from sciplot_core.project_store.errors import ProjectConflict
 from sciplot_core.project_store.io import STORE
 from sciplot_core.project_store.repository import FileProjectStore
@@ -21,10 +21,11 @@ from .project_file import ProjectFileSaveUnconfirmed, create_project_file, open_
 from .targets import ManagedCreationLocation
 
 
-def _admit_xy(request: dict[str, Any]) -> dict[str, Any]:
+def _admit_project_figure(request: dict[str, Any]) -> dict[str, Any]:
     request = validate_create(request)
-    if request.get("rule_id") != "ordinary_xy" or request.get("storage") != "project_store_v2":
-        raise EngineError("project_file_append_unsupported", "Supply a resolved ordinary XY Managed creation request.")
+    if request.get("rule_id") not in PROJECT_FILE_RULES or request.get("storage") != "project_store_v2":
+        raise EngineError("project_file_append_unsupported", "Supply a resolved archive-supported Managed creation request.",
+                          supported_rules=list(PROJECT_FILE_RULES))
     return request
 
 
@@ -81,7 +82,7 @@ def _result(kind: str, status: str, path: Path, project_id: str, generation: str
 def project_file_create_xy(path: Path, request: dict[str, Any], *,
                            capabilities: dict[str, Any] | None) -> dict[str, Any]:
     """Build the first figure in private storage and publish one new file."""
-    request = _admit_xy(request)
+    request = _admit_project_figure(request)
     key = "project-file-create:" + request["idempotency_key"]
     kind = "sciplot_project_file_create"
     if path.exists():
@@ -120,7 +121,7 @@ def project_file_create_xy(path: Path, request: dict[str, Any], *,
 def project_file_append_xy(path: Path, request: dict[str, Any], *, expected_generation: str,
                            capabilities: dict[str, Any] | None) -> dict[str, Any]:
     """Seal one new figure in a private Store batch and publish the accepted generation."""
-    request = _admit_xy(request)
+    request = _admit_project_figure(request)
 
     with open_project_file(path) as session:
         store = session.store

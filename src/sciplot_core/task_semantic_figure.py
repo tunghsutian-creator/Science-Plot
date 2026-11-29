@@ -317,7 +317,10 @@ def _compose(state: dict[str, Any], records: list[dict[str, Any]], sources: list
     request = {"idempotency_key": key, "template_definition": {"kind": "sciplot_figure_template", "schema_version": 2,
                    "template_id": template, "figure_spec": figure}, "data_binding": binding,
                "rule_id": state["semantic_plan"]["resolved_rule_id"]}
-    if request["rule_id"] == "ordinary_xy" or state.get("creation_admission", {}).get("route") == "managed_plot":
+    from sciplot_core.task_semantic_contract import archive_task_target
+
+    if (request["rule_id"] == "ordinary_xy" or archive_task_target(state["request"])
+            or state.get("creation_admission", {}).get("route") == "managed_plot"):
         # Both ordinary XY entry shapes use the Store; the task delivers its
         # requested files separately. Resume continues the saved wire unchanged.
         request["storage"] = "project_store_v2"

@@ -2,6 +2,7 @@
 from typing import Any
 
 from sciplot_core.plot_document.schema import closed, figure_formats_schema
+from sciplot_core.plot_engine.contracts import PROJECT_FILE_RULES
 
 
 def block_selection_schema() -> dict[str, Any]:
@@ -71,9 +72,9 @@ def semantic_request_schema() -> dict[str, Any]:
                    "formats": {**figure_formats_schema(require_pdf=True),
                                "description": "Deliver only the selected files (PDF, optionally 300 dpi TIFF); omitted retains the native snapshot."},
                    "project_file": {"type": "string", "minLength": 1,
-                                    "description": "New .sciplot file for the first ordinary XY figure. Save only; does not export."},
+                                    "description": "New .sciplot file for an ordinary XY or registered rheology frequency figure. Save only; does not export."},
                    "append_to": {"type": "string", "minLength": 1,
-                                 "description": "Existing .sciplot file for one independent ordinary XY figure. Save only; does not export."},
+                                 "description": "Existing .sciplot file for one independent ordinary XY or registered rheology frequency figure. Save only; does not export."},
                    "expected_generation": {"type": "string", "minLength": 1,
                                             "description": "Generation read from project_open for the existing .sciplot file."},
                    "choose_columns": {"const": True, "description": "Ask which exact observed FTIR blocks to overlay before creating a plot."},
@@ -83,7 +84,7 @@ def semantic_request_schema() -> dict[str, Any]:
     incompatible = [{"required": [key]} for key in ("out", "formats", "choose_columns")]
     save_only = {
         "not": {"anyOf": incompatible},
-        "properties": {"intent": {"properties": {"rule_id": {"const": "ordinary_xy"}}}},
+        "properties": {"intent": {"properties": {"rule_id": {"enum": list(PROJECT_FILE_RULES)}}}},
     }
     schema["dependentSchemas"] = {"append_to": save_only, "project_file": {
         **save_only, "not": {"anyOf": [*incompatible, {"required": ["append_to"]}]},
