@@ -98,7 +98,13 @@ def main() -> int:
 
             window = PlotEditor(path, socket_path=None, timeout=600)
         except EngineError as error:
-            if error.reason_code == "project_file_figure_unsupported":
+            if error.reason_code == "path_not_found":
+                detail = "找不到项目文件或保存的项目内容。如果文件已移动，请从新位置重新打开。"
+            elif error.reason_code == "project_file_access_denied":
+                detail = "请检查项目文件的读取权限，以及 SciPlot 是否能使用临时文件夹，再重新打开。"
+            elif error.reason_code == "project_file_invalid":
+                detail = "请打开有效的 .sciplot 项目文件，不要打开替身或链接。"
+            elif error.reason_code == "project_file_figure_unsupported":
                 detail = "这个项目的图格式暂不支持在这里查看。"
             else:
                 detail = "无法读取这个项目。请检查文件是否存在，以及是否为有效的 .sciplot 项目。"
