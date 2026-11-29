@@ -9,7 +9,6 @@ from sciplot_core.plot_document.validation import validate_wire
 _KEY = {"type": "string", "minLength": 1, "maxLength": 128}
 _REVISION = {"type": "integer", "minimum": 0}
 _PATH = {"type": "string", "minLength": 1, "pattern": "^/"}
-PROJECT_FILE_RULES = ("ordinary_xy", "rheology_frequency_sweep")
 
 
 def create_schema() -> dict[str, Any]:

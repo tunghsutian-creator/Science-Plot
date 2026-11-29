@@ -1,8 +1,7 @@
 """Small semantic creation intents; scientific documents retain their existing authority."""
 from typing import Any
 
-from sciplot_core.plot_document.schema import closed, figure_formats_schema
-from sciplot_core.plot_engine.contracts import PROJECT_FILE_RULES
+from sciplot_core.plot_document.schema import PROJECT_FILE_RULES, closed, figure_formats_schema
 
 
 def block_selection_schema() -> dict[str, Any]:
