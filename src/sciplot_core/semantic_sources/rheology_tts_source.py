@@ -189,10 +189,8 @@ def _read_tts_interval(
             "storage_modulus_Pa": row["storage_modulus"],
             "loss_modulus_Pa": row["loss_modulus"],
             "tan_delta": row["loss_modulus"] / row["storage_modulus"],
-            "complex_viscosity_Pa_s": math.hypot(
-                row["storage_modulus"], row["loss_modulus"]
-            )
-            / row["x"],
+            # Use the shared sweep's G* in Pa before any mPa·s scaling.
+            "complex_viscosity_Pa_s": row["complex_modulus"] / row["x"],
         }
         for original, key in (
             ("temperature", "temperature_C"),

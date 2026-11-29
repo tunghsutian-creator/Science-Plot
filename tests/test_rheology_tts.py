@@ -99,9 +99,18 @@ def _request(
     }
 
 
-def test_exact_horizontal_model_recovers_ea_and_retains_every_point(tmp_path):
+def test_exact_horizontal_model_recovers_ea_and_retains_every_point(tmp_path, monkeypatch):
     request = _request(tmp_path)
-    result = analyze_tts_request(request)
+    real_hypot = math.hypot
+    evaluations = []
+
+    def record_hypot(storage, loss):
+        evaluations.append((storage, loss))
+        return real_hypot(storage, loss)
+
+    with monkeypatch.context() as probe:
+        probe.setattr(math, "hypot", record_hypot)
+        result = analyze_tts_request(request)
     sample = result["tts_samples"][0]
     assert sample["arrhenius"]["Ea_app_kJ_mol"] == pytest.approx(80, abs=1e-6)
     assert sample["arrhenius"]["R_squared"] == pytest.approx(1, abs=1e-12)
@@ -127,14 +136,21 @@ def test_exact_horizontal_model_recovers_ea_and_retains_every_point(tmp_path):
     assert result["excluded_blocks"][0]["test"] == "unrelated sample"
     assert result["excluded_blocks"][0]["point_count"] == 1
     assert sample["selected_test"] == "Original Test"
+    # Each original row's magnitude is calculated by the shared sweep owner
+    # once. TTS reports Pa s directly, not a round trip through mPa s.
+    frequency = result["frequency_samples"][0]["block"]
+    blocks = [frequency, *sample["blocks"]]
+    assert len(evaluations) == sum(block["point_count"] for block in blocks + result["excluded_blocks"])
+    for block in blocks:
+        for point in block["points"]:
+            assert point["complex_viscosity_Pa_s"] == (
+                real_hypot(point["storage_modulus_Pa"], point["loss_modulus_Pa"])
+                / point["omega_rad_s"]
+            )
     # Im(eta*) in the original is not the magnitude of complex viscosity.
-    point = result["frequency_samples"][0]["block"]["points"][0]
-    assert point["complex_viscosity_Pa_s"] == pytest.approx(
-        math.hypot(point["storage_modulus_Pa"], point["loss_modulus_Pa"])
-        / point["omega_rad_s"]
-    )
-    assert point["complex_viscosity_Pa_s"] != pytest.approx(
-        point["storage_modulus_Pa"] / point["omega_rad_s"]
+    first = frequency["points"][0]
+    assert first["complex_viscosity_Pa_s"] != pytest.approx(
+        first["storage_modulus_Pa"] / first["omega_rad_s"]
     )
     assert result["sources"][0]["sha256"]
 
