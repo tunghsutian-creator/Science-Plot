@@ -247,13 +247,16 @@ def test_generated_dsc_metrics_never_assign_transition_identity(tmp_path: Path) 
 @pytest.mark.comprehensive
 def test_generated_temperature_native_delivers_exact_two_metric_documents(tmp_path: Path) -> None:
     from sciplot_core import workflow
+    from sciplot_core.batch.review_index import write_review_index
+
     source = temperature_source(tmp_path / "raw")
     before = {p.name: p.read_bytes() for p in source.iterdir()}
     output = tmp_path / "output"
     request = tmp_path / "request.json"
     request.write_text(json.dumps({"input": str(source), "output": str(output), "rule_id": "rheology_temperature_sweep",
                                    "template": "point_line", "explicit_template_selection": True,
-                                   "explicit_render_option_keys": [], "exports": ["pdf", "tiff_300"]}))
+                                   "explicit_render_option_keys": [], "exports": ["pdf", "tiff_300"],
+                                   "review_notes": ['核对 <G′> & "温度"']}))
     manifest = workflow.run_request(request)
     plan = ResolvedFigurePlan.from_payload(manifest["resolved_figure_plan"])
     assert plan.selected_figure_ids == ("storage_modulus_vs_temperature", "tan_delta_vs_temperature")
@@ -262,3 +265,16 @@ def test_generated_temperature_native_delivers_exact_two_metric_documents(tmp_pa
     assert len(manifest["result"]["exports"]) == 4
     assert all(Path(item["path"]).stat().st_size > 0 for item in manifest["result"]["exports"])
     assert {p.name: p.read_bytes() for p in source.iterdir()} == before
+
+    report = (output / "review.html").read_text(encoding="utf-8")
+    assert "<title>SciPlot Review</title>" in report
+    assert "核对 &lt;G′&gt; &amp; &quot;温度&quot;" in report
+    assert 'href="revision_brief.md"' in report
+    assert (output / "revision_brief.md").is_file()
+    assert manifest["figures"]
+    for figure in map(Path, manifest["figures"]):
+        assert f'href="{figure.relative_to(output).as_posix()}"' in report
+
+    write_review_index(tmp_path, manifest={"runs": [{"output": manifest["output"]}]})
+    batch_report = (tmp_path / "review_index.html").read_text(encoding="utf-8")
+    assert 'href="output/review.html"' in batch_report
