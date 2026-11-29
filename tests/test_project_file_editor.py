@@ -470,6 +470,7 @@ def test_standalone_editor_and_cli_save_major_ticks_in_the_same_relocated_archiv
     window = PlotEditor(moved, socket_path=None, timeout=75)
     window.show()
     try:
+        assert window.figures.isHidden()
         choose_ticks()
         assert window.label.text() == "" and "自动" in window.label.placeholderText()
         edit("2，6，9", save=False)
@@ -499,13 +500,35 @@ def test_standalone_editor_and_cli_save_major_ticks_in_the_same_relocated_archiv
         confirmed = cli_edit("apply")
         assert (confirmed["status"], confirmed["revision"], confirmed["current_revision"]) == ("already_saved", 2, 3)
         assert file_sha256(moved) == newest and list(destination.iterdir()) == [moved]
+
+        # The other client adds a figure while Finder still shows the first.
+        incoming = root / "incoming.csv"
+        incoming.write_text("Temperature,Heat Flow\nC,W/g\nSample B,Sample B\n40,0.4\n46,-0.1\n55,0.2\n")
+        with open_project_file(moved) as session:
+            current_generation = session.opened_generation
+        result = subprocess.run([cli, "task", "create", incoming, "--x", "temperature", "--y", "heat_flow",
+                                "--append-to", moved, "--expected-generation", current_generation, "--json"],
+                                capture_output=True, text=True, timeout=75)
+        assert result.returncode == 0, result.stdout + result.stderr
+        added = json.loads(result.stdout)["result"]
+        appended_hash = file_sha256(moved)
+        click(window.refresh)
+        assert window.figures.isVisible()
+        assert window.figures.currentData() == created["plot_id"]
+        assert (window.summary["plot_id"], window.summary["revision"]) == (created["plot_id"], 3)
+        assert window.summary["scientific_hash"] == created["scientific_hash"]
+        window.figures.setCurrentIndex(window.figures.findData(added["plot_id"]))
+        assert (window.summary["plot_id"], window.summary["revision"]) == (added["plot_id"], 0)
+        assert window.summary["scientific_hash"] == added["scientific_hash"]
+        assert file_sha256(moved) == appended_hash and list(destination.iterdir()) == [moved]
     finally:
         window.close()
         QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
 
     with open_project_file(moved) as session:
-        [(source_id, versions)] = session.store.snapshot()["sources"].items()
-        assert session.store.resolve_source(source_id, next(iter(versions))).read_bytes() == source
+        saved_sources = [session.store.resolve_source(source_id, version).read_bytes()
+                         for source_id, versions in session.store.snapshot()["sources"].items() for version in versions]
+        assert len(saved_sources) == 2 and source in saved_sources and incoming.read_bytes() in saved_sources
     assert all(not path.exists() for path in views)
 
 

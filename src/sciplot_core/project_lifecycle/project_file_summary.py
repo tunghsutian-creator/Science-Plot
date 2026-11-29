@@ -45,18 +45,29 @@ def project_file_read_session(path: Path) -> Iterator[ProjectFileSession]:
         yield session
 
 
-def saved_project_file_figure(
-    session: ProjectFileSession, figure_id: str | None, *, exact_plot_id: bool = False
-) -> tuple[AttachedProjectRepository, dict[str, Any]]:
-    """Select one committed figure from an already verified file session."""
+def saved_project_file_entries(session: ProjectFileSession) -> list[dict[str, Any]]:
+    """Read the figure index of an already verified file session."""
     try:
-        entries = list(read_index(session.store)["attachments"].values())
+        return list(read_index(session.store)["attachments"].values())
     except FileNotFoundError as exc:
         raise EngineError("path_not_found", "The specified .sciplot file or its saved state was not found.",
                           action="check_project_file") from exc
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise EngineError("project_file_invalid", "Open a valid, regular .sciplot project file, not a symbolic alias.",
                           action="check_project_file") from exc
+
+
+def figure_choices(entries: list[dict[str, Any]]) -> list[dict[str, str]]:
+    return [{key: entry[key] for key in ("figure_id", "plot_id")} for entry in entries]
+
+
+def saved_project_file_figure(
+    session: ProjectFileSession, figure_id: str | None, *, exact_plot_id: bool = False,
+    entries: list[dict[str, Any]] | None = None,
+) -> tuple[AttachedProjectRepository, dict[str, Any]]:
+    """Select one committed figure from an already verified file session."""
+    if entries is None:
+        entries = saved_project_file_entries(session)
     matches = [entry for entry in entries if figure_id in (None, entry["plot_id"])
                or (not exact_plot_id and figure_id == entry["figure_id"])]
     if len(matches) != 1:
@@ -66,9 +77,9 @@ def saved_project_file_figure(
         else:
             code = "project_file_figure_ambiguous"
             message = "Choose one exact saved plot or figure ID."
-        choices = [{key: entry[key] for key in ("figure_id", "plot_id")} for entry in matches or entries]
         raise EngineError(code, message, action="select_figure", project_id=session.project_id,
-                          project_file=str(session.path), generation=session.opened_generation, figures=choices)
+                          project_file=str(session.path), generation=session.opened_generation,
+                          figures=figure_choices(matches or entries))
 
     attachment = Attachment(session.store, matches[0])
     owner = AttachedProjectRepository(attachment)
