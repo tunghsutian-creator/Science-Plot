@@ -30,7 +30,7 @@ _DAILY_CONTRACTS: dict[str, tuple[str, dict[str, Any], str]] = {
     "sciplot_task_start": (
         "request",
         {"type": "object", "required": ["version", "action"]},
-        'Use request {version:1, action:"create", source:ABSOLUTE_PATH} for ordinary creation. For explicit coordinates, use sources and intent. To save ordinary XY without exporting, pass project_file for a new .sciplot or append_to with expected_generation from project_open. Otherwise optional formats selects PDF or PDF plus 300 dpi TIFF. Get exact request fields with task_capabilities(section="request", name=ACTION).',
+        'Use request {version:1, action:"create", source:ABSOLUTE_PATH} for ordinary creation. For explicit coordinates, use sources and intent. To save ordinary XY or registered rheology frequency without exporting, pass project_file for a new .sciplot or append_to with expected_generation from project_open. Otherwise optional formats selects PDF or PDF plus 300 dpi TIFF. Get exact request fields with task_capabilities(section="request", name=ACTION).',
     ),
     "sciplot_task_resume": (
         "response", {"type": "object", "minProperties": 1},
@@ -44,7 +44,7 @@ _DAILY_CONTRACTS: dict[str, tuple[str, dict[str, Any], str]] = {
         "request",
         {"type": "object", "required": ["idempotency_key", "template_definition", "data_binding", "rule_id", "storage"],
          "properties": {"rule_id": {"const": "ordinary_xy"}, "storage": {"const": "project_store_v2"}}},
-        "Use the confirmed ordinary XY task's frozen managed_request from its task.json. Keep the request and idempotency_key unchanged on retry.",
+        "Use the confirmed archive-supported Managed task's frozen managed_request from its task.json. Keep the request and idempotency_key unchanged on retry.",
     ),
 }
 
@@ -144,13 +144,13 @@ def tool_definitions(profile: ToolProfile = "expert") -> list[Tool]:
         object_schema(trace, ["scope", "target"]),
         object_schema({**trace, "point_start": range_index, "point_end": range_index},
                       ["scope", "target", "point_start", "point_end"]),
-    ], "description": "curve_trace reads an exact ordinary .sciplot layer from the archive. Omit the range for count and first/last points. Supply both indices for a zero-based half-open range of at most 100 bound points, with original physical rows and stored mapped values."}
+    ], "description": "curve_trace reads an exact original-column .sciplot layer from the archive. Omit the range for count and first/last points. Supply both indices for a zero-based half-open range of at most 100 bound points, with zero-based original table rows and stored mapped values."}
     semantic_plot = {"plot": {**semantic_path, "description": "Exact absolute plot target returned in plot_objects or project_open: a document directory or a supported bound native figure VSZ."}}
     add("plot_deliver", "Package an ordered list of exact current ManagedPlot revisions from directory-backed plots into a new native-snapshot delivery and ZIP. For standalone .sciplot files, use plot_export with the selected format instead. Reuses per-plot audited export and native Save, retains original source bytes, reports partial completion and resumes the identical request. Never replaces an existing destination or claims a portable ManagedPlot registry. Local semantic continuation and independent native editing remain distinct.",
         {"request": managed_delivery_schema()}, ["request"], idempotent=True)
-    add("project_open", "Open one existing saved figure. A known ManagedPlot or supported bound native suite object advertises summary/edit scopes and legal deltas in object_operations. A multi-figure suite requires figure_id or its exact returned VSZ. A .sciplot file opens with a read-only summary containing its current generation and exact plot_intent targets. For an ordinary XY .sciplot use description scope curve_trace and an exact curve ID to inspect sealed original observations, physical rows and columns, and stored mapped values without rendering. If ambiguous, the selection reply includes the generation and exact figure IDs. Archived legacy figures open read-only and require conversion for newer editing features. Unknown authority uses full open. Does not overwrite or promote native coverage.",
+    add("project_open", "Open one existing saved figure. A known ManagedPlot or supported bound native suite object advertises summary/edit scopes and legal deltas in object_operations. A multi-figure suite requires figure_id or its exact returned VSZ. A .sciplot file opens with a read-only summary containing its current generation and exact plot_intent targets. For ordinary XY and registered rheology frequency .sciplot curves with exact original X/Y columns, use description scope curve_trace and an exact curve ID to inspect sealed original observations and stored mapped values without rendering. Derived values are not original observations. If ambiguous, the selection reply includes the generation and exact figure IDs. Archived legacy figures open read-only and require conversion for newer editing features. Unknown authority uses full open. Does not overwrite or promote native coverage.",
         {"target": semantic_path, "figure_id": string, "description": open_description}, ["target"], idempotent=True)
-    add("project_file_append", "Append one independent figure to an existing .sciplot file. Use the confirmed ordinary XY task's frozen managed_request and the generation from project_open. A retry of the same request returns its saved plot. Open the new figure with next_step.arguments.",
+    add("project_file_append", "Append one independent figure to an existing .sciplot file. Use the confirmed archive-supported Managed task's frozen managed_request and the generation from project_open. A retry of the same request returns its saved plot. Open the new figure with next_step.arguments.",
         {"target": {**semantic_path, "description": "Exact existing .sciplot file."},
          "request": create_schema(), "expected_generation": {**string, "description": "Generation returned by project_open for this file."}},
         ["target", "request", "expected_generation"], idempotent=True, destructive=True)
@@ -205,7 +205,7 @@ def tool_definitions(profile: ToolProfile = "expert") -> list[Tool]:
     add("task_capabilities", "Read a small task capability index or one exact schema. Pass its contract_sha256 as expected_contract_sha256 when fetching sections; server validation remains complete.",
         {"section": {"enum": ["request", "response", "operations", "table_region", "common_edit", "paper_request", "semantic_intent"]}, "name": string,
          "expected_contract_sha256": sha, "full": {"type": "boolean"}}, [], read_only=True)
-    add("task_start", "Start one authorized local create/edit/export/update_source task. Semantic create uses sources+small intent, returns one original-source plan and scientific decisions; the program expands Binding/FigureSpec locally. Use project_file to save the first ordinary XY figure into a new .sciplot. For an existing file, use append_to and expected_generation from project_open. Neither exports. Answer source-bound column questions; inspect all returned source-update or edit candidate PNGs before resuming.",
+    add("task_start", "Start one authorized local create/edit/export/update_source task. Semantic create uses sources+small intent, returns one original-source plan and scientific decisions; the program expands Binding/FigureSpec locally. Use project_file to save the first ordinary XY or registered rheology frequency figure into a new .sciplot. For an existing file, use append_to and expected_generation from project_open. Neither exports. Answer source-bound column questions; inspect all returned source-update or edit candidate PNGs before resuming.",
         {"request": task_request_schema(), "task_dir": string, "full": full}, ["request"])
     common_schema = common_edit_schema()
     add("task_edit", "Execute exact common palette, typography or supported legend clauses through the existing plot transaction. Preserve data/scientific state. For recovery after a lost first reply, choose a stable task_dir before the first call and reuse it with identical intent. Existing pending/review/export continuations remain authoritative; unavailable properties are rejected.",

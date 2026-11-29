@@ -40,7 +40,7 @@ def register_plot_commands(subparsers: Any) -> None:
             action.add_argument("plot", type=Path)
         if name in {"open", "describe"}:
             action.add_argument("--scope", choices=("summary", "edit", "curve_trace") if name == "open" else ("summary", "edit"),
-                                help="Optional compact description; curve_trace is for ordinary .sciplot files.")
+                                help="Optional compact description; curve_trace checks original observations in supported .sciplot files.")
             action.add_argument("--target-id", help="Stable semantic target ID for edit or curve_trace.")
             action.add_argument("--property", help="Property name for --scope edit.")
         if name == "open":
