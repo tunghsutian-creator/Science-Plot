@@ -272,6 +272,64 @@ assert main() == 0
         assert result.returncode == 0, result.stderr
 
 
+def test_finder_reports_distinct_project_open_repairs(tmp_path: Path) -> None:
+    missing = tmp_path / "已移动.sciplot"
+    denied = tmp_path / "权限受限.sciplot"
+    invalid = tmp_path / "损坏.sciplot"
+    for path in (denied, invalid):
+        path.write_bytes(b"not an archive")
+    driver = """
+import sys
+from pathlib import Path
+from PyQt6.QtWidgets import QFileDialog, QMessageBox, QPushButton
+from distribution.macos.finder import FinderApplication, main
+from sciplot_core.project_lifecycle import project_file_summary as owner
+
+missing, denied, invalid = map(Path, sys.argv[1:])
+sys.argv = ["sciplot"]
+open_project_file = owner.open_project_file
+def open_with_denial(path):
+    if path == denied:
+        raise PermissionError("private temporary path")
+    return open_project_file(path)
+owner.open_project_file = open_with_denial
+
+def start(self, arguments, show_empty):
+    assert not arguments
+    show_empty()
+FinderApplication.start = start
+
+def exercise(self):
+    empty, = self.topLevelWidgets()
+    choose, = (b for b in empty.findChildren(QPushButton) if b.text().startswith("打开"))
+    for path, repair in (
+        (missing, "从新位置重新打开"),
+        (denied, "读取权限"),
+        (invalid, "有效的 .sciplot 项目文件"),
+    ):
+        def selected(*args, **kwargs):
+            return str(path), ""
+        QFileDialog.getOpenFileName = selected
+        choose.click()
+        warning, = [w for w in self.topLevelWidgets() if isinstance(w, QMessageBox) and w.isVisible()]
+        assert repair in warning.text(), warning.text()
+        assert "private temporary path" not in warning.text()
+        assert empty.isVisible()
+        warning.close()
+    return 0
+
+FinderApplication.exec = exercise
+assert main() == 0
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", driver, str(missing), str(denied), str(invalid)],
+        capture_output=True, text=True, timeout=10, env=os.environ | {"QT_QPA_PLATFORM": "offscreen"},
+    )
+    assert result.returncode == 0, result.stderr
+    assert not missing.exists()
+    assert denied.read_bytes() == invalid.read_bytes() == b"not an archive"
+
+
 def test_build_refuses_a_checkout_without_compiled_veusz_helpers(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
