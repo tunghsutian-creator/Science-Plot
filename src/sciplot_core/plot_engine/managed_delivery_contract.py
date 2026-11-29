@@ -33,7 +33,13 @@ def normalize_request(value: Any) -> dict[str, Any]:
     request["out"] = str(canonical_path(Path(request["out"])))
     plots = set()
     for item in request["items"]:
-        item["plot"] = str(canonical_path(Path(item["plot"])))
+        plot = canonical_path(Path(item["plot"]))
+        if plot.suffix == ".sciplot" and plot.is_file():
+            raise EngineError("managed_delivery_project_file_unsupported",
+                              "Full paper packages require directory-backed Managed plots. For this saved project file, "
+                              "use selected plot export with its exact plot ID, revision, and a fresh output directory.",
+                              action="plot.export", plot=str(plot), plot_id=item["plot_id"], revision=item["revision"])
+        item["plot"] = str(plot)
         if item["plot"] in plots:
             raise EngineError("managed_delivery_duplicate_plot", "Select each ManagedPlot once.")
         plots.add(item["plot"])
