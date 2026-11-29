@@ -248,7 +248,9 @@ sciplot plot open FILE.sciplot --figure PLOT_ID --scope curve_trace \
 
 In MCP, call `sciplot_project_open` with the file and figure plus
 `description: {"scope":"curve_trace","target":"LAYER_ID","point_start":10,"point_end":15}`.
-Original rows and columns are zero-based physical indices. Original values
+Original columns are zero-based positions. Original rows are zero-based table
+records for CSV/TSV (not text-file line numbers) or worksheet rows for Excel.
+Original values
 are parsed numeric observations (not literal cell text); mapped values are
 the stored data after scientific transforms, not display pixels. Missing
 measurements stay null. The operation neither changes the project nor renders
