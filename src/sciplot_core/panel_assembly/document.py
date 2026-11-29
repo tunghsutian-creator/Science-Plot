@@ -76,9 +76,9 @@ def _resolve(document: dict[str, Any]) -> dict[str, Any]:
                    for panel in resolved["panels"]]}
 
 
-def validate_and_resolve(document: Any) -> tuple[dict[str, Any], dict[str, Any]]:
+def validate_and_resolve(document: Any, *, archive: bool = False) -> tuple[dict[str, Any], dict[str, Any]]:
     """Validate represented state and solve its physical layout once."""
-    _validate(dict(document) if isinstance(document, _AssemblyDocument) else document, document_schema())
+    _validate(dict(document) if isinstance(document, _AssemblyDocument) else document, document_schema(archive=archive))
     result = deepcopy(document) if isinstance(document, _AssemblyDocument) else _AssemblyDocument(deepcopy(document))
     integers = [result["version"], result["revision"], result["layout"]["rows"], result["layout"]["columns"]]
     integers += [panel[key] for panel in result["panels"] for key in ("row", "column", "row_span", "column_span")]

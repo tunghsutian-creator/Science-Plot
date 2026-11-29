@@ -691,6 +691,7 @@
       "tests/test_changed_verification.py::test_scientific_transaction_type_owner_adds_mypy_once[src/sciplot_core/native_settings.py]",
       "tests/test_changed_verification.py::test_scientific_transaction_type_owner_adds_mypy_once[src/sciplot_core/openai_provider/observations.py]",
       "tests/test_changed_verification.py::test_scientific_transaction_type_owner_adds_mypy_once[src/sciplot_core/panel_assembly/__init__.py]",
+      "tests/test_changed_verification.py::test_scientific_transaction_type_owner_adds_mypy_once[src/sciplot_core/panel_assembly/archive.py]",
       "tests/test_changed_verification.py::test_scientific_transaction_type_owner_adds_mypy_once[src/sciplot_core/panel_assembly/document.py]",
       "tests/test_changed_verification.py::test_scientific_transaction_type_owner_adds_mypy_once[src/sciplot_core/panel_assembly/errors.py]",
       "tests/test_changed_verification.py::test_scientific_transaction_type_owner_adds_mypy_once[src/sciplot_core/panel_assembly/export.py]",
@@ -5397,6 +5398,7 @@
       "tests/test_project_file_append.py::test_append_does_not_overwrite_an_archive_saved_after_it_opened",
       "tests/test_project_file_append.py::test_append_keeps_original_points_and_history_and_reopens_each_exact_plot",
       "tests/test_project_file_append.py::test_append_rejects_stale_generation_source_failure_and_old_format",
+      "tests/test_project_file_append.py::test_saved_same_archive_assembly_exports_exact_native_figures",
       "tests/test_project_file_editor.py::test_managed_editor_and_cli_share_axis_ticks_on_same_native_figure",
       "tests/test_project_file_editor.py::test_multi_figure_editor_opens_only_the_explicitly_selected_saved_plot",
       "tests/test_project_file_editor.py::test_project_file_editor_and_daily_mcp_share_one_archive",
@@ -11224,6 +11226,7 @@
       "tests/test_changed_verification.py::test_scientific_transaction_type_owner_adds_mypy_once[src/sciplot_core/native_settings.py]",
       "tests/test_changed_verification.py::test_scientific_transaction_type_owner_adds_mypy_once[src/sciplot_core/openai_provider/observations.py]",
       "tests/test_changed_verification.py::test_scientific_transaction_type_owner_adds_mypy_once[src/sciplot_core/panel_assembly/__init__.py]",
+      "tests/test_changed_verification.py::test_scientific_transaction_type_owner_adds_mypy_once[src/sciplot_core/panel_assembly/archive.py]",
       "tests/test_changed_verification.py::test_scientific_transaction_type_owner_adds_mypy_once[src/sciplot_core/panel_assembly/document.py]",
       "tests/test_changed_verification.py::test_scientific_transaction_type_owner_adds_mypy_once[src/sciplot_core/panel_assembly/errors.py]",
       "tests/test_changed_verification.py::test_scientific_transaction_type_owner_adds_mypy_once[src/sciplot_core/panel_assembly/export.py]",
@@ -21084,7 +21087,8 @@
       "tests/test_project_file_intent.py::test_relocated_semantic_xy_can_save_twice_across_installations",
       "tests/test_project_file_add_series.py::test_native_add_series_preserves_selected_plot_identity_and_independent_raw_grids",
       "tests/test_project_file_add_series.py::test_native_replace_series_preserves_other_layers_and_sealed_originals",
-      "tests/test_project_file_save_as.py::test_native_saved_edits_can_be_forked_without_copying_exact_review_artifacts"
+      "tests/test_project_file_save_as.py::test_native_saved_edits_can_be_forked_without_copying_exact_review_artifacts",
+      "tests/test_project_file_append.py::test_saved_same_archive_assembly_exports_exact_native_figures"
     ]
   },
   "private_failure_responsibilities": [

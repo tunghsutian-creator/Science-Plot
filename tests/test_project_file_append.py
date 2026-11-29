@@ -485,3 +485,103 @@ def test_public_append_uses_observed_generation_and_opens_new_plot(ordinary_arch
         finally:
             if socket.exists():
                 os.kill(read_owner(socket)["pid"], signal.SIGTERM)
+
+
+@pytest.mark.comprehensive
+def test_saved_same_archive_assembly_exports_exact_native_figures(ordinary_archive, capsys):
+    from importlib import import_module
+
+    import anyio
+
+    from sciplot_core.cli import main
+    from sciplot_core.mcp_server.server import Adapter
+    from sciplot_core.panel_assembly.schema import ARCHIVE_FIGURE_FIELDS
+
+    archive, first_id, incoming, request = ordinary_archive
+    with closing(PlotService()) as service:
+        first = service.open(archive, first_id)
+        second = service.append_project_file_xy(archive, request, expected_generation=first["generation"])
+    incoming.unlink()
+    panels = []
+    for column, plot in enumerate((first, second)):
+        panels.append({"id": f"panel:{column}", "row": 0, "column": column, "source":
+            {"kind": "archive_figure", "binding": {key: plot[key] for key in ARCHIVE_FIGURE_FIELDS}}})
+
+    with project_file.open_project_file(archive) as session:
+        original_members = session.store.observe_members(projection=False).selected["files"]
+    original = archive.read_bytes()
+    spec = {"grid": {"rows": 1, "columns": 2, "width_mm": 202, "height_mm": 100}, "panels": panels}
+    argv = ["compose", "archive-save", str(archive), "--spec", json.dumps(spec), "--json"]
+    output = archive.with_name("paper figures.pdf")
+
+    def cli(*argv):
+        code = main(list(argv))
+        captured = capsys.readouterr()
+        return code, json.loads(captured.out)
+
+    code, planned = cli(*argv, "--plan")
+    assert code == 0 and planned["status"] == "planned" and planned["revision"] == 0
+    assert archive.read_bytes() == original and not output.exists()
+    code, saved = cli(*argv)
+    assert code == 0 and saved["status"] == "saved" and saved["revision"] == 0
+    saved_bytes = archive.read_bytes()
+    assert saved_bytes != original
+    with project_file.open_project_file(archive) as session:
+        current_members = session.store.observe_members(projection=False).selected["files"]
+        assert all(current_members[name] == entry for name, entry in original_members.items())
+
+    # A path change must not invalidate plot sources belonging to this one file.
+    moved = archive.rename(archive.with_name("Renamed.sciplot"))
+
+    async def reopened():
+        result = await Adapter().call("sciplot_compose", {"request":
+            {"action": "archive-inspect", "project_file": str(moved)}})
+        assert not result.is_error and result.structured_content["source_validation"] == "current"
+        return result.structured_content
+
+    restored = anyio.run(reopened)
+    assert restored["panels"] == saved["panels"] and restored["revision"] == 0
+    assert moved.read_bytes() == saved_bytes
+    assert "sciplot-open-" not in json.dumps(restored) and "sha256" not in json.dumps(restored)
+    pdf_argv = ["compose", "archive-export-pdf", str(moved), "--expected-revision", "0", "--out"]
+    code, receipt = cli(*pdf_argv, str(output), "--json")
+    assert code == 0 and receipt["revision"] == 0
+    assert [item["evidence"]["source"] for item in receipt["panels"]] == [row["source"]["binding"] for row in panels]
+    assert all(item["evidence"]["publication_qa"] == "passed"
+               and item["evidence"]["physical_size"]["scale"] == 1.0 for item in receipt["panels"])
+    assert "sciplot-open-" not in json.dumps(receipt)
+    assert moved.read_bytes() == saved_bytes
+    pdf_bytes = output.read_bytes()
+    pymupdf = import_module("pymupdf")
+    with pymupdf.open(stream=pdf_bytes, filetype="pdf") as pdf:
+        assert len(pdf) == 1 and pdf[0].get_drawings() and not pdf[0].get_images()
+        assert {"a", "b"}.issubset(pdf[0].get_text().splitlines()) and "Cooling" in pdf[0].get_text()
+        assert not pdf.embfile_names()
+        for xref in range(1, pdf.xref_length()):
+            assert "sciplot-open-" not in pdf.xref_object(xref)
+            assert b"sciplot-open-" not in (pdf.xref_stream(xref) or b"")
+
+    code, exists = cli(*pdf_argv, str(output), "--json")
+    assert code == 1 and exists["reason_code"] == "assembly_output_exists"
+    assert output.read_bytes() == pdf_bytes and moved.read_bytes() == saved_bytes
+
+    _save_axis_revision(moved, second["plot_id"], "New source axis")
+    changed_bytes = moved.read_bytes()
+    rejected = moved.with_suffix(".rejected.pdf")
+    code, failure = cli(*pdf_argv, str(rejected), "--json")
+    assert code == 1 and failure["reason_code"] == "assembly_archive_source_stale"
+    assert failure["issues"][0]["plot_id"] == second["plot_id"]
+    assert not rejected.exists() and output.read_bytes() == pdf_bytes
+    code, stale = cli("compose", "archive-inspect", str(moved), "--json")
+    assert code == 0 and stale["source_validation"] == "stale"
+    assert len(stale["source_issues"]) == 1 and moved.read_bytes() == changed_bytes
+
+    # Only explicit replacement of the source in this revision changes the binding.
+    panels[1]["source"]["binding"] = stale["source_issues"][0]["current_source"]
+    rebind_argv = ["compose", "archive-save", str(moved), "--spec", json.dumps(spec), "--json", "--expected-revision", "0"]
+    code, rebound = cli(*rebind_argv)
+    assert code == 0 and rebound["revision"] == 1 and rebound["source_validation"] == "current"
+    assert rebound["panels"][0]["source"] == panels[0]["source"]
+    code, wrong_revision = cli(*pdf_argv, str(rejected), "--json")
+    assert code == 1 and wrong_revision["reason_code"] == "assembly_revision_conflict"
+    assert not rejected.exists() and output.read_bytes() == pdf_bytes

@@ -61,3 +61,28 @@ references are not automatically rebound. Custom outer panel letters use up to
 16 printable ASCII characters (empty hides, null means automatic); scientific
 labels inside plots retain their existing text contract. Font portability and
 journal acceptance require their own evidence. Original files stay unchanged.
+
+## Native figures in the same .sciplot
+
+For one layout saved in the project file itself, use the `archive-*` actions
+instead of an external layout filename or the directory `managed` reference.
+Read each figure with `plot open PROJECT.sciplot --figure EXACT_PLOT_ID --json`.
+Bind the returned `project_id`, `plot_id`, `revision`, `scientific_hash`, and
+`presentation_hash` under each panel’s `source.binding` with
+`source.kind="archive_figure"`. Use `compose capabilities --json` for the closed
+grid and panel fields. The spec contains `grid` and `panels`.
+
+```bash
+skill/scripts/sciplot compose archive-save PROJECT.sciplot --spec @layout.json --plan
+skill/scripts/sciplot compose archive-save PROJECT.sciplot --spec @layout.json
+skill/scripts/sciplot compose archive-inspect PROJECT.sciplot
+skill/scripts/sciplot compose archive-export-pdf PROJECT.sciplot --expected-revision 0 --out Figure.pdf
+```
+
+The first layout is revision 0. When replacing it, supply the inspected
+`--expected-revision` to `archive-save`. If a figure changed, inspect reports
+its stale panel and current token; bind that new token only when explicitly
+updating the layout. Export verifies exact current figures and writes only a
+new PDF, never an existing PDF or the project file. The same requests are
+available through `sciplot_compose`. Cross-file and historical-revision
+references are not supported in this mode.

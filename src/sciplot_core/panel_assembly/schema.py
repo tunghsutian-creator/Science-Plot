@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from sciplot_core.plot_document.schema import IDENTIFIER, closed
+from sciplot_core.plot_document.schema import DIGEST, IDENTIFIER, closed
 
 POSITIVE = {"type": "number", "exclusiveMinimum": 0}
 NONNEGATIVE = {"type": "number", "minimum": 0}
@@ -13,7 +13,16 @@ CROP = {"oneOf": [{"type": "null"}, {"type": "array", "minItems": 4, "maxItems":
     "items": {"type": "number", "minimum": 0, "maximum": 1}}]}
 
 
-def source_schema() -> dict[str, Any]:
+ARCHIVE_FIGURE_FIELDS = ("project_id", "plot_id", "revision", "scientific_hash", "presentation_hash")
+REVISION = {"type": "integer", "minimum": 0}
+
+
+def source_schema(*, archive: bool = False) -> dict[str, Any]:
+    if archive:
+        return closed({"kind": {"const": "archive_figure"}, "binding": closed({
+            "project_id": IDENTIFIER, "plot_id": IDENTIFIER, "revision": REVISION,
+            "scientific_hash": DIGEST, "presentation_hash": DIGEST,
+        })})
     path = {"type": "string", "minLength": 1, "maxLength": 4096}
     binding = {"type": "object", "minProperties": 1}
     return {"oneOf": [closed({"kind": {"const": kind}, **fields, "binding": binding})
@@ -22,17 +31,37 @@ def source_schema() -> dict[str, Any]:
                              ("image", {"path": path}))]}
 
 
-def panel_schema() -> dict[str, Any]:
-    return closed({"id": IDENTIFIER, "source": source_schema(), "row": INDEX, "column": INDEX,
-        "row_span": COUNT, "column_span": COUNT, "label": LABEL, "crop": CROP})
+def panel_schema(*, archive: bool = False) -> dict[str, Any]:
+    return closed({"id": IDENTIFIER, "source": source_schema(archive=archive), "row": INDEX, "column": INDEX,
+        "row_span": COUNT, "column_span": COUNT, "label": LABEL, "crop": {"type": "null"} if archive else CROP})
 
 
-def document_schema() -> dict[str, Any]:
+def layout_schema() -> dict[str, Any]:
+    return closed({"rows": COUNT, "columns": COUNT, "width_mm": POSITIVE, "height_mm": POSITIVE,
+                   "gap_x_mm": NONNEGATIVE, "gap_y_mm": NONNEGATIVE})
+
+
+def document_schema(*, archive: bool = False) -> dict[str, Any]:
     return closed({"kind": {"const": "sciplot_panel_assembly"}, "version": {"const": 1},
-        "revision": {"type": "integer", "minimum": 0},
-        "layout": closed({"rows": COUNT, "columns": COUNT, "width_mm": POSITIVE, "height_mm": POSITIVE,
-            "gap_x_mm": NONNEGATIVE, "gap_y_mm": NONNEGATIVE}),
-        "panels": {"type": "array", "maxItems": 256, "items": panel_schema()}})
+        "revision": REVISION, "layout": layout_schema(),
+        "panels": {"type": "array", "maxItems": 256, "items": panel_schema(archive=archive)}})
+
+
+def archive_requests(path: dict[str, Any]) -> list[dict[str, Any]]:
+    project = {"project_file": path}
+    grid = layout_schema()
+    grid["required"] = ["rows", "columns", "width_mm", "height_mm"]
+    panel = panel_schema(archive=True)
+    panel["properties"].pop("crop")
+    panel["required"] = ["id", "source", "row", "column"]
+    expected = {"type": ["integer", "null"], "minimum": 0}
+    edit = {**project, "grid": grid, "panels": {"type": "array", "minItems": 1, "maxItems": 256, "items": panel},
+            "expected_revision": expected, "plan_only": {"type": "boolean"}}
+    return [
+        closed({"action": {"const": "archive-save"}, **edit}, ["action", *project, "grid", "panels", "expected_revision"]),
+        closed({"action": {"const": "archive-inspect"}, **project}),
+        closed({"action": {"const": "archive-export-pdf"}, **project, "out": path, "expected_revision": REVISION}),
+    ]
 
 
 def operations_schema() -> dict[str, Any]:

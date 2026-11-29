@@ -121,10 +121,9 @@ studio code or its statistical/template toolkit was transplanted.
 
 ## Standalone project-file pilot
 
-The current public composition schema still accepts only directory-backed
-scientific references and image/PDF references. Do not pass a `.sciplot` to
-the directory-backed `managed` reference: its unpacked Store has no persistent
-host path, and the full-package native copy path is not valid for it.
+Do not pass a `.sciplot` to the directory-backed `managed` reference: its
+unpacked Store has no persistent host path, and the full-package native copy
+path is not valid for it.
 
 The PDF-only pilot used the existing read-only archive scope, managed
 scientific reflow and physical layout without converting sources to image
@@ -137,21 +136,39 @@ with the synthetic input removed. The export left both input archives
 unchanged. After an intentional saved revision change, the original selection
 was refused without publishing a new PDF or changing the prior result.
 
-The same reflow also worked for two figures inside one archive (about 11 s).
-Changing one figure advanced the container but did not invalidate the other
-figure's binding. A local-only trial wrote one layout member through the
-existing Store command and project-file save owners, closed and reopened the
-archive, then rendered from the recovered member. The save/reopen check took
-under one second and changed the container bytes without changing either
-figure's binding. Each panel token held only the project ID, plot ID, exact
-revision and scientific/presentation seals, not the archive SHA or any path.
-The first production increment can retain this same shape.
+## One editable layout in a standalone project file
 
-Reopen the layout and export only the vector PDF from the current exact
-bindings. Use explicit panel replacement to select a newer revision; never
-rewrite the layout or its sources during export. Keep opened Store paths and
-native panel derivatives in disposable staging. The output is a derivative
-PDF, not a standalone editable project or portable package. This rendering
-pilot does not establish a complete public layout lifecycle. Leave existing
-directory-backed package mode and external PDF use unchanged; defer cross-file
-source ownership, historical-revision re-export and interactive preview.
+Use `plot open PROJECT.sciplot --figure EXACT_PLOT_ID --json` to read each saved
+figure’s `project_id`, `plot_id`, `revision`, `scientific_hash` and
+`presentation_hash`. Supply those five exact fields as the panel source’s
+`binding`, with `source.kind` set to `archive_figure`. A spec contains a
+`grid` object (`rows`, `columns`, `width_mm`, `height_mm`, optional
+`gap_x_mm` and `gap_y_mm`) and a `panels` array. Each panel contains
+`id`, `source`, zero-based `row` and `column`, with optional `row_span`,
+`column_span` and `label`.
+
+```sh
+sciplot compose archive-save PROJECT.sciplot --spec @layout.json --plan
+sciplot compose archive-save PROJECT.sciplot --spec @layout.json
+sciplot compose archive-inspect PROJECT.sciplot
+sciplot compose archive-export-pdf PROJECT.sciplot --expected-revision 0 --out Figure.pdf
+```
+
+The JSON spec is input to the operation, not part of the deliverable.
+`archive-save --plan` resolves placement and verifies tokens without writing
+or rendering. The first save creates layout revision 0. To replace it, submit
+the complete layout with `--expected-revision` set to the revision returned by
+`archive-inspect`. The MCP `sciplot_compose` tool accepts the same actions and
+shape (`project_file` instead of `layout`, `grid` and `panels` at request root,
+`plan_only` to preview, `expected_revision: null` on first save).
+
+The layout is one Store member of the project file, not a sibling file. Saving
+the layout changes the container, not the figures. It stores no archive hash or
+host path as a source dependency, so moving the project file does not break its
+internal bindings. If a saved figure changes, inspect identifies the stale
+panel and its current figure token. Replacing the binding requires an explicit
+layout save; exporting never picks a newer figure or overwrites an existing
+PDF. The vector PDF is a derivative; the project keeps the native figures and
+editable placement. This entry does not support sources in other project
+files, historical-revision re-export, a GUI, or the full portable package.
+The directory-backed and image/PDF composition routes remain separate.
