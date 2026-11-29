@@ -18,9 +18,7 @@ from sciplot_core.foundation.text_values import (
 from sciplot_core.semantic_sources.impact_units import (
     _canonical_impact_unit, _impact_unit_candidate_from_header, _is_impact_metric, _validated_impact_unit,
 )
-from sciplot_core.source_tables import (
-    read_raw_table,
-)
+from sciplot_core.source_tables import read_raw_table
 
 from sciplot_core.semantic_sources.models import (
     ImpactReplicatePayload,
@@ -99,7 +97,7 @@ def require_same_impact_metric(
 
 
 @dataclass(frozen=True)
-class _WideImpactMetric:
+class _ImpactColumn:
     table: str
     header: str
     column: int
@@ -107,7 +105,7 @@ class _WideImpactMetric:
 
 def _wide_impact_columns(
     table_name: str, raw_table: pd.DataFrame,
-) -> Iterator[tuple[str, list[float], object, _WideImpactMetric]]:
+) -> Iterator[tuple[str, list[float], object, _ImpactColumn]]:
     if raw_table.shape[0] < 4:
         return
     selected: dict[str, tuple[str, int]] = {}
@@ -125,27 +123,69 @@ def _wide_impact_columns(
             physical_column = int(raw_table.columns[column])
             require_same_impact_metric(selected, table=table_name, sample=sample,
                                        header=header, column=physical_column)
-            yield sample, values, raw_table.iat[1, column], _WideImpactMetric(
+            yield sample, values, raw_table.iat[1, column], _ImpactColumn(
                 table_name, header, physical_column,
             )
 
 
-_CompactConditions = dict[str, tuple[str, Path, int]]
+@dataclass(frozen=True)
+class _ImpactGroupEvidence:
+    source: Path
+    metric: _ImpactColumn
+    sample: str
+    sheet: str = ""
+    condition: str | None = None
+    row: int | None = None
+
+    def identity(self) -> tuple[str, str, str | None, str]:
+        return self.sample, self.sheet, self.condition, _impact_metric_identity(self.metric.header)
+
+    def describe(self) -> str:
+        location = f"{self.source}, table {self.metric.table!r}, original sample {self.sample!r}"
+        if self.row is not None:
+            location += f", row {self.row}"
+        location += f", column {self.metric.column + 1} ({self.metric.header!r})"
+        if self.condition is not None:
+            location += f", Impact Condition {self.condition!r}"
+        return location
 
 
-def _read_impact_canonical_tables(
-    source: Path, *, conditions: _CompactConditions,
-) -> tuple[ImpactReplicatePayload, dict[str, _WideImpactMetric]]:
+_ParsedImpact = tuple[ImpactReplicatePayload, dict[str, _ImpactGroupEvidence]]
+
+
+def _require_compatible_groups(
+    sample: str, previous: _ImpactGroupEvidence, current: _ImpactGroupEvidence,
+) -> None:
+    if previous.identity() == current.identity():
+        return
+    if previous.source == current.source and previous.row is not None and current.row is not None:
+        locations = (
+            f"{current.source.name}, sample {sample!r}: original rows {previous.row} and {current.row} "
+            f"(Impact Conditions {previous.condition!r} and {current.condition!r})"
+        )
+    else:
+        locations = f"Sample {sample!r}: {previous.describe()} and {current.describe()}"
+    raise ImpactConditionConflict(
+        f"{locations} declare different metrics or conditions. "
+        "Select compatible original replicate rows or columns separately; no values were pooled."
+    )
+
+
+def _read_impact_canonical_tables(source: Path) -> _ParsedImpact:
     """Read three-label-row impact tables, preserving every workbook sheet."""
 
-    parsed: list[tuple[str, str, list[float], _WideImpactMetric]] = []
+    parsed: list[tuple[str, str, list[float], _ImpactColumn]] = []
     unit_candidates: list[object] = []
     for table_name, raw_table in _read_candidate_tables(source):
         if source.suffix.casefold() == ".csv" and _compact_condition_column(raw_table) is not None:
             # Explicit row metadata takes precedence over interpreting observations
             # as the three header rows of a wide replicate table.
-            return _read_impact_compact_table(source, conditions=conditions, raw=raw_table), {}
-        sheet_label = table_name.split(":", 1)[-1] if ":" in table_name else ""
+            return _read_impact_compact_table(source, raw=raw_table)
+        sheet_label = (
+            table_name.removeprefix(f"{source.stem}:")
+            if source.suffix.casefold() in {".xlsx", ".xls", ".xlsm"}
+            else ""
+        )
         for sample, values, unit, metric in _wide_impact_columns(table_name, raw_table):
             parsed.append((sheet_label, sample, values, metric))
             unit_candidates.append(unit)
@@ -158,7 +198,7 @@ def _read_impact_canonical_tables(
     }
     groups: dict[str, list[float]] = {}
     display_owners: dict[str, tuple[str, str]] = {}
-    metrics: dict[str, _WideImpactMetric] = {}
+    evidence: dict[str, _ImpactGroupEvidence] = {}
     for sheet_label, sample, values, metric in parsed:
         label = (
             f"{sample} ({sheet_label})"
@@ -173,9 +213,9 @@ def _read_impact_canonical_tables(
                 "no groups were merged and no source text was rewritten."
             )
         display_owners[label] = identity
-        metrics.setdefault(label, metric)
+        evidence.setdefault(label, _ImpactGroupEvidence(source, metric, sample, sheet=sheet_label))
         groups.setdefault(label, []).extend(values)
-    return _impact_payload(groups, unit=_validated_impact_unit(unit_candidates)), metrics
+    return _impact_payload(groups, unit=_validated_impact_unit(unit_candidates)), evidence
 
 
 def read_impact_condition_payloads(
@@ -207,11 +247,11 @@ def read_impact_condition_payloads(
     return conditions
 
 
-def _read_impact_block_table(source: Path) -> ImpactReplicatePayload:
+def _read_impact_block_table(source: Path) -> _ParsedImpact:
     raw = read_raw_table(source).dropna(axis=1, how="all")
     if raw.shape[0] < 3:
         raise ValueError("Impact block table needs at least three rows.")
-    re_columns: list[tuple[str, int]] = []
+    re_columns: list[tuple[str, int, str]] = []
     unit_candidates: list[object] = []
     for column in range(raw.shape[1]):
         header = _clean_text(raw.iat[1, column] if raw.shape[0] > 1 else "")
@@ -233,18 +273,24 @@ def _read_impact_block_table(source: Path) -> ImpactReplicatePayload:
         unit_candidate = _impact_unit_candidate_from_header(header)
         if unit_candidate:
             unit_candidates.append(unit_candidate)
-        re_columns.append((sample, column))
+        re_columns.append((sample, column, header))
     if not re_columns:
         raise ValueError("Could not find grouped impact strength columns.")
     groups: dict[str, list[float]] = {}
-    for sample, column in re_columns:
-        values = groups.setdefault(sample, [])
-        for row_index in range(2, raw.shape[0]):
-            value = _float(raw.iat[row_index, column])
-            if value is not None:
-                values.append(value)
-    return _impact_payload(groups, unit=_validated_impact_unit(unit_candidates))
-
+    evidence: dict[str, _ImpactGroupEvidence] = {}
+    for sample, column, header in re_columns:
+        values = [
+            value
+            for row in range(2, raw.shape[0])
+            if (value := _float(raw.iat[row, column])) is not None
+        ]
+        if not values:
+            continue
+        metric = _ImpactColumn(source.stem, header, int(raw.columns[column]))
+        current = _ImpactGroupEvidence(source, metric, sample)
+        _require_compatible_groups(sample, evidence.setdefault(sample, current), current)
+        groups.setdefault(sample, []).extend(values)
+    return _impact_payload(groups, unit=_validated_impact_unit(unit_candidates)), evidence
 
 def _compact_condition_column(raw: pd.DataFrame) -> int | None:
     if raw.empty:
@@ -262,8 +308,8 @@ def _compact_condition_column(raw: pd.DataFrame) -> int | None:
 
 
 def _read_impact_compact_table(
-    source: Path, *, conditions: _CompactConditions, raw: pd.DataFrame | None = None,
-) -> ImpactReplicatePayload:
+    source: Path, *, raw: pd.DataFrame | None = None,
+) -> _ParsedImpact:
     if raw is None:
         raw = read_raw_table(source)
     raw = raw.dropna(how="all").dropna(axis=1, how="all")
@@ -300,40 +346,29 @@ def _read_impact_compact_table(
         else None
     )
     groups: dict[str, list[float]] = {}
+    evidence: dict[str, _ImpactGroupEvidence] = {}
+    metric = _ImpactColumn(source.stem, _clean_text(raw.iat[0, metric_col]), int(raw.columns[metric_col]))
     units: list[object] = [header_unit] if header_unit is not None else []
     for row_index in range(1, raw.shape[0]):
         sample = _clean_text(raw.iat[row_index, sample_col])
         value = _float(raw.iat[row_index, metric_col])
         if not sample or value is None:
             continue
-        if condition_col is not None:
-            condition = _clean_text(raw.iat[row_index, condition_col])
-            original_row = int(raw.index[row_index]) + 1
-            if not condition:
-                raise ImpactConditionConflict(
-                    f"{source.name}, sample {sample!r}: original row {original_row} has no declared "
-                    "Impact Condition. Select exact condition rows separately; no values were pooled."
-                )
-            previous, previous_source, previous_row = conditions.setdefault(sample, (condition, source, original_row))
-            if previous != condition:
-                locations = (
-                    f"{source.name}, sample {sample!r}: original rows {previous_row} and {original_row}"
-                    if previous_source == source
-                    else f"Sample {sample!r}: {previous_source} row {previous_row} and {source} row {original_row}"
-                )
-                raise ImpactConditionConflict(
-                    f"{locations} "
-                    f"have different Impact Conditions ({previous!r} and {condition!r}). "
-                    "Bind the existing categorical condition_column to compare groups, "
-                    "or select one condition's rows; no values were pooled."
-                )
+        condition = _clean_text(raw.iat[row_index, condition_col]) if condition_col is not None else None
+        original_row = int(raw.index[row_index]) + 1
+        if condition == "":
+            raise ImpactConditionConflict(
+                f"{source.name}, sample {sample!r}: original row {original_row} has no declared "
+                "Impact Condition. Select exact condition rows separately; no values were pooled."
+            )
+        current = _ImpactGroupEvidence(source, metric, sample, condition=condition, row=original_row)
+        _require_compatible_groups(sample, evidence.setdefault(sample, current), current)
         groups.setdefault(sample, []).append(value)
         if unit_col is not None:
             unit = _clean_text(raw.iat[row_index, unit_col])
             if unit:
                 units.append(unit)
-    return _impact_payload(groups, unit=_validated_impact_unit(units))
-
+    return _impact_payload(groups, unit=_validated_impact_unit(units)), evidence
 
 def _read_impact_source(source: Path) -> ImpactReplicatePayload:
     actual = resolve_source_path(source)
@@ -351,37 +386,28 @@ def _read_impact_source(source: Path) -> ImpactReplicatePayload:
     payload_units: list[object] = []
     errors: list[str] = []
     # Sample labels are pooled across files, so their declared conditions must agree across files too.
-    conditions: _CompactConditions = {}
-    selected_wide_metrics: dict[str, tuple[Path, _WideImpactMetric]] = {}
+    selected: dict[str, _ImpactGroupEvidence] = {}
     for path in sources:
-        wide_metrics: dict[str, _WideImpactMetric] = {}
+        wide_evidence: dict[str, _ImpactGroupEvidence] = {}
         try:
             try:
-                payload, wide_metrics = _read_impact_canonical_tables(path, conditions=conditions)
+                payload, evidence = _read_impact_canonical_tables(path)
             except _ImpactDataValidationError:
                 raise
             except ValueError:
                 try:
-                    payload = _read_impact_block_table(path)
+                    payload, evidence = _read_impact_block_table(path)
                 except _ImpactDataValidationError:
                     raise
                 except ValueError:
-                    payload = _read_impact_compact_table(path, conditions=conditions)
+                    payload, evidence = _read_impact_compact_table(path)
         except _ImpactDataValidationError:
             raise
         except ValueError as exc:
             errors.append(f"{path.name}: {exc}")
             continue
-        for sample, metric in wide_metrics.items():
-            previous_path, previous = selected_wide_metrics.setdefault(sample, (path, metric))
-            if _impact_metric_identity(previous.header) != _impact_metric_identity(metric.header):
-                raise ImpactConditionConflict(
-                    f"Sample {sample!r}: {previous_path}, table {previous.table!r}, "
-                    f"column {previous.column + 1} ({previous.header!r}) and "
-                    f"{path}, table {metric.table!r}, column {metric.column + 1} ({metric.header!r}) "
-                    "declare different metrics or conditions. Select compatible original "
-                    "replicate columns separately; no values were pooled."
-                )
+        for sample, current in evidence.items():
+            _require_compatible_groups(sample, selected.setdefault(sample, current), current)
         payload_units.append(payload.unit)
         for sample, values in zip(payload.samples, payload.values, strict=True):
             groups.setdefault(sample, []).extend(values)

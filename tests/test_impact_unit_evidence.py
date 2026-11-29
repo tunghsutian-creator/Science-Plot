@@ -189,7 +189,7 @@ def test_compact_impact_conditions_are_not_interpreted_as_replicates(tmp_path):
     second.write_text(header + "E2,unnotched,22\nE2,unnotched,23\nE3,unnotched,32\n")
     originals = (first.read_bytes(), second.read_bytes())
     prepared = tmp_path / "prepared"
-    with pytest.raises(ImpactConditionConflict, match=r"first\.csv.*row 2.*second\.csv.*row 2.*notched.*unnotched"):
+    with pytest.raises(ImpactConditionConflict, match=r"first\.csv.*row 2.*notched.*second\.csv.*row 2.*unnotched"):
         prepare_semantic_source(
             split, output_dir=prepared, semantic={"rule_id": "impact_metric", "semantic_family": "impact_metric"},
         )
@@ -266,3 +266,65 @@ def test_wide_impact_conflict_check_does_not_join_independent_workbook_sheets(tm
     payload = _read_impact_source(tmp_path)
     assert payload.samples == ("E2 (Notched)", "E2 (Unnotched)", "E2")
     assert payload.values == ((7.0, 8.0), (22.0, 23.0), (5.0, 6.0))
+
+
+def test_impact_directory_does_not_pool_explicit_conditions_across_workbooks(tmp_path):
+    from sciplot_core.semantic import prepare_semantic_source
+    from sciplot_core.semantic_sources.impact_sources import ImpactConditionConflict
+
+    source = tmp_path / "input"
+    source.mkdir()
+    first, second = source / "first.xlsx", source / "second.xlsx"
+    prepared = tmp_path / "prepared"
+
+    def write(path, sheet, values):
+        pd.DataFrame(["Impact strength", "kJ/m²", "E2", *values]).to_excel(
+            path, sheet_name=sheet, header=False, index=False,
+        )
+
+    write(first, "−20 °C", [7, 8])
+    write(second, "23 °C", [22, 23])
+    originals = first.read_bytes(), second.read_bytes()
+    semantics = {"rule_id": "impact_metric", "semantic_family": "impact_metric"}
+    with pytest.raises(ImpactConditionConflict, match="no values were pooled") as exc:
+        prepare_semantic_source(source, output_dir=prepared, semantic=semantics)
+
+    message = str(exc.value)
+    assert str(first) in message and str(second) in message
+    assert "−20 °C" in message and "23 °C" in message
+    assert not list(prepared.rglob("*.csv"))
+    assert (first.read_bytes(), second.read_bytes()) == originals
+
+    write(second, "−20 °C", [22, 23])
+    result = prepare_semantic_source(source, output_dir=prepared, semantic=semantics)
+    table = Path(result["processed_source"])
+    assert _read_impact_source(table).values == ((7.0, 8.0, 22.0, 23.0),)
+    metrics = {entry["metric"]: entry["value"] for entry in _impact_metrics(table)}
+    assert metrics["impact_group_n[E2]"] == 4
+    assert metrics["impact_group_median[E2]"] == 15
+    assert metrics["impact_group_iqr[E2]"] == 14.5
+
+
+def test_impact_directory_does_not_pool_compact_condition_with_wide_metric(tmp_path):
+    from sciplot_core.semantic import prepare_semantic_source
+    from sciplot_core.semantic_sources.impact_sources import ImpactConditionConflict
+
+    source = tmp_path / "input"
+    source.mkdir()
+    first, second = source / "first.csv", source / "second.csv"
+    first.write_text("Sample,Condition,Impact strength (kJ/m²)\nE2,notched,7\nE2,notched,8\n")
+    second.write_text("Unnotched impact,Note\nkJ/m²,\nE2,\n22,a\n23,b\n")
+    prepared = tmp_path / "prepared"
+    semantics = {"rule_id": "impact_metric", "semantic_family": "impact_metric"}
+
+    with pytest.raises(ImpactConditionConflict, match="no values were pooled") as exc:
+        prepare_semantic_source(source, output_dir=prepared, semantic=semantics)
+    message = str(exc.value)
+    assert str(first) in message and str(second) in message
+    assert "row 2, column 3" in message and "Impact Condition 'notched'" in message
+    assert "column 1 ('Unnotched impact')" in message
+    assert not list(prepared.rglob("*.csv"))
+
+    first.write_text("Sample,Impact strength (kJ/m²)\nE2,7\nE2,8\n")
+    second.write_text("Re,Note\nkJ/m²,\nE2,\n22,a\n23,b\n")
+    assert _read_impact_source(source).values == ((7.0, 8.0, 22.0, 23.0),)
