@@ -118,3 +118,40 @@ Conceptual interaction attribution: polish-sci-figures, Copyright (c) 2026
 Wenting Zhou, pinned commit above, MIT notice preserved in
 [POLISH_SCI_FIGURES_MIT.txt](licenses/POLISH_SCI_FIGURES_MIT.txt). No upstream
 studio code or its statistical/template toolkit was transplanted.
+
+## Standalone project-file pilot
+
+The current public composition schema still accepts only directory-backed
+scientific references and image/PDF references. Do not pass a `.sciplot` to
+the directory-backed `managed` reference: its unpacked Store has no persistent
+host path, and the full-package native copy path is not valid for it.
+
+The PDF-only pilot used the existing read-only archive scope, managed
+scientific reflow and physical layout without converting sources to image
+references. Two different saved figures (wind and synthetic thermal data)
+produced a 202 × 100 mm, one-page vector PDF at 1:1 native placement.
+Both panels passed target-size publication QA, the final page contained
+225 vector drawings and no raster images, and both a/b labels and the axis
+text were recoverable. Export took about 11 s locally. Rendering succeeded
+with the synthetic input removed. The export left both input archives
+unchanged. After an intentional saved revision change, the original selection
+was refused without publishing a new PDF or changing the prior result.
+
+The same reflow also worked for two figures inside one archive (about 11 s).
+Changing one figure advanced the container but did not invalidate the other
+figure's binding. A local-only trial wrote one layout member through the
+existing Store command and project-file save owners, closed and reopened the
+archive, then rendered from the recovered member. The save/reopen check took
+under one second and changed the container bytes without changing either
+figure's binding. Each panel token held only the project ID, plot ID, exact
+revision and scientific/presentation seals, not the archive SHA or any path.
+The first production increment can retain this same shape.
+
+Reopen the layout and export only the vector PDF from the current exact
+bindings. Use explicit panel replacement to select a newer revision; never
+rewrite the layout or its sources during export. Keep opened Store paths and
+native panel derivatives in disposable staging. The output is a derivative
+PDF, not a standalone editable project or portable package. This rendering
+pilot does not establish a complete public layout lifecycle. Leave existing
+directory-backed package mode and external PDF use unchanged; defer cross-file
+source ownership, historical-revision re-export and interactive preview.
