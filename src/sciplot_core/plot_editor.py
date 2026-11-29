@@ -14,7 +14,7 @@ from sciplot_core.archive_plot_view import archive_plot_view, editor_target_path
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.plot_editor_dialogs import (
     CurveColorEdit, add_axis_editor, approve_edit, archive_export_actions, confirm_archive_save,
-    confirm_native_preview, parse_major_ticks,
+    confirm_native_preview, parse_major_ticks, update_archive_figure_choices,
 )
 from sciplot_core.plot_engine.service import public_plot_service
 from sciplot_core.plot_engine.typed_intent import LINE_COLOR
@@ -217,13 +217,13 @@ class PlotEditor(QtWidgets.QMainWindow):
                 self._archive_session = session
         self.archive_project_id = summary["project_id"]
         if not has_view:
-            self._update_figure_choices(summary["figures"])
+            update_archive_figure_choices(self.figures, summary["figures"], self.figure_id, self._choose_archive_figure)
             self._disable_editing()
             self.status.setText("请选择要查看和编辑的图。")
             return
         self.figure_id = summary["plot_id"]
         if replace_session:
-            self._update_figure_choices(summary["figures"])
+            update_archive_figure_choices(self.figures, summary["figures"], self.figure_id, self._choose_archive_figure)
         self.figures.setEnabled(self.archive_request is None)
         self._show_summary(summary)
 
@@ -235,17 +235,6 @@ class PlotEditor(QtWidgets.QMainWindow):
             assert seal is not None
             self._view(native, seal)
         return summary, native is not None
-
-    def _update_figure_choices(self, choices: list[dict[str, str]]) -> None:
-        if not self._choose_archive_figure or len(choices) < 2:
-            self.figures.hide()
-            return
-        with QtCore.QSignalBlocker(self.figures):
-            self.figures.clear()
-            for saved in choices:
-                self.figures.addItem(f"{saved['figure_id']}  ({saved['plot_id']})", saved["plot_id"])
-            self.figures.setCurrentIndex(self.figures.findData(self.figure_id))
-        self.figures.show()
 
     def _view(self, path: Path, expected_sha: str) -> None:
         if file_sha256(path) != expected_sha:

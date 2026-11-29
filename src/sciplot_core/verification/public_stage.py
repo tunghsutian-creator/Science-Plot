@@ -377,8 +377,7 @@ def main() -> int:
     parser.add_argument("--profile", choices=("public-focused", "public-comprehensive", "public-all",
                         "public-ci-full", "public-ci-primary", *COMPREHENSIVE_SHARDS, *TARGETED_SCOPES), default="public-comprehensive")
     parser.add_argument("--target", action="append", dest="targets")
-    parser.add_argument("--summary", action="store_true",
-                        help="Print status and any stage error; retain full details in per-profile result files.")
+    parser.add_argument("--summary", action="store_true", help="Print status and any stage error only.")
     arguments = parser.parse_args()
     root = Path(__file__).resolve().parents[3]
     try:
