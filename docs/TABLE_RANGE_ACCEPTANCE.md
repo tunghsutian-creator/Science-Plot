@@ -186,3 +186,35 @@ Independent changed-measurement unequal/cross-sheet revision acceptance remains
 open. Existing user archives supplied for speed tests are original plotting
 inputs, not an independently established natural before/after revision pair.
 Synthetic interruption and numeric-label tests do not close that external item.
+
+## 2026-11-29 correction of selected measurements in two original worksheets
+
+[Zhang et al., Author Correction](https://doi.org/10.1038/s41467-023-38713-0)
+publishes both intact versions of the Source Data workbook:
+
+- Incorrect original, `41467_2023_38713_MOESM2_ESM.xlsx`, SHA-256
+  `215c4d543a45888bcbd19bddf7f8779e1cb97711aea34576516fc758e45ddf38`.
+- Corrected original, `41467_2023_38713_MOESM1_ESM.xlsx`, SHA-256
+  `e7b62dc6ee5700c7cfccf815e65bcdd33f8cd6c8d11e97952de2479a81b7cf8b`.
+
+The explicit ordinary XY route used two original regions: `Main Fig. 8`,
+`A34:A41 / AC34:AC41`, and `Main Fig. 10`, `A4:A11 / N4:N11`. The
+[individual source panels](https://pmc.ncbi.nlm.nih.gov/articles/PMC9050732/)
+(8k and 10b) support the AMPA EPSC amplitude in pA; stimulus intensity in μA
+is present in the original X headers. These are different individual recordings
+from the same pathway, not a reproduction of the article's group averages. The
+first set of eight values changes, for example 8.5 → 7.6 pA at 30 μA and
+353.4 → 362.2 pA at 100 μA; the eight values on the other worksheet do not
+change. The originally incorrect AC entries duplicate column M; the corrected
+AC entries do not. The unmeasured 20 μA row is outside both explicit regions.
+
+`plot create → plot describe source.sha256 → plot patch → plot decide → cold plot open → PDF-only plot export`
+kept one figure and both curve IDs through revision 0 → 1. The two bindings of
+the same physical workbook were reconfirmed and updated together. Native
+before/candidate previews preceded acceptance; publication QA passed and
+the selected delivery contained only one PDF. All 64 scalar coordinates across
+both revisions matched the original cells, compiled IR and reopened native
+Veusz datasets exactly. Both original files and the two archived source
+versions remained byte-identical. This covers unchanged selectors with actual
+revised data through the explicit ordinary XY entry, not automatic recognition
+of an arbitrary workbook or a migration to a different sheet layout.
