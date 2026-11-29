@@ -1111,7 +1111,9 @@ original row arrays remain unchanged; the Veusz audit verifies descending native
 axis bounds independently from exact source datasets.
 For a generic multi-sample table, `task_semantic_figure._source_views` projects
 each retained literal sample block into the existing select-before-load stage
-binding. Independent sample blocks never become cumulative acquisition stages.
+binding. The Managed source loader returns sample facts from the same exact
+region it loads, so lowering does not select the original table a second time.
+Independent sample blocks never become cumulative acquisition stages.
 Same-sample staged sources retain their existing binding identity and explicit
 time-assembly path. A non-time sample table rejects an explicit stage request;
 multi-sample secondary-coordinate or temperature-continuity assembly requires
