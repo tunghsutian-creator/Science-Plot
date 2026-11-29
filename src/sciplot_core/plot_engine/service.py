@@ -203,10 +203,11 @@ class PlotService(ProjectApplication):
 
             return project_file_intent(self, plot, request)
         self.require_editable(plot)
-        from .typed_intent import LINE_COLOR
+        from .typed_intent import LINE_COLOR, POINT_STYLE_PROPERTIES
 
-        if isinstance(request, dict) and request.get("property") == LINE_COLOR:
-            raise EngineError("plot_intent_invalid", "Line color via plot intent requires a standalone .sciplot file.",
+        if isinstance(request, dict) and request.get("property") in (LINE_COLOR, *POINT_STYLE_PROPERTIES):
+            style = "Line color" if request["property"] == LINE_COLOR else "Point marker style"
+            raise EngineError("plot_intent_invalid", f"{style} via plot intent requires a standalone .sciplot file.",
                               action="inspect_project_file")
         return super().intent(plot, request)
 

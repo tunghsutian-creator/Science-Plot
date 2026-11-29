@@ -13,7 +13,7 @@ from sciplot_core.plot_document.requests import PatchRequest, admit_patch
 from sciplot_core.plot_document.schema import IDENTIFIER, closed
 from sciplot_core.plot_document.validation import validate_wire
 from sciplot_core.plot_grammar.house import StyleResolver
-from sciplot_core.plot_grammar.styles import COLOR
+from sciplot_core.plot_grammar.styles import COLOR, style_schema
 from sciplot_core.plot_ir.figure_document import figure_spec, is_figure
 
 from .errors import EngineError
@@ -21,24 +21,41 @@ from .figure_updates import current_edit_value, patch_capabilities
 
 LINE_COLOR = "style.line.color"
 DISPLAY_LABEL = "series.display_label"
+POINT_MARKER = "style.point.marker"
+POINT_MARKER_THIN_FACTOR = "style.point.marker_thin_factor"
+POINT_STYLE_PROPERTIES = (POINT_MARKER, POINT_MARKER_THIN_FACTOR)
+_CURVE_STYLE_FIELDS = {LINE_COLOR: ("line", "line_color"), POINT_MARKER: ("point", "marker"),
+                       POINT_MARKER_THIN_FACTOR: ("point", "marker_thin_factor")}
 EDIT_KINDS = {"axis.label": "axis", "axis.ticks": "axis", "annotation.text": "annotation",
-              LINE_COLOR: "layer", DISPLAY_LABEL: "layer"}
+              LINE_COLOR: "layer", DISPLAY_LABEL: "layer", **dict.fromkeys(POINT_STYLE_PROPERTIES, "layer")}
 
 
-def line_color_targets(document: dict[str, Any], spec: dict[str, Any]) -> dict[
+def _curve_mark_targets(document: dict[str, Any], spec: dict[str, Any], kind: str) -> dict[
         str, tuple[dict[str, Any], dict[str, Any], dict[str, Any]]]:
-    """Find ordinary XY measurement curves with one unambiguous line mark."""
     if document["scientific"]["provenance"]["managed"].get("rule_id") != "ordinary_xy":
+        return {}
+    # Only a bound point style guarantees the existing native thinning control.
+    if kind == "point" and "rendering_contract" not in spec:
         return {}
     targets = {}
     for view in spec["views"]:
         for layer in view["layers"]:
             marks = layer["marks"]
-            lines = [mark for mark in marks if mark["type"] == "line"]
-            if (layer["role"] == "measurement" and len(lines) == 1
+            matches = [mark for mark in marks if mark["type"] == kind]
+            if (layer["role"] == "measurement" and len(matches) == 1
                     and all(mark["type"] in {"line", "point"} for mark in marks)):
-                targets[layer["id"]] = (view, layer, lines[0])
+                targets[layer["id"]] = (view, layer, matches[0])
     return targets
+
+
+def line_color_targets(document: dict[str, Any], spec: dict[str, Any]) -> dict[
+        str, tuple[dict[str, Any], dict[str, Any], dict[str, Any]]]:
+    return _curve_mark_targets(document, spec, "line")
+
+
+def point_marker_targets(document: dict[str, Any], spec: dict[str, Any]) -> dict[
+        str, tuple[dict[str, Any], dict[str, Any], dict[str, Any]]]:
+    return _curve_mark_targets(document, spec, "point")
 
 
 def display_label_targets(spec: dict[str, Any]) -> list[str]:
@@ -58,14 +75,18 @@ def intent_schema() -> dict[str, Any]:
         "target_label": {"type": "string", "minLength": 1, "maxLength": 4096},
         "value": {},
     }, ["mode", "plot_id", "base_revision", "idempotency_key", "property", "value"])
-    request.update({
-        "if": {"properties": {"property": {"const": "axis.ticks"}}},
-        "then": {"properties": {"value": {"oneOf": [
-            {"type": "array", "items": {"type": "number"}, "uniqueItems": True},
-            closed({"mode": {"const": "automatic"}}, ["mode"]),
-        ]}}},
-        "else": {"properties": {"value": {"type": "string", "maxLength": 4096}}},
-    })
+    point = style_schema("point")["properties"]
+    values = {"axis.ticks": {"oneOf": [
+                  {"type": "array", "items": {"type": "number"}, "uniqueItems": True},
+                  closed({"mode": {"const": "automatic"}}, ["mode"]),
+              ]},
+              **{prop: point[_CURVE_STYLE_FIELDS[prop][1]] for prop in POINT_STYLE_PROPERTIES}}
+    request["allOf"] = [
+        *({"if": {"properties": {"property": {"const": prop}}},
+           "then": {"properties": {"value": schema}}} for prop, schema in values.items()),
+        {"if": {"properties": {"property": {"not": {"enum": list(values)}}}},
+         "then": {"properties": {"value": {"type": "string", "maxLength": 4096}}}},
+    ]
     return request
 
 
@@ -75,7 +96,7 @@ def validate_intent(request: Any) -> dict[str, Any]:
     if ("target_id" in request) == ("target_label" in request):
         raise EngineError("plot_intent_target_required", "Choose exactly one stable target ID or exact target label.",
                           action="choose_target", allowed=["target_id", "target_label"])
-    if request["property"] == DISPLAY_LABEL and "target_id" not in request:
+    if request["property"] in (DISPLAY_LABEL, *POINT_STYLE_PROPERTIES) and "target_id" not in request:
         raise EngineError("plot_intent_target_required", "Choose the stable measurement layer ID shown in the current figure.",
                           action="choose_target", allowed=["target_id"])
     return deepcopy(request)
@@ -98,11 +119,12 @@ def compile_intent(document: dict[str, Any], request: dict[str, Any]) -> tuple[P
     kind = EDIT_KINDS[prop]
     objects = document["presentation"]["objects"]
     spec = figure_spec(document)
-    if prop == LINE_COLOR:
-        color_targets = line_color_targets(document, spec)
-        candidates = list(color_targets)
+    if prop in _CURVE_STYLE_FIELDS:
+        mark_type, style_field = _CURVE_STYLE_FIELDS[prop]
+        curve_targets = _curve_mark_targets(document, spec, mark_type)
+        candidates = list(curve_targets)
         contexts = {target: {"view_id": view["id"], "mark_id": mark["id"]}
-                    for target, (view, _, mark) in color_targets.items()}
+                    for target, (view, _, mark) in curve_targets.items()}
     else:
         contracts = patch_capabilities(spec)
         candidates = [identifier for identifier, obj in objects.items()
@@ -126,15 +148,18 @@ def compile_intent(document: dict[str, Any], request: dict[str, Any]) -> tuple[P
     after = request["value"]
     target_context: dict[str, Any] = {}
     patch_target, patch_property, patch_value = target, prop, after
-    if prop == LINE_COLOR:
-        view, layer, mark = color_targets[target]
-        validate_wire(after, COLOR, code="plot_intent_invalid_value")
-        after = after.lower()
+    if prop in _CURVE_STYLE_FIELDS:
+        view, layer, mark = curve_targets[target]
+        if prop == LINE_COLOR:
+            validate_wire(after, COLOR, code="plot_intent_invalid_value")
+            after = after.lower()
+        elif prop == POINT_MARKER_THIN_FACTOR:
+            after = int(after)
         scopes = [spec["theme"]["project"], spec["theme"]["figure"], view["style"], layer["style"]]
-        before = StyleResolver(spec).resolve(mark["id"], "line", scopes, mark["style"],
-                                             index=view["layers"].index(layer))["line_color"]
+        before = StyleResolver(spec).resolve(mark["id"], mark_type, scopes, mark["style"],
+                                             index=view["layers"].index(layer))[style_field]
         patch_target, patch_property = mark["id"], "style"
-        patch_value = mark["style"] if before == after else {**mark["style"], "line_color": after}
+        patch_value = mark["style"] if before == after else {**mark["style"], style_field: after}
         risk = "presentation"
         target_context = contexts[target]
     else:

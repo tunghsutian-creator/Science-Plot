@@ -291,6 +291,24 @@ original or changed layout needs a different operation. Only the selected
 curve's version changes. Other curves and figures, and the old revision's
 sealed source, stay intact.
 
+### Change one curve's existing point markers
+
+Open the exact saved .sciplot figure and choose a measurement layer that
+advertises `style.point.marker` or `style.point.marker_thin_factor` in
+`edit_targets`. Use its layer ID as `target_id` in `plot intent --request`
+(MCP: `sciplot_plot_intent`). For example, with the current plot ID and revision:
+
+```json
+{"mode":"plan","plot_id":"PLOT_ID","base_revision":2,"idempotency_key":"curve-markers-3","property":"style.point.marker_thin_factor","target_id":"LAYER_ID","value":3}
+```
+
+Review the plan, then repeat with `mode: "apply"` to save to the same file.
+A factor of 3 shows every third marker; 1 shows them all. It does not remove
+scientific points or change the continuous line. For marker shape, use
+`style.point.marker` and a shape such as `"diamond"`. Use a fresh idempotency
+key and the new revision for a separate edit. This does not add point marks
+to line-only curves, modify other curves, or export.
+
 ## Make a new, independently editable copy
 
 Use Save As for **one current Managed plot**, not for moving a whole project or
