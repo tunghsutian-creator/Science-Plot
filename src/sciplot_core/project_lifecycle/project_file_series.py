@@ -92,6 +92,14 @@ def _patch(request: dict[str, Any], document: dict[str, Any], root: Path,
     block_id = request.get("block_id")
     column_matches = [candidate for candidate in candidates
                       if indices <= {column["index"] for column in candidate["columns"]}]
+    plan_id = _identity(request, project_id, sha)
+    if "replace_layer" in request:
+        from .project_file_series_replacement import replacement_change
+
+        change, selection = replacement_change(request, document, root, snapshot, column_matches)
+        return {"plot_id": document["plot_id"], "base_revision": document["revision"],
+                "idempotency_key": "archive-series:" + plan_id, "intent_class": "scientific",
+                "changes": [change]}, plan_id, sha, selection
     matches = [candidate for candidate in column_matches if block_id is None or candidate["block_id"] == block_id]
     # Generic ordinary input can contain adjacent blocks with identical bounds
     # and metadata. A physical sheet/region, not a candidate label, owns rows.
@@ -99,29 +107,22 @@ def _patch(request: dict[str, Any], document: dict[str, Any], root: Path,
     if len(selections) != 1:
         message = "Choose the exact worksheet and original physical X and Y columns."
         details: dict[str, Any] = {"candidates": candidates[:32]}
-        if "replace_layer" not in request:
-            message += " For multiple row blocks with those columns, choose a returned block_id on the selected sheet."
-            if any(candidate not in details["candidates"] for candidate in column_matches):
-                details["block_choices"] = [
-                    {"block_id": candidate["block_id"], "test_name": candidate.get("test_name"),
-                     **{key: candidate["table_selection"][key] for key in ("sheet", "data_start_row", "data_end_row")}}
-                    for candidate in column_matches
-                ]
-                message += " See block_choices for all matching original blocks and row ranges."
+        message += " For multiple row blocks with those columns, choose a returned block_id on the selected sheet."
+        if any(candidate not in details["candidates"] for candidate in column_matches):
+            details["block_choices"] = [
+                {"block_id": candidate["block_id"], "test_name": candidate.get("test_name"),
+                 **{key: candidate["table_selection"][key] for key in ("sheet", "data_start_row", "data_end_row")}}
+                for candidate in column_matches
+            ]
+            message += " See block_choices for all matching original blocks and row ranges."
         raise EngineError("managed_append_table_ambiguous", message, action="select_source_columns", **details)
     selection = next(iter(selections.values()))
-    plan_id = _identity(request, project_id, sha)
-    if "replace_layer" in request:
-        from .project_file_series_replacement import replacement_change
-
-        change = replacement_change(request, document, root, snapshot, selection)
-    else:
-        curve = {"sample": request["sample"], "x_column_index": request["x_column"], "y_column_index": request["y_column"],
-                 **({"label": request["label"]} if "label" in request else {})}
-        value = {"source": {"path": str(path), "sha256": sha,
-                            "source_id": "raw:added:" + plan_id[:24], "table_selection": selection},
-                 "curves": [curve]}
-        change = {"op": "set", "target": [next(iter(targets))], "property": "source.append", "value": value}
+    curve = {"sample": request["sample"], "x_column_index": request["x_column"], "y_column_index": request["y_column"],
+             **({"label": request["label"]} if "label" in request else {})}
+    value = {"source": {"path": str(path), "sha256": sha,
+                        "source_id": "raw:added:" + plan_id[:24], "table_selection": selection},
+             "curves": [curve]}
+    change = {"op": "set", "target": [next(iter(targets))], "property": "source.append", "value": value}
     return {"plot_id": document["plot_id"], "base_revision": document["revision"],
             "idempotency_key": "archive-series:" + plan_id, "intent_class": "scientific",
             "changes": [change]}, plan_id, sha, selection
