@@ -10356,7 +10356,16 @@
       "tests/test_impact_unit_evidence.py::test_compact_impact_conditions_are_not_interpreted_as_replicates",
       "tests/test_project_file_add_series.py::test_native_replace_series_preserves_other_layers_and_sealed_originals",
       "tests/test_project_file_add_series.py::test_public_replace_series_plans_one_original_and_refuses_metadata_change",
-      "tests/test_project_file_add_series.py::test_public_replace_series_rejects_a_source_used_by_another_curve"
+      "tests/test_project_file_add_series.py::test_public_replace_series_rejects_a_source_used_by_another_curve",
+      "tests/test_impact_unit_evidence.py::test_wide_impact_conditions_are_preserved_when_replicates_span_files",
+      "tests/test_impact_unit_evidence.py::test_wide_impact_conflict_check_does_not_join_independent_workbook_sheets",
+      "tests/test_managed_source_reconfirmation.py::test_replacement_descriptor_and_admission_agree_on_closed_scientific_payloads",
+      "tests/test_plot_recovery.py::test_coincident_command_keys_leave_each_plot_with_its_own_review",
+      "tests/test_plot_recovery.py::test_completed_historical_decision_keeps_its_original_replay",
+      "tests/test_plot_recovery.py::test_confirmation_identity_tracks_frozen_preview_bytes_not_preview_location",
+      "tests/test_plot_recovery.py::test_review_cannot_commit_after_its_base_changes",
+      "tests/test_rheology_mean_suite_publication.py::test_frequency_order_requires_condition_for_ambiguous_original_test",
+      "tests/test_rheology_mean_suite_publication.py::test_frequency_order_uses_unique_original_test_without_changing_series_science"
     ],
     "private": [
       "tests/test_delivery_recovery_native.py::test_visible_native_style_recovery_then_normal_project_delivery",
@@ -20500,7 +20509,16 @@
       "tests/test_workflow_project_commands.py::test_rerun_with_complete_render_but_failed_gate_keeps_last_delivery",
       "tests/test_impact_unit_evidence.py::test_compact_impact_conditions_are_not_interpreted_as_replicates",
       "tests/test_project_file_add_series.py::test_public_replace_series_plans_one_original_and_refuses_metadata_change",
-      "tests/test_project_file_add_series.py::test_public_replace_series_rejects_a_source_used_by_another_curve"
+      "tests/test_project_file_add_series.py::test_public_replace_series_rejects_a_source_used_by_another_curve",
+      "tests/test_impact_unit_evidence.py::test_wide_impact_conditions_are_preserved_when_replicates_span_files",
+      "tests/test_impact_unit_evidence.py::test_wide_impact_conflict_check_does_not_join_independent_workbook_sheets",
+      "tests/test_managed_source_reconfirmation.py::test_replacement_descriptor_and_admission_agree_on_closed_scientific_payloads",
+      "tests/test_plot_recovery.py::test_coincident_command_keys_leave_each_plot_with_its_own_review",
+      "tests/test_plot_recovery.py::test_completed_historical_decision_keeps_its_original_replay",
+      "tests/test_plot_recovery.py::test_confirmation_identity_tracks_frozen_preview_bytes_not_preview_location",
+      "tests/test_plot_recovery.py::test_review_cannot_commit_after_its_base_changes",
+      "tests/test_rheology_mean_suite_publication.py::test_frequency_order_requires_condition_for_ambiguous_original_test",
+      "tests/test_rheology_mean_suite_publication.py::test_frequency_order_uses_unique_original_test_without_changing_series_science"
     ],
     "comprehensive": [
       "tests/test_annotation_operations_native.py::test_initial_crop_can_be_reviewed_and_exported_without_regeneration",
