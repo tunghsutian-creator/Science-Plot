@@ -35,6 +35,7 @@ class PlotEditor(QtWidgets.QMainWindow):
         self.plot = plot
         self.archive = is_archive_target(plot)
         self.figure_id = figure_id
+        self._choose_archive_figure = figure_id is None
         self.archive_project_id: str | None = None
         self._archive_session: ProjectFileSession | None = None
         self._archive_lifetime = ExitStack()
@@ -201,23 +202,28 @@ class PlotEditor(QtWidgets.QMainWindow):
         target = self.figure_id if selection is None else selection
         session = self._archive_session
         if session is not None and session.matches_path(self.plot):
+            replace_session = False
             if target == self.summary.get("plot_id") and self.viewer is not None:
                 self._show_summary(self.summary)
                 return
             summary, has_view = self._show_archive_view(session, target)
         else:
+            replace_session = True
             with ExitStack() as staged:
                 session = staged.enter_context(project_file_read_session(self.plot))
                 summary, has_view = self._show_archive_view(session, target)
                 self._archive_lifetime.close()
                 self._archive_lifetime.enter_context(staged.pop_all())
                 self._archive_session = session
-        if not has_view:
-            self.archive_project_id = summary["project_id"]
-            self._show_figure_choices(summary["figures"])
-            return
         self.archive_project_id = summary["project_id"]
+        if not has_view:
+            self._update_figure_choices(summary["figures"])
+            self._disable_editing()
+            self.status.setText("请选择要查看和编辑的图。")
+            return
         self.figure_id = summary["plot_id"]
+        if replace_session:
+            self._update_figure_choices(summary["figures"])
         self.figures.setEnabled(self.archive_request is None)
         self._show_summary(summary)
 
@@ -230,15 +236,16 @@ class PlotEditor(QtWidgets.QMainWindow):
             self._view(native, seal)
         return summary, native is not None
 
-    def _show_figure_choices(self, choices: list[dict[str, str]]) -> None:
-        self._disable_editing()
+    def _update_figure_choices(self, choices: list[dict[str, str]]) -> None:
+        if not self._choose_archive_figure or len(choices) < 2:
+            self.figures.hide()
+            return
         with QtCore.QSignalBlocker(self.figures):
             self.figures.clear()
             for saved in choices:
                 self.figures.addItem(f"{saved['figure_id']}  ({saved['plot_id']})", saved["plot_id"])
-            self.figures.setCurrentIndex(-1)
+            self.figures.setCurrentIndex(self.figures.findData(self.figure_id))
         self.figures.show()
-        self.status.setText("请选择要查看和编辑的图。")
 
     def _view(self, path: Path, expected_sha: str) -> None:
         if file_sha256(path) != expected_sha:

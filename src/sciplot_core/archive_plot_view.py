@@ -15,7 +15,9 @@ from sciplot_core.project_lifecycle.contracts import RevisionToken
 from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.project_lifecycle.project_file import ProjectFileSession
 from sciplot_core.project_lifecycle.project_file_handoff import project_file_handoff
-from sciplot_core.project_lifecycle.project_file_summary import _summarize, saved_project_file_figure
+from sciplot_core.project_lifecycle.project_file_summary import (
+    _summarize, figure_choices, saved_project_file_entries, saved_project_file_figure,
+)
 from sciplot_core.project_store.runtime import project_runtime
 
 
@@ -42,8 +44,9 @@ def archive_plot_view(service: PlotService, session: ProjectFileSession, figure_
                       expected_project_id: str | None) -> tuple[dict[str, Any], Path | None, str | None]:
     """Return choices or one private native view owned by the caller's session."""
     _require_project(expected_project_id, session.project_id)
+    entries = saved_project_file_entries(session)
     try:
-        owner, document = saved_project_file_figure(session, figure_id)
+        owner, document = saved_project_file_figure(session, figure_id, entries=entries)
     except EngineError as exc:
         if figure_id is not None or exc.reason_code != "project_file_figure_ambiguous":
             raise
@@ -69,7 +72,7 @@ def archive_plot_view(service: PlotService, session: ProjectFileSession, figure_
     spec = figure_spec(document)
     ticks = {axis["id"]: {"mode": "automatic"} if axis.get("ticks_mode") == "automatic" else axis["ticks"]
              for view in spec["views"] for axis in view["axes"]}
-    return ({"project_id": session.project_id, "project_file": str(session.path),
+    return ({"project_id": session.project_id, "project_file": str(session.path), "figures": figure_choices(entries),
             **{key: document[key] for key in ("plot_id", "revision", "scientific_hash", "presentation_hash")},
             "revision_token": RevisionToken.of(document), "edit_targets": _summarize(session, document)["edit_targets"],
             "axis_ticks": ticks, "domain_semantics": spec.get("domain_semantics")}, native, build["document_sha256"])
