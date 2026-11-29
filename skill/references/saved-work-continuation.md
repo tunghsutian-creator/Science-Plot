@@ -231,6 +231,27 @@ resume the saved task with `--retry`. A new operation needs the current
 generation. The older `plot append --request` and `sciplot_project_file_append`
 interfaces still accept a previously frozen ordinary XY request.
 
+### Check one saved curve against its original observations
+
+Use the exact layer ID from `plot open`'s `edit_targets` on an ordinary XY
+`.sciplot` project. This reads its sealed source evidence even if the original
+file has moved. With no range it returns the point count and first and last
+bound points. To inspect nearby points, request at most 100 in a zero-based,
+half-open range of bound point indices:
+
+```bash
+sciplot plot open FILE.sciplot --figure PLOT_ID --scope curve_trace \
+  --target-id LAYER_ID --point-start 10 --point-end 15 --json
+```
+
+In MCP, call `sciplot_project_open` with the file and figure plus
+`description: {"scope":"curve_trace","target":"LAYER_ID","point_start":10,"point_end":15}`.
+Original rows and columns are zero-based physical indices. Original values
+are parsed numeric observations (not literal cell text); mapped values are
+the stored data after scientific transforms, not display pixels. Missing
+measurements stay null. The operation neither changes the project nor renders
+or exports a figure.
+
 ### Add one original curve to an existing figure
 
 For a saved ordinary XY figure in one `.sciplot`, open the exact figure first

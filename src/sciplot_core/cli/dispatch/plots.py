@@ -55,9 +55,12 @@ def dispatch_plot(args: Any, argv: list[str] | None = None) -> int | None:
             params["figure_id"] = args.figure_id
     elif action not in {"create", "deliver"}:
         params["plot"] = str(args.plot.expanduser().absolute())
-    if action in {"open", "describe"} and any(value is not None for value in (args.scope, args.target_id, args.property)):
-        params["description"] = {key: value for key, value in
-            (("scope", args.scope), ("target", args.target_id), ("property", args.property)) if value is not None}
+    if action in {"open", "describe"}:
+        description = {key: value for key, value in (("scope", args.scope), ("target", args.target_id),
+            ("property", args.property), ("point_start", getattr(args, "point_start", None)),
+            ("point_end", getattr(args, "point_end", None))) if value is not None}
+        if description:
+            params["description"] = description
     if action in {"create", "append", "patch", "resume", "intent", "rollback", "decide", "deliver"}:
         params["request"] = _request(args.request)
         if action == "create":

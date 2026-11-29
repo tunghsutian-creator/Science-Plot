@@ -6,6 +6,7 @@ from typing import Any
 from .errors import EngineError
 
 _IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")
+CURVE_TRACE_MAX_POINTS = 100
 
 
 def edit_target_summary(objects: dict[str, Any], property_names: dict[str, list[str]],
@@ -16,35 +17,46 @@ def edit_target_summary(objects: dict[str, Any], property_names: dict[str, list[
                      "properties": properties} for target, properties in property_names.items()}
 
 
-def selector_issues(value: Any, *, path: str = "/description") -> list[dict[str, Any]]:
+def selector_issues(value: Any, *, path: str = "/description",
+                    allow_curve_trace: bool = False) -> list[dict[str, Any]]:
     """Return wire-style issues without assuming a particular transport."""
     if not isinstance(value, dict):
         return [{"path": path, "constraint": "object"}]
     scope = value.get("scope")
-    if scope not in ("summary", "edit"):
-        return [{"path": path + "/scope", "constraint": "enum", "allowed": ["summary", "edit"]}]
-    allowed = {"scope"} if scope == "summary" else {"scope", "target", "property"}
+    scopes = ["summary", "edit", "curve_trace"] if allow_curve_trace else ["summary", "edit"]
+    if scope not in scopes:
+        return [{"path": path + "/scope", "constraint": "enum", "allowed": scopes}]
+    required = {"scope"} if scope == "summary" else {"scope", "target"}
+    if scope == "edit":
+        required.add("property")
+    allowed = required | {"point_start", "point_end"} if scope == "curve_trace" else required
     issues: list[dict[str, Any]] = []
-    if allowed - value.keys():
-        issues.append({"path": path, "constraint": "required", "missing": sorted(allowed - value.keys())})
+    if required - value.keys():
+        issues.append({"path": path, "constraint": "required", "missing": sorted(required - value.keys())})
     if value.keys() - allowed:
         issues.append({"path": path, "constraint": "additionalProperties", "allowed": sorted(allowed)})
-    if scope == "edit":
-        if "target" in value and (not isinstance(value["target"], str) or
-                                  _IDENTIFIER.fullmatch(value["target"]) is None):
-            issues.append({"path": path + "/target", "constraint": "stable_target_id"})
-        if "property" in value and (not isinstance(value["property"], str) or
-                                    not 0 < len(value["property"]) <= 128 or not value["property"].strip()):
-            issues.append({"path": path + "/property", "constraint": "nonempty_property_name"})
+    if scope != "summary" and "target" in value and (not isinstance(value["target"], str) or
+                                                     _IDENTIFIER.fullmatch(value["target"]) is None):
+        issues.append({"path": path + "/target", "constraint": "stable_target_id"})
+    if scope == "edit" and "property" in value and (not isinstance(value["property"], str) or
+                                                   not 0 < len(value["property"]) <= 128 or not value["property"].strip()):
+        issues.append({"path": path + "/property", "constraint": "nonempty_property_name"})
+    if scope == "curve_trace" and {"point_start", "point_end"} & value.keys():
+        start, end = value.get("point_start"), value.get("point_end")
+        if type(start) is not int or type(end) is not int or not 0 <= start < end <= start + CURVE_TRACE_MAX_POINTS:
+            issues.append({"path": path, "constraint": "bounded_half_open_point_range", "maximum_count": CURVE_TRACE_MAX_POINTS})
     return issues
 
 
-def require_selector(value: dict[str, Any] | None) -> dict[str, Any] | None:
+def require_selector(value: dict[str, Any] | None, *, allow_curve_trace: bool = False) -> dict[str, Any] | None:
     if value is None:
         return None
-    issues = selector_issues(value)
+    issues = selector_issues(value, allow_curve_trace=allow_curve_trace)
     if issues:
-        error = EngineError("invalid_description_selector", "Use description scope summary, or edit with an exact target and property.",
+        message = "Use description scope summary, or edit with an exact target and property."
+        if allow_curve_trace:
+            message += " For an ordinary .sciplot curve, use curve_trace with an exact layer target and optional bounded point range."
+        error = EngineError("invalid_description_selector", message,
                             action="correct_description_selector")
         error.issues = issues
         raise error

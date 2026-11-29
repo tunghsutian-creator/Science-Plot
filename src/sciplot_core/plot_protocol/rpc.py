@@ -120,7 +120,8 @@ def validate_params(method: str, params: dict[str, Any]) -> None:
         if key in params and not isinstance(params[key], dict):
             issues.append({"path": f"/params/{key}", "constraint": "object"})
     if "description" in params:
-        issues.extend(selector_issues(params["description"], path="/params/description"))
+        issues.extend(selector_issues(params["description"], path="/params/description",
+                                      allow_curve_trace=method == "project.open"))
     if issues:
         raise ProtocolError(-32602, "invalid_rpc_params", "Correct the indicated method parameters.", issues=issues)
 

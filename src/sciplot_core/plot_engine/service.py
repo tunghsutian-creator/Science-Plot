@@ -64,15 +64,17 @@ class PlotService(ProjectApplication):
 
     def open(self, target: Path, figure_id: str | None = None, *,
              description: dict[str, Any] | None = None) -> dict[str, Any]:
-        description = require_selector(description)
+        description = require_selector(description, allow_curve_trace=True)
         target = target.expanduser()
         if _standalone_archive(target):
             from sciplot_core.project_lifecycle.project_file_summary import project_file_summary
 
-            if description is not None and description["scope"] != "summary":
-                raise EngineError("project_file_summary_only", ".sciplot files currently support read-only open summaries.",
+            if description is not None and description["scope"] not in {"summary", "curve_trace"}:
+                raise EngineError("project_file_summary_only", "Open a .sciplot with read-only summary or curve_trace; edit through plot.intent.",
                                   action="project.open", target=str(target.absolute()), description={"scope": "summary"})
-            return project_file_summary(target, figure_id)
+            return project_file_summary(target, figure_id, description)
+        if description is not None and description["scope"] == "curve_trace":
+            raise EngineError("project_file_curve_trace_unsupported", "Curve traces require a standalone ordinary XY .sciplot project.")
         target = canonical_path(target)
         native = native_dispatch("describe", target, figure_id=figure_id, description=description)
         if native is not None:

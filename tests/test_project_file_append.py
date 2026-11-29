@@ -200,6 +200,7 @@ def test_ordinary_csv_missing_coordinates_keep_literal_sample_and_original_rows(
     moved = archive.rename(tmp_path / "moved.sciplot")
     source.unlink()
     with project_file_figure(moved, result["plot_id"]) as (session, owner, document):
+        layer_id, = document["scientific"]["mappings"]
         assert _coordinates(owner, document) == {
             "x": [3., 1., 2., 1., 7.],
             "y": [0., None, float.fromhex("0x1.3c0ca428c59fbp+0"), None, -.015],
@@ -213,6 +214,31 @@ def test_ordinary_csv_missing_coordinates_keep_literal_sample_and_original_rows(
         [(source_id, version)] = [(source_id, version) for source_id, versions in session.store.snapshot()["sources"].items()
                                   for version, entry in versions.items() if entry["locator"] == str(source)]
         assert session.store.resolve_source(source_id, version).read_bytes() == original
+
+    trace_args = ["plot", "open", str(moved), "--figure", result["plot_id"], "--scope", "curve_trace",
+                  "--target-id", layer_id, "--direct", "--json"]
+    before_trace = moved.read_bytes()
+    assert main(trace_args) == 0
+    trace = json.loads(capsys.readouterr().out)
+    assert (trace["sample"], trace["point_count"], trace["revision"]) == ("NA", 5, result["revision"])
+    assert trace["coordinates"]["y"]["original"]["file_name"] == "measurements.csv"
+    assert trace["coordinates"]["y"]["original"]["column_index"] == 1
+    assert trace["first"]["original"]["y"] == {"row_index": 4, "value": 0.0}
+    assert trace["last"]["original"]["y"] == {"row_index": 8, "value": -.015}
+    assert "points" not in trace and str(tmp_path) not in str(trace)
+
+    assert main([*trace_args, "--point-start", "1", "--point-end", "3"]) == 0
+    sliced = json.loads(capsys.readouterr().out)
+    assert [point["point_index"] for point in sliced["points"]] == [1, 2]
+    assert sliced["points"][0]["original"]["y"] == {"row_index": 5, "value": None}
+    assert sliced["points"][1]["mapped"]["y"] == float.fromhex("0x1.3c0ca428c59fbp+0")
+    assert main([*trace_args, "--point-start", "0", "--point-end", "6"]) == 1
+    capsys.readouterr()
+    assert main([*trace_args, "--point-start", "0", "--point-end", "101"]) == 1
+    capsys.readouterr()
+    assert main([*trace_args, "--point-start", "0"]) == 1
+    capsys.readouterr()
+    assert moved.read_bytes() == before_trace
 
     source.write_bytes(original.replace(b"1,NaN", b"1,Inf"))
     refused_archive = tmp_path / "nonfinite.sciplot"
