@@ -4,13 +4,14 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 from textwrap import dedent
 
 import pytest
 
 
 def exercise_profile_stage_route(tmp_path, monkeypatch, capsys):
-    from sciplot_core.verification import ci_public_profiles as profiles
+    from sciplot_core.verification import ci_public_profiles as profiles, public_stage
 
     calls = []
     stdout = b'{"complete": "complete worker stdout; expands in real CI"}\n'
@@ -56,6 +57,7 @@ def exercise_profile_stage_route(tmp_path, monkeypatch, capsys):
             assert profiles.run_profile(tmp_path, profile) == 0
             selected = "public-ci-full" if profile == "full" else "public-" + profile
             assert calls[-1][1:5] == ["-m", "sciplot_core.verification.public_stage", "--profile", selected]
+            assert "--summary" in calls[-1]
             assert calls[-1][-1] == ".tmp_verify/ci_public_" + profile
             assert (tmp_path / profiles.DIRECTORY / f"{profile}.log").read_bytes() == stdout
         for profile, name in (("primary", "public-ci-primary"), ("comprehensive-first", "public-comprehensive-first")):
@@ -113,6 +115,33 @@ def exercise_profile_stage_route(tmp_path, monkeypatch, capsys):
         assert "public-focused PASS" in console
         assert "no result: public-comprehensive. stage scratch could not be prepared" in console
         assert (half / profiles.DIRECTORY / "full.log").read_bytes() == stdout
+
+    path = tmp_path / "stage"
+    path.mkdir()
+    detailed = {"status": "BLOCKED", "finish": {"selected_tests": ["tests/test_generated.py::test_exact"]},
+                "issues": ["raw report differs"], "actual_exit_code": 7}
+    payload = json.dumps(detailed).encode()
+    with monkeypatch.context() as context:
+        def stages(*_args):
+            (path / "result.json").write_bytes(payload)
+            return [detailed]
+        context.setattr(public_stage, "run_public_profiles", stages)
+        argv = ["public_stage", "--profile", "public-ci-primary", "--out", str(path)]
+        context.setattr(sys, "argv", argv)
+        assert public_stage.main() == 4
+        assert json.loads(capsys.readouterr().out) == {"status": "BLOCKED", "profiles": [detailed]}
+        context.setattr(sys, "argv", [*argv, "--summary"])
+        assert public_stage.main() == 4
+        assert json.loads(capsys.readouterr().out) == {"status": "BLOCKED"}
+        assert (path / "result.json").read_bytes() == payload
+
+        def stage_prepare_error(*_args):
+            raise ValueError("platform helpers are missing; original staging error")
+        context.setattr(public_stage, "run_public_profiles", stage_prepare_error)
+        assert public_stage.main() == 4
+        assert json.loads(capsys.readouterr().out) == {
+            "status": "BLOCKED", "error": "platform helpers are missing; original staging error",
+        }
 
 
 def exercise_ci_feedback_layers(root, tmp_path, monkeypatch):

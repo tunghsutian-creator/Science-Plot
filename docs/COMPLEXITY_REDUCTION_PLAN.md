@@ -50,6 +50,11 @@ report, run `python -m sciplot_core.verification.private_corpus --access-audit
 and returns cases and issues. Do not save the intermediate `review_capture`
 dictionary as the report: it contains the raw frames already on disk.
 
+The public CI wrapper likewise keeps detailed results, pytest phase reports and
+original pytest logs in their per-profile files. Its stage-process log carries
+status and any stage error, not a second copy of every selected and completed
+node. Direct `public_stage` commands still print the full result by default.
+
 During verification, the receipt comparison retains only unmatched JSON rows.
 For 8,192 generated access rows in exporter order, peak Python allocations for
 that comparison fell from 11,414,542 to 6,351 bytes; for reversed order, from
