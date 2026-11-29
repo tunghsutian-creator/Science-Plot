@@ -203,3 +203,66 @@ def test_compact_impact_conditions_are_not_interpreted_as_replicates(tmp_path):
     assert split_payload.samples == ("E2", "E3")
     assert split_payload.values == ((7.0, 8.0, 22.0, 23.0), (31.0, 32.0))
     assert split_payload.replicate_counts == (4, 2)
+
+
+def test_wide_impact_conditions_are_preserved_when_replicates_span_files(tmp_path):
+    from sciplot_core.semantic import prepare_semantic_source
+    from sciplot_core.semantic_sources.impact_sources import ImpactConditionConflict
+
+    single = tmp_path / "together.csv"
+    split = tmp_path / "split"
+    split.mkdir()
+    first, second = split / "first.csv", split / "second.csv"
+    semantic = {"rule_id": "impact_metric", "semantic_family": "impact_metric"}
+
+    def write_wide(first_metric, second_metric):
+        first.write_text(f"{first_metric},Unnotched impact\nkJ/m²,kJ/m²\nE2,E3\n7,31\n8,\n")
+        second.write_text(f",{second_metric},Unnotched impact\n,kJ/m²,kJ/m²\n,E2,E3\n,22,32\n,23,\n")
+        single.write_text(f"{first_metric},Unnotched impact,{second_metric},Unnotched impact\n"
+                          "kJ/m²,kJ/m²,kJ/m²,kJ/m²\nE2,E3,E2,E3\n7,31,22,32\n8,,23,\n")
+
+    write_wide("Notched impact", "Unnotched impact")
+    originals = tuple(path.read_bytes() for path in (single, first, second))
+    prepared = tmp_path / "prepared"
+    for source in (single, split):
+        with pytest.raises(ImpactConditionConflict, match="no values were pooled") as exc:
+            prepare_semantic_source(source, output_dir=prepared, semantic=semantic)
+        message = str(exc.value)
+        assert "'E2'" in message
+        assert "1 ('Notched impact')" in message
+        assert f"{3 if source == single else 2} ('Unnotched impact')" in message
+        if source == split:
+            assert str(first) in message and str(second) in message
+    assert not list(prepared.rglob("*.csv"))
+    assert tuple(path.read_bytes() for path in (single, first, second)) == originals
+
+    write_wide("Re", "Impact strength (kJ/m²)")
+    payload = _read_impact_source(split)
+    assert payload == _read_impact_source(single)
+    assert payload.samples == ("E2", "E3")
+    assert payload.values == ((7.0, 8.0, 22.0, 23.0), (31.0, 32.0))
+    assert payload.replicate_counts == (4, 2)
+    result = prepare_semantic_source(split, output_dir=prepared, semantic=semantic)
+    prepared_source = Path(result["processed_source"])
+    assert _read_impact_source(prepared_source) == payload
+    metrics = {row["metric"]: row["value"] for row in _impact_metrics(prepared_source)}
+    assert metrics["impact_group_n[E2]"] == 4
+    assert metrics["impact_group_median[E2]"] == 15
+    assert metrics["impact_group_iqr[E2]"] == 14.5
+
+
+def test_wide_impact_conflict_check_does_not_join_independent_workbook_sheets(tmp_path):
+    workbook = tmp_path / "conditions.xlsx"
+    with pd.ExcelWriter(workbook) as writer:
+        for sheet, metric, values in (
+            ("Notched", "Notched impact", [7, 8]),
+            ("Unnotched", "Unnotched impact", [22, 23]),
+        ):
+            pd.DataFrame([metric, "kJ/m²", "E2", *values]).to_excel(
+                writer, sheet_name=sheet, header=False, index=False,
+            )
+    (tmp_path / "other.csv").write_text("Impact strength\nkJ/m²\nE2\n5\n6\n")
+
+    payload = _read_impact_source(tmp_path)
+    assert payload.samples == ("E2 (Notched)", "E2 (Unnotched)", "E2")
+    assert payload.values == ((7.0, 8.0), (22.0, 23.0), (5.0, 6.0))
