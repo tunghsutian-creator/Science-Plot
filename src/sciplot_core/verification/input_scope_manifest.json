@@ -10371,7 +10371,11 @@
       "tests/test_macos_distribution.py::test_finder_reports_distinct_project_open_repairs",
       "tests/test_mcp_server.py::test_cli_and_mcp_semantic_start_distinguish_missing_and_unreadable_data",
       "tests/test_task_selected_delivery.py::test_unusable_delivery_directory_offers_exact_export_to_new_destination",
-      "tests/test_task_preview_revision.py::test_replaced_edit_review_recovers_by_reading_current_context_without_retry"
+      "tests/test_task_preview_revision.py::test_replaced_edit_review_recovers_by_reading_current_context_without_retry",
+      "tests/test_project_file_add_series.py::test_public_add_series_can_select_one_same_sheet_instrument_block",
+      "tests/test_task_error_feedback.py::test_cli_shareable_task_diagnostic_keeps_only_fixed_facts_and_does_not_write",
+      "tests/test_managed_delivery.py::test_standalone_file_paper_request_refuses_before_allocating_checkpoint",
+      "tests/test_project_file_save_as.py::test_native_saved_edits_can_be_forked_without_copying_exact_review_artifacts"
     ],
     "private": [
       "tests/test_delivery_recovery_native.py::test_visible_native_style_recovery_then_normal_project_delivery",
@@ -20530,7 +20534,10 @@
       "tests/test_macos_distribution.py::test_finder_reports_distinct_project_open_repairs",
       "tests/test_mcp_server.py::test_cli_and_mcp_semantic_start_distinguish_missing_and_unreadable_data",
       "tests/test_task_selected_delivery.py::test_unusable_delivery_directory_offers_exact_export_to_new_destination",
-      "tests/test_task_preview_revision.py::test_replaced_edit_review_recovers_by_reading_current_context_without_retry"
+      "tests/test_task_preview_revision.py::test_replaced_edit_review_recovers_by_reading_current_context_without_retry",
+      "tests/test_project_file_add_series.py::test_public_add_series_can_select_one_same_sheet_instrument_block",
+      "tests/test_task_error_feedback.py::test_cli_shareable_task_diagnostic_keeps_only_fixed_facts_and_does_not_write",
+      "tests/test_managed_delivery.py::test_standalone_file_paper_request_refuses_before_allocating_checkpoint"
     ],
     "comprehensive": [
       "tests/test_annotation_operations_native.py::test_initial_crop_can_be_reviewed_and_exported_without_regeneration",
@@ -21076,7 +21083,8 @@
       "tests/test_project_file_append.py::test_public_append_uses_observed_generation_and_opens_new_plot[daily]",
       "tests/test_project_file_intent.py::test_relocated_semantic_xy_can_save_twice_across_installations",
       "tests/test_project_file_add_series.py::test_native_add_series_preserves_selected_plot_identity_and_independent_raw_grids",
-      "tests/test_project_file_add_series.py::test_native_replace_series_preserves_other_layers_and_sealed_originals"
+      "tests/test_project_file_add_series.py::test_native_replace_series_preserves_other_layers_and_sealed_originals",
+      "tests/test_project_file_save_as.py::test_native_saved_edits_can_be_forked_without_copying_exact_review_artifacts"
     ]
   },
   "private_failure_responsibilities": [

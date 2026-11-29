@@ -214,3 +214,16 @@ def confirm_native_preview(window: QtWidgets.QWidget, preview: dict[str, Any]) -
     if sha256(data).hexdigest() != preview["sha256"] or not image.loadFromData(data):
         raise ValueError("待确认的原生预览已变更。")
     return confirm(window, "审阅原生候选图", "请核对下面的原生预览，再决定是否保存。", preview=image)
+
+
+def update_archive_figure_choices(widget: QtWidgets.QComboBox, choices: list[dict[str, str]],
+                                  selected: str | None, allow_selection: bool) -> None:
+    if not allow_selection or len(choices) < 2:
+        widget.hide()
+        return
+    with QtCore.QSignalBlocker(widget):
+        widget.clear()
+        for saved in choices:
+            widget.addItem(f"{saved['figure_id']}  ({saved['plot_id']})", saved["plot_id"])
+        widget.setCurrentIndex(widget.findData(selected))
+    widget.show()
