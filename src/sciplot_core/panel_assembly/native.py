@@ -225,6 +225,16 @@ def reflow_legacy(source: dict[str, Any], output: Path, width_mm: float, height_
 
 
 def reflow_managed(source: dict[str, Any], output: Path, width_mm: float, height_mm: float) -> dict[str, Any]:
+    from .sources import managed_head
+
+    root = Path(source["project"])
+    head = managed_head(root, source["plot_id"])
+    return _reflow_managed_head(root, head, output, width_mm, height_mm)
+
+
+def _reflow_managed_head(root: Path, head: dict[str, Any], output: Path,
+                         width_mm: float, height_mm: float, *, pdf_only: bool = False) -> dict[str, Any]:
+    """Reflow an admitted ManagedPlot head using its caller's active source scope."""
     from sciplot_core.plot_backends.managed import ManagedVeuszCompiler
     from sciplot_core.plot_document import seal_document
     from sciplot_core.plot_engine.content_store import resolve_document_content
@@ -232,10 +242,6 @@ def reflow_managed(source: dict[str, Any], output: Path, width_mm: float, height
     from sciplot_core.plot_ir import compile_document
     from sciplot_core.plot_ir.figure_document import figure_spec, is_figure, store_spec
 
-    from .sources import managed_head
-
-    root = Path(source["project"])
-    head = managed_head(root, source["plot_id"])
     document = head["document"]
     original_ir = resolved_ir(root, document)
     candidate = deepcopy(document)
@@ -256,16 +262,19 @@ def reflow_managed(source: dict[str, Any], output: Path, width_mm: float, height
         raise ValueError("Assembly reflow changed canonical datasets.")
     compiler = ManagedVeuszCompiler(warm=False)
     try:
-        native = Path(head["binding"]["document"])
-        if native.exists():
-            compiler._require_exact(original_ir, native)
-            portable = save_portable_copy(native, output / "original/document.vsz", imports=output / "original/imports")
-            (output / "source.vsz").write_bytes(native.read_bytes())
-        else:
-            built = compiler.compile_ir(original_ir, output / "original")
-            portable = {"status": "compiled_from_canonical", "native_state_hash": built["native_state_hash"]}
+        portable: dict[str, Any] = {}
+        if not pdf_only:
+            native = Path(head["binding"]["document"])
+            if native.exists():
+                compiler._require_exact(original_ir, native)
+                portable = save_portable_copy(native, output / "original/document.vsz", imports=output / "original/imports")
+                (output / "source.vsz").write_bytes(native.read_bytes())
+            else:
+                built = compiler.compile_ir(original_ir, output / "original")
+                portable = {"status": "compiled_from_canonical", "native_state_hash": built["native_state_hash"]}
         built = compiler.compile_ir(reflowed_ir, output / "reflowed")
-        exported = compiler.export_ir(reflowed_ir, Path(built["document"]), output / "reflowed/exports")
+        formats = ("pdf",) if pdf_only else ("pdf", "tiff_300")
+        exported = compiler.export_ir(reflowed_ir, Path(built["document"]), output / "reflowed/exports", formats=formats)
         qa = exported.get("publication_qa")
         if qa is None:
             with loaded_native_document(Path(built["document"])) as loaded:
@@ -274,14 +283,17 @@ def reflow_managed(source: dict[str, Any], output: Path, width_mm: float, height
                 raise AssemblyError("assembly_native_qa_failed", "Managed target-size native text bounds failed.")
         pdf = next(item for item in exported["exports"] if item["format"] == "pdf")
         (output / "panel.pdf").write_bytes(Path(pdf["path"]).read_bytes())
+        evidence = {"status": "passed", "authority": "managed_document", "scientific_hash": document["scientific_hash"],
+                    "source_ir_hash": original_ir["ir_hash"], "reflowed_ir_hash": reflowed_ir["ir_hash"],
+                    "scientific_audit": exported["scientific_audit"], "publication_qa": qa,
+                    "native_state_hash": built["native_state_hash"], "pdf": "panel.pdf"}
+        if pdf_only:
+            return evidence
         (output / "canonical-document.json").write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
         (output / "reflowed-document.json").write_text(json.dumps(candidate, indent=2) + "\n", encoding="utf-8")
         (output / "resolved-datasets.json").write_text(json.dumps(datasets, indent=2) + "\n", encoding="utf-8")
-        return {"status": "passed", "authority": "managed_document", "scientific_hash": document["scientific_hash"],
-                "source_ir_hash": original_ir["ir_hash"], "reflowed_ir_hash": reflowed_ir["ir_hash"],
-                "scientific_audit": exported["scientific_audit"], "publication_qa": qa,
-                "portable_original": portable, "native_state_hash": built["native_state_hash"],
-                "pdf": "panel.pdf", "original": "original/document.vsz", "reflowed": "reflowed/document.vsz"}
+        return {**evidence, "portable_original": portable,
+                "original": "original/document.vsz", "reflowed": "reflowed/document.vsz"}
     finally:
         compiler.close()
 
