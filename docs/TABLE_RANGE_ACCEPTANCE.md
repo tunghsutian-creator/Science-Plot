@@ -182,10 +182,11 @@ Unknown bytes, changed recovery records and legacy mixed states remain blocked.
 Tests: `test_task_source_update.py`, `test_task_source_control_native.py` and
 `test_table_metadata.py`; results are under the same speed verification root.
 
-Independent changed-measurement unequal/cross-sheet revision acceptance remains
-open. Existing user archives supplied for speed tests are original plotting
-inputs, not an independently established natural before/after revision pair.
-Synthetic interruption and numeric-label tests do not close that external item.
+Independent changed-measurement revision is verified for fixed selectors across
+worksheets, as documented in the next section. A natural revision with
+unequal-length selections or a changed layout, and a materials-specific
+before/after pair, remain open. Speed-test inputs and synthetic interruption
+tests do not provide that evidence.
 
 ## 2026-11-29 correction of selected measurements in two original worksheets
 
