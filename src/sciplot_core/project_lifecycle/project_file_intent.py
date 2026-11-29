@@ -1,6 +1,6 @@
 """Publish one supported typed edit back to its explicit standalone project file."""
 
-from contextlib import AbstractContextManager, nullcontext
+from contextlib import AbstractContextManager, ExitStack, nullcontext
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -17,8 +17,12 @@ from .head_observation import observe_plot_head
 from .journal_identity import saved_command
 from .project_file import ProjectFileSaveUnconfirmed, ProjectFileSession
 from .project_file_summary import (
-    PROJECT_FILE_EDIT_PROPERTIES, project_file_figure, project_file_read_session, saved_project_file_figure,
+    PROJECT_FILE_EDIT_PROPERTIES,
+    project_file_figure,
+    project_file_read_session,
+    saved_project_file_figure,
 )
+from .repository_router import ComposedProjectRepository
 
 if TYPE_CHECKING:
     from .application import ProjectApplication
@@ -163,10 +167,20 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
         cache = owner.runtime_path(owner.attachment.root / "export-cache.json")
         had_cache = cache.exists()
         try:
-            with project_runtime(session.store):
-                result = service._apply_intent(owner.attachment.root, request, defer_export=True)
-            if result.get("status") != "complete":
-                raise EngineError("project_file_edit_not_saved", "The edit could not complete; no file was replaced.")
+            root = owner.attachment.root
+            with ExitStack() as work:
+                work.enter_context(project_runtime(session.store))
+                repository = service.repository
+                if isinstance(repository, ComposedProjectRepository):
+                    work.enter_context(repository_scope(repository, capabilities=service.capabilities))
+                    private = repository.select(owner.attachment)
+                    # Existing stage records belong to this disposable edit.
+                    # Only the complete result needs one Store publication;
+                    # archive save still verifies and atomically replaces the file.
+                    work.enter_context(private.storage_batch(root))
+                result = service._apply_intent(root, request, defer_export=True)
+                if result.get("status") != "complete":
+                    raise EngineError("project_file_edit_not_saved", "The edit could not complete; no file was replaced.")
             edited = observe_plot_head(owner.attachment.root, owner=owner)
             if (edited is None or edited["document"]["scientific_hash"] != before["scientific_hash"]
                     or edited["document"]["revision"] != before["revision"] + bool(result.get("changed"))):
