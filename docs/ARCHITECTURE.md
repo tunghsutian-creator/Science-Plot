@@ -675,8 +675,8 @@ preparation resumes its sealed checkpoint; changed inputs/output conflicts block
 Unsupported template transforms, layout or custom guards are rejected explicitly.
 `mapping_contract/table_selection.py` owns the shared pure selection schema;
 `task_prepared_creation.py` owns the prepared checkpoint and never claims delivery.
-The public API does not start new `mode: legacy` template creations. The explicit
-mode is retained only to finish an existing, exact frozen creation; it does not
+No service starts new `mode: legacy` template creations. The explicit mode is
+retained only to finish an existing, exact frozen creation; it does not
 enable editing an existing legacy project. New template-based `plot.create` uses
 ManagedPlot, requiring a fully represented Cartesian v1 or FigureTemplate v2.
 Legacy recipes with implicit layout and export defaults must specify their
