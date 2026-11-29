@@ -1,11 +1,13 @@
 """Semantic plot CLI transport; no independent plotting or recovery decisions."""
 
 from pathlib import Path
+from shlex import quote
+import sys
 from typing import Any
 
 from sciplot_core.cli.value_io import _print_json
 from sciplot_core.plot_protocol.client import call
-from sciplot_core.plot_protocol.rpc import MAX_REQUEST_BYTES, ProtocolError, decode
+from sciplot_core.plot_protocol.rpc import MAX_REQUEST_BYTES, ProtocolError, RemoteError, decode
 
 
 def _request(path: Path) -> dict[str, Any]:
@@ -26,7 +28,6 @@ def dispatch_plot(args: Any, argv: list[str] | None = None) -> int | None:
         return None
     action = args.plot_action
     if action == "editor":
-        import sys
         from sciplot_core.studio_core.runtime import maybe_reexec_with_qt_runtime
 
         maybe_reexec_with_qt_runtime(sys.argv[1:] if argv is None else argv)
@@ -88,6 +89,15 @@ def dispatch_plot(args: Any, argv: list[str] | None = None) -> int | None:
         params["handoff"] = {"output_dir": destination, "plot_id": args.plot_id, "revision": args.revision, "formats": formats}
     method = {"open": "project.open", "append": "project.file-append", "add-series": "project.file-add-series",
               "replace-series-source": "project.file-replace-series-source"}.get(action, f"plot.{action}")
-    result = call(method, params, socket_path=args.socket, direct=args.direct, timeout=args.timeout)
+    try:
+        result = call(method, params, socket_path=args.socket, direct=args.direct, timeout=args.timeout)
+    except RemoteError as exc:
+        if (action != "open" or args.json or exc.reason_code not in
+                {"project_file_figure_ambiguous", "project_file_figure_not_found"}):
+            raise
+        print(f"Error: {exc}", file=sys.stderr)
+        for choice in (exc.repair or {}).get("figures", []):
+            print(f"  {choice.get('label') or choice['figure_id']}  --figure {quote(choice['plot_id'])}", file=sys.stderr)
+        return 1
     _print_json(result)
     return 1 if result.get("status") in {"error", "blocked", "partial"} else 0

@@ -102,7 +102,11 @@ def test_append_keeps_original_points_and_history_and_reopens_each_exact_plot(or
         with pytest.raises(EngineError) as ambiguous:
             service.open(archive)
         assert ambiguous.value.reason_code == "project_file_figure_ambiguous"
-        assert {choice["plot_id"] for choice in ambiguous.value.repair["figures"]} == {first_id, result["plot_id"]}
+        choices = {choice["plot_id"]: choice["label"] for choice in ambiguous.value.repair["figures"]}
+        assert set(choices) == {first_id, result["plot_id"]}
+        assert "Cooling temperature (C)" in choices[first_id] and "Sample Z" in choices[first_id]
+        assert "Sample N" in choices[result["plot_id"]]
+        assert all(plot.removeprefix("plot:")[:8] not in label for plot, label in choices.items())
         arguments = result["next_step"]["arguments"]
         opened = service.open(**{**arguments, "target": Path(arguments["target"])})
         assert all(opened[key] == result[key] for key in ("plot_id", "revision", "scientific_hash", "presentation_hash"))
@@ -134,6 +138,29 @@ def test_append_keeps_original_points_and_history_and_reopens_each_exact_plot(or
         [(source_id, version)] = [(source_id, version) for source_id, versions in session.store.snapshot()["sources"].items()
                                   for version, entry in versions.items() if entry["locator"] == str(incoming)]
         assert session.store.resolve_source(source_id, version).read_bytes() == incoming_bytes
+
+    # A second plot with the same visible axes and sample gets a stable ID tag,
+    # but the label, unlike open_arguments, never becomes a selection key.
+    duplicate = incoming.with_name("same sample different run.csv")
+    duplicate.write_bytes(incoming_bytes.replace(b"40,0.4", b"40,0.3"))
+    with closing(PlotService()) as service:
+        repeated = service.append_project_file_xy(archive, _ordinary_request(duplicate),
+                                                   expected_generation=result["generation"])
+        duplicate.unlink()
+        before_choice = archive.read_bytes()
+        with pytest.raises(EngineError) as relisted:
+            service.open(archive)
+        listed = {item["plot_id"]: item for item in relisted.value.repair["figures"]}
+        assert listed[first_id]["label"] == choices[first_id]
+        for plot_id in (result["plot_id"], repeated["plot_id"]):
+            choice = listed[plot_id]
+            assert choice["label"] == choices[result["plot_id"]] + " · " + plot_id.removeprefix("plot:")[:8]
+            arguments = choice["open_arguments"]
+            assert service.open(**{**arguments, "target": Path(arguments["target"])})["plot_id"] == plot_id
+        with pytest.raises(EngineError) as label_only:
+            service.open(archive, choices[result["plot_id"]])
+        assert label_only.value.reason_code == "project_file_figure_not_found"
+        assert archive.read_bytes() == before_choice
 
 
 def test_task_create_saves_first_figure_directly_from_selected_workbook_sheet(tmp_path, monkeypatch, capsys):

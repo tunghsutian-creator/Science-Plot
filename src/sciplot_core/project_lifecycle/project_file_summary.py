@@ -1,10 +1,12 @@
 """Read and select a sealed plot in a standalone project file."""
 
+from collections import Counter
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Any
 
+from sciplot_core.materials_rules.unit_formatting import format_unit_label
 from sciplot_core.plot_engine.description_scope import edit_target_summary
 from sciplot_core.plot_engine.figure_updates import figure_property_names
 from sciplot_core.plot_engine.typed_intent import (
@@ -59,8 +61,63 @@ def saved_project_file_entries(session: ProjectFileSession) -> list[dict[str, An
                           action="check_project_file") from exc
 
 
-def figure_choices(entries: list[dict[str, Any]]) -> list[dict[str, str]]:
-    return [{key: entry[key] for key in ("figure_id", "plot_id")} for entry in entries]
+def _choice_text(text: str, limit: int) -> str:
+    line = " ".join("".join(char for char in text if char.isprintable() or char.isspace()).split())
+    return line if len(line) <= limit else line[:limit - 1] + "…"
+
+
+def _figure_choice_label(document: dict[str, Any]) -> str:
+    spec = figure_spec(document)
+    scales = {scale["id"]: scale for scale in spec["scales"]}
+    axes: dict[str, list[str]] = {"x": [], "y": []}
+    samples: list[str] = []
+    for view in spec["views"]:
+        for axis in view["axes"]:
+            if not axis["visible"]:
+                continue
+            scale = scales[axis["scale_id"]]
+            label = axis["label"]
+            if not label.strip():
+                unit = format_unit_label(scale["unit"])
+                label = scale["quantity"].replace("_", " ").capitalize() + (f" ({unit})" if unit else "")
+            label = _choice_text(label, 38)
+            dimension = axes[scale["dimension"]]
+            if label not in dimension and len(dimension) < 2:
+                dimension.append(label)
+        for layer in view["layers"]:
+            label = _choice_text(layer["label"], 24)
+            if layer.get("visible", True) and label and label not in samples and len(samples) < 2:
+                samples.append(label)
+    y, x = (_choice_text(" / ".join(axes[dimension]), 44) for dimension in ("y", "x"))
+    coordinates = f"{y} vs {x}" if x and y else y or x
+    return " · ".join(filter(None, (coordinates, ", ".join(samples))))
+
+
+def figure_choices(session: ProjectFileSession, entries: list[dict[str, Any]], *,
+                   selected: dict[str, Any] | None = None) -> list[dict[str, str]]:
+    """Build menu labels from saved heads, never from raw sources or rendered plots."""
+    choices = [{key: entry[key] for key in ("figure_id", "plot_id")} for entry in entries]
+    if len(choices) < 2:
+        return choices
+    with session.store._validation_window():
+        for choice, entry in zip(choices, entries, strict=True):
+            try:
+                document = (selected if selected is not None and choice["plot_id"] == selected["plot_id"]
+                            else _read_saved_project_file_figure(session, entry)[1])
+                label = _figure_choice_label(document)
+            except (KeyError, ValueError):
+                # An unreadable sibling must not prevent the other figures being listed.
+                label = ""
+            choice["label"] = label or choice["figure_id"]
+    labels = Counter(choice["label"] for choice in choices)
+    prefixes = [choice["plot_id"].removeprefix("plot:")[:8] for choice in choices]
+    short_ids = Counter((choice["label"], prefix) for choice, prefix in zip(choices, prefixes, strict=True))
+    for choice, prefix in zip(choices, prefixes, strict=True):
+        label = choice["label"]
+        if labels[label] > 1:
+            identity = prefix if short_ids[label, prefix] == 1 else choice["plot_id"]
+            choice["label"] = f"{label} · {identity}"
+    return choices
 
 
 def saved_project_file_figure(
@@ -81,9 +138,15 @@ def saved_project_file_figure(
             message = "Choose one exact saved plot or figure ID."
         raise EngineError(code, message, action="select_figure", project_id=session.project_id,
                           project_file=str(session.path), generation=session.opened_generation,
-                          figures=figure_choices(matches or entries))
+                          figures=figure_choices(session, matches or entries))
 
-    attachment = Attachment(session.store, matches[0])
+    return _read_saved_project_file_figure(session, matches[0])
+
+
+def _read_saved_project_file_figure(
+    session: ProjectFileSession, entry: dict[str, Any],
+) -> tuple[AttachedProjectRepository, dict[str, Any]]:
+    attachment = Attachment(session.store, entry)
     owner = AttachedProjectRepository(attachment)
     try:
         # The standalone file has already been verified into this private
