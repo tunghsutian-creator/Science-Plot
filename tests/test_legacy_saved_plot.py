@@ -334,6 +334,16 @@ def test_public_legacy_resume_requires_and_only_finishes_a_saved_transaction(tmp
         assert backend.calls["apply"] == 1
         assert public.resume(root, retry)["ready_to_use"]
         assert backend.calls["apply"] == 1
+        # The read-only public route can recover and decide a saved preview,
+        # but cannot admit a new edit or rely on the journal key as its decision.
+        edit = request(key="saved-review", revision=1, width="1000pt")
+        pending = historical.patch(root, edit)
+        assert pending["status"] == "needs_review"
+        recovered = public.resume(root, {key: edit[key] for key in ("plot_id", "base_revision", "idempotency_key")})
+        assert recovered["next_step"] == pending["next_step"]
+        assert public.decide(root, pending["next_step"]["request"])["revision"] == 2
+        assert public.decide(root, pending["next_step"]["request"])["replayed"] is True
+        assert backend.native_writes == 2
     finally:
         public.close()
         historical.close()

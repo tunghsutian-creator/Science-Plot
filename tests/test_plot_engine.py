@@ -62,7 +62,7 @@ class FakeBackend:
         image = output / "preview.png"
         image.write_bytes(b"fake preview pixels")
         return {"operation_id": digest([binding, new_document]), "scientific_audit": deepcopy(self.audit),
-                "preview": {"path": str(image)}, "_document": new_document, "_expected": binding}
+                "preview": {"path": str(image), "sha256": file_sha256(image)}, "_document": new_document, "_expected": binding}
 
     def apply(self, binding, review):
         self.calls["apply"] += 1
@@ -345,7 +345,7 @@ def _receipt_content_projection(result, root, locator_keys):
 def _assert_compact_review_content(result, root):
     budget_reply = _receipt_content_projection(result, root, (
         ("plot",), ("evidence",), ("diff_evidence", "path"),
-        ("scientific_audit", "evidence", "path"), ("preview", "path")))
+        ("scientific_audit", "evidence", "path"), ("preview", "path"), ("next_step", "plot")))
     assert len(str(budget_reply)) < 2300
     assert result["diff_count"] == 1 and "diff" not in result
     assert "a" * 3000 not in str(result) and "x" * 50000 not in str(result)

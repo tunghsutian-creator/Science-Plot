@@ -330,7 +330,7 @@ def test_pending_is_preserved_without_rebuild_advice(case, monkeypatch, source_c
     service, root, head, _backend, sources, _native = case
     monkeypatch.setattr(service_module, "active", lambda _: {
         "request": {"idempotency_key": "existing-tx", "base_revision": 0}, "phase": "needs_review",
-        "id": "existing-decision", "document": head["document"], "before": head["document"],
+        "id": "existing-journal", "request_hash": "a" * 64, "document": head["document"], "before": head["document"],
         "binding": {}, "diff": [], "risk": "review",
         "review": {"preview": {"path": "/tmp/frozen.png"}, "scientific_audit": {"status": "passed"}}})
     if source_changed:
@@ -342,7 +342,8 @@ def test_pending_is_preserved_without_rebuild_advice(case, monkeypatch, source_c
         assert summary["recovery"]["continuation_blocked"] is True
     else:
         assert summary["next_step"]["action"] == "plot.decide"
-        assert summary["next_step"]["request"]["decision_id"] == "existing-decision"
+        assert summary["next_step"]["request"]["decision_id"] == summary["recovery"]["decision_id"]
+        assert summary["recovery"]["decision_id"] != "existing-journal"
     edit = service.describe(root, description={"scope": "edit", "target": "source:A", "property": "source.sha256"})
     assert edit["pending"] == summary["pending"]
     assert edit["next_step"] == summary["next_step"]

@@ -113,12 +113,13 @@ class PlotService(ProjectApplication):
 
             raise conversion_required(saved[1])
         from sciplot_core.project_lifecycle.context import active, exists, read, transaction_path
+        from sciplot_core.project_lifecycle.receipts import semantic_decision_id
 
         with self.repository.query_scope(root):
             if decision:
                 transaction = active(root)
-                if (transaction is not None and transaction["id"] == request["decision_id"]
-                        and transaction["request"]["base_revision"] == request["base_revision"]):
+                if (transaction is not None and transaction["request"]["base_revision"] == request["base_revision"]
+                        and semantic_decision_id(transaction) == request["decision_id"]):
                     return
             else:
                 path = transaction_path(root, request["idempotency_key"])
