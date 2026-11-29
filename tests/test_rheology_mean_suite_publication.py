@@ -636,3 +636,63 @@ def _assert_frequency_group_identity_does_not_depend_on_file_boundaries(tmp_path
     records = prepared.requests[0]["data_binding"]["provenance"]["frequency_mean_original_blocks"]
     assert [item["result"] for item in records[low]] == ["FS 150 °C", "Frequency Sweep +150.00℃"]
     assert records[high][0]["result"] == "FS 210 °C"
+
+
+def _write_order_source(path, sample, temperatures, shift=0):
+    source = instrument_source(path, temperatures=temperatures)
+    lines = source.read_text(encoding="utf-16").replace("Test:\tAnonymous material", f"Test:\t{sample}").splitlines()
+    for index, line in enumerate(lines):
+        cells = line.split("\t")
+        if len(cells) == 12 and cells[1].isdigit():
+            cells[4] = str(float(cells[4]) + shift)
+            lines[index] = "\t".join(cells)
+    source.write_text("\n".join(lines), encoding="utf-16")
+    return source
+
+
+def test_frequency_order_uses_unique_original_test_without_changing_series_science(tmp_path):
+    from sciplot_core.semantic import prepare_semantic_source
+    from sciplot_core.semantic_sources.scientific_source import resolve_scientific_source
+
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    originals = [_write_order_source(raw / file, sample, (150,), shift)
+                 for file, sample, shift in (("a.csv", "A", 0), ("b.csv", "B", 200), ("rep.csv", "A", 100))]
+    original_bytes = {path: path.read_bytes() for path in originals}
+    a, b = "A · 150 °C", "B · 150 °C"
+    rule = "rheology_frequency_sweep"
+    for request, expected in (({}, (a, b)), ({"series_order": ["B", "A"]}, (b, a)),
+                              ({"series_order": [b, a]}, (b, a)),
+                              ({"series_order": ["A", "B", a]}, (b, a))):
+        resolved = resolve_scientific_source(raw, rule_id=rule, template="point_line", request=request)
+        domain, plan = resolved.domain, resolved.figure_plan
+        assert domain.facts.sample_order == expected
+        assert domain.facts.replicate_counts == tuple((name, 2 if name == a else 1) for name in expected)
+        prepared = prepare_frequency_requests(domain, plan, task_root=tmp_path / "task")
+        assert [name for name, _, _ in prepared.terminal_pairs] == list(expected)
+        for name, frequencies, moduli in prepared.terminal_pairs:
+            start = 550 if name == a else 700
+            assert dict(zip(frequencies, moduli, strict=True)) == {100 / (i + 1): start + i for i in range(16)}
+    for resolved_source in (None, resolved):
+        result = prepare_semantic_source(raw, output_dir=tmp_path / "prepared", series_order=["B", "A"],
+            semantic={"semantic_family": "rheology_frequency", "rule_id": rule},
+            resolved_scientific_source=resolved_source)
+        assert result["transform_steps"][0]["parameters"]["output_sample_labels"] == [b, a]
+    assert original_bytes == {path: path.read_bytes() for path in originals}
+
+
+def test_frequency_order_requires_condition_for_ambiguous_original_test(tmp_path):
+    from sciplot_core.semantic_sources.scientific_source import resolve_scientific_source
+    from sciplot_core.semantic_sources.scientific_source_models import ScientificSourceResolutionError
+
+    _write_order_source(tmp_path / "a.csv", "A", (-10, 10))
+    options = {"rule_id": "rheology_frequency_sweep", "template": "point_line"}
+    low, high = "A · -10 °C", "A · 10 °C"
+    with pytest.raises(ScientificSourceResolutionError, match=r"A · -10 °C.*A · 10 °C") as error:
+        resolve_scientific_source(tmp_path, request={"series_order": ["A"]}, **options)
+    assert error.value.reason_code == "frequency_sample_identity_ambiguous"
+    # The two labels have the same punctuation-stripped token. Exact condition
+    # order must still work with either an explicit or partial order.
+    for series_order in ([high, low], [high]):
+        resolved = resolve_scientific_source(tmp_path, request={"series_order": series_order}, **options)
+        assert resolved.domain.facts.sample_order == (high, low)

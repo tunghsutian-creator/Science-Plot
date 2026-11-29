@@ -21,7 +21,9 @@ from sciplot_core.semantic_sources.rheology_confirmation import (
     read_rheology_sweep_samples,
 )
 from sciplot_core.semantic_sources.confirmation_contract import request_column_confirmations
-from sciplot_core.semantic_sources.rheology_ordering import _ordered_sweep_samples
+from sciplot_core.semantic_sources.rheology_ordering import (
+    AmbiguousFrequencySeriesOrder, _ordered_sweep_samples,
+)
 from sciplot_core.semantic_sources.rheology_replicates import (
     _coalesce_replicate_sweep_samples,
     _normalized_replicate_mode,
@@ -207,10 +209,14 @@ def _build_domain(
         raw_samples,
         replicate_mode=mode,
     )
-    prepared_samples = _ordered_sweep_samples(
-        prepared_samples,
-        series_order=request.get("series_order"),
-    )
+    try:
+        prepared_samples = _ordered_sweep_samples(
+            prepared_samples,
+            series_order=request.get("series_order"),
+            frequency_source_samples=raw_samples if rule_id == FREQUENCY_RULE_ID else None,
+        )
+    except AmbiguousFrequencySeriesOrder as exc:
+        raise RheologySweepDomainError(ambiguous_reason_code, str(exc)) from exc
     if not prepared_samples:
         _fail(empty_reason_code, empty_message)
     sample_order = tuple(sample.sample for sample in prepared_samples)
