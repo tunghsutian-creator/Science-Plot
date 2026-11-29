@@ -21,6 +21,7 @@ from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.foundation.source_locations import literal_source_path
 from sciplot_core.launchers import inspect_delivery_editor_launcher_contract, inspect_delivery_launcher_contract
 from sciplot_core.launchers.delivery_editor_launcher import _delivery_editor_launcher_lines
+from sciplot_core.policy import DELIVERY_DATA_DIR, DELIVERY_PDF_DIR, DELIVERY_PROJECT_DIR, DELIVERY_TIFF_DIR
 from sciplot_core.project_commands import MembershipRead, PreparedFile, ProjectCommand, ProjectCommands, ProjectMutation
 from sciplot_core.project_manifest import read_intake_project_manifest, stage_intake_project_manifest
 from sciplot_core.project_store import FileProjectStore
@@ -148,13 +149,12 @@ def _assert_retained(project, store, legacy, manifest, *, version=7):
         assert stored_manifest["delivery_package"]["version"] == version
         identity_field = "identity" if version == 7 else "open_in_veusz"
         assert stored_manifest["delivery_package"][identity_field] == record[identity_field]
-        for section in ("data", "pdf", "tiff", "project"):
+        for section, directory in (("data", DELIVERY_DATA_DIR), ("pdf", DELIVERY_PDF_DIR),
+                                   ("tiff", DELIVERY_TIFF_DIR), ("project", DELIVERY_PROJECT_DIR)):
             for collection in ("live_files", "recorded_files"):
                 for path in record["verification"][section][collection]:
+                    assert Path(path).parent == actual.parent / directory
                     assert projected_runtime_artifact(path).is_file()
-                    assert "sciplot-studio-candidate-" not in path and "sciplot-publication-" not in path
-        for marker in ("sciplot-studio-candidate-", "sciplot-publication-"):
-            assert marker not in json.dumps(binding.to_payload())
         verification = verify_delivery_package(record, expected_root=actual.parent, expected_manifest=manifest)
         assert verification["passed"] is True, verification
     assert store.snapshot()["outside_changes"] == {}
@@ -163,6 +163,8 @@ def _assert_retained(project, store, legacy, manifest, *, version=7):
 
 @pytest.mark.comprehensive
 def test_registered_legacy_delivery_survives_real_producers_cold_reopen_and_bundle_move(tmp_path):
+    # A legitimate delivery may have a parent named like a staging directory.
+    tmp_path = tmp_path / "sciplot-publication-history"
     project = tmp_path / "project"
     (project / "source").mkdir(parents=True)
     source = project / "source/data.csv"
