@@ -33,10 +33,8 @@ def resolve_impact_plan(
             _generic_impact_plan(template),
             source_sha256,
         )
-    from sciplot_core.semantic_sources.impact_sources import (
-        ImpactConditionConflict,
-        read_impact_condition_payloads,
-    )
+    from sciplot_core.semantic_sources.impact_metric_identity import ImpactConditionConflict
+    from sciplot_core.semantic_sources.impact_sources import read_impact_condition_payloads
 
     try:
         available = read_impact_condition_payloads(workbook)
