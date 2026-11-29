@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Any, NoReturn
 
 from sciplot_core.plot_engine.content_store import resolve_provenance_value
-from sciplot_core.plot_engine.contracts import PROJECT_FILE_RULES
+from sciplot_core.plot_document.schema import PROJECT_FILE_RULES
 from sciplot_core.plot_engine.original_coordinate import coordinate_origins
 from sciplot_core.plot_ir.figure_document import figure_spec
 

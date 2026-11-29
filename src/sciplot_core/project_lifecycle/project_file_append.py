@@ -5,7 +5,8 @@ from tempfile import TemporaryDirectory
 from typing import Any
 
 from sciplot_core.foundation.writer_lease import WriterLeaseBusy, WriterLeaseChanged
-from sciplot_core.plot_engine.contracts import PROJECT_FILE_RULES, validate_create
+from sciplot_core.plot_document.schema import PROJECT_FILE_RULES
+from sciplot_core.plot_engine.contracts import validate_create
 from sciplot_core.project_store.errors import ProjectConflict
 from sciplot_core.project_store.io import STORE
 from sciplot_core.project_store.repository import FileProjectStore

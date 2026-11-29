@@ -11,6 +11,8 @@ def closed(properties: dict[str, Any], required: list[str] | None = None) -> dic
 
 
 IDENTIFIER = {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"}
+# Scientific rule IDs supported by the editable single-file project format.
+PROJECT_FILE_RULES = ("ordinary_xy", "rheology_frequency_sweep")
 DIGEST = {"type": "string", "pattern": "^[0-9a-f]{64}$"}
 RISKS = ["presentation", "review", "scientific"]
 KINDS = ["series", "title", "axis", "legend", "annotation", "figure", "view", "layer", "mark", "scale"]
