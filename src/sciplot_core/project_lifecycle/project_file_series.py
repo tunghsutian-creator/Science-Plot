@@ -37,7 +37,7 @@ def project_file_series_schema(*, replace: bool = False) -> dict[str, Any]:
         "plot_id": string, "base_revision": index, "expected_generation": string,
         "source": {**string, "pattern": "^/"}, "mode": {"enum": ["plan", "apply"]},
         "sheet": string, "x_column": index, "y_column": index,
-        **({"replace_layer": string} if replace else {"sample": string, "label": string}),
+        **({"replace_layer": string} if replace else {"sample": string, "label": string, "block_id": string}),
         "plan_id": proof, "source_sha256": proof,
     }, ["plot_id", "base_revision", "expected_generation", "source", "mode",
         "x_column", "y_column", "replace_layer" if replace else "sample"])
@@ -89,12 +89,18 @@ def _patch(request: dict[str, Any], document: dict[str, Any], root: Path,
         raise EngineError("managed_append_source_changed", "The original table changed after it was planned. Plan against its current bytes.")
     indices = {request["x_column"], request["y_column"]}
     candidates = append_source_candidates(snapshot)
-    matches = [candidate for candidate in candidates if indices <= {column["index"] for column in candidate["columns"]}]
+    block_id = request.get("block_id")
+    matches = [candidate for candidate in candidates
+               if (block_id is None or candidate["block_id"] == block_id)
+               and indices <= {column["index"] for column in candidate["columns"]}]
     # Generic ordinary input can contain adjacent blocks with identical bounds
     # and metadata. A physical sheet/region, not a candidate label, owns rows.
     selections = {canonical_json_sha256(item["table_selection"]): item["table_selection"] for item in matches}
     if len(selections) != 1:
-        raise EngineError("managed_append_table_ambiguous", "Choose the exact worksheet and original physical X and Y columns.",
+        message = "Choose the exact worksheet and original physical X and Y columns."
+        if "replace_layer" not in request:
+            message += " For multiple row blocks with those columns, choose a returned block_id on the selected sheet."
+        raise EngineError("managed_append_table_ambiguous", message,
                           action="select_source_columns", candidates=candidates[:32])
     selection = next(iter(selections.values()))
     plan_id = _identity(request, project_id, sha)
