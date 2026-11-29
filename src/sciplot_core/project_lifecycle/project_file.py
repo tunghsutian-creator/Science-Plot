@@ -19,7 +19,7 @@ from pathlib import Path
 import re
 import stat
 from tempfile import TemporaryDirectory, mkstemp
-from typing import IO, BinaryIO
+from typing import IO, BinaryIO, NamedTuple
 from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile
 
 from sciplot_core.delivery.install import install_new_delivery
@@ -47,9 +47,20 @@ class ProjectFileSaveUnconfirmed(ProjectRecoveryRequired):
         super().__init__("Project file publication is unconfirmed; check this exact candidate before retrying.")
 
 
+class _FileIdentity(NamedTuple):
+    device: int
+    inode: int
+    mode: int
+    uid: int
+    gid: int
+    size: int
+    mtime_ns: int
+    ctime_ns: int
+
+
 @dataclass(frozen=True)
 class _FileVersion:
-    identity: tuple[int, ...]
+    identity: _FileIdentity
     sha256: str
 
     def matches_published(self, candidate: _FileVersion) -> bool:
@@ -141,8 +152,32 @@ def _path(path: Path) -> Path:
     return value.parent.resolve(strict=True) / value.name
 
 
-def _identity(info: os.stat_result) -> tuple[int, ...]:
-    return info.st_dev, info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+def _identity(info: os.stat_result) -> _FileIdentity:
+    return _FileIdentity(
+        info.st_dev, info.st_ino, info.st_mode, info.st_uid, info.st_gid,
+        info.st_size, info.st_mtime_ns, info.st_ctime_ns,
+    )
+
+
+def _preserve_permissions(fd: int, existing: _FileIdentity, staged: _FileIdentity) -> _FileIdentity:
+    mode = existing.mode & 0o777
+    if (staged.uid, staged.gid, staged.mode & 0o777) == (existing.uid, existing.gid, mode):
+        return staged
+    try:
+        if (staged.uid, staged.gid) != (existing.uid, existing.gid):
+            os.fchown(fd, existing.uid, existing.gid)
+        os.fchmod(fd, mode)
+        os.fsync(fd)
+        adjusted = _identity(os.fstat(fd))
+    except OSError as exc:
+        raise ProjectStoreError("Could not preserve the existing .sciplot file permissions.") from exc
+    if (adjusted.uid, adjusted.gid, adjusted.mode & 0o777) != (existing.uid, existing.gid, mode):
+        raise ProjectStoreError("Could not preserve the existing .sciplot file permissions.")
+    if (adjusted.device, adjusted.inode, adjusted.size, adjusted.mtime_ns) != (
+        staged.device, staged.inode, staged.size, staged.mtime_ns
+    ):
+        raise ProjectConflict("The staged .sciplot candidate changed before save.")
+    return adjusted
 
 
 @contextmanager
@@ -241,16 +276,23 @@ def _publish(path: Path, stage: Path, candidate: _Candidate, baseline: _FileVers
         if (_identity(os.fstat(incoming.fileno())) != candidate.version.identity
                 or _identity(os.stat(stage.name, dir_fd=fd, follow_symlinks=False)) != candidate.version.identity):
             raise ProjectConflict("The staged .sciplot candidate changed before save.")
+        published_identity = candidate.version.identity
         if baseline is None:
             # Existing portable path-based no-replace primitive. The verified
             # lease coordinates SciPlot, not an outside rename of its parent.
             install_new_delivery(stage, path)
         else:
+            published_identity = _preserve_permissions(incoming.fileno(), existing.identity, published_identity)
+            if published_identity != candidate.version.identity:
+                lease.verify()
+                if (published_identity != _identity(os.stat(stage.name, dir_fd=fd, follow_symlinks=False))
+                        or existing.identity != _identity(os.stat(path.name, dir_fd=fd, follow_symlinks=False))):
+                    raise ProjectConflict("The .sciplot save target or candidate changed before replacement.")
             os.replace(stage.name, path.name, src_dir_fd=fd, dst_dir_fd=fd)
         try:
             lease.verify()
             info = _identity(os.stat(path.name, dir_fd=fd, follow_symlinks=False))
-            if info[:-1] != candidate.version.identity[:-1]:
+            if info[:-1] != published_identity[:-1]:
                 raise ProjectConflict("The published .sciplot file differs from its candidate.")
             os.fsync(fd)
         except (OSError, ProjectStoreError, WriterLeaseChanged) as exc:
