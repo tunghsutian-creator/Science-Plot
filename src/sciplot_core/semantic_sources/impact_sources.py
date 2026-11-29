@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
 
 import pandas as pd
@@ -97,9 +98,16 @@ def require_same_impact_metric(
         )
 
 
+@dataclass(frozen=True)
+class _WideImpactMetric:
+    table: str
+    header: str
+    column: int
+
+
 def _wide_impact_columns(
     table_name: str, raw_table: pd.DataFrame,
-) -> Iterator[tuple[str, list[float], object]]:
+) -> Iterator[tuple[str, list[float], object, _WideImpactMetric]]:
     if raw_table.shape[0] < 4:
         return
     selected: dict[str, tuple[str, int]] = {}
@@ -114,9 +122,12 @@ def _wide_impact_columns(
             if (value := _float(raw_table.iat[row_index, column])) is not None
         ]
         if values:
+            physical_column = int(raw_table.columns[column])
             require_same_impact_metric(selected, table=table_name, sample=sample,
-                                       header=header, column=int(raw_table.columns[column]))
-            yield sample, values, raw_table.iat[1, column]
+                                       header=header, column=physical_column)
+            yield sample, values, raw_table.iat[1, column], _WideImpactMetric(
+                table_name, header, physical_column,
+            )
 
 
 _CompactConditions = dict[str, tuple[str, Path, int]]
@@ -124,30 +135,31 @@ _CompactConditions = dict[str, tuple[str, Path, int]]
 
 def _read_impact_canonical_tables(
     source: Path, *, conditions: _CompactConditions,
-) -> ImpactReplicatePayload:
+) -> tuple[ImpactReplicatePayload, dict[str, _WideImpactMetric]]:
     """Read three-label-row impact tables, preserving every workbook sheet."""
 
-    parsed: list[tuple[str, str, list[float]]] = []
+    parsed: list[tuple[str, str, list[float], _WideImpactMetric]] = []
     unit_candidates: list[object] = []
     for table_name, raw_table in _read_candidate_tables(source):
         if source.suffix.casefold() == ".csv" and _compact_condition_column(raw_table) is not None:
             # Explicit row metadata takes precedence over interpreting observations
             # as the three header rows of a wide replicate table.
-            return _read_impact_compact_table(source, conditions=conditions, raw=raw_table)
+            return _read_impact_compact_table(source, conditions=conditions, raw=raw_table), {}
         sheet_label = table_name.split(":", 1)[-1] if ":" in table_name else ""
-        for sample, values, unit in _wide_impact_columns(table_name, raw_table):
-            parsed.append((sheet_label, sample, values))
+        for sample, values, unit, metric in _wide_impact_columns(table_name, raw_table):
+            parsed.append((sheet_label, sample, values, metric))
             unit_candidates.append(unit)
     if not parsed:
         raise ValueError("Could not find a three-label-row impact table.")
 
     sample_counts = {
-        sample: sum(1 for _sheet, candidate, _values in parsed if candidate == sample)
-        for _sheet, sample, _values in parsed
+        sample: sum(1 for _sheet, candidate, _values, _metric in parsed if candidate == sample)
+        for _sheet, sample, _values, _metric in parsed
     }
     groups: dict[str, list[float]] = {}
     display_owners: dict[str, tuple[str, str]] = {}
-    for sheet_label, sample, values in parsed:
+    metrics: dict[str, _WideImpactMetric] = {}
+    for sheet_label, sample, values, metric in parsed:
         label = (
             f"{sample} ({sheet_label})"
             if sample_counts[sample] > 1 and sheet_label
@@ -161,8 +173,9 @@ def _read_impact_canonical_tables(
                 "no groups were merged and no source text was rewritten."
             )
         display_owners[label] = identity
+        metrics.setdefault(label, metric)
         groups.setdefault(label, []).extend(values)
-    return _impact_payload(groups, unit=_validated_impact_unit(unit_candidates))
+    return _impact_payload(groups, unit=_validated_impact_unit(unit_candidates)), metrics
 
 
 def read_impact_condition_payloads(
@@ -176,7 +189,7 @@ def read_impact_condition_payloads(
     for table_name, raw_table in _read_candidate_tables(source):
         groups: dict[str, list[float]] = {}
         unit_candidates: list[object] = []
-        for sample, values, unit in _wide_impact_columns(table_name, raw_table):
+        for sample, values, unit, _metric in _wide_impact_columns(table_name, raw_table):
             groups.setdefault(sample, []).extend(values)
             unit_candidates.append(unit)
         if not groups:
@@ -339,10 +352,12 @@ def _read_impact_source(source: Path) -> ImpactReplicatePayload:
     errors: list[str] = []
     # Sample labels are pooled across files, so their declared conditions must agree across files too.
     conditions: _CompactConditions = {}
+    selected_wide_metrics: dict[str, tuple[Path, _WideImpactMetric]] = {}
     for path in sources:
+        wide_metrics: dict[str, _WideImpactMetric] = {}
         try:
             try:
-                payload = _read_impact_canonical_tables(path, conditions=conditions)
+                payload, wide_metrics = _read_impact_canonical_tables(path, conditions=conditions)
             except _ImpactDataValidationError:
                 raise
             except ValueError:
@@ -357,6 +372,16 @@ def _read_impact_source(source: Path) -> ImpactReplicatePayload:
         except ValueError as exc:
             errors.append(f"{path.name}: {exc}")
             continue
+        for sample, metric in wide_metrics.items():
+            previous_path, previous = selected_wide_metrics.setdefault(sample, (path, metric))
+            if _impact_metric_identity(previous.header) != _impact_metric_identity(metric.header):
+                raise ImpactConditionConflict(
+                    f"Sample {sample!r}: {previous_path}, table {previous.table!r}, "
+                    f"column {previous.column + 1} ({previous.header!r}) and "
+                    f"{path}, table {metric.table!r}, column {metric.column + 1} ({metric.header!r}) "
+                    "declare different metrics or conditions. Select compatible original "
+                    "replicate columns separately; no values were pooled."
+                )
         payload_units.append(payload.unit)
         for sample, values in zip(payload.samples, payload.values, strict=True):
             groups.setdefault(sample, []).extend(values)
