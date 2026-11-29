@@ -109,6 +109,74 @@ def test_whole_file_save_as_copies_all_current_figures_and_sealed_versions(tmp_p
             assert figure["revision"] == int(old_id == first_id)
 
 
+@pytest.mark.comprehensive
+def test_native_saved_edits_can_be_forked_without_copying_exact_review_artifacts(tmp_path):
+    from contextlib import closing
+    from shutil import copyfile
+
+    from sciplot_core.foundation.file_hashing import file_sha256
+    from sciplot_core.plot_engine.service import PlotService
+
+    folder = tmp_path.resolve()
+    original, prior, _ = _seal_archive(folder)
+    plot_id = prior[1]["plot_id"]
+    with closing(PlotService()) as service:
+        opened = service.open(original, plot_id)
+        axis = next(target for target, detail in opened["edit_targets"].items()
+                    if detail["label"].startswith("Temperature"))
+        edited = service.intent(original, {"mode": "apply", "plot_id": plot_id, "base_revision": 0,
+                                "idempotency_key": "review-before-copy", "property": "axis.label",
+                                "target_id": axis, "value": "Edited temperature (C)"})
+        assert edited["saved"] and edited["revision"] == 1
+        with project_file_read_session(original) as session:
+            old_members = session.opened_member_hashes()
+        [older_native] = [name for name in old_members if name.endswith("/document.vsz")]
+        [older_preview] = [name for name in old_members if "/state/transactions/" in name and name.endswith("/preview.png")]
+        edited = service.intent(original, {"mode": "apply", "plot_id": plot_id, "base_revision": 1,
+                                "idempotency_key": "second-review-before-copy", "property": "axis.label",
+                                "target_id": axis, "value": "Latest temperature (C)"})
+        assert edited["saved"] and edited["revision"] == 2
+        reopened = service.open(original, plot_id)
+        expected = {"expected_project_id": reopened["project_id"], "expected_generation": reopened["generation"]}
+        old_hash = file_sha256(original)
+        with project_file_read_session(original) as session:
+            saved_members = session.opened_member_hashes()
+            assert saved_members[older_native] == old_members[older_native]
+            assert saved_members[older_preview] == old_members[older_preview]
+
+        copied = folder / "independent edited sample.sciplot"
+        result = save_project_file_as(original, copied, **expected)
+        assert not result["history_copied"] and result["project_id"] != reopened["project_id"]
+        assert len(result["figures"]) == len(prior)
+        selected, = [entry for entry in result["figures"] if entry["original"]["plot_id"] == plot_id]
+        assert selected["original"]["revision"] == 2 and selected["revision"] == 0
+        with project_file_figure(original, plot_id) as (_, before_owner, before):
+            with project_file_figure(copied, selected["plot_id"]) as (session, after_owner, after):
+                assert _coordinates(before_owner, before) == _coordinates(after_owner, after)
+                assert before["scientific_hash"] == after["scientific_hash"]
+                assert not any("/state/transactions/" in member for member in session.opened_member_hashes())
+        assert service.open(copied, selected["plot_id"])["edit_targets"][axis]["label"] == "Latest temperature (C)"
+        exported = service.export(copied, handoff={"output_dir": str(folder / "copy-pdf"), "revision": 0,
+                                  "plot_id": selected["plot_id"], "formats": ["pdf"]})
+        [pdf] = exported["exports"]
+        assert pdf["format"] == "pdf" and file_sha256(Path(pdf["path"])) == pdf["sha256"]
+        assert file_sha256(original) == old_hash
+
+        for label, name in (("preview", older_preview), ("native", older_native)):
+            altered = folder / f"changed {label} evidence.sciplot"
+            copyfile(original, altered)
+            with project_file_read_session(altered) as session:
+                artifact = session.store.root / ".sciplot_store" / name
+                assert file_sha256(artifact) == saved_members[name]
+                artifact.write_bytes(b"unknown replacement of the recorded artifact")
+                session.save(expected_generation=session.opened_generation)
+            refused = folder / "must not appear.sciplot"
+            with pytest.raises(EngineError) as unhandled:
+                save_project_file_as(altered, refused, **expected)
+            assert unhandled.value.reason_code == "project_file_save_as_unsupported"
+            assert not refused.exists() and file_sha256(original) == old_hash
+
+
 def test_save_as_rejects_stale_occupied_and_opaque_archive(tmp_path):
     folder = tmp_path.resolve()
     archive, prior, _ = _seal_archive(folder)

@@ -5,11 +5,13 @@ import json
 from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
-from typing import Any
+from typing import Any, NamedTuple
 
+from sciplot_core.foundation.json_io import read_json_object
 from sciplot_core.foundation.research_destination import require_data_destination
 from sciplot_core.plot_backends.figure_plan import capability_profile
 from sciplot_core.plot_engine.content_store import capture_document_content
+from sciplot_core.plot_ir import validate_ir
 from sciplot_core.plot_ir.figure_document import is_figure
 from sciplot_core.project_commands import PreparedMutation, PreparedSource, ProjectCommand, ProjectCommands
 from sciplot_core.project_store.repository import FileProjectStore
@@ -17,12 +19,13 @@ from sciplot_core.project_store.save_as_sources import FILE_SAVE_AS_ADAPTER, bin
 
 from .attached_repository import AttachedProjectRepository
 from .attachment_index import Attachment, INDEX, OWNER, encode, owner_marker, read_index, register_entry
-from .context import digest, repository_scope
+from .context import digest, repository_scope, transaction_path
 from .contracts import RevisionToken
 from .errors import EngineError
 from .head_observation import observe_plot_head
+from .journal_identity import saved_command
 from .project_file import ProjectFileSaveUnconfirmed, ProjectFileSession, _path, create_project_file
-from .project_file_summary import project_file_read_session
+from .project_file_summary import PROJECT_FILE_EDIT_PROPERTIES, project_file_read_session
 from .save_as import _Captured, prepare_forked_member
 
 _TERMINAL = {"complete", "rejected"}
@@ -66,8 +69,81 @@ def _copy_sources(session: ProjectFileSession, snapshot: dict[str, Any], project
     return tuple(sources), use
 
 
+class _RecordedEdit(NamedTuple):
+    preview: str
+    preview_sha256: str
+    artifact: str
+    binding: dict[str, Any]
+    review: dict[str, Any]
+
+
+def _recorded_edit(entry: dict[str, Any], name: str, record: dict[str, Any]) -> _RecordedEdit | None:
+    """Identify the exact native products owned by one completed standalone edit."""
+    if record["phase"] != "complete" or record.get("export_deferred") is not True:
+        return None
+    review = record.get("review")
+    if not isinstance(review, dict):
+        return None
+    preview, audit = review.get("preview"), review.get("scientific_audit")
+    if (not isinstance(preview, dict) or not isinstance(audit, dict)
+            or not isinstance(preview.get("path"), str) or not isinstance(preview.get("sha256"), str)):
+        return None
+    command = saved_command(record)
+    if command is None or command.kind != "intent":
+        return None
+    request = command.original_payload
+    if request.get("mode") != "apply" or request.get("property") not in PROJECT_FILE_EDIT_PROPERTIES:
+        return None
+    origin = Path(entry["origin_root"])
+    transaction = transaction_path(origin, command.idempotency_key)
+    image = Path(preview["path"])
+    binding = record["binding"]
+    identity = binding.get("ir_hash")
+    if (transaction != origin / name or image.parent.parent != transaction.parent or image.name != "preview.png"
+            or not re.fullmatch(r"preview-[a-f0-9]{32}", image.parent.name)
+            or audit.get("status") != "passed" or audit.get("scientific_hash") != record["document"]["scientific_hash"]
+            or not isinstance(identity, str) or not re.fullmatch(r"[a-f0-9]{64}", identity)
+            or audit.get("ir_hash") != identity):
+        return None
+    cache = f"semantic-derived/{entry['id']}"
+    return _RecordedEdit(f"{cache}/state/{image.relative_to(origin).as_posix()}", preview["sha256"],
+                         f"{cache}/output/artifacts/{identity}", binding, review)
+
+
+def _recorded_artifacts(session: ProjectFileSession, members: dict[str, str], edit: _RecordedEdit) -> set[str]:
+    """Check a historical compiler product without opening or rerendering native state."""
+    prefix = edit.artifact + "/"
+    known = {"build.json", "compile-intent.json", "document.vsz", "preview.png",
+             f"plot-ir-{edit.binding['ir_hash']}.json"}
+    paths = {prefix + name for name in known}
+    if not paths <= members.keys() or members[prefix + "preview.png"] != edit.preview_sha256:
+        return set()
+
+    def stored(name: str) -> dict[str, Any]:
+        return read_json_object(session.store.root / ".sciplot_store" / prefix / name) or {}
+
+    try:
+        build, intent = stored("build.json"), stored("compile-intent.json")
+        ir_hash = edit.binding["ir_hash"]
+        if (build.get("ir_hash") != ir_hash or intent.get("ir_hash") != ir_hash
+                or intent.get("canonical_sha256") != edit.binding["canonical_sha256"]
+                or build.get("document_sha256") != members[prefix + "document.vsz"]
+                or build.get("native_state_hash") != edit.review.get("native_state_hash")
+                or not build.get("native_state_hash") or not build.get("compile_id")
+                or build.get("compile_id") != intent.get("compile_id")
+                or not build.get("compiler_identity")
+                or build["compiler_identity"] != intent.get("compiler_identity")
+                or build["compiler_identity"] != edit.review.get("compiler_identity")
+                or validate_ir(stored(f"plot-ir-{ir_hash}.json"))["ir_hash"] != ir_hash):
+            return set()
+    except (OSError, ValueError, KeyError, TypeError):
+        return set()
+    return paths
+
+
 def _require_known_members(session: ProjectFileSession, entry: dict[str, Any], members: list[str],
-                           content: dict[str, bytes], document: dict[str, Any]) -> None:
+                           content: dict[str, bytes], document: dict[str, Any],
+                           recorded_edits: list[_RecordedEdit]) -> None:
     prefix = entry["namespace"] + "/"
     cache: dict[str, dict[str, Any]] = defaultdict(dict)
     for name in members:
@@ -88,8 +164,11 @@ def _require_known_members(session: ProjectFileSession, entry: dict[str, Any], m
             raise _unsupported("An archived member cannot be identified as this figure's state or history.")
         if name == "managed-creation.json" and record.get("phase") != "committed":
             raise _unsupported("Finish the figure's pending creation before copying.")
-        if name.startswith("transactions/") and record.get("phase") not in _TERMINAL:
-            raise _unsupported("Finish or reject the figure's pending change before copying.")
+        if name.startswith("transactions/"):
+            if record.get("phase") not in _TERMINAL:
+                raise _unsupported("Finish or reject the figure's pending change before copying.")
+            if edit := _recorded_edit(entry, name, record):
+                recorded_edits.append(edit)
 
     # Only the owner's complete builtin cache is disposable: the independent
     # baseline retains the sealed inputs, nodes and current scientific content.
@@ -103,14 +182,20 @@ def _require_known_members(session: ProjectFileSession, entry: dict[str, Any], m
 
 
 def _check_archive_inventory(session: ProjectFileSession, snapshot: dict[str, Any],
-                             members: list[tuple[dict[str, Any], _Captured]]) -> None:
+                             members: list[tuple[dict[str, Any], _Captured]], recorded_edits: list[_RecordedEdit]) -> None:
     """Rule out hidden native runs and assets outside the logical generation."""
     current_ir = {entry["id"]: captured.ir_hash for entry, captured in members}
     views = {f"sources/{identity}/{version}/{Path(row['locator']).name}": version
              for identity, versions in snapshot["sources"].items()
              for version, row in versions.items() if row.get("locator")}
-    for name, sha in session.opened_member_hashes().items():
-        if name in _STORE_DESCRIPTORS or _STORE_STATE.fullmatch(name) or views.get(name) == sha:
+    inventory = session.opened_member_hashes()
+    previews = {edit.preview: edit.preview_sha256 for edit in recorded_edits}
+    current = {f"semantic-derived/{identity}/output/artifacts/{ir}" for identity, ir in current_ir.items()}
+    past = {path for edit in recorded_edits if edit.artifact not in current
+            for path in _recorded_artifacts(session, inventory, edit)}
+    for name, sha in inventory.items():
+        if (name in _STORE_DESCRIPTORS or _STORE_STATE.fullmatch(name) or views.get(name) == sha
+                or previews.get(name) == sha or name in past):
             continue
         if name.startswith("semantic-derived/"):
             identity, _, rest = name.removeprefix("semantic-derived/").partition("/")
@@ -124,7 +209,8 @@ def _check_archive_inventory(session: ProjectFileSession, snapshot: dict[str, An
         raise _unsupported("The portable Store contains an unhandled native workspace, run asset or derived file.")
 
 
-def _read_members(session: ProjectFileSession, snapshot: dict[str, Any], index: dict[str, Any]
+def _read_members(session: ProjectFileSession, snapshot: dict[str, Any], index: dict[str, Any],
+                  recorded_edits: list[_RecordedEdit]
                   ) -> list[tuple[dict[str, Any], _Captured]]:
     if (not index["attachments"] or session.store.locations or set(snapshot["locators"]) != {""}
             or any(snapshot.get(key) for key in ("history_resources", "input_resources", "retired_namespace_prefixes"))
@@ -163,7 +249,7 @@ def _read_members(session: ProjectFileSession, snapshot: dict[str, Any], index: 
             pending = owner.active(root)
         if pending is not None and pending["phase"] not in _TERMINAL:
             raise _unsupported("Finish or reject the figure's pending change before copying.")
-        _require_known_members(session, entry, names[identity], content, document)
+        _require_known_members(session, entry, names[identity], content, document, recorded_edits)
         result.append((entry, _Captured(RevisionToken.of(document), document, head["binding"]["ir_hash"],
                                        session.project_id, content, ())))
     return result
@@ -171,8 +257,9 @@ def _read_members(session: ProjectFileSession, snapshot: dict[str, Any], index: 
 
 def _publish_fork(source: ProjectFileSession, path: Path) -> dict[str, Any]:
     old = source.store.snapshot()
-    members = _read_members(source, old, read_index(source.store, old))
-    _check_archive_inventory(source, old, members)
+    recorded_edits: list[_RecordedEdit] = []
+    members = _read_members(source, old, read_index(source.store, old), recorded_edits)
+    _check_archive_inventory(source, old, members, recorded_edits)
     with TemporaryDirectory(prefix="sciplot-file-save-as-") as staging:
         store = FileProjectStore(Path(staging).resolve())
         fresh = store.snapshot(import_legacy=True)
