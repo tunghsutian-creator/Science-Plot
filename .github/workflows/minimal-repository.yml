@@ -276,6 +276,16 @@ jobs:
         if: ${{ needs.feedback-plan.outputs.mode == 'full' }}
         id: complete-public
         run: python3 -m sciplot_core.verification.ci_public_profiles primary
+      - name: Preserve primary timing
+        if: ${{ !cancelled() && steps.complete-public.outcome != 'skipped' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-timing-primary-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          retention-days: 14
+          include-hidden-files: true
+          if-no-files-found: ignore
+          path: .tmp_verify/ci_public_primary/public-*/timing.json
       - name: Preserve public failure evidence
         if: ${{ failure() && (steps.complete-public.outcome == 'failure' || steps.affected-public.outcome == 'failure') }}
         uses: actions/upload-artifact@v4
@@ -332,6 +342,16 @@ jobs:
       - name: Run comprehensive first shard
         id: comprehensive-first
         run: python3 -m sciplot_core.verification.ci_public_profiles comprehensive-first
+      - name: Preserve native-first timing
+        if: ${{ !cancelled() && steps.comprehensive-first.outcome != 'skipped' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-timing-native-first-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          retention-days: 14
+          include-hidden-files: true
+          if-no-files-found: ignore
+          path: .tmp_verify/ci_public_comprehensive-first/timing.json
       - name: Preserve first-shard failure evidence
         if: ${{ failure() && steps.comprehensive-first.outcome == 'failure' }}
         uses: actions/upload-artifact@v4

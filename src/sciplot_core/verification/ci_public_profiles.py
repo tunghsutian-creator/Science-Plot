@@ -3,12 +3,14 @@ from __future__ import annotations
 
 import argparse
 import json
+from math import isfinite
 import os
 from pathlib import Path
 import subprocess
 import sys
 from typing import Any
 
+from sciplot_core.verification.evidence import atomic_json
 from sciplot_core.verification.public_stage_selection import COMPREHENSIVE_SHARDS
 
 DIRECTORY = ".tmp_verify/ci-public-profiles"
@@ -44,10 +46,43 @@ def _console_tail(path: Path, prefix: str) -> None:
         print(f"{prefix}: {line[:500]}", flush=True)
 
 
+def _publish_timing(path: Path, result: dict[str, Any], receipt: dict[str, Any]) -> None:
+    """Record diagnostic time only; test outcomes remain owned by the formal receipt."""
+    collection = receipt.get("session_start_to_collection_finish_seconds")
+    rows = receipt.get("reports")
+    if not isinstance(collection, (int, float)) or not isfinite(collection) or collection < 0 or not isinstance(rows, list):
+        return
+    phases = ("setup", "call", "teardown")
+    totals = dict.fromkeys(phases, 0.0)
+    node_times: dict[str, dict[str, float]] = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        node, when, seconds = row.get("nodeid"), row.get("when"), row.get("seconds")
+        if (not isinstance(node, str) or when not in phases or not isinstance(seconds, (int, float))
+                or not isfinite(seconds) or seconds < 0):
+            continue
+        totals[when] += seconds
+        node_times.setdefault(node, dict.fromkeys(phases, 0.0))[when] += seconds
+    profile = result.get("profile", path.name)
+    timing = {"profile": profile, "status": result["status"], "origin_head": result.get("origin_head"),
+              "session_start_to_collection_finish_seconds": collection,
+              "phase_seconds": {phase: round(value, 6) for phase, value in totals.items()},
+              "timed_nodes": len(node_times)}
+    if profile in (*COMPREHENSIVE_SHARDS, "public-comprehensive"):
+        timing["node_phase_seconds"] = node_times
+    try:
+        atomic_json(path / "timing.json", timing)
+    except OSError as exc:
+        print(f"Timing summary unavailable: {exc}", flush=True)
+
+
 def report_profile(path: Path, result: dict[str, Any]) -> None:
     """Console is an index; original reports, stdout and result stay unchanged."""
     finish = result.get("finish", {})
-    reports = _read_object(path / "reports.json").get("reports", [])
+    receipt = _read_object(path / "reports.json")
+    _publish_timing(path, result, receipt)
+    reports = receipt.get("reports", [])
     failed: dict[str, list[str]] = {}
     for row in reports if isinstance(reports, list) else ():
         if (isinstance(row, dict) and row.get("outcome") == "failed"

@@ -116,6 +116,12 @@ def test_complete_source_check_is_referenced_without_current_execution():
     diagnostic = next(step for step in steps if step["name"] == gate.NATIVE_DIAGNOSTIC_STEP)
     diagnostic["conclusion"] = "skipped"
     assert gate.admit(context(), reader(runs, jobs)[0])["referenced"] is True
+    for job in jobs["jobs"]:
+        if name := gate.OPTIONAL_TIMING_STEPS.get(job["name"]):
+            job["steps"].append({"name": name, "number": len(job["steps"]) + 1,
+                                 "status": "completed", "conclusion": "failure"})
+    # Losing diagnostic upload cannot remove coverage or qualify an unrun test step.
+    assert gate.admit(context(), reader(runs, jobs)[0])["referenced"] is True
     for job, name in (
         (jobs["jobs"][0], "Run focused and comprehensive second shard"),
         (jobs["jobs"][1], "Run comprehensive first shard"),
@@ -407,6 +413,10 @@ def test_current_workflow_keeps_hard_identity_and_fresh_fallback():
     )
     assert workflow.count("python3 src/sciplot_core/verification/main_commit_admission.py --verify-checkout") == 3
     assert workflow.count('uses: ./.github/actions/native-runtime') == 2
+    for name in gate.OPTIONAL_TIMING_STEPS.values():
+        timing = next(s for s in parts if s.startswith(name + "\n"))
+        assert "continue-on-error: true" in timing and "/timing.json" in timing
+
     assert (
         workflow.index("Verify exact workflow checkout")
         < workflow.index("Check main commit admission")
