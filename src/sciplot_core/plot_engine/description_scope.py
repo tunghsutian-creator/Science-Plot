@@ -55,7 +55,7 @@ def require_selector(value: dict[str, Any] | None, *, allow_curve_trace: bool = 
     if issues:
         message = "Use description scope summary, or edit with an exact target and property."
         if allow_curve_trace:
-            message += " For an ordinary .sciplot curve, use curve_trace with an exact layer target and optional bounded point range."
+            message += " For a supported .sciplot curve, use curve_trace with an exact layer target and optional bounded point range."
         error = EngineError("invalid_description_selector", message,
                             action="correct_description_selector")
         error.issues = issues

@@ -1,9 +1,10 @@
-"""Read one ordinary XY curve's original observations from sealed project data."""
+"""Read one curve's original observations from sealed project data."""
 
 from pathlib import Path
 from typing import Any, NoReturn
 
 from sciplot_core.plot_engine.content_store import resolve_provenance_value
+from sciplot_core.plot_engine.contracts import PROJECT_FILE_RULES
 from sciplot_core.plot_engine.original_coordinate import coordinate_origins
 from sciplot_core.plot_ir.figure_document import figure_spec
 
@@ -57,7 +58,7 @@ def _coordinate(document: dict[str, Any], datasets: dict[str, Any], mapping: dic
 
 def read_curve_trace(session: ProjectFileSession, owner: AttachedProjectRepository,
                      document: dict[str, Any], selector: dict[str, Any]) -> dict[str, Any]:
-    if document["scientific"]["provenance"]["managed"].get("rule_id") != "ordinary_xy":
+    if document["scientific"]["provenance"]["managed"].get("rule_id") not in PROJECT_FILE_RULES:
         _unavailable()
     layer_id = selector["target"]
     layers = {layer["id"]: layer for view in figure_spec(document)["views"] for layer in view["layers"]}

@@ -235,8 +235,10 @@ interfaces still accept a previously frozen ordinary XY request.
 
 ### Check one saved curve against its original observations
 
-Use the exact layer ID from `plot open`'s `edit_targets` on an ordinary XY
-`.sciplot` project. This reads its sealed source evidence even if the original
+Use the exact layer ID from `plot open`'s `edit_targets` in a `.sciplot`.
+Ordinary XY and registered rheology frequency curves can be checked when both
+axes have one exact original-column lineage; a calculated viscosity is not
+an original observation. The check reads sealed evidence even if the original
 file has moved. With no range it returns the point count and first and last
 bound points. To inspect nearby points, request at most 100 in a zero-based,
 half-open range of bound point indices:
