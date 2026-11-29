@@ -21,19 +21,6 @@ def _source_candidate(source: dict[str, Any], choices: dict[str, Any]) -> dict[s
     return dict(candidate)
 
 
-def _original_samples(source: dict[str, Any], rule_id: str, selection: dict[str, Any],
-                      columns: list[str] | None = None) -> set[str]:
-    from sciplot_core.data_mapping.original_tables import source_table_snapshot
-    from sciplot_core.data_mapping.table_choice import select_table
-
-    snapshot = source_table_snapshot(Path(source["path"]), rule_id=rule_id, sheets=[selection["sheet"]])
-    if snapshot is None:
-        return set()
-    metadata = select_table(snapshot, selection)
-    return {column["sample"] for column in metadata["columns"] if column["sample"]
-            and (columns is None or f"column:{column['index']}" in columns)}
-
-
 def _source_views(sources: list[dict[str, Any]], choices: dict[str, Any], intent: dict[str, Any]) -> list[tuple[dict[str, Any], dict[str, Any]]]:
     """Project confirmed physical blocks without deriving a new source region."""
     if "curve_bindings" in intent:
@@ -120,6 +107,8 @@ def build_request(state: dict[str, Any]) -> dict[str, Any]:
         # metadata and scientific lineage checks. This is preparation only.
         from sciplot_core.plot_engine.managed_sources import load_sources
 
+        facts: dict[str, dict[str, Any]] = {}
+        raw_samples: set[str] = set()
         explicit_selection = ("selection" in intent or plan.get("selection", {}).get("mode") == "explicit"
                               or candidate.get("sample_view") is True)
         if not explicit_selection:
@@ -129,11 +118,11 @@ def build_request(state: dict[str, Any]) -> dict[str, Any]:
                                  "table_selection": candidate["table_selection"],
                                  **({"metadata_confirmations": metadata} if metadata else {})})
             raw_document = {"scientific": {"data_sources": [data_sources[-1]], "mappings": {}, "transforms": []}}
-            datasets.update(load_sources(raw_document, plan["resolved_rule_id"]))
+            datasets.update(load_sources(raw_document, plan["resolved_rule_id"], column_facts=facts))
+            raw_samples.update(column["sample"] for column in facts[source_id].values() if column["sample"])
         pieces = []
         stage_sources = {}
         units: dict[str, str] = {}
-        raw_samples: set[str] = set()
         for stage in stages:
             block = next(item for item in candidate["blocks"] if item["block_id"] == stage["block_id"])
             coordinates = resolved_binding(plan["resolved_bindings"], source, candidate, block)["coordinates"]
@@ -155,8 +144,8 @@ def build_request(state: dict[str, Any]) -> dict[str, Any]:
                                 "output": f"derived:{len(transforms)}", "parameters": {"columns": columns},
                                 "executor": builtin_executor("select"), "determinism": "deterministic"}
                 raw_document = {"scientific": {"data_sources": [binding], "mappings": {}, "transforms": [first_select]}}
-                raw_samples.update(_original_samples(source, plan["resolved_rule_id"], region, columns))
-                datasets.update(load_sources(raw_document, plan["resolved_rule_id"]))
+                datasets.update(load_sources(raw_document, plan["resolved_rule_id"], column_facts=facts))
+                raw_samples.update(facts[stage_source][name]["sample"] for name in columns if facts[stage_source][name]["sample"])
                 data_sources.append(binding)
                 stage_sources[stage["stage_id"]] = stage_source
                 current = transform("select", [stage_source], {"columns": columns})
@@ -207,8 +196,6 @@ def build_request(state: dict[str, Any]) -> dict[str, Any]:
         else:
             current = pieces[0]
         # Original sample metadata, when present, remains the scientific sample.
-        if not explicit_selection:
-            raw_samples = _original_samples(source, plan["resolved_rule_id"], candidate["table_selection"])
         if len(raw_samples) > 1:
             _error("semantic_sample_ambiguous", "One attachment contains multiple original samples; choose their distinct supported mapping rather than merging them.")
         literal = candidate["blocks"][0] if candidate.get("sample_view") else {}

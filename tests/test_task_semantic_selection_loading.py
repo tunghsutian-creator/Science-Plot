@@ -44,7 +44,7 @@ def test_explicit_generic_selection_binds_rows_columns_and_sample_before_load(tm
     calls = []
     original_loader = managed_sources.load_sources
 
-    def bounded_loader(document, rule_id):
+    def bounded_loader(document, rule_id, **kwargs):
         scientific = document["scientific"]
         assert len(scientific["data_sources"]) == 1
         bound = scientific["data_sources"][0]
@@ -53,7 +53,7 @@ def test_explicit_generic_selection_binds_rows_columns_and_sample_before_load(tm
         consumers = [node for node in scientific["transforms"] if bound["source_id"] in node["inputs"]]
         assert len(consumers) == 1 and consumers[0]["kind"] == "select"
         assert consumers[0]["parameters"]["columns"] == ["column:3", "column:4"]
-        result = original_loader(document, rule_id)
+        result = original_loader(document, rule_id, **kwargs)
         assert set(result[bound["source_id"]]["columns"]) == {"column:3", "column:4"}
         assert result[bound["source_id"]]["provenance"]["sources"][0]["rows"] == [3, 4, 5]
         calls.append(deepcopy(document))
@@ -87,15 +87,29 @@ def test_explicit_generic_selection_binds_rows_columns_and_sample_before_load(tm
     assert source.read_bytes() == original
 
 
-def test_omitted_selection_retains_original_generic_binding_identity(tmp_path):
+def test_omitted_selection_retains_original_generic_binding_identity(tmp_path, monkeypatch):
+    from sciplot_core.data_mapping import table_choice
+    from sciplot_core.plot_engine import managed_sources
     from sciplot_core.task_semantic_figure import build_request
 
     source = tmp_path / "compatible.csv"
     source.write_text("Time,Mass,,Time,Mass\ns,%,,s,%\nSame,Same,,Same,Same\n0,100,,0,80\n1,99,,1,79\n")
     current = request_state(source, tmp_path, selected=False)
+    checked_regions = []
+    original_select = table_choice.select_table
+
+    def observe(snapshot, selection, *args, **kwargs):
+        checked_regions.append(selection)
+        return original_select(snapshot, selection, *args, **kwargs)
+
+    monkeypatch.setattr(table_choice, "select_table", observe)
+    monkeypatch.setattr(managed_sources, "select_table", observe)
     wire = build_request(current)
     assert [item["source_id"] for item in wire["data_binding"]["data_sources"]] == ["source:0"]
-    assert wire["data_binding"]["data_sources"][0]["table_selection"] == current["semantic_plan"]["sources"][0]["candidates"][0]["table_selection"]
+    region = current["semantic_plan"]["sources"][0]["candidates"][0]["table_selection"]
+    assert wire["data_binding"]["data_sources"][0]["table_selection"] == region
+    assert checked_regions == [region]
+    assert {slot["sample"] for slot in wire["data_binding"]["slots"].values()} == {"Same"}
     assert sum(node["kind"] == "row_slice" for node in wire["data_binding"]["transforms"]) == 2
 
 
@@ -122,12 +136,12 @@ def test_explicit_reset_stages_each_load_only_their_selected_original_region(tmp
     calls = []
     loader = managed_sources.load_sources
 
-    def bounded(document, rule_id):
+    def bounded(document, rule_id, **kwargs):
         for binding in document["scientific"]["data_sources"]:
             region = binding["table_selection"]
             calls.append((binding["source_id"], region["data_start_row"], region["data_end_row"]))
             assert (region["data_start_row"], region["data_end_row"]) in {(3, 5), (5, 8)}
-        result = loader(document, rule_id)
+        result = loader(document, rule_id, **kwargs)
         assert all(set(dataset["columns"]) == {"column:3", "column:4"} for dataset in result.values())
         return result
 

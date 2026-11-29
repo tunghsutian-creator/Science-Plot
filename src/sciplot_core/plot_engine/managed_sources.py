@@ -56,7 +56,8 @@ def _selected_source(source: dict[str, Any], rule_id: str) -> tuple[dict[str, An
 
 def _column_facts(selected: dict[str, Any]) -> dict[str, Any]:
     return {f"column:{column['index']}": {"raw_metadata": dict(column["raw_metadata"]),
-            "header": column["header"], "unit": column["unit"]} for column in selected["columns"]}
+            "header": column["header"], "unit": column["unit"], "sample": column["sample"]}
+            for column in selected["columns"]}
 
 
 @with_table_reads
