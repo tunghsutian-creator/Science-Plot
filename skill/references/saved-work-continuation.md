@@ -115,9 +115,15 @@ protection, a real source-update review and missing-raw rejection.
 
 The daily MCP profile has three different paths. Use `sciplot_plot_deliver` to
 hand off snapshots for a paper. Use Store relocation to edit the same project
-from a new location. Use Save As to make a separate editable copy of one figure.
+from a new location. Use Save As to make a separate editable copy.
 
-Use the exact root of an already versioned Store, not a figure handle, raw
+If the project is already a standalone `.sciplot` file, close it, move that file,
+and open it at the new path. Do not export or import another bundle. The file
+keeps the project identity, saved history, and the original data versions it
+contains. To edit an independent copy instead, use
+[Save As for a standalone project](#save-a-separate-standalone-project).
+
+For a directory project, use the exact root of an already versioned Store, not a figure handle, raw
 VSZ, task directory or paper package. Choose new paths under existing research
 directories:
 

@@ -82,6 +82,13 @@ def export_project_bundle(project: Path, destination: Path, *, single_file: bool
         if not single_file:
             raise
         raise EngineError("project_bundle_store_required", "Use the exact versioned Store or saved Managed plot, not a symbolic alias.") from exc
+    if target.suffix == ".sciplot" and target.is_file():
+        raise EngineError(
+            "project_bundle_store_required",
+            "An existing .sciplot file opens directly. To move the same project, move that file and reopen it at "
+            "the new location; do not export another bundle. For an independent copy, use project save-as-file.",
+            action="project.open", arguments=_open_arguments(target),
+        )
     member = None
     if not canonical_path(target / STORE / "head.json").is_file():
         member = _exact_member(target) if single_file else None
