@@ -225,6 +225,52 @@ def test_failure_mapping_preserves_domain_codes_and_masks_unexpected_errors():
     assert payload["error"]["code"] == "execution_failed"
 
 
+def test_cli_and_mcp_semantic_start_distinguish_missing_and_unreadable_data(tmp_path, monkeypatch, capsys):
+    from sciplot_core import cli, task_semantic_creation
+
+    unreadable = tmp_path / "unreadable.csv"
+    original = "Time,Mass\ns,%\n0,100\n"
+    unreadable.write_text(original)
+    missing = tmp_path / "missing.csv"
+    destination = tmp_path / "result.sciplot"
+
+    def denied(path):
+        assert path == unreadable
+        raise PermissionError("raw operating system diagnostic")
+
+    monkeypatch.setattr(task_semantic_creation, "file_sha256", denied)
+
+    async def scenario():
+        adapter = server.Adapter(profile="daily")
+        for source, code, action, hint in (
+            (missing, "source_not_found", "select_source_files", "Select an existing original data file"),
+            (unreadable, "path_access_denied", "check_source_access", "Restore read access"),
+        ):
+            for archive in (False, True):
+                request = {"version": 1, "action": "create", "sources": [str(source)],
+                           "intent": {"x": {"quantity": "time"}, "y": {"quantity": "mass"}}}
+                if archive:
+                    request["project_file"] = str(destination)
+                request_file = tmp_path / "request.json"
+                request_file.write_text(json.dumps(request))
+                cli_task, mcp_task = tmp_path / "cli-task", tmp_path / "mcp-task"
+                assert cli.main(["task", "start", "--request", str(request_file),
+                                 "--task-dir", str(cli_task), "--json"]) == 1
+                observed = json.loads(capsys.readouterr().out)
+                response = await adapter.call("sciplot_task_start", {"request": request, "task_dir": str(mcp_task)})
+                remote = response.structured_content
+                assert response.is_error and not remote["ready_to_use"]
+                assert code == observed["reason_code"] == remote["error"]["code"]
+                assert hint in observed["message"] == remote["error"]["message"]
+                assert "raw operating system diagnostic" not in observed["message"]
+                assert observed["repair"] == remote["repair"]
+                assert observed["repair"]["action"] == action and observed["repair"]["source"] == str(source)
+                assert not any(path.exists() for path in (cli_task, mcp_task, destination))
+
+    anyio.run(scenario)
+    assert unreadable.read_text() == original
+
+
 def test_resource_failure_does_not_erase_completed_operation(monkeypatch):
     monkeypatch.setattr(server, "invoke_owner", lambda *_: {"status": "applied", "operation_id": "a" * 64,
         "preview": {"path": "/missing/preview.png"}})

@@ -15,12 +15,14 @@ def normalize_task_paths(request: dict[str, Any]) -> tuple[str | None, dict[str,
     source_hashes = None
     archive_target = archive_task_target(request)
     if archive_target is not None:
+        from sciplot_core.task_semantic_creation import canonical_semantic_source
+
         target = canonical_path(Path(archive_target))
         if target.suffix != ".sciplot":
             raise TaskControlError("invalid_project_file_target", "Choose an exact .sciplot filename.")
         request["append_to" if "append_to" in request else "project_file"] = str(target)
         archive_target = str(target)
-        request["sources"] = [str(canonical_path(Path(value))) for value in request["sources"]]
+        request["sources"] = [str(canonical_semantic_source(Path(value))) for value in request["sources"]]
         digest = None
     elif "intent" in request:
         from sciplot_core.task_semantic_creation import normalize_sources

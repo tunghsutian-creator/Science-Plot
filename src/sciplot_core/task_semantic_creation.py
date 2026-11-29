@@ -1,6 +1,7 @@
 """Adapt semantic creation to the existing task journal and Managed plot lifecycle."""
 from copy import deepcopy
 from pathlib import Path
+from stat import S_ISDIR, S_ISREG
 from typing import Any
 
 from sciplot_core.foundation.file_hashing import file_sha256
@@ -16,18 +17,44 @@ def is_semantic(state: dict[str, Any]) -> bool:
     return state["request"].get("action") == "create" and "intent" in state["request"]
 
 
+def _source_access_denied(path: Path) -> TaskControlError:
+    error = TaskControlError("path_access_denied", "Restore read access to the original data, or select a readable copy, then start again.")
+    error.repair = {"action": "check_source_access", "source": str(path)}
+    return error
+
+
+def canonical_semantic_source(path: Path) -> Path:
+    try:
+        return canonical_path(path)
+    except PermissionError as cause:
+        raise _source_access_denied(path) from cause
+
+
+def _source_digest(path: Path) -> str:
+    try:
+        mode = path.stat().st_mode
+        if S_ISREG(mode):
+            return file_sha256(path)
+        if S_ISDIR(mode):
+            files = [str(item) for item in sorted(path.iterdir())
+                     if item.is_file() and item.suffix.lower() in {".csv", ".tsv", ".xlsx", ".xls"}][:32]
+            error = TaskControlError("source_is_directory", "Select exact original data files; directories are not a semantic table attachment.")
+            error.repair = {"action": "select_source_files", "source": str(path), "files": files}
+            raise error
+    except (FileNotFoundError, NotADirectoryError):
+        pass
+    except PermissionError as cause:
+        raise _source_access_denied(path) from cause
+    error = TaskControlError("source_not_found", "The original input does not exist or is not a regular file. Select an existing original data file and start again.")
+    error.repair = {"action": "select_source_files", "source": str(path), "files": []}
+    raise error
+
+
 def normalize_sources(request: dict[str, Any]) -> dict[str, str]:
-    paths = [canonical_path(Path(value)) for value in request["sources"]]
+    paths = [canonical_semantic_source(Path(value)) for value in request["sources"]]
     if len(paths) != len(set(paths)):
         raise TaskControlError("duplicate_semantic_source", "List each exact original attachment once; aliases cannot duplicate a source.")
-    digests = {}
-    for path in paths:
-        if not path.is_file():
-            error = TaskControlError("source_is_directory" if path.is_dir() else "source_not_found", "Select exact original data files; directories are not a semantic table attachment.")
-            error.repair = {"action": "select_source_files", "source": str(path),
-                            "files": [str(item) for item in sorted(path.iterdir()) if item.is_file() and item.suffix.lower() in {".csv", ".tsv", ".xlsx", ".xls"}][:32] if path.is_dir() else []}
-            raise error
-        digests[str(path)] = file_sha256(path)
+    digests = {str(path): _source_digest(path) for path in paths}
     if "out" in request:
         output = canonical_path(Path(request["out"]))
         if any(output == path or output in path.parents or path in output.parents for path in paths):
