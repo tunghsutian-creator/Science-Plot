@@ -171,7 +171,9 @@ def prepare_rheology_source(
                 source_samples,
                 replicate_mode=replicate_mode,
             )
-            samples = _ordered_sweep_samples(samples, series_order=series_order)
+            samples = _ordered_sweep_samples(
+                samples, series_order=series_order, frequency_source_samples=source_samples,
+            )
             available_metrics = available_rheology_sweep_metrics(samples)
         source_sample_count = len(source_samples)
         source_sample_files = [str(sample.source) for sample in source_samples]
