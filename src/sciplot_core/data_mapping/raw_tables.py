@@ -136,14 +136,21 @@ def _read_original_cells(
             raise ValueError("The text source changed from its exact declared byte version.")
         text, _encoding = smart_decode(payload)
         delimiter = _detect_delimiter(text, reference)
-        return pd.DataFrame(list(csv.reader(StringIO(text), delimiter=delimiter))) if preserve_cells or reference.data_start_row is not None else pd.read_csv(
+        if preserve_cells or reference.data_start_row is not None:
+            rows = list(csv.reader(StringIO(text), delimiter=delimiter))
+            width = max(map(len, rows), default=0)
+            # Pad only missing trailing cells; keep blank rows and physical columns.
+            return pd.DataFrame([
+                row if len(row) == width else [*row, *([None] * (width - len(row)))] for row in rows
+            ])
+        return pd.read_csv(
             StringIO(text),
             sep=delimiter,
             header=None,
             dtype=object,
             keep_default_na=False,
             na_filter=False,
-            skip_blank_lines=not preserve_cells,
+            skip_blank_lines=True,
             engine="python",
         )
 
