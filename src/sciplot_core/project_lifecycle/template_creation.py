@@ -5,7 +5,6 @@ from pathlib import Path
 from .context import exists, load_head, prepare_namespace, project_query
 from .ports import ProjectTargets
 
-from .contracts import NormalizedCommand
 from typing import Any
 
 from sciplot_core.project_lifecycle.context import external_project_session
@@ -115,32 +114,19 @@ def _legacy_template_creation_disabled() -> EngineError:
                       action="use_managed_template", mode="managed")
 
 
-def create(service: PlotCreator, request: dict[str, Any], *, targets: ProjectTargets,
-           allow_new: bool = True) -> dict[str, Any]:
-    source, task_request, desired = prepare(request)
+def resume_legacy_creation(service: PlotCreator, request: dict[str, Any], *, targets: ProjectTargets) -> dict[str, Any]:
+    source, task_request, _ = prepare(request)
     root = targets.creation_root(source, request["idempotency_key"])
-    if not exists(root / "creation.json"):
-        if not allow_new:
-            raise _legacy_template_creation_disabled()
-        from sciplot_core.foundation.research_destination import require_data_destination
-        from sciplot_core.output_contract import resolve_user_output_layout
-        layout = resolve_user_output_layout(source, requested_delivery_root=task_request.get("out"))
-        for destination in (root, layout.delivery_root, layout.workspace_root):
-            require_data_destination(destination)
+    path = root / "creation.json"
+    if not exists(path):
+        raise _legacy_template_creation_disabled()
     prepare_namespace(root)
     with external_project_session(root):
-        path = root / "creation.json"
-        if exists(path):
-            state = read(path)
-            if state["request_hash"] != digest(request):
-                raise EngineError("document_idempotency_conflict", "This creation key belongs to another frozen template or data binding.")
-        else:
-            if not allow_new:
-                raise _legacy_template_creation_disabled()
-            state = {"request": request, "request_hash": digest(request), "task_request": task_request,
-                     "desired": desired, "template_runtime_version": 1,
-                     "normalized_command": NormalizedCommand.create("create", request).to_payload()}
-            write(path, state)
+        if not exists(path):
+            raise _legacy_template_creation_disabled()
+        state = read(path)
+        if state["request_hash"] != digest(request):
+            raise EngineError("document_idempotency_conflict", "This creation key belongs to another frozen template or data binding.")
         if "template_patch" in state:
             return _apply(service, root, state)
         if state.get("template_export_only") is True:

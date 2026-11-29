@@ -296,11 +296,7 @@ class ProjectApplication(ManagedPlotApplication, CommandDispatch):
 
         with self._managed_task_scope():
             owner = self._template_creation_owner() if "template_definition" in request else self
-            return create(owner, request, targets=self.targets,
-                          allow_new_legacy_template=self._allow_new_legacy_template())
-
-    def _allow_new_legacy_template(self) -> bool:
-        return True
+            return create(owner, request, targets=self.targets)
 
     def append_project_file_xy(self, path: Path, request: dict[str, Any], *, expected_generation: str) -> dict[str, Any]:
         """Append one resolved ordinary XY figure to an existing .sciplot file."""

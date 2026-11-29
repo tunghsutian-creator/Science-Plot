@@ -48,6 +48,19 @@ def template_request(source: Path, *, key: str = "template-create") -> dict[str,
                     "property": "style.line.width", "value": "0.7pt"}]}}
 
 
+def seed_legacy_creation(targets, request):
+    """Model a frozen creation accepted before new legacy templates retired."""
+    from sciplot_core.foundation.json_io import atomic_write_json
+    from sciplot_core.project_lifecycle.context import digest
+    from sciplot_core.project_lifecycle.contracts import NormalizedCommand
+
+    source, task, desired = prepare(request)
+    root = targets.creation_root(source, request["idempotency_key"])
+    atomic_write_json(root / "creation.json", {"request": request, "request_hash": digest(request),
+        "task_request": task, "desired": desired, "template_runtime_version": 1,
+        "normalized_command": NormalizedCommand.create("create", request).to_payload()})
+
+
 @pytest.fixture
 def source(tmp_path: Path) -> Path:
     path = tmp_path / "UVvis.csv"
@@ -159,9 +172,10 @@ def test_committed_template_retry_reuses_frozen_patch_without_restarting_source_
 
     monkeypatch.setattr(template_creation, "start_task", start)
     monkeypatch.setattr(template_creation, "inspect_task", lambda *_: pytest.fail("Source task restarted"))
-    first = creation.create(Service(), request, targets=FilesystemProjectTargets(repository()))
-    second = creation.create(Service(), request, targets=FilesystemProjectTargets(repository()),
-                             allow_new_legacy_template=False)
+    targets = FilesystemProjectTargets(repository())
+    seed_legacy_creation(targets, request)
+    first = creation.create(Service(), request, targets=targets)
+    second = creation.create(Service(), request, targets=targets)
     assert first["status"] == "blocked" and second["status"] == "complete"
     assert len(starts) == 1 and len(patches) == 2 and patches[0] == patches[1]
     assert patches[0]["base_revision"] == 0 and second["template_id"] == "paired-spectra"
@@ -185,7 +199,9 @@ def test_existing_output_requires_bound_choice_without_overwriting_or_guessing(s
 
     monkeypatch.setattr(task_execution, "create_project", create)
     service = object()  # No native service method may be reached before output selection/preparation.
-    first = creation.create(service, request, targets=FilesystemProjectTargets(repository()))
+    targets = FilesystemProjectTargets(repository())
+    seed_legacy_creation(targets, request)
+    first = creation.create(service, request, targets=targets)
     assert first["status"] == "needs_input" and first["question"]["field"] == "out" and not calls
     response = {"response": {"out": str(source.parent / "New"), "expected_question_id": first["question"]["question_id"]}}
     if change_source:
@@ -203,15 +219,17 @@ def test_existing_output_requires_bound_choice_without_overwriting_or_guessing(s
 def test_public_explicit_legacy_creation_is_recovery_only(source: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from sciplot_core.plot_engine.errors import EngineError
     from sciplot_core.plot_protocol.server import make_service
+    from sciplot_core.plot_engine.service import PlotService
 
     request = template_request(source)
     monkeypatch.setattr(template_creation, "start_task", lambda *_a, **_k: pytest.fail("Fresh legacy native work started"))
-    service = make_service()
-    try:
-        before = {path: path.read_bytes() for path in source.parent.iterdir()}
-        with pytest.raises(EngineError) as denied:
-            service.create(request)
-        assert denied.value.reason_code == "legacy_template_creation_disabled"
-        assert {path: path.read_bytes() for path in source.parent.iterdir()} == before
-    finally:
-        service.close()
+    for make_owner in (make_service, PlotService):
+        service = make_owner()
+        try:
+            before = {path: path.read_bytes() for path in source.parent.iterdir()}
+            with pytest.raises(EngineError) as denied:
+                service.create(request)
+            assert denied.value.reason_code == "legacy_template_creation_disabled"
+            assert {path: path.read_bytes() for path in source.parent.iterdir()} == before
+        finally:
+            service.close()
