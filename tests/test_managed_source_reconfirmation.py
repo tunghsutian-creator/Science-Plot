@@ -9,9 +9,10 @@ from test_figure_document import request_for_figure
 
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.plot_document import seal_document
+from sciplot_core.plot_document.validation import validate_wire
 from sciplot_core.plot_engine.content_store import intern_document, resolve_document_content
 from sciplot_core.plot_engine.current_unit_admission import admit_current_units
-from sciplot_core.plot_engine.managed_source_revision import source_value, validate_reconfirmed_contexts
+from sciplot_core.plot_engine.managed_source_revision import source_descriptor, source_value, validate_reconfirmed_contexts
 from sciplot_core.plot_engine.managed_sources import load_sources
 from sciplot_core.plot_engine.managed_state import input_files
 from sciplot_core.plot_engine.managed_updates import prepare_update
@@ -83,6 +84,47 @@ def test_old_scalar_safe_single_source_compatibility_and_noop(tmp_path):
     admit_current_units(tmp_path, updated, previous=document)
     assert load_sources(updated, "uvvis_spectrum")["raw:A"]["columns"]["column:1"]["values"] == [1, 9, 15]
     assert original == document
+
+
+def test_replacement_descriptor_and_admission_agree_on_closed_scientific_payloads(tmp_path):
+    document = basic(tmp_path)
+    original = tmp_path / "figure.csv"
+    replacement = tmp_path / "revised.csv"
+    replacement.write_text(original.read_text().replace("5,5", "5,9"))
+    target = "source:raw:A"
+    managed = document["scientific"]["provenance"]["managed"]
+    managed["rule_id"] = "ordinary_xy"
+    document = seal_document(document)
+    schema = source_descriptor(document, target)["value_schema"]
+    current = source_value(document, target)
+    revised = {**fresh_value(document, replacement), "replacement_path": str(replacement)}
+    validate_wire(current, schema, code="descriptor_invalid")
+    assert prepare_update(document, patch(document, current))[1] == []
+    validate_wire(current["sha256"], schema, code="descriptor_invalid")
+    assert prepare_update(document, patch(document, current["sha256"]))[1] == []
+    validate_wire(revised, schema, code="descriptor_invalid")
+    adopted = prepare_update(document, patch(document, revised))[0]
+    assert adopted["scientific"]["data_sources"][0]["path"] == str(replacement)
+    assert adopted["scientific"]["data_sources"][0]["sha256"] == revised["sha256"]
+
+    missing = {key: value for key, value in revised.items() if key != "unit_context_bindings"}
+    old_rule = deepcopy(document)
+    old_rule["scientific"]["provenance"]["managed"]["rule_id"] = "uvvis_spectrum"
+    grouped = deepcopy(document)
+    sources = grouped["scientific"]["data_sources"]
+    sources.append({**deepcopy(sources[0]), "source_id": "raw:B"})
+    grouped_value = {**fresh_value(grouped, replacement), "replacement_path": str(replacement)}
+    for owner, rejected in [(document, missing), (document, {**revised, "auto_confirm": True}),
+                            (document, {**revised, "replacement_path": "relative.csv"}),
+                            (document, {**revised, "replacement_path": None}),
+                            (seal_document(old_rule), revised), (seal_document(grouped), grouped_value)]:
+        with pytest.raises(ValueError) as descriptor_error:
+            validate_wire(rejected, source_descriptor(owner, target)["value_schema"], code="descriptor_invalid")
+        with pytest.raises(ValueError) as patch_error:
+            prepare_update(owner, patch(owner, rejected))
+        assert descriptor_error.value.reason_code == "descriptor_invalid"
+        assert patch_error.value.reason_code == "managed_source_hash_invalid"
+    assert original.read_text().endswith("10,15\n")
 
 
 @pytest.mark.parametrize("fault", ["scalar", "missing-member", "old-confirmation", "extra-field", "wrong-source"])
