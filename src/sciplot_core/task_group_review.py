@@ -130,6 +130,15 @@ def _item_overview(root: Path, item: dict[str, Any]) -> dict[str, Any]:
             result.update(status="blocked", ready_to_use=False,
                           blocker={"reason_code": "source_changed", "message": "An original group attachment changed; preserve the saved task and resolve its source revision."})
             result["task"]["next_step"] = {"action": "resolve_source_change", "message": result["blocker"]["message"]}
+        else:
+            # A creation receipt identifies the plot, but its revision can be
+            # historical. Reuse the current head already read by current_result.
+            current = result["current_evidence"]
+            if current.get("status") == "current" and current.get("plot_type") == "ManagedPlot":
+                for handle in result.get("plot_objects", []):
+                    if (handle["plot"], handle["plot_id"]) == (current["plot"], current["plot_id"]):
+                        result["figures"].append({"scope": "saved", "figure_id": handle["plot_id"],
+                                                  **{key: current[key] for key in ("plot", "plot_id", "revision")}})
         return result
     project = (child or {}).get("project") or (first or {}).get("project")
     if not project:
@@ -219,8 +228,8 @@ def group_overview(root: Path, state: dict[str, Any]) -> dict[str, Any]:
               "preview_scope": "Native saved documents or explicitly marked pending candidates; a gallery is not a publication layout."}
     result["ordered_figures"] = [
         {"item_id": item["id"], "item_label": item["label"], "project": item["project"],
-         "figure_id": figure["figure_id"], "document_sha256": figure["document_sha256"],
-         "ready_to_use": item.get("ready_to_use")}
+         "figure_id": figure["figure_id"], "ready_to_use": item.get("ready_to_use"),
+         **{key: figure[key] for key in ("document_sha256", "plot", "plot_id", "revision") if key in figure}}
         for item in items if "project" in item for figure in item["figures"]
     ]
     if complete:

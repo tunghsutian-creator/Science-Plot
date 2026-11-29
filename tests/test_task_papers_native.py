@@ -387,6 +387,14 @@ def test_public_paper_group_and_explicit_secondary_use_current_saved_figures(tmp
         uv_item, freq_item = group["items"]
         assert group["status"] == "complete", group
         uv_handle, = uv_item["plot_objects"]
+        initial = group["ordered_figures"]
+        assert [(item["item_id"], item["figure_id"]) for item in initial] == [
+            ("UV", uv_handle["plot_id"]),
+            *[("frequency", figure["figure_id"]) for figure in freq_item["figures"]],
+        ]
+        assert {key: initial[0][key] for key in ("plot", "plot_id", "revision")} == {
+            **{key: uv_handle[key] for key in ("plot", "plot_id")}, "revision": 0,
+        }
         uv_plot = Path(uv_handle["plot"])
         original, ir = read_managed_head_and_ir(uv_plot)
         mark = ir["views"][0]["layers"][0]["marks"][0]["id"]
@@ -427,11 +435,15 @@ def test_public_paper_group_and_explicit_secondary_use_current_saved_figures(tmp
         pair_start = ["task", "paper", "start", "--group", str(group_dir),
                       "--out", str(pair_out), "--paper-dir", str(pair_dir)]
         with local_managed_actions(_never_rebuild, service.describe, service.deliver):
+            refreshed = cli(["task", "group", "inspect", str(group_dir)])
+            ordinary = refreshed["ordered_figures"][0]
+            assert {key: ordinary[key] for key in ("plot", "plot_id", "revision")} == selection[0]
+            assert ordinary["ready_to_use"] is False  # Historical delivery is not current after editing.
             wrong = cli([*pair_start, "--figure", "UV", secondary["figure_id"]], expected=1)
             assert wrong["reason_code"] == "paper_group_figures_invalid"
             assert not pair_dir.exists() and not pair_out.exists()
             exact_choice = [*pair_start, "--figure", "frequency", secondary["figure_id"],
-                            "--figure", "UV", uv_handle["plot_id"]]
+                            "--figure", ordinary["item_id"], ordinary["figure_id"]]
             pair = cli(exact_choice)
         assert pair["ready_to_use"] and not primary_pdf.exists()
         paired_items = json.loads((pair_out / "index.json").read_bytes())["items"]

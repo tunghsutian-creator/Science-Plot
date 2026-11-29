@@ -112,9 +112,11 @@ edits do not require new analysis, inventory scripts or development tests.
    progress; inspect each project's current source/QA/delivery for handoff.
    Use the returned bound `next_step.responses_template` and current item evidence
    without repeating per-figure context discovery. `ordered_figures` is a current
-   selection description, not aggregate publication certification. The completed
-   group's paper command template delegates ordered selection and version capture
-   to the existing paper owner; it does not ask AI to copy version hashes.
+   selection description, not aggregate publication certification. The
+   `item_id` and `figure_id` select one member for paper delivery. An ordinary
+   Managed member reports its current `plot_id` and `revision` rather than a
+   native document hash. The completed group's paper command template delegates
+   ordered selection and version capture to the existing paper owner.
 
    To compare alternatives for the same Managed figure, use `task compare start`
    with its exact plot handle, ID and revision, and 2–8 labelled presentation patch
