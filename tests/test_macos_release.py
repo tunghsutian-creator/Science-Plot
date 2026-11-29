@@ -237,6 +237,9 @@ def test_welcome_downloads_embed_exact_contents_for_local_file_pages(tmp_path):
 
     command = tmp_path / '有空格 "name"/sciplot'
     page = welcome.render_page(command, {"status": "ready"}, True, tmp_path / "check.json")
+    assert "在 Finder 移动已有的 <code>.sciplot</code> 文件，再从新路径打开" in page
+    assert "<code>sciplot_project_file_save_as</code> 把项目中的所有当前图另存为一个新文件" in page
+    assert "<code>sciplot_project_save_as</code> 只复制选中的图" in page
     parser = Downloads()
     parser.feed(page)
     expected = welcome.connection_files(command) | {

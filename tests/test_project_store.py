@@ -124,6 +124,7 @@ def test_complete_portable_bundle_preserves_ids_native_history_and_source_versio
 
     from sciplot_core.cli import main
     from sciplot_core.mcp_server.services import invoke_owner
+    from sciplot_core.project_lifecycle.project_file import create_project_file
 
     raw = tmp_path / "unregistered.vsz"
     raw.write_bytes(b"unregistered legacy VSZ")
@@ -144,6 +145,20 @@ def test_complete_portable_bundle_preserves_ids_native_history_and_source_versio
     assert exported["host_grants_included"] is False
     assert exported["next_step"] == {"action": "project.bundle-import", "arguments": {"bundle": str(bundle)},
                                      "required_arguments": ["output_dir"]}
+    file = tmp_path / "already-a-project.sciplot"
+    create_project_file(file, store, expected_generation=exported["generation"])
+    archive_bytes = file.read_bytes()
+    arguments = {"target": str(file), "description": {"scope": "summary"}}
+    for flags in ([], ["--single-file"]):
+        assert main(["project", "bundle-export", str(file), "--out", str(refused), "--json", *flags]) == 1
+        error = json.loads(capsys.readouterr().out)
+        assert error["reason_code"] == "project_bundle_store_required"
+        assert error["repair"] == {"action": "project.open", "arguments": arguments}
+    with pytest.raises(ValueError) as bundle_required:
+        invoke_owner("sciplot_project_bundle_import", {"bundle": str(file), "output_dir": str(refused)})
+    assert bundle_required.value.reason_code == "project_bundle_required"
+    assert bundle_required.value.repair == {"action": "project.open", "arguments": arguments}
+    assert file.read_bytes() == archive_bytes and not refused.exists()
     original_source_id = next(iter(before["sources"]))
     version = next(iter(before["sources"][original_source_id]))
     locator = before["sources"][original_source_id][version]["locator"]
