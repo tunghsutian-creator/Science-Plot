@@ -238,7 +238,8 @@ and retain its plot ID, revision and project generation. Use the physical column
 indices (zero-based; Excel column C is 2), not a repeated heading. Specify the
 exact worksheet when the workbook has more than one matching table. When
 multiple physical blocks on that sheet reuse the same columns, use
-`--block-id` (MCP: `block_id`) from the returned candidates. Match the literal
+`--block-id` (MCP: `block_id`) from the returned `block_choices` or `candidates`. The compact list includes all
+matching row blocks; distinguish repeated Test names by sheet and original row range. Match the literal
 Test name, not a display alias.
 
 ```bash

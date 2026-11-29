@@ -122,6 +122,28 @@ def test_public_add_series_can_select_one_same_sheet_instrument_block(tmp_path, 
                 **apply, "mode": "plan", "block_id": first["block_id"]}})
     assert raw == source.read_bytes() and saved == archive.read_bytes()
 
+    many = tmp_path / "many same-sheet tests.csv"
+    _, many_facts = instrument(many, (3,) * 33)
+    many.write_text(many.read_text(encoding="utf-16").replace("Alloy 39", "Alloy 7"), encoding="utf-16")
+    matched_args = [str(many) if value == str(source) else "Alloy 7" if value == facts[1]["test_name"] else value
+                    for value in arguments]
+    assert main(matched_args) == 1
+    reply = json.loads(capsys.readouterr().out)["repair"]
+    assert len(reply["candidates"]) == 32
+    choices = reply["block_choices"]
+    assert [row["block_id"] for row in choices] == [f"block:{index}" for index in range(33)]
+    assert choices[0]["test_name"] == choices[-1]["test_name"] == "Alloy 7"
+    last = choices[-1]
+    assert last["data_start_row"] == many_facts[-1]["data_start_row"]
+    assert last["data_end_row"] == many_facts[-1]["data_end_row"]
+    assert main([*matched_args, "--block-id", last["block_id"]]) == 0
+    ready = json.loads(capsys.readouterr().out)
+    assert ready["apply_request"]["block_id"] == "block:32"
+    assert ready["selection"]["physical_region"]["test_row"] == many_facts[-1]["test_row"]
+    assert main([*matched_args, "--block-id", "block:999"]) == 1
+    assert json.loads(capsys.readouterr().out)["repair"]["block_choices"] == choices
+    assert archive.read_bytes() == saved
+
 
 @pytest.mark.comprehensive
 def test_native_add_series_preserves_selected_plot_identity_and_independent_raw_grids(ordinary_archive):
