@@ -4,7 +4,24 @@ from pathlib import Path
 from typing import Any
 import json
 
-from .contracts import Receipt
+from sciplot_core.foundation.json_hashing import canonical_json_sha256
+
+from .contracts import Receipt, RevisionToken
+
+
+def semantic_decision_id(transaction: dict[str, Any]) -> str:
+    """Identify the frozen review, not the key that located its journal."""
+    if "accepted" in transaction:
+        # Only already-decided historical records used the journal ID publicly.
+        return str(transaction.get("recorded_decision_id", transaction["id"]))
+    review = transaction.get("review", {})
+    return canonical_json_sha256({
+        "base": RevisionToken.of(transaction["before"]).to_payload(),
+        "candidate": RevisionToken.of(transaction["document"]).to_payload(),
+        "command": transaction["request_hash"],
+        "native": [review.get("native_state_hash"), (review.get("candidate") or {}).get("sha256")],
+        "previews": [(review.get(name) or {}).get("sha256") for name in ("before_preview", "preview")],
+    }, allow_nan=False)
 
 
 def receipt(root: Path, transaction: dict[str, Any], *, replay: bool = False) -> dict[str, Any]:
@@ -37,11 +54,12 @@ def receipt(root: Path, transaction: dict[str, Any], *, replay: bool = False) ->
     else:
         result["diff_evidence"] = {"path": result["evidence"], "json_pointer": "/diff"}
     if phase == "needs_review":
-        result.update({"decision_id": transaction["id"], "preview": transaction["review"].get("preview"),
+        decision_id = semantic_decision_id(transaction)
+        result.update({"decision_id": decision_id, "preview": transaction["review"].get("preview"),
                        "scientific_audit": {"status": transaction["review"]["scientific_audit"]["status"],
                                             "evidence": {"path": result["evidence"], "json_pointer": "/review/scientific_audit"}},
-                       "next_step": {"action": "plot.decide", "request": {
-                           "decision_id": transaction["id"], "base_revision": transaction["request"]["base_revision"],
+                       "next_step": {"action": "plot.decide", "plot": str(root), "request": {
+                           "decision_id": decision_id, "base_revision": transaction["request"]["base_revision"],
                            "accept": True}}})
         if "before_preview" in transaction["review"]:
             result["before_preview"] = transaction["review"]["before_preview"]
@@ -79,6 +97,6 @@ def receipt(root: Path, transaction: dict[str, Any], *, replay: bool = False) ->
                 result["next_step"] = {"action": "plot.export", "plot": str(root)}
             if ((phase == "planned" and transaction["error"]["stage"] == "preview"
                  or phase == "resolving" and transaction["error"]["stage"] == "resolving") and "native_result" not in transaction):
-                result["discard_request"] = {"decision_id": transaction["id"],
+                result["discard_request"] = {"decision_id": semantic_decision_id(transaction),
                     "base_revision": transaction["request"]["base_revision"], "accept": False}
     return result

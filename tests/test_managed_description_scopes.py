@@ -223,14 +223,17 @@ def test_compact_reads_keep_native_stale_and_pending_guards(tmp_path, monkeypatc
 
     monkeypatch.setattr(service_module, "changed_inputs", lambda _backend, _binding: [])
     transaction = {"request": {"idempotency_key": "in-progress", "base_revision": 0},
-                   "phase": "needs_review", "id": "frozen-decision", "document": document, "before": document,
+                   "phase": "needs_review", "id": "frozen-journal", "request_hash": "a" * 64,
+                   "document": document, "before": document,
                    "binding": {}, "diff": [], "risk": "review",
                    "review": {"preview": {"path": "/tmp/frozen-preview.png"}, "scientific_audit": {"status": "passed"}}}
     monkeypatch.setattr(service_module, "active", lambda _: transaction)
     pending = service.describe(root, description={"scope": "summary"})
     assert pending["pending"] == {"idempotency_key": "in-progress", "phase": "needs_review"}
     assert pending["next_step"]["action"] == "plot.decide"
-    assert pending["next_step"]["request"] == {"decision_id": "frozen-decision", "base_revision": 0, "accept": True}
+    decision_id = pending["recovery"]["decision_id"]
+    assert pending["next_step"]["request"] == {"decision_id": decision_id, "base_revision": 0, "accept": True}
+    assert decision_id != transaction["id"]
     assert pending["recovery"]["preview"] == transaction["review"]["preview"]
 
 

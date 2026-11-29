@@ -560,9 +560,12 @@ retains its v1 payload and direct constructor contract without exposing mutable
 request state. Stored and received business identities compare canonical JSON,
 including numeric/boolean distinctions, rather than Python dictionary equality.
 Safe presentation changes with passed native scientific audit commit automatically;
-review-risk changes return one frozen preview. Apply recovery delegates to the
-existing native transaction, then commits the semantic head once. Export failures
-leave the revision committed; retries never reapply it. Only known transient
+review-risk changes return one frozen preview and a decision bound to its base
+and candidate revisions, command, and saved review digests. This identity is
+separate from the journal's idempotency key. Reopen an old pending review, or
+resume its original saved request, to obtain its bound decision. Apply recovery
+delegates to the existing native transaction, then commits the semantic head
+once. Export failures leave the revision committed; retries never reapply it. Only known transient
 preview/export failures get one durable extra attempt. Undo appends a revision.
 This is recoverable logical execution, not a claim of atomic multi-file filesystem
 replacement across power loss. Full candidate/native evidence stays local.

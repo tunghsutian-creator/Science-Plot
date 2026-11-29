@@ -27,6 +27,8 @@ from sciplot_core.project_lifecycle.legacy_rollback import rollback_legacy
 from sciplot_core.project_lifecycle.managed_rollback import rollback_managed
 from sciplot_core.project_lifecycle.recovery import resume_transaction
 from sciplot_core.project_lifecycle.recovery import pending_edit_error as _pending_edit_error
+from .contracts import RevisionToken
+from .receipts import semantic_decision_id
 from sciplot_core.project_lifecycle.context import (
     active,
     commit,
@@ -196,8 +198,10 @@ class ProjectApplication(ManagedPlotApplication, CommandDispatch):
             raise EngineError("document_invalid_decision", "Use decision_id, base_revision and boolean accept.")
         with external_project_session(root):
             tx = active(root)
-            if tx is None or request["decision_id"] != tx["id"] or request["base_revision"] != tx["request"]["base_revision"]:
-                raise EngineError("document_decision_conflict", "This decision does not identify the pending preview.")
+            if (tx is None or request["base_revision"] != tx["request"]["base_revision"]
+                    or request["decision_id"] != semantic_decision_id(tx)):
+                raise EngineError("document_decision_conflict", "This decision does not identify the pending preview.",
+                                  action="plot.describe", plot=str(root))
             if "accepted" in tx:
                 if tx["accepted"] != request["accept"]:
                     raise EngineError("document_decision_conflict", "This transaction already has a different decision.")
@@ -207,9 +211,14 @@ class ProjectApplication(ManagedPlotApplication, CommandDispatch):
                            and "native_result" not in tx and request["accept"] is False)
             if tx["phase"] != "needs_review" and not can_discard:
                 raise EngineError("document_decision_conflict", "The transaction is not waiting for a visual decision.")
-            if not can_discard and request["accept"]:
+            if request["accept"]:
+                current = RevisionToken.of(load_head(root)["document"])
+                if current != RevisionToken.of(tx["before"]):
+                    raise EngineError("document_revision_conflict", "The base revision changed after this preview.",
+                                      action="plot.describe", plot=str(root), current_revision=current.revision)
                 require_current(self.backend, tx["binding"], input_document=tx["document"])
-            tx.update({"accepted": request["accept"], "phase": "prepared" if request["accept"] else "rejected"})
+            tx.update({"accepted": request["accept"], "recorded_decision_id": request["decision_id"],
+                       "phase": "prepared" if request["accept"] else "rejected"})
             persist(root, tx)
             return advance(root, tx, self.backend)
 

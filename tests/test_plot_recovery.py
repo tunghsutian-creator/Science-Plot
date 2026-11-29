@@ -10,16 +10,20 @@ from test_plot_typed_intent_recovery import _engine
 
 from sciplot_core.plot_engine.errors import EngineError
 from sciplot_core.plot_engine.service import PlotService
-from sciplot_core.plot_engine.storage import commit, load_head
+from sciplot_core.plot_engine.storage import commit, load_head, read, transaction_path, write
+from sciplot_core.plot_document import seal_document
+from sciplot_core.project_lifecycle.receipts import semantic_decision_id
 
 
 def _bound(document, key="edit-1", base=0):
     return {"plot_id": document["plot_id"], "idempotency_key": key, "base_revision": base}
 
 
-def _legacy(tmp_path):
+def _legacy(tmp_path, *, plot_id="test-plot"):
+    tmp_path.mkdir(exist_ok=True)
     backend = FakeBackend(tmp_path / "backend")
     document, binding = backend.initial()
+    document["plot_id"] = plot_id
     root = tmp_path / "plot"
     commit(root, document, binding, "import")
     return PlotService(backend), root, backend, document
@@ -37,7 +41,8 @@ def test_lost_review_summary_returns_frozen_decision_without_native_work(tmp_pat
     assert recovery["current_revision"] == 0 and recovery["transaction_revision"] == 1
     assert recovery["preview"] == reviewed["preview"]
     assert recovery["scientific_audit"] == reviewed["scientific_audit"]
-    assert summary["next_step"] == {**reviewed["next_step"], "plot": str(root)}
+    assert summary["next_step"] == reviewed["next_step"]
+    assert reviewed["next_step"]["plot"] == str(root)
     assert len(json.dumps(recovery).encode()) < 2500
     assert all(backend.calls[name] == before[name] for name in ("preview", "apply", "export", "render"))
     resumed = service.resume(root, _bound(document))
@@ -45,6 +50,80 @@ def test_lost_review_summary_returns_frozen_decision_without_native_work(tmp_pat
     complete = service.decide(root, summary["next_step"]["request"])
     assert complete["status"] == "complete" and complete["revision"] == 1
     assert service.resume(root, _bound(document))["replayed"] is True
+    assert backend.native_writes == 1
+
+
+def test_coincident_command_keys_leave_each_plot_with_its_own_review(tmp_path):
+    first, a, native_a, doc_a = _legacy(tmp_path / "first")
+    second, b, native_b, doc_b = _legacy(tmp_path / "second", plot_id="second-plot")
+    edit = request(changes=[{"op": "set", "target": ["title:main"], "property": "title.text", "value": "Reviewed"}])
+    review_a = first.patch(a, edit)
+    review_b = second.patch(b, {**edit, "plot_id": doc_b["plot_id"]})
+    decision_a, decision_b = (review["next_step"]["request"] for review in (review_a, review_b))
+    saved_a, saved_b = (read(transaction_path(root, "edit-1")) for root in (a, b))
+    assert saved_a["id"] == saved_b["id"]
+    assert decision_a["decision_id"] != decision_b["decision_id"]
+
+    # Earlier pending journals did not store a separate confirmation. An old
+    # cached request is replaced on read, without any journal or native write.
+    assert "recorded_decision_id" not in saved_a
+    assert PlotService(native_a).open(a)["next_step"] == review_a["next_step"]
+    assert read(transaction_path(a, "edit-1")) == saved_a
+    with pytest.raises(EngineError) as unknown:
+        first.decide(a, {**decision_a, "decision_id": saved_a["id"]})
+    assert unknown.value.reason_code == "document_decision_conflict"
+
+    with pytest.raises(EngineError) as mismatch:
+        second.decide(b, decision_a)
+    assert mismatch.value.reason_code == "document_decision_conflict"
+    assert load_head(a)["document"] == doc_a and load_head(b)["document"] == doc_b
+    assert native_a.native_writes == native_b.native_writes == 0
+
+    assert first.decide(a, decision_a)["revision"] == 1
+    assert first.decide(a, decision_a)["replayed"] is True
+    assert load_head(b)["document"] == doc_b
+    assert second.decide(b, {**decision_b, "accept": False})["status"] == "rejected"
+    assert native_a.native_writes == 1 and native_b.native_writes == 0
+
+
+def test_confirmation_identity_tracks_frozen_preview_bytes_not_preview_location(tmp_path):
+    service, root, _backend, _document = _legacy(tmp_path)
+    preview = service.patch(root, request(width="1000pt"))
+    journal = read(transaction_path(root, "edit-1"))
+    previous_id = semantic_decision_id(journal)
+    assert previous_id == preview["decision_id"]
+    rendered = journal["review"]["preview"]
+    rendered["path"] = str(tmp_path / "located-elsewhere.png")
+    assert semantic_decision_id(journal) == previous_id
+    rendered["sha256"] = "a" * 64
+    assert semantic_decision_id(journal) != previous_id
+
+
+def test_review_cannot_commit_after_its_base_changes(tmp_path):
+    service, root, backend, document = _legacy(tmp_path)
+    preview = service.patch(root, request(width="1000pt"))
+    decision = preview["next_step"]["request"]
+    head = load_head(root)
+    other_revision = seal_document({**document, "revision": 1})
+    commit(root, other_revision, head["binding"], "another-committed-edit")
+    unchanged = read(transaction_path(root, "edit-1"))
+    with pytest.raises(EngineError) as stale:
+        service.decide(root, decision)
+    assert stale.value.reason_code == "document_revision_conflict"
+    assert load_head(root)["document"] == other_revision
+    assert backend.native_writes == 0 and read(transaction_path(root, "edit-1")) == unchanged
+
+
+def test_completed_historical_decision_keeps_its_original_replay(tmp_path):
+    service, root, backend, _document = _legacy(tmp_path)
+    preview = service.patch(root, request(width="1000pt"))
+    decision = preview["next_step"]["request"]
+    assert service.decide(root, decision)["status"] == "complete"
+    saved = transaction_path(root, "edit-1")
+    journal = read(saved)
+    assert journal.pop("recorded_decision_id") == decision["decision_id"]
+    write(saved, journal)  # Same completed record format as previous versions.
+    assert service.decide(root, {**decision, "decision_id": journal["id"]})["replayed"] is True
     assert backend.native_writes == 1
 
 

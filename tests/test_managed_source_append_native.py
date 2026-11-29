@@ -89,7 +89,9 @@ def test_public_source_replacement_reviews_same_curve_without_overwriting_either
     assert load_head(plot)['document'] == before['document'] and not transaction_path(plot, 'wrong-unit').exists()
     pending = _cli(tmp_path, 'patch', plot, replace(revised, 'rejected'))
     assert pending['status'] == 'needs_review' and pending['plot_id'] == before['document']['plot_id']
-    assert all(Path(pending[name]['path']).is_file() for name in ('before_preview', 'preview'))
+    assert all(file_sha256(Path(pending[name]['path'])) == pending[name]['sha256'] for name in ('before_preview', 'preview'))
+    reopened = _cli(tmp_path, 'open', plot, arguments=('--scope', 'summary'))
+    assert reopened['next_step'] == pending['next_step'] and pending['next_step']['plot'] == str(plot)
     assert load_head(plot)['document'] == before['document']
     rejected = _cli(tmp_path, 'decide', plot, {**pending['next_step']['request'], 'accept': False})
     assert rejected['status'] == 'rejected' and load_head(plot)['document'] == before['document']

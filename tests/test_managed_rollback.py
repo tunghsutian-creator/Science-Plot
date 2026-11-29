@@ -117,7 +117,7 @@ def test_orphan_review_recovery_restores_pointer_without_new_native_preview(tmp_
     (root / "active.json").unlink()
     resumed = rollback_managed(root, request, backend)
     assert resumed["decision_id"] == review["decision_id"]
-    assert active(root)["id"] == review["decision_id"] and backend.calls["preview"] == 1
+    assert active(root)["id"] == digest(request["idempotency_key"]) and backend.calls["preview"] == 1
     with pytest.raises(EngineError) as conflict:
         rollback_managed(root, {**request, "target_revision": 1}, backend)
     assert conflict.value.reason_code == "document_idempotency_conflict"
