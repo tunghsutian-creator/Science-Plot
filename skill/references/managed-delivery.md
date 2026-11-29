@@ -44,8 +44,8 @@ selection and transform identities. It preserves original row order, paired
 column values (including gaps), and independent dataset lengths. The values
 are the sealed data feeding the plotted layers, not screen geometry: presentation
 interpolation or offsets are not applied, and no analysis is rerun. Use
-`plot deliver` when you also need the exact IR and full provenance in a paper
-snapshot. First-figure task formats are unchanged.
+`plot deliver` for the exact IR and full provenance in a paper snapshot of
+directory-backed plots. First-figure task formats are unchanged.
 
 ## Export only one editable Veusz file
 
@@ -57,9 +57,12 @@ rather than shipped without its data.
 
 Open this independent snapshot in Veusz to edit or export a copy. It is not
 a SciPlot project and does not change or continue the original Managed
-figure. Use `plot deliver` instead for the full paper handoff.
+figure. Use `plot deliver` for a full paper handoff of directory-backed plots.
 
 ## Package editable snapshots for handoff
+
+Full paper packages accept directory-backed Managed plots. Export the chosen
+PDF, TIFF, CSV or editable VSZ directly from a standalone `.sciplot` instead.
 
 Reuse each plot's current `plot`, `plot_id` and `revision`. Labels below are
 display names for the delivery index and safe file naming; they never rename a

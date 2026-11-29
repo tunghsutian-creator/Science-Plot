@@ -294,6 +294,31 @@ def test_request_key_label_or_order_cannot_change_at_same_destination(case):
     assert all(count == 1 for count in calls.values())
 
 
+def test_standalone_file_paper_request_refuses_before_allocating_checkpoint(tmp_path):
+    from sciplot_core.project_lifecycle.project_file import create_project_file
+    from sciplot_core.project_store.repository import FileProjectStore
+
+    archive = tmp_path / "sample.sciplot"
+    project = tmp_path / "scratch"
+    project.mkdir()
+    store = FileProjectStore(project)
+    generation = store.snapshot(import_legacy=True)["generation"]
+    create_project_file(archive, store, expected_generation=generation)
+    original = archive.read_bytes()
+    out = tmp_path / "paper"
+    request = {"idempotency_key": "selected-plot", "title": "Package", "mode": "native_snapshot",
+               "out": str(out), "items": [{"plot": str(archive), "plot_id": "plot:chosen", "revision": 2, "label": "Chart"}]}
+
+    with pytest.raises(EngineError) as denied:
+        PlotService(backend=object()).deliver(request)
+
+    assert denied.value.reason_code == "managed_delivery_project_file_unsupported"
+    assert denied.value.repair == {"action": "plot.export", "plot": str(archive),
+                                   "plot_id": "plot:chosen", "revision": 2}
+    assert archive.read_bytes() == original
+    assert not out.exists() and not (tmp_path / ".sciplot_deliveries").exists()
+
+
 def test_shared_rpc_contract_routes_deliver_without_plot_parameter(case):
     service, request, _, _, _ = case
     result = handle(service, {"jsonrpc": "2.0", "id": "delivery", "method": "plot.deliver", "params": {"request": request}})
