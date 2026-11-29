@@ -388,7 +388,6 @@ def _read_impact_source(source: Path) -> ImpactReplicatePayload:
     # Sample labels are pooled across files, so their declared conditions must agree across files too.
     selected: dict[str, _ImpactGroupEvidence] = {}
     for path in sources:
-        wide_evidence: dict[str, _ImpactGroupEvidence] = {}
         try:
             try:
                 payload, evidence = _read_impact_canonical_tables(path)
