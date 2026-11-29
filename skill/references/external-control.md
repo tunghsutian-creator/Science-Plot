@@ -385,6 +385,12 @@ targets. This is saved-file state, not live GUI state or readiness certification
 Explicit object/setting edits still require `project inspect --figure FIGURE_ID`
 for their current native settings and allowed fields.
 
+To share a short task diagnostic, run
+`skill/scripts/sciplot task inspect TASK_DIRECTORY --shareable-diagnostic`.
+It prints fixed status, phase, reason and recovery guidance, without source
+data, sample names, paths or credentials. Nothing is uploaded. Use ordinary
+`task inspect` for local details, or add `--full` for the detailed local receipt.
+
 When a new session knows only the original source path, recover a creation task
 and its recorded project with:
 
