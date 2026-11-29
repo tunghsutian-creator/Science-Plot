@@ -138,11 +138,18 @@ def tool_definitions(profile: ToolProfile = "expert") -> list[Tool]:
         object_schema({"scope": {"const": "edit"}, "target": string, "property": string},
                       ["scope", "target", "property"]),
     ], "description": "Use summary or edit only when object_operations advertises that scope. Edit selects one advertised stable target/property. Omit for unknown authority or a full response; LegacyPlot native coverage remains explicit."}
+    trace = {"scope": {"const": "curve_trace"}, "target": string}
+    range_index = {"type": "integer", "minimum": 0}
+    open_description = {"oneOf": [*description["oneOf"],
+        object_schema(trace, ["scope", "target"]),
+        object_schema({**trace, "point_start": range_index, "point_end": range_index},
+                      ["scope", "target", "point_start", "point_end"]),
+    ], "description": "curve_trace reads an exact ordinary .sciplot layer from the archive. Omit the range for count and first/last points. Supply both indices for a zero-based half-open range of at most 100 bound points, with original physical rows and stored mapped values."}
     semantic_plot = {"plot": {**semantic_path, "description": "Exact absolute plot target returned in plot_objects or project_open: a document directory or a supported bound native figure VSZ."}}
     add("plot_deliver", "Package an ordered list of exact current ManagedPlot revisions from directory-backed plots into a new native-snapshot delivery and ZIP. For standalone .sciplot files, use plot_export with the selected format instead. Reuses per-plot audited export and native Save, retains original source bytes, reports partial completion and resumes the identical request. Never replaces an existing destination or claims a portable ManagedPlot registry. Local semantic continuation and independent native editing remain distinct.",
         {"request": managed_delivery_schema()}, ["request"], idempotent=True)
-    add("project_open", "Open one existing saved figure. A known ManagedPlot or supported bound native suite object advertises summary/edit scopes and legal deltas in object_operations. A multi-figure suite requires figure_id or its exact returned VSZ. A .sciplot file opens with a read-only summary containing its current generation and exact plot_intent targets including eligible ordinary XY curves. If ambiguous, the selection reply includes the generation and exact figure IDs. Archived legacy figures open read-only and require conversion for newer editing features. Unknown authority uses full open. Does not overwrite or promote native coverage.",
-        {"target": semantic_path, "figure_id": string, "description": description}, ["target"], idempotent=True)
+    add("project_open", "Open one existing saved figure. A known ManagedPlot or supported bound native suite object advertises summary/edit scopes and legal deltas in object_operations. A multi-figure suite requires figure_id or its exact returned VSZ. A .sciplot file opens with a read-only summary containing its current generation and exact plot_intent targets. For an ordinary XY .sciplot use description scope curve_trace and an exact curve ID to inspect sealed original observations, physical rows and columns, and stored mapped values without rendering. If ambiguous, the selection reply includes the generation and exact figure IDs. Archived legacy figures open read-only and require conversion for newer editing features. Unknown authority uses full open. Does not overwrite or promote native coverage.",
+        {"target": semantic_path, "figure_id": string, "description": open_description}, ["target"], idempotent=True)
     add("project_file_append", "Append one independent figure to an existing .sciplot file. Use the confirmed ordinary XY task's frozen managed_request and the generation from project_open. A retry of the same request returns its saved plot. Open the new figure with next_step.arguments.",
         {"target": {**semantic_path, "description": "Exact existing .sciplot file."},
          "request": create_schema(), "expected_generation": {**string, "description": "Generation returned by project_open for this file."}},

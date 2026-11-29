@@ -113,17 +113,22 @@ def project_file_figure(path: Path, figure_id: str | None, *, exact_plot_id: boo
         yield session, owner, document
 
 
-def project_file_summary(path: Path, figure_id: str | None) -> dict[str, Any]:
+def project_file_summary(path: Path, figure_id: str | None,
+                         description: dict[str, Any] | None = None) -> dict[str, Any]:
     """Report a sealed semantic record without rendering or exposing workspace paths."""
     try:
-        with project_file_figure(path, figure_id) as (session, _, document):
+        with project_file_figure(path, figure_id) as (session, owner, document):
+            if description is not None and description["scope"] == "curve_trace":
+                from .project_file_curve_trace import read_curve_trace
+
+                return read_curve_trace(session, owner, document, description)
             return _summarize(session, document)
     except EngineError as exc:
         if exc.repair["action"] == "select_figure":
             target = exc.repair["project_file"]
             for choice in exc.repair["figures"]:
                 choice["open_arguments"] = {"target": target, "figure_id": choice["plot_id"],
-                                            "description": {"scope": "summary"}}
+                                            "description": description if description is not None else {"scope": "summary"}}
         raise
 
 
