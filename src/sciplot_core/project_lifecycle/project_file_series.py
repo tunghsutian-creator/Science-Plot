@@ -90,18 +90,25 @@ def _patch(request: dict[str, Any], document: dict[str, Any], root: Path,
     indices = {request["x_column"], request["y_column"]}
     candidates = append_source_candidates(snapshot)
     block_id = request.get("block_id")
-    matches = [candidate for candidate in candidates
-               if (block_id is None or candidate["block_id"] == block_id)
-               and indices <= {column["index"] for column in candidate["columns"]}]
+    column_matches = [candidate for candidate in candidates
+                      if indices <= {column["index"] for column in candidate["columns"]}]
+    matches = [candidate for candidate in column_matches if block_id is None or candidate["block_id"] == block_id]
     # Generic ordinary input can contain adjacent blocks with identical bounds
     # and metadata. A physical sheet/region, not a candidate label, owns rows.
     selections = {canonical_json_sha256(item["table_selection"]): item["table_selection"] for item in matches}
     if len(selections) != 1:
         message = "Choose the exact worksheet and original physical X and Y columns."
+        details: dict[str, Any] = {"candidates": candidates[:32]}
         if "replace_layer" not in request:
             message += " For multiple row blocks with those columns, choose a returned block_id on the selected sheet."
-        raise EngineError("managed_append_table_ambiguous", message,
-                          action="select_source_columns", candidates=candidates[:32])
+            if any(candidate not in details["candidates"] for candidate in column_matches):
+                details["block_choices"] = [
+                    {"block_id": candidate["block_id"], "test_name": candidate.get("test_name"),
+                     **{key: candidate["table_selection"][key] for key in ("sheet", "data_start_row", "data_end_row")}}
+                    for candidate in column_matches
+                ]
+                message += " See block_choices for all matching original blocks and row ranges."
+        raise EngineError("managed_append_table_ambiguous", message, action="select_source_columns", **details)
     selection = next(iter(selections.values()))
     plan_id = _identity(request, project_id, sha)
     if "replace_layer" in request:
