@@ -10367,7 +10367,9 @@
       "tests/test_rheology_mean_suite_publication.py::test_frequency_order_requires_condition_for_ambiguous_original_test",
       "tests/test_rheology_mean_suite_publication.py::test_frequency_order_uses_unique_original_test_without_changing_series_science",
       "tests/test_impact_unit_evidence.py::test_impact_directory_does_not_pool_compact_condition_with_wide_metric",
-      "tests/test_impact_unit_evidence.py::test_impact_directory_does_not_pool_explicit_conditions_across_workbooks"
+      "tests/test_impact_unit_evidence.py::test_impact_directory_does_not_pool_explicit_conditions_across_workbooks",
+      "tests/test_macos_distribution.py::test_finder_reports_distinct_project_open_repairs",
+      "tests/test_mcp_server.py::test_cli_and_mcp_semantic_start_distinguish_missing_and_unreadable_data"
     ],
     "private": [
       "tests/test_delivery_recovery_native.py::test_visible_native_style_recovery_then_normal_project_delivery",
@@ -20522,7 +20524,9 @@
       "tests/test_rheology_mean_suite_publication.py::test_frequency_order_requires_condition_for_ambiguous_original_test",
       "tests/test_rheology_mean_suite_publication.py::test_frequency_order_uses_unique_original_test_without_changing_series_science",
       "tests/test_impact_unit_evidence.py::test_impact_directory_does_not_pool_compact_condition_with_wide_metric",
-      "tests/test_impact_unit_evidence.py::test_impact_directory_does_not_pool_explicit_conditions_across_workbooks"
+      "tests/test_impact_unit_evidence.py::test_impact_directory_does_not_pool_explicit_conditions_across_workbooks",
+      "tests/test_macos_distribution.py::test_finder_reports_distinct_project_open_repairs",
+      "tests/test_mcp_server.py::test_cli_and_mcp_semantic_start_distinguish_missing_and_unreadable_data"
     ],
     "comprehensive": [
       "tests/test_annotation_operations_native.py::test_initial_crop_can_be_reviewed_and_exported_without_regeneration",
