@@ -122,7 +122,7 @@
 
 ## 独立验收细则
 
-### Final human acceptance: independent beginner and installation
+### Independent beginner and installation acceptance (final human check)
 
 See cards 29–31. Follow the [existing procedure](docs/INDEPENDENT_ACCEPTANCE.md)
 with an exact supported Mac build, a genuinely clean Apple-silicon Mac and

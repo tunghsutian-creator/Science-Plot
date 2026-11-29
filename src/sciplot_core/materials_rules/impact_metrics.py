@@ -42,7 +42,7 @@ def _impact_metric_tables(processed_source: Path) -> list[tuple[str, pd.DataFram
 
 
 def _impact_metrics(processed_source: Path) -> list[dict[str, Any]]:
-    from sciplot_core.semantic_sources.impact_sources import require_same_impact_metric
+    from sciplot_core.semantic_sources.impact_metric_identity import require_same_impact_metric
 
     grouped_values: dict[tuple[str, str], tuple[str, list[float]]] = {}
     for table_name, raw in _impact_metric_tables(processed_source):
