@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from html import escape
 from pathlib import Path
 from typing import Any
 from sciplot_core.foundation.json_values import json_safe
+from sciplot_core.publication.review_report import write_delivery_review_html
 from sciplot_core.qa import run_qa
 
 from sciplot_core.studio_core.json_files import (
@@ -258,20 +258,6 @@ def _write_studio_review_html(output_dir: Path, *, manifest: dict[str, Any]) -> 
     figures = [
         Path(path) for path in manifest.get("figures", []) if isinstance(path, str)
     ]
-    figure_items = []
-    for figure in figures:
-        rel = (
-            figure.relative_to(output_dir)
-            if figure.exists() and figure.is_relative_to(output_dir)
-            else figure
-        )
-        label = escape(str(rel))
-        if figure.suffix.lower() in {".png", ".jpg", ".jpeg"}:
-            figure_items.append(
-                f'<li><a href="{label}">{label}</a><br><img src="{label}" alt="{label}"></li>'
-            )
-        else:
-            figure_items.append(f'<li><a href="{label}">{label}</a></li>')
     request = (
         manifest.get("request") if isinstance(manifest.get("request"), dict) else {}
     )
@@ -289,46 +275,23 @@ def _write_studio_review_html(output_dir: Path, *, manifest: dict[str, Any]) -> 
         scope_note = _figure_set_export_review_note(figure_set_export_scope)
         if scope_note not in [str(value) for value in notes]:
             notes = [*notes, scope_note]
-    note_items = [f"<li>{escape(str(note))}</li>" for note in notes] or [
-        "<li>No review notes supplied.</li>"
-    ]
     revision_brief = manifest.get("revision_brief")
-    html = "\n".join(
-        [
-            "<!doctype html>",
-            "<html>",
-            "<head>",
-            '<meta charset="utf-8">',
-            "<title>SciPlot Studio Review</title>",
-            "<style>",
-            "body{font-family:Arial,sans-serif;margin:32px;line-height:1.45}",
-            "img{max-width:720px;border:1px solid #ddd}",
-            "</style>",
-            "</head>",
-            "<body>",
-            "<h1>SciPlot Studio Review</h1>",
-            "<p>Route: <code>studio</code>; engine: <code>Veusz</code>.</p>",
-            "<h2>Review Notes</h2>",
-            "<ul>",
-            *note_items,
-            "</ul>",
-            "<h2>Figures</h2>",
-            "<ul>",
-            *(figure_items or ["<li>No figures were exported.</li>"]),
-            "</ul>",
-            "<h2>Revision</h2>",
-            "<ul>",
-            (
-                f'<li><a href="{escape(str(revision_brief))}">Revision brief for assisted repair</a></li>'
-                if isinstance(revision_brief, str) and revision_brief
-                else "<li>No revision brief was generated.</li>"
-            ),
-            "</ul>",
-            "</body>",
-            "</html>",
-        ]
+    write_delivery_review_html(
+        output_dir,
+        title="SciPlot Studio Review",
+        route="studio",
+        engine="Veusz",
+        figures=[
+            figure.relative_to(output_dir)
+            if figure.exists() and figure.is_relative_to(output_dir)
+            else figure
+            for figure in figures
+        ],
+        notes=notes,
+        revision_brief=revision_brief if isinstance(revision_brief, str) else None,
+        preview_suffixes=(".png", ".jpg", ".jpeg"),
+        empty_figures_note="No figures were exported.",
     )
-    (output_dir / "review.html").write_text(html + "\n", encoding="utf-8")
 
 
 def _write_studio_revision_brief(output_dir: Path, *, manifest: dict[str, Any]) -> str:

@@ -306,6 +306,13 @@ def test_default_studio_exact_current_publish_exports_both_tasks(
     assert run["figure_set_export_scope"]["supported_figure_ids"] == list(
         plan.selected_figure_ids
     )
+    report = Path(run["review_html"]).read_text(encoding="utf-8")
+    assert "<title>SciPlot Studio Review</title>" in report
+    assert "engine: <code>Veusz</code>" in report
+    assert report.count("Figure-set delivery scope:") == 1
+    assert all(figure_id in report for figure_id in plan.selected_figure_ids)
+    assert 'href="revision_brief.md"' in report
+    assert Path(run["revision_brief"]).is_file()
     manifest = _read_json(Path(run["manifest"]))
     assert manifest["publish_gates"]["passed"] is True
     assert len(manifest["delivery_package"]["project_documents"]) == 2

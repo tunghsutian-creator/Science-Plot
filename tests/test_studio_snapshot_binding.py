@@ -321,13 +321,20 @@ def test_finalize_returns_snapshot_bound_exports_from_durable_result(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from PIL import Image
+
     import sciplot_core.studio_core.publish_finalize as finalize_module
 
     inventory, sources, snapshots = _inventory(tmp_path)
-    live_export = {"document": str(sources[0]), "path": str(tmp_path / "figure.pdf")}
+    preview = inventory.output_dir / '数据 & "预览" #1.JpEg'
+    with Image.new("RGB", (10, 10), "white") as img:
+        img.save(preview, format="JPEG")
+    pdf = inventory.output_dir / "figure.pdf"
+    pdf.touch()
+    live_export = {"document": str(sources[0]), "path": str(pdf)}
     durable_export = {
         "document": str(snapshots[0]),
-        "path": str(tmp_path / "figure.pdf"),
+        "path": str(pdf),
     }
     canonical_rule_readiness = inventory.rule_readiness.to_payload()
     identity = _presentation_payload(inventory)
@@ -355,21 +362,12 @@ def test_finalize_returns_snapshot_bound_exports_from_durable_result(
         "presentation_identity": identity,
         "studio": {"presentation_identity": identity},
         "scope": "project_delivery",
+        "figures": [str(preview), str(pdf)],
         "rule_readiness": canonical_rule_readiness,
         "resolved_figure_plan": completed_plan.to_payload(),
         **projections,
     }
 
-    monkeypatch.setattr(
-        finalize_module,
-        "_write_studio_revision_brief",
-        lambda *_args, **_kwargs: "revision_brief.md",
-    )
-    monkeypatch.setattr(
-        finalize_module,
-        "_write_studio_review_html",
-        lambda *_args, **_kwargs: None,
-    )
     monkeypatch.setattr(
         finalize_module,
         "_write_json_atomic",
@@ -395,7 +393,7 @@ def test_finalize_returns_snapshot_bound_exports_from_durable_result(
         evidence=SimpleNamespace(qa={"status": "passed"}),
         manifest=manifest,
         copied_exports=[live_export],
-        figures=[str(tmp_path / "figure.pdf")],
+        figures=manifest["figures"],
     )
     from sciplot_core.studio_core.registry_writes import studio_run_registration
     registered = [studio_run_registration({}, manifest, studio_run=payload)["studio"]["last_export_run"]]
@@ -424,6 +422,13 @@ def test_finalize_returns_snapshot_bound_exports_from_durable_result(
     }
     assert registered[0]["exports"] == [durable_export]
     assert registered[0]["state"] == "ready"
+    report = Path(payload["review_html"]).read_text(encoding="utf-8")
+    href = "%E6%95%B0%E6%8D%AE%20%26%20%22%E9%A2%84%E8%A7%88%22%20%231.JpEg"
+    assert f'href="{href}"' in report
+    assert f'<img src="{href}" alt="数据 &amp; &quot;预览&quot; #1.JpEg">' in report
+    assert 'href="figure.pdf"' in report and '<img src="figure.pdf"' not in report
+    assert 'href="revision_brief.md"' in report
+    assert Path(payload["revision_brief"]).is_file()
 
 
 @pytest.mark.parametrize(
@@ -486,16 +491,6 @@ def test_finalize_blocks_rule_prerequisites_after_all_artifact_gates_pass(
     }
     monkeypatch.setattr(
         finalize_module,
-        "_write_studio_revision_brief",
-        lambda *_args, **_kwargs: "revision_brief.md",
-    )
-    monkeypatch.setattr(
-        finalize_module,
-        "_write_studio_review_html",
-        lambda *_args, **_kwargs: None,
-    )
-    monkeypatch.setattr(
-        finalize_module,
         "_write_json_atomic",
         lambda *_args, **_kwargs: None,
     )
@@ -549,6 +544,9 @@ def test_finalize_blocks_rule_prerequisites_after_all_artifact_gates_pass(
     assert payload["failure_reason"] == expected_reason
     assert payload["rule_readiness"] == inventory.rule_readiness.to_payload()
     assert registered == [payload]
+    report = Path(payload["review_html"]).read_text(encoding="utf-8")
+    assert "<li>No figures were exported.</li>" in report
+    assert "<li>No review notes supplied.</li>" in report
 
 
 @pytest.mark.parametrize(
