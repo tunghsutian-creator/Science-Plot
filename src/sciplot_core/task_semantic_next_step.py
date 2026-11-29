@@ -6,14 +6,18 @@ def selected_repair(state: dict[str, Any], code: str) -> dict[str, Any]:
     plot = state["project"]
     step = {"action": "resolve_current_evidence", "task": state["task_dir"], "reason_code": code,
             "inspect_cli_argv": ["sciplot", "plot", "describe", plot, "--scope", "summary", "--json"]}
-    if code in {"figure_handoff_destination_exists", "figure_handoff_install_changed"}:
+    if code in {"figure_handoff_destination_exists", "figure_handoff_install_changed",
+                "figure_handoff_invalid_destination"}:
         result = state["result"]
+        formats = state["request"]["formats"]
         argv = ["sciplot", "plot", "export", plot, "--output-dir", "NEW_OUTPUT_DIR",
                 "--plot-id", result["plot_id"], "--revision", str(result["revision"])]
-        if "tiff_300" in state["request"]["formats"]:
+        if "tiff_300" in formats:
             argv.append("--tiff")
-        step.update(action="export_selected_files", cli_argv=[*argv, "--json"],
-                    message="The project is saved. Choose a new output directory for this revision; the old destination is not replaced.")
+        step.update(action="export_selected_files", cli_argv=[*argv, "--json"], mcp_tool="sciplot_plot_export",
+                    mcp_arguments={"plot": plot, "handoff": {"output_dir": "NEW_OUTPUT_DIR",
+                        "plot_id": result["plot_id"], "revision": result["revision"], "formats": formats}},
+                    message="The project is saved. Choose a new output directory in an existing writable folder; this exports only the selected files for the saved revision and does not replace the old destination.")
     elif code == "task_execution_failed" and state["status"] != "complete":
         step.update(action="retry_same_task", response_template={"retry": True},
                     cli_argv=["sciplot", "task", "resume", state["task_dir"], "--retry", "--json"],
