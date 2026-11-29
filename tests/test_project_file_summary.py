@@ -96,6 +96,15 @@ def test_relocated_project_file_opens_read_only_in_cli_and_daily_mcp(tmp_path):
     assert repair["generation"] == receipt.generation
     choices = {item["plot_id"]: item for item in repair["figures"]}
     assert set(choices) == {item["plot_id"] for item in figures}
+    for created, label in zip(figures, ("甲", "乙"), strict=True):
+        assert choices[created["plot_id"]]["label"] == f"Modulus (Pa) vs Frequency {label} (Hz) · Gprime"
+    plain = subprocess.run(
+        [str(REPO_ROOT / "skill/scripts/sciplot"), "plot", "open", str(moved), "--direct"],
+        env=read_env, cwd=root, capture_output=True, text=True, timeout=60, check=False,
+    )
+    assert plain.returncode == 1 and not plain.stdout
+    for choice in choices.values():
+        assert f"{choice['label']}  --figure {choice['plot_id']}" in plain.stderr
     selected_arguments = choices[selected["plot_id"]]["open_arguments"]
     assert selected_arguments == {"target": str(moved), "figure_id": selected["plot_id"],
                                   "description": {"scope": "summary"}}
@@ -130,6 +139,7 @@ def test_relocated_project_file_opens_read_only_in_cli_and_daily_mcp(tmp_path):
                 assert rejected.is_error and rejected.structured_content["repair"] == repair
                 mcp_choice = next(choice for choice in rejected.structured_content["repair"]["figures"]
                                   if choice["plot_id"] == selected["plot_id"])
+                assert mcp_choice["label"] == "Modulus (Pa) vs Frequency 乙 (Hz) · Gprime"
                 result = await client.call_tool("sciplot_project_open", mcp_choice["open_arguments"])
                 assert not result.is_error, result.content
                 assert result.structured_content == expected

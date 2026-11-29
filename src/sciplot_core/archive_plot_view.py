@@ -41,7 +41,8 @@ def _require_project(expected: str | None, actual: str) -> None:
 
 
 def archive_plot_view(service: PlotService, session: ProjectFileSession, figure_id: str | None, *,
-                      expected_project_id: str | None) -> tuple[dict[str, Any], Path | None, str | None]:
+                      expected_project_id: str | None,
+                      include_choices: bool = True) -> tuple[dict[str, Any], Path | None, str | None]:
     """Return choices or one private native view owned by the caller's session."""
     _require_project(expected_project_id, session.project_id)
     entries = saved_project_file_entries(session)
@@ -72,7 +73,8 @@ def archive_plot_view(service: PlotService, session: ProjectFileSession, figure_
     spec = figure_spec(document)
     ticks = {axis["id"]: {"mode": "automatic"} if axis.get("ticks_mode") == "automatic" else axis["ticks"]
              for view in spec["views"] for axis in view["axes"]}
-    return ({"project_id": session.project_id, "project_file": str(session.path), "figures": figure_choices(entries),
+    choices = figure_choices(session, entries, selected=document) if include_choices else []
+    return ({"project_id": session.project_id, "project_file": str(session.path), "figures": choices,
             **{key: document[key] for key in ("plot_id", "revision", "scientific_hash", "presentation_hash")},
             "revision_token": RevisionToken.of(document), "edit_targets": _summarize(session, document)["edit_targets"],
             "axis_ticks": ticks, "domain_semantics": spec.get("domain_semantics")}, native, build["document_sha256"])

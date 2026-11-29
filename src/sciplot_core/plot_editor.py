@@ -230,7 +230,8 @@ class PlotEditor(QtWidgets.QMainWindow):
     def _show_archive_view(self, session: ProjectFileSession, target: str | None) -> tuple[dict[str, Any], bool]:
         assert self._archive_service is not None
         summary, native, seal = archive_plot_view(
-            self._archive_service, session, target, expected_project_id=self.archive_project_id)
+            self._archive_service, session, target, expected_project_id=self.archive_project_id,
+            include_choices=self._choose_archive_figure and (target is None or session is not self._archive_session))
         if native is not None:
             assert seal is not None
             self._view(native, seal)

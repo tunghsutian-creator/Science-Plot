@@ -216,7 +216,9 @@ sciplot plot open FILE.sciplot --figure NEW_PLOT_ID --scope summary --json
 ```
 
 Use `generation` from the open summary, or `repair.generation` when open asks which
-saved figure to select. Use `result.plot_id` from the append receipt. Resolve any
+saved figure to select. Read `repair.figures` labels to distinguish saved charts
+and use the selected row's `open_arguments` or exact `plot_id` to open it; the label
+is not an ID. Use `result.plot_id` from the append receipt. Resolve any
 ambiguity with the same task's returned response template; selection follows
 ordinary XY, including explicit original headers or source blocks.
 

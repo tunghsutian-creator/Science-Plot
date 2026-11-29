@@ -224,6 +224,6 @@ def update_archive_figure_choices(widget: QtWidgets.QComboBox, choices: list[dic
     with QtCore.QSignalBlocker(widget):
         widget.clear()
         for saved in choices:
-            widget.addItem(f"{saved['figure_id']}  ({saved['plot_id']})", saved["plot_id"])
+            widget.addItem(saved.get("label") or saved["figure_id"], saved["plot_id"])
         widget.setCurrentIndex(widget.findData(selected))
     widget.show()

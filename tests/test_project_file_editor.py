@@ -36,8 +36,8 @@ def test_archive_window_owns_only_its_native_service(tmp_path, monkeypatch):
     monkeypatch.setattr(plot_editor.PlotEditor, "_refresh", lambda self, **_: None)
     monkeypatch.setattr(plot_editor.PlotEditor, "_load_current", lambda self: None)
 
-    def view(worker, session, figure, *, expected_project_id):
-        calls.append(("view", worker, session, figure, expected_project_id))
+    def view(worker, session, figure, *, expected_project_id, include_choices):
+        calls.append(("view", worker, session, figure, expected_project_id, include_choices))
         return {}, None, None
 
     def intent(worker, path, request, *, expected_project_id, expected_revision, preview_session=None):
@@ -59,9 +59,18 @@ def test_archive_window_owns_only_its_native_service(tmp_path, monkeypatch):
         first.summary = {"project_id": "project-one", "revision_token": revision}
         first._show_archive_view(session, "plot-one")
         first._edit_archive({"idempotency_key": "edit-this"})
-        assert calls == [("view", one, session, "plot-one", "project-one"),
+        assert calls == [("view", one, session, "plot-one", "project-one", False),
                          ("plan", one, first_path, "project-one", revision, session),
                          ("apply", one, first_path, "project-one", revision, None)]
+        from sciplot_core.plot_editor_dialogs import update_archive_figure_choices
+
+        choices = [{"figure_id": "plot:04567891", "plot_id": "plot:04567891", "label": "Heat flow vs temperature"},
+                   {"figure_id": "plot:14567892", "plot_id": "plot:14567892", "label": "Modulus vs frequency"}]
+        update_archive_figure_choices(first.figures, choices, None, True)
+        assert first.figures.currentData() is None
+        assert [(first.figures.itemText(i), first.figures.itemData(i)) for i in range(first.figures.count())] == [
+            (choice["label"], choice["plot_id"]) for choice in choices
+        ]
         first.close()
         assert one in closed and two not in closed
     finally:
@@ -515,6 +524,8 @@ def test_standalone_editor_and_cli_save_major_ticks_in_the_same_relocated_archiv
         click(window.refresh)
         assert window.figures.isVisible()
         assert window.figures.currentData() == created["plot_id"]
+        assert "vs Frequency (Hz)" in window.figures.currentText()
+        assert "Sample B" in window.figures.itemText(window.figures.findData(added["plot_id"]))
         assert (window.summary["plot_id"], window.summary["revision"]) == (created["plot_id"], 3)
         assert window.summary["scientific_hash"] == created["scientific_hash"]
         window.figures.setCurrentIndex(window.figures.findData(added["plot_id"]))
@@ -630,6 +641,8 @@ def test_multi_figure_editor_opens_only_the_explicitly_selected_saved_plot(tmp_p
             "导出当前图 PDF…", "导出当前图 300 dpi TIFF…"]
         assert not window.curve_colors.isVisible()
         assert {window.figures.itemData(i) for i in range(window.figures.count())} == set(plots.values())
+        assert "Frequency A (Hz)" in window.figures.itemText(window.figures.findData(plots["A"]))
+        assert "Frequency B (Hz)" in window.figures.itemText(window.figures.findData(plots["B"]))
         assert file_sha256(moved) == initial.sha256
 
         window.figures.setCurrentIndex(window.figures.findData(plots["B"]))
