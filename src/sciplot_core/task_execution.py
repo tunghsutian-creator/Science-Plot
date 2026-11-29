@@ -257,6 +257,8 @@ def record_failure(root: Path, state: dict[str, Any], exc: Exception) -> None:
             "recovery": (
                 "可重试原操作；需改正操作时，用当前 preview_revision 作为 expected_preview_revision 提交 revise_operations。"
                 if action == "revise_operations"
+                else "读取当前图并重新预览；不要接受或重试失效的预览。"
+                if action == "refresh_edit_context"
                 else "保留此任务；解决所述问题后查询或重试。原始数据不会自动修改。"
             ),
         },

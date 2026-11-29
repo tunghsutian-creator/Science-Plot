@@ -104,7 +104,9 @@ def task_next_step(state: dict[str, Any]) -> dict[str, Any]:
                    if not source_update else {}),
                 "message": "Inspect every returned before/candidate image and scientific audit before accepting this revision."}
     code = (state.get("blocker") or {}).get("reason_code")
-    recovery = (state.get("blocker") or {}).get("recovery_action") or recovery_action(state, str(code))
+    recovery = recovery_action(state, str(code))
+    if recovery != "refresh_edit_context":
+        recovery = (state.get("blocker") or {}).get("recovery_action") or recovery
     if recovery == "resolve_source_change":
         return {"action": recovery, "task": task, "reason_code": code,
                 "message": "The bound scientific source changed. Resolve the source revision with an explicit source update or the intended original source; do not retry styling, revise valid operations or rewrite raw values to hide the mismatch."}
@@ -117,9 +119,12 @@ def task_next_step(state: dict[str, Any]) -> dict[str, Any]:
                     if recovery == "release_project_then_retry" else
                     "Retry this saved task only after resolving the worker timeout. Its phase and transaction evidence prevent recreating or reapplying completed work; do not change the requested operations.")}
     if recovery == "refresh_edit_context":
+        request = state["request"]
         return {"action": recovery, "task": task, "reason_code": code,
-                "cli_argv": refresh_context_argv(state),
-                "message": "The saved edit baseline is stale. Read the current figure once and preview the original intent against that revision; never accept or retry the stale preview."}
+                "cli_argv": refresh_context_argv(state), "mcp_tool": "sciplot_project_inspect",
+                "mcp_arguments": {"project": request["project"],
+                                  **({"figure_id": request["figure_id"]} if request.get("figure_id") else {})},
+                "message": "The saved review is no longer current. Read the current figure and start a new preview for the same intent; do not accept or retry the old review."}
     if phase == "exporting":
         return {"action": "repair_export_then_retry", "task": task, "response": {"retry": True},
                 "cli_argv": ["sciplot", "task", "resume", task, "--retry", "--json"],
