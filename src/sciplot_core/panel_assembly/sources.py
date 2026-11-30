@@ -78,10 +78,11 @@ def bound_image_snapshot(source: dict[str, Any]) -> dict[str, Any]:
     return snapshot
 
 
-def _image(path: Path, *, snapshot: dict[str, Any] | None = None) -> dict[str, Any]:
+def _image(path: Path, *, snapshot: dict[str, Any] | None = None, require_display: bool = False) -> dict[str, Any]:
     if snapshot is None:
         snapshot = stable_file_snapshot(path, label="assembly image")
-    media, width, height = image_dimensions(snapshot["bytes"], pdf=path.suffix.lower() == ".pdf")
+    media, width, height = image_dimensions(snapshot["bytes"], pdf=path.suffix.lower() == ".pdf",
+                                            require_display=require_display)
     _assert_snapshot_current(snapshot, label="assembly image", expected_sha256=snapshot["sha256"])
     return {"snapshot": _snapshot_binding(snapshot), "media_type": media, "width": width, "height": height}
 
@@ -141,7 +142,7 @@ def capture_source(reference: dict[str, Any]) -> dict[str, Any]:
             result["binding"] = _managed(path, reference["plot_id"])
         else:
             # _image already decodes and checks the exact captured snapshot.
-            result["binding"] = _image(path)
+            result["binding"] = _image(path, require_display=True)
             return result
         assert_source_current(result)
         return result

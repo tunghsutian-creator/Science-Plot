@@ -118,6 +118,42 @@ def test_image_capture_closes_bytes_and_replacement_identity(tmp_path, suffix):
     assert error.value.code == "assembly_source_stale"
 
 
+def test_scientific_tiff_requires_explicit_display_mapping_without_invalidating_saved_bytes(tmp_path):
+    from sciplot_core.panel_assembly.archive_assets import capture_archive_asset, validate_asset_payload
+    from sciplot_core.panel_assembly.sources import _image
+
+    for mode, values in (("F", [-1.0, -0.5, 1.0, 2.0]), ("I", [-1000, -500, 65536, 200000])):
+        path = tmp_path / (mode + ".tiff")
+        pixels = Image.new(mode, (4, 1))
+        pixels.putdata(values)
+        pixels.save(path)
+        digest = file_sha256(path)
+        request = {"path": str(path), "expected_sha256": digest}
+        with pytest.raises(AssemblyError) as failure:
+            capture_archive_asset(request, max_bytes=1_000_000)
+        assert failure.value.code == "assembly_image_display_mapping_required"
+        with pytest.raises(AssemblyError) as failure:
+            capture_source({"kind": "image", "path": str(path)})
+        assert failure.value.code == "assembly_image_display_mapping_required"
+
+        validate_asset_payload(path.read_bytes(), {"sha256": digest, "media_type": "image/tiff",
+                                                   "width": 4, "height": 1})
+        old = {"kind": "image", "path": str(path), "binding": _image(path)}
+        document = add(new_document(rows=1, columns=1), old)
+        out = path.with_suffix(".pdf")
+        with pytest.raises(AssemblyError) as failure:
+            export_pdf(document, out)
+        assert failure.value.code == "assembly_image_display_mapping_required"
+        assert not out.exists() and file_sha256(path) == digest
+
+    photo = tmp_path / "mapped.tiff"
+    Image.new("L", (4, 1), 127).save(photo)
+    source = capture_source({"kind": "image", "path": str(photo)})
+    out = tmp_path / "mapped.pdf"
+    export_pdf(add(new_document(rows=1, columns=1), source), out)
+    assert out.exists()
+
+
 def test_vector_pdf_diagram_is_supported_and_multipage_is_refused(tmp_path, monkeypatch):
     path = tmp_path / "diagram.pdf"
     with pymupdf.open() as pdf:

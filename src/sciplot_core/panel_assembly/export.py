@@ -20,6 +20,7 @@ from sciplot_core.source_coverage.file_snapshots import stable_file_snapshot, _a
 
 from .document import validate_and_resolve
 from .errors import AssemblyError
+from .archive_assets import require_display_pixels
 from .sources import assert_source_current, bound_image_snapshot, image_media_type, pdf_diagram_size
 
 from .pdf_labels import POINTS_PER_MM, _label
@@ -194,6 +195,7 @@ def _place_image_bytes(page: Any, panel: dict[str, Any], raw: bytes, *, media_ty
         from PIL import Image, ImageOps
 
         with Image.open(io.BytesIO(raw)) as image:
+            require_display_pixels(image)
             oriented = ImageOps.exif_transpose(image)
             width, height = oriented.size
             if check_binding:
