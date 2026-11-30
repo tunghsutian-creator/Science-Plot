@@ -13,7 +13,10 @@ from sciplot_core.foundation.text_values import (
     token as _token,
 )
 from sciplot_core.semantic_sources.rheology_result_sections import _frequency_result_sections
-from sciplot_core.semantic_sources.rheology_units import _unit_conversion as _unit_conversion
+from sciplot_core.semantic_sources.rheology_units import (
+    _sweep_conversion_summary,
+    _unit_conversion as _unit_conversion,
+)
 from sciplot_core.materials_rules.unit_formatting import format_unit_label
 from sciplot_core.semantic_sources.rheology_frequency_metrics import (
     complete_sweep_metrics,
@@ -201,19 +204,6 @@ def _read_rheology_sweep_interval(
         "source_column": x_index,
         "source_unit_authority": x_unit_authority,
     }, metric_conversions
-
-
-def _sweep_conversion_summary(
-    records: list[tuple[int, dict[str, Any]]],
-) -> dict[str, Any]:
-    first = records[0][1]
-    if all(item == first for _, item in records):
-        return first
-    return {
-        "output_unit": first["output_unit"],
-        "method": "per_interval",
-        "intervals": [{"header_row": header, **item} for header, item in records],
-    }
 
 
 def _read_rheology_sweep_sample(

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from typing import Any
 from sciplot_core.materials_rules.unit_formatting import format_unit_label
 
 
@@ -29,3 +30,16 @@ def _unit_conversion(source_unit: str, target_unit: str) -> tuple[str, float, st
         return source or target, 1.0, "source_unit_preserved"
     factor, method = conversion
     return target, factor, method
+
+
+def _sweep_conversion_summary(
+    records: list[tuple[int, dict[str, Any]]],
+) -> dict[str, Any]:
+    first = records[0][1]
+    if all(item == first for _, item in records):
+        return first
+    return {
+        "output_unit": first["output_unit"],
+        "method": "per_interval",
+        "intervals": [{"header_row": header, **item} for header, item in records],
+    }
