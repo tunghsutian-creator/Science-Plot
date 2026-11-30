@@ -48,6 +48,10 @@ def intern_document(root: Path, document: dict[str, Any], *, minimum_bytes: int 
             # must be readable before any payload resolution or native work.
             # Even a large explicit executor schema stays canonical inline.
             continue
+        if (key == "binding" and isinstance(value, dict) and "prepared_tts" in value
+                and result.get("plot_type") == "ManagedPlot"):
+            # Prepared references are the mapping closure, not dataset payload.
+            continue
         if isinstance(value, dict) and value.get("kind") == REFERENCE_KIND:
             _verified_bytes(root, value)
         elif isinstance(value, (dict, list)):

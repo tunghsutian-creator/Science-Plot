@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from sciplot_core.materials_rules.unit_formatting import format_unit_label
+from sciplot_core.plot_document.prepared_tts import PREPARED_TTS_RULE
 from sciplot_core.plot_engine.description_scope import edit_target_summary
 from sciplot_core.plot_engine.figure_updates import figure_property_names
 from sciplot_core.plot_engine.typed_intent import (
@@ -208,7 +209,10 @@ def _summarize(session: ProjectFileSession, document: dict[str, Any]) -> dict[st
     targets.update({target: [DISPLAY_LABEL, *([LINE_COLOR] if target in line_targets else []),
                              *(POINT_STYLE_PROPERTIES if target in point_targets else ())]
                     for target in display_label_targets(spec)})
-    return {"kind": "sciplot_project_file_summary", "version": 1, "read_only": True,
+    trace = ({"curve_trace_targets": {layer["id"]: {"role": layer["role"], "label": layer["label"]}
+                                      for view in spec["views"] for layer in view["layers"]}}
+             if document["scientific"]["provenance"]["managed"].get("rule_id") == PREPARED_TTS_RULE else {})
+    return {"kind": "sciplot_project_file_summary", "version": 1, "read_only": True, **trace,
             "project_file": str(session.path), "project_id": session.project_id, "generation": session.opened_generation,
             "edit_targets": edit_target_summary(objects, targets, {}),
             **{key: document[key] for key in ("plot_id", "revision", "scientific_hash", "presentation_hash")}}

@@ -165,6 +165,11 @@ def _identity(figure: dict) -> tuple[str, list[str | None]]:
     return role, methods or [None] * count
 
 
+def prepared_series_id(index: int) -> str:
+    """Stable native series ID for a position in one prepared panel."""
+    return f"series_{index + 1}"
+
+
 def _declarations(figure: dict) -> tuple[str, list[dict]]:
     role, methods = _identity(figure)
     declarations = []
@@ -181,7 +186,7 @@ def _declaration(role: str, index: int, method: str | None) -> dict:
     diagnostic = definition["marker"] == "semantic_method"
     if (diagnostic and method not in _METHOD_MARKERS) or (not diagnostic and method is not None):
         raise ValueError(f"Unsupported diagnostic method identity for role: {role}")
-    return {"series_id": f"series_{index + 1}", "role": role,
+    return {"series_id": prepared_series_id(index), "role": role,
         "template_id": definition["template_id"], "semantic_id": method,
         "presentation_provenance": {"owner": POLICY_ID, "reason": definition["reason"],
                                     "color_source": "shared_palette_semantic_index"}}

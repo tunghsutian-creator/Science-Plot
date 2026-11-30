@@ -9,6 +9,7 @@ from sciplot_core.mapping_contract.table_selection import table_selection_schema
 from .errors import fail
 from .model import seal_document, validate_document
 from .patch import apply_patch
+from .prepared_tts import validate_prepared_tts_reference
 from .schema import DIGEST, IDENTIFIER, closed, document_schema
 from .validation import validate_wire
 
@@ -67,6 +68,9 @@ def validate_binding(binding: Any) -> dict[str, Any]:
     ids = [slot["series_id"] for slot in binding["slots"].values()]
     if len(sources) != len(set(sources)) or len(ids) != len(set(ids)):
         fail("document_binding_duplicate", "Source IDs and bound series IDs must be unique.", "/slots", "unique_ids")
+    prepared = validate_prepared_tts_reference(binding)
+    if prepared is not None:
+        outputs.extend(item["dataset_id"] for item in prepared["curves"].values())
     for name, slot in binding["slots"].items():
         for axis in ("x", "y"):
             if slot[axis]["source_id"] not in sources + outputs:

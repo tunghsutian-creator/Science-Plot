@@ -4,6 +4,8 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
+from sciplot_core.plot_document import seal_document
+from sciplot_core.plot_document.prepared_tts import PREPARED_TTS_RULE
 from sciplot_core.plot_transforms import ExternalExecutor, resolve_transforms
 from sciplot_core.plot_transforms.graph import dependency_graph
 
@@ -19,6 +21,16 @@ def resolve_science(root: Path, document: dict[str, Any]) -> tuple[dict[str, Any
     document = resolve_document_content(root, document)
     require_inputs(document)
     marker = document["scientific"]["provenance"]["managed"]
+    if marker["rule_id"] == PREPARED_TTS_RULE:
+        from sciplot_core.plot_ir import validate_managed
+
+        from .prepared_tts_sources import resolve_prepared_tts
+
+        document = validate_managed(document)
+        datasets, trace = resolve_prepared_tts(document)
+        document["scientific"]["provenance"].update(datasets=datasets, prepared_tts_trace=trace, transform_execution=[])
+        canonical = intern_document(root, seal_document(document))
+        return canonical, {"executed": [], "reused": [], "graph": dependency_graph(canonical, datasets)}
     registry = {name: ExternalExecutor.from_dict(value) for name, value in marker.get("executors", {}).items()}
     cache = {}
     cache_root = root / "transform-cache"
@@ -73,8 +85,6 @@ def resolve_transaction(root: Path, tx: dict[str, Any]) -> None:
 
 def resolved_metadata(document: dict[str, Any], *, rule_id: str,
                       executors: dict[str, Any]) -> dict[str, Any]:
-    from sciplot_core.plot_document import seal_document
-
     result = deepcopy(document)
     marker = result["scientific"]["provenance"]["managed"]
     marker.update({"rule_id": rule_id, "executors": deepcopy(executors)})

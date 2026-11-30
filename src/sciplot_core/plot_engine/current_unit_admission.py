@@ -7,6 +7,7 @@ from sciplot_core.plot_ir.figure_document import figure_spec, is_figure
 from sciplot_core.plot_transforms import ordered_nodes
 from sciplot_core.plot_transforms.unit_relations import requires_unit_context
 from sciplot_core.plot_document.requests import PatchRequest, admit_patch
+from sciplot_core.plot_document.prepared_tts import PREPARED_TTS_RULE
 from sciplot_core.source_tables.read_session import with_table_reads
 
 from .content_store import resolve_document_content, resolve_provenance_value
@@ -52,6 +53,14 @@ def admit_current_units(root: Path, document: dict[str, Any], *, previous: dict[
     document = resolve_document_content(root, document)
     require_inputs(document)
     science = document["scientific"]
+    if science["provenance"]["managed"]["rule_id"] == PREPARED_TTS_RULE:
+        if previous is not None:
+            raise EngineError("prepared_tts_science_edit_unsupported",
+                              "Supply a new prepared coordinate plan to change TTS science.")
+        from .prepared_tts_sources import resolve_prepared_tts
+
+        resolve_prepared_tts(document)
+        return
     facts: dict[str, dict[str, Any]] = {}
     frames: dict[str, Any] = {}
     datasets = load_sources(document, science["provenance"]["managed"]["rule_id"], column_facts=facts, source_frames=frames)
