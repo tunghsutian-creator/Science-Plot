@@ -569,6 +569,14 @@ once. Export failures leave the revision committed; retries never reapply it. On
 preview/export failures get one durable extra attempt. Undo appends a revision.
 This is recoverable logical execution, not a claim of atomic multi-file filesystem
 replacement across power loss. Full candidate/native evidence stays local.
+Portable Managed group creation admits captured source bytes once, builds all
+members through the regular Managed preparation and binding without native
+exports, and publishes their heads, source versions and attachment index in one
+private Store generation. The existing no-replace archive writer installs that
+generation at the selected path. A same-request retry uses the frozen command
+and its initial revision identities, not the current figure names or original
+source paths. Frequency-suite publication separately owns its required native
+exports.
 The lifecycle recovery owner projects that existing frozen receipt into descriptions
 and validates a compact plot ID/base revision/idempotency key before replaying
 the original saved patch. CLI, RPC and MCP delegate to this owner. Recovery

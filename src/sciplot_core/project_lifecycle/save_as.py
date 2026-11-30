@@ -4,7 +4,6 @@ from dataclasses import dataclass
 import hashlib
 from pathlib import Path
 import re
-from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any
 
 from sciplot_core.foundation.source_locations import selected_source_resolver
@@ -19,7 +18,7 @@ from sciplot_core.project_store.save_as_sources import SAVE_AS_ADAPTER, bind_sta
 
 from .attachment_import import entry_for
 from .attachment_index import Attachment, INDEX, OWNER, attachment_id, encode, owner_marker, read_index, register_entry
-from .attachment_sources import capture_source
+from .attachment_sources import capture_source, prepared_source_views
 from .attached_repository import AttachedProjectRepository
 from .context import active, commit, load_head, project_query, publish_content, repository_scope
 from .contracts import RevisionToken
@@ -140,16 +139,8 @@ def prepare_forked_member(
 
     # These private source views are only for the first binding admission.
     # Normal later operations resolve the new Store's own sealed source versions.
-    with TemporaryDirectory(prefix=".save-as-sources-", dir=store.root / STORE) as temporary:
-        pending: list[dict[str, str]] = []
-        for ordinal, source in enumerate(sources):
-            path = Path(temporary) / (str(ordinal) + Path(source.locator).suffix)
-            with path.open("xb") as stream:
-                stream.write(source.data)
-            path.chmod(0o400)
-            pending.extend({"path": source.locator, "sha256": source.version, "source_id": alias, "actual": str(path)}
-                           for alias in source.aliases)
-        repository = AttachedProjectRepository(attachment, new_sources=tuple(pending))
+    with prepared_source_views(store, sources) as pending:
+        repository = AttachedProjectRepository(attachment, new_sources=pending)
         output = attachment.output
         assert output is not None
         with repository.backend_scope(), repository.prepare_new_member(snapshot) as writes, repository_scope(
