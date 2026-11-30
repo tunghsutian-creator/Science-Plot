@@ -688,9 +688,9 @@ def test_plain_file_locator_pair_shares_history_and_finishes_before_actual_captu
     store, snapshot = store_with_files(tmp_path)
     actual = file_snapshots._physical_file_snapshot
     captured = []
-    def capture(path, *, literal, label, expected_sha256=None):
+    def capture(path, **kwargs):
         captured.append(owned_io(store.root))
-        return actual(path, literal=literal, label=label, expected_sha256=expected_sha256)
+        return actual(path, **kwargs)
     with project_runtime(store):
         reads, gets = count_reads(monkeypatch)
         monkeypatch.setattr(file_snapshots, "_physical_file_snapshot", capture)
