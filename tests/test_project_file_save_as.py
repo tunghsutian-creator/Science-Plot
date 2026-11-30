@@ -1,4 +1,4 @@
-"""Independent whole-file copying of sealed ordinary figures, without rendering."""
+"""Independent whole-file copying of sealed figures and a current layout."""
 
 import json
 import os
@@ -9,6 +9,9 @@ import sys
 import pytest
 
 from sciplot_core._paths import REPO_ROOT
+from sciplot_core.panel_assembly.archive import compose_archive
+from sciplot_core.panel_assembly.document import archive_figure_binding
+from sciplot_core.panel_assembly.schema import ARCHIVE_LAYOUT_MEMBER
 from sciplot_core.plot_ir.figure_document import figure_spec
 from sciplot_core.project_lifecycle.capabilities import COMPATIBILITY_CAPABILITIES
 from sciplot_core.project_lifecycle.errors import EngineError
@@ -26,12 +29,12 @@ def _cli(*args):
     return json.loads(run.stdout)
 
 
-def _seal_archive(folder: Path):
+def _seal_archive(folder: Path, *, count=4):
     archive = folder / "研究项目.sciplot"
     source = folder / "four measurements.csv"
     payloads = []
     figures = []
-    for value in range(4):
+    for value in range(count):
         payload = f"Temperature,Heat Flow\nC,W/g\nSample Z,Sample Z\n66,-0.023\n61,{value}\n53,-0.016\n".encode()
         payloads.append(payload)
         source.write_bytes(payload)
@@ -216,3 +219,90 @@ def test_save_as_rejects_stale_occupied_and_opaque_archive(tmp_path):
         save_project_file_as(archive, destination, **{**expected, "expected_generation": opaque.generation})
     assert unsupported.value.reason_code == "project_file_save_as_unsupported"
     assert not destination.exists() and archive.read_bytes() == source_bytes
+
+
+def _save_layout(archive, first_id, second_id, *, expected_revision=None):
+    panels = []
+    for plot_id, placement in (
+        (first_id, {"id": "top", "row": 0, "column": 0, "column_span": 2, "label": "G′"}),
+        (second_id, {"id": "bottom", "row": 1, "column": 1}),
+    ):
+        with project_file_figure(archive, plot_id) as (session, _, document):
+            panels.append({**placement, "source": {"kind": "archive_figure",
+                           "binding": archive_figure_binding(session.project_id, document)}})
+    return compose_archive({"action": "archive-save", "project_file": str(archive), "grid": {
+        "rows": 2, "columns": 2, "width_mm": 192, "height_mm": 180, "gap_x_mm": 3, "gap_y_mm": 7,
+    }, "panels": panels, "expected_revision": expected_revision})
+
+
+def _inspect_layout(archive):
+    return compose_archive({"action": "archive-inspect", "project_file": str(archive)})
+
+
+def _save_as_target(archive):
+    with project_file_read_session(archive) as session:
+        return {"expected_project_id": session.project_id, "expected_generation": session.opened_generation}
+
+
+def test_save_as_rebinds_current_layout_in_the_independent_baseline(tmp_path):
+    original, figures, _ = _seal_archive(tmp_path.resolve(), count=2)
+    first_id, second_id = (figure["plot_id"] for figure in figures[:2])
+    _save_layout(original, first_id, second_id)
+    _save_axis_revision(original, first_id, "Cooling temperature (C)")
+    original_layout = _save_layout(original, first_id, second_id, expected_revision=0)
+    assert original_layout["revision"] == 1
+    original_bytes = original.read_bytes()
+    # A delivered old PDF is independent of both the source and the copy.
+    old_pdf = original.with_suffix(".pdf")
+    old_pdf.write_bytes(b"%PDF-fixture-for-untouched-output")
+
+    copied = original.with_name("independent layout.sciplot")
+    result = save_project_file_as(original, copied, **_save_as_target(original))
+    assert original.read_bytes() == original_bytes
+    mapping = {item["original"]["plot_id"]: item["plot_id"] for item in result["figures"]}
+    assert len(mapping) == len(figures) and not (mapping.keys() & set(mapping.values()))
+    clone_layout = _inspect_layout(copied)
+    assert clone_layout["source_validation"] == "current" and clone_layout["revision"] == 0
+    assert clone_layout["project_id"] == result["project_id"] != original_layout["project_id"]
+    for key in ("layout", "resolved_layout"):
+        assert clone_layout[key] == original_layout[key]
+    for old, new in zip(original_layout["panels"], clone_layout["panels"], strict=True):
+        assert {k: v for k, v in new.items() if k != "source"} == {k: v for k, v in old.items() if k != "source"}
+        original_binding = old["source"]["binding"]
+        assert new["source"]["binding"] == {**original_binding, "project_id": result["project_id"],
+                                            "plot_id": mapping[original_binding["plot_id"]], "revision": 0}
+    with project_file_read_session(copied) as session:
+        assert session.store.snapshot()["sequence"] == 1
+
+    _save_axis_revision(copied, mapping[first_id], "Independent temperature (C)")
+    assert _inspect_layout(copied)["source_validation"] == "stale"
+    assert _inspect_layout(original)["source_validation"] == "current"
+    assert original.read_bytes() == original_bytes
+    assert old_pdf.read_bytes() == b"%PDF-fixture-for-untouched-output"
+
+
+def test_save_as_rejects_stale_and_malformed_layout_without_a_destination(tmp_path):
+    original, figures, _ = _seal_archive(tmp_path.resolve(), count=2)
+    first_id, second_id = (figure["plot_id"] for figure in figures[:2])
+    _save_layout(original, first_id, second_id)
+    _save_axis_revision(original, first_id, "Edited after layout")
+    destination = original.with_name("must not appear.sciplot")
+    before = original.read_bytes()
+    with pytest.raises(EngineError, match="explicitly rebind") as stale:
+        save_project_file_as(original, destination, **_save_as_target(original))
+    assert stale.value.reason_code == "project_file_save_as_unsupported"
+    assert not destination.exists() and original.read_bytes() == before
+
+    with project_file_read_session(original) as session:
+        files = session.store.snapshot()["files"]
+        name = ARCHIVE_LAYOUT_MEMBER
+        scope = dict(expected_generation=session.opened_generation,
+                     read_set={name: files[name]["sha256"]}, write_set=[name])
+        session.store.reserve("malformed-layout", "malformed-layout", **scope)
+        session.store.publish("malformed-layout", "malformed-layout", writes={name: b"{}"}, result={})
+        session.save(expected_generation=session.store.snapshot()["generation"])
+    before = original.read_bytes()
+    with pytest.raises(EngineError, match="layout is not valid") as invalid:
+        save_project_file_as(original, destination, **_save_as_target(original))
+    assert invalid.value.reason_code == "project_file_save_as_unsupported"
+    assert not destination.exists() and original.read_bytes() == before
