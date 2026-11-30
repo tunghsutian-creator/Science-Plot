@@ -362,3 +362,80 @@ def test_native_replace_series_preserves_other_layers_and_sealed_originals(tmp_p
                       ["columns"][layer["mappings"][axis]]["values"] for axis in ("x", "y")} for layer in layers]
         assert arrays == [{"x": [60., 62., 63.], "y": [5.1, None, 5.3]},
                           {"x": [40., 46., 55.], "y": [.4, -.1, .2]}]
+
+
+@pytest.mark.comprehensive
+def test_instrument_series_replacement_preserves_literal_test_and_result(tmp_path):
+    from sciplot_core.plot_engine.content_store import resolve_document_content
+    from sciplot_core.plot_ir.figure_document import figure_spec
+    from sciplot_core.project_lifecycle.capabilities import COMPATIBILITY_CAPABILITIES
+    from sciplot_core.project_lifecycle.context import repository_scope
+    from sciplot_core.project_lifecycle.project_file_append import project_file_create_xy
+    from sciplot_core.project_lifecycle.project_file_summary import project_file_figure
+    from sciplot_core.task_semantic_contract import validate_intent
+    from sciplot_core.task_semantic_creation import build_managed_request, prepare_plan
+    from test_instrument_source_regions import instrument
+
+    base = tmp_path / "baseline.csv"
+    base.write_text("Temperature,Storage Modulus\nC,Pa\nBaseline,Baseline\n279,99\n280,110\n281,125\n")
+    original = tmp_path / "instrument.csv"
+    instrument(original, (3,) * 33)
+    raw = original.read_text(encoding="utf-16").replace("Alloy 39", "Alloy 7")
+    original.write_text(raw, encoding="utf-16")
+    archive = tmp_path / "original.sciplot"
+    add = "project.file-add-series"
+    replace = "project.file-replace-series-source"
+
+    intent = validate_intent({"x": {"quantity": "temperature"}, "y": {"quantity": "storage_modulus"}})
+    semantic_plan = prepare_plan([base], intent)
+    opened = project_file_create_xy(archive, build_managed_request({"request": {"intent": intent},
+        "semantic_plan": semantic_plan, "semantic_choices": {}, "task_dir": str(tmp_path), "intent_revision": 1}),
+        capabilities=COMPATIBILITY_CAPABILITIES)
+    plot_id = opened["plot_id"]
+    with closing(PlotService()) as service:
+
+        def call(method, request):
+            return invoke(service, method, {"target": str(archive), "request": request})
+
+        added = call(add, _request(opened, original, block_id="block:32") | {
+            "sample": "Alloy 7", "x_column": 3, "y_column": 4})
+        appended = call(add, added["apply_request"])
+        [layer] = added["selection"]["layer_ids"]
+        original.unlink()
+        opened = service.open(archive, plot_id)
+        assert opened["revision"] == appended["revision"]
+
+        def replacement(path):
+            return _replacement_request(opened, path) | {"replace_layer": layer, "x_column": 3, "y_column": 4}
+
+        for case, old, new in (("Result", "Temperature ramp 1", "Temperature ramp 2"),
+                               ("Test", "Alloy 7", "Alloy X")):
+            modified = tmp_path / f"changed {case}.csv"
+            prefix, tail = raw.rsplit(old, 1)
+            modified.write_text(prefix + new + tail, encoding="utf-16")
+            before = archive.read_bytes()
+            with pytest.raises(EngineError) as err:
+                call(replace, replacement(modified))
+            assert err.value.reason_code == "managed_source_reconfirmation_required"
+            assert archive.read_bytes() == before
+
+        for revision, value in ((2, 4300), (3, 5300)):
+            modified = tmp_path / f"numeric correction {revision}.csv"
+            modified.write_text(raw.replace("\t3300\t", f"\t{value}\t"), encoding="utf-16")
+            plan = call(replace, replacement(modified))
+            assert plan["status"] == "ready"
+            done = call(replace, plan["apply_request"])
+            assert done["revision"] == revision
+            modified.unlink()
+            opened = service.open(archive, plot_id)
+
+    with project_file_figure(archive, plot_id) as (_, owner, current):
+        root = owner.attachment.root
+        with repository_scope(owner), owner.query_scope(root):
+            for revision, value in ((1, 3300.), (2, 4300.), (3, 5300.)):
+                doc = resolve_document_content(root, owner.load_revision(root, revision)["document"])
+                baseline, chosen = figure_spec(doc)["views"][0]["layers"]
+                datasets = doc["scientific"]["provenance"]["datasets"]
+                assert datasets[baseline["dataset_id"]]["columns"][baseline["mappings"]["y"]]["values"] == [99., 110., 125.]
+                assert datasets[chosen["dataset_id"]]["columns"][chosen["mappings"]["y"]]["values"] == [value, 3301., 3302.]
+            assert current["revision"] == 3

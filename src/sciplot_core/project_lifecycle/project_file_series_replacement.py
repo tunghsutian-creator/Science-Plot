@@ -2,7 +2,9 @@
 from pathlib import Path
 from typing import Any
 
+from sciplot_core.data_mapping.original_tables import read_original_table
 from sciplot_core.data_mapping.table_choice import select_table
+from sciplot_core.foundation.source_locations import resolve_source_path
 from sciplot_core.plot_engine.append_target_lineage import coordinate_origin
 from sciplot_core.plot_engine.content_store import resolve_document_content
 from sciplot_core.plot_engine.managed_source_groups import source_groups
@@ -10,6 +12,7 @@ from sciplot_core.plot_engine.managed_source_revision import source_value
 from sciplot_core.plot_engine.managed_sources import load_source_facts
 from sciplot_core.plot_ir.figure_document import figure_spec
 from sciplot_core.plot_transforms import ordered_nodes
+from sciplot_core.semantic_sources.instrument_regions import InstrumentLayoutError, rheology_instrument_regions
 
 from .errors import EngineError
 
@@ -40,6 +43,55 @@ def _require_exclusive(document: dict[str, Any], layer_id: str, source_id: str) 
         raise EngineError("project_file_series_source_shared",
                           "This original source is not exclusive to the selected curve. No other curve was changed.",
                           series_ids=users)
+
+
+def _current_instrument_interval(document: dict[str, Any], source: dict[str, Any]) -> dict[str, Any] | None:
+    selection = source["table_selection"]
+    for append in document["scientific"]["provenance"].get("source_appends", []):
+        if append["source_id"] != source["source_id"] or append["sha256"] != source["sha256"]:
+            continue
+        region = append.get("physical_region", {})
+        if region.get("source_sha256") == source["sha256"] and region.get("table_selection") == selection:
+            interval: dict[str, Any] | None = region.get("source_interval")
+            if interval is not None:
+                return interval
+
+    # A second replacement has a new seal. Never use the original append's
+    # historical identity as evidence for the current revision.
+    literal = Path(source["path"])
+    sealed = resolve_source_path(literal, expected_sha256=source["sha256"], source_id=source["source_id"])
+    frame = read_original_table(literal, selection["sheet"], source["sha256"], read_path=sealed)
+    try:
+        regions = rheology_instrument_regions(frame)
+    except InstrumentLayoutError as exc:
+        raise EngineError("managed_source_reconfirmation_required",
+                          "The sealed source's physical instrument interval cannot be confirmed.") from exc
+    if regions is None:
+        return None
+    matches = [region for region in regions if [region["header_row"]] == selection["header_rows"]
+               and region.get("unit_row") == selection.get("unit_row")
+               and region["data_start_row"] == selection["data_start_row"]
+               and region["data_end_row"] == selection["data_end_row"]]
+    if len(matches) == 1:
+        return matches[0]
+    raise EngineError("managed_source_reconfirmation_required",
+                      "The sealed source does not identify one exact physical instrument interval.")
+
+
+def _require_same_instrument_interval(document: dict[str, Any], source: dict[str, Any],
+                                      matches: list[dict[str, Any]]) -> None:
+    current = _current_instrument_interval(document, source)
+    incoming = [item["source_interval"] for item in matches if item.get("source_interval") is not None]
+    if current is None and not incoming:
+        return
+    keys = ("test_name", "test_row", "result", "result_row", "interval_index",
+            "header_row", "unit_row", "data_start_row", "data_end_row")
+    before = {key: current.get(key) for key in keys} if current is not None else None
+    after = {key: incoming[0].get(key) for key in keys} if len(incoming) == 1 else None
+    if before is None or before != after:
+        raise EngineError("managed_source_reconfirmation_required",
+                          "The original Test, Result or physical instrument interval differs. Explicitly reconfirm the scientific source.",
+                          expected_interval=before, observed_interval=after)
 
 
 def _rebind_literal_test(source: dict[str, Any], matches: list[dict[str, Any]],
@@ -87,6 +139,7 @@ def replacement_change(request: dict[str, Any], document: dict[str, Any], root: 
         raise EngineError("project_file_series_relayout_unsupported",
                           "Choose the same exact original worksheet, physical columns and row region. A layout remap is not a source revision.",
                           expected_selection=selection, expected_columns=columns)
+    _require_same_instrument_interval(document, source, matches)
     confirmations = _rebind_literal_test(source, matches, columns, snapshot["file_sha256"])
     replacement = select_table(snapshot, selection, confirmations)
     old_facts = facts[source_id]
