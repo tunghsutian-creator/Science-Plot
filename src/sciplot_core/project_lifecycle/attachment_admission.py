@@ -72,3 +72,18 @@ def scientific_sources(repository: Any, request: dict[str, Any]) -> Iterator[Non
         return
     with resolver.declaration_scope(incoming):
         yield
+
+
+@contextmanager
+def incoming_table_observation(repository: Any, path: Path, *, expected_sha256: str | None) -> Iterator[None]:
+    """Admit one live request path while discovering its exact scientific patch."""
+    if not path.is_file():
+        raise EngineError("managed_append_source_unsupported", "Choose an original CSV, TSV or Excel table.")
+    version = hashlib.sha256(capture_source(path)[0]).hexdigest()
+    if expected_sha256 is not None and version != expected_sha256:
+        raise EngineError("managed_append_source_changed", "The original table changed after it was planned. Plan against its current bytes.")
+    # No scientific identity is declared until the exact columns and the
+    # intended change are known. Reads of old IDs and hashes stay sealed.
+    resolver = repository._source.get()
+    with resolver.declaration_scope(({"path": str(path), "sha256": version},)):
+        yield

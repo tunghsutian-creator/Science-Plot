@@ -419,12 +419,24 @@ def test_instrument_series_replacement_preserves_literal_test_and_result(tmp_pat
             assert err.value.reason_code == "managed_source_reconfirmation_required"
             assert archive.read_bytes() == before
 
-        for revision, value in ((2, 4300), (3, 5300)):
-            modified = tmp_path / f"numeric correction {revision}.csv"
+        for revision, value in ((2, 4300), (3, 5300), (4, 6300)):
+            modified = original if revision == 4 else tmp_path / f"numeric correction {revision}.csv"
             modified.write_text(raw.replace("\t3300\t", f"\t{value}\t"), encoding="utf-16")
             plan = call(replace, replacement(modified))
             assert plan["status"] == "ready"
-            done = call(replace, plan["apply_request"])
+            if revision == 4:
+                corrected = modified.read_bytes()
+                before = archive.read_bytes()
+                modified.write_bytes(corrected + b" ")
+                with pytest.raises(EngineError) as err:
+                    call(replace, plan["apply_request"])
+                assert err.value.reason_code == "managed_append_source_changed"
+                assert archive.read_bytes() == before
+                modified.write_bytes(corrected)
+            try:
+                done = call(replace, plan["apply_request"])
+            except EngineError as exc:
+                pytest.fail(str(exc) + " " + repr(exc.repair))
             assert done["revision"] == revision
             modified.unlink()
             opened = service.open(archive, plot_id)
@@ -432,10 +444,10 @@ def test_instrument_series_replacement_preserves_literal_test_and_result(tmp_pat
     with project_file_figure(archive, plot_id) as (_, owner, current):
         root = owner.attachment.root
         with repository_scope(owner), owner.query_scope(root):
-            for revision, value in ((1, 3300.), (2, 4300.), (3, 5300.)):
+            for revision, value in ((1, 3300.), (2, 4300.), (3, 5300.), (4, 6300.)):
                 doc = resolve_document_content(root, owner.load_revision(root, revision)["document"])
                 baseline, chosen = figure_spec(doc)["views"][0]["layers"]
                 datasets = doc["scientific"]["provenance"]["datasets"]
                 assert datasets[baseline["dataset_id"]]["columns"][baseline["mappings"]["y"]]["values"] == [99., 110., 125.]
                 assert datasets[chosen["dataset_id"]]["columns"][chosen["mappings"]["y"]]["values"] == [value, 3301., 3302.]
-            assert current["revision"] == 3
+            assert current["revision"] == 4
