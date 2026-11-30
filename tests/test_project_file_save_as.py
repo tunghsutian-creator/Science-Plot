@@ -334,7 +334,9 @@ def test_save_as_copies_one_sealed_asset_for_multiple_mixed_panels(tmp_path):
     original_layout, payload = _save_mixed_layout(original, figures)
     before = original.read_bytes()
     copied = original.with_name("mixed copy.sciplot")
-    result = save_project_file_as(original, copied, **_save_as_target(original))
+    target = _save_as_target(original)
+    result = _cli("project", "save-as-file", original, "--project-id", target["expected_project_id"],
+                  "--expected-generation", target["expected_generation"], "--out", copied)
     assert result["project_id"] != figures[0]["project_id"] and not result["history_copied"]
     clone_layout = _inspect_layout(copied)
     assert clone_layout["source_validation"] == "current" and clone_layout["revision"] == 0
