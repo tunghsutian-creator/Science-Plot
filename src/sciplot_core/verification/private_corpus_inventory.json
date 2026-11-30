@@ -7,10 +7,10 @@
   "collection_audit": {
     "version": 1,
     "static_review_complete": true,
-    "nodeid_count": 10561,
-    "nodeids_sha256": "0304aad6ac58763dfa03f2a2e720e26086bbb7fbbbc72f6f683b983930ea93e8",
-    "test_sources_sha256": "a0dfcd28f37eee3248ce576931d7a5d3260e7e7bc6c06ef8a83b2615773a6117",
-    "test_source_count": 675,
+    "nodeid_count": 10585,
+    "nodeids_sha256": "d0c9fee21ca20b21f94f8d8320e73adabc3491c1b1d070722f1f5b57fa819eb0",
+    "test_sources_sha256": "393813f2c8f6241668a6f1be56c87c78b2d115b664ff1c0e8267b544a581c8d9",
+    "test_source_count": 679,
     "candidate_nodeids": [
       "tests/test_plot_template_native.py::test_legacy_paired_template_reauthored_as_managed_preserves_data_and_styles",
       "tests/test_plot_template_creation.py::test_public_explicit_legacy_creation_is_recovery_only",
