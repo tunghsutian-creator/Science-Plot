@@ -609,3 +609,94 @@ def test_saved_same_archive_assembly_exports_exact_native_figures(ordinary_archi
     code, wrong_revision = cli(*pdf_argv, str(rejected), "--json")
     assert code == 1 and wrong_revision["reason_code"] == "assembly_revision_conflict"
     assert not rejected.exists() and output.read_bytes() == pdf_bytes
+
+
+def test_public_append_from_unused_archived_worksheet_after_move(tmp_path, monkeypatch, capsys):
+    from jsonschema import Draft202012Validator
+    from openpyxl import Workbook
+
+    from sciplot_core.cli import main
+    from sciplot_core.foundation.file_hashing import file_sha256
+    from sciplot_core.mcp_server.schemas import discovery_tool, tool_definitions
+    from sciplot_core.mcp_server.services import invoke_owner
+    from sciplot_core.plot_protocol import client, rpc
+
+    monkeypatch.setattr(managed_creation, "export_head", lambda *_: pytest.fail("append must not render"))
+    workbook = Workbook()
+    first_sheet = workbook.active
+    first_sheet.title = "Original A"
+    second = workbook.create_sheet("Unused B")
+    for sheet, values in ((first_sheet, ((1, .2), (2, .4))), (second, ((4, 16), (5, 25)))):
+        sheet.append(["Temperature (C)", "Heat Flow (W/g)"])
+        for row in values:
+            sheet.append(row)
+    source = tmp_path / "Evidence.xlsx"
+    workbook.save(source)
+    original_hash = file_sha256(source)
+
+    def cli(*args, code=0):
+        assert main([*map(str, args), "--json"]) == code
+        return json.loads(capsys.readouterr().out)
+
+    initial = tmp_path / "Research.sciplot"
+    intent_path = tmp_path / "intent.json"
+    intent_path.write_text(json.dumps({"x": {"quantity": "temperature"}, "y": {"quantity": "heat_flow"},
+        "selection": {"blocks": [{"source_id": "source:0", "table_id": "table:0", "block_id": "block:0"}]}}))
+    created = cli("task", "create", source, "--intent", intent_path, "--rule", "ordinary_xy", "--project-file", initial)
+    first_id = created["result"]["plot_id"]
+    removed = source.rename(source.with_suffix(".stored-away"))
+    moved = tmp_path / "Moved"
+    moved.mkdir()
+    archive = initial.rename(moved / initial.name)
+    with project_file_figure(archive, first_id) as (_, owner, document):
+        before_coords = _coordinates(owner, document)
+        first_version = document["scientific_hash"]
+
+    original_bytes = archive.read_bytes()
+    result = cli("project", "sources", archive)
+    assert len(result["sources"]) == 1
+    source_id = result["sources"][0]["source_id"]
+    assert result["sources"][0]["sha256"] == original_hash
+    request = {"source_id": source_id, "sha256": original_hash}
+    mcp = {"target": str(archive), "query": request}
+    observed = invoke_owner("sciplot_project_file_sources", mcp)
+    assert [item["sheet"] for item in observed["tables"]] == ["Original A", "Unused B"]
+    query_path = tmp_path / "query.json"
+    query_path.write_text(json.dumps({**request, "sheet": "Unused B"}))
+    exact = cli("project", "sources", archive, "--query", query_path)
+    assert exact["table"]["rows"][-1]["cells"] == ["5", "25"]
+    assert archive.read_bytes() == original_bytes
+    chosen = exact["blocks"][0]
+    append = {"idempotency_key": "unused-worksheet",
+              "archived_source": {**request, "table_id": chosen["candidate_id"], "block_id": chosen["block_id"]},
+              "x": {"column_index": 0, "quantity": "temperature"}, "y": {"column_index": 1, "quantity": "heat_flow"}}
+    append_path = tmp_path / "append.json"
+    append_path.write_text(json.dumps(append))
+    args = ["plot", "append", archive, "--request", append_path, "--expected-generation", result["generation"], "--direct"]
+    saved = cli(*args)
+    assert saved["status"] == "saved" and saved["plot_id"] != first_id
+    written = archive.read_bytes()
+    replay = cli(*args)
+    assert replay == {**saved, "status": "already_saved"}
+    monkeypatch.setattr(client, "call", lambda method, params: rpc.invoke(PlotService(), method, params))
+    append_args = {"target": str(archive), "request": append, "expected_generation": result["generation"]}
+    for profile in ("daily", "expert"):
+        tool = next(tool for tool in tool_definitions(profile) if tool.name == "sciplot_project_file_append")
+        if profile == "daily":
+            tool = discovery_tool(tool)
+        Draft202012Validator(tool.input_schema).validate(append_args)
+    assert invoke_owner("sciplot_project_file_append", append_args) == replay
+    assert archive.read_bytes() == written and file_sha256(removed) == original_hash
+    with project_file_figure(archive, first_id) as (_, owner, document):
+        assert document["scientific_hash"] == first_version and _coordinates(owner, document) == before_coords
+    with project_file_figure(archive, saved["plot_id"]) as (session, owner, document):
+        assert _coordinates(owner, document) == {"x": [4., 5.], "y": [16., 25.]}
+        assert document["scientific"]["data_sources"][0]["path"] == str(source)
+        assert document["scientific"]["data_sources"][0]["table_selection"]["sheet"] == "Unused B"
+        assert list(session.store.snapshot()["sources"]) == [source_id]
+
+    append["y"]["column_index"] = 3
+    append_path.write_text(json.dumps(append))
+    conflict = cli(*args, code=1)
+    assert conflict["reason_code"] == "document_idempotency_conflict"
+    assert archive.read_bytes() == written

@@ -38,8 +38,9 @@ def _selected_original_columns(document: dict[str, Any], source_id: str) -> set[
 
 
 @with_table_reads
-def _selected_source(source: dict[str, Any], rule_id: str) -> tuple[dict[str, Any], Path]:
-    path = resolve_source_path(source["path"], expected_sha256=source["sha256"], source_id=source["source_id"])
+def _selected_source(source: dict[str, Any], rule_id: str, *, read_path: Path | None = None) -> tuple[dict[str, Any], Path]:
+    path = read_path if read_path is not None else resolve_source_path(
+        source["path"], expected_sha256=source["sha256"], source_id=source["source_id"])
     if not path.is_absolute() or not path.is_file() or file_sha256(path) != source["sha256"]:
         raise EngineError("managed_source_changed", "Use the exact original source bytes or explicitly refresh their scientific binding.")
     if "table_selection" not in source:
@@ -74,11 +75,12 @@ def load_source_facts(document: dict[str, Any], rule_id: str) -> dict[str, dict[
 @with_table_reads
 def load_sources(document: dict[str, Any], rule_id: str, *,
                  column_facts: dict[str, dict[str, Any]] | None = None,
-                 source_frames: dict[str, Any] | None = None) -> dict[str, dict[str, Any]]:
+                 source_frames: dict[str, Any] | None = None,
+                 read_path: Path | None = None) -> dict[str, dict[str, Any]]:
     datasets: dict[str, dict[str, Any]] = {}
     samples: dict[str, dict[str, set[str]]] = {}
     for source in document["scientific"]["data_sources"]:
-        selected, path = _selected_source(source, rule_id)
+        selected, path = _selected_source(source, rule_id, read_path=read_path)
         if column_facts is not None:
             column_facts[source["source_id"]] = _column_facts(selected)
         required_columns = _selected_original_columns(document, source["source_id"])

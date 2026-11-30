@@ -43,7 +43,12 @@ def _semantic_intent(args: Any) -> dict[str, Any] | None:
     if args.intent is not None:
         if has_flags:
             raise TaskControlError("invalid_semantic_intent", "Use --intent JSON_FILE or semantic flags, keeping the attachment list unchanged.")
-        return _object(args.intent)
+        intent = _object(args.intent)
+        if args.rule_id is not None:
+            if "rule_id" in intent and intent["rule_id"] != args.rule_id:
+                raise TaskControlError("invalid_semantic_intent", "--rule and the supplied intent disagree. Select one scientific rule.")
+            intent["rule_id"] = args.rule_id
+        return intent
     if not has_flags and not args.sources:
         return None
     if not args.x or not args.y:

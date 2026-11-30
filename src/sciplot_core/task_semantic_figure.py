@@ -80,7 +80,7 @@ def _resolved_views(plan: dict[str, Any]) -> list[tuple[dict[str, Any], dict[str
     return views
 
 
-def build_request(state: dict[str, Any]) -> dict[str, Any]:
+def build_request(state: dict[str, Any], *, read_path: Path | None = None) -> dict[str, Any]:
     intent, plan = state["request"]["intent"], state["semantic_plan"]
 
     temperature_source = plan["temperature_source"]
@@ -118,7 +118,7 @@ def build_request(state: dict[str, Any]) -> dict[str, Any]:
                                  "table_selection": candidate["table_selection"],
                                  **({"metadata_confirmations": metadata} if metadata else {})})
             raw_document = {"scientific": {"data_sources": [data_sources[-1]], "mappings": {}, "transforms": []}}
-            datasets.update(load_sources(raw_document, plan["resolved_rule_id"], column_facts=facts))
+            datasets.update(load_sources(raw_document, plan["resolved_rule_id"], column_facts=facts, read_path=read_path))
             raw_samples.update(column["sample"] for column in facts[source_id].values() if column["sample"])
         pieces = []
         stage_sources = {}
@@ -144,7 +144,7 @@ def build_request(state: dict[str, Any]) -> dict[str, Any]:
                                 "output": f"derived:{len(transforms)}", "parameters": {"columns": columns},
                                 "executor": builtin_executor("select"), "determinism": "deterministic"}
                 raw_document = {"scientific": {"data_sources": [binding], "mappings": {}, "transforms": [first_select]}}
-                datasets.update(load_sources(raw_document, plan["resolved_rule_id"], column_facts=facts))
+                datasets.update(load_sources(raw_document, plan["resolved_rule_id"], column_facts=facts, read_path=read_path))
                 raw_samples.update(facts[stage_source][name]["sample"] for name in columns if facts[stage_source][name]["sample"])
                 data_sources.append(binding)
                 stage_sources[stage["stage_id"]] = stage_source

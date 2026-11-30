@@ -22,7 +22,7 @@ PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4
 
 def test_tool_discovery_uses_closed_shared_operation_schema():
     tools = {item.name: item for item in tool_definitions()}
-    assert len(tools) == 57
+    assert len(tools) == 58
     daily = {item.name: item for item in tool_definitions("daily")}
     for operation, required in {
         "bundle_export": {"project", "output_dir"},
@@ -30,6 +30,7 @@ def test_tool_discovery_uses_closed_shared_operation_schema():
         "save_as": {"plot", "plot_id", "revision", "output_dir"},
         "file_save_as": {"target", "output_file", "expected_project_id", "expected_generation"},
         "file_append": {"target", "request", "expected_generation"},
+        "file_sources": {"target", "query"},
     }.items():
         name = f"sciplot_project_{operation}"
         assert daily[name] == tools[name]
@@ -62,6 +63,7 @@ def test_tool_discovery_uses_closed_shared_operation_schema():
     assert tools["sciplot_edit_apply"].annotations.read_only_hint is False
     assert tools["sciplot_task_start"].annotations.idempotent_hint is False
     assert tools["sciplot_task_find"].annotations.read_only_hint is True
+    assert tools["sciplot_project_file_sources"].annotations.read_only_hint is True
 
 
 @pytest.mark.parametrize("action", ["create", "read"])

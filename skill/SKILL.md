@@ -20,7 +20,7 @@ Read the matching self-contained route once per session while its contract is un
 | Arrange saved figures and images on one physical page | [Panel assembly](references/panel-assembly.md) |
 | Read performance radar units, normalization and direction | [Radar interpretation](references/performance-radar.md) |
 | Plot original data, or [save a new ordinary XY project file](references/saved-work-continuation.md#save-the-first-ordinary-xy-figure) | [Create](references/ordinary-create.md) |
-| Append an independent ordinary XY figure to an existing `.sciplot` project file | [Append a figure](references/saved-work-continuation.md#append-an-independent-ordinary-xy-figure) |
+| Append an independent ordinary XY figure from external or sealed original data to an existing `.sciplot` project file | [Append a figure](references/saved-work-continuation.md#append-an-independent-ordinary-xy-figure) |
 | Reauthor a compatible legacy template for Managed creation | [Template migration](references/managed-template-migration.md) |
 | Add an original table to an existing Managed XY figure | [Source append](references/source-append.md) |
 | Explicit AI-prepared HDPE/LDPE UDC rheology/TTS suite | [Prepared rheology](references/rheology-prepared.md) |

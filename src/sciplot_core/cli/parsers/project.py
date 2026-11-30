@@ -15,6 +15,10 @@ def register_project_commands(subparsers: Any) -> None:
         "capabilities", help="Read the external project control contract."
     )
     capabilities.add_argument("--json", action="store_true")
+    sources = actions.add_parser("sources", help="Read sealed original sources, worksheets, blocks and cells from a .sciplot file.")
+    sources.add_argument("target", type=Path, help="Exact existing .sciplot file.")
+    sources.add_argument("--query", type=Path, help="JSON file with source_id, sha256 and optional exact sheet and row bounds. Omit to list sealed sources.")
+    sources.add_argument("--json", action="store_true")
     create = actions.add_parser(
         "create",
         help="Create an editable project and delivery from an exact source plan.",

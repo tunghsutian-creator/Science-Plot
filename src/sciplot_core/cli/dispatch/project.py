@@ -26,6 +26,12 @@ def dispatch_project_control(args: Any) -> int:
         from sciplot_core.cli.dispatch.project_create import dispatch_project_create
 
         return dispatch_project_create(args)
+    if action == "sources":
+        from sciplot_core.cli.dispatch.tasks import _object
+        from sciplot_core.project_lifecycle.project_file_sources import inspect_project_file_sources
+
+        _print_json(inspect_project_file_sources(args.target, _object(args.query) if args.query is not None else {}))
+        return 0
     if action == "save-as-file":
         from sciplot_core.project_lifecycle.project_file_save_as import save_project_file_as
 

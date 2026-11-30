@@ -30,7 +30,8 @@ def _reject(reason: str, message: str, available: list[dict[str, Any]], **facts:
     raise error
 
 
-def source_observation_scope(paths: list[Path], selection: dict[str, Any] | None) -> dict[str, dict[str, Any]] | None:
+def source_observation_scope(paths: list[Path], selection: dict[str, Any] | None, *,
+                             read_path: Path | None = None) -> dict[str, dict[str, Any]] | None:
     """Resolve qualified table references before any measurement-cell reads.
 
     Block/Test intersection remains the original selector's responsibility once
@@ -44,11 +45,14 @@ def source_observation_scope(paths: list[Path], selection: dict[str, Any] | None
     unmatched = [reference for reference in references if reference["source_id"] not in source_ids]
     if unmatched:
         _reject("semantic_source_selection_unmatched", "Every requested source must identify an attached original before table observation.", [], unmatched_blocks=unmatched)
+    if read_path is not None and len(paths) != 1:
+        raise ValueError("A sealed source view belongs to one original attachment.")
     result = {}
     for index, path in enumerate(paths):
         identifier = f"source:{index}"
-        require_source_file(path)
-        catalog = source_table_catalog(path)
+        actual = read_path if read_path is not None else path
+        require_source_file(actual)
+        catalog = source_table_catalog(path, read_path=read_path)
         tables = catalog["tables"] if catalog is not None else []
         wanted = {reference["table_id"] for reference in references if reference["source_id"] == identifier}
         unknown = wanted - {table["table_id"] for table in tables}
@@ -56,7 +60,7 @@ def source_observation_scope(paths: list[Path], selection: dict[str, Any] | None
             _reject("semantic_source_selection_unmatched", "Every requested table must identify a physical table in the attached original before cell observation.", [],
                     source_id=identifier, unmatched_table_ids=sorted(unknown), available_tables=tables)
         result[identifier] = {"source_id": identifier, "path": str(path),
-                              "sha256": catalog["file_sha256"] if catalog is not None else file_sha256(path),
+                              "sha256": catalog["file_sha256"] if catalog is not None else file_sha256(actual),
                               "tables": [{**table, "observed": table["table_id"] in wanted} for table in tables],
                               "observed_sheets": [table["sheet"] for table in tables if table["table_id"] in wanted]}
     if not any(source["observed_sheets"] for source in result.values()):

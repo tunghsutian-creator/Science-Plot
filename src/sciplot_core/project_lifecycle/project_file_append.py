@@ -4,6 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
+from sciplot_core.foundation.source_locations import source_location_scope
 from sciplot_core.foundation.writer_lease import WriterLeaseBusy, WriterLeaseChanged
 from sciplot_core.plot_document.schema import PROJECT_FILE_RULES
 from sciplot_core.plot_engine.contracts import validate_create
@@ -14,6 +15,7 @@ from sciplot_core.source_tables.read_session import table_read_session
 
 from .attached_repository import AttachedProjectRepository
 from .attachment_import import entry_for
+from .attachment_sources import AttachmentSourceResolver
 from .attachment_index import Attachment, attachment_id, read_index
 from .context import digest, repository_scope
 from .errors import EngineError
@@ -30,12 +32,15 @@ def _admit_project_figure(request: dict[str, Any]) -> dict[str, Any]:
     return request
 
 
-def _saved(store: FileProjectStore, entry: dict[str, Any], request: dict[str, Any]) -> dict[str, Any]:
+def _saved(store: FileProjectStore, entry: dict[str, Any], request: dict[str, Any], *,
+           archived: bool = False) -> dict[str, Any]:
     owner = AttachedProjectRepository(Attachment(store, entry))
     root = owner.attachment.root
     with owner.query_scope(root):
         state = owner.read(root / "managed-creation.json")
-        if state["request_hash"] != digest(request):
+        recorded = (state["request"]["data_binding"]["provenance"]["semantic_task"]["archived_append_request_sha256"]
+                    if archived else state["request_hash"])
+        if recorded != digest(request):
             raise EngineError("document_idempotency_conflict", "This key belongs to a different request.",
                               action="use_original_request")
         document: dict[str, Any] = owner.load_revision(root, 0)["document"]
@@ -46,7 +51,7 @@ def _saved(store: FileProjectStore, entry: dict[str, Any], request: dict[str, An
 
 
 def _seal(store: FileProjectStore, snapshot: dict[str, Any], key: str, request: dict[str, Any],
-          capabilities: dict[str, Any] | None) -> dict[str, Any]:
+          capabilities: dict[str, Any] | None, *, read_path: Path | None = None) -> dict[str, Any]:
     identity = attachment_id(snapshot["project_id"], key)
     namespace = Path(".sciplot_semantic") / identity
     origin = Path(snapshot["locators"][""])
@@ -55,7 +60,9 @@ def _seal(store: FileProjectStore, snapshot: dict[str, Any], key: str, request: 
                       managed_output=str(origin / STORE / "semantic-derived" / identity / "output"))
     entry["output_owner"] = "derived"
     attachment = Attachment(store, entry)
-    owner = AttachedProjectRepository(attachment, new_sources=tuple(request["data_binding"]["data_sources"]))
+    sources = request["data_binding"]["data_sources"]
+    pending = tuple(dict(source, actual=str(read_path)) if read_path is not None else source for source in sources)
+    owner = AttachedProjectRepository(attachment, new_sources=pending)
     location = ManagedCreationLocation(attachment.root, attachment.cache / "output", plot_id)
     # One held source scope records the exact bytes and revision in the same
     # ProjectCommands batch that registers this figure.
@@ -122,23 +129,43 @@ def project_file_create_xy(path: Path, request: dict[str, Any], *,
 def project_file_append_xy(path: Path, request: dict[str, Any], *, expected_generation: str,
                            capabilities: dict[str, Any] | None) -> dict[str, Any]:
     """Seal one new figure in a private Store batch and publish the accepted generation."""
-    request = _admit_project_figure(request)
+    from sciplot_core.plot_document.validation import validate_wire
+
+    archived = "archived_source" in request
+    if archived:
+        from .project_file_archived_append import archived_append_schema
+
+        validate_wire(request, archived_append_schema(), code="project_file_archived_append_invalid")
+    else:
+        request = _admit_project_figure(request)
 
     with open_project_file(path) as session:
         store = session.store
         snapshot = store.snapshot()
         generation = snapshot["generation"]
-        key = "project-file-append:" + request["idempotency_key"]
+        prefix = "project-file-append-sealed:" if archived else "project-file-append:"
+        key = prefix + request["idempotency_key"]
         index = read_index(store, snapshot)
         entry = index["attachments"].get(attachment_id(session.project_id, key))
         status = "already_saved"
         if entry is not None:
-            document = _saved(store, entry, request)
+            document = _saved(store, entry, request, archived=archived)
         else:
             if generation != expected_generation:
                 raise EngineError("project_file_generation_conflict", "Read the current project generation before appending.",
                                   action="inspect_project_file", current_generation=generation)
-            document = _seal(store, snapshot, key, request, capabilities)
+            if archived:
+                from .project_file_archived_append import compile_archived_append
+                from .project_file_sources import archived_source
+
+                selector = request["archived_source"]
+                with archived_source(session, selector["source_id"], selector["sha256"]) as (literal, read_path):
+                    pending = {**selector, "path": str(literal), "actual": str(read_path)}
+                    with source_location_scope(AttachmentSourceResolver(store, (pending,), generation=generation)):
+                        compiled = _admit_project_figure(compile_archived_append(request, literal=literal, read_path=read_path))
+                    document = _seal(store, snapshot, key, compiled, capabilities, read_path=read_path)
+            else:
+                document = _seal(store, snapshot, key, request, capabilities)
             generation = store.snapshot()["generation"]
             try:
                 session.save(expected_generation=generation)

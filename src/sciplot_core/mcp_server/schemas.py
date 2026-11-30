@@ -7,6 +7,7 @@ from typing import Any, Literal
 from mcp.types import Tool, ToolAnnotations
 
 from sciplot_core.plot_document.schema import PROJECT_FILE_RULES
+from sciplot_core.project_lifecycle.project_file_archived_append import archived_append_schema
 from sciplot_core.studio_core.annotation_schema import annotation_operation_capabilities
 from sciplot_core.task_schema_compaction import compact_schema
 
@@ -20,7 +21,7 @@ _DAILY_TOOLS = frozenset({
     "capabilities", "task_capabilities", "task_start", "task_continue",
     "task_edit", "task_inspect", "task_table_region", "task_find", "task_resume",
     "project_open", "project_legacy_redraw", "project_legacy_convert", "project_inspect",
-    "project_bundle_export", "project_bundle_import", "project_save_as", "project_file_save_as", "project_file_append", "project_file_add_series", "project_file_replace_series_source", "plot_describe", "plot_patch", "plot_intent",
+    "project_bundle_export", "project_bundle_import", "project_save_as", "project_file_save_as", "project_file_sources", "project_file_append", "project_file_add_series", "project_file_replace_series_source", "plot_describe", "plot_patch", "plot_intent",
     "plot_decide", "plot_resume", "plot_export", "plot_deliver", "preview", "annotation_inspect", "export",
     "compose_capabilities", "compose", "pdf_review_create", "pdf_review_read", "read_result",
 })
@@ -43,9 +44,13 @@ _DAILY_CONTRACTS: dict[str, tuple[str, dict[str, Any], str]] = {
     ),
     "sciplot_project_file_append": (
         "request",
-        {"type": "object", "required": ["idempotency_key", "template_definition", "data_binding", "rule_id", "storage"],
-         "properties": {"rule_id": {"enum": list(PROJECT_FILE_RULES)}, "storage": {"const": "project_store_v2"}}},
-        "Use the confirmed ordinary XY or registered rheology frequency task's frozen managed_request from its task.json. Keep the request and idempotency_key unchanged on retry.",
+        {"oneOf": [
+            {"type": "object", "required": ["idempotency_key", "template_definition", "data_binding", "rule_id", "storage"],
+             "not": {"required": ["archived_source"]},
+             "properties": {"rule_id": {"enum": list(PROJECT_FILE_RULES)}, "storage": {"const": "project_store_v2"}}},
+            archived_append_schema(),
+        ]},
+        "Use a confirmed archive-supported Managed request, or select one ordinary XY block and zero-based columns from project_file_sources. Keep the request and key unchanged on retry.",
     ),
 }
 
@@ -151,12 +156,15 @@ def tool_definitions(profile: ToolProfile = "expert") -> list[Tool]:
         {"request": managed_delivery_schema()}, ["request"], idempotent=True)
     add("project_open", "Open one existing saved figure. A known ManagedPlot or supported bound native suite object advertises summary/edit scopes and legal deltas in object_operations. A multi-figure suite requires figure_id or its exact returned VSZ. A .sciplot file opens with a read-only summary containing its current generation and exact plot_intent targets. For ordinary XY and registered rheology frequency .sciplot curves with exact original X/Y columns, use description scope curve_trace and an exact curve ID to inspect sealed original observations and stored mapped values without rendering. Derived values are not original observations. If ambiguous, the selection reply includes the generation and exact figure IDs. Archived legacy figures open read-only and require conversion for newer editing features. Unknown authority uses full open. Does not overwrite or promote native coverage.",
         {"target": semantic_path, "figure_id": string, "description": open_description}, ["target"], idempotent=True)
-    add("project_file_append", "Append one independent figure to an existing .sciplot file. Use the confirmed archive-supported Managed task's frozen managed_request and the generation from project_open. A retry of the same request returns its saved plot. Open the new figure with next_step.arguments.",
+    add("project_file_append", "Append one independent figure to an existing .sciplot file. Use the confirmed archive-supported Managed request, or reuse a sealed ordinary XY block identified by project_file_sources. Supply the current project generation. A retry of the same request returns its saved plot. Open the new figure with next_step.arguments.",
         {"target": {**semantic_path, "description": "Exact existing .sciplot file."},
-         "request": create_schema(), "expected_generation": {**string, "description": "Generation returned by project_open for this file."}},
+         "request": {"oneOf": [create_schema(), archived_append_schema()]}, "expected_generation": {**string, "description": "Generation returned by project_open or project_file_sources."}},
         ["target", "request", "expected_generation"], idempotent=True, destructive=True)
+    from sciplot_core.project_lifecycle.project_file_sources import project_file_sources_schema
     from sciplot_core.project_lifecycle.project_file_series import project_file_series_schema
 
+    add("project_file_sources", "Read sealed originals in a standalone .sciplot without rendering or saving. Use query {} for source IDs with hashes, source_id and sha256 for the original tables, then include sheet (null for CSV/TSV) to read physical blocks, columns and bounded original rows. Use the returned source, table and block identifiers for project_file_append.",
+        {"target": semantic_path, "query": project_file_sources_schema()}, ["target", "query"], read_only=True)
     add("project_file_add_series", "Add one original XY curve within the exact saved .sciplot figure, not a second figure. Use plot ID, current revision and generation from project_open, plus an absolute original source, exact worksheet if needed, zero-based physical X/Y indices and sample. When physical blocks reuse the same columns, use a block_id from the returned block_choices or candidates on the selected sheet. First use mode plan; only send its exact apply_request when confirmed. Saves one revision and does not export.",
         {"target": semantic_path, "request": project_file_series_schema()}, ["target", "request"], idempotent=True, destructive=True)
     add("project_file_replace_series_source", "Replace the original data file for one exact existing curve in a saved ordinary XY .sciplot. Use the curve's stable ID from project_open edit_targets as replace_layer, and the same physical sheet, column indices and row region. Shared sources, layout remaps and changed metadata are not implicit; other curves and figures are preserved. Plan first, then confirm only its exact apply_request. Does not export.",

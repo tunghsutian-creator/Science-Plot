@@ -282,7 +282,8 @@ def _bound_ftir_spectra(frame: pd.DataFrame, blocks: list[dict[str, Any]], respo
 @with_table_reads
 def inspect_semantic_tables(path: str | Path, *, rule_id: str | None = None,
                             sheets: list[str | None] | None = None,
-                            ftir_response: str | None = None) -> dict[str, Any]:
+                            ftir_response: str | None = None,
+                            read_path: Path | None = None) -> dict[str, Any]:
     """Expose original columns and stage candidates for the existing task owner.
 
     Caller context can select an existing table grammar, not an X axis or a
@@ -290,14 +291,15 @@ def inspect_semantic_tables(path: str | Path, *, rule_id: str | None = None,
     are not sample labels. Opted-in FTIR block selection bounds each complete
     spectrum in this same frame.
     """
-    source = Path(path).expanduser().resolve()
-    require_source_file(source)
-    digest = file_sha256(source)
+    source = Path(path) if read_path is not None else Path(path).expanduser().resolve()
+    actual = read_path if read_path is not None else source
+    require_source_file(actual)
+    digest = file_sha256(actual)
     # FTIR block selection binds one CSV or TSV; its single frame also owns
     # sample extents, so a separate preview snapshot is unnecessary.
     exact_ftir_table = ftir_response is not None and sheets is None and source.suffix.casefold() in {".csv", ".tsv"}
-    snapshot = (source_table_catalog(source, expected_sha256=digest) if exact_ftir_table else
-                source_table_snapshot(source, rule_id=rule_id, sheets=sheets))
+    snapshot = (source_table_catalog(source, expected_sha256=digest, read_path=read_path) if exact_ftir_table else
+                source_table_snapshot(source, rule_id=rule_id, sheets=sheets, read_path=read_path))
     if snapshot is None:
         return {'kind': 'sciplot_semantic_table_evidence', 'version': 1, 'source': str(source),
                 'sha256': digest, 'candidates': [], 'scientific_identity': {'confirmed': False, 'rule_candidates': []}}
@@ -307,7 +309,7 @@ def inspect_semantic_tables(path: str | Path, *, rule_id: str | None = None,
         if not table.get('row_count', True):
             continue
         try:
-            frame = read_original_table(source, table['sheet'], digest)
+            frame = read_original_table(source, table['sheet'], digest, read_path=read_path)
         except pd.errors.EmptyDataError:
             continue
         from sciplot_core.source_inspection.rheology_evidence import instrument_candidate
@@ -320,7 +322,7 @@ def inspect_semantic_tables(path: str | Path, *, rule_id: str | None = None,
             if exact_ftir_table and ftir_response is not None and candidate.get('format') == 'sample_column_blocks':
                 _bound_ftir_spectra(frame, candidate['blocks'], ftir_response)
             candidates.append(candidate)
-    if file_sha256(source) != digest:
+    if file_sha256(actual) != digest:
         raise ValueError('Source bytes changed while gathering semantic evidence.')
     # Only explicit mass and temperature identities suggest a thermal mass view.
     # The caller still chooses experiment identity and view independently.
