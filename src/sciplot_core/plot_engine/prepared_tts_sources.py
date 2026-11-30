@@ -4,7 +4,7 @@ from hashlib import sha256
 import json
 import math
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import Any, NoReturn, cast
 
 from sciplot_core.data_mapping.original_tables import original_rows, read_original_table
 from sciplot_core.foundation.file_hashing import file_sha256
@@ -34,7 +34,7 @@ def _plan(source: dict[str, Any]) -> dict[str, Any]:
     validate_prepared_plan_provenance(plan)
     if plan.get("version") != 1:
         _unsupported("Editable TTS requires the version-1 prepared coordinate plan.")
-    return plan
+    return cast(dict[str, Any], plan)
 
 
 def _series(plan: dict[str, Any], figure_id: str) -> dict[tuple[str, str], dict[str, Any]]:
@@ -71,7 +71,7 @@ def _original(plan: dict[str, Any], locator: Any) -> dict[str, Any]:
     matches = [s for s in sources if s["path"] == locator or Path(s["path"]).name == locator]
     if len(matches) != 1:
         _unsupported("Choose an unambiguous original file from the prepared source declarations.", original=locator)
-    return matches[0]
+    return cast(dict[str, Any], matches[0])
 
 
 def prepared_tts_binding(plan_source: dict[str, Any], original_sources: list[dict[str, Any]],

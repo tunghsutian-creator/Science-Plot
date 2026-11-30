@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from jsonschema import Draft202012Validator
 
 
-def editable_prepared_request_schema() -> dict:
+def editable_prepared_request_schema() -> dict[str, Any]:
     """One explicit archive destination, pinned science and selectable figure identities."""
     path = {"type": "string", "minLength": 1, "pattern": "^/"}
     digest = {"type": "string", "pattern": "^[a-f0-9]{64}$"}
