@@ -62,7 +62,7 @@ def composition_capabilities() -> dict[str, Any]:
             "source_binding": "add/replace captures current authority locally; export rejects drift",
             "project_file_assembly": {
                 "inspect": "archive-inspect reads the one saved layout and reports stale panels.",
-                "save": "archive-save plans or saves a full layout. Bind each panel using the exact plot summary fields. "
+                "save": "archive-save plans or saves a full layout. Bind native panels to the exact plot summary. Import a whole PDF or image with its exact SHA256; re-use its saved asset binding when moving panels. "
                         "Pass expected_revision=null to create, or the inspected layout revision to replace.",
                 "export": "archive-export-pdf renders exactly the selected saved layout revision to a new PDF.",
             },

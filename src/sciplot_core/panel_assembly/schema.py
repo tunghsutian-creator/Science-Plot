@@ -15,15 +15,25 @@ CROP = {"oneOf": [{"type": "null"}, {"type": "array", "minItems": 4, "maxItems":
 
 ARCHIVE_LAYOUT_MEMBER = ".sciplot_assembly/layout.json"
 ARCHIVE_FIGURE_FIELDS = ("project_id", "plot_id", "revision", "scientific_hash", "presentation_hash")
+ASSET_MEDIA = ("application/pdf", "image/png", "image/jpeg", "image/tiff")
 REVISION = {"type": "integer", "minimum": 0}
 
 
-def source_schema(*, archive: bool = False) -> dict[str, Any]:
+def source_schema(*, archive: bool = False, asset_import: bool = False) -> dict[str, Any]:
     if archive:
-        return closed({"kind": {"const": "archive_figure"}, "binding": closed({
+        figure = closed({"kind": {"const": "archive_figure"}, "binding": closed({
             "project_id": IDENTIFIER, "plot_id": IDENTIFIER, "revision": REVISION,
             "scientific_hash": DIGEST, "presentation_hash": DIGEST,
         })})
+        asset = closed({"kind": {"const": "archive_asset"}, "binding": closed({
+            "sha256": DIGEST, "media_type": {"enum": list(ASSET_MEDIA)}, "width": POSITIVE, "height": POSITIVE,
+        })})
+        variants = [figure, asset]
+        if asset_import:
+            variants.append(closed({"kind": {"const": "archive_asset_import"}, "binding": closed({
+                "path": {"type": "string", "minLength": 1, "maxLength": 4096}, "expected_sha256": DIGEST,
+            })}))
+        return {"oneOf": variants}
     path = {"type": "string", "minLength": 1, "maxLength": 4096}
     binding = {"type": "object", "minProperties": 1}
     return {"oneOf": [closed({"kind": {"const": kind}, **fields, "binding": binding})
@@ -32,8 +42,8 @@ def source_schema(*, archive: bool = False) -> dict[str, Any]:
                              ("image", {"path": path}))]}
 
 
-def panel_schema(*, archive: bool = False) -> dict[str, Any]:
-    return closed({"id": IDENTIFIER, "source": source_schema(archive=archive), "row": INDEX, "column": INDEX,
+def panel_schema(*, archive: bool = False, asset_import: bool = False) -> dict[str, Any]:
+    return closed({"id": IDENTIFIER, "source": source_schema(archive=archive, asset_import=asset_import), "row": INDEX, "column": INDEX,
         "row_span": COUNT, "column_span": COUNT, "label": LABEL, "crop": {"type": "null"} if archive else CROP})
 
 
@@ -52,7 +62,7 @@ def archive_requests(path: dict[str, Any]) -> list[dict[str, Any]]:
     project = {"project_file": path}
     grid = layout_schema()
     grid["required"] = ["rows", "columns", "width_mm", "height_mm"]
-    panel = panel_schema(archive=True)
+    panel = panel_schema(archive=True, asset_import=True)
     panel["required"] = ["id", "source", "row", "column"]
     expected = {"type": ["integer", "null"], "minimum": 0}
     edit = {**project, "grid": grid, "panels": {"type": "array", "minItems": 1, "maxItems": 256, "items": panel},

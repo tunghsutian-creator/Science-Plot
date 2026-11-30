@@ -1,4 +1,4 @@
-"""One saved layout whose native figures belong to the same project file."""
+"""One saved layout for native figures and immutable assets inside the same project file."""
 
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ from sciplot_core.project_lifecycle.project_file_summary import (
 )
 from sciplot_core.project_store.errors import ProjectConflict
 
+from .archive_assets import asset_issues, prepare_assets, stored_asset_names
 from .document import archive_figure_binding, new_document, validate_and_resolve
 from .errors import AssemblyError
 from .schema import ARCHIVE_LAYOUT_MEMBER as _LAYOUT
@@ -31,6 +32,8 @@ def _selections(session: ProjectFileSession, panels: list[dict[str, Any]]) -> tu
     selected: dict[str, tuple[AttachedProjectRepository, dict[str, Any]]] = {}
     mismatches = []
     for panel in panels:
+        if panel["source"]["kind"] != "archive_figure":
+            continue
         bound = panel["source"]["binding"]
         plot_id = bound["plot_id"]
         current = None
@@ -53,17 +56,20 @@ def _selections(session: ProjectFileSession, panels: list[dict[str, Any]]) -> tu
 def _require_current(mismatches: list[dict[str, Any]]) -> None:
     if mismatches:
         raise AssemblyError("assembly_archive_source_stale",
-                            "A panel no longer matches its saved plot. Inspect the layout and explicitly bind the intended revision.",
+                            "A panel no longer matches its saved source. Inspect the layout and bind the intended source.",
                             issues=mismatches)
 
 
-def _write_layout(session: ProjectFileSession, document: dict[str, Any], previous_sha: str | None) -> None:
+def _write_layout(session: ProjectFileSession, document: dict[str, Any], files: dict[str, Any],
+                  assets: dict[str, bytes], removed: set[str]) -> None:
     try:
-        mutation = PreparedMutation.from_values({_LAYOUT: encode(document)}, {"layout_revision": document["revision"]})
+        writes: dict[str, bytes | None] = {_LAYOUT: encode(document), **assets}
+        writes.update({name: None for name in removed if name in files})
+        mutation = PreparedMutation.from_values(writes, {"layout_revision": document["revision"]})
         command = ProjectCommand.create(
             "semantic_record", f"archive-assembly:{document['revision']}:{mutation.prepared_digest}",
             project_id=session.project_id, expected_generation=session.opened_generation,
-            read_set={_LAYOUT: previous_sha}, write_set=[_LAYOUT],
+            read_set={name: files.get(name, {}).get("sha256") for name in writes}, write_set=sorted(writes),
             request={"prepared_digest": mutation.prepared_digest, "layout_revision": document["revision"]},
         )
         result = ProjectCommands(session.store).publish_prepared(command, mutation)
@@ -144,6 +150,7 @@ def compose_archive(request: dict[str, Any]) -> dict[str, Any]:
     with project_file_read_session(Path(request["project_file"])) as session:
         observed = session.store.observe_members((_LAYOUT,), projection=False)
         member = observed.members[_LAYOUT]
+        files = observed.selected["files"]
         if member.kind == "missing":
             before = None
             before_solved = None
@@ -164,13 +171,14 @@ def compose_archive(request: dict[str, Any]) -> dict[str, Any]:
             document["revision"] = 0 if revision is None else revision + 1
             document["panels"] = [{"row_span": 1, "column_span": 1, "label": None, "crop": None, **panel}
                                   for panel in request["panels"]]
+            assets, document["panels"] = prepare_assets(document["panels"], files=files)
             document, solved = validate_and_resolve(document, archive=True)
             _, mismatches = _selections(session, document["panels"])
-            _require_current(mismatches)
+            _require_current(mismatches + asset_issues(session.store, document["panels"], files, assets))
             planned = request.get("plan_only", False)
             if not planned:
-                entry = observed.selected["files"].get(_LAYOUT)
-                _write_layout(session, document, entry["sha256"] if entry is not None else None)
+                prior_assets = stored_asset_names(before["panels"]) if before else set()
+                _write_layout(session, document, files, assets, prior_assets - stored_asset_names(document["panels"]))
             return _summary(session, document, solved, status="planned" if planned else "saved", mismatches=[])
         if before is None or before_solved is None:
             raise AssemblyError("assembly_archive_layout_not_found", "This project file has no saved layout. Use archive-save to create it.")
@@ -180,7 +188,10 @@ def compose_archive(request: dict[str, Any]) -> dict[str, Any]:
             if not before["panels"]:
                 raise AssemblyError("assembly_empty", "Add at least one panel before exporting.")
         selected, mismatches = _selections(session, before["panels"])
+        verified: dict[str, bytes] = {}
+        mismatches.extend(asset_issues(session.store, before["panels"], files, {},
+                                      verified=verified if action == "archive-export-pdf" else None))
         if action == "archive-inspect":
             return _summary(session, before, before_solved, status="ready", mismatches=mismatches)
         _require_current(mismatches)
-        return _export(session, before, before_solved, selected, request["out"])
+        return _export(session, before, before_solved, selected, request["out"], assets=verified)
