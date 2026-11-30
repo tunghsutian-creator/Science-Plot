@@ -161,13 +161,21 @@ def _bake_diagram_annotations(diagram: Any, pymupdf: Any) -> None:
 
 
 def _place_image(page: Any, panel: dict[str, Any], source: dict[str, Any], raw: bytes, *, check_binding: bool = False) -> dict[str, Any]:
+    binding = source["binding"]
+    return _place_image_bytes(page, panel, raw, media_type=binding["media_type"],
+                              source_sha256=binding["snapshot"]["sha256"],
+                              check_binding=source if check_binding else None)
+
+
+def _place_image_bytes(page: Any, panel: dict[str, Any], raw: bytes, *, media_type: str,
+                       source_sha256: str, check_binding: dict[str, Any] | None = None) -> dict[str, Any]:
     pymupdf: Any = import_module("pymupdf")
 
     crop = panel["crop"] or [0., 0., 1., 1.]
-    if Path(source["path"]).suffix.lower() == ".pdf":
+    if media_type == "application/pdf":
         with pymupdf.open(stream=raw, filetype="pdf") as diagram:
             if check_binding:
-                _check_image_binding(source, "application/pdf", *pdf_diagram_size(diagram))
+                _check_image_binding(check_binding, "application/pdf", *pdf_diagram_size(diagram))
             _bake_diagram_annotations(diagram, pymupdf)
             diagram_page = diagram[0]
             bounds = diagram_page.rect
@@ -189,7 +197,7 @@ def _place_image(page: Any, panel: dict[str, Any], source: dict[str, Any], raw: 
             oriented = ImageOps.exif_transpose(image)
             width, height = oriented.size
             if check_binding:
-                _check_image_binding(source, image_media_type(image), width, height)
+                _check_image_binding(check_binding, image_media_type(image), width, height)
             box = (math.floor(crop[0] * width), math.floor(crop[1] * height),
                    math.ceil(crop[2] * width), math.ceil(crop[3] * height))
             cropped = oriented.crop(box)
@@ -200,7 +208,7 @@ def _place_image(page: Any, panel: dict[str, Any], source: dict[str, Any], raw: 
             fitted = _fit(panel["content_mm"], *cropped.size)
             page.insert_image(_rect(fitted), stream=stream.getvalue(), keep_proportion=True)
     return {"status": "passed", "authority": "image_bytes", "crop": crop, "placement_mm": fitted,
-            "source_sha256": source["binding"]["snapshot"]["sha256"], "resampling_of_source": False}
+            "source_sha256": source_sha256, "resampling_of_source": False}
 
 
 def _place_scientific(page: Any, pdf_path: Path, content: list[float], cell: list[float]) -> dict[str, Any]:

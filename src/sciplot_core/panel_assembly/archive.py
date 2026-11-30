@@ -94,18 +94,25 @@ def _summary(session: ProjectFileSession, document: dict[str, Any], solved: dict
 
 
 def _export(session: ProjectFileSession, document: dict[str, Any], solved: dict[str, Any],
-            selected: dict[str, tuple[AttachedProjectRepository, dict[str, Any]]], out: str) -> dict[str, Any]:
+            selected: dict[str, tuple[AttachedProjectRepository, dict[str, Any]]], out: str, *,
+            assets: dict[str, bytes]) -> dict[str, Any]:
     from sciplot_core.native_process import PersistentWorker
     from sciplot_core.plot_engine.managed_state import require_inputs
     from sciplot_core.project_lifecycle.capabilities import COMPATIBILITY_CAPABILITIES
     from sciplot_core.project_lifecycle.context import repository_scope
     from sciplot_core.project_store.runtime import project_runtime
 
-    from .export import _export_pdf, _native_mm, _place_scientific
+    from .archive_assets import asset_member_name
+    from .export import _export_pdf, _native_mm, _place_image_bytes, _place_scientific
     from .native import _reflow_managed_head
 
     def place(page: Any, panel: dict[str, Any], stage: Path) -> dict[str, Any]:
         token = panel["source"]["binding"]
+        if panel["source"]["kind"] == "archive_asset":
+            data = assets[asset_member_name(token["sha256"])]
+            evidence = _place_image_bytes(page, panel, data, media_type=token["media_type"],
+                                          source_sha256=token["sha256"])
+            return {**evidence, "authority": "same_project_saved_asset", "source": token}
         owner, sealed = selected[token["plot_id"]]
         root = owner.attachment.root
         # Panels only create disposable renderer files; the source authority is
