@@ -30,9 +30,10 @@ def original_rows(frame: pd.DataFrame, indices: list[int]) -> list[dict[str, Any
             for row in sorted(set(indices)) if 0 <= row < len(frame)]
 
 
-def source_table_catalog(source: Path, *, expected_sha256: str | None = None) -> dict[str, Any] | None:
+def source_table_catalog(source: Path, *, expected_sha256: str | None = None,
+                         read_path: Path | None = None) -> dict[str, Any] | None:
     """List every physical table without reading its measurement cells."""
-    observed = _source_table_catalog(source, expected_sha256)
+    observed = _source_table_catalog(source, expected_sha256, read_path=read_path)
     return observed[0] if observed is not None else None
 
 

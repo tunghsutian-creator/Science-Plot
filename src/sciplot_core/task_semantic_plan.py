@@ -151,8 +151,9 @@ def _coordinate_decisions(sources: list[dict[str, Any]], intent: dict[str, Any],
     return decisions, bindings, views
 
 
-def prepare_plan(paths: list[Path], intent: dict[str, Any], *, ftir_block_choice: bool = False) -> dict[str, Any]:
-    return _prepare_plan(paths, intent, ftir_block_choice=ftir_block_choice)
+def prepare_plan(paths: list[Path], intent: dict[str, Any], *, ftir_block_choice: bool = False,
+                 read_path: Path | None = None) -> dict[str, Any]:
+    return _prepare_plan(paths, intent, ftir_block_choice=ftir_block_choice, read_path=read_path)
 
 
 def prepare_verified_curve_plan(
@@ -165,19 +166,23 @@ def prepare_verified_curve_plan(
 
 def _prepare_plan(paths: list[Path], intent: dict[str, Any], *,
                   verified_pairs: list[dict[str, int]] | None = None,
-                  ftir_block_choice: bool = False) -> dict[str, Any]:
+                  ftir_block_choice: bool = False,
+                  read_path: Path | None = None) -> dict[str, Any]:
     from sciplot_core.source_inspection.semantic_evidence import inspect_semantic_tables
     from sciplot_core.task_semantic_selection import select_source_blocks, source_observation_scope
 
+    if read_path is not None and len(paths) != 1:
+        raise ValueError("A sealed source view belongs to one original attachment.")
     adapter = scientific_adapter(intent)
-    scope = source_observation_scope(paths, intent.get("selection"))
+    scope = source_observation_scope(paths, intent.get("selection"), read_path=read_path)
     sources = []
     for index, path in enumerate(paths):
         observed_sheets = scope[f"source:{index}"]["observed_sheets"] if scope is not None else None
         if observed_sheets == []:
             continue
         evidence = inspect_semantic_tables(path, rule_id=intent.get("rule_id"), sheets=observed_sheets,
-                                          ftir_response=intent["y"]["quantity"] if ftir_block_choice else None)
+                                          ftir_response=intent["y"]["quantity"] if ftir_block_choice else None,
+                                          read_path=read_path)
         if scope is not None and evidence["sha256"] != scope[f"source:{index}"]["sha256"]:
             raise ValueError("Source bytes changed after resolving table observation scope.")
         if not evidence["candidates"]:

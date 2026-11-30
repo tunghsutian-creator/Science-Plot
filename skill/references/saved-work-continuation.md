@@ -234,6 +234,38 @@ generation. The older `plot append --request` and `sciplot_project_file_append`
 interfaces accept a frozen Managed request for ordinary XY or registered
 rheology frequency sweeps. Use the saved request unchanged on retry.
 
+If the original moved, first read the archive itself:
+
+```bash
+sciplot project sources FILE.sciplot --json
+sciplot project sources FILE.sciplot --query QUERY.json --json
+sciplot plot append FILE.sciplot --request REQUEST.json --expected-generation GENERATION --json
+```
+
+Call `sciplot_project_file_sources` in MCP for the equivalent read. Start with
+`{}` for the catalog, then select by `source_id` and `sha256`. Add the exact
+`sheet` (or null for CSV/TSV) to see the original columns, blocks and rows.
+For the write, use `sciplot_project_file_append` with the same request body:
+
+```json
+{
+  "idempotency_key": "second-sheet-temperature",
+  "archived_source": {
+    "source_id": "<returned source_id>",
+    "sha256": "<returned sha256>",
+    "table_id": "<selected block candidate_id>",
+    "block_id": "<selected block block_id>"
+  },
+  "x": {"column_index": 0, "quantity": "temperature"},
+  "y": {"column_index": 1, "quantity": "heat_flow"}
+}
+```
+
+Use the actual zero-based physical column indices. Supply `unit` or
+`source_unit` only when the axis binding needs it. Reuse the exact body and
+key after a lost reply. Keep the source embedded; no separate workbook
+or reconstruction from a previously plotted series is needed.
+
 ### Check one saved curve against its original observations
 
 Use the exact layer ID from `plot open`'s `edit_targets` in a `.sciplot`.
