@@ -319,7 +319,9 @@ class FileProjectStore:
         with self._checked_locked(writer=True) as (io, current, checked):
             selected = current if generation is None else state.reachable(io, current, generation, checked=checked)
             entry = selected["sources"].get(source_id, {}).get(version)
-            if entry is None:
+            # A historical selection cannot introduce a later source or
+            # revive one no longer admitted by the current project.
+            if entry is None or current["sources"].get(source_id, {}).get(version) != entry:
                 raise ProjectStoreError("The explicit source identity/version is not in this project.")
             name = Path(entry.get("locator") or entry.get("logical") or "source.bin").name
             components = ("sources", source_id, version, name)
