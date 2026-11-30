@@ -6,6 +6,7 @@ from typing import Any, Literal
 
 from mcp.types import Tool, ToolAnnotations
 
+from sciplot_core.plot_document.schema import PROJECT_FILE_RULES
 from sciplot_core.studio_core.annotation_schema import annotation_operation_capabilities
 from sciplot_core.task_schema_compaction import compact_schema
 
@@ -43,8 +44,8 @@ _DAILY_CONTRACTS: dict[str, tuple[str, dict[str, Any], str]] = {
     "sciplot_project_file_append": (
         "request",
         {"type": "object", "required": ["idempotency_key", "template_definition", "data_binding", "rule_id", "storage"],
-         "properties": {"rule_id": {"const": "ordinary_xy"}, "storage": {"const": "project_store_v2"}}},
-        "Use the confirmed archive-supported Managed task's frozen managed_request from its task.json. Keep the request and idempotency_key unchanged on retry.",
+         "properties": {"rule_id": {"enum": list(PROJECT_FILE_RULES)}, "storage": {"const": "project_store_v2"}}},
+        "Use the confirmed ordinary XY or registered rheology frequency task's frozen managed_request from its task.json. Keep the request and idempotency_key unchanged on retry.",
     ),
 }
 

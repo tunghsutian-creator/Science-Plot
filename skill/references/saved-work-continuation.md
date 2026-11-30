@@ -231,7 +231,8 @@ Append modifies only the selected project file, preserves prior figures and
 revisions, and creates no export. For a lost reply, repeat the same command or
 resume the saved task with `--retry`. A new operation needs the current
 generation. The older `plot append --request` and `sciplot_project_file_append`
-interfaces still accept a previously frozen ordinary XY request.
+interfaces accept a frozen Managed request for ordinary XY or registered
+rheology frequency sweeps. Use the saved request unchanged on retry.
 
 ### Check one saved curve against its original observations
 
