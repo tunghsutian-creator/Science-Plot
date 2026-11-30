@@ -18,7 +18,7 @@ from sciplot_core.project_store.runtime import project_runtime
 from sciplot_core.source_tables.read_session import with_table_reads
 
 from .admission import admitted
-from .attachment_admission import scientific_sources
+from .attachment_admission import incoming_table_observation, scientific_sources
 from .context import repository_scope, transaction_path
 from .errors import EngineError
 from .head_observation import observe_plot_head
@@ -169,7 +169,8 @@ def add_project_file_series(path: Path, request: dict[str, Any], *, repository: 
                 raise EngineError("project_file_series_unsupported", "Adding a series requires the composed Managed runtime.")
             owner = repository.select(opened_owner.attachment)
             with owner.lease(root):
-                patch, plan_id, sha, selection = _patch(request, before, root, session.project_id)
+                with incoming_table_observation(owner, Path(request["source"]), expected_sha256=request.get("source_sha256")):
+                    patch, plan_id, sha, selection = _patch(request, before, root, session.project_id)
                 with scientific_sources(owner, patch):
                     if not apply:
                         _, diff, _, _ = prepare_current_update(root, before, patch)
