@@ -182,6 +182,30 @@ def test_prepare_without_curation_preserves_full_absolute_torque_source(
     assert output_points == source_points
 
 
+def test_explicit_torque_window_does_not_substitute_full_trace(tmp_path: Path):
+    source = tmp_path / "elapsed.csv"
+    points = ((0.0, 2.0), (1.0, 18.0), (2.0, 12.0))
+    _write_torque_source(source, points)
+    original = source.read_bytes()
+
+    def read_window(start, end):
+        return _read_torque_series(
+            source,
+            curation={"samples": [{
+                "source_path": str(source.resolve()),
+                "start_s": start,
+                "end_s": end,
+                "time_zero": "absolute",
+            }]},
+        )
+
+    assert read_window(0, 1).points == points[:2]
+    with pytest.raises(ValueError, match=r"\[4, 5\] s.*contains no acquired points"):
+        read_window(4, 5)
+    assert _read_torque_series(source).points == points
+    assert source.read_bytes() == original
+
+
 def test_torque_minutes_are_converted_before_second_based_curation(
     tmp_path: Path,
 ) -> None:

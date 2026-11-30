@@ -188,8 +188,10 @@ def _apply_torque_selection(
         if start_s <= x_value <= end_s
     ]
     if not selected:
-        selected = list(series.points)
-        start_s = selected[0][0]
+        raise ValueError(
+            f"Torque selection [{start_s:g}, {end_s:g}] s for {series.sample!r} "
+            "contains no acquired points."
+        )
     time_zero = selection.get("time_zero", "start_s")
     if time_zero == "absolute":
         zero = 0.0
