@@ -44,6 +44,10 @@ def _series(plan: dict[str, Any], figure_id: str) -> dict[tuple[str, str], dict[
     if len(matches) != 1 or len(matches[0].get("panels", [])) != 1:
         _unsupported("Editable TTS requires one exact single-panel figure.", figure_id=figure_id)
     panel, = matches[0]["panels"]
+    if not all(isinstance(panel.get(axis + "_label"), str) and panel[axis + "_label"].strip().endswith(f"({unit})")
+               for axis, unit in (("x", "rad/s"), ("y", "Pa"))):
+        _unsupported("Editable TTS currently requires the prepared axis declarations (rad/s) and (Pa).",
+                     figure_id=figure_id, panel_id=panel["id"])
     return {(panel["id"], prepared_series_id(index)): series for index, series in enumerate(panel["series"])}
 
 

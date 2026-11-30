@@ -163,7 +163,7 @@ def test_prepared_tts_requires_exact_original_bytes(tmp_path, changed):
     assert caught.value.reason_code == "managed_inputs_changed"
 
 
-@pytest.mark.parametrize("bad", ["coordinates", "result", "missing_ledger", "missing_shift"])
+@pytest.mark.parametrize("bad", ["coordinates", "result", "missing_ledger", "missing_shift", "units"])
 def test_prepared_tts_rejects_unverified_plan_lineage(tmp_path, bad):
     plan, plan_source, raw = _case(tmp_path / "original")
     if bad == "coordinates":
@@ -172,6 +172,8 @@ def test_prepared_tts_rejects_unverified_plan_lineage(tmp_path, bad):
         plan["transform_ledger"]["series"]["Master"]["series_1"]["result"] = "B"
     elif bad == "missing_shift":
         del plan["transform_ledger"]["series"]["Master"]["series_1"]["aT"]
+    elif bad == "units":
+        plan["figures"][1]["panels"][0]["y_label"] = "Storage modulus (kPa)"
     else:
         plan["transform_ledger"] = "Retained legacy description, no physical rows."
     target = Path(plan_source["path"])
