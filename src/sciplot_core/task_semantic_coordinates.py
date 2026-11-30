@@ -29,10 +29,11 @@ def coordinate_columns(columns: list[dict[str, Any]], block: dict[str, Any], coo
 
 def resolved_binding(bindings: list[dict[str, Any]], source: dict[str, Any], candidate: dict[str, Any], block: dict[str, Any]) -> dict[str, Any]:
     """Look up a literal binding; never choose a column or reconstruct intent."""
-    quantities = {role: candidate.get("curve_coordinates", {}).get(role, {}).get("quantity") for role in ("x", "y")}
+    curve = candidate.get("curve_coordinates", {})
     matches = [item for item in bindings if (item["source_path"], item["source_sha256"], item["table_id"], item["block_id"]) ==
                (source["path"], source["sha256"], candidate["candidate_id"], block["block_id"])
-               and all(value is None or item["quantities"][role] == value for role, value in quantities.items())]
+               and all(item["quantities"][role] == spec["quantity"]
+                       and item["coordinates"].get(role, {}).get("column_id") == spec["column_id"] for role, spec in curve.items())]
     if len(matches) != 1 or matches[0]["table_selection"] != block["table_selection"]:
         raise TaskControlError("semantic_resolved_binding_changed", "The frozen source/region binding does not match this plan. Revise this same uncommitted draft; no alternative source or column was inferred.")
     return matches[0]

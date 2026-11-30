@@ -40,7 +40,7 @@ def intent_schema() -> dict[str, Any]:
     response = {**coordinate, "properties": {**coordinate["properties"], "quantity_members": quantity_members_schema()}}
     return closed({"x": coordinate, "y": response, "secondary_y": secondary,
                    "curve_bindings": {"type": "array", "minItems": 1, "maxItems": 256, "uniqueItems": True,
-                                      "items": curve_binding_schema(), "description": "Exact original column pairs for every selected block and declared Y quantity; no shared X grid is inferred."},
+                                      "items": curve_binding_schema(), "description": "Exact original column pairs for every selected block; use distinct response columns for multiple curves of the same Y quantity, or one pair per quantity member on a shared axis."},
                    "rule_id": {"type": "string", "minLength": 1},
                    "source_context": {"type": "string", "minLength": 1, "maxLength": 2000,
                                       "description": "User-stated acquisition context, archived verbatim in source-bound provenance; it does not select an experiment or calculation."},

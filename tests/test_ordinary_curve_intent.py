@@ -316,3 +316,91 @@ def test_shared_quantity_append_requires_the_actual_declared_member(tmp_path):
     layer = figure_spec(candidate)['views'][0]['layers'][-1]
     assert layer['mapping_semantics']['y'] == 'loss_modulus'
     assert figure_spec(candidate)['scales'] == figure_spec(document)['scales']
+
+
+def shared_x_measurements(tmp_path):
+    source = tmp_path / "shared-x.csv"
+    source.write_text("Position_mm,Run_A_temperature_C,Run_B_temperature_C\n"
+                      "-2,80,90\n-1,85,94\n0,110,117\n1,85,94\n2,80,90\n")
+    intent = {"x": {"quantity": "distance", "source_unit": "mm"},
+              "y": {"quantity": "temperature", "source_unit": "C"},
+              "labels": ["Run A", "Run B"], "curve_bindings": [
+                  {"source_id": "source:0", "table_id": "table:0", "block_id": "block:0",
+                   "x_column_id": "column:0", "y_column_id": f"column:{column}", "y_quantity": "temperature"}
+                  for column in (1, 2)]}
+    return source, intent
+
+
+@pytest.mark.parametrize("problem", ["duplicate_response", "known_conflict"])
+def test_same_quantity_pairs_reject_duplicate_or_known_mismatched_response(tmp_path, problem):
+    source, intent = shared_x_measurements(tmp_path)
+    if problem == "duplicate_response":
+        # Keep the pair syntactically distinct so the physical response check explains the error.
+        intent["curve_bindings"][1].update(x_column_id="column:2", y_column_id="column:1")
+        with pytest.raises(ValueError, match="different Y column"):
+            prepare_plan([source], validate_intent(intent))
+    else:
+        source.write_text(source.read_text().replace("Run_B_temperature_C", "Storage Modulus"))
+        with pytest.raises(ValueError, match="no column was silently selected") as refused:
+            prepare_plan([source], validate_intent(intent))
+        assert any(column["quantity"] == "storage_modulus"
+                   for block in refused.value.issues[0]["source_blocks"] for column in block["available_columns"])
+
+
+def test_same_quantity_pairs_share_exact_raw_binding_and_original_rows(tmp_path):
+    source, intent = shared_x_measurements(tmp_path)
+    original = source.read_bytes()
+    request, document, ir = compose(tmp_path, source, intent)
+    [binding] = request["data_binding"]["data_sources"]
+    assert binding["path"] == str(source) and binding["sha256"] == file_sha256(source)
+    view, = figure_spec(document)["views"]
+    assert [layer["label"] for layer in view["layers"]] == intent["labels"]
+    assert {layer["y_scale"] for layer in view["layers"]} == {"scale:y"}
+    for layer, expected in zip(view["layers"], ([80, 85, 110, 85, 80], [90, 94, 117, 94, 90]), strict=True):
+        dataset = ir["datasets"][layer["dataset_id"]]
+        assert dataset["columns"]["x"]["values"] == [-2, -1, 0, 1, 2]
+        assert dataset["columns"]["y"]["values"] == expected
+        lineage, = dataset["provenance"]["sources"]
+        assert lineage["rows"] == [1, 2, 3, 4, 5]
+    assert source.read_bytes() == original
+
+
+def test_public_same_quantity_create_and_cold_exact_curve_traces(tmp_path, monkeypatch, capsys):
+    from sciplot_core.cli import main
+    from sciplot_core.project_lifecycle.project_file_summary import project_file_figure
+
+    source, intent = shared_x_measurements(tmp_path)
+    original, sha = source.read_bytes(), file_sha256(source)
+    intent_file, archive = tmp_path / "intent.json", tmp_path / "original.sciplot"
+    intent_file.write_text(json.dumps(intent))
+    monkeypatch.setattr("platformdirs.user_state_path", lambda _: tmp_path / "state")
+
+    def cli(*args):
+        status = main([*map(str, args), "--json"])
+        response = json.loads(capsys.readouterr().out)
+        assert status == 0, response
+        return response
+
+    saved = cli("task", "create", source, "--intent", intent_file, "--project-file", archive)["result"]
+    assert source.read_bytes() == original
+    source.unlink()
+    moved = archive.rename(tmp_path / "cold.sciplot")
+    with project_file_figure(moved, saved["plot_id"]) as (session, _, document):
+        [binding] = document["scientific"]["data_sources"]
+        assert binding["sha256"] == sha and binding["path"] == str(source)
+        [store_source_id] = session.store.snapshot()["sources"]
+        assert session.store.resolve_source(store_source_id, sha).read_bytes() == original
+        [view] = figure_spec(document)["views"]
+        assert [layer["label"] for layer in view["layers"]] == intent["labels"]
+        assert {layer["y_scale"] for layer in view["layers"]} == {"scale:y"}
+    for column, (layer, values) in enumerate(zip(view["layers"], ([80, 85, 110, 85, 80], [90, 94, 117, 94, 90]),
+                                                strict=True), 1):
+        trace = cli("plot", "open", moved, "--figure", saved["plot_id"], "--scope", "curve_trace",
+                    "--target-id", layer["id"], "--point-start", "0", "--point-end", "5", "--direct")
+        assert trace["point_count"] == 5
+        assert trace["coordinates"]["x"]["original"]["column_index"] == 0
+        assert trace["coordinates"]["y"]["original"]["column_index"] == column
+        assert [point["original"]["x"] for point in trace["points"]] == [
+            {"row_index": row, "value": value} for row, value in enumerate([-2, -1, 0, 1, 2], 1)]
+        assert [point["original"]["y"] for point in trace["points"]] == [
+            {"row_index": row, "value": value} for row, value in enumerate(values, 1)]
