@@ -4,6 +4,7 @@ from copy import deepcopy
 from typing import Any
 
 from sciplot_core.plot_document.errors import fail
+from sciplot_core.plot_document.prepared_tts import prepared_tts_reference
 from sciplot_core.style_values import managed_color as _color, physical_size_points as _points
 
 from .managed import validate_managed
@@ -30,8 +31,18 @@ def compile_document(document: Any, datasets: dict[str, dict[str, Any]] | None =
         datasets = document["scientific"]["provenance"].get("datasets")
     if not isinstance(datasets, dict) or not datasets or "kind" in datasets:
         fail("managed_datasets_unresolved", "Resolve the sealed scientific dataset payload before compilation.", "/scientific/provenance/datasets", "resolved_datasets")
-    expected_ids = {source["source_id"] for source in document["scientific"]["data_sources"]}
-    expected_ids.update(node["output"] for node in document["scientific"]["transforms"])
+    science = document["scientific"]
+    prepared = prepared_tts_reference(science["provenance"].get("binding", {}))
+    if prepared is None:
+        expected_ids = {source["source_id"] for source in science["data_sources"]}
+        expected_ids.update(node["output"] for node in science["transforms"])
+    else:
+        expected_ids = {item["dataset_id"] for item in prepared["curves"].values()}
+    if prepared is not None:
+        for layer_id, item in prepared["curves"].items():
+            if "y_error" in datasets.get(item["dataset_id"], {}).get("columns", {}):
+                fail("prepared_tts_trace_unsupported", "Editable FigureSpec cannot yet represent symmetric point errors; keep the native suite.",
+                     "/datasets", "prepared_uncertainty", layer_id=layer_id, figure_id=prepared["figure_id"])
     if set(datasets) != expected_ids:
         fail("managed_dataset_membership", "Resolved datasets must equal the declared source and transform outputs.", "/datasets", "exact_membership")
     stored = document["scientific"]["provenance"].get("datasets")

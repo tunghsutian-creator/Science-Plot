@@ -3,6 +3,7 @@
 from typing import Any
 
 from sciplot_core.plot_document.dependency import validate_dependency_graph
+from sciplot_core.plot_document.prepared_tts import prepared_tts_reference
 
 from .datasets import dataset_hash
 from .schema import ordered_nodes
@@ -11,10 +12,25 @@ from .schema import ordered_nodes
 def dependency_graph(document: dict[str, Any], datasets: dict[str, dict[str, Any]]) -> dict[str, Any]:
     sources = document["scientific"]["data_sources"]
     owners = {source["source_id"]: "source:" + source["source_id"] for source in sources}
-    nodes = [{"id": owners[source["source_id"]], "kind": "source", "dependencies": [],
-              "parameters": {"source_sha256": source["sha256"], "table_selection": source["table_selection"]},
-              "version": "source-snapshot-1", "content_hash": dataset_hash(datasets[source["source_id"]])}
-             for source in sources]
+    prepared = prepared_tts_reference(document["scientific"]["provenance"].get("binding", {}))
+    if prepared is None:
+        nodes = [{"id": owners[source["source_id"]], "kind": "source", "dependencies": [],
+                  "parameters": {"source_sha256": source["sha256"], "table_selection": source["table_selection"]},
+                  "version": "source-snapshot-1", "content_hash": dataset_hash(datasets[source["source_id"]])}
+                 for source in sources]
+    else:
+        nodes = [{"id": owners[source["source_id"]], "kind": "source", "dependencies": [],
+                  "parameters": {"source_sha256": source["sha256"]}, "version": "prepared-source-bytes-1",
+                  "content_hash": source["sha256"]} for source in sources]
+        for member in prepared["curves"].values():
+            name = member["dataset_id"]
+            owner = "prepared:" + name
+            nodes.append({"id": owner, "kind": "transform",
+                          "dependencies": [owners[prepared["plan_source_id"]], owners[member["original_source_id"]]],
+                          "parameters": {"figure_id": prepared["figure_id"], "panel_id": member["panel_id"],
+                                         "series_id": member["series_id"], "operation": "read_supplied_coordinates"},
+                          "version": "prepared-tts-coordinates-1", "content_hash": dataset_hash(datasets[name])})
+            owners[name] = owner
     for node in ordered_nodes(document["scientific"]["transforms"], list(owners)):
         identifier = "transform:" + node["id"]
         nodes.append({"id": identifier, "kind": "transform", "dependencies": [owners[name] for name in node["inputs"]],

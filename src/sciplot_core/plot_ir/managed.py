@@ -6,6 +6,7 @@ from typing import Any
 from sciplot_core.plot_document import instantiate_template, seal_document, validate_binding, validate_document, validate_theme
 from sciplot_core.plot_document.errors import fail
 from sciplot_core.plot_document.patch import apply_patch
+from sciplot_core.plot_document.prepared_tts import PREPARED_TTS_RULE, prepared_tts_reference
 from sciplot_core.plot_document.schema import IDENTIFIER, closed
 from sciplot_core.plot_document.validation import validate_wire
 from sciplot_core.plot_transforms.schema import ordered_nodes
@@ -22,9 +23,15 @@ def validate_managed(document: Any) -> dict[str, Any]:
         "template_id": IDENTIFIER, "rule_id": IDENTIFIER, "executors": {"type": "object", "propertyNames": IDENTIFIER,
         "additionalProperties": {"type": "object"}}}, ["kind", "schema_version", "template_id", "executors"]), code="managed_model_invalid")
     scientific = result["scientific"]
+    binding_provenance = scientific["provenance"].get("binding", {})
+    prepared = prepared_tts_reference(binding_provenance)
+    rule = marker.get("rule_id")
+    if rule == PREPARED_TTS_RULE and prepared is None or prepared is not None and rule not in (None, PREPARED_TTS_RULE):
+        fail("prepared_tts_reference_invalid", "Prepared TTS authority must match its exact reference.",
+             "/scientific/provenance/managed", "prepared_rule")
     validate_binding({"kind": "sciplot_binding", "schema_version": 1, "template_id": marker["template_id"],
         "data_sources": scientific["data_sources"], "slots": scientific["mappings"], "transforms": scientific["transforms"],
-        "guards": scientific["guards"], "provenance": {}})
+        "guards": scientific["guards"], "provenance": {"prepared_tts": prepared} if prepared is not None else {}})
     ordered_nodes(scientific["transforms"], [source["source_id"] for source in scientific["data_sources"]])
     if scientific["guards"]:
         fail("managed_guard_unsupported", "Custom scientific guards require an implemented executor.", "/scientific/guards", "supported_guards")
@@ -36,14 +43,22 @@ def validate_managed(document: Any) -> dict[str, Any]:
             fail("managed_unused_transform", "Managed documents cannot retain unreferenced scientific transforms.", "/scientific/transforms", "used_dependency")
         needed.update(node["inputs"])
     unused = [source["source_id"] for source in scientific["data_sources"] if source["source_id"] not in needed]
-    if unused:
+    if prepared is None and unused:
         fail("managed_unused_source", "Only sources used by the plot's dependency graph may be bound.", "/scientific/data_sources", "used_dependency", unused=unused)
-    if any("table_selection" not in source for source in scientific["data_sources"]):
+    if prepared is None and any("table_selection" not in source for source in scientific["data_sources"]):
         fail("managed_table_selection_required", "Managed sources require explicit original table regions.", "/scientific/data_sources", "explicit_region")
     from .figure_document import is_figure, validate_figure_document
 
     if is_figure(result):
-        validate_figure_document(result)
+        spec = validate_figure_document(result)
+        if prepared is not None:
+            layers = {layer["id"]: layer for view in spec["views"] for layer in view["layers"]}
+            if any(layers[identifier]["role"] != entry["role"] for identifier, entry in prepared["curves"].items()):
+                fail("prepared_tts_reference_invalid", "A prepared layer cannot change its scientific role.",
+                     "/scientific/provenance/figure_spec", "prepared_role")
+    elif prepared is not None:
+        fail("prepared_tts_reference_invalid", "Prepared TTS needs an editable FigureSpec.",
+             "/scientific/provenance/figure_spec", "prepared_figure")
     else:
         validate_wire(result["presentation"]["layout"], layout_schema(), code="managed_layout_invalid")
     return result

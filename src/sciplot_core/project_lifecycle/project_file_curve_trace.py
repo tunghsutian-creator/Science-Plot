@@ -1,10 +1,12 @@
 """Read one curve's original observations from sealed project data."""
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, NoReturn
 
 from sciplot_core.plot_engine.content_store import resolve_provenance_value
 from sciplot_core.plot_document.schema import PROJECT_FILE_RULES
+from sciplot_core.plot_document.prepared_tts import PREPARED_TTS_RULE
 from sciplot_core.plot_engine.original_coordinate import coordinate_origins
 from sciplot_core.plot_ir.figure_document import figure_spec
 
@@ -56,9 +58,43 @@ def _coordinate(document: dict[str, Any], datasets: dict[str, Any], mapping: dic
         _unavailable()
 
 
+def _prepared_coordinates(document: dict[str, Any], datasets: dict[str, Any], layer_id: str,
+                          evidence: dict[str, Any]) -> tuple[dict[str, Any], Callable[[int], dict[str, Any]], int, dict[str, Any]]:
+    rows = evidence["ordered_rows"]
+    science = document["scientific"]
+    dataset = datasets[science["mappings"][layer_id]["x"]["source_id"]]
+    original, = dataset["provenance"]["sources"]
+    source = next(source for source in science["data_sources"] if source["source_id"] == original["source_id"])
+    cols, selection = dataset["columns"], original["table_selection"]
+    coordinates = {}
+    for axis, name in (("x", "omega"), ("y", "Gp")):
+        raw, mapped = cols[name], cols[axis]
+        transforms = ([{"operation": "supplied_tts_shift", "aT": evidence["aT"]}]
+                      if axis == "x" and "aT" in evidence else [])
+        coordinates[axis] = {"original": {"source_id": source["source_id"], "file_name": Path(source["path"]).name,
+                            "sha256": source["sha256"], "table_selection": selection,
+                            "column_index": original["column_indices"][name], "column_label": raw["label"],
+                            "unit": raw["unit"], "row_start": selection["data_start_row"], "row_end": selection["data_end_row"]},
+                            "mapped": {"column_id": axis, "column_label": mapped["label"], "unit": mapped["unit"],
+                                       "transforms": transforms}}
+
+    def point(index: int) -> dict[str, Any]:
+        result = {"point_index": index, "original": {
+            axis: {"row_index": rows[index], "value": cols[name]["values"][index]}
+            for axis, name in (("x", "omega"), ("y", "Gp"))},
+            "mapped": {axis: cols[axis]["values"][index] for axis in ("x", "y")},
+            "temperature_C": cols["temperature"]["values"][index]}
+        if "y_error" in cols:
+            result["supplied_y_error"] = cols["y_error"]["values"][index]
+        return result
+
+    return coordinates, point, len(rows), {"prepared_tts": {key: value for key, value in evidence.items() if key != "ordered_rows"}}
+
+
 def read_curve_trace(session: ProjectFileSession, owner: AttachedProjectRepository,
                      document: dict[str, Any], selector: dict[str, Any]) -> dict[str, Any]:
-    if document["scientific"]["provenance"]["managed"].get("rule_id") not in PROJECT_FILE_RULES:
+    rule = document["scientific"]["provenance"]["managed"].get("rule_id")
+    if rule not in (*PROJECT_FILE_RULES, PREPARED_TTS_RULE):
         _unavailable()
     layer_id = selector["target"]
     layers = {layer["id"]: layer for view in figure_spec(document)["views"] for layer in view["layers"]}
@@ -72,28 +108,33 @@ def read_curve_trace(session: ProjectFileSession, owner: AttachedProjectReposito
     root = owner.attachment.root
     with repository_scope(owner), owner.query_scope(root):
         datasets = resolve_provenance_value(root, document, "datasets")
-        binding = resolve_provenance_value(root, document, "binding")
+        if rule == PREPARED_TTS_RULE:
+            prepared = resolve_provenance_value(root, document, "prepared_tts_trace")
+            coordinates, point, count, extra = _prepared_coordinates(document, datasets, layer_id, prepared[layer_id])
+        else:
+            binding = resolve_provenance_value(root, document, "binding")
     science = document["scientific"]
-    coordinates_document = {**document, "scientific": {**science, "provenance": {"binding": binding}}}
     mapping = science["mappings"][layer_id]
-    axes = {axis: _coordinate(coordinates_document, datasets, mapping, layer, axis) for axis in ("x", "y")}
-    count = len(axes["x"][2])
-    if len(axes["y"][2]) != count:
-        _unavailable()
+    if rule != PREPARED_TTS_RULE:
+        coordinates_document = {**document, "scientific": {**science, "provenance": {"binding": binding}}}
+        axes = {axis: _coordinate(coordinates_document, datasets, mapping, layer, axis) for axis in ("x", "y")}
+        count = len(axes["x"][2])
+        if len(axes["y"][2]) != count:
+            _unavailable()
+        coordinates, extra = {axis: record[0] for axis, record in axes.items()}, {}
 
-    def point(index: int) -> dict[str, Any]:
-        return {"point_index": index,
-                "original": {axis: {"row_index": info["original"]["row_start"] + index,
-                                    "value": observed[offset + index]}
-                             for axis, (info, observed, _, offset) in axes.items()},
-                "mapped": {axis: values[index] for axis, (_, _, values, _) in axes.items()}}
+        def point(index: int) -> dict[str, Any]:
+            return {"point_index": index,
+                    "original": {axis: {"row_index": info["original"]["row_start"] + index,
+                                        "value": observed[offset + index]}
+                                 for axis, (info, observed, _, offset) in axes.items()},
+                    "mapped": {axis: values[index] for axis, (_, _, values, _) in axes.items()}}
 
     result = {"kind": "sciplot_project_file_curve_trace", "version": 1, "read_only": True,
               "project_id": session.project_id, "generation": session.opened_generation,
               "plot_id": document["plot_id"], "revision": document["revision"], "layer_id": layer_id,
               "sample": mapping["sample"], "point_count": count,
-              "coordinates": {axis: record[0] for axis, record in axes.items()},
-              "first": point(0), "last": point(count - 1)}
+              "coordinates": coordinates, "first": point(0), "last": point(count - 1), **extra}
     if "point_start" in selector:
         start, end = selector["point_start"], selector["point_end"]
         if end > count:
