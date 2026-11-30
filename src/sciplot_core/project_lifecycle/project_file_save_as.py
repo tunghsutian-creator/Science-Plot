@@ -9,7 +9,13 @@ from typing import Any, NamedTuple
 
 from sciplot_core.foundation.json_io import read_json_object
 from sciplot_core.foundation.research_destination import require_data_destination
-from sciplot_core.panel_assembly.archive_assets import asset_member_name, validate_asset_payload
+from sciplot_core.panel_assembly.archive_assets import (
+    ASSET_PREFIX,
+    MAX_ASSET_BYTES,
+    MAX_LAYOUT_ASSET_BYTES,
+    asset_member_name,
+    validate_asset_payload,
+)
 from sciplot_core.panel_assembly.document import archive_figure_binding, validate_and_resolve
 from sciplot_core.panel_assembly.schema import ARCHIVE_LAYOUT_MEMBER
 from sciplot_core.plot_backends.figure_plan import capability_profile
@@ -204,7 +210,7 @@ def _check_archive_inventory(session: ProjectFileSession, snapshot: dict[str, An
         Path(path).relative_to(session.store.root / ".sciplot_store").as_posix(): match[1]
         for command in commands
         for logical, path in command.get("staged_paths", {}).items()
-        if (match := re.fullmatch(r"\.sciplot_assembly/assets/([a-f0-9]{64})", logical))
+        if (match := re.fullmatch(re.escape(ASSET_PREFIX) + r"([a-f0-9]{64})", logical))
     }
     for name, sha in inventory.items():
         if (name in _STORE_DESCRIPTORS or _STORE_STATE.fullmatch(name) or views.get(name) == sha
@@ -277,22 +283,41 @@ def _read_layout(source: ProjectFileSession, snapshot: dict[str, Any]
         layout, _ = validate_and_resolve(json.loads(raw), archive=True)
     except (TypeError, ValueError) as exc:
         raise _unsupported("The archive layout is not valid.") from exc
+    bindings: dict[str, dict[str, Any]] = {}
     assets: dict[str, bytes] = {}
-    for panel in layout["panels"]:
-        ref = panel["source"]
-        if ref["kind"] != "archive_asset":
-            continue
-        binding = ref["binding"]
-        try:
+    try:
+        sizes = []
+        for panel in layout["panels"]:
+            ref = panel["source"]
+            if ref["kind"] != "archive_asset":
+                continue
+            binding = ref["binding"]
             sha = binding["sha256"]
             name = asset_member_name(sha)
-            if snapshot["files"].get(name, {}).get("sha256") != sha:
-                raise ValueError("Missing or changed archived panel asset.")
-            if name not in assets:
-                assets[name] = source.store.read_bytes(name, generation=source.opened_generation)
-            validate_asset_payload(assets[name], binding)
-        except (OSError, ValueError) as exc:
-            raise _unsupported("A layout panel asset is missing or does not match its saved binding.") from exc
+            if name in bindings:
+                if bindings[name] != binding:
+                    raise ValueError("Conflicting bindings for one archived panel asset.")
+                continue
+            bindings[name] = binding
+            entry = snapshot["files"].get(name, {})
+            size = entry.get("size", 0)
+            if entry.get("sha256") != sha or not 0 < size <= MAX_ASSET_BYTES:
+                raise ValueError("Missing, changed or oversized archived panel asset.")
+            sizes.append(size)
+        if sum(sizes) > MAX_LAYOUT_ASSET_BYTES:
+            raise ValueError("Embedded panels exceed the layout asset size limit.")
+        if bindings:
+            observed = source.store.observe_members(
+                tuple(sorted(bindings)), generation=source.opened_generation, projection=False,
+            ).members
+            for name, binding in bindings.items():
+                data = observed[name].data
+                if data is None:
+                    raise ValueError("The archived panel asset is missing.")
+                validate_asset_payload(data, binding)
+                assets[name] = data
+    except (OSError, ValueError) as exc:
+        raise _unsupported("A layout panel asset is missing or does not match its saved binding.") from exc
     return layout, assets
 
 
