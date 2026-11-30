@@ -1,4 +1,4 @@
-"""Bind only the exact staged Save As source copies for independent local reads."""
+"""Bind only exact staged local source copies for an independent new project."""
 
 from sciplot_core.project_commands import ProjectCommand
 from . import state
@@ -7,6 +7,8 @@ from .repository import FileProjectStore
 
 SAVE_AS_ADAPTER = "managed_save_as_v1"
 FILE_SAVE_AS_ADAPTER = "project_file_save_as_v1"
+FILE_MANAGED_GROUP_ADAPTER = "project_file_managed_group_v1"
+_ARCHIVE_COPY_CONTEXTS = {FILE_SAVE_AS_ADAPTER: "save_as", FILE_MANAGED_GROUP_ADAPTER: "managed_group"}
 
 
 def bind_staged_source_copies(store: FileProjectStore, command: ProjectCommand) -> None:
@@ -16,22 +18,24 @@ def bind_staged_source_copies(store: FileProjectStore, command: ProjectCommand) 
     This is only the host locator binding; source IDs, versions and bytes still
     enter the new Store's canonical generation through the existing publisher.
     """
-    adapter = command.to_payload()["request"].get("adapter")
+    request = command.to_payload()["request"]
+    adapter = request.get("adapter")
+    context = _ARCHIVE_COPY_CONTEXTS.get(adapter, "save_as")
     with store._locked(allow_pending=True, writer=True) as (io, current):
         record = state.command(io, command.key, command.command_digest)
         if (record is None or record["phase"] not in {"needs_review", "accepted"}
                 or record.get("metadata") != command.to_payload()
-                or adapter not in {SAVE_AS_ADAPTER, FILE_SAVE_AS_ADAPTER}
-                or record["metadata"]["request"].get("save_as", {}).get("destination") != str(store.root)
+                or adapter not in {SAVE_AS_ADAPTER, *_ARCHIVE_COPY_CONTEXTS}
+                or request.get(context, {}).get("destination") != str(store.root)
                 or record["project_id"] != current["project_id"]
                 or record["generation"] != current["generation"]):
-            raise ProjectConflict("Only the exact prepared Save As can bind its local source copies.")
+            raise ProjectConflict("Only the exact prepared project creation can bind its local source copies.")
         frozen = state.sealed_draft(io, record)
         record_sources = frozen.get("sources")
         if (not isinstance(record_sources, dict) or not record_sources
                 or current["sources"] or current["commands"]
-                or adapter == FILE_SAVE_AS_ADAPTER and current["files"]):
-            raise ProjectConflict("Save As source copies belong only to this new empty project.")
+                or adapter in _ARCHIVE_COPY_CONTEXTS and current["files"]):
+            raise ProjectConflict("Copied originals belong only to this new empty project.")
         versions = {}
         for identity, entries in record_sources.items():
             if adapter == SAVE_AS_ADAPTER and len(entries) != 1:
@@ -41,7 +45,7 @@ def bind_staged_source_copies(store: FileProjectStore, command: ProjectCommand) 
             versions[identity] = {}
             for version, entry in entries.items():
                 if entry["source_id"] != identity or entry["sha256"] != version:
-                    raise ProjectConflict("A Save As source lost its exact version identity.")
+                    raise ProjectConflict("A copied original lost its exact version identity.")
                 io.get(entry)
                 versions[identity][version] = entry["sha256"]
         binding = {"versions": versions}

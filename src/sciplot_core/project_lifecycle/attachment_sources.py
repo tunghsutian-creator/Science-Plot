@@ -5,10 +5,11 @@ from collections.abc import Iterator
 import hashlib
 import os
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 from sciplot_core.project_commands import PreparedSource
-from sciplot_core.project_store.io import read_file
+from sciplot_core.project_store.io import STORE, read_file
 from sciplot_core.project_store.repository import FileProjectStore
 from sciplot_core.project_store.runtime import ProjectSourceResolver
 from .errors import EngineError
@@ -96,6 +97,21 @@ def prepared_sources(store: FileProjectStore, sources: Iterable[dict[str, Any]],
                 data, mode = _read_source(actual, version)
         result.append(PreparedSource(identity, literal, version, data, tuple(sorted(aliases)), mode))
     return tuple(result)
+
+
+@contextmanager
+def prepared_source_views(store: FileProjectStore, sources: tuple[PreparedSource, ...]) -> Iterator[tuple[dict[str, str], ...]]:
+    """Expose admitted byte copies to first binding, not as persistent locators."""
+    with TemporaryDirectory(prefix=".sealed-source-views-", dir=store.root / STORE) as temporary:
+        pending: list[dict[str, str]] = []
+        for ordinal, source in enumerate(sources):
+            path = Path(temporary) / (str(ordinal) + Path(source.locator).suffix)
+            with path.open("xb") as stream:
+                stream.write(source.data)
+            path.chmod(0o400)
+            pending.extend({"path": source.locator, "sha256": source.version, "source_id": alias, "actual": str(path)}
+                           for alias in source.aliases)
+        yield tuple(pending)
 
 
 class AttachmentSourceResolver(ProjectSourceResolver):
