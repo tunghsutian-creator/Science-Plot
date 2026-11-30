@@ -10380,7 +10380,15 @@
       "tests/test_project_file_save_as.py::test_native_saved_edits_can_be_forked_without_copying_exact_review_artifacts",
       "tests/test_project_file_add_series.py::test_instrument_series_replacement_preserves_literal_test_and_result",
       "tests/test_project_file_save_as.py::test_save_as_rebinds_current_layout_in_the_independent_baseline",
-      "tests/test_project_file_save_as.py::test_save_as_rejects_stale_and_malformed_layout_without_a_destination"
+      "tests/test_project_file_save_as.py::test_save_as_rejects_stale_and_malformed_layout_without_a_destination",
+      "tests/test_data_mapping_transformations.py::test_raw_mapping_delimiter_ignores_separators_inside_quoted_fields",
+      "tests/test_figure_backend_native.py::test_native_compiles_and_exports_independent_band_with_real_bounds",
+      "tests/test_mechanical_source_facts.py::test_instrument_tensile_report_normalizes_declared_units_and_retains_inputs",
+      "tests/test_project_file_append.py::test_public_append_from_unused_archived_worksheet_after_move",
+      "tests/test_project_store_preconditions.py::test_moved_project_sources_discovers_unplotted_sheet_without_original",
+      "tests/test_project_store_preconditions.py::test_resolve_source_requires_membership_in_selected_generation",
+      "tests/test_rheology_sweep_domain.py::test_frequency_reader_uses_each_instrument_interval_columns_and_units",
+      "tests/test_torque_source_contract.py::test_explicit_torque_window_does_not_substitute_full_trace"
     ],
     "private": [
       "tests/test_delivery_recovery_native.py::test_visible_native_style_recovery_then_normal_project_delivery",
@@ -20545,7 +20553,14 @@
       "tests/test_task_error_feedback.py::test_cli_shareable_task_diagnostic_keeps_only_fixed_facts_and_does_not_write",
       "tests/test_managed_delivery.py::test_standalone_file_paper_request_refuses_before_allocating_checkpoint",
       "tests/test_project_file_save_as.py::test_save_as_rebinds_current_layout_in_the_independent_baseline",
-      "tests/test_project_file_save_as.py::test_save_as_rejects_stale_and_malformed_layout_without_a_destination"
+      "tests/test_project_file_save_as.py::test_save_as_rejects_stale_and_malformed_layout_without_a_destination",
+      "tests/test_data_mapping_transformations.py::test_raw_mapping_delimiter_ignores_separators_inside_quoted_fields",
+      "tests/test_mechanical_source_facts.py::test_instrument_tensile_report_normalizes_declared_units_and_retains_inputs",
+      "tests/test_project_file_append.py::test_public_append_from_unused_archived_worksheet_after_move",
+      "tests/test_project_store_preconditions.py::test_moved_project_sources_discovers_unplotted_sheet_without_original",
+      "tests/test_project_store_preconditions.py::test_resolve_source_requires_membership_in_selected_generation",
+      "tests/test_rheology_sweep_domain.py::test_frequency_reader_uses_each_instrument_interval_columns_and_units",
+      "tests/test_torque_source_contract.py::test_explicit_torque_window_does_not_substitute_full_trace"
     ],
     "comprehensive": [
       "tests/test_annotation_operations_native.py::test_initial_crop_can_be_reviewed_and_exported_without_regeneration",
@@ -21094,7 +21109,8 @@
       "tests/test_project_file_add_series.py::test_native_replace_series_preserves_other_layers_and_sealed_originals",
       "tests/test_project_file_save_as.py::test_native_saved_edits_can_be_forked_without_copying_exact_review_artifacts",
       "tests/test_project_file_append.py::test_saved_same_archive_assembly_exports_exact_native_figures",
-      "tests/test_project_file_add_series.py::test_instrument_series_replacement_preserves_literal_test_and_result"
+      "tests/test_project_file_add_series.py::test_instrument_series_replacement_preserves_literal_test_and_result",
+      "tests/test_figure_backend_native.py::test_native_compiles_and_exports_independent_band_with_real_bounds"
     ]
   },
   "private_failure_responsibilities": [
