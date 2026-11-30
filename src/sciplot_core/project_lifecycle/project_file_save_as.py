@@ -9,6 +9,7 @@ from typing import Any, NamedTuple
 
 from sciplot_core.foundation.json_io import read_json_object
 from sciplot_core.foundation.research_destination import require_data_destination
+from sciplot_core.panel_assembly.archive_assets import asset_member_name, validate_asset_payload
 from sciplot_core.panel_assembly.document import archive_figure_binding, validate_and_resolve
 from sciplot_core.panel_assembly.schema import ARCHIVE_LAYOUT_MEMBER
 from sciplot_core.plot_backends.figure_plan import capability_profile
@@ -185,7 +186,8 @@ def _require_known_members(session: ProjectFileSession, entry: dict[str, Any], m
 
 
 def _check_archive_inventory(session: ProjectFileSession, snapshot: dict[str, Any],
-                             members: list[tuple[dict[str, Any], _Captured]], recorded_edits: list[_RecordedEdit]) -> None:
+                             members: list[tuple[dict[str, Any], _Captured]], recorded_edits: list[_RecordedEdit],
+                             commands: tuple[dict[str, Any], ...]) -> None:
     """Rule out hidden native runs and assets outside the logical generation."""
     current_ir = {entry["id"]: captured.ir_hash for entry, captured in members}
     views = {f"sources/{identity}/{version}/{Path(row['locator']).name}": version
@@ -196,9 +198,17 @@ def _check_archive_inventory(session: ProjectFileSession, snapshot: dict[str, An
     current = {f"semantic-derived/{identity}/output/artifacts/{ir}" for identity, ir in current_ir.items()}
     past = {path for edit in recorded_edits if edit.artifact not in current
             for path in _recorded_artifacts(session, inventory, edit)}
+    # Save As itself can leave sealed staging views for its committed writes.
+    # Match those exact receipt paths, not arbitrary files in the asset namespace.
+    staged_assets = {
+        Path(path).relative_to(session.store.root / ".sciplot_store").as_posix(): match[1]
+        for command in commands
+        for logical, path in command.get("staged_paths", {}).items()
+        if (match := re.fullmatch(r"\.sciplot_assembly/assets/([a-f0-9]{64})", logical))
+    }
     for name, sha in inventory.items():
         if (name in _STORE_DESCRIPTORS or _STORE_STATE.fullmatch(name) or views.get(name) == sha
-                or previews.get(name) == sha or name in past):
+                or previews.get(name) == sha or staged_assets.get(name) == sha or name in past):
             continue
         if name.startswith("semantic-derived/"):
             identity, _, rest = name.removeprefix("semantic-derived/").partition("/")
@@ -213,16 +223,16 @@ def _check_archive_inventory(session: ProjectFileSession, snapshot: dict[str, An
 
 
 def _read_members(session: ProjectFileSession, snapshot: dict[str, Any], index: dict[str, Any],
-                  recorded_edits: list[_RecordedEdit]
-                  ) -> list[tuple[dict[str, Any], _Captured]]:
+                  recorded_edits: list[_RecordedEdit], assets: dict[str, bytes],
+                  commands: tuple[dict[str, Any], ...]) -> list[tuple[dict[str, Any], _Captured]]:
     if (not index["attachments"] or session.store.locations or set(snapshot["locators"]) != {""}
             or any(snapshot.get(key) for key in ("history_resources", "input_resources", "retired_namespace_prefixes"))
             or any(record["phase"] not in _TERMINAL or record.get("artifact_paths") or record.get("native_workspace")
-                   for record in session.store.commands())):
+                   for record in commands)):
         raise _unsupported("Use an archive containing committed, internally owned figures only; finish any pending work first.")
     names: dict[str, list[str]] = defaultdict(list)
     for file in snapshot["files"]:
-        if file in {INDEX, ARCHIVE_LAYOUT_MEMBER}:
+        if file in {INDEX, ARCHIVE_LAYOUT_MEMBER} or file in assets:
             continue
         namespace, sep, name = file.removeprefix(".sciplot_semantic/").partition("/")
         if not file.startswith(".sciplot_semantic/") or not sep or namespace not in index["attachments"]:
@@ -258,30 +268,49 @@ def _read_members(session: ProjectFileSession, snapshot: dict[str, Any], index: 
     return result
 
 
-def _read_layout(source: ProjectFileSession, snapshot: dict[str, Any],
-                 members: list[tuple[dict[str, Any], _Captured]]) -> dict[str, Any] | None:
+def _read_layout(source: ProjectFileSession, snapshot: dict[str, Any]
+                 ) -> tuple[dict[str, Any] | None, dict[str, bytes]]:
     if ARCHIVE_LAYOUT_MEMBER not in snapshot["files"]:
-        return None
+        return None, {}
     try:
         raw = source.store.read_bytes(ARCHIVE_LAYOUT_MEMBER, generation=source.opened_generation)
         layout, _ = validate_and_resolve(json.loads(raw), archive=True)
     except (TypeError, ValueError) as exc:
         raise _unsupported("The archive layout is not valid.") from exc
-    bindings = {entry["plot_id"]: archive_figure_binding(source.project_id, captured.document)
-                for entry, captured in members}
+    assets: dict[str, bytes] = {}
     for panel in layout["panels"]:
-        bound = panel["source"]["binding"]
-        if bindings.get(bound["plot_id"]) != bound:
-            raise _unsupported("A layout panel no longer matches its figure. Inspect the layout and explicitly rebind it before copying.")
-    return layout
+        ref = panel["source"]
+        if ref["kind"] != "archive_asset":
+            continue
+        binding = ref["binding"]
+        try:
+            sha = binding["sha256"]
+            name = asset_member_name(sha)
+            if snapshot["files"].get(name, {}).get("sha256") != sha:
+                raise ValueError("Missing or changed archived panel asset.")
+            if name not in assets:
+                assets[name] = source.store.read_bytes(name, generation=source.opened_generation)
+            validate_asset_payload(assets[name], binding)
+        except (OSError, ValueError) as exc:
+            raise _unsupported("A layout panel asset is missing or does not match its saved binding.") from exc
+    return layout, assets
 
 
 def _publish_fork(source: ProjectFileSession, path: Path) -> dict[str, Any]:
     old = source.store.snapshot()
+    commands = source.store.commands()
+    layout, assets = _read_layout(source, old)
     recorded_edits: list[_RecordedEdit] = []
-    members = _read_members(source, old, read_index(source.store, old), recorded_edits)
-    _check_archive_inventory(source, old, members, recorded_edits)
-    layout = _read_layout(source, old, members)
+    members = _read_members(source, old, read_index(source.store, old), recorded_edits, assets, commands)
+    _check_archive_inventory(source, old, members, recorded_edits, commands)
+    if layout is not None:
+        current_bindings = {entry["plot_id"]: archive_figure_binding(source.project_id, captured.document)
+                            for entry, captured in members}
+        for panel in layout["panels"]:
+            ref = panel["source"]
+            bound = ref["binding"]
+            if ref["kind"] == "archive_figure" and current_bindings.get(bound["plot_id"]) != bound:
+                raise _unsupported("A layout panel no longer matches its figure. Inspect the layout and explicitly rebind it before copying.")
     with TemporaryDirectory(prefix="sciplot-file-save-as-") as staging:
         store = FileProjectStore(Path(staging).resolve())
         fresh = store.snapshot(import_legacy=True)
@@ -318,8 +347,10 @@ def _publish_fork(source: ProjectFileSession, path: Path) -> dict[str, Any]:
             layout["revision"] = 0
             for panel in layout["panels"]:
                 source_ref = panel["source"]
-                source_ref["binding"] = bindings[source_ref["binding"]["plot_id"]]
+                if source_ref["kind"] == "archive_figure":
+                    source_ref["binding"] = bindings[source_ref["binding"]["plot_id"]]
             writes[ARCHIVE_LAYOUT_MEMBER] = encode(layout)
+            writes.update(assets)
         mutation = PreparedMutation.from_values(writes, {"figures": figures}, prepared_sources=sources)
         command = ProjectCommand.create("semantic_record", "project-file-save-as", project_id=fresh["project_id"],
             expected_generation=fresh["generation"], read_set=dict.fromkeys(writes), write_set=sorted(writes),
