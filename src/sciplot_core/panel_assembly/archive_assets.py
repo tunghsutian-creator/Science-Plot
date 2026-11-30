@@ -123,14 +123,16 @@ def stored_asset_names(panels: list[dict[str, Any]]) -> set[str]:
 
 
 def asset_issues(store: Any, panels: list[dict[str, Any]], files: dict[str, Any],
-                 writes: dict[str, bytes], *, verified: dict[str, bytes] | None = None) -> list[dict[str, Any]]:
+                 writes: dict[str, bytes], *, verified: dict[str, bytes] | None = None,
+                 generation: str | None = None) -> list[dict[str, Any]]:
     """Verify exact bounded assets from a single checked generation."""
     names = stored_asset_names(panels)
     sizes = {name: len(writes[name]) if name in writes else files.get(name, {}).get("size", 0) for name in names}
     if sum(sizes.values()) > MAX_LAYOUT_ASSET_BYTES:
         raise AssemblyError("assembly_archive_asset_limit", "Embedded panels exceed the layout asset size limit.")
-    stored = sorted(name for name in names - writes.keys() if 0 < sizes[name] <= MAX_ASSET_BYTES)
-    observed = store.observe_members(stored, projection=False).members if stored else {}
+    stored = sorted(name for name in names - writes.keys()
+                    if 0 < sizes[name] <= MAX_ASSET_BYTES and files[name]["sha256"] == name.removeprefix(ASSET_PREFIX))
+    observed = store.observe_members(stored, generation=generation, projection=False).members if stored else {}
     checked: dict[tuple[Any, ...], bool] = {}
     issues = []
     for panel in panels:
