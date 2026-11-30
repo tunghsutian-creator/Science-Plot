@@ -1,10 +1,13 @@
 """Scientific values, unit admission, and replicate counts in mapping operations."""
 
+import hashlib
+
 import pandas as pd
 import pytest
 
+from sciplot_core.data_mapping.raw_tables import _read_raw_table
 from sciplot_core.data_mapping.transformations import _apply_transformation
-from sciplot_core.mapping_contract import DeclarativeTransformation
+from sciplot_core.mapping_contract import DataSourceReference, DeclarativeTransformation
 
 
 def apply(frame, operation, parameters, units=None):
@@ -60,3 +63,30 @@ def test_aggregate_count_names_cannot_overwrite_group_or_value_columns():
     ):
         with pytest.raises(ValueError, match="count column already exists"):
             apply(frame, "aggregate_replicates", {"group_by": ["sample"]} | parameters)
+
+
+def test_raw_mapping_delimiter_ignores_separators_inside_quoted_fields(tmp_path):
+    simple = b'X,Y,Note\n1,30,"a;b;c;d;e;f;g"\n2,40,"h;i;j;k;l;m;n"\n'
+    path = tmp_path / "simple.csv"
+    path.write_bytes(simple)
+    reference = DataSourceReference("source", path.name, hashlib.sha256(simple).hexdigest(), header_row=None)
+    simple_table = _read_raw_table(reference, path, preserve_cells=True)
+    assert simple_table.frame.shape == (3, 3)
+    assert simple_table.frame.iloc[2].tolist() == ["2", "40", "h;i;j;k;l;m;n"]
+
+    raw = b'X,Y,Note\n1,30,"a;b;c;d;e;""quoted"";f;g;h"\n2,40,"line one;more\nline two;more"\n'
+    path = tmp_path / "quoted.csv"
+    path.write_bytes(raw)
+    reference = DataSourceReference("source", path.name, hashlib.sha256(raw).hexdigest())
+
+    table = _read_raw_table(reference, path)
+
+    assert table.headers == ("X", "Y", "Note")
+    assert table.frame.to_numpy().tolist() == [
+        ["1", "30", 'a;b;c;d;e;"quoted";f;g;h'],
+        ["2", "40", "line one;more\nline two;more"],
+    ]
+
+    preserved = _read_raw_table(reference, path, preserve_cells=True)
+    assert preserved.headers == table.headers
+    pd.testing.assert_frame_equal(preserved.frame, table.frame)
