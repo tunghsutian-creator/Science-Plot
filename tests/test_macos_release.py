@@ -291,12 +291,12 @@ def test_synthetic_first_figure_runs_through_daily_stdio(tmp_path):
     report = verify_mcp(command, environment, tmp_path, first_figure_directory=tmp_path / "practice")
     first = report["first_figure"]
     assert first["status"] == "passed" and first["model_calls"] == 0
-    assert first["tool_calls"] == 5 and first["scripted_user_choices"] == 1
+    assert first["tool_calls"] == 7 and first["scripted_user_choices"] == 1
     archive = Path(first["project"])
     assert archive.is_file() and archive.suffix == ".sciplot" and list(archive.parent.iterdir()) == [archive]
     pdf = Path(first["files"]["pdf"])
     assert pdf.parent != archive.parent and list(pdf.parent.iterdir()) == [pdf]
-    assert first["summary_labels"] == {"axes": ["Time (s)", "Mass (%)"], "series": ["Sample A", "Sample B"]}
+    assert first["summary_labels"] == {"axes": ["Elapsed time (s)", "Mass (%)"], "series": ["Sample A", "Sample B"]}
     with pymupdf.open(pdf) as figure:
         assert len(figure) == 1
         labels = [line.strip() for line in figure[0].get_text().splitlines()]
@@ -304,7 +304,7 @@ def test_synthetic_first_figure_runs_through_daily_stdio(tmp_path):
                for label in first["summary_labels"][kind])
     with project_file_figure(archive, first["figure"]["plot_id"]) as (session, owner, current):
         assert session.project_id == first["figure"]["project_id"]
-        assert current["revision"] == 0 and current["scientific_hash"] == first["figure"]["scientific_hash"]
+        assert current["revision"] == 1 and current["scientific_hash"] == first["figure"]["scientific_hash"]
         with repository_scope(owner), owner.query_scope(owner.attachment.root):
             document = resolve_document_content(owner.attachment.root, current)
             layers = figure_spec(document)["views"][0]["layers"]

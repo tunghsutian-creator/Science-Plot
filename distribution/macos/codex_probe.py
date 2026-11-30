@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+from contextlib import asynccontextmanager
 import json
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from distribution.macos.mcp_probe import read_connection, verify_first_figure
+from distribution.macos.mcp_probe import ToolCall, read_connection, verify_first_figure
 
 
 async def verify_codex(codex: Path, connection_directory: Path, command: Path, output: Path) -> dict:
@@ -51,20 +52,30 @@ async def verify_codex(codex: Path, connection_directory: Path, command: Path, o
             session = await rpc("thread/start", {"cwd": str(home), "ephemeral": True})
             thread = session["thread"]
 
-            async def call(tool: str, arguments: dict) -> dict:
-                result = await rpc("mcpServer/tool/call", {
-                    "threadId": thread["id"], "server": "sciplot", "tool": tool, "arguments": arguments,
-                })
-                payload = result.get("structuredContent")
-                if result.get("isError") or not isinstance(payload, dict):
-                    raise RuntimeError(f"{tool} failed: {result.get('content')}")
-                return payload
+            def tool_call(thread_id: str) -> ToolCall:
+                async def call(tool: str, arguments: dict) -> dict:
+                    result = await rpc("mcpServer/tool/call", {
+                        "threadId": thread_id, "server": "sciplot", "tool": tool, "arguments": arguments,
+                    })
+                    payload = result.get("structuredContent")
+                    if result.get("isError") or not isinstance(payload, dict):
+                        raise RuntimeError(f"{tool} failed: {result.get('content')}")
+                    return payload
 
+                return call
+
+            @asynccontextmanager
+            async def reconnect():
+                fresh = await rpc("thread/start", {"cwd": str(home), "ephemeral": True})
+                yield tool_call(fresh["thread"]["id"])
+
+            call = tool_call(thread["id"])
             capabilities = await call("sciplot_capabilities", {})
             if capabilities.get("transport") != "mcp_stdio" or capabilities.get("model_configuration_required") is not False:
                 raise RuntimeError("Codex did not connect to the bundled local SciPlot server")
             result = await verify_first_figure(
-                call, output, claim="actual_codex_app_server_scripted_first_figure_without_model_turn",
+                call, output, reconnect=reconnect,
+                claim="actual_codex_app_server_scripted_first_figure_without_model_turn",
             )
             return {**result, "codex_version": thread["cliVersion"], "transport": "mcp_stdio"}
         finally:
