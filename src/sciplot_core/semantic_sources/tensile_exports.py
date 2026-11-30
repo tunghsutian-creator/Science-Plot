@@ -159,8 +159,11 @@ def _reported_tensile_metrics(
     return reported
 
 
-def _read_tensile_export_series(source: Path) -> CurveSeriesPayload:
-    text = _decode_tensile_export_text(source)
+def _read_tensile_export_series(
+    source: Path, *, text: str | None = None
+) -> CurveSeriesPayload:
+    if text is None:
+        text = _decode_tensile_export_text(source)
     lines = text.splitlines()
     header_indexes = [
         index
@@ -272,6 +275,10 @@ def _tensile_export_group(path: Path, source: Path) -> str:
 
 def _read_tensile_export_series_list(source: Path) -> list[CurveSeriesPayload]:
     if source.is_file():
+        text = _decode_tensile_export_text(source)
+        if any(_token(line) == "结果表格2" for line in text.splitlines()):
+            # A generic curve-table match would discard this instrument's report.
+            return [_read_tensile_export_series(source, text=text)]
         structured = _scan_curve_series_source(
             source,
             x_aliases=("strain", "拉伸应变"),
