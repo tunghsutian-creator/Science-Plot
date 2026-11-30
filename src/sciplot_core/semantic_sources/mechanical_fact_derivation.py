@@ -117,6 +117,9 @@ def _observation_for_series(
     headers = diagnostics.get("reported_metric_headers")
     if headers:
         details = (*details, ("reported_metric_headers", _diagnostic_text(headers)))
+    reported_inputs = diagnostics.get("reported_metric_inputs")
+    if reported_inputs:
+        details = (*details, ("reported_metric_inputs", _diagnostic_text(reported_inputs)))
     return MechanicalSummaryObservation(group, replicate, metrics, source_file, details)
 
 
