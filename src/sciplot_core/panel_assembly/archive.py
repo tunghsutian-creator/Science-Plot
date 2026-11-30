@@ -92,6 +92,7 @@ def _summary(session: ProjectFileSession, document: dict[str, Any], solved: dict
 
 def _export(session: ProjectFileSession, document: dict[str, Any], solved: dict[str, Any],
             selected: dict[str, tuple[AttachedProjectRepository, dict[str, Any]]], out: str) -> dict[str, Any]:
+    from sciplot_core.native_process import PersistentWorker
     from sciplot_core.plot_engine.managed_state import require_inputs
     from sciplot_core.project_lifecycle.capabilities import COMPATIBILITY_CAPABILITIES
     from sciplot_core.project_lifecycle.context import repository_scope
@@ -132,8 +133,13 @@ def _export(session: ProjectFileSession, document: dict[str, Any], solved: dict[
         if not session.matches_path(session.path):
             raise AssemblyError("assembly_archive_changed", "The project file changed during export. Inspect the saved layout and export again.")
 
-    return {**_export_pdf(document, solved, out, place=place, verify=verify), "revision": document["revision"],
-            "project_file": str(session.path), "project_id": session.project_id}
+    worker = PersistentWorker()
+    try:
+        with worker.activate():
+            result = _export_pdf(document, solved, out, place=place, verify=verify)
+    finally:
+        worker.close()
+    return {**result, "revision": document["revision"], "project_file": str(session.path), "project_id": session.project_id}
 
 
 def compose_archive(request: dict[str, Any]) -> dict[str, Any]:

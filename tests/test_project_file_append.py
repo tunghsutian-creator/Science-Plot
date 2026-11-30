@@ -488,7 +488,7 @@ def test_public_append_uses_observed_generation_and_opens_new_plot(ordinary_arch
 
 
 @pytest.mark.comprehensive
-def test_saved_same_archive_assembly_exports_exact_native_figures(ordinary_archive, capsys):
+def test_saved_same_archive_assembly_exports_exact_native_figures(ordinary_archive, capsys, monkeypatch):
     from importlib import import_module
 
     import anyio
@@ -544,8 +544,19 @@ def test_saved_same_archive_assembly_exports_exact_native_figures(ordinary_archi
     assert moved.read_bytes() == saved_bytes
     assert "sciplot-open-" not in json.dumps(restored) and "sha256" not in json.dumps(restored)
     pdf_argv = ["compose", "archive-export-pdf", str(moved), "--expected-revision", "0", "--out"]
+    from sciplot_core import native_process
+
+    class ObservedWorker(native_process.PersistentWorker):
+        def close(self):
+            assert native_process.active_worker() is None
+            super().close()
+            closed_starts.append(self.starts)
+
+    closed_starts = []
+    monkeypatch.setattr(native_process, "PersistentWorker", ObservedWorker)
     code, receipt = cli(*pdf_argv, str(output), "--json")
     assert code == 0 and receipt["revision"] == 0
+    assert closed_starts == [1]
     assert [item["evidence"]["source"] for item in receipt["panels"]] == [row["source"]["binding"] for row in panels]
     assert all(item["evidence"]["publication_qa"] == "passed"
                and item["evidence"]["physical_size"]["scale"] == 1.0 for item in receipt["panels"])
@@ -563,6 +574,18 @@ def test_saved_same_archive_assembly_exports_exact_native_figures(ordinary_archi
 
     code, exists = cli(*pdf_argv, str(output), "--json")
     assert code == 1 and exists["reason_code"] == "assembly_output_exists"
+    assert output.read_bytes() == pdf_bytes and moved.read_bytes() == saved_bytes
+    assert closed_starts == [1, 0]  # No native process for a pre-existing destination.
+
+    def disconnect(*args, **kwargs):
+        raise native_process.NativeWorkerDisconnected("worker lost")
+
+    interrupted = moved.with_suffix(".interrupted.pdf")
+    with monkeypatch.context() as scoped:
+        scoped.setattr(ObservedWorker, "run", disconnect)
+        code, failure = cli(*pdf_argv, str(interrupted), "--json")
+    assert code == 1 and failure["reason_code"] == "assembly_native_export_failed"
+    assert closed_starts == [1, 0, 0] and not interrupted.exists()
     assert output.read_bytes() == pdf_bytes and moved.read_bytes() == saved_bytes
 
     _save_axis_revision(moved, second["plot_id"], "New source axis")
