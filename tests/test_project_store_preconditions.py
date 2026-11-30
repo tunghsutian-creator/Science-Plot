@@ -118,3 +118,88 @@ def test_immediate_and_review_results_use_one_closed_json_value(tmp_path):
         review={"pixels": ((1, 2), (3, 4))}))
     assert staged["review"] == {"pixels": [[1, 2], [3, 4]]}
     assert ProjectCommands(store).decide(review, decision_id=staged["decision_id"], accept=True)["result"] == expected
+
+
+def test_resolve_source_requires_membership_in_selected_generation(tmp_path):
+    from sciplot_core.project_store.errors import ProjectStoreError
+
+    store, baseline = fixture_store(tmp_path)
+    input_path = tmp_path / "same-name.csv"
+    locator = str(input_path)
+    identity = uuid4().hex
+    app = ProjectCommands(store)
+
+    def publish(label, data):
+        input_path.write_bytes(data)
+        version = sha(data)
+        candidate = ProjectMutation({}, {}, prepared_sources=(PreparedSource(identity, locator, version, data, (), 0o644),))
+        current = store.observe_members(projection=False).head
+        app.publish_prepared(ProjectCommand.create("attachment_import", label, project_id=current["project_id"],
+            expected_generation=current["generation"], read_set={}, write_set=[],
+            request={"prepared_digest": candidate.prepared_digest}), candidate)
+        return version, store.observe_members(projection=False).head["generation"]
+
+    first, g1 = publish("first-seal", b"x,y\n1,2\n")
+    second, g2 = publish("second-seal", b"x,y\n1,9\n")
+    with pytest.raises(ProjectStoreError, match="not in this project"):
+        store.resolve_source(identity, first, generation=baseline["generation"])
+    with pytest.raises(ProjectStoreError, match="not in this project"):
+        store.resolve_source(identity, second, generation=g1)
+    assert store.resolve_source(identity, first, generation=g1).read_bytes() == b"x,y\n1,2\n"
+    assert store.resolve_source(identity, second, generation=g2).read_bytes() == b"x,y\n1,9\n"
+
+
+def test_moved_project_sources_discovers_unplotted_sheet_without_original(tmp_path):
+    from openpyxl import Workbook
+
+    from sciplot_core.project_lifecycle.errors import EngineError
+    from sciplot_core.project_lifecycle.project_file import create_project_file
+    from sciplot_core.project_lifecycle.project_file_sources import inspect_project_file_sources
+
+    store, baseline = fixture_store(tmp_path)
+    source_file = tmp_path / "two conditions.xlsx"
+    book = Workbook()
+    for i, title in enumerate(("Plotted", "Unplotted")):
+        sheet = book.active if not i else book.create_sheet()
+        sheet.title = title
+        sheet.append(["Strain (mm/mm)", "Stress (MPa)", "Independent measurement"])
+        for x, y, z in ((0.01, 3, 7), (0.02, 4, 12), (0.03, 5, 17)):
+            sheet.append([x, y, z if i else -z])
+    book.save(source_file)
+    raw = source_file.read_bytes()
+    identity, version = uuid4().hex, sha(raw)
+    source = PreparedSource(identity, str(source_file), version, raw, ("dataset:0",), 0o644)
+    candidate = ProjectMutation({}, {}, prepared_sources=(source,))
+    command = ProjectCommand.create("attachment_import", "seal-two-sheets", project_id=baseline["project_id"],
+        expected_generation=baseline["generation"], read_set={}, write_set=[],
+        request={"prepared_digest": candidate.prepared_digest})
+    ProjectCommands(store).publish_prepared(command, candidate)
+    project = tmp_path / "work.sciplot"
+    receipt = create_project_file(project, store, expected_generation=store.observe_members(projection=False).head["generation"])
+    moved_dir = tmp_path / "received"
+    moved_dir.mkdir()
+    moved = project.rename(moved_dir / "paper.sciplot")
+    source_file.unlink()
+    original = moved.read_bytes()
+
+    ids = {"source_id": identity, "sha256": version}
+    scoped = inspect_project_file_sources(moved, {})
+    assert scoped["read_only"] and scoped["generation"] == receipt.generation
+    assert {**ids, "file_name": source_file.name} in scoped["sources"]
+    tables = inspect_project_file_sources(moved, ids)
+    assert tables["tables"] == [{"table_id": "table:0", "sheet": "Plotted"},
+                                {"table_id": "table:1", "sheet": "Unplotted"}]
+    result = inspect_project_file_sources(moved, {**ids, "sheet": "Unplotted", "row_start": 1, "row_end": 3})
+    assert result["table"]["table_id"] == "table:1"
+    assert [row["row_index"] for row in result["table"]["rows"]] == [1, 2]
+    assert [row["cells"][2] for row in result["table"]["rows"]] == ["7", "12"]
+    assert result["blocks"] and all(b["table_selection"]["sheet"] == "Unplotted" for b in result["blocks"])
+    assert {c["index"] for b in result["blocks"] for c in b["columns"]} == {0, 1, 2}
+    with pytest.raises(EngineError) as bad_range:
+        inspect_project_file_sources(moved, {**ids, "sheet": "Unplotted", "row_start": 0, "row_end": 10})
+    assert bad_range.value.reason_code == "project_file_source_row_range_invalid"
+    with pytest.raises(EngineError) as bad_digest:
+        inspect_project_file_sources(moved, {**ids, "sha256": "1" * 64})
+    assert bad_digest.value.reason_code == "project_file_source_not_found"
+    assert moved.read_bytes() == original
+    assert list(moved_dir.iterdir()) == [moved]

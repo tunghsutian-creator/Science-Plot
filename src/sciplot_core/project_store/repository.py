@@ -316,10 +316,9 @@ class FileProjectStore:
     def resolve_source(self, source_id: str, version: str, *, generation: str | None = None) -> Path:
         if not re.fullmatch(r"[0-9a-f]{32}", source_id) or not re.fullmatch(r"[0-9a-f]{64}", version):
             raise ProjectStoreError("Source and version identifiers must match their frozen project identity.")
-        with self._locked(writer=True) as (io, current):
-            if generation is not None:
-                state.reachable(io, current, generation)
-            entry = current["sources"].get(source_id, {}).get(version)
+        with self._checked_locked(writer=True) as (io, current, checked):
+            selected = current if generation is None else state.reachable(io, current, generation, checked=checked)
+            entry = selected["sources"].get(source_id, {}).get(version)
             if entry is None:
                 raise ProjectStoreError("The explicit source identity/version is not in this project.")
             name = Path(entry.get("locator") or entry.get("logical") or "source.bin").name
