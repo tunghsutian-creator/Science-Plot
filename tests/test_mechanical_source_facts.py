@@ -98,11 +98,14 @@ def test_instrument_tensile_report_normalizes_declared_units_and_retains_inputs(
         "value": 3000.0,
         "unit": "kPa",
     }
+    single, = load_mechanical_source_facts(second, rule_id="tensile_curve").summary_records()
+    assert single == rows[1]
     assert {path: path.read_bytes() for path in originals} == originals
 
-    specimen("c.csv", 3000, "N")
-    with pytest.raises(ValueError, match="c.csv:.*unsupported unit 'N'"):
-        load_mechanical_source_facts(tmp_path, rule_id="tensile_curve")
+    invalid = specimen("c.csv", 3000, "N")
+    for source in (tmp_path, invalid):
+        with pytest.raises(ValueError, match="c.csv:.*unsupported unit 'N'"):
+            load_mechanical_source_facts(source, rule_id="tensile_curve")
 
 
 def test_reported_tensile_break_integrates_only_acquired_loading_from_zero(tmp_path, capsys):
