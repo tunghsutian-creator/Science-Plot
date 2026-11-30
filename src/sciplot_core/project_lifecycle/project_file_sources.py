@@ -92,7 +92,7 @@ def inspect_project_file_sources(path: Path, request: dict[str, Any]) -> dict[st
             try:
                 blocks = append_source_candidates(snapshot)
             except SourceInputError as exc:
-                if exc.reason_code != "semantic_table_region_ambiguous":
+                if exc.reason_code not in {"semantic_table_region_ambiguous", "instrument_layout_unsupported"}:
                     raise
                 return {**result, "table": table, "blocks": [],
                         "block_issue": {"reason_code": exc.reason_code, "message": str(exc),
