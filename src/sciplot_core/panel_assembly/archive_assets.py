@@ -39,7 +39,15 @@ def image_media_type(image: Any) -> str:
     return media
 
 
-def image_dimensions(data: bytes, *, pdf: bool, max_pixels: int | None = None) -> tuple[str, float, float]:
+def require_display_pixels(image: Any) -> None:
+    if image.mode in {"F", "I"}:
+        raise AssemblyError("assembly_image_display_mapping_required",
+                            "This scientific image needs an explicit display range. "
+                            "Keep the original and supply a display-mapped PNG or TIFF for composition.")
+
+
+def image_dimensions(data: bytes, *, pdf: bool, max_pixels: int | None = None,
+                     require_display: bool = False) -> tuple[str, float, float]:
     if pdf:
         pymupdf: Any = import_module("pymupdf")
         with pymupdf.open(stream=data, filetype="pdf") as document:
@@ -49,6 +57,8 @@ def image_dimensions(data: bytes, *, pdf: bool, max_pixels: int | None = None) -
 
     with Image.open(io.BytesIO(data)) as image:
         media = image_media_type(image)
+        if require_display:
+            require_display_pixels(image)
         if max_pixels is not None and image.width * image.height > max_pixels:
             raise ValueError("The panel image exceeds the allowed pixel count.")
         image.load()
@@ -56,16 +66,19 @@ def image_dimensions(data: bytes, *, pdf: bool, max_pixels: int | None = None) -
     return media, width, height
 
 
-def _describe(data: bytes) -> tuple[str, float, float]:
+def _describe(data: bytes, *, require_display: bool = False) -> tuple[str, float, float]:
     if not 0 < len(data) <= MAX_ASSET_BYTES:
         raise ValueError("The panel asset exceeds the allowed file size or is empty.")
     try:
         # The same diagram decoder handles both standalone and embedded panels.
-        media, width, height = image_dimensions(data, pdf=data.startswith(b"%PDF-"), max_pixels=40_000_000)
+        media, width, height = image_dimensions(data, pdf=data.startswith(b"%PDF-"), max_pixels=40_000_000,
+                                                require_display=require_display)
         if not all(math.isfinite(value) and value > 0 for value in (width, height)):
             raise ValueError("The panel asset has invalid dimensions.")
         return media, width, height
     except Exception as exc:
+        if isinstance(exc, AssemblyError) and exc.code == "assembly_image_display_mapping_required":
+            raise
         raise ValueError("Use a readable single PNG, JPEG, TIFF or unencrypted one-page PDF within the size limit.") from exc
 
 
@@ -82,7 +95,9 @@ def capture_archive_asset(binding: dict[str, Any], *, max_bytes: int) -> tuple[d
         snapshot = stable_file_snapshot(Path(binding["path"]), label="assembly image", expected_sha256=sha,
                                         max_bytes=min(MAX_ASSET_BYTES, max_bytes))
         data = snapshot["bytes"]
-        media, width, height = _describe(data)
+        media, width, height = _describe(data, require_display=True)
+    except AssemblyError:
+        raise
     except (OSError, ValueError) as exc:
         raise AssemblyError("assembly_archive_asset_import_failed",
                             "The panel asset could not be read at the expected SHA256, is unsupported or exceeds the size limit.") from exc
