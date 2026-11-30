@@ -10388,7 +10388,14 @@
       "tests/test_project_store_preconditions.py::test_moved_project_sources_discovers_unplotted_sheet_without_original",
       "tests/test_project_store_preconditions.py::test_resolve_source_requires_membership_in_selected_generation",
       "tests/test_rheology_sweep_domain.py::test_frequency_reader_uses_each_instrument_interval_columns_and_units",
-      "tests/test_torque_source_contract.py::test_explicit_torque_window_does_not_substitute_full_trace"
+      "tests/test_torque_source_contract.py::test_explicit_torque_window_does_not_substitute_full_trace",
+      "tests/test_archive_composition_assets.py::test_archive_asset_import_rejects_changed_or_unsupported_input_without_save",
+      "tests/test_archive_composition_assets.py::test_archive_asset_plans_embeds_once_moves_without_original_and_prunes",
+      "tests/test_project_file_append.py::test_mixed_archive_assembly_exports_native_and_unmodified_stored_assets",
+      "tests/test_project_file_save_as.py::test_save_as_copies_one_sealed_asset_for_multiple_mixed_panels",
+      "tests/test_project_file_save_as.py::test_save_as_refuses_invalid_asset_inventory[changed]",
+      "tests/test_project_file_save_as.py::test_save_as_refuses_invalid_asset_inventory[missing]",
+      "tests/test_project_file_save_as.py::test_save_as_refuses_invalid_asset_inventory[unreferenced]"
     ],
     "private": [
       "tests/test_delivery_recovery_native.py::test_visible_native_style_recovery_then_normal_project_delivery",
@@ -20560,7 +20567,13 @@
       "tests/test_project_store_preconditions.py::test_moved_project_sources_discovers_unplotted_sheet_without_original",
       "tests/test_project_store_preconditions.py::test_resolve_source_requires_membership_in_selected_generation",
       "tests/test_rheology_sweep_domain.py::test_frequency_reader_uses_each_instrument_interval_columns_and_units",
-      "tests/test_torque_source_contract.py::test_explicit_torque_window_does_not_substitute_full_trace"
+      "tests/test_torque_source_contract.py::test_explicit_torque_window_does_not_substitute_full_trace",
+      "tests/test_archive_composition_assets.py::test_archive_asset_import_rejects_changed_or_unsupported_input_without_save",
+      "tests/test_archive_composition_assets.py::test_archive_asset_plans_embeds_once_moves_without_original_and_prunes",
+      "tests/test_project_file_save_as.py::test_save_as_copies_one_sealed_asset_for_multiple_mixed_panels",
+      "tests/test_project_file_save_as.py::test_save_as_refuses_invalid_asset_inventory[changed]",
+      "tests/test_project_file_save_as.py::test_save_as_refuses_invalid_asset_inventory[missing]",
+      "tests/test_project_file_save_as.py::test_save_as_refuses_invalid_asset_inventory[unreferenced]"
     ],
     "comprehensive": [
       "tests/test_annotation_operations_native.py::test_initial_crop_can_be_reviewed_and_exported_without_regeneration",
@@ -21110,7 +21123,8 @@
       "tests/test_project_file_save_as.py::test_native_saved_edits_can_be_forked_without_copying_exact_review_artifacts",
       "tests/test_project_file_append.py::test_saved_same_archive_assembly_exports_exact_native_figures",
       "tests/test_project_file_add_series.py::test_instrument_series_replacement_preserves_literal_test_and_result",
-      "tests/test_figure_backend_native.py::test_native_compiles_and_exports_independent_band_with_real_bounds"
+      "tests/test_figure_backend_native.py::test_native_compiles_and_exports_independent_band_with_real_bounds",
+      "tests/test_project_file_append.py::test_mixed_archive_assembly_exports_native_and_unmodified_stored_assets"
     ]
   },
   "private_failure_responsibilities": [
