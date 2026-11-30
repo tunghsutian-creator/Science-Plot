@@ -700,3 +700,62 @@ def test_public_append_from_unused_archived_worksheet_after_move(tmp_path, monke
     conflict = cli(*args, code=1)
     assert conflict["reason_code"] == "document_idempotency_conflict"
     assert archive.read_bytes() == written
+
+
+@pytest.mark.comprehensive
+def test_mixed_archive_assembly_exports_native_and_unmodified_stored_assets(ordinary_archive):
+    from hashlib import sha256
+    from importlib import import_module
+
+    from PIL import Image
+
+    from sciplot_core.panel_assembly.archive import compose_archive
+    from sciplot_core.panel_assembly.schema import ARCHIVE_FIGURE_FIELDS
+
+    pymupdf = import_module("pymupdf")
+    archive, first_id, _, _ = ordinary_archive
+    with closing(PlotService()) as service:
+        first = service.open(archive, first_id)
+
+    diagram = archive.with_name("independent diagram.pdf")
+    photo = archive.with_name("independent photo.png")
+    with pymupdf.open() as pdf:
+        page = pdf.new_page(width=100, height=80)
+        page.insert_text((10, 30), "Vector diagram")
+        page.draw_line((15, 45), (80, 60), color=(1, 0, 0))
+        pdf.save(diagram)
+    Image.new("RGB", (14, 20), (30, 85, 100)).save(photo)
+
+    originals = {path: path.read_bytes() for path in (diagram, photo)}
+    digests = {path: sha256(raw).hexdigest() for path, raw in originals.items()}
+    panels = [{"id": "native", "row": 0, "column": 0,
+               "source": {"kind": "archive_figure", "binding": {key: first[key] for key in ARCHIVE_FIGURE_FIELDS}}}]
+    for column, path in enumerate(originals, 1):
+        panels.append({"id": f"asset:{column}", "row": 0, "column": column, "source":
+                       {"kind": "archive_asset_import",
+                        "binding": {"path": str(path), "expected_sha256": digests[path]}}})
+
+    saved = compose_archive({"action": "archive-save", "project_file": str(archive), "expected_revision": None,
+                             "grid": {"rows": 1, "columns": 3, "width_mm": 285, "height_mm": 100},
+                             "panels": panels})
+    assert saved["status"] == "saved"
+    for path, raw in originals.items():
+        assert path.read_bytes() == raw
+        path.unlink()
+    saved_bytes = archive.read_bytes()
+    moved = archive.rename(archive.with_name("portable mixed.sciplot"))
+    output = moved.with_suffix(".pdf")
+    receipt = compose_archive({"action": "archive-export-pdf", "project_file": str(moved),
+                               "expected_revision": 0, "out": str(output)})
+    assert moved.read_bytes() == saved_bytes
+    evidences = [panel["evidence"] for panel in receipt["panels"]]
+    assert evidences[0]["physical_size"]["scale"] == 1.0
+    assert evidences[0]["publication_qa"] == "passed"
+    assert [evidence["source_sha256"] for evidence in evidences[1:]] == list(digests.values())
+    assert all(item["authority"] == "same_project_saved_asset" for item in evidences[1:])
+    with pymupdf.open(output) as pdf:
+        assert len(pdf) == 1
+        page = pdf[0]
+        assert "Vector diagram" in page.get_text()
+        assert any(shape.get("color") == (1, 0, 0) for shape in page.get_drawings())
+        assert any(image["width"] == 14 and image["height"] == 20 for image in page.get_image_info())
