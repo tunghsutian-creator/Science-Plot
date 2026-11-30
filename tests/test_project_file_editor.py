@@ -82,6 +82,7 @@ def test_archive_window_owns_only_its_native_service(tmp_path, monkeypatch):
 @pytest.mark.comprehensive
 def test_project_file_editor_and_daily_mcp_share_one_archive(tmp_path, monkeypatch):
     import anyio
+    import pymupdf
     from mcp import Client
     from PyQt6 import QtCore, QtTest, QtWidgets
     from socket_fixture_helpers import socket_directory
@@ -185,6 +186,28 @@ def test_project_file_editor_and_daily_mcp_share_one_archive(tmp_path, monkeypat
                 if saved.is_error:
                     pytest.fail(str(saved.structured_content))
                 assert saved.structured_content["saved"] and saved.structured_content["revision"] == observed_revision + 1
+
+            # Start a new stdio connection; export the revision another client
+            # reads from the archived file, not the original response.
+            published = file_sha256(moved)
+            delivery = root / "paper-pdf"
+            async with Client(parameters, read_timeout_seconds=90) as reader:
+                reopened = await reader.call_tool("sciplot_project_open", {"target": str(moved)})
+                assert not reopened.is_error, reopened.content
+                artifact = reopened.structured_content
+                assert artifact["plot_id"] == created["plot_id"] and artifact["revision"] == observed_revision + 1
+                assert artifact["scientific_hash"] == created["scientific_hash"]
+                assert artifact["edit_targets"][target]["label"] == next_label
+                exported = await reader.call_tool("sciplot_plot_export", {"plot": str(moved), "handoff": {
+                    "plot_id": artifact["plot_id"], "revision": artifact["revision"],
+                    "output_dir": str(delivery), "formats": ["pdf"]}})
+                assert not exported.is_error, exported.content
+            [pdf] = delivery.iterdir()
+            assert pdf.suffix == ".pdf"
+            with pymupdf.open(pdf) as publication:
+                labels = publication[0].get_text().splitlines()
+            assert next_label in labels and "GUI next" not in labels
+            assert file_sha256(moved) == published
 
         try:
             initial, stale_native = native_views
