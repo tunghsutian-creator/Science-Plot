@@ -72,6 +72,11 @@ def test_prepared_source_alias_union_preserves_origin_and_old_generation(tmp_pat
     assert old["sources"][identity][version]["aliases"] == ["A"]
     assert latest["sources"][identity][version]["aliases"] == ["A", "B"]
     assert latest["sources"][identity][version]["locator"] == str(raw)
+    old_view = store.resolve_source(identity, version, generation=old["generation"])
+    assert old_view.read_bytes() == raw.read_bytes()
+    assert store.resolve_path(old_view, expected_sha256=version, source_id="A", generation=old["generation"]) == old_view
+    with pytest.raises(ProjectConflict):
+        store.resolve_path(old_view, expected_sha256=version, source_id="B", generation=old["generation"])
     assert store.resolve_path(raw, expected_sha256=version, source_id="A") == raw
     assert store.resolve_path(raw, expected_sha256=version, source_id="B") == raw
     with pytest.raises(ProjectConflict):

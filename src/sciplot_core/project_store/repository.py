@@ -319,9 +319,13 @@ class FileProjectStore:
         with self._checked_locked(writer=True) as (io, current, checked):
             selected = current if generation is None else state.reachable(io, current, generation, checked=checked)
             entry = selected["sources"].get(source_id, {}).get(version)
-            # A historical selection cannot introduce a later source or
-            # revive one no longer admitted by the current project.
-            if entry is None or current["sources"].get(source_id, {}).get(version) != entry:
+            admitted = current["sources"].get(source_id, {}).get(version)
+            # Later aliases may add names, not change the admitted source.
+            # Keep historical membership and immutable fields authoritative.
+            if (entry is None or admitted is None
+                    or not set(entry.get("aliases", ())).issubset(admitted.get("aliases", ()))
+                    or {key: value for key, value in entry.items() if key != "aliases"}
+                    != {key: value for key, value in admitted.items() if key != "aliases"}):
                 raise ProjectStoreError("The explicit source identity/version is not in this project.")
             name = Path(entry.get("locator") or entry.get("logical") or "source.bin").name
             components = ("sources", source_id, version, name)
