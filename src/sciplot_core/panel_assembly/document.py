@@ -12,7 +12,7 @@ from sciplot_core.plot_layout import solve_layout
 from sciplot_core.rendering_contract import COMPOSITION_CONTRACT_ID, contract_binding, contract_value
 
 from .errors import AssemblyError
-from .schema import document_schema, operations_schema
+from .schema import ARCHIVE_FIGURE_FIELDS, document_schema, operations_schema
 
 
 class _AssemblyDocument(dict[str, Any]):
@@ -97,6 +97,11 @@ def validate_and_resolve(document: Any, *, archive: bool = False) -> tuple[dict[
             if crop[0] >= crop[2] or crop[1] >= crop[3]:
                 raise AssemblyError("assembly_crop_bounds", "Image crop bounds must enclose a positive rectangle.")
     return result, _resolve(result)
+
+
+def archive_figure_binding(project_id: str, document: dict[str, Any]) -> dict[str, Any]:
+    """Bind a panel to the exact saved figure revision and content."""
+    return {key: project_id if key == "project_id" else document[key] for key in ARCHIVE_FIGURE_FIELDS}
 
 
 def validate_document(document: Any) -> dict[str, Any]:

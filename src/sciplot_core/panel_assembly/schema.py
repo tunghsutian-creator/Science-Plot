@@ -13,6 +13,7 @@ CROP = {"oneOf": [{"type": "null"}, {"type": "array", "minItems": 4, "maxItems":
     "items": {"type": "number", "minimum": 0, "maximum": 1}}]}
 
 
+ARCHIVE_LAYOUT_MEMBER = ".sciplot_assembly/layout.json"
 ARCHIVE_FIGURE_FIELDS = ("project_id", "plot_id", "revision", "scientific_hash", "presentation_hash")
 REVISION = {"type": "integer", "minimum": 0}
 

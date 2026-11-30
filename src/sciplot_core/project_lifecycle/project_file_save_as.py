@@ -9,6 +9,8 @@ from typing import Any, NamedTuple
 
 from sciplot_core.foundation.json_io import read_json_object
 from sciplot_core.foundation.research_destination import require_data_destination
+from sciplot_core.panel_assembly.document import archive_figure_binding, validate_and_resolve
+from sciplot_core.panel_assembly.schema import ARCHIVE_LAYOUT_MEMBER
 from sciplot_core.plot_backends.figure_plan import capability_profile
 from sciplot_core.plot_engine.content_store import capture_document_content
 from sciplot_core.plot_ir import validate_ir
@@ -32,7 +34,8 @@ _TERMINAL = {"complete", "rejected"}
 _BUILTIN_CACHE = re.compile(r"transform-cache/([a-f0-9]{64})\.(result|started)\.json")
 _STORE_STATE = re.compile(
     r"commands/[a-f0-9]{64}\.json|generations/[a-f0-9]{32,64}\.json|objects/[a-f0-9]{2}/[a-f0-9]{64}"
-    r"|drafts/[a-f0-9]{64}/[a-f0-9]{64}(?:\.json|/writes/\.sciplot_semantic/.+)"
+    r"|drafts/[a-f0-9]{64}/[a-f0-9]{64}(?:\.json|/writes/(?:\.sciplot_semantic/.+|"
+    + re.escape(ARCHIVE_LAYOUT_MEMBER) + r"))"
 )
 _STORE_DESCRIPTORS = {"head.json", "local_locations.json", "local_resource_roots.json", "local_sources.json", "relocation.json"}
 _DERIVED_STATE = re.compile(r"state/(?:ir/[a-f0-9]{64}\.json|export-cache\.json)")
@@ -219,7 +222,7 @@ def _read_members(session: ProjectFileSession, snapshot: dict[str, Any], index: 
         raise _unsupported("Use an archive containing committed, internally owned figures only; finish any pending work first.")
     names: dict[str, list[str]] = defaultdict(list)
     for file in snapshot["files"]:
-        if file == INDEX:
+        if file in {INDEX, ARCHIVE_LAYOUT_MEMBER}:
             continue
         namespace, sep, name = file.removeprefix(".sciplot_semantic/").partition("/")
         if not file.startswith(".sciplot_semantic/") or not sep or namespace not in index["attachments"]:
@@ -255,11 +258,30 @@ def _read_members(session: ProjectFileSession, snapshot: dict[str, Any], index: 
     return result
 
 
+def _read_layout(source: ProjectFileSession, snapshot: dict[str, Any],
+                 members: list[tuple[dict[str, Any], _Captured]]) -> dict[str, Any] | None:
+    if ARCHIVE_LAYOUT_MEMBER not in snapshot["files"]:
+        return None
+    try:
+        raw = source.store.read_bytes(ARCHIVE_LAYOUT_MEMBER, generation=source.opened_generation)
+        layout, _ = validate_and_resolve(json.loads(raw), archive=True)
+    except (TypeError, ValueError) as exc:
+        raise _unsupported("The archive layout is not valid.") from exc
+    bindings = {entry["plot_id"]: archive_figure_binding(source.project_id, captured.document)
+                for entry, captured in members}
+    for panel in layout["panels"]:
+        bound = panel["source"]["binding"]
+        if bindings.get(bound["plot_id"]) != bound:
+            raise _unsupported("A layout panel no longer matches its figure. Inspect the layout and explicitly rebind it before copying.")
+    return layout
+
+
 def _publish_fork(source: ProjectFileSession, path: Path) -> dict[str, Any]:
     old = source.store.snapshot()
     recorded_edits: list[_RecordedEdit] = []
     members = _read_members(source, old, read_index(source.store, old), recorded_edits)
     _check_archive_inventory(source, old, members, recorded_edits)
+    layout = _read_layout(source, old, members)
     with TemporaryDirectory(prefix="sciplot-file-save-as-") as staging:
         store = FileProjectStore(Path(staging).resolve())
         fresh = store.snapshot(import_legacy=True)
@@ -267,6 +289,7 @@ def _publish_fork(source: ProjectFileSession, path: Path) -> dict[str, Any]:
         index = read_index(store, fresh)
         writes: dict[str, bytes | None] = {}
         figures = []
+        bindings = {}
         capabilities = capability_profile()
         for entry, captured in members:
             selected = {}
@@ -283,6 +306,7 @@ def _publish_fork(source: ProjectFileSession, path: Path) -> dict[str, Any]:
                 raise _unsupported("Two figures would occupy the same saved resource.")
             writes.update(files)
             writes[attachment.logical(attachment.root / OWNER)] = owner_marker(attachment, fresh["project_id"])
+            bindings[entry["plot_id"]] = archive_figure_binding(fresh["project_id"], document)
             figures.append({
                 "original": {"figure_id": entry["figure_id"], "plot_id": entry["plot_id"],
                              "revision": captured.revision.revision},
@@ -290,6 +314,12 @@ def _publish_fork(source: ProjectFileSession, path: Path) -> dict[str, Any]:
                 "open_arguments": {"target": str(path), "figure_id": document["plot_id"], "description": {"scope": "summary"}},
             })
         writes[INDEX] = encode(index)
+        if layout is not None:
+            layout["revision"] = 0
+            for panel in layout["panels"]:
+                source_ref = panel["source"]
+                source_ref["binding"] = bindings[source_ref["binding"]["plot_id"]]
+            writes[ARCHIVE_LAYOUT_MEMBER] = encode(layout)
         mutation = PreparedMutation.from_values(writes, {"figures": figures}, prepared_sources=sources)
         command = ProjectCommand.create("semantic_record", "project-file-save-as", project_id=fresh["project_id"],
             expected_generation=fresh["generation"], read_set=dict.fromkeys(writes), write_set=sorted(writes),
@@ -322,7 +352,7 @@ def _publish_fork(source: ProjectFileSession, path: Path) -> dict[str, Any]:
 
 def save_project_file_as(source: Path, destination: Path, *, expected_project_id: str,
                          expected_generation: str) -> dict[str, Any]:
-    """Save all admitted current figures and sealed originals with distinct project ownership."""
+    """Save admitted figures, sealed originals and their current layout with distinct ownership."""
     path = _path(destination)
     require_data_destination(path)
     if path.exists() or path.is_symlink():

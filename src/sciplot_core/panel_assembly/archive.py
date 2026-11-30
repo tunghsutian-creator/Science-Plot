@@ -19,11 +19,9 @@ from sciplot_core.project_lifecycle.project_file_summary import (
 )
 from sciplot_core.project_store.errors import ProjectConflict
 
-from .document import new_document, validate_and_resolve
+from .document import archive_figure_binding, new_document, validate_and_resolve
 from .errors import AssemblyError
-from .schema import ARCHIVE_FIGURE_FIELDS
-
-_LAYOUT = ".sciplot_assembly/layout.json"
+from .schema import ARCHIVE_LAYOUT_MEMBER as _LAYOUT
 
 
 def _selections(session: ProjectFileSession, panels: list[dict[str, Any]]) -> tuple[
@@ -45,8 +43,7 @@ def _selections(session: ProjectFileSession, panels: list[dict[str, Any]]) -> tu
                 if exc.reason_code != "project_file_figure_not_found":
                     raise
             else:
-                current = {key: session.project_id if key == "project_id" else document[key]
-                           for key in ARCHIVE_FIGURE_FIELDS}
+                current = archive_figure_binding(session.project_id, document)
         if current != bound:
             mismatches.append({"code": "assembly_archive_source_stale", "panel_id": panel["id"],
                                "plot_id": plot_id, "bound_revision": bound["revision"], "current_source": current})
