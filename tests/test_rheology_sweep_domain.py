@@ -101,6 +101,33 @@ def test_frequency_reader_rejects_mixed_or_ambiguous_separators(
         _read_rheology_frequency_comparison_samples(source)
 
 
+def test_frequency_reader_uses_each_instrument_interval_columns_and_units(tmp_path: Path) -> None:
+    source = tmp_path / "two-intervals.tsv"
+    source.write_text(
+        "Test:\tSample\t\t\n"
+        "Interval data:\tAngular Frequency\tStorage Modulus\tAuxiliary\n"
+        "\t[rad/s]\t[Pa]\t[Pa]\n"
+        "\t1\t30\t800\n"
+        "Interval data:\tAngular Frequency\tAuxiliary\tStorage Modulus\n"
+        "\t[Hz]\t[Pa]\t[kPa]\n"
+        "\t2\t900\t0.04\n",
+        encoding="utf-8",
+    )
+
+    [sample] = _read_rheology_frequency_comparison_samples(source)
+
+    assert sample.sample == "Sample"
+    assert sample.source_rows == (3, 6)
+    assert tuple(row["storage_modulus"] for row in sample.rows) == (30, 40)
+    assert tuple(row["x"] for row in sample.rows) == pytest.approx((1, 12.566370614359172))
+    assert sample.metric_units == {"storage_modulus": "Pa"}
+    assert sample.interval_count == 2 and sample.original_group_region is None
+    assert sample.metric_conversions is not None
+    [first, second] = sample.metric_conversions["storage_modulus"]["intervals"]
+    assert (first["header_row"], first["source_column"], first["source_unit"]) == (1, 2, "Pa")
+    assert (second["header_row"], second["source_column"], second["source_unit"]) == (4, 3, "kPa")
+
+
 def test_frequency_domain_uses_parser_selected_text_sources_only(
     tmp_path: Path,
 ) -> None:

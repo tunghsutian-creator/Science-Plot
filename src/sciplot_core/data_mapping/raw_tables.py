@@ -67,14 +67,26 @@ def _detect_delimiter(text: str, reference: DataSourceReference) -> str:
         return reference.delimiter
     if Path(reference.relative_path).suffix.casefold() == ".tsv":
         return "\t"
-    lines = [line for line in text.splitlines()[:40] if line.strip()]
-    sample = "\n".join(lines)
-    counts = {
-        "\t": sample.count("\t"),
-        ";": sample.count(";"),
-        ",": sample.count(","),
-        "|": sample.count("|"),
-    }
+    counts = dict.fromkeys(("\t", ";", ",", "|"), 0)
+    # Count potential delimiters only outside CSV fields that start with a
+    # quote. Doubled quotes and line breaks within those fields are content.
+    chars = iter("".join(text.splitlines(keepends=True)[:40]))
+    field_start, quoted = True, False
+    for token in chars:
+        char = token
+        if quoted:
+            if char != '"':
+                continue
+            char = next(chars, "")
+            if char == '"':
+                continue
+            quoted = False
+        elif field_start and char == '"':
+            quoted, field_start = True, False
+            continue
+        if char in counts:
+            counts[char] += 1
+        field_start = char in counts or char in ("\r", "\n")
     delimiter, count = max(counts.items(), key=lambda item: (item[1], item[0]))
     if count <= 0:
         raise ValueError(
