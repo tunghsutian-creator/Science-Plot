@@ -10,7 +10,7 @@ from test_initial_request_source_capture import prepared_request as prepared_req
 
 
 @pytest.mark.parametrize('entry', ['raw_file', 'raw_directory', 'request_directory', 'selected'])
-def test_creation_frontdoors_capture_registered_original_directory_before_transform(prepared_request, tmp_path, entry):
+def test_creation_frontdoors_capture_registered_original_directory_before_transform(prepared_request, tmp_path, entry, monkeypatch):
     project, source, request_path = prepared_request
     original = source.read_bytes()
     if entry == 'request_directory':
@@ -52,6 +52,9 @@ def test_creation_frontdoors_capture_registered_original_directory_before_transf
     from sciplot_core.studio_core.project_query import inspect_project
     assert inspect_project(root, native=False)['source']['current'] is True
     native_bytes = (root / 'studio/document.vsz').read_bytes()
+    from sciplot_core.studio_core import prepare_existing
+    monkeypatch.setattr(prepare_existing, 'generic_figure_queue_from_plan',
+                        lambda *_a, **_k: pytest.fail('Exact reuse already has its ready figure set.'))
     reopened = prepare_studio_document(root)
     assert reopened['preserved_existing_document'] is True
     assert (root / 'studio/document.vsz').read_bytes() == native_bytes
