@@ -25,7 +25,7 @@ from sciplot_core.semantic_sources.models import (
     CurveSeriesPayload,
 )
 
-from sciplot_core.semantic_sources.classification import (
+from sciplot_core.semantic_sources.tensile_export_identity import (
     is_tensile_export_dir,
     tensile_export_sample_name,
     tensile_export_csv_files,
@@ -275,10 +275,11 @@ def _tensile_export_group(path: Path, source: Path) -> str:
 
 def _read_tensile_export_series_list(source: Path) -> list[CurveSeriesPayload]:
     if source.is_file():
-        text = _decode_tensile_export_text(source)
-        if any(_token(line) == "结果表格2" for line in text.splitlines()):
-            # A generic curve-table match would discard this instrument's report.
-            return [_read_tensile_export_series(source, text=text)]
+        if source.suffix.casefold() == ".csv":
+            text = _decode_tensile_export_text(source)
+            if any(_token(line) == "结果表格2" for line in text.splitlines()):
+                # A generic curve-table match would discard this instrument's report.
+                return [_read_tensile_export_series(source, text=text)]
         structured = _scan_curve_series_source(
             source,
             x_aliases=("strain", "拉伸应变"),
