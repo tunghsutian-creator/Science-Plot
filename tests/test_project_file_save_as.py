@@ -1,15 +1,18 @@
 """Independent whole-file copying of sealed figures and a current layout."""
 
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
 import subprocess
 import sys
 
+from PIL import Image
 import pytest
 
 from sciplot_core._paths import REPO_ROOT
 from sciplot_core.panel_assembly.archive import compose_archive
+from sciplot_core.panel_assembly.archive_assets import asset_member_name
 from sciplot_core.panel_assembly.document import archive_figure_binding
 from sciplot_core.panel_assembly.schema import ARCHIVE_LAYOUT_MEMBER
 from sciplot_core.plot_ir.figure_document import figure_spec
@@ -306,3 +309,69 @@ def test_save_as_rejects_stale_and_malformed_layout_without_a_destination(tmp_pa
         save_project_file_as(original, destination, **_save_as_target(original))
     assert invalid.value.reason_code == "project_file_save_as_unsupported"
     assert not destination.exists() and original.read_bytes() == before
+
+def _save_mixed_layout(original, figures):
+    asset = original.with_name("synthetic panel.png")
+    Image.new("RGB", (32, 24), (42, 99, 160)).save(asset)
+    payload = asset.read_bytes()
+    project_id = figures[0]["project_id"]
+    with project_file_figure(original, figures[0]["plot_id"]) as (_, _, figure):
+        native = {"kind": "archive_figure", "binding": archive_figure_binding(project_id, figure)}
+    imported = {"kind": "archive_asset_import", "binding": {
+        "path": str(asset), "expected_sha256": sha256(payload).hexdigest(),
+    }}
+    report = compose_archive({"action": "archive-save", "project_file": str(original), "grid": {
+        "rows": 1, "columns": 3, "width_mm": 192, "height_mm": 60,
+    }, "panels": [{"id": name, "row": 0, "column": column, "source": source}
+                  for column, (name, source) in enumerate((("native", native), ("image", imported), ("repeat", imported)))],
+                              "expected_revision": None})
+    asset.unlink()
+    return report, payload
+
+
+def test_save_as_copies_one_sealed_asset_for_multiple_mixed_panels(tmp_path):
+    original, figures, _ = _seal_archive(tmp_path.resolve(), count=1)
+    original_layout, payload = _save_mixed_layout(original, figures)
+    before = original.read_bytes()
+    copied = original.with_name("mixed copy.sciplot")
+    result = save_project_file_as(original, copied, **_save_as_target(original))
+    assert result["project_id"] != figures[0]["project_id"] and not result["history_copied"]
+    clone_layout = _inspect_layout(copied)
+    assert clone_layout["source_validation"] == "current" and clone_layout["revision"] == 0
+    assert clone_layout["panels"][0]["source"]["binding"]["plot_id"] == result["figures"][0]["plot_id"]
+    assert clone_layout["panels"][1:] == original_layout["panels"][1:]
+    name = asset_member_name(sha256(payload).hexdigest())
+    with project_file_read_session(copied) as session:
+        assert [key for key in session.store.snapshot()["files"] if key.startswith(".sciplot_assembly/assets/")] == [name]
+        assert session.store.read_bytes(name, generation=session.opened_generation) == payload
+        assert session.store.snapshot()["sequence"] == 1
+
+    # Committed staging views from the first copy don't block another independent copy.
+    another = original.with_name("second mixed copy.sciplot")
+    save_project_file_as(copied, another, **_save_as_target(copied))
+    assert _inspect_layout(another)["panels"][1:] == clone_layout["panels"][1:]
+    assert original.read_bytes() == before
+
+
+@pytest.mark.parametrize("invalid", ["missing", "changed", "unreferenced"])
+def test_save_as_refuses_invalid_asset_inventory(tmp_path, invalid):
+    original, figures, _ = _seal_archive(tmp_path.resolve(), count=1)
+    _, payload = _save_mixed_layout(original, figures)
+    name = asset_member_name(sha256(payload).hexdigest())
+    with project_file_read_session(original) as session:
+        known = session.store.snapshot()["files"]
+        data = b"unbound bytes"
+        if invalid == "unreferenced":
+            name = asset_member_name(sha256(data).hexdigest())
+        scope = dict(expected_generation=session.opened_generation,
+                     read_set={name: known.get(name, {}).get("sha256")}, write_set=[name])
+        session.store.reserve("asset-fixture", "asset-fixture", **scope)
+        session.store.publish("asset-fixture", "asset-fixture", writes={name: None if invalid == "missing" else data}, result={})
+        session.save(expected_generation=session.store.snapshot()["generation"])
+
+    before = original.read_bytes()
+    refused = original.with_name("must not appear.sciplot")
+    with pytest.raises(EngineError) as rejected:
+        save_project_file_as(original, refused, **_save_as_target(original))
+    assert rejected.value.reason_code == "project_file_save_as_unsupported"
+    assert not refused.exists() and original.read_bytes() == before
