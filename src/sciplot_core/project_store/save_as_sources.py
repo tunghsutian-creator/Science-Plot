@@ -36,7 +36,7 @@ def bind_staged_source_copies(store: FileProjectStore, command: ProjectCommand) 
                 or current["sources"] or current["commands"]
                 or adapter in _ARCHIVE_COPY_CONTEXTS and current["files"]):
             raise ProjectConflict("Copied originals belong only to this new empty project.")
-        versions = {}
+        versions: dict[str, dict[str, str]] = {}
         for identity, entries in record_sources.items():
             if adapter == SAVE_AS_ADAPTER and len(entries) != 1:
                 raise ProjectConflict("Save As includes one selected version per source.")
