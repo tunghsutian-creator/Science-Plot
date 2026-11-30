@@ -11,6 +11,7 @@ from typing import Any, Literal
 from PyQt6 import QtCore, QtGui, QtWidgets
 
 from sciplot_core.archive_plot_view import export_archive_figure
+from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.plot_engine.typed_intent import LINE_COLOR
 from sciplot_core.plot_grammar.styles import COLOR
 from sciplot_core.project_lifecycle.errors import EngineError
@@ -130,7 +131,8 @@ def confirm_archive_save(plot: Path, edit: ProjectFileEdit, status: QtWidgets.QL
 
 
 def archive_export_actions(window: QtWidgets.QMainWindow, plot: Path, status: QtWidgets.QLabel,
-                           current: Callable[[], dict[str, Any]]) -> tuple[QtGui.QAction, QtGui.QAction]:
+                           current: Callable[[], dict[str, Any]], *,
+                           service: PlotService) -> tuple[QtGui.QAction, QtGui.QAction]:
     menu = window.menuBar().addMenu("文件")
 
     def add_action(export_format: Literal["pdf", "tiff_300"], label: str, suffixes: tuple[str, ...],
@@ -152,7 +154,8 @@ def archive_export_actions(window: QtWidgets.QMainWindow, plot: Path, status: Qt
                 return
             output = Path(filename if filename.lower().endswith(suffixes) else filename + suffixes[0])
             try:
-                export_archive_figure(plot, output, export_format=export_format, project_id=project_id, revision=revision)
+                export_archive_figure(service, plot, output, export_format=export_format,
+                                      project_id=project_id, revision=revision)
             except FileExistsError:
                 status.setText("未导出：目标文件已存在，请另选文件名。")
             except EngineError as exc:

@@ -65,8 +65,6 @@ class PlotEditor(QtWidgets.QMainWindow):
         self.curve_colors = CurveColorEdit(self._edit_color)
         self.body_layout.addWidget(self.curve_colors)
         self.setCentralWidget(body)
-        self.export_pdf, self.export_tiff = (archive_export_actions(self, plot, self.status, lambda: self.summary)
-                                            if self.archive else (None, None))
         self.axes.currentIndexChanged.connect(self._selected_axis)
         self.edit_property.currentIndexChanged.connect(self._selected_axis)
         self.review.clicked.connect(self._edit)
@@ -76,9 +74,13 @@ class PlotEditor(QtWidgets.QMainWindow):
         # A window owns its renderer, not a reusable project write session.
         # Every view/edit below still admits its own archive revision.
         self._archive_service = public_plot_service() if self.archive else None
-        if self._archive_service is not None:
-            self.destroyed.connect(self._archive_service.close)
         try:
+            service = self._archive_service
+            self.export_pdf, self.export_tiff = (
+                archive_export_actions(self, plot, self.status, lambda: self.summary, service=service)
+                if service is not None else (None, None))
+            if service is not None:
+                self.destroyed.connect(service.close)
             self._refresh(initial=True)
         except Exception:
             if self._archive_service is not None:

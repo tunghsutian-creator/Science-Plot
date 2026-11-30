@@ -1,6 +1,5 @@
 """The editor’s selection, native view and typed requests for a standalone archive."""
 
-from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, Literal
@@ -9,7 +8,7 @@ from sciplot_core.delivery.install import install_new_delivery
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.foundation.json_io import read_json_object
 from sciplot_core.foundation.research_destination import require_data_destination
-from sciplot_core.plot_engine.service import PlotService, public_plot_service
+from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.plot_ir.figure_document import figure_spec
 from sciplot_core.project_lifecycle.contracts import RevisionToken
 from sciplot_core.project_lifecycle.errors import EngineError
@@ -80,17 +79,16 @@ def archive_plot_view(service: PlotService, session: ProjectFileSession, figure_
             "axis_ticks": ticks, "domain_semantics": spec.get("domain_semantics")}, native, build["document_sha256"])
 
 
-def export_archive_figure(path: Path, output: Path, *, export_format: Literal["pdf", "tiff_300"],
+def export_archive_figure(service: PlotService, path: Path, output: Path, *, export_format: Literal["pdf", "tiff_300"],
                           project_id: str, revision: RevisionToken) -> None:
     """Publish a typed handoff to one exact filename, without overwriting."""
     output = require_data_destination(output.parent) / output.name
     if output.exists() or output.is_symlink():
         raise FileExistsError(output)
     with TemporaryDirectory(prefix=".sciplot-export-", dir=output.parent) as temporary:
-        with closing(public_plot_service()) as service:
-            result = project_file_handoff(
-                service, path, {"plot_id": revision.plot_id, "revision": revision.revision,
-                                "formats": [export_format], "output_dir": str(Path(temporary) / "handoff")},
-                expected_project_id=project_id, expected_revision=revision)
+        result = project_file_handoff(
+            service, path, {"plot_id": revision.plot_id, "revision": revision.revision,
+                            "formats": [export_format], "output_dir": str(Path(temporary) / "handoff")},
+            expected_project_id=project_id, expected_revision=revision)
         [exported] = result["exports"]
         install_new_delivery(Path(exported["path"]), output)

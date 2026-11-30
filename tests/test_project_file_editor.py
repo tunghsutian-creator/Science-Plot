@@ -53,7 +53,8 @@ def test_archive_window_owns_only_its_native_service(tmp_path, monkeypatch):
     try:
         one, two = first._archive_service, second._archive_service
         assert one is not two
-        session, revision = object(), object()
+        session = object()
+        revision = SimpleNamespace(revision=3)
         first._archive_session = session
         first.archive_project_id = "project-one"
         first.summary = {"project_id": "project-one", "revision_token": revision}
@@ -62,6 +63,22 @@ def test_archive_window_owns_only_its_native_service(tmp_path, monkeypatch):
         assert calls == [("view", one, session, "plot-one", "project-one", False),
                          ("plan", one, first_path, "project-one", revision, session),
                          ("apply", one, first_path, "project-one", revision, None)]
+        from sciplot_core import plot_editor_dialogs
+
+        exports = []
+        monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName",
+                            lambda *_a, **_kw: (str(tmp_path / "figure"), ""))
+        monkeypatch.setattr(plot_editor_dialogs, "export_archive_figure",
+                            lambda worker, path, output, **kw: exports.append((worker, path, output, kw)))
+        for action in (first.export_pdf, first.export_tiff):
+            action.setEnabled(True)
+            action.trigger()
+        assert exports == [
+            (one, first_path, tmp_path / ("figure." + suffix),
+             {"export_format": mode, "project_id": "project-one", "revision": revision})
+            for suffix, mode in (("pdf", "pdf"), ("tiff", "tiff_300"))]
+        assert not closed
+
         from sciplot_core.plot_editor_dialogs import update_archive_figure_choices
 
         choices = [{"figure_id": "plot:04567891", "plot_id": "plot:04567891", "label": "Heat flow vs temperature"},
@@ -709,6 +726,7 @@ def test_multi_figure_editor_opens_only_the_explicitly_selected_saved_plot(tmp_p
             return next(tiff_names), file_filter
 
         def record_tiff_handoff(service, archive, request, **kwargs):
+            assert service is window._archive_service
             assert request["formats"] == ["tiff_300"]
             result = actual_handoff(service, archive, request, **kwargs)
             [selected_tiff] = result["exports"]
