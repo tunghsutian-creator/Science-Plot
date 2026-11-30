@@ -10395,7 +10395,12 @@
       "tests/test_project_file_save_as.py::test_save_as_copies_one_sealed_asset_for_multiple_mixed_panels",
       "tests/test_project_file_save_as.py::test_save_as_refuses_invalid_asset_inventory[changed]",
       "tests/test_project_file_save_as.py::test_save_as_refuses_invalid_asset_inventory[missing]",
-      "tests/test_project_file_save_as.py::test_save_as_refuses_invalid_asset_inventory[unreferenced]"
+      "tests/test_project_file_save_as.py::test_save_as_refuses_invalid_asset_inventory[unreferenced]",
+      "tests/test_ordinary_curve_intent.py::test_public_same_quantity_create_and_cold_exact_curve_traces",
+      "tests/test_ordinary_curve_intent.py::test_same_quantity_pairs_reject_duplicate_or_known_mismatched_response[duplicate_response]",
+      "tests/test_ordinary_curve_intent.py::test_same_quantity_pairs_reject_duplicate_or_known_mismatched_response[known_conflict]",
+      "tests/test_ordinary_curve_intent.py::test_same_quantity_pairs_share_exact_raw_binding_and_original_rows",
+      "tests/test_panel_assembly_export.py::test_scientific_tiff_requires_explicit_display_mapping_without_invalidating_saved_bytes"
     ],
     "private": [
       "tests/test_delivery_recovery_native.py::test_visible_native_style_recovery_then_normal_project_delivery",
@@ -20573,7 +20578,12 @@
       "tests/test_project_file_save_as.py::test_save_as_copies_one_sealed_asset_for_multiple_mixed_panels",
       "tests/test_project_file_save_as.py::test_save_as_refuses_invalid_asset_inventory[changed]",
       "tests/test_project_file_save_as.py::test_save_as_refuses_invalid_asset_inventory[missing]",
-      "tests/test_project_file_save_as.py::test_save_as_refuses_invalid_asset_inventory[unreferenced]"
+      "tests/test_project_file_save_as.py::test_save_as_refuses_invalid_asset_inventory[unreferenced]",
+      "tests/test_ordinary_curve_intent.py::test_public_same_quantity_create_and_cold_exact_curve_traces",
+      "tests/test_ordinary_curve_intent.py::test_same_quantity_pairs_reject_duplicate_or_known_mismatched_response[duplicate_response]",
+      "tests/test_ordinary_curve_intent.py::test_same_quantity_pairs_reject_duplicate_or_known_mismatched_response[known_conflict]",
+      "tests/test_ordinary_curve_intent.py::test_same_quantity_pairs_share_exact_raw_binding_and_original_rows",
+      "tests/test_panel_assembly_export.py::test_scientific_tiff_requires_explicit_display_mapping_without_invalidating_saved_bytes"
     ],
     "comprehensive": [
       "tests/test_annotation_operations_native.py::test_initial_crop_can_be_reviewed_and_exported_without_regeneration",
