@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import io
-from importlib import import_module
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +16,9 @@ from sciplot_core.source_coverage.file_snapshots import stable_file_snapshot, _a
 from sciplot_core.foundation.canonical_paths import canonical_path
 from sciplot_core.task_paper_sources import assert_selection_current, capture_selection
 
+from .archive_assets import image_media_type as image_media_type
+from .archive_assets import pdf_diagram_size as pdf_diagram_size
+from .archive_assets import image_dimensions
 from .errors import AssemblyError
 
 
@@ -77,37 +78,10 @@ def bound_image_snapshot(source: dict[str, Any]) -> dict[str, Any]:
     return snapshot
 
 
-def pdf_diagram_size(pdf: Any) -> tuple[float, float]:
-    if pdf.is_encrypted or len(pdf) != 1 or pdf[0].rect.is_empty:
-        raise AssemblyError("assembly_image_unsupported", "A diagram PDF must contain one unencrypted page.")
-    bounds = pdf[0].rect
-    return bounds.width, bounds.height
-
-
-def image_media_type(image: Any) -> str:
-    media = {"PNG": "image/png", "JPEG": "image/jpeg", "TIFF": "image/tiff"}.get(image.format)
-    if media is None or getattr(image, "n_frames", 1) != 1:
-        raise AssemblyError("assembly_image_unsupported", "Use a single PNG, JPEG, TIFF or one-page PDF diagram.")
-    return media
-
-
 def _image(path: Path, *, snapshot: dict[str, Any] | None = None) -> dict[str, Any]:
     if snapshot is None:
         snapshot = stable_file_snapshot(path, label="assembly image")
-    if path.suffix.lower() == ".pdf":
-        pymupdf: Any = import_module("pymupdf")
-
-        with pymupdf.open(stream=snapshot["bytes"], filetype="pdf") as pdf:
-            width, height = pdf_diagram_size(pdf)
-        media = "application/pdf"
-    else:
-        from PIL import Image, ImageOps
-
-        with Image.open(io.BytesIO(snapshot["bytes"])) as image:
-            media = image_media_type(image)
-            image.load()
-            oriented = ImageOps.exif_transpose(image)
-            width, height = oriented.size
+    media, width, height = image_dimensions(snapshot["bytes"], pdf=path.suffix.lower() == ".pdf")
     _assert_snapshot_current(snapshot, label="assembly image", expected_sha256=snapshot["sha256"])
     return {"snapshot": _snapshot_binding(snapshot), "media_type": media, "width": width, "height": height}
 

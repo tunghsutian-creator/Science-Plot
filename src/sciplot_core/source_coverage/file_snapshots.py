@@ -28,18 +28,19 @@ def _stat_identity(value: os.stat_result) -> dict[str, int]:
     }
 
 
-def stable_file_snapshot(path: Path, *, label: str, expected_sha256: str | None = None) -> dict[str, Any]:
+def stable_file_snapshot(path: Path, *, label: str, expected_sha256: str | None = None,
+                         max_bytes: int | None = None) -> dict[str, Any]:
     """Capture exact bytes and file identity, rejecting concurrent source changes."""
     if expected_sha256 is not None and (len(expected_sha256) != 64
             or any(char not in "0123456789abcdef" for char in expected_sha256)):
         raise ValueError(f"{label} requires an exact SHA256 source version.")
     literal, resolved = source_file_paths(path, expected_sha256=expected_sha256)
     return _physical_file_snapshot(resolved.expanduser().resolve(), literal=Path(literal),
-                                   label=label, expected_sha256=expected_sha256)
+                                   label=label, expected_sha256=expected_sha256, max_bytes=max_bytes)
 
 
 def _physical_file_snapshot(path: Path, *, literal: Path, label: str,
-                            expected_sha256: str | None = None) -> dict[str, Any]:
+                            expected_sha256: str | None = None, max_bytes: int | None = None) -> dict[str, Any]:
     """Capture one already role-resolved file through its exact directory FDs."""
     resolved = path.expanduser().absolute()
     flags = os.O_RDONLY
@@ -56,11 +57,17 @@ def _physical_file_snapshot(path: Path, *, literal: Path, label: str,
                 before = os.fstat(descriptor)
                 if not stat.S_ISREG(before.st_mode):
                     raise ValueError(f"{label} is not a regular file: {resolved}")
+                if max_bytes is not None and before.st_size > max_bytes:
+                    raise ValueError(f"{label} exceeds the allowed size.")
                 chunks: list[bytes] = []
+                captured = 0
                 while True:
                     chunk = os.read(descriptor, 1024 * 1024)
                     if not chunk:
                         break
+                    captured += len(chunk)
+                    if max_bytes is not None and captured > max_bytes:
+                        raise ValueError(f"{label} exceeds the allowed size.")
                     chunks.append(chunk)
                 after = os.fstat(descriptor)
             finally:
