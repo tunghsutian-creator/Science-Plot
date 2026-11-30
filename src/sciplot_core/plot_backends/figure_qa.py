@@ -1,11 +1,13 @@
 """Publication QA from the actual native text renderer, with no global residue."""
 
+from collections.abc import Iterator
 from importlib import import_module
 from typing import Any
 from weakref import ref
 
 from sciplot_core.plot_backends.figure_marks import coordinates, fraction
 from sciplot_core.plot_backends.figure_plan import drawing_plan
+from sciplot_core.plot_grammar.mark_geometry import mark_data_geometry
 
 
 def native_publication_qa(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
@@ -68,7 +70,17 @@ def native_publication_qa(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
                 continue
             data = (ir["display_curves"][layer["marks"][0]["id"]]["curve"]
                     if "display_stack" in view else coordinates(ir, layer))
-            for x, y in zip(data["x"], data["y"], strict=True):
+            vertices: Iterator[tuple[Any, Any]]
+            if "y" in data:
+                vertices = zip(data["x"], data["y"], strict=True)
+            else:  # Validated band-only layers have bounds, not a center curve.
+                vertices = (
+                    point
+                    for mark in layer["marks"]
+                    for geometry in mark_data_geometry(data, mark)
+                    for point in geometry.points
+                )
+            for x, y in vertices:
                 if x is not None and y is not None:
                     points.append({"view_id": view["id"], "x_mm": x0 + fraction(x, scales[layer["x_scale"]]) * width,
                                    "y_mm": y0 + (1 - fraction(y, scales[layer["y_scale"]])) * height})
