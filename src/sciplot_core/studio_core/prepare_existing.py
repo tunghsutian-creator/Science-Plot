@@ -144,12 +144,6 @@ def reuse_existing_studio_document(
         project_dir=project_dir,
         figure_plan=figure_plan,
     )
-    generic_queue = generic_figure_queue_from_plan(
-        figure_plan,
-        render_adapter=(
-            current_rule.render_adapter if current_rule is not None else None
-        ),
-    )
     staged_request = (
         request_path.with_name(f".sciplot-studio-reuse-{uuid4().hex}.json")
         if request_changed
@@ -190,6 +184,12 @@ def reuse_existing_studio_document(
                 registry=None,
             )
         else:
+            generic_queue = generic_figure_queue_from_plan(
+                figure_plan,
+                render_adapter=(
+                    current_rule.render_adapter if current_rule is not None else None
+                ),
+            )
             figure_set = _prepare_studio_figure_set(
                 project_dir=project_dir,
                 request_path=request_path,

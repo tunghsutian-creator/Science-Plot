@@ -189,7 +189,7 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
                 # Keep a no-op's existing cache. A lease can materialize an older
                 # archived cache, which must not become the current derivative.
                 cache.unlink(missing_ok=True)
-            generation = session.store.snapshot()["generation"]
+            generation = session.store.observe_members(projection=False).head["generation"]
         except (OSError, ValueError, KeyError, TypeError) as exc:
             raise EngineError("project_file_edit_not_saved", "The edit could not complete; no file was replaced.",
                               action="inspect_project_file", **locator) from exc

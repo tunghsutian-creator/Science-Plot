@@ -441,7 +441,7 @@ def test_relocated_semantic_xy_can_save_twice_across_installations(tmp_path):
                 assert native.resolveSettingPath(None, path + "/thinfactor").get() == 3
 
 
-def test_public_resume_confirms_a_moved_archive_key_without_edit_or_export(tmp_path):
+def test_public_resume_confirms_a_moved_archive_key_without_edit_or_export(tmp_path, monkeypatch):
     from sciplot_core.plot_protocol.client import call
     from sciplot_core.plot_protocol.rpc import RemoteError
     from sciplot_core.project_lifecycle.capabilities import COMPATIBILITY_CAPABILITIES
@@ -461,7 +461,19 @@ def test_public_resume_confirms_a_moved_archive_key_without_edit_or_export(tmp_p
     target, axis = next(iter(opened["edit_targets"].items()))
     lookup = {"plot_id": opened["plot_id"], "base_revision": opened["revision"], "idempotency_key": "saved-unchanged-axis"}
     request = {**lookup, "mode": "apply", "target_id": target, "property": "axis.label", "value": axis["label"]}
-    assert operation("plot.intent", plot=str(publication), request=request)["status"] == "saved"
+    # The prepared edit needs the checked generation for publication, not a
+    # full read of every physical projection after the edit has already run.
+    from sciplot_core.project_lifecycle import project_file_intent as file_intent
+    observe_head = file_intent.observe_plot_head
+    with monkeypatch.context() as hook:
+        def observe_without_late_projection(*args, **kwargs):
+            result = observe_head(*args, **kwargs)
+            hook.setattr(FileProjectStore, "snapshot", lambda *_a, **_k:
+                         pytest.fail("Archive publication must not take a full post-edit snapshot."))
+            return result
+
+        hook.setattr(file_intent, "observe_plot_head", observe_without_late_projection)
+        assert operation("plot.intent", plot=str(publication), request=request)["status"] == "saved"
     _save_axis_revision(publication, opened["plot_id"], "Revised temperature axis (C)")
     moved = publication.rename(tmp_path / "moved.sciplot")
     shutil.rmtree(original)
