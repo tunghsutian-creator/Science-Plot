@@ -211,6 +211,10 @@ def build_request(state: dict[str, Any], *, read_path: Path | None = None) -> di
                         "sample": literal.get("sample") or next(iter(raw_samples), Path(source["path"]).stem),
                         **({"label": condition.get("label", literal.get("label"))} if condition.get("label") or literal.get("label") else {}), "stages": recorded_stages,
                         "quantities": {role: curve_intent[role]["quantity"] for role in ("x", "y")}})
+    if "curve_bindings" in intent and "quantity_members" not in intent["y"]:
+        from sciplot_core.task_semantic_curve_bindings import coalesce_curve_sources
+
+        data_sources = coalesce_curve_sources(data_sources, transforms, records)
     return _compose(state, records, data_sources, transforms, datasets, temperature_source)
 
 

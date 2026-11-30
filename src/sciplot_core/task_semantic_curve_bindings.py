@@ -24,9 +24,9 @@ def bound_views(sources: list[dict[str, Any]], intent: dict[str, Any]) -> list[t
         raise TaskControlError("semantic_curve_bindings_invalid", message)
 
     members, bindings = intent["y"].get("quantity_members"), intent.get("curve_bindings")
-    if (not members or not bindings or intent.get("rule_id", "ordinary_xy") != "ordinary_xy"
+    if (not bindings or intent.get("rule_id", "ordinary_xy") != "ordinary_xy"
             or any(field in intent for field in ("stages", "secondary_y"))):
-        reject("Shared quantity members require complete curve_bindings in an ordinary raw XY intent without rule, stage or secondary-axis interpretation.")
+        reject("Exact curve pairs require complete curve_bindings in an ordinary raw XY intent without rule, stage or secondary-axis interpretation.")
     if any(field in intent[role] for role in ("x", "y") for field in ("header", "headers", "column_id")):
         reject("Each curve binding owns its exact original column pair. Keep shared axes free of conflicting global column selectors.")
     views: list[tuple[dict[str, Any], dict[str, Any]]] = []
@@ -38,15 +38,20 @@ def bound_views(sources: list[dict[str, Any]], intent: dict[str, Any]) -> list[t
             for block in candidate["blocks"]:
                 matches = [binding for binding in bindings if (binding["source_id"], binding["table_id"], binding["block_id"]) ==
                            (source["source_id"], candidate["candidate_id"], block["block_id"])]
-                if len(matches) != len(members) or {item["y_quantity"] for item in matches} != set(members):
-                    reject("Every selected original block requires exactly one explicit X/Y column pair for every declared quantity member; no curve is silently omitted.")
                 if len({item["y_column_id"] for item in matches}) != len(matches):
-                    reject("An original response column cannot be duplicated as another quantity.")
+                    reject("An original response column may appear only once within its block; select a different Y column for each curve.")
+                quantities = {item["y_quantity"] for item in matches}
+                if members:
+                    if len(matches) != len(members) or quantities != set(members):
+                        reject("Every selected original block requires exactly one explicit X/Y column pair for every declared quantity member; no curve is silently omitted.")
+                    by_quantity = {item["y_quantity"]: item for item in matches}
+                    matches = [by_quantity[quantity] for quantity in members]
+                elif quantities != {intent["y"]["quantity"]}:
+                    reject("Every selected original block requires explicit X/Y column pairs with the axis Y quantity; use quantity_members for distinct quantities.")
                 column_counts = Counter(column["column_id"] for column in block_columns(candidate, block))
                 stages = [stage for stage in candidate["stages"] if stage["block_id"] == block["block_id"]]
-                by_quantity = {item["y_quantity"]: item for item in matches}
-                for quantity in members:
-                    binding = by_quantity[quantity]
+                for binding in matches:
+                    quantity = binding["y_quantity"]
                     x, y = binding["x_column_id"], binding["y_column_id"]
                     if x == y:
                         reject("Bind distinct original X and Y columns.")
@@ -54,7 +59,7 @@ def bound_views(sources: list[dict[str, Any]], intent: dict[str, Any]) -> list[t
                         reject("Each qualified curve binding must name one existing original column within its original block.")
                     coordinates = {"x": {**intent["x"], "column_id": x},
                                    "y": {**intent["y"], "quantity": quantity, "column_id": y}}
-                    coordinates["y"].pop("quantity_members")
+                    coordinates["y"].pop("quantity_members", None)
                     # Temporary views read the selected source. The plan owner freezes the result.
                     view = {**candidate, "blocks": [block], "table_selection": block["table_selection"],
                             "sample_view": True, "curve_coordinates": coordinates, "stages": stages}
@@ -63,6 +68,32 @@ def bound_views(sources: list[dict[str, Any]], intent: dict[str, Any]) -> list[t
     if len(consumed) != len(bindings):
         reject("Curve bindings must name only selected original source/table/block references.")
     return views
+
+
+def coalesce_curve_sources(sources: list[dict[str, Any]], transforms: list[dict[str, Any]],
+                           records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Share one original raw source per exact region, retaining each curve's own selectors."""
+    result: list[dict[str, Any]] = []
+    aliases: dict[str, str] = {}
+    for source in sources:
+        existing = next((item for item in result if all(item[key] == source[key]
+                         for key in ("path", "sha256", "table_selection"))), None)
+        if existing is None:
+            result.append(source)
+            continue
+        aliases[source["source_id"]] = existing["source_id"]
+        for declaration in source.get("metadata_confirmations", []):
+            confirmations = existing.setdefault("metadata_confirmations", [])
+            if declaration not in confirmations:
+                confirmations.append(declaration)
+    if not aliases:
+        return result
+    for node in transforms:
+        node["inputs"] = [aliases.get(source_id, source_id) for source_id in node["inputs"]]
+    for record in records:
+        for stage in record["stages"]:
+            stage["source_id"] = aliases.get(stage["source_id"], stage["source_id"])
+    return result
 
 
 def _error(code: str, message: str, **facts: Any) -> NoReturn:

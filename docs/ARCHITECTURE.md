@@ -749,9 +749,12 @@ missing coordinates and time reversals; it does not infer stage concatenation.
 `task_semantic_axes` projects explicit ordinary linear/log choices through the
 existing axis policy. Log validation examines every mapped observation, with no
 silent deletion or shift. `task_semantic_curve_bindings` resolves qualified
-original X/Y pairs for declared compatible `quantity_members`, retaining each
-pair's grid and scientific quantity on their shared scale. Views validate the
-qualified original identities; the semantic plan owns quantity and unit choices.
+original X/Y pairs for a single response quantity or declared compatible
+`quantity_members`. Each pair retains its original grid and quantity on the
+shared scale. In the single-quantity case, pairs from the same exact original
+region share one raw binding, and each selects its own distinct response column.
+Views validate the qualified original identities; the semantic plan owns
+quantity and unit choices.
 The existing `table_selection` owns each confirmed physical row domain. Numeric
 first/last/finite counts are observations within that domain, never replacement
 bounds. Shared source observation retains literal Test/Result/Interval identities
