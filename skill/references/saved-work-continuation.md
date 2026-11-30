@@ -394,3 +394,23 @@ a whole, and an existing destination is never overwritten. If a reply was lost, 
 destination before trying a different name. In daily or expert MCP use
 `sciplot_project_file_save_as` with `target`, `output_file`,
 `expected_project_id` and `expected_generation`.
+
+
+## Keep a whole PDF or photo inside a saved layout
+
+For a portable paper layout, inspect the current project with
+`compose archive-inspect`. In `compose archive-save`, a native scientific
+panel uses its exact `archive_figure` binding. For external artwork use:
+
+```json
+{"kind":"archive_asset_import","binding":{"path":"ABSOLUTE_PATH","expected_sha256":"CHECKED_INPUT_SHA256"}}
+```
+
+Import a single-page PDF or a supported image. The saved layout returns an
+`archive_asset` binding. Use that exact binding when moving or relabeling
+the whole panel; the project holds the artwork bytes and no longer needs the
+external path. To revise curves or a scientific axis, edit the native figure
+and rebind its new revision. The layout does not edit the inside of an
+imported panel. Use `compose archive-export-pdf` to output the requested
+layout revision to a new PDF; vector artwork stays vector and photos stay
+images.
