@@ -30,6 +30,41 @@ def test_native_figure_rebuild_and_qa(tmp_path):
 
 
 @pytest.mark.comprehensive
+def test_native_compiles_and_exports_independent_band_with_real_bounds(tmp_path):
+    import pymupdf
+
+    spec, datasets = example()
+    data = datasets["raw:A"]["columns"]
+    data["column:0"]["values"] = [0.0, 1.0, 5.0, 8.0, 10.0]
+    data["column:1"] = {"label": "Lower", "unit": "Pa", "values": [1.0, 2.0, None, 6.0, 7.0]}
+    data["column:2"] = {"label": "Upper", "unit": "Pa", "values": [3.0, 4.0, 12.0, 9.0, 11.0]}
+    layer = spec["views"][0]["layers"][0]
+    layer["mappings"] = {"x": "column:0", "y_low": "column:1", "y_high": "column:2"}
+    layer["marks"] = [{"id": "mark:bounds", "type": "band", "style": {"fill_color": "#8f33ab"}}]
+    spec["guides"] = []
+
+    ir = resolve(spec, datasets)
+    compiler = ManagedVeuszCompiler()
+    try:
+        result = compiler.compile_ir(ir, tmp_path / "band")
+        assert result["publication_qa"]["status"] == "passed"
+        assert result["publication_qa"]["native_text_checked"]
+        exported = compiler.export_ir(ir, Path(result["document"]), tmp_path / "exports")
+        assert exported["ready_to_use"]
+        pdf, = (tmp_path / "exports").glob("*.pdf")
+        with pymupdf.open(pdf) as doc:
+            assert len(doc) == 1
+            purple = (143 / 255, 51 / 255, 171 / 255)
+            bands = [d["rect"] for d in doc[0].get_drawings()
+                     if d["fill"] is not None and d["fill"] == pytest.approx(purple, abs=1e-4)]
+            assert len(bands) == 2
+            left, right = sorted(bands, key=lambda rect: rect.x0)
+            assert left.x1 < right.x0
+    finally:
+        compiler.close()
+
+
+@pytest.mark.comprehensive
 def test_all_seven_marks_and_native_clipped_text_rejection(tmp_path):
     from copy import deepcopy
     import subprocess
