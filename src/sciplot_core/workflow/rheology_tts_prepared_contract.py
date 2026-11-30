@@ -5,6 +5,25 @@ from __future__ import annotations
 from jsonschema import Draft202012Validator
 
 
+def editable_prepared_request_schema() -> dict:
+    """One explicit archive destination, pinned science and selectable figure identities."""
+    path = {"type": "string", "minLength": 1, "pattern": "^/"}
+    digest = {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+    identity = {"type": "string", "pattern": "^[a-f0-9]{32}$"}
+    common = {"version": {"const": 1}, "project_file": path, "prepared_plan_sha256": digest,
+              "figure_ids": {"type": "array", "minItems": 1, "uniqueItems": True,
+                             "items": {"type": "string", "minLength": 1}},
+              "idempotency_key": {"type": "string", "minLength": 1}}
+    properties = [
+        {**common, "prepared_plan": path},
+        {**common, "source_project": path, "source_project_id": identity, "source_generation": identity},
+    ]
+    return {"$schema": "https://json-schema.org/draft/2020-12/schema", "oneOf": [
+        {"type": "object", "additionalProperties": False, "required": list(fields), "properties": fields}
+        for fields in properties
+    ]}
+
+
 def prepared_plan_provenance_schema() -> dict:
     """The existing prepared input boundary, shared by discovery and validation."""
     return {"$schema": "https://json-schema.org/draft/2020-12/schema",

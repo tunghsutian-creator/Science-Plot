@@ -83,6 +83,9 @@ def dispatch_rheology(args: Any) -> int | None:
         from sciplot_core.workflow.rheology_tts_prepared import plot_prepared_suite
         result = (plot_prepared_suite(args.request, resume=True) if getattr(args, "resume", False)
                   else plot_prepared_suite(args.request))
+    elif args.rheology_command == "save-project":
+        from sciplot_core.workflow.rheology_tts_project import save_prepared_project
+        result = save_prepared_project(args.request)
     elif args.rheology_command == "tts":
         result = create_suite(args.request, resume=True) if getattr(args, "resume", False) else create_suite(args.request)
     elif args.rheology_command == "export":
@@ -101,4 +104,4 @@ def dispatch_rheology(args: Any) -> int | None:
     if args.rheology_command in {"plot", "tts"} and not getattr(args, "full", False):
         result = _compact_creation_result(result)
     _print_json(result)
-    return 0 if result["status"] in {"ready", "preview_ready", "no_change"} else 1
+    return 0 if result["status"] in {"ready", "preview_ready", "no_change", "saved", "already_saved"} else 1

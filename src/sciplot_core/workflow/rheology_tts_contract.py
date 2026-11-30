@@ -8,7 +8,7 @@ from jsonschema import Draft202012Validator
 
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.semantic_sources.rheology_tts_corrected import CORRECTED_OPTIONS, LEGACY_OPTIONS
-from sciplot_core.workflow.rheology_tts_prepared_contract import prepared_plan_contract
+from sciplot_core.workflow.rheology_tts_prepared_contract import editable_prepared_request_schema, prepared_plan_contract
 
 
 def creation_request_schema() -> dict:
@@ -80,8 +80,10 @@ def rheology_capabilities() -> dict:
                 "presentation_update": presentation_update_contract()}
     return {"kind": "sciplot_rheology_capabilities", "version": 1, "status": "ready",
         "contract_sha256": canonical_json_sha256(contract), **deepcopy(contract),
+        "editable_prepared_request_schema": editable_prepared_request_schema(),
         "model_configuration_required": False,
         "actions": {
+            "save_prepared_project": "rheology save-project --request REQUEST.json --json",
             "plot_prepared": "rheology plot --request REQUEST.json --json",
             "resume_prepared": "rheology plot --request SAME_REQUEST.json --resume --json",
             "legacy_combined_analysis": "rheology tts --request REQUEST.json --json",
