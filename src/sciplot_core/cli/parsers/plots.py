@@ -13,7 +13,7 @@ def register_plot_commands(subparsers: Any) -> None:
             action.add_argument("target", type=Path, help="Saved figure target or a .sciplot file (read-only summary and generation).")
             action.add_argument("--figure", dest="figure_id", help="Exact saved figure or plot ID; required if selection is ambiguous.")
         elif name == "append":
-            action.add_argument("target", type=Path, help="Existing .sciplot file to receive one independent ordinary XY figure.")
+            action.add_argument("target", type=Path, help="Existing .sciplot file to receive one ordinary XY or registered rheology frequency figure.")
             action.add_argument("--expected-generation", required=True, help="Current generation returned by plot open for this file.")
         elif name in {"add-series", "replace-series-source"}:
             action.add_argument("target", type=Path, help="Existing .sciplot file; only the selected figure is changed.")
@@ -49,7 +49,7 @@ def register_plot_commands(subparsers: Any) -> None:
             action.add_argument("--point-end", type=int, help="End bound point index (exclusive); provide both for up to 100 points.")
         if name in {"create", "append", "patch", "resume", "intent", "rollback", "decide", "deliver"}:
             action.add_argument("--request", type=Path, required=True, metavar="JSON_FILE",
-                                help="JSON file with the frozen ordinary XY Managed request." if name == "append"
+                                help="JSON file with a frozen ordinary XY or registered rheology frequency Managed request." if name == "append"
                                 else "Path to a JSON request file. For .sciplot edits use plot_id and a base_revision from plot open."
                                 if name == "intent" else None)
         if name == "export":

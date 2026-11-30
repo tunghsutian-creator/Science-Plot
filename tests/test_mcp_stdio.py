@@ -125,6 +125,21 @@ def test_official_stdio_client_discovery_and_error_recovery():
             assert daily.keys() < discovered.keys()
             for tool in daily_tools:
                 Draft202012Validator.check_schema(tool.input_schema)
+            append_validator = Draft202012Validator(daily["sciplot_project_file_append"].input_schema)
+            append_arguments = {
+                "target": "/saved/Study.sciplot",
+                "expected_generation": "current-generation",
+                "request": {
+                    "idempotency_key": "add-figure", "template_definition": {}, "data_binding": {},
+                    "rule_id": "ordinary_xy", "storage": "project_store_v2",
+                },
+            }
+            assert append_validator.is_valid(append_arguments)
+            append_arguments["request"]["rule_id"] = "rheology_frequency_sweep"
+            assert append_validator.is_valid(append_arguments)
+            append_arguments["request"]["rule_id"] = "uvvis_spectrum"
+            assert not append_validator.is_valid(append_arguments)
+
             def discovery_size(items):
                 payload = [tool.model_dump(mode="json", by_alias=True, exclude_none=True) for tool in items]
                 return len(json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode())
