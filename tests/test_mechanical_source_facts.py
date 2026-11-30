@@ -76,6 +76,35 @@ def test_excerpt_metrics_remain_missing_with_actionable_complete_plan_blocker(
     assert "fracture" in str(exc_info.value)
 
 
+def test_instrument_tensile_report_normalizes_declared_units_and_retains_inputs(tmp_path):
+    def specimen(name, value, unit):
+        source = tmp_path / name
+        source.write_text(
+            "结果表格1\n拉伸应力(最大值),拉伸应变(断裂),模量\n"
+            f"{unit},%,GPa\n{value},1,1\n"
+            "结果表格2\n拉伸应变,拉伸应力\n%,MPa\n0,0\n1,2\n",
+            encoding="utf-8",
+        )
+        return source
+
+    first = specimen("a.csv", 3, "MPa")
+    second = specimen("b.csv", 3000, "kPa")
+    originals = {path: path.read_bytes() for path in (first, second)}
+    facts = load_mechanical_source_facts(tmp_path, rule_id="tensile_curve")
+    rows = facts.summary_records()
+    assert [row["strength_MPa"] for row in rows] == [3.0, 3.0]
+    assert [row["modulus_MPa"] for row in rows] == [1000.0, 1000.0]
+    assert json.loads(rows[1]["reported_metric_inputs"])["strength_MPa"] == {
+        "value": 3000.0,
+        "unit": "kPa",
+    }
+    assert {path: path.read_bytes() for path in originals} == originals
+
+    specimen("c.csv", 3000, "N")
+    with pytest.raises(ValueError, match="c.csv:.*unsupported unit 'N'"):
+        load_mechanical_source_facts(tmp_path, rule_id="tensile_curve")
+
+
 def test_reported_tensile_break_integrates_only_acquired_loading_from_zero(tmp_path, capsys):
     from sciplot_core.cli import main
 

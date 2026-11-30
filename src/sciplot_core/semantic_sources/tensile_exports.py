@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import csv
+import json
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from sciplot_core.foundation.text_files import (
@@ -15,6 +17,7 @@ from sciplot_core.foundation.text_values import (
 )
 from sciplot_core.materials_rules import (
     ELONGATION_AT_BREAK_METRIC,
+    convert_value,
 )
 
 
@@ -36,6 +39,10 @@ from sciplot_core.semantic_sources.table_scanning import (
 )
 
 from sciplot_core.semantic_sources.series_labels import _with_series_sample
+
+
+class _InvalidTensileReportUnit(ValueError):
+    """The selected report column cannot be interpreted in canonical units."""
 
 
 def _reported_tensile_metrics(
@@ -75,29 +82,23 @@ def _reported_tensile_metrics(
 
     reported: dict[str, Any] = {}
     metric_headers: dict[str, str] = {}
-    for headers, _units, values in candidates:
+    metric_inputs: dict[str, dict[str, str | float]] = {}
+    def value_for(
+        candidate: tuple[list[str], list[str], list[str]],
+        predicate: Callable[[str], bool],
+    ) -> tuple[float, str, str] | None:
+        headers, units, values = candidate
+        for column, header in enumerate(headers):
+            if not predicate(re.sub(r"\s+", "", header.casefold())):
+                continue
+            value = _float(values[column] if column < len(values) else None)
+            if value is not None:
+                return value, header, units[column] if column < len(units) else ""
+        return None
 
-        def value_for(
-            candidate_headers: list[str],
-            candidate_values: list[str],
-            predicate: Any,
-        ) -> tuple[float | None, str | None]:
-            compact_headers = [
-                re.sub(r"\s+", "", header.casefold()) for header in candidate_headers
-            ]
-            for column, compact in enumerate(compact_headers):
-                if not predicate(compact):
-                    continue
-                value = _float(
-                    candidate_values[column] if column < len(candidate_values) else None
-                )
-                if value is not None:
-                    return value, candidate_headers[column]
-            return None, None
-
-        strength, strength_header = value_for(
-            headers,
-            values,
+    for candidate in candidates:
+        strength = value_for(
+            candidate,
             lambda header: (
                 ("拉伸应力" in header and "最大值" in header)
                 or (
@@ -107,41 +108,54 @@ def _reported_tensile_metrics(
             ),
         )
         if strength is None:
-            strength, strength_header = value_for(
-                headers,
-                values,
+            strength = value_for(
+                candidate,
                 lambda header: (
                     ("拉伸应力" in header and "断裂" in header)
                     or ("tensilestress" in header and "break" in header)
                 ),
             )
-        strain, strain_header = value_for(
-            headers,
-            values,
+        strain = value_for(
+            candidate,
             lambda header: (
                 ("拉伸应变" in header and "断裂" in header)
                 or ("tensilestrain" in header and "break" in header)
             ),
         )
-        modulus, modulus_header = value_for(
-            headers,
-            values,
+        modulus = value_for(
+            candidate,
             lambda header: (
                 ("模量" in header and "最大值斜率" not in header)
                 or ("modulus" in header and "maximumslope" not in header)
             ),
         )
-        for metric_name, value, header in (
-            ("strength_MPa", strength, strength_header),
-            (ELONGATION_AT_BREAK_METRIC, strain, strain_header),
-            ("modulus_MPa", modulus, modulus_header),
+        for metric_name, observed, target_unit in (
+            ("strength_MPa", strength, "MPa"),
+            (ELONGATION_AT_BREAK_METRIC, strain, "%"),
+            ("modulus_MPa", modulus, "MPa"),
         ):
-            if value is not None and metric_name not in reported:
-                reported[metric_name] = value
-                if header:
-                    metric_headers[metric_name] = header
+            if observed is None or metric_name in reported:
+                continue
+            value, header, raw_unit = observed
+            unit = raw_unit.strip(" []()")
+            try:
+                # Material pressure conversions use Pa as the common pivot.
+                normalized = (
+                    convert_value(convert_value(value, unit, "Pa"), "Pa", "MPa")
+                    if target_unit == "MPa" and unit != "MPa"
+                    else convert_value(value, unit, target_unit)
+                )
+            except ValueError as exc:
+                raise _InvalidTensileReportUnit(
+                    f"Tensile report column {header!r} uses unsupported unit "
+                    f"{raw_unit or '(missing)'!r}; expected a unit convertible to {target_unit}."
+                ) from exc
+            reported[metric_name] = normalized
+            metric_headers[metric_name] = header
+            metric_inputs[metric_name] = {"value": value, "unit": raw_unit}
     if metric_headers:
         reported["reported_metric_headers"] = metric_headers
+        reported["reported_metric_inputs"] = json.dumps(metric_inputs, ensure_ascii=False, sort_keys=True)
     return reported
 
 
@@ -157,7 +171,10 @@ def _read_tensile_export_series(source: Path) -> CurveSeriesPayload:
         (index for index, line in enumerate(lines) if _token(line) == "结果表格2"),
         None,
     )
-    reported = _reported_tensile_metrics(lines, stop_index=section_two_index)
+    try:
+        reported = _reported_tensile_metrics(lines, stop_index=section_two_index)
+    except _InvalidTensileReportUnit as exc:
+        raise _InvalidTensileReportUnit(f"{source.name}: {exc}") from exc
     if section_two_index is not None:
         preferred = [index for index in header_indexes if index > section_two_index]
         header_indexes = [
@@ -293,6 +310,8 @@ def _read_tensile_export_series_list(source: Path) -> list[CurveSeriesPayload]:
                     series, f"{export_group}__{series.sample}"
                 )
             series_list.append(series)
+        except _InvalidTensileReportUnit:
+            raise
         except ValueError as exc:
             errors.append(f"{path.name}: {exc}")
     if not series_list:
