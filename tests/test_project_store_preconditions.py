@@ -223,3 +223,45 @@ def test_moved_project_sources_discovers_unplotted_sheet_without_original(tmp_pa
     assert bad_digest.value.reason_code == "project_file_source_not_found"
     assert moved.read_bytes() == original
     assert list(moved_dir.iterdir()) == [moved]
+
+
+def test_moved_project_reads_original_instrument_rows_despite_unsupported_append_layout(tmp_path):
+    from sciplot_core.project_lifecycle.project_file import create_project_file
+    from sciplot_core.project_lifecycle.project_file_sources import inspect_project_file_sources
+
+    from test_instrument_source_regions import instrument
+
+    store, baseline = fixture_store(tmp_path)
+    source_file = tmp_path / "instrument.csv"
+    rows, _ = instrument(source_file, (2,))
+    source_file.write_text(source_file.read_text(encoding="utf-16") + "Project:\tUnbound next document\n\n",
+                           encoding="utf-16")
+    raw = source_file.read_bytes()
+    identity, version = uuid4().hex, sha(raw)
+    source = PreparedSource(identity, str(source_file), version, raw, ("dataset:0",), 0o644)
+    candidate = ProjectMutation({}, {}, prepared_sources=(source,))
+    command = ProjectCommand.create("attachment_import", "seal-instrument", project_id=baseline["project_id"],
+        expected_generation=baseline["generation"], read_set={}, write_set=[],
+        request={"prepared_digest": candidate.prepared_digest})
+    ProjectCommands(store).publish_prepared(command, candidate)
+    project = tmp_path / "before.sciplot"
+    create_project_file(project, store, expected_generation=store.observe_members(projection=False).head["generation"])
+    destination = tmp_path / "received"
+    destination.mkdir()
+    moved = project.rename(destination / "after.sciplot")
+    source_file.unlink()
+
+    sealed = moved.read_bytes()
+    query = {"source_id": identity, "sha256": version, "sheet": None, "row_start": 4, "row_end": 6}
+    result = inspect_project_file_sources(moved, query)
+    assert result["read_only"]
+    assert result["table"]["rows"] == [
+        {"row_index": 4, "cells": ["Result:", "Temperature ramp 1", *([""] * 7)]},
+        {"row_index": 5, "cells": [""] * 9},
+    ]
+    assert result["blocks"] == []
+    issue = result["block_issue"]
+    assert issue["reason_code"] == "instrument_layout_unsupported"
+    assert issue["row_index"] == len(rows) and issue["query"] == query
+    assert moved.read_bytes() == sealed
+    assert list(destination.iterdir()) == [moved]
