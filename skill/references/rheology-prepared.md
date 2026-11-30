@@ -61,6 +61,24 @@ current evidence before delivery. Launchers use the native Veusz editor. This
 route does not claim the ordinary browser canvas or strict thermorheological
 simplicity. Preserve raw inputs and all source-bound scientific limitations.
 
+## Keep selected prepared curves in one editable project
+
+`rheology save-project --request REQUEST.json --json` creates one new
+`.sciplot` without producing exports. Use the live
+`editable_prepared_request_schema` for the request. Select exact figure IDs
+and pin the prepared plan SHA-256. From an existing standalone NativeSuite
+archive, give its project ID and current generation instead of the external
+plan path. Retry with the same identities and key; a matching saved target
+can be recognized without looking up the original files.
+
+Editable import covers single-panel measured and shifted storage-modulus
+curves with explicit original table, Test/Result, physical row indices and
+supplied shift factors. Existing native files with non-representable
+properties (including capped point errors or later native-only modifications)
+stay usable in their original suite. New project creation does not overwrite
+a native suite or an existing destination. Use the ordinary saved-project
+open/edit/export route afterward; do not rerun TTS to edit a label.
+
 ## Saved style corrections and exports
 
 Creation returns one `plot_objects` handle per actual figure. For a later
