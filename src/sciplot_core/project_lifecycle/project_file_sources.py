@@ -9,6 +9,7 @@ from sciplot_core.data_mapping.original_tables import original_rows, read_origin
 from sciplot_core.plot_document.schema import closed
 from sciplot_core.plot_document.validation import validate_wire
 from sciplot_core.plot_engine.append_source_regions import append_source_candidates
+from sciplot_core.source_inspection.input_errors import SourceInputError
 from sciplot_core.source_tables.read_session import with_table_reads
 
 from .errors import EngineError
@@ -75,8 +76,8 @@ def inspect_project_file_sources(path: Path, request: dict[str, Any]) -> dict[st
             if sheet not in [item["sheet"] for item in catalog["tables"]]:
                 raise EngineError("project_file_source_sheet_not_found", "Choose the exact original worksheet name from the catalog.",
                                   tables=catalog["tables"])
-            # Use the same physical-region evidence as scientific append. All
-            # reads resolve the private sealed version, never the old path.
+            # The cell window is a physical read from the sealed version.
+            # Scientific append eligibility is reported separately below.
             snapshot = source_table_snapshot(read_path, rule_id="ordinary_xy", sheets=[sheet], expected_sha256=version)
             assert snapshot is not None
             table = snapshot["tables"][0]
@@ -88,4 +89,13 @@ def inspect_project_file_sources(path: Path, request: dict[str, Any]) -> dict[st
                 frame = read_original_table(literal, sheet, version, read_path=read_path)
                 table = {**table, "rows": original_rows(frame.iloc[:, :_MAX_COLUMNS], list(range(start, end))),
                          "preview_truncated": (end - start != len(frame) or frame.shape[1] > _MAX_COLUMNS)}
-            return {**result, "table": table, "blocks": append_source_candidates(snapshot)}
+            try:
+                blocks = append_source_candidates(snapshot)
+            except SourceInputError as exc:
+                if exc.reason_code != "semantic_table_region_ambiguous":
+                    raise
+                return {**result, "table": table, "blocks": [],
+                        "block_issue": {"reason_code": exc.reason_code, "message": str(exc),
+                                        "row_index": exc.repair["row_index"],
+                                        "query": {**request}}}
+            return {**result, "table": table, "blocks": blocks}

@@ -165,6 +165,10 @@ def test_moved_project_sources_discovers_unplotted_sheet_without_original(tmp_pa
         sheet.append(["Strain (mm/mm)", "Stress (MPa)", "Independent measurement"])
         for x, y, z in ((0.01, 3, 7), (0.02, 4, 12), (0.03, 5, 17)):
             sheet.append([x, y, z if i else -z])
+    separate = book.create_sheet("Two regions")
+    for row in (["Strain (mm/mm)", "Stress (MPa)"], [0.01, 20], [0.02, 23], [],
+                [0.03, 29], [0.04, 28]):
+        separate.append(row)
     book.save(source_file)
     raw = source_file.read_bytes()
     identity, version = uuid4().hex, sha(raw)
@@ -188,13 +192,24 @@ def test_moved_project_sources_discovers_unplotted_sheet_without_original(tmp_pa
     assert {**ids, "file_name": source_file.name} in scoped["sources"]
     tables = inspect_project_file_sources(moved, ids)
     assert tables["tables"] == [{"table_id": "table:0", "sheet": "Plotted"},
-                                {"table_id": "table:1", "sheet": "Unplotted"}]
+                                {"table_id": "table:1", "sheet": "Unplotted"},
+                                {"table_id": "table:2", "sheet": "Two regions"}]
     result = inspect_project_file_sources(moved, {**ids, "sheet": "Unplotted", "row_start": 1, "row_end": 3})
     assert result["table"]["table_id"] == "table:1"
     assert [row["row_index"] for row in result["table"]["rows"]] == [1, 2]
     assert [row["cells"][2] for row in result["table"]["rows"]] == ["7", "12"]
     assert result["blocks"] and all(b["table_selection"]["sheet"] == "Unplotted" for b in result["blocks"])
     assert {c["index"] for b in result["blocks"] for c in b["columns"]} == {0, 1, 2}
+    query = {**ids, "sheet": "Two regions", "row_start": 4, "row_end": 6}
+    separated = inspect_project_file_sources(moved, query)
+    assert separated["table"]["rows"] == [
+        {"row_index": 4, "cells": ["0.03", "29"]},
+        {"row_index": 5, "cells": ["0.04", "28"]},
+    ]
+    assert separated["blocks"] == []
+    issue = separated["block_issue"]
+    assert issue["reason_code"] == "semantic_table_region_ambiguous"
+    assert issue["row_index"] == 3 and issue["query"] == query
     with pytest.raises(EngineError) as bad_range:
         inspect_project_file_sources(moved, {**ids, "sheet": "Unplotted", "row_start": 0, "row_end": 10})
     assert bad_range.value.reason_code == "project_file_source_row_range_invalid"
