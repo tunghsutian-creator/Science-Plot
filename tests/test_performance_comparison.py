@@ -560,11 +560,23 @@ def test_grouped_scatter_plan_binds_legend_series_not_replicate_metadata(tmp_pat
     frame = _summary_scatter_frame()
     frame["ReplicateN"] = 5
     source = _write_frame(tmp_path, frame)
-    # Plot-ready XY must not mistake journal years or replicate counts for observations.
-    with pytest.raises(StudioPreparationBlocked, match="material/metric long table"):
-        _series_from_frame_records({"template": "scatter"}, frames=[
-            StudioSourceFrame("comparison", source, "unused", frame)
-        ])
+    # Missing or ambiguous units do not make journal years or replicate counts XY data.
+    for input_frame in (frame, frame.drop(columns="Unit"), frame.assign(Units=frame["Unit"])):
+        with pytest.raises(StudioPreparationBlocked, match="material/metric long table") as caught:
+            _series_from_frame_records({"template": "scatter"}, frames=[
+                StudioSourceFrame("comparison", source, "unused", input_frame)
+            ])
+        assert caught.value.reason_code == "performance_table_requires_metric_binding"
+        assert "inspect --performance" in str(caught.value)
+
+    xy_frame = pd.DataFrame({"Density": [1.1, 1.2], "Specific impact strength": [20.0, 30.0]})
+    series, axis = _series_from_frame_records({"template": "scatter"}, frames=[
+        StudioSourceFrame("comparison", source, "unused", xy_frame)
+    ])
+    assert axis["x_label"] == "Density"
+    assert axis["y_label"] == "Specific impact strength"
+    assert series[0].x_values == (1.1, 1.2)
+    assert series[0].y_values == (20.0, 30.0)
     task, = resolve_performance_plan(input_path=source, request={
         "template": "scatter", "explicit_template_selection": True,
     }).tasks

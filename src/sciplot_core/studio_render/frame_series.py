@@ -107,13 +107,16 @@ def _series_from_frame_records(
             source_label = source_frame.label
             frame = source_frame.frame
             if template_id == "scatter":
-                from sciplot_core.performance_comparison.source_tables import has_performance_headers
+                from sciplot_core.performance_comparison.source_tables import has_performance_table_shape
 
-                if has_performance_headers(frame.columns):
+                if has_performance_table_shape(frame.columns):
                     raise StudioPreparationBlocked(
                         "performance_table_requires_metric_binding",
                         "This is a material/metric long table, not plot-ready XY columns. "
-                        "Use render --auto --template scatter to plot its declared X/Y metrics.",
+                        "Use inspect --performance to check its metric headers and units. "
+                        "Use render --auto --template scatter for declared X/Y metrics with units, "
+                        "or plan --rule performance_comparison --template scatter --performance-selection "
+                        "to select metrics and supply confirmed missing units.",
                     )
             numeric = _coerced_numeric_frame(frame)
             if numeric.shape[1] < 2:
