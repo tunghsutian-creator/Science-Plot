@@ -3,7 +3,7 @@
 from typing import Any, NoReturn
 
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
-from sciplot_core.plot_document.prepared_tts import PREPARED_TTS_ROLES, PREPARED_TTS_RULE
+from sciplot_core.plot_document.prepared_tts import PREPARED_TTS_ROLES, PREPARED_TTS_RULE, prepared_tts_quantities
 from sciplot_core.plot_engine.prepared_tts_sources import prepared_tts_binding, require_supported_tts_uncertainty
 from sciplot_core.plot_grammar import validate_figure_spec
 from sciplot_core.plot_grammar.styles import STYLE_FIELDS
@@ -121,8 +121,7 @@ def editable_tts_member(compiled_figure: dict[str, Any], plan_source: dict[str, 
     margins = {side: contract_value(f"frame.{side}_mm", house) for side in ("left", "right", "top", "bottom")}
     if panel_style["margins_mm"] != margins:
         _unsupported(figure, "panel.margins_mm")
-    x_quantity = "reduced_angular_frequency" if "master_points" in roles else "angular_frequency"
-    quantities = {"x": x_quantity, "y": "storage_modulus"}
+    quantities = prepared_tts_quantities(next(iter(roles)))
     scales, axes = zip(*[_axis(figure, axis, panel["axes"][axis], panel_style, quantities[axis], house)
                          for axis in ("x", "y")], strict=True)
     view_id = f"view:{panel['id']}"
