@@ -1612,6 +1612,18 @@ share metadata admission; subclasses and incoming/sealed expectations retain
 independent effectful resolution. Physical capture starts after that finite
 locator scope. Callers use the paired port rather than recreating two lookups.
 
+A Managed attachment source fingerprint shares checked history only across its
+finite source-role reads and only for an ordinary attachment resolver with no
+invocation expectations or pending source declarations. It closes before native
+artifact observation; separate fingerprints revalidate. Ordinary runtime source
+inspection takes its invocation precedence inside the same Store admission.
+Private candidates retain the explicit invocation check ahead of their private
+view lookup. Exact historical and imported source paths reuse a materialized
+view only after fresh regular-file bytes and admitted immutable-version checks
+under the existing reader lease. Missing views alone go to the original writer
+entrypoint and undergo its fresh admission; stale bytes are not repaired
+silently. No permission, source content, or native state survives these reads.
+
 During one complete `_read_checked_head`, `project_store/read_directories.py`
 may retain only the `objects` and `generations` structural directory descriptors.
 They authorize neither content nor a checked head: every object, hash-prefix,

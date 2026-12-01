@@ -131,14 +131,17 @@ def inspect_runtime_source_file(original: str | Path, *, expected_sha256: str | 
     selected = selected_source_resolver()
     if isinstance(selected, ProjectSourceResolver):
         source_id = selected.source_identity(original, expected_sha256, source_id)
+        if not isinstance(selected, ProjectCandidateResolver):
+            # The normal inspector already applies explicit invocation precedence.
+            return inspect_file(selected.store, original, expected_sha256=expected_sha256,
+                                source_id=source_id, generation=selected.inspection_generation)
         explicit = inspect_invocation_file(selected.store, original, expected_sha256=expected_sha256,
             source_id=source_id, generation=selected.inspection_generation)
         if explicit is not None:
             return explicit
-    if isinstance(selected, ProjectCandidateResolver) and selected.logical_resource(original) is not None:
-        return physical_file(selected.resolve_path(original, expected_sha256=expected_sha256,
-            source_id=source_id), expected_sha256)
-    if isinstance(selected, ProjectSourceResolver):
+        if selected.logical_resource(original) is not None:
+            return physical_file(selected.resolve_path(original, expected_sha256=expected_sha256,
+                source_id=source_id), expected_sha256)
         return inspect_file(selected.store, original, expected_sha256=expected_sha256,
                             source_id=source_id, generation=selected.inspection_generation)
     return physical_file(resolve_source_path(original, expected_sha256=expected_sha256,

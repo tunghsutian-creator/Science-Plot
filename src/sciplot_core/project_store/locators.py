@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from .errors import ProjectConflict, ProjectStoreError
-from .io import StoreIO, parts, sha
+from .io import STORE, StoreIO, directory, parts, read_file, sha
 
 
 def logical_for_literal(value: dict[str, Any], original: str) -> str | None:
@@ -67,6 +67,33 @@ def checked_member(io: StoreIO, value: dict[str, Any], logical: str, expected: s
     except (OSError, ProjectStoreError):
         io.validation_failed()
         raise
+
+
+def admitted_source_view(current: dict[str, Any], selected: dict[str, Any],
+                         source_id: str, version: str) -> tuple[tuple[str, ...], dict[str, Any]]:
+    """Bind the selected immutable version to the still-admitted current source."""
+    entry = selected["sources"].get(source_id, {}).get(version)
+    admitted = current["sources"].get(source_id, {}).get(version)
+    # Later aliases can add names, but cannot change the admitted source.
+    if (entry is None or admitted is None
+            or not set(entry.get("aliases", ())).issubset(admitted.get("aliases", ()))
+            or {key: value for key, value in entry.items() if key != "aliases"}
+            != {key: value for key, value in admitted.items() if key != "aliases"}):
+        raise ProjectStoreError("The explicit source identity/version is not in this project.")
+    name = Path(entry.get("locator") or entry.get("logical") or "source.bin").name
+    return ("sources", source_id, version, name), entry
+
+
+def existing_source_view(io: StoreIO, components: tuple[str, ...], entry: dict[str, Any]) -> Path | None:
+    """Freshly read the private projection; absence alone needs the publisher."""
+    try:
+        with directory(io.fd, components[:-1]) as parent:
+            observed, _mode = read_file(parent, components[-1])
+    except FileNotFoundError:
+        return None
+    if observed != io.get(entry):
+        raise ProjectConflict("A source view differs from its immutable source version.")
+    return io.root / STORE / Path(*components)
 
 
 def source_view_entry(root: Path, value: dict[str, Any], actual: Path, *,

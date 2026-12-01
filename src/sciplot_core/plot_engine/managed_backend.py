@@ -102,9 +102,12 @@ class ManagedBackend:
 
     def fingerprint(self, binding: dict[str, Any], *,
                     input_document: dict[str, Any] | None = None) -> dict[str, Any]:
-        inputs, host_files, expected_files = fingerprint_input_roles(binding, input_document=input_document)
-        files = {name: self._source_hash(inputs, name, sha, host_files=host_files)
-                 for name, sha in expected_files.items()}
+        from sciplot_core.project_lifecycle.attachment_sources import attached_fingerprint_window
+
+        with attached_fingerprint_window():
+            inputs, host_files, expected_files = fingerprint_input_roles(binding, input_document=input_document)
+            files = {name: self._source_hash(inputs, name, sha, host_files=host_files)
+                     for name, sha in expected_files.items()}
         native = Path(binding["document"])
         expected = binding["ir_hash"]
         if native.exists():

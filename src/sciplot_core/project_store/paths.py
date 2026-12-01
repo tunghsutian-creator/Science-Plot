@@ -48,7 +48,7 @@ def resolve_path(store: LocatorStore, original: str | Path, *, expected_sha256: 
             origin = locators.original_for_logical(value, logical_source) if logical_source else literal
             identity, version, _entry = locators.source_entry(io, value, origin,
                 expected_sha256=expected_sha256, source_id=source_id)
-            return store.resolve_source(identity, version)
+            return _bound_source_view(store, io, current, value, identity, version)
         logical = locators.logical_for_literal(value, literal)
         if logical is None:
             try:
@@ -71,7 +71,7 @@ def resolve_path(store: LocatorStore, original: str | Path, *, expected_sha256: 
             expected_sha256=expected_sha256, source_id=source_id)
         local = io.read("local_sources.json") or {"versions": {}}
         if local["versions"].get(identity, {}).get(version) == entry["sha256"]:
-            return store.resolve_source(identity, version)
+            return _bound_source_view(store, io, current, value, identity, version)
         from .io import read_file
         import os
 
@@ -87,6 +87,16 @@ def resolve_path(store: LocatorStore, original: str | Path, *, expected_sha256: 
         if sha(data) != version:
             raise ProjectSourceVersionMismatch(literal, version, sha(data), "The exact original source differs from its registered version.")
         return source
+
+
+def _bound_source_view(store: LocatorStore, io: StoreIO, current: dict[str, Any],
+                       value: dict[str, Any], identity: str, version: str) -> Path:
+    import sciplot_core.project_store.locators as locators
+
+    components, registered = locators.admitted_source_view(current, value, identity, version)
+    cached = locators.existing_source_view(io, components, registered)
+    return cached if cached is not None else store.resolve_source(identity, version)
+
 
 def literal_path(store: LocatorStore, actual: Path, *, generation: str | None = None) -> str:
     import sciplot_core.project_store.locators as locators
