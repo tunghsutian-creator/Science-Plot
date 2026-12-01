@@ -3,7 +3,7 @@
 from copy import deepcopy
 from typing import Any
 
-from sciplot_core.plot_document.schema import closed, project_file_revision_schema
+from sciplot_core.plot_document.schema import closed
 from sciplot_core.plot_document.validation import validate_wire
 
 _KEY = {"type": "string", "minLength": 1, "maxLength": 128}
@@ -44,10 +44,13 @@ def rollback_schema() -> dict[str, Any]:
 
 
 def resume_schema(*, standalone: bool = True) -> dict[str, Any]:
-    return closed({"plot_id": deepcopy(_KEY), "base_revision": deepcopy(_REVISION),
-                   "idempotency_key": deepcopy(_KEY),
-                   **({"expected_revision": project_file_revision_schema()} if standalone else {})},
-                  ["plot_id", "base_revision", "idempotency_key"])
+    properties = {"plot_id": deepcopy(_KEY), "base_revision": deepcopy(_REVISION),
+                  "idempotency_key": deepcopy(_KEY)}
+    if standalone:
+        from sciplot_core.plot_document.schema import project_file_revision_schema
+
+        properties["expected_revision"] = project_file_revision_schema()
+    return closed(properties, ["plot_id", "base_revision", "idempotency_key"])
 
 
 def decide_schema() -> dict[str, Any]:
