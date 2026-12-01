@@ -58,19 +58,15 @@ def archive_plot_view(service: PlotService, session: ProjectFileSession, figure_
 
     root = owner.attachment.root
     with project_runtime(session.store):
-        summary = service.describe(root, description={"scope": "summary"})
-        if summary.get("pending") or summary.get("changed_inputs"):
-            raise EngineError("project_file_view_unavailable", "The saved figure has pending or changed inputs.")
-        native = Path(summary["artifact"])
+        native, ir_hash, missing = service.native_view_state(root)
         if not native.is_relative_to(session.store.root):
             raise EngineError("project_file_view_unavailable", "The figure has no private native artifact.")
-        if (summary["artifact_status"] == "missing"
-                and summary.get("next_step", {}).get("reason") == "rebuild_disposable_artifacts"):
+        if missing:
             # The attached renderer can reproduce the committed native artifact
             # in this disposable workspace without exporting or updating the archive.
             service.render(root)
         build = read_json_object(native.with_name("build.json"))
-        if (build is None or build.get("ir_hash") != summary["ir_hash"]
+        if (build is None or build.get("ir_hash") != ir_hash
                 or file_sha256(native) != build.get("document_sha256")):
             raise EngineError("project_file_view_unavailable", "The native view does not match the saved figure.")
     spec = figure_spec(document)

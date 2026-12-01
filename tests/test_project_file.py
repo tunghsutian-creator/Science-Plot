@@ -247,6 +247,12 @@ def test_publication_failure_before_and_after_replace(tmp_path, monkeypatch):
         archive.chmod(0o640)
         with pytest.raises(ProjectConflict, match="changed since open"):
             stale.save(expected_generation=generation)
+    if sys.platform == "darwin":
+        import plistlib
+
+        tags = plistlib.dumps(["Publication\n6", "Draft"], fmt=plistlib.FMT_BINARY)
+        name = "com.apple.metadata:_kMDItemUserTags"
+        subprocess.run(["/usr/bin/xattr", "-wx", name, tags.hex(), str(archive)], check=True)
     shared = archive.stat()
     assert stat.S_IMODE(shared.st_mode) == 0o640
     assert file_sha256(archive) == original.sha256
@@ -307,6 +313,9 @@ def test_publication_failure_before_and_after_replace(tmp_path, monkeypatch):
     assert saved.st_ino != shared.st_ino
     assert (saved.st_uid, saved.st_gid) == (shared.st_uid, shared.st_gid)
     assert stat.S_IMODE(saved.st_mode) == 0o640
+    if sys.platform == "darwin":
+        assert bytes.fromhex(subprocess.check_output(
+            ["/usr/bin/xattr", "-px", name, str(archive)], text=True)) == tags
     with open_project_file(archive) as reopened:
         assert reopened.store.snapshot()["generation"] == generation
 

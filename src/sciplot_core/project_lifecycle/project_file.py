@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from contextlib import ExitStack, closing, contextmanager
 from dataclasses import dataclass
+import errno
 import fcntl
 import hashlib
 import json
@@ -18,6 +19,7 @@ import os
 from pathlib import Path
 import re
 import stat
+import sys
 from tempfile import TemporaryDirectory, mkstemp
 from typing import IO, Any, BinaryIO, NamedTuple
 from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile
@@ -195,6 +197,35 @@ def _preserve_permissions(fd: int, existing: _FileIdentity, staged: _FileIdentit
     return adjusted
 
 
+def _preserve_finder_tags(source_fd: int, destination_fd: int) -> bool:
+    """Keep only Finder tags on the incoming inode, never quarantine or other xattrs."""
+    if sys.platform != "darwin":
+        return False
+    from ctypes import CDLL, c_char_p, c_int, c_size_t, c_ssize_t, c_uint32, c_void_p, create_string_buffer, get_errno
+
+    attrs = CDLL(None, use_errno=True)
+    get = attrs.fgetxattr
+    get.argtypes = [c_int, c_char_p, c_void_p, c_size_t, c_uint32, c_int]
+    get.restype = c_ssize_t
+    set_attr = attrs.fsetxattr
+    set_attr.argtypes = get.argtypes
+    set_attr.restype = c_int
+    key = b"com.apple.metadata:_kMDItemUserTags"
+    size = get(source_fd, key, None, 0, 0, 0)
+    if size == -1 and get_errno() in {getattr(errno, 'ENOATTR', 93), errno.ENOTSUP}:
+        return False
+    if size < 0:
+        raise OSError(get_errno(), "Could not read Finder tags from the existing project.")
+    value = create_string_buffer(size)
+    count = get(source_fd, key, value, size, 0, 0)
+    if count != size:
+        raise ProjectConflict("The existing .sciplot Finder tags changed before save.")
+    if set_attr(destination_fd, key, value, size, 0, 0) != 0:
+        raise OSError(get_errno(), "Could not preserve Finder tags in the saved project.")
+    os.fsync(destination_fd)
+    return True
+
+
 @contextmanager
 def _regular_file(path: str | Path, *, dir_fd: int | None = None) -> Iterator[BinaryIO]:
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dir_fd)
@@ -310,6 +341,11 @@ def _publish(path: Path, stage: Path, candidate: _Candidate, baseline: _FileVers
             install_new_delivery(stage, path)
         else:
             published_identity = _preserve_permissions(incoming.fileno(), existing.identity, published_identity)
+            if _preserve_finder_tags(opened.fileno(), incoming.fileno()):
+                tagged_identity = _identity(os.fstat(incoming.fileno()))
+                if tagged_identity[:-1] != published_identity[:-1]:
+                    raise ProjectConflict("The staged .sciplot candidate changed before save.")
+                published_identity = tagged_identity
             if published_identity != candidate.version.identity:
                 lease.verify()
                 if (published_identity != _identity(os.stat(stage.name, dir_fd=fd, follow_symlinks=False))
