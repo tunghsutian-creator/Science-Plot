@@ -665,6 +665,7 @@ def test_impact_bundle_renders_the_same_semantic_source_with_selected_template(
     metric_source = tmp_path / "impact_2mm.csv"
     metric_source.write_text("sample,E0,E2\nvalue,1,2\n", encoding="utf-8")
     rendered_templates: list[str] = []
+    worker_report = {"layout_summary": {"document": "worker-old", "outputs": ["worker"], "retained": True}}
     rendered_formats: list[tuple[str, ...]] = []
 
     monkeypatch.setattr(
@@ -685,14 +686,19 @@ def test_impact_bundle_renders_the_same_semantic_source_with_selected_template(
     ) -> dict[str, object]:
         rendered_templates.append(template)
         rendered_formats.append(export_formats)
-        output_dir.mkdir(parents=True, exist_ok=True)
+        worker = output_dir / "_veusz"
+        worker.mkdir(parents=True, exist_ok=True)
+        document = worker / "plot.vsz"
+        document.write_bytes(b"editable figure")
+        pdf = output_dir / "plot.pdf"
+        pdf.write_bytes(b"rendered figure")
         return {
             "template": template,
             "export_formats": list(export_formats),
-            "outputs": [],
-            "exports": [],
-            "qa_reports": [],
-            "veusz_documents": [],
+            "outputs": [str(pdf)],
+            "exports": [{"path": str(pdf), "format": "pdf"}],
+            "qa_reports": [worker_report],
+            "veusz_documents": [str(document)],
             "veusz_specs": [],
             "terminal_render_requests": [],
         }
@@ -713,6 +719,17 @@ def test_impact_bundle_renders_the_same_semantic_source_with_selected_template(
     assert rendered_templates == [template]
     assert rendered_formats == [("pdf", "tiff_300")]
 
+    if template == "point_line":
+        assert result["qa_reports"] == [worker_report]
+        return
+    assert result["qa_reports"] == [{"layout_summary": {
+        "document": str(tmp_path / "out" / "figures" / "_veusz" / "impact_2mm" / "plot.vsz"),
+        "outputs": [str(tmp_path / "out" / "figures" / "impact_2mm.pdf")],
+        "retained": True,
+    }}]
+    assert worker_report == {"layout_summary": {
+        "document": "worker-old", "outputs": ["worker"], "retained": True,
+    }}
 
 def test_impact_point_line_compares_compatible_conditions_and_preserves_raw_points(
     tmp_path: Path,

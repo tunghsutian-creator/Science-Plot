@@ -100,6 +100,58 @@ def test_frequency_workflow_uses_production_metric_axes_without_private_defaults
     assert rendered["complex_viscosity"]["y_label_override"] == "|\\eta^{*}| (mPa·s)"
 
 
+@pytest.mark.parametrize("rollback_fails", [False, True])
+def test_frequency_publish_preserves_dangling_figures_link_on_rename_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, rollback_fails: bool,
+) -> None:
+    source = tmp_path / "frequency.xlsx"
+    _frequency_source(source)
+    output = tmp_path / "out"
+    output.mkdir()
+    figures = output / "figures"
+    link = Path("../removed_output")
+    figures.symlink_to(link, target_is_directory=True)
+    original_replace = Path.replace
+
+    def replace(path, target):
+        if target == figures:
+            if path.name == "figures":
+                raise OSError("install rename failed")
+            if path.name == "previous_figures" and rollback_fails:
+                raise OSError("rollback rename failed")
+        return original_replace(path, target)
+
+    monkeypatch.setattr(type(figures), "replace", replace)
+
+    def renderer(_path, *, output_dir, **_kwargs):
+        output_dir.mkdir(parents=True)
+        target = output_dir / "plot.pdf"
+        target.write_bytes(b"new generation")
+        return {"exports": [{"path": str(target), "format": "pdf"}]}
+
+    with pytest.raises(
+        OSError, match="rollback rename failed" if rollback_fails else "install rename failed",
+    ):
+        rheology_bundle._render_veusz_sweep_bundle(
+            source,
+            output_dir=output,
+            options={},
+            export_formats=("pdf",),
+            request={"rule_id": "rheology_frequency_sweep", "template": "point_line"},
+            _renderer=renderer,
+        )
+
+    stages = list(output.glob(".sciplot-rheology-sweep-stage-*"))
+    if rollback_fails:
+        assert not figures.is_symlink()
+        (stage,) = stages
+        restored = stage / "previous_figures"
+    else:
+        assert not stages
+        restored = figures
+    assert restored.is_symlink() and restored.readlink() == link
+
+
 def test_frequency_render_spine_reuses_one_typed_plan_and_parses_once_on_fallback(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
