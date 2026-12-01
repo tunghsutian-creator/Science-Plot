@@ -1011,3 +1011,94 @@ def test_semantic_metadata_query_uses_one_history_window_and_keeps_real_envelope
     assert gets[current["files"][logical]["sha256"]] >= 2
     value["document"]["scientific_hash"] = "corrupted returned metadata"
     assert repository.load_head(root)["document"]["scientific_hash"] == created["scientific_hash"]
+
+
+def test_exact_cold_source_view_uses_one_fresh_read_and_falls_back_only_for_absence(tmp_path, monkeypatch):
+    from sciplot_core.project_store import ProjectConflict, repository
+
+    store, _snapshot = store_with_files(tmp_path)
+    raw, source = external_source(store, tmp_path)
+    with StoreIO(store.root, {}).locked() as io:
+        io.write("local_sources.json", {"versions": {source.source_id: {source.version: source.version}}})
+    raw.unlink()
+    reads, _gets = count_reads(monkeypatch)
+    def resolve():
+        return store.resolve_path(raw, expected_sha256=source.version, source_id=source.source_id)
+
+    view = resolve()
+    assert reads["head.json"] == 2
+    assert view.read_bytes() == source.data and view.stat().st_mode & 0o777 == 0o400
+
+    def must_not_publish(*args, **kwargs):
+        pytest.fail("Reading a materialized exact view must not start a publisher.")
+
+    monkeypatch.setattr(repository, "install", must_not_publish)
+    reads.clear()
+    assert resolve() == view
+    assert reads["head.json"] == 1
+
+    # Re-read the actual view on the next operation, never trust its filename.
+    view.chmod(0o600)
+    view.write_bytes(b"9,8\n")
+    with pytest.raises(ProjectConflict, match="immutable source version"):
+        resolve()
+    assert not raw.exists() and view.read_bytes() == b"9,8\n"
+
+
+def test_regular_source_inspection_enters_the_store_once_and_observes_new_input_bytes(tmp_path, monkeypatch):
+    from sciplot_core.project_store.runtime import inspect_runtime_source_file, project_runtime
+
+    store, _snapshot = store_with_files(tmp_path)
+    raw, source = external_source(store, tmp_path)
+    with project_runtime(store):
+        reads, _gets = count_reads(monkeypatch)
+        observed = inspect_runtime_source_file(raw, expected_sha256=source.version, source_id=source.source_id)
+        assert observed.physical == raw and observed.sha256 == source.version
+        # External byte validation still executes behind its own proof fence.
+        assert reads["head.json"] == 1
+        raw.write_bytes(b"9,8\n")
+        with pytest.raises(ProjectStoreError, match="changed"):
+            inspect_runtime_source_file(raw, expected_sha256=source.version, source_id=source.source_id)
+        assert reads["head.json"] == 2
+
+
+def test_managed_attached_fingerprint_scopes_sealed_role_reads_but_not_the_next_call(tmp_path, monkeypatch):
+    from sciplot_core.foundation.source_locations import source_location_scope
+    from sciplot_core.plot_engine import managed_backend
+    from sciplot_core.project_commands import ProjectCommand, ProjectCommands, ProjectMutation, PreparedSource
+    from sciplot_core.project_lifecycle.attachment_sources import AttachmentSourceResolver
+
+    store, snapshot = store_with_files(tmp_path)
+    sources = []
+    for index in (1, 2):
+        path = tmp_path / f"input-{index}.csv"
+        data = str(index).encode()
+        path.write_bytes(data)
+        sources.append(PreparedSource(str(index) * 32, str(path), sha(data), data))
+    mutation = ProjectMutation({}, {}, prepared_sources=tuple(sources))
+    command = ProjectCommand.create("attachment_import", "attach-two",
+        project_id=snapshot["project_id"], expected_generation=snapshot["generation"],
+        read_set={}, write_set=[], request={"prepared_digest": mutation.prepared_digest})
+    ProjectCommands(store).publish_prepared(command, mutation)
+    with StoreIO(store.root, {}).locked() as io:
+        io.write("local_sources.json", {"versions": {
+            source.source_id: {source.version: source.version} for source in sources}})
+    document = {"scientific": {"data_sources": [
+        {"path": source.locator, "source_id": source.source_id, "sha256": source.version}
+        for source in sources], "provenance": {"managed": {}}, "transforms": []}}
+    expected = {source.locator: source.version for source in sources}
+
+    def roles(_binding, *, input_document=None):
+        return document, set(), expected
+
+    monkeypatch.setattr(managed_backend, "fingerprint_input_roles", roles)
+    backend = managed_backend.ManagedBackend.__new__(managed_backend.ManagedBackend)
+    binding = {"document": str(tmp_path / "never-rendered.vsz"), "ir_hash": "test"}
+    with source_location_scope(AttachmentSourceResolver(store)):
+        reads, _gets = count_reads(monkeypatch)
+        assert backend.fingerprint(binding)["files"] == expected
+        assert reads["head.json"] == 1
+        assert owned_io(store.root) is None
+        assert backend.fingerprint(binding)["files"] == expected
+        assert reads["head.json"] == 2
+        assert not (store.root / ".sciplot_store/sources").exists()

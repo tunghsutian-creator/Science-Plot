@@ -8,7 +8,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
+from sciplot_core.foundation.source_locations import selected_source_resolver
 from sciplot_core.project_commands import PreparedSource
+from sciplot_core.project_store.incoming_sources import selected_expectations
 from sciplot_core.project_store.io import STORE, read_file
 from sciplot_core.project_store.repository import FileProjectStore
 from sciplot_core.project_store.runtime import ProjectSourceResolver
@@ -81,8 +83,6 @@ def prepared_sources(store: FileProjectStore, sources: Iterable[dict[str, Any]],
             if len(identities) > 1:
                 raise EngineError("semantic_attachment_source_ambiguous", "The original source locator has competing stable identities.")
             identity = next(iter(identities)) if identities else digest([snapshot["project_id"], "source", literal])[:32]
-            from sciplot_core.foundation.source_locations import selected_source_resolver
-
             resolver = selected_source_resolver()
             admitted = [item["captured"] for item in resolver.pending if item["path"] == literal
                         and item["sha256"] == version and item.get("captured") is not None] if isinstance(resolver, AttachmentSourceResolver) else []
@@ -166,3 +166,14 @@ class AttachmentSourceResolver(ProjectSourceResolver):
         if expected_sha256 is not None:
             self._verified[str(actual)] = (str(original), expected_sha256, source_id)
         return actual
+
+@contextmanager
+def attached_fingerprint_window() -> Iterator[None]:
+    """Share checked history only for one finite attached source fingerprint."""
+    resolver = selected_source_resolver()
+    if (type(resolver) is AttachmentSourceResolver and not resolver.pending
+            and selected_expectations(resolver.snapshot) is None):
+        with resolver.store._validation_window():
+            yield
+    else:
+        yield
