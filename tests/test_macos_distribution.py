@@ -84,8 +84,10 @@ def test_bundle_entrypoint_uses_only_moved_bundle_runtime(tmp_path: Path) -> Non
     assert handler["CFBundleTypeRole"] == "Editor"
     assert handler["LSItemContentTypes"] == [project_type["UTTypeIdentifier"]]
     assert project_type["UTTypeTagSpecification"] == {"public.filename-extension": ["sciplot"]}
+    installed_skill = tmp_path / "sciplot-materials-analysis"
+    installed_skill.symlink_to(resources / "app/skill", target_is_directory=True)
     result = subprocess.run(
-        [str(resources / "app/skill/scripts/sciplot"), "mcp"],
+        [str(installed_skill / "scripts/sciplot"), "mcp"],
         check=True, capture_output=True, text=True,
         timeout=10,
         env=os.environ | {"SCIPLOT_REPO": "/old/repo", "PYTHONPATH": "/old/site", "DYLD_FRAMEWORK_PATH": "/old/qt"},
