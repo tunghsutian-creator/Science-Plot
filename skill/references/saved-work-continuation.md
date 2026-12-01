@@ -28,6 +28,11 @@ still pass the complete current-authority checks. A filename or similar title
 cannot bind a project. Multiple projects, including identical copies, require an
 exact target selection.
 
+A standalone `.sciplot` inside a searched folder matches an ordinary source file
+only when a saved figure binds its exact sealed bytes. The original source can
+be offline. Use the returned `project.open` arguments; pick an exact figure in
+a multi-figure file. This does not replace or rebind the sealed source.
+
 Ordinary projects may retain original raw snapshots in their existing
 `study_model`, with a prepared directory as `input`. A copied or renamed external
 file can match that exact raw-file seal. Continuing uses the preserved recorded

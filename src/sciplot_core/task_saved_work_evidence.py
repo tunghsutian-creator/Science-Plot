@@ -1,5 +1,6 @@
 """Read existing project authorities for bounded saved-work discovery."""
 
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -43,6 +44,46 @@ def record_path(value: Any, *, base: Path | None = None) -> Path:
             raise ValueError("Task and document identities require absolute recorded paths.")
         path = base / path
     return canonical_path(path)
+
+
+def project_file_evidence(path: Path, source: Path, sha256: str, *, max_manifest_bytes: int) -> dict[str, Any] | None:
+    from sciplot_core.project_lifecycle.project_file import project_file_has_member_hash
+    from sciplot_core.project_lifecycle.project_file_summary import (
+        project_file_read_session, saved_project_file_entries, saved_project_file_figure,
+    )
+
+    if not project_file_has_member_hash(path, sha256, max_manifest_bytes=max_manifest_bytes):
+        return None
+    with project_file_read_session(path) as session:
+        entries = saved_project_file_entries(session)
+        observation = session.store.observe_members((), generation=session.opened_generation, projection=False)
+        locators = Counter(versions[sha256]["locator"] for versions in observation.selected["sources"].values()
+                           if sha256 in versions)
+        if not locators:
+            return None
+        sources: set[str] = set()
+        figures = []
+        for entry in entries:
+            _, document = saved_project_file_figure(session, entry["plot_id"], exact_plot_id=True, entries=[entry])
+            bound = {item["path"] for item in document["scientific"]["data_sources"]
+                     if item["sha256"] == sha256 and locators[item["path"]] == 1}
+            if not bound:
+                continue
+            sources.update(bound)
+            figures.append({"figure_id": entry["figure_id"],
+                            **{key: document[key] for key in ("plot_id", "revision", "scientific_hash", "presentation_hash")},
+                            "open_arguments": {"target": str(path), "figure_id": entry["plot_id"],
+                                               "description": {"scope": "summary"}}})
+        if not figures:
+            return None
+        recorded = str(source) if str(source) in sources else min(sources)
+        return {"target": str(path), "kind": "project_file", "state": "saved_project",
+                "authority": "sciplot_project_file", "project_id": session.project_id,
+                "generation": session.opened_generation, "figures": figures,
+                "figure_selection_required": len(entries) > 1,
+                "source_relation": source_relation(Path(recorded), sha256, source, sha256),
+                "recorded_source": recorded, "recorded_source_sha256": sha256,
+                "continuation_available": True, "ready_to_use": None, "readiness_evaluated": False}
 
 
 @observe_existing_store()

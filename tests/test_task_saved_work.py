@@ -3,8 +3,10 @@
 from delivery_identity_helpers import write_legacy_delivery_launcher
 
 import json
+import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -1031,3 +1033,69 @@ def test_explicit_target_must_belong_to_discovered_candidates(managed, tmp_path,
 
     assert main([*argv, "--json"]) == 1
     assert str(source) in capsys.readouterr().out
+
+
+def test_standalone_saved_work_finds_bound_source_without_selecting_unrelated_figures(tmp_path):
+    from test_figure_document import request_for_figure
+    from test_attached_semantic_repository import application
+    from sciplot_core._paths import REPO_ROOT
+    from sciplot_core.project_lifecycle.project_file import create_project_file
+    from sciplot_core.project_store import FileProjectStore
+    from sciplot_core.project_store.runtime import project_runtime
+
+    author = tmp_path / "author"
+    author.mkdir()
+    store = FileProjectStore(author)
+    store.snapshot(import_legacy=True)
+    unrelated_folder = author / "other"
+    unrelated_folder.mkdir()
+    request = request_for_figure(author)
+    other = request_for_figure(unrelated_folder)
+    other["idempotency_key"] = "another-figure"
+    unrelated_source = unrelated_folder / "figure.csv"
+    unrelated_source.write_text("Frequency,Modulus\nHz,Pa\n0,3\n1,5\n2,9\n")
+    other["data_binding"]["data_sources"][0]["sha256"] = file_sha256(unrelated_source)
+    with project_runtime(store):
+        matching = application().create(request)
+        unrelated = application().create(other)
+    projects = tmp_path / "moved"
+    projects.mkdir()
+    saved = projects / "renamed.sciplot"
+    create_project_file(saved, store, expected_generation=store.snapshot()["generation"])
+    moved_source = (author / "figure.csv").rename(tmp_path / "renamed.csv")
+    wrong_source_dir = tmp_path / "lookalike"
+    wrong_source_dir.mkdir()
+    wrong_source = wrong_source_dir / "figure.csv"
+    wrong_source.write_text("Time,Signal\ns,V\n0,1\n1,2\n")
+    shutil.rmtree(author)
+    before = inventory(tmp_path)
+
+    paths = os.pathsep.join(filter(None, (str(REPO_ROOT / "src"), os.environ.get("PYTHONPATH"))))
+    result = subprocess.run(
+        [sys.executable, "-m", "sciplot_core.cli", "task", "find", str(moved_source),
+         "--search-root", str(projects), "--json"],
+        cwd=tmp_path, env={**os.environ, "PYTHONPATH": paths, "PYTHONDONTWRITEBYTECODE": "1"},
+        capture_output=True, text=True, timeout=30, check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    discovered = json.loads(result.stdout)
+    assert discovered["scan_complete"] and discovered["match_count"] == 1, discovered
+    item = discovered["matches"][0]
+    assert (item["kind"], item["source_relation"], item["target"]) == ("project_file", "same_content_other_path", str(saved))
+    assert [figure["plot_id"] for figure in item["figures"]] == [matching["plot_id"]]
+    assert work.find_saved_work(moved_source)["match_count"] == 0  # No widening of default roots.
+    assert work.find_saved_work(wrong_source, search_roots=[projects])["match_count"] == 0
+    assert work.continue_saved_work(moved_source, search_roots=[projects])["status"] == "needs_selection"
+    wrong = work.continue_saved_work(moved_source, search_roots=[projects], figure_id=unrelated["plot_id"])
+    assert wrong["reason_code"] == "project_file_figure_not_found"
+    selected = work.continue_saved_work(moved_source, search_roots=[projects], figure_id=matching["plot_id"])
+    assert selected["status"] == "current"
+    assert selected["current"]["scientific_hash"] == matching["scientific_hash"]
+    assert selected["next_step"]["action"] == "project.open"
+    assert selected["next_step"]["arguments"] == item["figures"][0]["open_arguments"]
+    assert inventory(tmp_path) == before
+
+    copy = projects / "copy.sciplot"
+    shutil.copyfile(saved, copy)
+    multiple = work.continue_saved_work(moved_source, search_roots=[projects], figure_id=matching["plot_id"])
+    assert multiple["status"] == "needs_selection" and multiple["search"]["match_count"] == 2

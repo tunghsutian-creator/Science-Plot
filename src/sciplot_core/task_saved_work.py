@@ -16,11 +16,13 @@ from sciplot_core.foundation.canonical_paths import canonical_path
 from sciplot_core.project_lifecycle.figure_observation import bound_delivery_project
 from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.project_lifecycle.head_observation import require_matching_figure
+from sciplot_core.project_store.io import digest
+from sciplot_core.project_store.runtime import inspect_runtime_source_file
 from sciplot_core.task_contract import TaskControlError
 from sciplot_core.task_next_step import task_next_step
 from sciplot_core.task_storage import load_task
 from sciplot_core.task_saved_work_evidence import (
-    document_evidence, managed_evidence, project_evidence, record_path, source_relation,
+    document_evidence, managed_evidence, project_evidence, project_file_evidence, record_path, source_relation,
 )
 
 
@@ -87,6 +89,7 @@ def find_saved_work(source: Path, *, search_roots: list[Path] | None = None,
     queue = deque((root, 0) for root in roots if root.is_dir())
     visited: set[Path] = set()
     projects: set[Path] = set()
+    project_files: set[Path] = set()
     documents: set[Path] = set()
     deliveries: set[Path] = set()
     receipts: list[dict[str, Any]] = []
@@ -125,6 +128,8 @@ def find_saved_work(source: Path, *, search_roots: list[Path] | None = None,
                 if entry.name == "plot_request.json":
                     _small_file(entry)
                     projects.add(directory)
+                elif entry.suffix == ".sciplot" and entry.is_file():
+                    project_files.add(entry)
                 elif entry.name == "head.json":
                     _small_file(entry)
                     documents.add(directory)
@@ -156,6 +161,21 @@ def find_saved_work(source: Path, *, search_roots: list[Path] | None = None,
             except (OSError, ValueError, TypeError, KeyError) as exc:
                 issue(entry, exc)
     matches: dict[str, dict[str, Any]] = {}
+    if project_files and source_sha is not None and source.is_file():
+        try:
+            raw_sha = inspect_runtime_source_file(source).sha256
+            if digest({"kind": "file", "content_sha256": raw_sha}) != source_sha:
+                raise ValueError("The search source changed while reading its saved-work identity.")
+        except (OSError, ValueError) as exc:
+            source_error = str(exc)[:500]
+        else:
+            for project_file in sorted(project_files):
+                try:
+                    match = project_file_evidence(project_file, source, raw_sha, max_manifest_bytes=MAX_RECORD_BYTES)
+                    if match:
+                        matches[match["target"]] = match
+                except (OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
+                    issue(project_file, exc)
     for project in sorted(projects):
         try:
             if not project.exists():
@@ -322,7 +342,29 @@ def continue_saved_work(source: Path, *, search_roots: list[Path] | None = None,
                          "message": "Use the existing source-update review for an explicit revision. Missing recorded raw or prepared files may first require restoration; that owner will reject unavailable evidence. Discovery did not rebind it."}
         return {**base, "status": "blocked", "reason_code": match["state"], "selected": match, "next_step": next_step}
     try:
-        if match["kind"] == "managed_plot":
+        if match["kind"] == "project_file":
+            from sciplot_core.project_lifecycle.project_file_summary import project_file_summary
+
+            figures = match["figures"]
+            if figure_id is None and match["figure_selection_required"]:
+                return {**base, "status": "needs_selection", "reason_code": "saved_work_selection_required",
+                        "selected": match, "next_step": {"action": "select_saved_figure", "figures": figures}}
+            choices = [figure for figure in figures if figure_id in (None, figure["plot_id"], figure["figure_id"])]
+            if len(choices) != 1:
+                return {**base, "status": "blocked", "reason_code": "project_file_figure_not_found",
+                        "selected": match, "next_step": {"action": "select_saved_figure", "figures": figures}}
+            figure = choices[0]
+            arguments = figure["open_arguments"]
+            current = project_file_summary(selected, figure["plot_id"])
+            if (any(current[key] != match[key] for key in ("project_id", "generation"))
+                    or any(current[key] != figure[key] for key in (
+                        "plot_id", "revision", "scientific_hash", "presentation_hash"))):
+                raise ValueError("The selected .sciplot file changed during continuation; find saved work again.")
+            next_step = {"action": "project.open", "arguments": arguments,
+                         "cli_argv": ["sciplot", "plot", "open", str(selected), "--figure", figure["plot_id"],
+                                      "--scope", "summary", "--json"],
+                         "plot_id": figure["plot_id"], "revision": figure["revision"]}
+        elif match["kind"] == "managed_plot":
             current = document_evidence(selected)
             if current != match["document"]:
                 raise ValueError("The selected semantic document has a conflict or pending transaction.")
