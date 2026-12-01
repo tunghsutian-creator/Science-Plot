@@ -10450,7 +10450,8 @@
       "tests/test_project_headless_export_command.py::test_archive_keeps_old_gui_entries_without_changing_headless_authority",
       "tests/test_task_comparisons.py::test_cli_selection_reports_saved_result_when_overview_replace_fails",
       "tests/test_task_groups.py::test_cli_group_resume_reports_committed_work_when_overview_replace_fails",
-      "tests/test_task_saved_work.py::test_standalone_saved_work_finds_bound_source_without_selecting_unrelated_figures"
+      "tests/test_task_saved_work.py::test_standalone_saved_work_finds_bound_source_without_selecting_unrelated_figures",
+      "tests/test_task_semantic_creation.py::test_ordinary_xy_keeps_exact_data_for_line_only_sparse_and_default_markers"
     ],
     "private": [
       "tests/test_delivery_recovery_native.py::test_visible_native_style_recovery_then_normal_project_delivery",
@@ -20681,7 +20682,8 @@
       "tests/test_project_headless_export_command.py::test_archive_keeps_old_gui_entries_without_changing_headless_authority",
       "tests/test_task_comparisons.py::test_cli_selection_reports_saved_result_when_overview_replace_fails",
       "tests/test_task_groups.py::test_cli_group_resume_reports_committed_work_when_overview_replace_fails",
-      "tests/test_task_saved_work.py::test_standalone_saved_work_finds_bound_source_without_selecting_unrelated_figures"
+      "tests/test_task_saved_work.py::test_standalone_saved_work_finds_bound_source_without_selecting_unrelated_figures",
+      "tests/test_task_semantic_creation.py::test_ordinary_xy_keeps_exact_data_for_line_only_sparse_and_default_markers"
     ],
     "comprehensive": [
       "tests/test_annotation_operations_native.py::test_initial_crop_can_be_reviewed_and_exported_without_regeneration",
