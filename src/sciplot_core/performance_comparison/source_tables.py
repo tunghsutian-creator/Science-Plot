@@ -130,6 +130,15 @@ def has_performance_headers(
         return False
 
 
+def has_performance_table_shape(columns: Any) -> bool:
+    """Identify long-table input without claiming its headers or units are valid."""
+    tokens = {_token(column) for column in columns}
+    return all(
+        not tokens.isdisjoint(_HEADER_ALIASES[field])
+        for field in _REQUIRED_COLUMNS - {"unit"}
+    )
+
+
 def _source_has_required_headers(
     path: Path, *, allow_missing_unit: bool = False
 ) -> bool:
