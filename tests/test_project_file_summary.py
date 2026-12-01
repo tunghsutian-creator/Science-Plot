@@ -73,6 +73,10 @@ def test_relocated_project_file_opens_read_only_in_cli_and_daily_mcp(tmp_path):
                 },
                 **{key: selected[key] for key in ("plot_id", "revision", "scientific_hash", "presentation_hash")}}
 
+    expected["revision_token"] = {**{key: selected[key] for key in
+                                  ("plot_id", "revision", "scientific_hash", "presentation_hash")},
+                                  "authority": "managed"}
+
     def cli(target, *flags, action="open", returncode=0):
         run = subprocess.run(
             [str(REPO_ROOT / "skill/scripts/sciplot"), "plot", action, str(target), "--direct", "--json", *flags],
@@ -118,6 +122,7 @@ def test_relocated_project_file_opens_read_only_in_cli_and_daily_mcp(tmp_path):
     plan = cli(summary["project_file"], "--request", str(plan_path), action="intent")
     assert plan["status"] == "ready" and plan["before"] == axis["label"] and plan["saved"] is False
     assert plan["target_context"]["unit"] == "Hz"
+    assert plan["apply_request"] == {**plan_request, "mode": "apply", "expected_revision": summary["revision_token"]}
     assert str(scratch) not in str(plan) and str(original) not in str(plan)
 
     aliases = root / "aliases"

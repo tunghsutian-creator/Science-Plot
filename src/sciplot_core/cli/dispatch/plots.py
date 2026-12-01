@@ -40,7 +40,7 @@ def dispatch_plot(args: Any, argv: list[str] | None = None) -> int | None:
         serve(args.socket, idle_timeout=args.idle_timeout, request_timeout=args.request_timeout)
         return 0
     selected_export = action == "export" and (args.tiff or args.tiff_only or args.plotted_csv or args.editable_vsz
-        or any(value is not None for value in (args.output_dir, args.plot_id, args.revision)))
+        or any(value is not None for value in (args.output_dir, args.plot_id, args.revision, args.revision_token)))
     params: dict[str, Any] = {}
     if action in {"open", "append", "add-series", "replace-series-source"}:
         params["target"] = str(args.target.expanduser().absolute())
@@ -87,6 +87,8 @@ def dispatch_plot(args: Any, argv: list[str] | None = None) -> int | None:
         else:
             formats = ["pdf", "tiff_300"] if args.tiff else ["pdf"]
         params["handoff"] = {"output_dir": destination, "plot_id": args.plot_id, "revision": args.revision, "formats": formats}
+        if args.revision_token is not None:
+            params["handoff"]["expected_revision"] = _request(args.revision_token)
     method = {"open": "project.open", "append": "project.file-append", "add-series": "project.file-add-series",
               "replace-series-source": "project.file-replace-series-source"}.get(action, f"plot.{action}")
     try:

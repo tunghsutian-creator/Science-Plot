@@ -19,6 +19,7 @@ from sciplot_core.project_store.errors import ProjectConflict
 
 from .attached_repository import AttachedProjectRepository
 from .attachment_index import Attachment, read_index
+from .contracts import RevisionToken
 from .errors import EngineError
 from .head_observation import observe_plot_head
 from .project_file import ProjectFileSession, open_project_file
@@ -259,4 +260,5 @@ def _summarize(session: ProjectFileSession, document: dict[str, Any]) -> dict[st
     return {"kind": "sciplot_project_file_summary", "version": 1, "read_only": True, **trace,
             "project_file": str(session.path), "project_id": session.project_id, "generation": session.opened_generation,
             "edit_targets": edit_target_summary(objects, targets, {}),
+            "revision_token": RevisionToken.of(document).to_payload(),
             **{key: document[key] for key in ("plot_id", "revision", "scientific_hash", "presentation_hash")}}

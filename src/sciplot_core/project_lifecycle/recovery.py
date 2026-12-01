@@ -102,7 +102,7 @@ def resume_transaction(plot: Path, request: dict[str, Any], backend: PlotBackend
         if normalized is None:
             return patch(root, original)
         expected = normalized["expected_revision"]
-        token = RevisionToken(**{**expected, "authority": AuthorityMode(expected["authority"])}) if expected else None
+        token = RevisionToken.from_payload(expected) if expected else None
         command = NormalizedCommand.create(normalized["kind"], normalized["original_request"],
                                            expected_revision=token, authority=AuthorityMode(normalized["authority"]),
                                            business_request=normalized["business_request"])

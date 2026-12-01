@@ -96,6 +96,13 @@ def project_file_handoff(service: "ProjectApplication", path: Path, request: dic
                          expected_project_id: str | None = None,
                          expected_revision: RevisionToken | None = None) -> dict[str, Any]:
     validate_wire(request, figure_handoff_schema(), code="figure_handoff_invalid_request")
+    if "expected_revision" in request:
+        request = dict(request)
+        supplied = RevisionToken.from_payload(request.pop("expected_revision"))
+        if expected_revision is not None and supplied != expected_revision:
+            raise EngineError("figure_handoff_revision_conflict", "The request belongs to a different selected revision.",
+                              action="project.open")
+        expected_revision = supplied
     if type(request["revision"]) is not int:
         raise EngineError("figure_handoff_invalid_request", "Use the integer revision from project.open.")
     with project_file_figure(path, request["plot_id"], exact_plot_id=True) as (session, owner, document):

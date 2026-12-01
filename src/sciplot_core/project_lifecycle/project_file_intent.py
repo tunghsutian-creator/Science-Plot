@@ -61,7 +61,7 @@ def _published_intent(
                               action="use_original_request")
         revision_mismatch = expected_revision is not None and (
             command is None or command.expected_revision != expected_revision)
-        if lookup_only and (revision_mismatch or any(original.get(key) != value for key, value in request.items())):
+        if revision_mismatch or (lookup_only and any(original.get(key) != value for key, value in request.items())):
             raise EngineError("document_revision_conflict",
                               "Use the original plot ID and base revision for this saved key.",
                               action="use_original_request")
@@ -91,7 +91,9 @@ def resume_project_file_intent(path: Path, request: dict[str, Any], *,
     """Confirm an original edit using the archive as the sole publication witness."""
     from sciplot_core.plot_engine.contracts import validate_resume
 
-    request = validate_resume(request)
+    request = validate_resume(request, standalone=True)
+    if "expected_revision" in request:
+        expected_revision = RevisionToken.from_payload(request.pop("expected_revision"))
     with project_file_read_session(path) as session:
         if expected_project_id is not None and session.project_id != expected_project_id:
             raise EngineError("project_file_identity_conflict", "This path no longer contains the original project file.",
@@ -121,7 +123,13 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
                         expected_revision: RevisionToken | None = None,
                         preview_session: ProjectFileSession | None = None) -> dict[str, Any]:
     """Only the archive owner may acknowledge a saved edit, not its disposable Store."""
-    request = validate_intent(request)
+    request = validate_intent(request, standalone=True)
+    if "expected_revision" in request:
+        supplied = RevisionToken.from_payload(request.pop("expected_revision"))
+        if expected_revision is not None and supplied != expected_revision:
+            raise EngineError("document_revision_conflict", "The request belongs to a different selected revision.",
+                              action="inspect_project_file")
+        expected_revision = supplied
     if request["property"] not in PROJECT_FILE_EDIT_PROPERTIES:
         raise EngineError("project_file_intent_unsupported",
                           "Choose an advertised axis title, major tick list, legend display name, or ordinary XY line or point style.",
@@ -144,25 +152,29 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
         if request["mode"] == "apply":
             # No export/recovery on retry: the archive is the publication witness.
             try:
-                published = _published_intent(owner, request)
+                published = _published_intent(owner, request, expected_revision=expected_revision)
             except (OSError, ValueError, KeyError, TypeError) as exc:
-                if getattr(exc, "reason_code", None) == "document_idempotency_conflict":
-                    raise EngineError("document_idempotency_conflict", "This key identifies another original command.",
-                                      action="use_original_request") from exc
+                if isinstance(exc, EngineError) and exc.reason_code in {
+                    "document_idempotency_conflict", "document_revision_conflict",
+                }:
+                    raise
                 raise EngineError("project_file_intent_unconfirmed",
                                   "The existing key cannot be confirmed as a saved edit.",
                                   action="inspect_project_file") from exc
             if published is not None:
                 return _receipt("already_saved", locator, published, current_revision=before["revision"], saved=True)
 
-        if expected_revision is not None and RevisionToken.of(before) != expected_revision:
+        current_revision = RevisionToken.of(before)
+        if expected_revision is not None and current_revision != expected_revision:
             raise EngineError("document_revision_conflict", "Read the current revision before changing this plot.",
                               action="inspect_project_file", current_revision=before["revision"])
 
         # A sealed semantic head suffices for a plan; no renderer or files change.
         _, plan = compile_intent(before, request)
         if request["mode"] == "plan":
-            return {**plan, **locator, "saved": False}
+            return {**plan, **locator, "saved": False, "apply_request": {
+                **request, "mode": "apply", "expected_revision": current_revision.to_payload(),
+            }}
 
         cache = owner.runtime_path(owner.attachment.root / "export-cache.json")
         had_cache = cache.exists()
@@ -202,8 +214,10 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
                               "The project file may contain this edit. Check the saved key before repeating it.",
                               action="plot.resume", revision=document["revision"], **locator,
                               next_step={"action": "plot.resume", "plot": locator["project_file"],
-                                         "request": {key: request[key] for key in
-                                             ("plot_id", "base_revision", "idempotency_key")}}) from exc
+                                         "request": {**{key: request[key] for key in
+                                             ("plot_id", "base_revision", "idempotency_key")},
+                                             **({"expected_revision": expected_revision.to_payload()}
+                                                if expected_revision is not None else {})}}) from exc
         except (ProjectConflict, WriterLeaseBusy, WriterLeaseChanged) as exc:
             raise EngineError("project_file_save_conflict", "The current project file was not replaced by this edit.",
                               action="inspect_project_file", **locator) from exc

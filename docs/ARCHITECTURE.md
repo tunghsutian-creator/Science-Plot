@@ -579,7 +579,12 @@ source paths. Frequency-suite publication separately owns its required native
 exports.
 The lifecycle recovery owner projects that existing frozen receipt into descriptions
 and validates a compact plot ID/base revision/idempotency key before replaying
-the original saved patch. CLI, RPC and MCP delegate to this owner. Recovery
+the original saved patch. The standalone figure summary and planned edit also
+carry its existing revision token, so CLI and MCP can bind a selected handoff or
+edit to the plot's science and presentation before rendering or writing. A
+retry compares that token to the saved original command, not its newer output.
+The token does not bind project generation or change the on-disk request.
+CLI, RPC and MCP delegate to this owner. Recovery
 cannot accept a preview, invent a missing request, rebind changed inputs or
 advance a historical transaction as current. Transport failure guidance retains
 the original key and distinguishes a request not sent from a lost reply.

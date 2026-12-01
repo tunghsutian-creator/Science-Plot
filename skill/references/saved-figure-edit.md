@@ -20,11 +20,13 @@ Choose the first read from authority already established for this figure:
   more than one figure is registered. The summary itself is read-only. To change
   an exact axis title or major ticks, pass the `project_file` as `plot` to
   `sciplot_plot_intent` with the saved plot ID, revision and an advertised
-  axis ID. Plan first; apply the same axis request. For `axis.ticks`, pass an array
+  axis ID. Plan first; submit the plan's returned `apply_request` unchanged.
+  For `axis.ticks`, pass an array
   of numbers, or `{"mode":"automatic"}` on current-view figures. Use
   `plot intent FILE.sciplot --request REQUEST.json --json` from the CLI.
   For an unconfirmed save, use the returned `plot.resume` step with the
-  original plot ID, base revision and key. This checks what the standalone file
+  original plot ID, base revision, key and any returned `expected_revision`.
+  This checks what the standalone file
   has already saved without editing or exporting. An unconfirmed key does not
   prove that the original request failed; keep the original request and key.
   For a selected PDF or PDF/TIFF export, use the [figure handoff](managed-delivery.md).

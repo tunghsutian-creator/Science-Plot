@@ -134,12 +134,14 @@ For an existing standalone `.sciplot` file, use
 `sciplot plot open FILE.sciplot --scope summary --json` or the MCP
 `sciplot_project_open` summary. Pass `--figure PLOT_ID` (MCP `figure_id`) when
 there is more than one selection. This reads the saved ID, revision, project
-generation, hashes and available `edit_targets` without rendering or modifying
-the file. To change an axis title, major ticks or an eligible ordinary XY line
+generation, exact `revision_token` and available `edit_targets` without
+rendering or modifying the file. To change an axis title, major ticks or an eligible ordinary XY line
 color in place, use
 `sciplot plot intent FILE.sciplot --request REQUEST.json --json` or daily MCP
 `sciplot_plot_intent`, with the file as `plot`. Use the returned plot ID,
-revision as `base_revision`, and the exact axis or curve ID as `target_id`. Success is reported
+revision as `base_revision`, and the exact axis or curve ID as `target_id`. Apply
+the reviewed plan's returned `apply_request` unchanged. This binds the selected
+figure's content even if two copies share a revision number. Success is reported
 only after the file is replaced.
 Save the first ordinary XY figure directly from original data with
 `sciplot task create ORIGINAL.csv --x temperature --y heat_flow --project-file NEW.sciplot --json`
@@ -148,7 +150,8 @@ The command creates one new project file and does not overwrite or export.
 
 Saving audits the figure without rendering PDF or TIFF. To deliver PDF alone
 or PDF with 300 dpi TIFF, select the saved revision with the separate
-`plot export` command. To add a separate figure to the same file, use
+`plot export` command, using the opened figure's `revision_token` with
+`--revision-token JSON_FILE` (MCP `handoff.expected_revision`). To add a separate figure to the same file, use
 [`task create --append-to` / `sciplot_task_start`](skill/references/saved-work-continuation.md#append-an-independent-ordinary-xy-figure)
 with the original data, ordinary XY intent and current project generation. This
 append creates no exports and preserves all existing figures and revisions.

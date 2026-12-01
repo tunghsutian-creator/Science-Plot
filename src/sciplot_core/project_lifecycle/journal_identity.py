@@ -12,7 +12,7 @@ def saved_command(transaction: dict[str, Any]) -> NormalizedCommand | None:
         return None
     try:
         expected = saved["expected_revision"]
-        token = RevisionToken(**{**expected, "authority": AuthorityMode(expected["authority"])}) if expected else None
+        token = RevisionToken.from_payload(expected) if expected else None
         command = NormalizedCommand.create(saved["kind"], saved["original_request"], expected_revision=token,
                                            authority=AuthorityMode(saved["authority"]), business_request=saved["business_request"])
         business = transaction["request"]

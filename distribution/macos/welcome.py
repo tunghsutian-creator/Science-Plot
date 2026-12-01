@@ -130,7 +130,7 @@ def render_page(command: Path, doctor: dict, mcp_available: bool, status_path: P
 <h2>3. 下次找回原图，再预览修改</h2>
 <div class="card">继续这个 SciPlot 项目，不要重新建图。把图例里 Sample A 的显示名改成 Practice A，原始数据不变。先告诉我改前和改后的值，确认后再保存，不用导出。</div>
 <p>把原项目路径或原位置的已登记交付目录交给 AI。它用 <code>sciplot_project_open</code> 识别图；只记得原始文件时，先用 <code>sciplot_task_continue</code> 查找已有项目，有多个候选时由你选择。不要用原输入再建一份来代替编辑。</p>
-<p>单文件的显示修改可用 <code>sciplot_plot_intent</code>，已有目录图仍按公布的能力用 <code>sciplot_task_edit</code> 等入口。核对候选图或改前改后值，再确认保存。需要交稿时另行导出；如果导出失败，不要再应用一次修改。</p>
+<p>单文件的显示修改可用 <code>sciplot_plot_intent</code>，已有目录图仍按公布的能力用 <code>sciplot_task_edit</code> 等入口。核对候选图或改前改后值，再确认保存。单文件保存请原样使用计划返回的 <code>apply_request</code>。需要交稿时另行导出，单文件导出用刚打开的图的 <code>revision_token</code> 作 <code>expected_revision</code>；如果导出失败，不要再应用一次修改。</p>
 <p><strong>交稿：</strong>可以另发一句「把当前图导出成一份 PDF，放到新目录，不改项目」。PDF 和论文交付包都是成果快照。</p>
 <p><strong>搬家续编：</strong>在 Finder 移动已有的 <code>.sciplot</code> 文件，再从新路径打开。不必导出迁移包，项目和历史不变。已有的目录项目则先导出迁移包，再导入新目录。以后只编辑新位置。</p>
 <p><strong>另存副本：</strong>独立编辑一份 <code>.sciplot</code> 时，让 AI 用 <code>sciplot_project_file_save_as</code> 把项目中的所有当前图另存为一个新文件。目录项目用 <code>sciplot_project_save_as</code> 只复制选中的图。新副本不带旧历史，原项目不变。</p>
