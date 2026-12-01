@@ -188,7 +188,7 @@ def project_file_summary(path: Path, figure_id: str | None,
         with project_file_read_session(path) as session:
             entries = saved_project_file_entries(session)
             if not entries and figure_id is None and (description is None or description["scope"] == "summary"):
-                candidate = _prepared_archive_handoff(session)
+                candidate = prepared_archive_handoff(session)
                 if candidate is not None:
                     return candidate
             owner, document = saved_project_file_figure(session, figure_id, entries=entries)
@@ -206,7 +206,7 @@ def project_file_summary(path: Path, figure_id: str | None,
         raise
 
 
-def _prepared_archive_handoff(session: ProjectFileSession) -> dict[str, Any] | None:
+def prepared_archive_handoff(session: ProjectFileSession) -> dict[str, Any] | None:
     """Discover sealed candidate IDs; only save-project can check eligibility."""
     from sciplot_core.workflow.native_suite_bindings import parse_suite_bindings
 
