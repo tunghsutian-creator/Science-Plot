@@ -210,6 +210,17 @@ def test_archive_restores_declared_member_modes_without_directory_recapture(tmp_
         pytest.fail("The private ZIP extraction already captured this Store member.")
 
     monkeypatch.setattr(portable, "_copy_member", no_second_capture)
+    extract_member = project_file._extract_member
+
+    def no_private_sync(*_args):
+        pytest.fail("Extracted members have no durable consumer outside the temporary session.")
+
+    def extract_without_sync(*args):
+        with monkeypatch.context() as local:
+            local.setattr(project_file.os, "fsync", no_private_sync)
+            return extract_member(*args)
+
+    monkeypatch.setattr(project_file, "_extract_member", extract_without_sync)
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     before = file_sha256(archive)

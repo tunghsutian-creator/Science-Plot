@@ -391,15 +391,9 @@ def _publish_fork(source: ProjectFileSession, path: Path) -> dict[str, Any]:
         try:
             saved = create_project_file(path, store, expected_generation=published["generation"])
         except ProjectFileSaveUnconfirmed as exc:
-            saved = exc.receipt
-            try:
-                with project_file_read_session(path) as observed:
-                    confirmed = observed.matches_saved(saved)
-            except EngineError:
-                confirmed = False
-            if not confirmed:
-                raise EngineError("project_file_save_as_unconfirmed", "The destination does not confirm this exact Save As.",
-                                  action="inspect_project_file", project_file=str(path)) from exc
+            raise EngineError("project_file_save_as_unconfirmed",
+                              "The destination may exist, but Save As was not confirmed. Inspect it before retrying.",
+                              action="inspect_project_file", project_file=str(path)) from exc
         except FileExistsError as exc:
             raise EngineError("project_file_destination_exists", "Save As never replaces an existing destination.") from exc
     return {"kind": "sciplot_project_file_save_as", "version": 1, "status": "saved",
