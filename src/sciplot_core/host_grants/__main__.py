@@ -4,7 +4,8 @@ import json
 from typing import Sequence
 
 from sciplot_core.plot_document.errors import DocumentError
-from .administration import administer, configure_parser
+from sciplot_core.cli.parsers.host import configure_parser
+from .administration import administer
 
 
 def main(argv: Sequence[str] | None = None) -> int:
