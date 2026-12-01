@@ -349,6 +349,65 @@ assert main() == 0
     assert denied.read_bytes() == invalid.read_bytes() == render_failure.read_bytes() == b"not an archive"
 
 
+def test_finder_opens_sealed_prepared_tts_as_read_only(tmp_path: Path) -> None:
+    import shutil
+
+    from test_prepared_tts_project import _prepared_native_archive
+    from sciplot_core.project_lifecycle.project_file_summary import project_file_summary
+
+    original = tmp_path / "suite"
+    archive, _, _ = _prepared_native_archive(original, changed=False)
+    archive = archive.rename(tmp_path / "旧 流变套图.sciplot")
+    shutil.rmtree(original)
+    before = archive.read_bytes()
+    expected = project_file_summary(archive, None)
+    assert expected["read_only"]
+    driver = """
+import json
+import sys
+from pathlib import Path
+from PyQt6.QtCore import QCoreApplication, QEvent, QUrl
+from PyQt6.QtWidgets import QMessageBox
+from distribution.macos.finder import FinderApplication, main
+from sciplot_core.plot_editor import PlotEditor
+
+path = Path(sys.argv[1])
+expected = json.loads(sys.argv[2])
+sys.argv = ["sciplot"]
+
+class OpenEvent(QEvent):
+    def __init__(self):
+        super().__init__(QEvent.Type.FileOpen)
+
+    def url(self):
+        return QUrl.fromLocalFile(str(path))
+
+def exercise(self):
+    QCoreApplication.sendEvent(self, OpenEvent())
+    QCoreApplication.processEvents()
+    window, = [item for item in self.topLevelWidgets() if isinstance(item, PlotEditor)]
+    assert not any(isinstance(item, QMessageBox) for item in self.topLevelWidgets())
+    assert window.isVisible() and window.summary == expected
+    assert "只读" in window.status.text()
+    assert all(figure["figure_id"] in window.status.text() for figure in expected["figures"])
+    assert expected["next_step"]["command"] in window.status.text()
+    assert not window.review.isEnabled() and not window.export_pdf.isEnabled()
+    assert window.viewer is None
+    window.close()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    return 0
+
+FinderApplication.exec = exercise
+assert main() == 0
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", driver, str(archive), json.dumps(expected)], capture_output=True,
+        text=True, timeout=15, env=os.environ | {"QT_QPA_PLATFORM": "offscreen"},
+    )
+    assert result.returncode == 0, result.stderr
+    assert archive.read_bytes() == before
+
+
 def test_build_refuses_a_checkout_without_compiled_veusz_helpers(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -54,6 +54,7 @@ class PlotEditor(QtWidgets.QMainWindow):
         self.status = QtWidgets.QLabel()
         self.status.setTextFormat(QtCore.Qt.TextFormat.PlainText)
         self.status.setWordWrap(True)
+        self.status.setTextInteractionFlags(QtCore.Qt.TextInteractionFlag.TextSelectableByMouse)
         self.body_layout.addWidget(self.status)
         self.figures = QtWidgets.QComboBox()
         self.figures.setAccessibleName("项目图")
@@ -237,6 +238,16 @@ class PlotEditor(QtWidgets.QMainWindow):
                 self._archive_lifetime.enter_context(staged.pop_all())
                 self._archive_session = session
         self.archive_project_id = summary["project_id"]
+        if summary.get("kind") == "sciplot_project_file_prepared_migration":
+            self.summary = summary
+            self._close_viewer()
+            self._disable_editing()
+            self.figures.hide()
+            names = "、".join(figure["figure_id"] for figure in summary["figures"])
+            command = summary["next_step"]["command"]
+            self.status.setText(f"旧版流变套图（只读）。现有图：{names}。\n"
+                                f"要继续编辑，请用 {command} 将所选图保存到新的项目文件。原文件不变。")
+            return
         if not has_view:
             update_archive_figure_choices(self.figures, summary["figures"], self.figure_id, self._choose_archive_figure)
             self._disable_editing()

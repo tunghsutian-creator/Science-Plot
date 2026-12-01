@@ -15,7 +15,7 @@ from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.project_lifecycle.project_file import ProjectFileSession
 from sciplot_core.project_lifecycle.project_file_handoff import project_file_handoff
 from sciplot_core.project_lifecycle.project_file_summary import (
-    _summarize, figure_choices, saved_project_file_entries, saved_project_file_figure,
+    _summarize, figure_choices, prepared_archive_handoff, saved_project_file_entries, saved_project_file_figure,
 )
 from sciplot_core.project_store.runtime import project_runtime
 
@@ -45,6 +45,10 @@ def archive_plot_view(service: PlotService, session: ProjectFileSession, figure_
     """Return choices or one private native view owned by the caller's session."""
     _require_project(expected_project_id, session.project_id)
     entries = saved_project_file_entries(session)
+    if not entries and figure_id is None:
+        prepared = prepared_archive_handoff(session)
+        if prepared is not None:
+            return prepared, None, None
     try:
         owner, document = saved_project_file_figure(session, figure_id, entries=entries)
     except EngineError as exc:
