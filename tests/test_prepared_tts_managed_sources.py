@@ -1,6 +1,7 @@
 """The editable TTS source authority survives relocation without reconstructing data."""
 
 from copy import deepcopy
+import csv
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -201,3 +202,117 @@ def test_prepared_tts_keeps_supplied_errors_without_degrading_them_to_band(tmp_p
     with pytest.raises(DocumentError) as caught:
         compile_document(canonical)
     assert caught.value.reason_code == "prepared_tts_trace_unsupported"
+
+
+def _instrument_case(directory):
+    plan, plan_source, old_sources = _case(directory)
+    experiment_rows = (
+        [["Test:", "Control"], [], ["Result:", "Fixed"], [], ["Interval data:", "Point No.", "Angular Frequency",
+          "Storage Modulus"], [], ["", "", "[rad/s]", "[Pa]"], ["", 1, 10, 18], ["", 2, 1, 9]],
+        [["Test:", "LDPE 1"], [], ["Result:", "A"], [], ["Interval data:", "Point No.", "Temperature",
+          "Angular Frequency", "Storage Modulus", "Loss Modulus"], ["", "", "[°C]", "[rad/s]", "[Pa]", "[Pa]"],
+          ["", 1, 190, 10, 30, 51], ["", 2, 192, 1, 18, 37], [], ["Result:", "B"],
+          ["Interval data:", "Point No.", "Temperature", "Angular Frequency", "Storage Modulus", "Loss Modulus"],
+          ["", "", "[°C]", "[rad/s]", "[Pa]", "[Pa]"], ["", 1, 210, 10, 21, 37], ["", 2, 210, 1, 11, 13]],
+    )
+    sources = []
+    for source, rows in zip(old_sources, experiment_rows, strict=True):
+        path = Path(source["path"])
+        with path.open("w", newline="") as handle:
+            csv.writer(handle).writerows(rows)
+        sources.append(_source(path, source["source_id"]))
+    plan["source_binding"]["sources"] = [{key: source[key] for key in ("path", "sha256")} for source in sources]
+    plan["transform_ledger"]["reference_temperature_C"] = 210.0
+    records = plan["transform_ledger"]["series"]
+    records["Fixed210"]["series_1"].update(rows=[7, 8], declared_temperature_C=210.0,
+        instrument={"header_row": 4, "unit_row": 6, "columns": {"temperature": None, "omega": 2, "Gp": 3}})
+    for key, rows, header in (("series_1", [6, 7], 4), ("series_2", [13, 12], 10)):
+        records["Master"][key].update(rows=rows,
+            instrument={"header_row": header, "unit_row": header + 1, "columns": {"temperature": 2, "omega": 3, "Gp": 4}},
+            vertical_correction={"kind": "temperature_ratio", "reference_temperature_K": 483.15})
+    master, = plan["figures"][1]["panels"]
+    master["series"][0]["y"] = [30 * 483.15 / 463.15, 18 * 483.15 / 465.15]
+    return plan, Path(plan_source["path"]), sources
+
+
+def _sealed_plan(plan, path):
+    path.write_text(json.dumps(plan))
+    return _source(path, "plan")
+
+
+def test_prepared_tts_binds_literal_instrument_scope_and_temperature_trace(tmp_path):
+    plan, path, raw = _instrument_case(tmp_path / "original")
+    sealed = _sealed_plan(plan, path)
+    fixed, _ = resolve_science(tmp_path / "store", _document(plan, sealed, raw, figure_name="Fixed210"))
+    provenance = fixed["scientific"]["provenance"]
+    coordinates, point, count, evidence = _prepared_coordinates(
+        fixed, provenance["datasets"], "layer:series_1", provenance["prepared_tts_trace"]["layer:series_1"])
+    assert count == 2
+    assert coordinates["x"]["original"]["table_selection"] == {
+        "sheet": None, "header_rows": [4], "unit_row": 6, "sample_row": 0, "data_start_row": 7, "data_end_row": 9}
+    assert coordinates["y"]["original"]["column_label"] == "Storage Modulus"
+    assert coordinates["y"]["original"]["column_index"] == 3
+    assert coordinates["y"]["mapped"]["transforms"] == []
+    assert evidence["prepared_tts"] == {
+        "figure_id": "Fixed210", "panel_id": "a", "series_id": "series_1", "role": "measured_curve",
+        "test": "Control", "result": "Fixed", "plan": {"source_id": "plan", "sha256": sealed["sha256"]},
+        "test_row": 0, "result_row": 2, "declared_temperature_C": 210.0,
+    }
+    assert point(0) == {"point_index": 0, "original": {"x": {"row_index": 7, "value": 10},
+        "y": {"row_index": 7, "value": 18}}, "mapped": {"x": 10, "y": 18}, "temperature_C": None}
+
+    master, execution = resolve_science(tmp_path / "store", _document(plan, sealed, raw))
+    assert execution["executed"] == execution["reused"] == []
+    provenance = master["scientific"]["provenance"]
+    evidence = provenance["prepared_tts_trace"]
+    dataset = provenance["datasets"]
+    coordinates, point, count, trace = _prepared_coordinates(master, dataset, "layer:series_1", evidence["layer:series_1"])
+    assert count == 2 and trace["prepared_tts"]["aT"] == 2.5
+    assert coordinates["x"]["mapped"]["transforms"] == [{"operation": "supplied_tts_shift", "aT": 2.5}]
+    assert coordinates["y"]["mapped"]["transforms"] == [
+        {"operation": "tts_temperature_ratio", "reference_temperature_K": 483.15, "temperature_column_index": 2}]
+    ir = compile_document(master)
+    assert ir["views"][0]["layers"][0]["role"] == "master_points"
+    assert [point(index)["temperature_C"] for index in range(2)] == [190, 192]
+    assert [point(index)["original"]["y"]["value"] for index in range(2)] == [30, 18]
+    assert [point(index)["mapped"]["y"] for index in range(2)] == plan["figures"][1]["panels"][0]["series"][0]["y"]
+    _, trailing, _, trace = _prepared_coordinates(master, dataset, "layer:series_2", evidence["layer:series_2"])
+    assert trace["prepared_tts"]["result_row"] == 9
+    assert [trailing(index)["original"]["x"]["row_index"] for index in range(2)] == [13, 12]
+
+
+@pytest.mark.parametrize(
+    ("bad", "message"),
+    [("row", "must match one original instrument interval"), ("unit", "expected identity-equivalent"),
+     ("unit_row", "must match one original instrument interval"), ("header", "disagree with original frequency"),
+     ("omit_temperature", "disagree with original frequency"), ("reference", "declared TTS reference"),
+     ("y", "disagree with the declared original rows"), ("condition", "Declare the acquisition condition")],
+)
+def test_prepared_tts_rejects_invalid_instrument_science(tmp_path, bad, message):
+    plan, path, raw = _instrument_case(tmp_path / "original")
+    name = "Fixed210" if bad == "condition" else "Master"
+    record = plan["transform_ledger"]["series"][name]["series_1"]
+    if bad == "row":
+        record["rows"][1] = 12
+    elif bad == "unit":
+        source = Path(raw[1]["path"])
+        source.write_text(source.read_text().replace("[Pa],[Pa]", "[kPa],[Pa]", 1))
+        raw[1] = _source(source, "raw:sweep")
+        plan["source_binding"]["sources"][1]["sha256"] = raw[1]["sha256"]
+    elif bad == "unit_row":
+        record["instrument"]["unit_row"] = 6
+    elif bad == "header":
+        record["instrument"]["columns"]["Gp"] = 5
+    elif bad == "omit_temperature":
+        record["instrument"]["columns"]["temperature"] = None
+    elif bad == "reference":
+        record["vertical_correction"]["reference_temperature_K"] = 210
+    elif bad == "condition":
+        del record["declared_temperature_C"]
+    else:
+        plan["figures"][1]["panels"][0]["series"][0]["y"][0] = 30
+    document = _document(plan, _sealed_plan(plan, path), raw, figure_name=name)
+    with pytest.raises(EngineError, match=message) as caught:
+        resolve_science(tmp_path / "store", document)
+    assert caught.value.reason_code == "prepared_tts_trace_unsupported"
+    assert caught.value.repair["figure_id"] == name and caught.value.repair["series_id"] == "series_1"
