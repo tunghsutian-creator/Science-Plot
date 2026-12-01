@@ -110,7 +110,7 @@ def _copy_hash(incoming: IO[bytes], output: BinaryIO | None = None) -> str:
 
 
 def _extract_member(member: IO[bytes], store: int, name: str, entry: dict[str, Any]) -> str:
-    # The manifest already verified paths, permissions, declared size and hash syntax.
+    # Extraction writes only the temporary open session, not the saved archive.
     if entry.keys() != {"sha256", "size", "mode"}:
         raise ProjectConflict("Portable project bytes differ from their complete bundle inventory.")
     components = parts(name)
@@ -123,8 +123,6 @@ def _extract_member(member: IO[bytes], store: int, name: str, entry: dict[str, A
             output.flush()
             if os.fstat(output.fileno()).st_size != entry["size"]:
                 raise ProjectStoreError("A .sciplot member has an incorrect size.")
-            os.fsync(output.fileno())
-        os.fsync(parent)
     return actual
 
 
@@ -354,11 +352,6 @@ class ProjectFileSession:
     def opened_member_hashes(self) -> dict[str, str]:
         """Verified portable Store inventory from the opening snapshot."""
         return {name.removeprefix("store/"): info[0] for name, info in self._manifest.members.items()}
-
-    def matches_saved(self, receipt: ProjectFileSave) -> bool:
-        """Confirm a possibly published archive from this exact opening snapshot."""
-        return (self.project_id, self.opened_generation, self._version.sha256) == (
-            receipt.project_id, receipt.generation, receipt.sha256)
 
     def matches_path(self, path: Path) -> bool:
         """Cheap view-cache check only. Saves still verify the exact bytes."""

@@ -183,6 +183,44 @@ def test_native_saved_edits_can_be_forked_without_copying_exact_review_artifacts
             assert not refused.exists() and file_sha256(original) == old_hash
 
 
+def test_save_as_reports_unconfirmed_directory_sync_without_republishing(tmp_path, monkeypatch, capsys):
+    from sciplot_core.cli import main
+    from sciplot_core.project_lifecycle import project_file
+
+    original, (figure,), _ = _seal_archive(tmp_path.resolve(), count=1)
+    original_bytes = original.read_bytes()
+    output = original.parent / "delivery"
+    output.mkdir()
+    target = output / "independent sample.sciplot"
+    directory = output.stat()
+    fsync = os.fsync
+    sync_attempts = []
+
+    def fail_published_directory_sync(fd):
+        info = os.fstat(fd)
+        if (info.st_dev, info.st_ino) == (directory.st_dev, directory.st_ino):
+            sync_attempts.append(target.stat().st_ino)
+            raise OSError("directory sync failed after publication")
+        return fsync(fd)
+
+    args = ["project", "save-as-file", str(original), "--project-id", figure["project_id"],
+            "--expected-generation", figure["generation"], "--out", str(target), "--json"]
+    with monkeypatch.context() as local:
+        local.setattr(project_file.os, "fsync", fail_published_directory_sync)
+        exit_code = main(args)
+    report = json.loads(capsys.readouterr().out)
+    assert exit_code == 1 and report["reason_code"] == "project_file_save_as_unconfirmed", report
+    assert report["repair"] == {"action": "inspect_project_file", "project_file": str(target)}
+    assert sync_attempts == [target.stat().st_ino]
+    with project_file_read_session(target) as fork:
+        assert fork.project_id != figure["project_id"]
+    copied = target.read_bytes()
+    assert main(args) == 1
+    assert json.loads(capsys.readouterr().out)["reason_code"] == "project_file_destination_exists"
+    assert target.stat().st_ino == sync_attempts[0] and target.read_bytes() == copied
+    assert list(output.iterdir()) == [target] and original.read_bytes() == original_bytes
+
+
 def test_save_as_rejects_stale_occupied_and_opaque_archive(tmp_path):
     folder = tmp_path.resolve()
     archive, prior, _ = _seal_archive(folder)
