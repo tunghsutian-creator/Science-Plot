@@ -26,7 +26,7 @@ from .context import digest, repository_scope, transaction_path
 from .contracts import RevisionToken
 from .errors import EngineError
 from .head_observation import observe_plot_head
-from .journal_identity import saved_command
+from .journal_identity import is_archive_series_command, saved_command
 from .project_file import ProjectFileSaveUnconfirmed, ProjectFileSession, _path, create_project_file
 from .project_file_summary import PROJECT_FILE_EDIT_PROPERTIES, project_file_read_session
 from .save_as import _Captured, prepare_forked_member
@@ -78,7 +78,7 @@ class _RecordedEdit(NamedTuple):
     preview_sha256: str
     artifact: str
     binding: dict[str, Any]
-    review: dict[str, Any]
+    review: dict[str, Any] | None
 
 
 def _recorded_edit(entry: dict[str, Any], name: str, record: dict[str, Any]) -> _RecordedEdit | None:
@@ -93,10 +93,13 @@ def _recorded_edit(entry: dict[str, Any], name: str, record: dict[str, Any]) -> 
             or not isinstance(preview.get("path"), str) or not isinstance(preview.get("sha256"), str)):
         return None
     command = saved_command(record)
-    if command is None or command.kind != "intent":
+    if command is None:
         return None
-    request = command.original_payload
-    if request.get("mode") != "apply" or request.get("property") not in PROJECT_FILE_EDIT_PROPERTIES:
+    if command.kind == "intent":
+        request = command.original_payload
+        if request.get("mode") != "apply" or request.get("property") not in PROJECT_FILE_EDIT_PROPERTIES:
+            return None
+    elif not is_archive_series_command(command):
         return None
     origin = Path(entry["origin_root"])
     transaction = transaction_path(origin, command.idempotency_key)
@@ -112,6 +115,30 @@ def _recorded_edit(entry: dict[str, Any], name: str, record: dict[str, Any]) -> 
     cache = f"semantic-derived/{entry['id']}"
     return _RecordedEdit(f"{cache}/state/{image.relative_to(origin).as_posix()}", preview["sha256"],
                          f"{cache}/output/artifacts/{identity}", binding, review)
+
+
+def _recorded_before_edit(owner: AttachedProjectRepository, entry: dict[str, Any], record: dict[str, Any],
+                          edit: _RecordedEdit) -> _RecordedEdit | None:
+    # A standalone source patch renders the committed base as well as its
+    # candidate. Reuse the sealed base binding, not a recalculated IR or path.
+    assert edit.review is not None
+    preview = edit.review.get("before_preview")
+    if not isinstance(preview, dict) or not isinstance(preview.get("sha256"), str):
+        return None
+    origin = Path(entry["origin_root"])
+    before = str(Path(edit.preview).with_name("before.png"))
+    cache = f"semantic-derived/{entry['id']}"
+    path = origin / before.removeprefix(cache + "/state/")
+    if preview.get("path") != str(path):
+        return None
+    original = record["before"]
+    envelope = owner.load_revision(owner.attachment.root, original["revision"])
+    binding = envelope["binding"]
+    identity = binding.get("ir_hash")
+    if (RevisionToken.of(envelope["document"]) != RevisionToken.of(original)
+            or not isinstance(identity, str) or re.fullmatch(r"[a-f0-9]{64}", identity) is None):
+        return None
+    return _RecordedEdit(before, preview["sha256"], f"{cache}/output/artifacts/{identity}", binding, None)
 
 
 def _recorded_artifacts(session: ProjectFileSession, members: dict[str, str], edit: _RecordedEdit) -> set[str]:
@@ -132,13 +159,14 @@ def _recorded_artifacts(session: ProjectFileSession, members: dict[str, str], ed
         if (build.get("ir_hash") != ir_hash or intent.get("ir_hash") != ir_hash
                 or intent.get("canonical_sha256") != edit.binding["canonical_sha256"]
                 or build.get("document_sha256") != members[prefix + "document.vsz"]
-                or build.get("native_state_hash") != edit.review.get("native_state_hash")
                 or not build.get("native_state_hash") or not build.get("compile_id")
                 or build.get("compile_id") != intent.get("compile_id")
                 or not build.get("compiler_identity")
                 or build["compiler_identity"] != intent.get("compiler_identity")
-                or build["compiler_identity"] != edit.review.get("compiler_identity")
                 or validate_ir(stored(f"plot-ir-{ir_hash}.json"))["ir_hash"] != ir_hash):
+            return set()
+        if edit.review is not None and any(build.get(key) != edit.review.get(key)
+                                            for key in ("native_state_hash", "compiler_identity")):
             return set()
     except (OSError, ValueError, KeyError, TypeError):
         return set()
@@ -147,7 +175,7 @@ def _recorded_artifacts(session: ProjectFileSession, members: dict[str, str], ed
 
 def _require_known_members(session: ProjectFileSession, entry: dict[str, Any], members: list[str],
                            content: dict[str, bytes], document: dict[str, Any],
-                           recorded_edits: list[_RecordedEdit]) -> None:
+                           recorded_edits: list[_RecordedEdit], owner: AttachedProjectRepository) -> None:
     prefix = entry["namespace"] + "/"
     cache: dict[str, dict[str, Any]] = defaultdict(dict)
     for name in members:
@@ -173,6 +201,9 @@ def _require_known_members(session: ProjectFileSession, entry: dict[str, Any], m
                 raise _unsupported("Finish or reject the figure's pending change before copying.")
             if edit := _recorded_edit(entry, name, record):
                 recorded_edits.append(edit)
+                if record["normalized_command"]["kind"] == "patch":
+                    if before := _recorded_before_edit(owner, entry, record, edit):
+                        recorded_edits.append(before)
 
     # Only the owner's complete builtin cache is disposable: the independent
     # baseline retains the sealed inputs, nodes and current scientific content.
@@ -262,7 +293,7 @@ def _read_members(session: ProjectFileSession, snapshot: dict[str, Any], index: 
             pending = owner.active(root)
         if pending is not None and pending["phase"] not in _TERMINAL:
             raise _unsupported("Finish or reject the figure's pending change before copying.")
-        _require_known_members(session, entry, names[identity], content, document, recorded_edits)
+        _require_known_members(session, entry, names[identity], content, document, recorded_edits, owner)
         result.append((entry, _Captured(RevisionToken.of(document), document, head["binding"]["ir_hash"],
                                        session.project_id, content, ())))
     return result
