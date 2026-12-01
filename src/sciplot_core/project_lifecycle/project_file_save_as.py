@@ -318,8 +318,12 @@ def _publish_fork(source: ProjectFileSession, path: Path) -> dict[str, Any]:
                 if item is None:
                     raise _unsupported("A current figure refers to a source version that is not sealed in the archive.")
                 selected[item.source_id, item.version] = item
+            # The logical name selects this figure inside a project. Plot handles
+            # identify a revision lineage and must not select anything in the fork.
+            figure_id = entry["figure_id"]
             attachment, document, files = prepare_forked_member(
                 store, fresh, "copy:" + entry["id"], captured, tuple(selected.values()), capabilities=capabilities,
+                figure_id=figure_id if figure_id != entry["plot_id"] and not figure_id.startswith("plot:") else None,
             )
             register_entry(index, attachment)
             if set(files) & writes.keys():
