@@ -6,13 +6,16 @@ from collections.abc import Callable
 from pathlib import Path
 import subprocess
 import sys
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 from PyQt6.QtCore import QEvent, QTimer, Qt
 from PyQt6.QtGui import QFileOpenEvent
 from PyQt6.QtWidgets import QApplication, QFileDialog, QLabel, QMessageBox, QPushButton, QVBoxLayout, QWidget
 
 from sciplot_core.project_lifecycle.errors import EngineError
+
+if TYPE_CHECKING:
+    from sciplot_core.plot_editor import PlotEditor
 
 
 class FinderApplication(QApplication):
@@ -61,7 +64,7 @@ def main() -> int:
     """Open a saved figure editor, or show the no-document actions."""
     command = Path(__file__).resolve().parents[2] / "MacOS" / "sciplot"
     dialogs: list[QMessageBox] = []
-    windows: dict[Path, QWidget] = {}
+    windows: dict[Path, PlotEditor] = {}
     empty_window: QWidget | None = None
 
     def message(title: str, detail: str, icon: QMessageBox.Icon) -> None:
@@ -85,6 +88,7 @@ def main() -> int:
         key = path.absolute()
         existing = windows.get(key)
         if existing is not None:
+            existing.refresh_on_reopen()
             if existing.isMinimized():
                 existing.showNormal()
             existing.raise_()
@@ -109,6 +113,9 @@ def main() -> int:
             else:
                 detail = "无法读取这个项目。请检查文件是否存在，以及是否为有效的 .sciplot 项目。"
             message("无法打开", detail, QMessageBox.Icon.Warning)
+            return
+        except subprocess.SubprocessError:
+            message("无法打开", "原生绘图未完成。请重新打开项目。", QMessageBox.Icon.Warning)
             return
         except (ImportError, OSError, ValueError, RuntimeError, KeyError):
             message("无法打开", "无法显示所选项目中已保存的图。", QMessageBox.Icon.Warning)

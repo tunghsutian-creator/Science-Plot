@@ -5,6 +5,7 @@ from __future__ import annotations
 from contextlib import ExitStack
 from importlib import import_module
 from pathlib import Path
+from subprocess import SubprocessError
 from typing import Any
 from uuid import uuid4
 
@@ -134,15 +135,32 @@ class PlotEditor(QtWidgets.QMainWindow):
     def _refresh(self, initial: bool = False, *, saved_revision: int | None = None) -> None:
         try:
             self._load_current()
-        except (OSError, ValueError, RuntimeError, KeyError) as exc:
+        except (OSError, ValueError, RuntimeError, KeyError, SubprocessError) as exc:
             self._disable_editing()
             if initial:
                 raise
             context = "未能读取最新版本" if saved_revision is None else f"修订 {saved_revision} 已保存，但未能刷新窗口"
-            self.status.setText(f"{context}：{exc}")
+            detail = "原生绘图未完成，请重试读取。" if isinstance(exc, SubprocessError) else str(exc)
+            self.status.setText(f"{context}：{detail}")
         else:
             if saved_revision is not None:
                 self.status.setText(f"已确认保存修订 {saved_revision}。{self.status.text()}")
+
+    def refresh_on_reopen(self) -> None:
+        """Keep the open figure and its draft when Finder opens this path again."""
+        # The color input is blank until a replacement is entered; clearing
+        # it means no draft, even when Qt still marks the field as modified.
+        if self.archive_request is not None or self.label.isModified() or self.curve_colors.color.text():
+            return
+        session = self._archive_session
+        try:
+            if session is not None and session.matches_path(self.plot):
+                return
+        except OSError:
+            # The refresh boundary reports the access error rather than letting
+            # it reach the Qt callback. It rechecks the saved identity itself.
+            pass
+        self._refresh()
 
     def _load_current(self) -> None:
         if self.archive:
@@ -194,11 +212,12 @@ class PlotEditor(QtWidgets.QMainWindow):
             return
         try:
             self._load_archive(plot_id)
-        except (OSError, ValueError, RuntimeError, KeyError) as exc:
+        except (OSError, ValueError, RuntimeError, KeyError, SubprocessError) as exc:
             self._disable_editing()
             with QtCore.QSignalBlocker(self.figures):
                 self.figures.setCurrentIndex(self.figures.findData(self.figure_id))
-            self.status.setText(f"无法打开所选图：{exc}")
+            detail = "原生绘图未完成，请重新选择要打开的图。" if isinstance(exc, SubprocessError) else str(exc)
+            self.status.setText(f"无法打开所选图：{detail}")
 
     def _load_archive(self, selection: str | None = None) -> None:
         target = self.figure_id if selection is None else selection
@@ -373,7 +392,7 @@ class PlotEditor(QtWidgets.QMainWindow):
             self._disable_editing()
             self.status.setText(f"未保存：{exc} 请读取最新版本。")
             return
-        except (OSError, ValueError, RuntimeError, KeyError):
+        except (OSError, ValueError, RuntimeError, KeyError, SubprocessError):
             self._show_archive_unconfirmed(pending)
             return
         if not (receipt.get("saved") is True and receipt.get("idempotency_key") == pending.request["idempotency_key"]):
