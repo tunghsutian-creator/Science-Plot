@@ -54,7 +54,7 @@ exec "$SCIPLOT_PYTHON" -m sciplot_core.cli "$@"
     # Doctor and generated delivery launchers retain the public wrapper contract.
     write_executable(resources / "app" / "skill" / "scripts" / "sciplot", '''#!/bin/bash
 set -euo pipefail
-APP_ROOT="$(cd -- "$(dirname -- "$0")/../.." && pwd)"
+APP_ROOT="$(cd -P -- "$(dirname -- "$0")/../.." && pwd)"
 exec "$APP_ROOT/../../MacOS/sciplot" "$@"
 ''')
     with (contents / "Info.plist").open("wb") as stream:
