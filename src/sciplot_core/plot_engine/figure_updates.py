@@ -190,6 +190,9 @@ def prepare_figure_update(document: dict[str, Any], request: dict[str, Any], *,
                         item["ticks"] = after
                 else:
                     item[field] = after
+                if prop == "axis.label":
+                    # A new plain label is not represented by the previous typography runs.
+                    item.pop("label_runs", None)
                 if prop == "series.display_label":
                     item["legend"]["label"] = after
                     for guide in spec["guides"]:

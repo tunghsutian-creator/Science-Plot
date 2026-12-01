@@ -70,7 +70,8 @@ def axis_schema(*, resolved: bool = False) -> dict[str, Any]:
         "style": style_schema("axis", resolved=resolved),
         "tick_labels": {"type": "array", "minItems": 1, "items": TEXT},
         "label_runs": {"type": "array", "minItems": 1, "items": closed({
-            "text": {"type": "string", "minLength": 1, "maxLength": 4096}, "italic": BOOL})}}
+            "text": {"type": "string", "minLength": 1, "maxLength": 4096}, "italic": BOOL,
+            "subscript": BOOL}, ["text", "italic"])}}
     if resolved:
         fields.update(view_id=IDENTIFIER, tick_labels={"type": "array", "items": TEXT},
             tick_positions_mm={"type": "array", "items": PAIR}, label_position_mm=PAIR,

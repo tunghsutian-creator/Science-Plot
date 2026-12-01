@@ -3,6 +3,7 @@
 from hashlib import sha256
 import json
 import math
+import re
 from pathlib import Path
 from typing import Any, NoReturn, cast
 
@@ -38,7 +39,7 @@ def _plan(source: dict[str, Any]) -> dict[str, Any]:
 
 
 def _check_axis_identity(figure: dict[str, Any], panel: dict[str, Any]) -> None:
-    from sciplot_core.semantic_sources.paired_curve_table_metadata import header_quantity_text
+    from sciplot_core.semantic_sources.rheology_interval import _terminal_wrapped_unit
     from sciplot_core.source_inspection.semantic_evidence import _quantity
 
     roles = {item.get("role") for item in panel["series"]}
@@ -51,8 +52,13 @@ def _check_axis_identity(figure: dict[str, Any], panel: dict[str, Any]) -> None:
     basis = {"temperature_reduced_master_coordinates"} if reduced else {
         "original_210C_acquisition", "original_temperature_acquisition"}
     labels = {axis: panel[axis + "_label"] for axis in ("x", "y")}
-    observed = {axis: _quantity(label) for axis, label in labels.items()}
-    x_token = header_quantity_text(labels["x"]).strip().casefold()
+    tokens = {axis: label[:label.rfind("(")].strip() if _terminal_wrapped_unit(label) else label
+              for axis, label in labels.items()}
+    observed = {axis: _quantity(label) for axis, label in tokens.items()}
+    x_token = tokens["x"].split(",", 1)[0].strip().casefold()
+    observed["x"] = observed["x"] or _quantity(x_token)
+    if re.fullmatch(r"G[′']_\{red\}", tokens["y"]):
+        observed["y"] = "storage_modulus" if reduced else "reduced_storage_modulus"
     if x_token in {"reduced angular frequency", "reduced frequency", "shifted angular frequency", "shifted frequency"}:
         observed["x"] = "reduced_angular_frequency"
     if (("quantity" in figure and figure["quantity"] not in quantity)
@@ -74,8 +80,12 @@ def _series(plan: dict[str, Any], figure_id: str) -> dict[tuple[str, str], dict[
     if len(matches) != 1 or len(matches[0].get("panels", [])) != 1:
         _unsupported("Editable TTS requires one exact single-panel figure.", figure_id=figure_id)
     panel, = matches[0]["panels"]
-    if not all(isinstance(panel.get(axis + "_label"), str) and panel[axis + "_label"].strip().endswith(f"({unit})")
-               for axis, unit in (("x", "rad/s"), ("y", "Pa"))):
+    from sciplot_core.materials_rules import format_unit_label
+    from sciplot_core.semantic_sources.rheology_interval import _terminal_wrapped_unit
+
+    if not all(isinstance(panel.get(axis + "_label"), str)
+               and format_unit_label(_terminal_wrapped_unit(panel[axis + "_label"])) == unit
+               for axis, unit in (("x", "rad s⁻¹"), ("y", "Pa"))):
         _unsupported("Editable TTS currently requires the prepared axis declarations (rad/s) and (Pa).",
                      figure_id=figure_id, panel_id=panel["id"])
     _check_axis_identity(matches[0], panel)
