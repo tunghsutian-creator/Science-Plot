@@ -75,7 +75,7 @@ def _export_formats(service: "ProjectApplication", owner: AttachedProjectReposit
             raise EngineError("figure_handoff_publication_unready", "The native backend cannot render selected formats.")
         exported = export_selected(ir_binding, destination, missing)
         if (exported.get("ready_to_use") is not True
-                or {record["format"] for record in exported["exports"]} != set(missing)):
+                or {record["format"] for record in exported["exports"]} != (set(missing) or {"vsz"})):
             raise EngineError("figure_handoff_publication_unready", "The native export did not produce just the missing formats.")
         exported["exports"] = [*existing, *exported["exports"]]
         files = {**exported["evidence_files"], **{record["path"]: record["sha256"] for record in existing}}
@@ -110,15 +110,10 @@ def project_file_handoff(service: "ProjectApplication", path: Path, request: dic
             try:
                 if reason not in {"figure_handoff_cache_missing", "figure_handoff_format_missing"} and not _has_deferred_export(owner, root):
                     return False
-                if set(request["formats"]) <= {"pdf", "tiff_300"}:
-                    _export_formats(service, owner, root, request["formats"], extend=reason == "figure_handoff_format_missing")
-                    return True
-                receipt = service.export(root)
+                _export_formats(service, owner, root, request["formats"], extend=reason == "figure_handoff_format_missing")
             except (OSError, RuntimeError, ValueError, KeyError, TypeError) as exc:
                 # The native owner may put private binding paths in its error text.
                 raise EngineError("figure_handoff_publication_unready", "The saved figure did not pass native export checks.") from exc
-            if receipt.get("ready_to_use") is not True:
-                raise EngineError("figure_handoff_publication_unready", "The saved figure did not pass native export checks.")
             return True
 
         try:

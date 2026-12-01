@@ -149,6 +149,20 @@ def test_relocated_project_file_selected_handoff_through_cli_and_daily_mcp(tmp_p
     with loaded_native_document(editable) as reopened:
         assert sorted(dataset.data.tolist() for dataset in reopened.data.values()) == [[0., 5., 10.], [1., 5., 15.]]
 
+    # The cold source handoff still audits the actual native file, but must
+    # not invoke the document renderer to manufacture PDF/TIFF evidence.
+    from sciplot_core.plot_backends import managed
+    with monkeypatch.context() as selected:
+        selected.setattr(managed, "export_studio_document", lambda *_args, **_kwargs:
+                          pytest.fail("A selected source handoff rendered an unrequested image."))
+        with closing(PlotService()) as service:
+            for format in ("plotted_csv", "editable_vsz"):
+                output = root / ("no ancillary render " + format)
+                result = service.export(moved, handoff={"output_dir": str(output), "plot_id": plot_id,
+                    "revision": revision, "formats": [format]})
+                verify(result, output, [format])
+        assert file_sha256(moved) == archive_receipt.sha256
+
     both = destination / "PDF and TIFF"
     data = destination / "just plotted CSV"
     with socket_directory(prefix="sp-file-handoff-", dir="/tmp") as directory:
