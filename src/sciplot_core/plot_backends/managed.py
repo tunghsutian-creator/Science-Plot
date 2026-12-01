@@ -133,9 +133,14 @@ class ManagedVeuszCompiler:
         renderer = compiler_identity()
         before = self._require_exact(ir, document)
         output = output.expanduser().resolve()
-        arguments = ["export-document", str(document), "--formats", ",".join(formats), "--out", str(output)]
-        with self._scope(), artifact_scope(arguments, inputs={"document": document}):
-            result = export_studio_document(document, formats=list(formats), output_dir=output)
+        if formats:
+            arguments = ["export-document", str(document), "--formats", ",".join(formats), "--out", str(output)]
+            with self._scope(), artifact_scope(arguments, inputs={"document": document}):
+                result = export_studio_document(document, formats=list(formats), output_dir=output)
+        else:
+            # A data or editable-source handoff needs the exact native audit,
+            # not raster/vector companions. Seal the native document itself.
+            result = {"exports": [{"path": str(document), "format": "vsz", "sha256": before["document_sha256"]}]}
         if file_sha256(document) != before["document_sha256"]:
             raise ValueError("Managed native artifact changed during export.")
         evidence = {str(document): before["document_sha256"]}
