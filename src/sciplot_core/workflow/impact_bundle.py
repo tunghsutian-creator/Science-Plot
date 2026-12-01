@@ -26,6 +26,7 @@ from sciplot_core.semantic_sources.impact_sources import (
 from sciplot_core.workflow.bundle_exports import (
     _rename_metric_exports,
 )
+from sciplot_core.workflow.task_artifacts import task_qa_reports
 
 
 def _impact_condition_sources(
@@ -313,18 +314,9 @@ def _render_resolved_impact_bundle(
             for item in payload.get("terminal_render_requests", [])
             if isinstance(item, dict)
         )
-        for report in payload.get("qa_reports", []):
-            if not isinstance(report, dict):
-                continue
-            copied_report = dict(report)
-            summary = report.get("layout_summary")
-            if isinstance(summary, dict):
-                copied_summary = dict(summary)
-                if mapped_documents:
-                    copied_summary["document"] = mapped_documents[0]
-                copied_summary["outputs"] = list(outputs)
-                copied_report["layout_summary"] = copied_summary
-            combined_reports.append(copied_report)
+        combined_reports.extend(
+            task_qa_reports(payload, outputs=outputs, documents=mapped_documents)
+        )
         if metric_dir.exists():
             shutil.rmtree(metric_dir)
     result = {

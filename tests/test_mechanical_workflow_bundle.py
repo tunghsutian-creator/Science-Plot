@@ -31,6 +31,7 @@ from sciplot_core.semantic_sources.mechanical_fact_models import (
 from sciplot_core.semantic_sources.models import CurveSeriesPayload
 from sciplot_core.semantic_sources.scientific_source_models import ResolvedScientificSource
 from sciplot_core.terminal_source_binding import MaterializedTerminalSourceBinding
+from sciplot_core.workflow import mechanical_bundle
 from sciplot_core.workflow.mechanical_bundle import _render_veusz_mechanical_bundle
 
 
@@ -301,12 +302,16 @@ def test_bundle_installs_all_five_tensile_tasks_and_completed_plan(
     tmp_path: Path,
 ) -> None:
     prepared, raw, attestation, plan, resolved = _bundle_inputs(tmp_path)
+    output = tmp_path / "out"
+    previous = output / "figures" / "old.pdf"
+    previous.parent.mkdir(parents=True)
+    previous.write_bytes(b"previous generation")
     result = _render_veusz_mechanical_bundle(
         prepared,
         resolved_scientific_source=resolved,
         source_input=raw,
         source_attestation=attestation,
-        output_dir=tmp_path / "out",
+        output_dir=output,
         options={},
         export_formats=("pdf", "tiff_300"),
         request={"rule_id": plan.rule_id, "resolved_figure_plan": plan.to_payload()},
@@ -321,9 +326,25 @@ def test_bundle_installs_all_five_tensile_tasks_and_completed_plan(
     assert len(result["veusz_documents"]) == 5
     assert len(result["outputs"]) == 10
     assert all(Path(path).is_file() for path in result["outputs"])
+    assert not previous.exists()
+    assert not list(output.glob(".sciplot-mechanical-stage-*"))
 
 
-def test_bundle_failure_rolls_back_figures_and_terminal_sources(tmp_path: Path) -> None:
+def test_bundle_failure_rolls_back_figures_and_terminal_sources(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _assert_bundle_rollback(tmp_path, monkeypatch, fail_after_install=False)
+
+
+def test_bundle_verification_failure_restores_previous_generation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _assert_bundle_rollback(tmp_path, monkeypatch, fail_after_install=True)
+
+
+def _assert_bundle_rollback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, fail_after_install: bool,
+) -> None:
     prepared, raw, attestation, plan, resolved = _bundle_inputs(tmp_path)
     output = tmp_path / "out"
     figures = output / "figures"
@@ -341,11 +362,20 @@ def test_bundle_failure_rolls_back_figures_and_terminal_sources(tmp_path: Path) 
     def failing_renderer(*args: object, **kwargs: object) -> dict[str, Any]:
         nonlocal calls
         calls += 1
-        if calls == 2:
+        if calls == 2 and not fail_after_install:
             raise RuntimeError("second task failed")
         return _fake_renderer(*args, **kwargs)
 
-    with pytest.raises(RuntimeError, match="second task failed"):
+    def fail_post_install(_plan, result):
+        assert not sentinel.exists()
+        assert all(Path(path).is_file() for path in result["outputs"])
+        raise RuntimeError("installed artifact verification failed")
+
+    if fail_after_install:
+        monkeypatch.setattr(mechanical_bundle, "finalize_figure_plan_result", fail_post_install)
+    with pytest.raises(
+        RuntimeError, match="artifact verification failed" if fail_after_install else "second task failed",
+    ):
         _render_veusz_mechanical_bundle(
             prepared,
             resolved_scientific_source=resolved,

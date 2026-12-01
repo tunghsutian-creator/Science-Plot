@@ -38,6 +38,8 @@ from sciplot_core.workflow.mechanical_terminal_validation import (
     validate_mechanical_render_payload,
 )
 from sciplot_core.workflow.task_artifacts import (
+    cleanup_figure_transaction,
+    install_staged_figures,
     install_task_worker_tree,
     task_qa_reports,
 )
@@ -258,10 +260,9 @@ def _render_veusz_mechanical_bundle(
                     "task requires one VSZ, PDF, and 300-dpi TIFF."
                 )
 
-        _install_staged_figures(
+        install_staged_figures(
             staged_figures,
             figures_dir=figures_dir,
-            transaction_dir=transaction,
             verify=bind_installed_artifacts,
         )
         installed = True
@@ -272,7 +273,7 @@ def _render_veusz_mechanical_bundle(
                 shutil.rmtree(source_root, ignore_errors=True)
             if source_replaced and source_backup.exists():
                 source_backup.replace(source_root)
-        shutil.rmtree(transaction, ignore_errors=True)
+        cleanup_figure_transaction(transaction, installed=installed)
 
 
 def _render_task(
@@ -362,31 +363,6 @@ def _rebase_paths(
             ) from exc
         rebased.append(str(target_root / relative))
     return rebased
-
-
-def _install_staged_figures(
-    staged_figures: Path,
-    *,
-    figures_dir: Path,
-    transaction_dir: Path,
-    verify: Callable[[], None],
-) -> None:
-    previous = transaction_dir / "previous_figures"
-    installed = False
-    try:
-        if figures_dir.exists() or figures_dir.is_symlink():
-            figures_dir.replace(previous)
-        staged_figures.replace(figures_dir)
-        installed = True
-        # The host must bind to the new files, not the previous generation or
-        # final paths that do not exist yet on an admitted rerun.
-        verify()
-    except BaseException:
-        if installed:
-            figures_dir.replace(staged_figures)
-        if previous.exists() or previous.is_symlink():
-            previous.replace(figures_dir)
-        raise
 
 
 __all__ = [

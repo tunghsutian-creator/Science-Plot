@@ -1,7 +1,9 @@
-"""Install task-owned editable worker evidence and remap QA paths."""
+"""Install task-owned figures and editable evidence, and remap QA paths."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from os.path import lexists
 from pathlib import Path
 import shutil
 from typing import Any
@@ -84,6 +86,39 @@ def task_qa_reports(
     return reports
 
 
+def install_staged_figures(
+    staged_figures: Path,
+    *,
+    figures_dir: Path,
+    verify: Callable[[], None] | None = None,
+) -> None:
+    """Install a complete generation, retaining the exact old entry on failure."""
+
+    previous = staged_figures.parent / "previous_figures"
+    installed = False
+    try:
+        if lexists(figures_dir):
+            figures_dir.replace(previous)
+        staged_figures.replace(figures_dir)
+        installed = True
+        if verify is not None:
+            # Verification must bind to the newly installed generation.
+            verify()
+    except BaseException:
+        if installed:
+            figures_dir.replace(staged_figures)
+        if lexists(previous) and not lexists(figures_dir):
+            previous.replace(figures_dir)
+        raise
+
+
+def cleanup_figure_transaction(transaction_dir: Path, *, installed: bool) -> None:
+    # If rollback itself failed, never discard the only copy of the previous
+    # generation. This includes dangling symlinks and their exact link text.
+    if installed or not lexists(transaction_dir / "previous_figures"):
+        shutil.rmtree(transaction_dir, ignore_errors=True)
+
+
 def _common_worker_root(documents: list[Path], specs: list[Path]) -> Path | None:
     for path in [*documents, *specs]:
         for parent in path.parents:
@@ -109,4 +144,9 @@ def _mapped_existing_paths(
     return mapped
 
 
-__all__ = ["install_task_worker_tree", "task_qa_reports"]
+__all__ = [
+    "cleanup_figure_transaction",
+    "install_staged_figures",
+    "install_task_worker_tree",
+    "task_qa_reports",
+]

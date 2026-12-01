@@ -30,6 +30,11 @@ from sciplot_core.workflow.rheology_terminal_validation import (
     validate_temperature_render_payload,
     validate_temperature_task_sources,
 )
+from sciplot_core.workflow.task_artifacts import (
+    cleanup_figure_transaction,
+    install_staged_figures,
+    task_qa_reports,
+)
 
 
 def _sweep_prefix_for_request(request: dict[str, Any]) -> str | None:
@@ -132,6 +137,7 @@ def _render_veusz_sweep_bundle(
         else {}
     )
     result: dict[str, Any]
+    installed = False
     try:
         for record in task_sources:
             metric_id = record.metric_id
@@ -256,18 +262,9 @@ def _render_veusz_sweep_bundle(
                 for item in payload.get("terminal_render_requests", [])
                 if isinstance(item, dict)
             )
-            for report in payload.get("qa_reports", []):
-                if not isinstance(report, dict):
-                    continue
-                copied_report = dict(report)
-                summary = report.get("layout_summary")
-                if isinstance(summary, dict):
-                    copied_summary = dict(summary)
-                    if mapped_documents:
-                        copied_summary["document"] = mapped_documents[0]
-                    copied_summary["outputs"] = list(outputs)
-                    copied_report["layout_summary"] = copied_summary
-                combined_reports.append(copied_report)
+            combined_reports.extend(
+                task_qa_reports(payload, outputs=outputs, documents=mapped_documents)
+            )
         result = {
             "kind": "sciplot_render_result",
             "template": str(request.get("template") or "point_line"),
@@ -312,13 +309,10 @@ def _render_veusz_sweep_bundle(
                 for outcome in staged_outcomes
             ]
             finalize_figure_plan_result(figure_plan, result)
-        _install_staged_figures(
-            staged_figures_dir,
-            figures_dir=figures_dir,
-            transaction_dir=transaction_dir,
-        )
+        install_staged_figures(staged_figures_dir, figures_dir=figures_dir)
+        installed = True
     finally:
-        shutil.rmtree(transaction_dir, ignore_errors=True)
+        cleanup_figure_transaction(transaction_dir, installed=installed)
 
     return result
 
@@ -358,20 +352,3 @@ def _mapped_worker_paths(
         if (staged_worker / relative).is_file():
             mapped.append(str(final_worker / relative))
     return mapped
-
-
-def _install_staged_figures(
-    staged_figures_dir: Path,
-    *,
-    figures_dir: Path,
-    transaction_dir: Path,
-) -> None:
-    previous = transaction_dir / "previous_figures"
-    try:
-        if figures_dir.exists() or figures_dir.is_symlink():
-            figures_dir.replace(previous)
-        staged_figures_dir.replace(figures_dir)
-    except BaseException:
-        if previous.exists() and not figures_dir.exists():
-            previous.replace(figures_dir)
-        raise
