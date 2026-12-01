@@ -83,6 +83,18 @@ def test_archive_window_owns_only_its_native_service(tmp_path, monkeypatch):
 
         choices = [{"figure_id": "plot:04567891", "plot_id": "plot:04567891", "label": "Heat flow vs temperature"},
                    {"figure_id": "plot:14567892", "plot_id": "plot:14567892", "label": "Modulus vs frequency"}]
+        proposals = []
+        monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName",
+                            lambda _window, _title, proposed, *_args, **_kwargs:
+                            (proposals.append(Path(proposed)) or "", ""))
+        for choice in choices:
+            first.summary = {"project_id": "project-one", "figures": choices,
+                             "revision_token": SimpleNamespace(plot_id=choice["plot_id"], revision=3)}
+            first.export_pdf.trigger()
+        assert len(set(proposals)) == 2
+        assert all(path.parent == tmp_path and path.name.startswith("one - ") and path.suffix == ".pdf"
+                   for path in proposals)
+
         update_archive_figure_choices(first.figures, choices, None, True)
         assert first.figures.currentData() is None
         assert [(first.figures.itemText(i), first.figures.itemData(i)) for i in range(first.figures.count())] == [
@@ -700,7 +712,14 @@ def test_multi_figure_editor_opens_only_the_explicitly_selected_saved_plot(tmp_p
             assert "原生绘图未完成" in window.status.text()
             assert window.viewer is None and file_sha256(moved) == initial.sha256
 
-        window.figures.setCurrentIndex(window.figures.findData(plots["B"]))
+        from sciplot_core.plot_engine import managed_source_append
+
+        with monkeypatch.context() as open_test:
+            def unexpected_append_scan(*_a, **_kw):
+                pytest.fail("Archive views must not compute source append capabilities.")
+
+            open_test.setattr(managed_source_append, "append_targets", unexpected_append_scan)
+            window.figures.setCurrentIndex(window.figures.findData(plots["B"]))
         assert window.summary["plot_id"] == plots["B"] and window.summary["revision"] == 0
         assert window.viewer.__class__.__module__ == "veusz.windows.plotwindow"
         assert window.curve_colors.isVisible() and not window.curve_colors.review.isEnabled()
@@ -736,7 +755,11 @@ def test_multi_figure_editor_opens_only_the_explicitly_selected_saved_plot(tmp_p
         tiff_receipts = []
 
         def choose_tiff(_window, title, proposed, file_filter, **_options):
-            assert title == "导出当前图 300 dpi TIFF" and Path(proposed) == moved.with_suffix(".tiff")
+            from hashlib import sha256
+
+            figure_key = sha256(plots["B"].encode()).hexdigest()[:10]
+            assert title == "导出当前图 300 dpi TIFF" and Path(proposed) == moved.with_name(
+                f"{moved.stem} - {figure_key}.tiff")
             assert file_filter == "TIFF (*.tiff *.tif)"
             return next(tiff_names), file_filter
 

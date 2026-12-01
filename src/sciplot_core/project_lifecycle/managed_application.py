@@ -69,6 +69,18 @@ class ManagedPlotApplication:
         with project_query(root):
             return self._describe(root, description=description)
 
+    @usecase
+    def native_view_state(self, root: Path) -> tuple[Path, str, bool]:
+        """Read only what a verified private archive needs to show its native view."""
+        with project_query(root):
+            head = load_head(root)
+            binding = head["binding"]
+            pending = active(root)
+            if (pending and pending["phase"] not in {"complete", "rejected"}) or changed_inputs(self.backend, binding):
+                raise EngineError("project_file_view_unavailable", "The saved figure has pending or changed inputs.")
+            native = Path(binding["document"])
+            return native, binding["ir_hash"], not native.is_file()
+
     def _describe(self, root: Path, *, description: dict[str, Any] | None = None) -> dict[str, Any]:
         head = load_head(root)
         document, binding = head["document"], head["binding"]

@@ -148,8 +148,12 @@ def archive_export_actions(window: QtWidgets.QMainWindow, plot: Path, status: Qt
             summary = current()
             revision = summary["revision_token"]
             project_id = summary["project_id"]
+            proposed = plot.with_suffix(suffixes[0])
+            if len(summary.get("figures", ())) > 1:
+                figure_key = sha256(revision.plot_id.encode()).hexdigest()[:10]
+                proposed = plot.with_name(f"{plot.stem} - {figure_key}{suffixes[0]}")
             filename, _ = QtWidgets.QFileDialog.getSaveFileName(
-                window, title, str(plot.with_suffix(suffixes[0])), file_filter,
+                window, title, str(proposed), file_filter,
                 options=QtWidgets.QFileDialog.Option.DontConfirmOverwrite)
             if not filename:
                 return
