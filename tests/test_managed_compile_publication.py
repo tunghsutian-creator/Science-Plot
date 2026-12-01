@@ -55,7 +55,16 @@ def test_managed_compile_stages_native_until_audited_and_rendered(tmp_path, monk
         builds.append(validated)
         return nullcontext(expected)
 
-    def inspect(validated, candidate, reference):
+    reopened = object()
+    loads = []
+
+    def load(candidate):
+        loads.append(candidate)
+        assert len(loads) == 1
+        return nullcontext(reopened)
+
+    def inspect(validated, candidate, reference, loaded, before):
+        assert loaded is reopened and before == file_sha256(candidate)
         assert validated is snapshots[0]
         assert reference == {"value": 1}
         assert not native.exists()
@@ -65,6 +74,7 @@ def test_managed_compile_stages_native_until_audited_and_rendered(tmp_path, monk
                 "publication_qa": {"status": "failed" if failure == "audit" else "passed"}}
 
     def render(_loaded, path):
+        assert _loaded is reopened
         assert not native.exists()
         if failure == "preview":
             raise RuntimeError("interrupted painter")
@@ -78,8 +88,8 @@ def test_managed_compile_stages_native_until_audited_and_rendered(tmp_path, monk
     monkeypatch.setattr(managed, "import_module", lambda _: SimpleNamespace(
         CommandInterface=lambda _: SimpleNamespace(Save=save)))
     monkeypatch.setattr(managed, "native_state", dict)
-    monkeypatch.setattr(managed, "_inspect_saved", inspect)
-    monkeypatch.setattr(managed, "loaded_native_document", lambda _: nullcontext(object()))
+    monkeypatch.setattr(managed, "_inspect_loaded", inspect)
+    monkeypatch.setattr(managed, "loaded_native_document", load)
     monkeypatch.setattr(managed, "_preview", render)
     if failure:
         with pytest.raises((RuntimeError, ValueError, FileExistsError)):

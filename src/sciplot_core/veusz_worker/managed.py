@@ -70,23 +70,23 @@ def compile_plot_ir(ir_path: Path, document: Path, preview: Path) -> dict[str, A
             # serialization cannot also rewrite the reference used for audit.
             reference = native_state(expected)
             import_module("veusz.document").CommandInterface(expected).Save(str(candidate))
-        result = _inspect_saved(ir, candidate, reference)
-        if result["status"] != "unchanged" or result["scientific_audit"]["status"] != "passed":
-            raise ValueError(f"Saved managed artifact failed native fidelity: {result}")
-        if result.get("publication_qa", {}).get("status", "passed") != "passed":
-            from sciplot_core.plot_document import DocumentError
-
-            error = DocumentError("publication_qa_failed", "Managed Figure publication QA failed: native text exceeds its resolved layout bounds.",
-                                  issues=result["publication_qa"].get("hard", []))
-            error.repair = {"action": "correct_layout", "issues": error.issues,
-                            "publication_qa": result["publication_qa"], "native_stage": "publication_qa",
-                            "save_completed": True, "scientific_audit_status": result["scientific_audit"]["status"],
-                            "preview_rendered": False, "canonical_document_published": False}
-            raise error
-        audited_hash = result["document_sha256"]
-        if file_sha256(candidate) != audited_hash:
-            raise ValueError("Managed native document changed after its compilation audit.")
+        audited_hash = file_sha256(candidate)
         with loaded_native_document(candidate) as loaded:
+            result = _inspect_loaded(ir, candidate, reference, loaded, audited_hash)
+            if result["status"] != "unchanged" or result["scientific_audit"]["status"] != "passed":
+                raise ValueError(f"Saved managed artifact failed native fidelity: {result}")
+            if result.get("publication_qa", {}).get("status", "passed") != "passed":
+                from sciplot_core.plot_document import DocumentError
+
+                error = DocumentError("publication_qa_failed", "Managed Figure publication QA failed: native text exceeds its resolved layout bounds.",
+                                      issues=result["publication_qa"].get("hard", []))
+                error.repair = {"action": "correct_layout", "issues": error.issues,
+                                "publication_qa": result["publication_qa"], "native_stage": "publication_qa",
+                                "save_completed": True, "scientific_audit_status": result["scientific_audit"]["status"],
+                                "preview_rendered": False, "canonical_document_published": False}
+                raise error
+            if file_sha256(candidate) != audited_hash:
+                raise ValueError("Managed native document changed after its compilation audit.")
             image = _preview(loaded, candidate_preview)
         if file_sha256(candidate) != audited_hash:
             raise ValueError("Managed native document changed between its compilation audit and preview.")
@@ -117,16 +117,21 @@ def inspect_plot_ir(ir_path: Path, document: Path) -> dict[str, Any]:
 
 def _inspect_saved(ir: dict[str, Any], document: Path, reference: dict[str, Any]) -> dict[str, Any]:
     before = file_sha256(document)
-    qa: dict[str, Any] | None = None
     with loaded_native_document(document) as actual:
-        comparison = compare_native_states(ir, reference, native_state(actual))
-        try:
-            audit = scientific_audit(ir, actual)
-        except (ValueError, KeyError) as exc:
-            audit = {"status": "failed", "reason": str(exc)}
-        if ir.get("schema_version") == 2:
-            from sciplot_core.plot_backends.figure_qa import native_publication_qa
-            qa = native_publication_qa(ir, actual)
+        return _inspect_loaded(ir, document, reference, actual, before)
+
+
+def _inspect_loaded(ir: dict[str, Any], document: Path, reference: dict[str, Any],
+                    actual: Any, before: str) -> dict[str, Any]:
+    qa: dict[str, Any] | None = None
+    comparison = compare_native_states(ir, reference, native_state(actual))
+    try:
+        audit = scientific_audit(ir, actual)
+    except (ValueError, KeyError) as exc:
+        audit = {"status": "failed", "reason": str(exc)}
+    if ir.get("schema_version") == 2:
+        from sciplot_core.plot_backends.figure_qa import native_publication_qa
+        qa = native_publication_qa(ir, actual)
     if file_sha256(document) != before:
         raise ValueError("Managed native document changed during inspection.")
     return {"kind": "sciplot_external_mutation", **comparison, "scientific_audit": audit,
