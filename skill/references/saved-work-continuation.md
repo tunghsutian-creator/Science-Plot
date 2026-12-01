@@ -341,7 +341,8 @@ advertises `style.point.marker` or `style.point.marker_thin_factor` in
 {"mode":"plan","plot_id":"PLOT_ID","base_revision":2,"idempotency_key":"curve-markers-3","property":"style.point.marker_thin_factor","target_id":"LAYER_ID","value":3}
 ```
 
-Review the plan, then repeat with `mode: "apply"` to save to the same file.
+Review the plan, then submit its returned `apply_request` unchanged to save to
+the same file and exact selected revision.
 A factor of 3 shows every third marker; 1 shows them all. It does not remove
 scientific points or change the continuous line. For marker shape, use
 `style.point.marker` and a shape such as `"diamond"`. Use a fresh idempotency

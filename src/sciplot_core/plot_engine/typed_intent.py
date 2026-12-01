@@ -10,7 +10,7 @@ from copy import deepcopy
 from typing import Any
 
 from sciplot_core.plot_document.requests import PatchRequest, admit_patch
-from sciplot_core.plot_document.schema import IDENTIFIER, closed
+from sciplot_core.plot_document.schema import IDENTIFIER, closed, project_file_revision_schema
 from sciplot_core.plot_document.validation import validate_wire
 from sciplot_core.plot_grammar.house import StyleResolver
 from sciplot_core.plot_grammar.styles import COLOR, style_schema
@@ -63,7 +63,7 @@ def display_label_targets(spec: dict[str, Any]) -> list[str]:
             if layer["role"] == "measurement"]
 
 
-def intent_schema() -> dict[str, Any]:
+def intent_schema(*, standalone: bool = True) -> dict[str, Any]:
     """Closed request used identically by the service, RPC, CLI, and MCP."""
     request = closed({
         "mode": {"enum": ["plan", "apply"]},
@@ -74,6 +74,7 @@ def intent_schema() -> dict[str, Any]:
         "target_id": IDENTIFIER,
         "target_label": {"type": "string", "minLength": 1, "maxLength": 4096},
         "value": {},
+        **({"expected_revision": project_file_revision_schema()} if standalone else {}),
     }, ["mode", "plot_id", "base_revision", "idempotency_key", "property", "value"])
     point = style_schema("point")["properties"]
     values = {"axis.ticks": {"oneOf": [
@@ -90,8 +91,8 @@ def intent_schema() -> dict[str, Any]:
     return request
 
 
-def validate_intent(request: Any) -> dict[str, Any]:
-    validate_wire(request, intent_schema(), code="plot_intent_invalid")
+def validate_intent(request: Any, *, standalone: bool = False) -> dict[str, Any]:
+    validate_wire(request, intent_schema(standalone=standalone), code="plot_intent_invalid")
     assert isinstance(request, dict)
     if ("target_id" in request) == ("target_label" in request):
         raise EngineError("plot_intent_target_required", "Choose exactly one stable target ID or exact target label.",

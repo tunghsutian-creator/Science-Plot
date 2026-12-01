@@ -86,8 +86,9 @@ def test_official_stdio_client_discovery_and_error_recovery():
             assert set(recovery["required"]) == {"plot", "request"}
             request = recovery["properties"]["request"]
             assert request["additionalProperties"] is False
-            assert set(request["properties"]) == set(request["required"]) == {
-                "plot_id", "base_revision", "idempotency_key"}
+            assert set(request["required"]) == {"plot_id", "base_revision", "idempotency_key"}
+            assert set(request["properties"]) == {*request["required"], "expected_revision"}
+            assert request["properties"]["expected_revision"]["additionalProperties"] is False
             caps = await _call(client, "sciplot_capabilities", {})
             assert caps["transport"] == "mcp_stdio"
             assert caps["model_configuration_required"] is False

@@ -164,7 +164,7 @@ def _handoff_figure(root: Path, request: dict[str, Any], backend: PlotBackend, *
                     before_install: Callable[[FigureInstall], None] | None, installed: FigureInstall | None,
                     rebuild_missing: Callable[[str], bool] | None, render_missing_formats: bool,
                     cleanup: ExitStack) -> dict[str, Any]:
-    validate_wire(request, figure_handoff_schema(), code="figure_handoff_invalid_request")
+    validate_wire(request, figure_handoff_schema(standalone=False), code="figure_handoff_invalid_request")
     if type(request["revision"]) is not int:
         raise EngineError("figure_handoff_invalid_request", "Use the integer revision from plot describe.")
     try:

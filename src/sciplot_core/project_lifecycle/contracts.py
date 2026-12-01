@@ -50,8 +50,12 @@ class RevisionToken:
         return cls(document["plot_id"], AuthorityMode.of(document), document["revision"],
                    document["scientific_hash"], document["presentation_hash"])
 
+    @classmethod
+    def from_payload(cls, payload: dict[str, Any]) -> "RevisionToken":
+        return cls(**{**payload, "authority": AuthorityMode(payload["authority"])})
+
     def to_payload(self) -> dict[str, Any]:
-        return asdict(self)
+        return {**asdict(self), "authority": self.authority.value}
 
 
 @dataclass(frozen=True)

@@ -94,6 +94,9 @@ def test_relocated_project_file_axis_edit_is_saved_once_through_cli_and_daily_mc
     assert plan["before"] == "Frequency (Hz)" and plan["after"] == intent["value"]
     assert file_sha256(moved) == initial.sha256
 
+    bound_intent = plan["apply_request"]
+    assert {key: bound_intent[key] for key in intent} == intent
+
     with socket_directory(prefix="sp-file-edit-", dir="/tmp") as directory:
         socket = Path(directory) / "engine.sock"
         parameters = _parameters(cli=True, profile="daily")
@@ -101,7 +104,7 @@ def test_relocated_project_file_axis_edit_is_saved_once_through_cli_and_daily_mc
 
         async def check_mcp():
             async with Client(parameters, read_timeout_seconds=90) as client:
-                reply = await client.call_tool("sciplot_plot_intent", {"plot": str(moved), "request": intent})
+                reply = await client.call_tool("sciplot_plot_intent", {"plot": str(moved), "request": bound_intent})
                 assert not reply.is_error, reply.content
                 assert str(scratch) not in str(reply.structured_content)
                 return reply.structured_content
@@ -120,7 +123,7 @@ def test_relocated_project_file_axis_edit_is_saved_once_through_cli_and_daily_mc
     published = file_sha256(moved)
     assert published != initial.sha256
 
-    request_json.write_text(json.dumps(intent))
+    request_json.write_text(json.dumps(bound_intent))
     assert cli("intent", moved, "--request", request_json) == {**result, "status": "already_saved"}
     request_json.write_text(json.dumps({**intent, "value": "Wrong edit"}))
     assert cli("intent", moved, "--request", request_json, code=1)["reason_code"] == "document_idempotency_conflict"
@@ -513,6 +516,80 @@ def test_public_resume_confirms_a_moved_archive_key_without_edit_or_export(tmp_p
         operation("plot.resume", plot=str(alias), request=lookup)
     assert rejected.value.reason_code == "project_file_invalid"
     assert file_sha256(moved) == before and not original.exists()
+
+
+def test_archive_plan_rejects_a_diverged_copy_but_not_a_sibling_edit(tmp_path):
+    from sciplot_core.plot_protocol.client import call
+    from sciplot_core.plot_protocol.rpc import RemoteError
+    from sciplot_core.project_lifecycle.capabilities import COMPATIBILITY_CAPABILITIES
+    from sciplot_core.project_lifecycle.project_file_append import project_file_create_xy
+    from test_project_file_append import _ordinary_request, _save_axis_revision
+
+    source, second = tmp_path / "sample.csv", tmp_path / "sibling.csv"
+    source.write_text("Temperature,Heat Flow\nC,W/g\nSample,Sample\n66,-0.023\n61,0.008\n53,-0.016\n")
+    second.write_text("Temperature,Heat Flow\nC,W/g\nSecond,Second\n66,-0.91\n61,0.94\n53,-0.96\n")
+    a, b = tmp_path / "A.sciplot", tmp_path / "B.sciplot"
+    project_file_create_xy(a, _ordinary_request(source), capabilities=COMPATIBILITY_CAPABILITIES)
+
+    def operation(name, **params):
+        return call(name, params, direct=True)
+
+    opened = operation("project.open", target=str(a))
+    plot_id = opened["plot_id"]
+    sibling = operation("project.file-append", target=str(a), request=_ordinary_request(second),
+                        expected_generation=opened["generation"])["plot_id"]
+    shutil.copyfile(a, b)
+    _save_axis_revision(a, plot_id, "Machine A (C)")
+    _save_axis_revision(b, plot_id, "Machine B (C)")
+    summaries = [operation("project.open", target=str(path), figure_id=plot_id) for path in (a, b)]
+    one, two = summaries
+    assert one["plot_id"] == two["plot_id"] and one["revision"] == two["revision"] == 1
+    assert one["scientific_hash"] == two["scientific_hash"]
+    assert one["presentation_hash"] != two["presentation_hash"]
+    fields = {"plot_id": plot_id, "base_revision": one["revision"], "idempotency_key": "approved-edit"}
+    planned = {**fields, "mode": "plan", "target_id": "axis:x",
+               "property": "axis.label", "value": "Approved (C)"}
+    plan = operation("plot.intent", plot=str(a), request=planned)
+    assert plan["before"] == "Machine A (C)" and plan["apply_request"]["expected_revision"] == one["revision_token"]
+
+    active = tmp_path / "Active.sciplot"
+    shutil.copyfile(b, active)
+    fork_bytes = active.read_bytes()
+    with pytest.raises(RemoteError) as conflict:
+        operation("plot.intent", plot=str(active), request=plan["apply_request"])
+    assert conflict.value.reason_code == "document_revision_conflict"
+    out = tmp_path / "refused-export"
+    with pytest.raises(RemoteError) as export_conflict:
+        operation("plot.export", plot=str(active), handoff={"plot_id": plot_id, "revision": one["revision"],
+            "expected_revision": one["revision_token"], "output_dir": str(out), "formats": ["pdf"]})
+    assert export_conflict.value.reason_code == "figure_handoff_revision_conflict"
+    assert active.read_bytes() == fork_bytes and not out.exists()
+
+    # Existing direct clients can still apply by number. That exact business
+    # request on B must not be mistaken for the planned and approved edit on A.
+    old_request = {**planned, "mode": "apply"}
+    assert operation("plot.intent", plot=str(active), request=old_request)["status"] == "saved"
+    other_result = active.read_bytes()
+    with pytest.raises(RemoteError) as saved_elsewhere:
+        operation("plot.intent", plot=str(active), request=plan["apply_request"])
+    assert saved_elsewhere.value.reason_code == "document_revision_conflict"
+    lookup = {**fields, "expected_revision": one["revision_token"]}
+    with pytest.raises(RemoteError) as wrong_receipt:
+        operation("plot.resume", plot=str(active), request=lookup)
+    assert wrong_receipt.value.reason_code == "document_revision_conflict"
+    assert active.read_bytes() == other_result
+
+    _save_axis_revision(a, sibling, "Changed sibling axis (C)")
+    before = operation("project.open", target=str(a), figure_id=plot_id)
+    assert before["generation"] != one["generation"] and before["revision_token"] == one["revision_token"]
+    sibling_before = operation("project.open", target=str(a), figure_id=sibling)
+    saved = operation("plot.intent", plot=str(a), request=plan["apply_request"])
+    assert saved["status"] == "saved" and saved["revision"] == 2
+    published = a.read_bytes()
+    assert operation("plot.intent", plot=str(a), request=plan["apply_request"]) == {**saved, "status": "already_saved"}
+    assert operation("plot.resume", plot=str(a), request=lookup) == {**saved, "status": "already_saved"}
+    assert a.read_bytes() == published
+    assert operation("project.open", target=str(a), figure_id=sibling)["revision_token"] == sibling_before["revision_token"]
 
 
 def test_archive_open_reports_missing_invalid_and_denied_as_distinct_actions(tmp_path, monkeypatch):

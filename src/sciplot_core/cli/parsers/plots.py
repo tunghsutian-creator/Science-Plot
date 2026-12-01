@@ -50,12 +50,14 @@ def register_plot_commands(subparsers: Any) -> None:
         if name in {"create", "append", "patch", "resume", "intent", "rollback", "decide", "deliver"}:
             action.add_argument("--request", type=Path, required=True, metavar="JSON_FILE",
                                 help="JSON file with a frozen Managed request or one archived ordinary XY source selection." if name == "append"
-                                else "Path to a JSON request file. For .sciplot edits use plot_id and a base_revision from plot open."
+                                else "JSON request file. For .sciplot edits apply the plan's returned apply_request unchanged."
                                 if name == "intent" else None)
         if name == "export":
             action.add_argument("--output-dir", type=Path, help="Put only selected files in a fresh directory (requires exact plot ID and revision).")
             action.add_argument("--plot-id", help="Exact current Managed v2 identity for --output-dir.")
             action.add_argument("--revision", type=int, help="Exact current Managed v2 revision for --output-dir.")
+            action.add_argument("--revision-token", type=Path, metavar="JSON_FILE",
+                                help="For a .sciplot export, the exact revision_token object from plot open.")
             formats = action.add_mutually_exclusive_group()
             formats.add_argument("--tiff", action="store_true", help="Export the audited PDF and 300 dpi TIFF.")
             formats.add_argument("--tiff-only", action="store_true", help="Export only the audited 300 dpi TIFF.")

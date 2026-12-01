@@ -26,7 +26,11 @@ before selecting new files.
 
 For a standalone `.sciplot` file, pass its path as `PLOT` and use the exact
 `plot_id` and current `revision` from `plot open FILE.sciplot` or
-`sciplot_project_open`. SciPlot leaves the project file unchanged. It reuses
+`sciplot_project_open`. Save the returned `revision_token` object as JSON for
+`--revision-token JSON_FILE`, or copy it into MCP `handoff.expected_revision`.
+This prevents exporting a different copy with the same revision number. Older
+handoffs without it check only plot ID and revision number. SciPlot leaves the
+project file unchanged. It reuses
 verified exports when available and renders only the requested PDF or TIFF
 formats that are missing. An unverified publication is refused, not replaced. For a directory-backed plot,
 finish `plot export PLOT` before handoff if its publication is missing.

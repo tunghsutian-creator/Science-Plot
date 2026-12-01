@@ -81,7 +81,7 @@ async def verify_first_figure(
             != ("ready", axes[0], edited_label, False) or project.read_bytes() != archive):
         raise RuntimeError("Planning the training axis edit must leave the project untouched")
 
-    applied = await call("sciplot_plot_intent", {"plot": str(project), "request": {**edit, "mode": "apply"}})
+    applied = await call("sciplot_plot_intent", {"plot": str(project), "request": plan["apply_request"]})
     edited_archive = project.read_bytes()
     if (applied.get("status") != "saved" or applied.get("saved") is not True
             or applied.get("revision") != opened["revision"] + 1 or edited_archive == archive
@@ -99,7 +99,7 @@ async def verify_first_figure(
             raise RuntimeError("The second client did not reopen the saved axis edit from the same project")
         exported = await cold_call("sciplot_plot_export", {"plot": str(project), "handoff": {
             "plot_id": current["plot_id"], "revision": current["revision"],
-            "output_dir": str(export_dir), "formats": ["pdf"],
+            "expected_revision": current["revision_token"], "output_dir": str(export_dir), "formats": ["pdf"],
         }})
     exports = exported.get("exports", [])
     if (exported.get("ready_to_use") is not True or len(exports) != 1 or exports[0]["format"] != "pdf"

@@ -132,8 +132,12 @@ def test_relocated_project_file_selected_handoff_through_cli_and_daily_mcp(tmp_p
     cli(refused, target=alias, failure="project_file_invalid")
     assert not refused.exists() and list(occupied.iterdir()) == [marker] and marker.read_bytes() == b"do not replace"
 
+    with closing(PlotService()) as service:
+        selected_revision = service.open(moved, plot_id)["revision_token"]
+    token_file = root / "selected-revision.json"
+    token_file.write_text(json.dumps(selected_revision))
     pdf = destination / "just PDF"
-    verify(cli(pdf), pdf, ["pdf"])
+    verify(cli(pdf, flags=("--revision-token", str(token_file))), pdf, ["pdf"])
     tiff = destination / "just TIFF"
     verify(cli(tiff, flags=("--tiff-only",)), tiff, ["tiff_300"])
     vsz = destination / "just editable VSZ"
@@ -155,7 +159,8 @@ def test_relocated_project_file_selected_handoff_through_cli_and_daily_mcp(tmp_p
         async def mcp_export():
             async with Client(parameters, read_timeout_seconds=90) as mcp:
                 async def selected(output, formats):
-                    fields = {"output_dir": str(output), "plot_id": plot_id, "revision": revision, "formats": formats}
+                    fields = {"output_dir": str(output), "plot_id": plot_id, "revision": revision,
+                              "expected_revision": selected_revision, "formats": formats}
                     reply = await mcp.call_tool("sciplot_plot_export", {"plot": str(moved), "handoff": fields})
                     assert not reply.is_error, reply.structured_content
                     assert str(scratch) not in str(reply.structured_content) and str(original) not in str(reply.structured_content)

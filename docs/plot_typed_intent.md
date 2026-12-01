@@ -56,10 +56,16 @@ target/property with `plot describe --scope edit`, then the existing `plot.patch
 For a regular `.sciplot` file, use `plot open FILE.sciplot --scope summary`
 to get the saved plot ID, revision and axis-label `edit_targets`. Use that
 file as `plot` and an advertised axis ID as `target_id` in the same
-`plot.intent` request above. This path supports `axis.label` only. A plan stays
-read-only. Apply uses the existing typed patch and native audit in a private
-workspace; it reports `saved` only after the same archive is replaced. It does
-not place an export or an editable workspace beside the file.
+`plot.intent` request above. Use only the advertised properties. A plan stays
+read-only. Submit its returned `apply_request` unchanged; it includes the
+selected figure's `expected_revision` token with its science and presentation
+hashes. If you replace the file with a copy whose selected figure differs,
+SciPlot refuses the edit even at the same revision number. Editing a different
+figure in the project does not invalidate this token. Older direct apply
+requests without it remain compatible and check the revision number only.
+Apply uses the existing typed patch and native audit in a private workspace;
+it reports `saved` only after the same archive is replaced. It does not place
+an export or an editable workspace beside the file.
 
 A stale revision is rejected. If the file replacement failed, reopen the
 unchanged file before retrying. If acknowledgment was uncertain, retry the exact
