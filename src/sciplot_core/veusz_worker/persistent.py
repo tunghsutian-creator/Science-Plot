@@ -68,7 +68,12 @@ def serve() -> int:
                     from sciplot_core.project_store.worker_binding import worker_project_runtime
 
                     with worker_project_runtime(request.get("project_runtime"), argv):
-                        code = main(argv)
+                        if argv[0] == "portable-snapshot":
+                            from sciplot_core.task_paper_native import main as snapshot
+
+                            code = snapshot(argv[1:])
+                        else:
+                            code = main(argv)
                 except SystemExit as exc:
                     code = exc.code if type(exc.code) is int else 1
                 except CategoricalPresentationConflict as exc:

@@ -77,6 +77,9 @@ class ManagedBackend:
     def __init__(self) -> None:
         self.compiler = ManagedVeuszCompiler()
 
+    def native_scope(self) -> Any:
+        return self.compiler.native_scope()
+
     def close(self) -> None:
         self.compiler.close()
 

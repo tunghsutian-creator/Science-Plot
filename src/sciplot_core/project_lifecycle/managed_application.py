@@ -1,5 +1,6 @@
 """Versioned plot use cases that don't enter the legacy/source task dispatcher."""
 from collections.abc import Callable
+from contextlib import nullcontext
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -58,9 +59,10 @@ class ManagedPlotApplication:
                        render_missing_formats: bool = False) -> dict[str, Any]:
         from .figure_handoff import handoff_figure
 
-        return handoff_figure(canonical_path(plot), request, self.backend,
-                              before_install=before_install, installed=installed, rebuild_missing=rebuild_missing,
-                              render_missing_formats=render_missing_formats)
+        with getattr(self.backend, "native_scope", nullcontext)():
+            return handoff_figure(canonical_path(plot), request, self.backend,
+                                  before_install=before_install, installed=installed, rebuild_missing=rebuild_missing,
+                                  render_missing_formats=render_missing_formats)
 
     @usecase
     def describe(self, plot: Path, *, description: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -123,7 +125,9 @@ class ManagedPlotApplication:
         """Package exact managed revisions; each export retains its own transaction."""
         from sciplot_core.plot_engine.managed_delivery import deliver
 
-        return deliver(self, request)
+        # Reuse this owner's renderer, not a previous figure's document or results.
+        with getattr(self.backend, "native_scope", nullcontext)():
+            return deliver(self, request)
 
     @usecase
     def inspect_delivery(self, request: dict[str, Any], *, paper_dir: Path | None = None) -> dict[str, Any]:

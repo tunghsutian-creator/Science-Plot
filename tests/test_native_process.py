@@ -87,6 +87,8 @@ def test_response_size_limit_kills_process(worker, monkeypatch):
 
 def test_request_budget_and_unsafe_commands_fail_without_starting_a_process(worker):
     for argv in (["migrate-unit-labels", "/canonical.vsz"], ["save-spec", "/canonical.vsz", "/spec"],
+                 ["portable-snapshot", "inspect", "unsealed.vsz"],
+                 ["portable-snapshot", "save", "x.vsz", "y.vsz", "--imports", "imports"],
                  ["audit-documents", "x" * 9000]):
         with pytest.raises(ValueError):
             worker.run([*command()[:3], *argv])

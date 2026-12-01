@@ -96,7 +96,7 @@ def inspect_linked_sources(source: Path, *, expected_sha256: str | None = None) 
     return [records[key] for key in sorted(records)]
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_subparsers(dest="action", required=True)
     save = actions.add_parser("save")
@@ -107,7 +107,7 @@ def main() -> int:
     inspect.add_argument("source", type=Path)
     for action in (save, inspect):
         action.add_argument("--expected-sha256")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     result = (save_portable_copy(args.source, args.target, imports=args.imports, expected_sha256=args.expected_sha256)
               if args.action == "save" else inspect_linked_sources(args.source, expected_sha256=args.expected_sha256))
     print(json.dumps(result, ensure_ascii=False))
