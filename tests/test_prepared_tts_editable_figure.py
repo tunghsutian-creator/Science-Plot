@@ -119,3 +119,30 @@ def test_editable_tts_never_silently_drops_an_unrepresented_feature(tmp_path, fi
     assert caught.value.reason_code == ("prepared_tts_trace_unsupported" if field == "uncertainty"
                                         else "prepared_tts_presentation_unsupported")
     assert caught.value.repair["figure_id"] == "Master"
+
+
+def test_editable_tts_native_heading_and_subscripts_survive_semantic_lowering(tmp_path):
+    from sciplot_core.plot_engine.managed_updates import prepare_update
+
+    plan, plan_source, raw = _case(tmp_path / "original")
+    panel = plan["figures"][1]["panels"][0]
+    panel.update(title="HDPE: reduced G′", x_label="Reduced frequency, a_{T}ω (rad s^{-1})",
+                 y_label="G′_{red} (Pa)")
+    path = Path(plan_source["path"])
+    path.write_text(json.dumps(plan))
+    _, native = prepare_and_compile_tts_spec(plan)
+    member = editable_tts_member(native["figures"][1], _source(path, "plan"), raw)
+    canonical, _ = resolve_science(tmp_path / "store", new_managed_member(member, "Master"))
+    ir = compile_document(canonical)
+    nodes = drawing_plan(ir)
+    title, = [node for node in nodes if node.get("semantic_id") == "annotation:title"]
+    assert title["settings"]["label"] == "HDPE: reduced G′" and title["settings"]["Text/bold"]
+    assert title["settings"]["alignVert"] == "bottom"
+    assert {node["settings"].get("label") for node in nodes if node["type"] == "axis"} >= {
+        "Reduced frequency, a_{T}ω (rad s⁻¹)", "G′_{red} (Pa)"}
+    updated, _, _, _ = prepare_update(canonical, {"plot_id": "Master", "base_revision": 0,
+        "idempotency_key": "edit-typography", "intent_class": "presentation",
+        "changes": [{"op": "set", "target": ["axis:x"], "property": "axis.label", "value": "Reduced frequency (rad s⁻¹)"}]})
+    assert updated["scientific_hash"] == canonical["scientific_hash"]
+    updated_nodes = drawing_plan(compile_document(updated))
+    assert "Reduced frequency (rad s⁻¹)" in {node["settings"].get("label") for node in updated_nodes if node["type"] == "axis"}

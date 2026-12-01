@@ -10,6 +10,13 @@ from sciplot_core.plot_backends.figure_marks import graph_path, line_settings, s
 from sciplot_core.plot_backends.native_primitives import _text, native_name, number_unit
 
 
+def _axis_label_run(run: dict[str, Any]) -> str:
+    text = _text(run["text"])
+    if run["italic"]:
+        text = "\\italic{" + text + "}"
+    return "_{" + text + "}" if run.get("subscript") else text
+
+
 def axis_node(axis: dict[str, Any], scale: dict[str, Any], view: dict[str, Any],
               layout: dict[str, Any], panel: dict[str, Any]) -> dict[str, Any]:
     """Use the same native label/tick metric flow as the legacy axis renderer."""
@@ -25,8 +32,8 @@ def axis_node(axis: dict[str, Any], scale: dict[str, Any], view: dict[str, Any],
         "hide": not axis["visible"], "autoMirror": False, "reflect": False,
         "otherPosition": 1.0 if axis["side"] in {"top", "right"} else 0.0,
         "outerticks": style["tick_direction"] == "out",
-        "label": ("".join("\\italic{" + _text(run["text"]) + "}" if run["italic"] else _text(run["text"])
-                          for run in axis["label_runs"]) if "label_runs" in axis else _text(axis["label"])),
+        "label": ("".join(_axis_label_run(run) for run in axis["label_runs"])
+                  if "label_runs" in axis else _text(axis["label"])),
         "mode": "labels" if axis["tick_notation"] == "labels" else "numeric",
         "Line/hide": False, "Line/color": style["color"],
         "Line/width": number_unit(style["line_width_pt"], "pt"), "Line/transparency": 0,
