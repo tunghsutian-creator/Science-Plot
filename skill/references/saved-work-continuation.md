@@ -28,8 +28,10 @@ still pass the complete current-authority checks. A filename or similar title
 cannot bind a project. Multiple projects, including identical copies, require an
 exact target selection.
 
-A standalone `.sciplot` inside a searched folder matches an ordinary source file
-only when a saved figure binds its exact sealed bytes. The original source can
+Without `--search-root`, `task continue SOURCE` also checks standalone
+`.sciplot` files directly beside the source, not its subfolders. Within a
+searched folder, a standalone file matches an ordinary source file only when a
+saved figure binds its exact sealed bytes. The original source can
 be offline. Use the returned `project.open` arguments; pick an exact figure in
 a multi-figure file. This does not replace or rebind the sealed source.
 

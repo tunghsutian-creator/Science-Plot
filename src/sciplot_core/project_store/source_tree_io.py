@@ -57,6 +57,13 @@ def _files(fd: int, *, prefix: str = "", allowed: set[str] | None = None) -> tup
 
 
 def observe(locator: str, *, allowed: set[str] | None = None) -> tuple[str, dict[str, Any]]:
+    witness, identity, _ = observe_with_file_sha256(locator, allowed=allowed)
+    return witness, identity
+
+
+def observe_with_file_sha256(locator: str, *, allowed: set[str] | None = None
+                             ) -> tuple[str, dict[str, Any], str | None]:
+    """Also return the raw seal for a regular file from this same capture."""
     path = Path(locator)
     if (not path.is_absolute() or str(path) != locator or any(part in {".", ".."} for part in path.parts)
             or path == Path("/")):
@@ -88,4 +95,5 @@ def observe(locator: str, *, allowed: set[str] | None = None) -> tuple[str, dict
             os.close(base)
     except OSError as exc:
         raise ProjectConflict("The exact selected source tree is missing, aliased, or no longer readable.") from exc
-    return canonical_json_sha256(payload, allow_nan=False), {"root": root, "members": members}
+    return (canonical_json_sha256(payload, allow_nan=False), {"root": root, "members": members},
+            payload.get("content_sha256"))

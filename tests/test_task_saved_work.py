@@ -1099,3 +1099,37 @@ def test_standalone_saved_work_finds_bound_source_without_selecting_unrelated_fi
     shutil.copyfile(saved, copy)
     multiple = work.continue_saved_work(moved_source, search_roots=[projects], figure_id=matching["plot_id"])
     assert multiple["status"] == "needs_selection" and multiple["search"]["match_count"] == 2
+
+    sibling = tmp_path / "next-to-original.sciplot"
+    shutil.copyfile(saved, sibling)
+    # Also admit a multi-source receipt in an already-known task directory;
+    # its archival project alias is not a second canonical search result.
+    task = tmp_path / "recorded-task"
+    task.mkdir()
+    wrong_source_hash = file_sha256(wrong_source)
+    save_task(task, {"kind": "sciplot_task", "version": 1, "task_dir": str(task),
+        "request": {"version": 1, "action": "create", "sources": [str(wrong_source), str(moved_source)],
+                    "intent": {"x": {"quantity": "time"}, "y": {"quantity": "response"}},
+                    "project_file": str(sibling)},
+        "source_hashes": {str(wrong_source): wrong_source_hash, str(moved_source): file_sha256(moved_source)},
+        "source_sha256": None, "status": "complete", "phase": "finished",
+        "result": {"next_step": {"action": "project.open"}}})
+    before = inventory(tmp_path)
+    default = subprocess.run(
+        [sys.executable, "-m", "sciplot_core.cli", "task", "continue", str(moved_source),
+         "--figure", matching["plot_id"], "--tasks-root", str(task), "--json"],
+        cwd=tmp_path, env={**os.environ, "PYTHONPATH": paths, "PYTHONDONTWRITEBYTECODE": "1"},
+        capture_output=True, text=True, timeout=30, check=False,
+    )
+    assert default.returncode == 0, default.stdout + default.stderr
+    continued = json.loads(default.stdout)
+    assert continued["status"] == "current" and continued["selected"]["target"] == str(sibling)
+    assert continued["current"]["scientific_hash"] == matching["scientific_hash"]
+    found = work.find_saved_work(moved_source, tasks_root=task)
+    assert found["scan_complete"] and found["match_count"] == 1
+    [record] = found["tasks"]
+    assert record["project"] == str(sibling) and record["resume_available"]
+    assert record["recorded_source"] == str(moved_source)
+    explicit = work.find_saved_work(moved_source, search_roots=[projects])
+    assert {match["target"] for match in explicit["matches"]} == {str(saved), str(copy)}
+    assert inventory(tmp_path) == before

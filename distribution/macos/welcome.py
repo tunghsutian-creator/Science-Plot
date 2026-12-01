@@ -124,12 +124,12 @@ def render_page(command: Path, doctor: dict, mcp_available: bool, status_path: P
 {mcp_setup}
 <h2>2. 先用安全示例画第一张图</h2>
 <p><a href="{example_download}" download="{FIRST_FIGURE_NAME}">下载双样品练习 CSV</a>。这是合成数据，不含任何实验记录。将它保存在你愿意保留的文件夹，连接后把本机文件路径交给 AI，再发送下面这段话。</p>
-<div class="card">用 SciPlot 把这个 CSV 的 Sample A 和 Sample B 画在同一张质量–时间图上。按原始数据叠画，不做归一化；先向我确认选哪一列作为纵轴，不要代我选。完成后将这张图保存到一个新的 <code>SciPlot-first-figure.sciplot</code>，告诉我可续编项目路径；先不导出。</div>
+<div class="card">用 SciPlot 把这个 CSV 的 Sample A 和 Sample B 画在同一张质量–时间图上。按原始数据叠画，不做归一化；先向我确认选哪一列作为纵轴，不要代我选。完成后在 CSV 同一文件夹将这张图保存为新的 <code>SciPlot-first-figure.sciplot</code>，告诉我可续编项目路径；先不导出。</div>
 <p>两列都以百分比记录，但数值不同。客户端应先让你在 <code>Mass</code> 和 <code>Weight</code> 之间选，再继续同一次任务。练习可答「用 Mass」；不用填写任何内部编号。用 Finder 打开保存的项目，检查图中有两个样品、横轴为秒、纵轴为百分比。</p>
 <p>换成自己的原始文件时，只有影响结果的样品、工作表、列或单位不明确才需要确认。用受支持的普通 XY 数据画首图时，保留原始文件和返回的<strong>可续编项目路径</strong>。需要交稿时再指定格式（如 PDF）；导出文件不是项目。专用套图和已有目录项目仍可使用原有交付方式。</p>
 <h2>3. 下次找回原图，再预览修改</h2>
 <div class="card">继续这个 SciPlot 项目，不要重新建图。把图例里 Sample A 的显示名改成 Practice A，原始数据不变。先告诉我改前和改后的值，确认后再保存，不用导出。</div>
-<p>把原项目路径或原位置的已登记交付目录交给 AI。它用 <code>sciplot_project_open</code> 识别图；只记得原始文件时，先用 <code>sciplot_task_continue</code> 查找已有项目，有多个候选时由你选择。不要用原输入再建一份来代替编辑。</p>
+<p>把原项目路径或原位置的已登记交付目录交给 AI。它用 <code>sciplot_project_open</code> 识别图；只记得原始文件时，先用 <code>sciplot_task_continue</code> 查找已有项目，会检查原始文件旁的单文件项目；如果项目移走了，请告诉 AI 存放目录。有多个候选时由你选择。不要用原输入再建一份来代替编辑。</p>
 <p>单文件的显示修改可用 <code>sciplot_plot_intent</code>，已有目录图仍按公布的能力用 <code>sciplot_task_edit</code> 等入口。核对候选图或改前改后值，再确认保存。单文件保存请原样使用计划返回的 <code>apply_request</code>。需要交稿时另行导出，单文件导出用刚打开的图的 <code>revision_token</code> 作 <code>expected_revision</code>；如果导出失败，不要再应用一次修改。</p>
 <p><strong>交稿：</strong>可以另发一句「把当前图导出成一份 PDF，放到新目录，不改项目」。PDF 和论文交付包都是成果快照。</p>
 <p><strong>搬家续编：</strong>在 Finder 移动已有的 <code>.sciplot</code> 文件，再从新路径打开。不必导出迁移包，项目和历史不变。已有的目录项目则先导出迁移包，再导入新目录。以后只编辑新位置。</p>
