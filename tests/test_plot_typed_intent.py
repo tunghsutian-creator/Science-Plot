@@ -286,7 +286,7 @@ def test_rpc_cli_mcp_parity(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cap
     tool = tools["sciplot_plot_intent"]
     assert not tool.annotations.read_only_hint and tool.annotations.destructive_hint
     assert tool.input_schema["properties"]["request"]["properties"]["property"]["enum"] == [
-        "axis.label", "axis.ticks", "annotation.text", "style.line.color", "series.display_label",
+        "axis.label", "axis.ticks", "annotation.text", "style.line.color", "style.line.width_pt", "series.display_label",
         "style.point.marker", "style.point.marker_thin_factor", "style.point.marker_opacity"]
     marker = {**request, "property": "style.point.marker", "value": "diamond", "target_id": "layer:modulus"}
     del marker["target_label"]

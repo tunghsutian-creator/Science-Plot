@@ -12,7 +12,8 @@ from sciplot_core.plot_document.prepared_tts import PREPARED_TTS_RULE
 from sciplot_core.plot_engine.description_scope import edit_target_summary
 from sciplot_core.plot_engine.figure_updates import figure_property_names
 from sciplot_core.plot_engine.typed_intent import (
-    DISPLAY_LABEL, LINE_COLOR, POINT_STYLE_PROPERTIES, display_label_targets, line_color_targets, point_marker_targets,
+    DISPLAY_LABEL, LINE_STYLE_PROPERTIES, POINT_STYLE_PROPERTIES,
+    display_label_targets, line_style_targets, point_marker_targets,
 )
 from sciplot_core.plot_ir.figure_document import figure_spec, is_figure
 from sciplot_core.project_store.errors import ProjectConflict
@@ -26,7 +27,7 @@ from .project_file import ProjectFileSession, open_project_file
 
 
 PROJECT_FILE_AXIS_PROPERTIES = {"axis.label", "axis.ticks"}
-PROJECT_FILE_EDIT_PROPERTIES = PROJECT_FILE_AXIS_PROPERTIES | {LINE_COLOR, DISPLAY_LABEL, *POINT_STYLE_PROPERTIES}
+PROJECT_FILE_EDIT_PROPERTIES = PROJECT_FILE_AXIS_PROPERTIES | {DISPLAY_LABEL, *LINE_STYLE_PROPERTIES, *POINT_STYLE_PROPERTIES}
 
 
 @contextmanager
@@ -249,9 +250,9 @@ def _summarize(session: ProjectFileSession, document: dict[str, Any]) -> dict[st
     targets = {target: [prop for prop in properties if prop in PROJECT_FILE_AXIS_PROPERTIES]
                for target, properties in figure_property_names(spec).items()
                if "axis.label" in properties and objects[target]["kind"] == "axis"}
-    line_targets = line_color_targets(document, spec)
+    line_targets = line_style_targets(document, spec)
     point_targets = point_marker_targets(document, spec)
-    targets.update({target: [DISPLAY_LABEL, *([LINE_COLOR] if target in line_targets else []),
+    targets.update({target: [DISPLAY_LABEL, *(LINE_STYLE_PROPERTIES if target in line_targets else ()),
                              *(POINT_STYLE_PROPERTIES if target in point_targets else ())]
                     for target in display_label_targets(spec)})
     trace = ({"curve_trace_targets": {layer["id"]: {"role": layer["role"], "label": layer["label"]}

@@ -20,16 +20,20 @@ from .errors import EngineError
 from .figure_updates import current_edit_value, patch_capabilities
 
 LINE_COLOR = "style.line.color"
+LINE_WIDTH = "style.line.width_pt"
+LINE_STYLE_PROPERTIES = (LINE_COLOR, LINE_WIDTH)
 DISPLAY_LABEL = "series.display_label"
 POINT_MARKER = "style.point.marker"
 POINT_MARKER_THIN_FACTOR = "style.point.marker_thin_factor"
 POINT_MARKER_OPACITY = "style.point.marker_opacity"
 POINT_STYLE_PROPERTIES = (POINT_MARKER, POINT_MARKER_THIN_FACTOR, POINT_MARKER_OPACITY)
-_CURVE_STYLE_FIELDS = {LINE_COLOR: ("line", "line_color"), POINT_MARKER: ("point", "marker"),
+_CURVE_STYLE_FIELDS = {LINE_COLOR: ("line", "line_color"), LINE_WIDTH: ("line", "line_width_pt"),
+                       POINT_MARKER: ("point", "marker"),
                        POINT_MARKER_THIN_FACTOR: ("point", "marker_thin_factor"),
                        POINT_MARKER_OPACITY: ("point", "marker_opacity")}
 EDIT_KINDS = {"axis.label": "axis", "axis.ticks": "axis", "annotation.text": "annotation",
-              LINE_COLOR: "layer", DISPLAY_LABEL: "layer", **dict.fromkeys(POINT_STYLE_PROPERTIES, "layer")}
+              **dict.fromkeys(LINE_STYLE_PROPERTIES, "layer"), DISPLAY_LABEL: "layer",
+              **dict.fromkeys(POINT_STYLE_PROPERTIES, "layer")}
 
 
 def _curve_mark_targets(document: dict[str, Any], spec: dict[str, Any], kind: str) -> dict[
@@ -50,7 +54,7 @@ def _curve_mark_targets(document: dict[str, Any], spec: dict[str, Any], kind: st
     return targets
 
 
-def line_color_targets(document: dict[str, Any], spec: dict[str, Any]) -> dict[
+def line_style_targets(document: dict[str, Any], spec: dict[str, Any]) -> dict[
         str, tuple[dict[str, Any], dict[str, Any], dict[str, Any]]]:
     return _curve_mark_targets(document, spec, "line")
 
@@ -83,6 +87,7 @@ def intent_schema(*, standalone: bool = True) -> dict[str, Any]:
                   {"type": "array", "items": {"type": "number"}, "uniqueItems": True},
                   closed({"mode": {"const": "automatic"}}, ["mode"]),
               ]},
+              LINE_WIDTH: style_schema("line")["properties"]["line_width_pt"],
               **{prop: point[_CURVE_STYLE_FIELDS[prop][1]] for prop in POINT_STYLE_PROPERTIES}}
     request["allOf"] = [
         *({"if": {"properties": {"property": {"const": prop}}},

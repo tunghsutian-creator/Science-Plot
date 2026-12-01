@@ -34,7 +34,7 @@ def test_ordinary_xy_keeps_exact_data_for_line_only_sparse_and_default_markers(t
     sources = [first, second]
     raw = [source.read_bytes() for source in sources]
     base = {"x": {"quantity": "temperature"}, "y": {"quantity": "heat_flow"}, "rule_id": "ordinary_xy"}
-    for display, interval in ((None, 1), ({"marker_every": 2}, 2), ({"line_only": True}, None)):
+    for display, interval in ((None, 1), ({"marker_every": 2, "line_width_pt": 1.35}, 2), ({"line_only": True}, None)):
         intent = {**base, **({"display": display} if display else {})}
         validated = validate_task_request({"version": 1, "action": "create", "sources": list(map(str, sources)), "intent": intent})
         wire, datasets = _resolved_semantic_control(tmp_path, sources, validated["intent"])
@@ -48,6 +48,7 @@ def test_ordinary_xy_keeps_exact_data_for_line_only_sparse_and_default_markers(t
                 line, point = layer["marks"]
                 assert point["type"] == "point" and point["style"]["marker_thin_factor"] == interval
             assert line["type"] == "line"
+            assert line["style"].get("line_width_pt") == (1.35 if interval == 2 else None)
         assert [source.read_bytes() for source in sources] == raw
 
     with pytest.raises(TaskControlError):

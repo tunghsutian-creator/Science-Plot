@@ -36,10 +36,12 @@ def intent_schema() -> dict[str, Any]:
                                                  if key not in {"headers", "source_unit"}}, "quantity": {"const": "temperature"}}}
     from sciplot_core.task_semantic_curve_bindings import curve_binding_schema
     from sciplot_core.plot_grammar.schema import quantity_members_schema
+    from sciplot_core.plot_grammar.styles import style_schema
 
     response = {**coordinate, "properties": {**coordinate["properties"], "quantity_members": quantity_members_schema()}}
     display = closed({"marker_every": {"type": "integer", "minimum": 1, "maximum": 100000},
                       "line_only": {"const": True, "description": "Draw lines without markers; original values stay unchanged."},
+                      "line_width_pt": style_schema("line")["properties"]["line_width_pt"],
                       "interpolation": interpolation}, [])
     display["not"] = {"required": ["line_only", "marker_every"]}
     return closed({"x": coordinate, "y": response, "secondary_y": secondary,
