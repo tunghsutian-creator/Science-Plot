@@ -11,7 +11,7 @@ from sciplot_core.plot_document.requests import RequestInput, admit_patch
 from sciplot_core.project_lifecycle.admission import usecase
 from sciplot_core.project_lifecycle.application import ProjectApplication
 from sciplot_core.project_lifecycle.composition import components
-from sciplot_core.project_lifecycle.paths import canonical_path
+from sciplot_core.project_lifecycle.paths import canonical_path, is_standalone_project
 from sciplot_core.project_lifecycle.ports import ProjectRepository, ProjectTargets
 from sciplot_core.project_lifecycle.target_adapter import FilesystemProjectTargets, PublicFilesystemProjectTargets
 
@@ -21,13 +21,9 @@ from .errors import EngineError
 from .prepared_routing import native_dispatch
 
 
-def _standalone_archive(path: Path) -> bool:
-    return path.suffix == ".sciplot" and (path.is_symlink() or not path.is_dir())
-
-
 def _require_directory_plot(path: Path, operation: str, *, next_action: str = "project.open") -> None:
     path = path.expanduser()
-    if _standalone_archive(path):
+    if is_standalone_project(path):
         message = {
             "patch": "Use plot.intent for an advertised edit on a standalone project file.",
             "rollback": "Standalone project files do not yet support rollback.",
@@ -66,7 +62,7 @@ class PlotService(ProjectApplication):
              description: dict[str, Any] | None = None) -> dict[str, Any]:
         description = require_selector(description, allow_curve_trace=True)
         target = target.expanduser()
-        if _standalone_archive(target):
+        if is_standalone_project(target):
             from sciplot_core.project_lifecycle.project_file_summary import project_file_summary
 
             if description is not None and description["scope"] not in {"summary", "curve_trace"}:
@@ -132,7 +128,7 @@ class PlotService(ProjectApplication):
 
     def describe(self, plot: Path, *, description: dict[str, Any] | None = None) -> dict[str, Any]:
         description = require_selector(description)
-        if _standalone_archive(plot.expanduser()):
+        if is_standalone_project(plot.expanduser()):
             return self.open(plot, description=description)
         target = canonical_path(plot)
         native = native_dispatch("describe", target, description=description)
@@ -168,7 +164,7 @@ class PlotService(ProjectApplication):
 
     def resume(self, plot: Path, request: dict[str, Any]) -> dict[str, Any]:
         plot = plot.expanduser()
-        if _standalone_archive(plot):
+        if is_standalone_project(plot):
             from sciplot_core.project_lifecycle.project_file_intent import resume_project_file_intent
 
             return resume_project_file_intent(plot, request)
@@ -184,7 +180,7 @@ class PlotService(ProjectApplication):
     def export(self, plot: Path, *, handoff: dict[str, Any] | None = None) -> dict[str, Any]:
         if handoff is not None:
             plot = plot.expanduser()
-            if _standalone_archive(plot):
+            if is_standalone_project(plot):
                 from sciplot_core.project_lifecycle.project_file_handoff import project_file_handoff
 
                 return project_file_handoff(self, plot, handoff)
@@ -198,7 +194,7 @@ class PlotService(ProjectApplication):
 
     def intent(self, plot: Path, request: dict[str, Any]) -> dict[str, Any]:
         plot = plot.expanduser()
-        if _standalone_archive(plot):
+        if is_standalone_project(plot):
             from sciplot_core.project_lifecycle.project_file_intent import project_file_intent
 
             return project_file_intent(self, plot, request)

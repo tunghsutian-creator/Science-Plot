@@ -13,6 +13,7 @@ from PyQt6.QtGui import QFileOpenEvent
 from PyQt6.QtWidgets import QApplication, QFileDialog, QLabel, QMessageBox, QPushButton, QVBoxLayout, QWidget
 
 from sciplot_core.project_lifecycle.errors import EngineError
+from sciplot_core.project_lifecycle.paths import is_standalone_project
 
 if TYPE_CHECKING:
     from sciplot_core.plot_editor import PlotEditor
@@ -43,13 +44,13 @@ class FinderApplication(QApplication):
 
     def _queue_document(self, local_path: str) -> None:
         self._received_document_event = True
-        path = Path(local_path)
-        if path.suffix != ".sciplot":
-            QTimer.singleShot(0, self._rejected)
+        QTimer.singleShot(0, lambda: self.open_path(Path(local_path)))
+
+    def open_path(self, path: Path) -> None:
+        if is_standalone_project(path):
+            self._open_document(path)
         else:
-            # Keep the exact local path: the archive owner checks its type
-            # and final symlink rather than reading through a resolved alias.
-            QTimer.singleShot(0, lambda: self._open_document(path))
+            self._rejected()
 
     def event(self, event: QEvent | None) -> bool:
         if event is not None and event.type() == QEvent.Type.FileOpen:
@@ -94,9 +95,6 @@ def main() -> int:
             existing.raise_()
             existing.activateWindow()
             return
-        if path.suffix != ".sciplot" or (path.is_dir() and not path.is_symlink()):
-            rejected()
-            return
         try:
             from sciplot_core.plot_editor import PlotEditor
 
@@ -140,7 +138,7 @@ def main() -> int:
             empty_window, "打开 SciPlot 项目", filter="SciPlot 项目 (*.sciplot)",
         )
         if filename:
-            open_document(Path(filename))
+            app.open_path(Path(filename))
 
     def show_empty() -> None:
         nonlocal empty_window

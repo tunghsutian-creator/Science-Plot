@@ -58,16 +58,12 @@ def dispatch_interfaces(
         revision_result = dispatch_project_revision(args)
         if revision_result is not None:
             return revision_result
-        from sciplot_core.studio import run_studio_command
+        from sciplot_core.studio_core import require_headless_mode
 
-        if args.new or args.qt_smoke or not (args.json or args.export or args.prepare_only):
-            from sciplot_core.studio_core.studio_command import NativeInterfaceRetired
+        require_headless_mode(new=args.new, qt_smoke=args.qt_smoke, json_output=args.json,
+                              prepare_only=args.prepare_only, export=args.export)
+        from sciplot_core.studio_core.studio_command import run_studio_command
 
-            raise NativeInterfaceRetired(
-                "native_gui_retired: Use task create/edit or project inspect, "
-                "and studio --json/--export for saved native documents. "
-                "This command does not open a window or change the target."
-            )
         original_argv = list(sys.argv[1:] if argv is None else argv)
         studio_target = args.target.expanduser() if args.target else None
         delivery_target = None
@@ -81,7 +77,7 @@ def dispatch_interfaces(
                     if delivery_target["mode"] == "project"
                     else delivery_target["document"]
                 )
-        if studio_target is not None and not args.qt_smoke:
+        if studio_target is not None:
             from sciplot_core.project_lifecycle.legacy_public_policy import require_public_editable
 
             from sciplot_core.project_lifecycle.legacy_saved_target import is_standalone_export_target

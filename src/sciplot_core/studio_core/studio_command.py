@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 from sciplot_core.foundation.json_values import json_safe
+from sciplot_core.studio_core import require_headless_mode
 
 from sciplot_core.studio_core.runtime import (
     maybe_reexec_with_qt_runtime,
@@ -32,10 +33,6 @@ from sciplot_core.studio_core.project_export import export_project_document
 from sciplot_core.studio_core.studio_prepare import (
     prepare_studio_document,
 )
-
-
-class NativeInterfaceRetired(ValueError):
-    reason_code = "native_gui_retired"
 
 
 def _saved_export_payload(target: Path) -> dict[str, Any] | None:
@@ -74,12 +71,8 @@ def run_studio_command(
     qt_smoke: bool = False,
     original_argv: list[str] | None = None,
 ) -> int:
-    if new or qt_smoke or not (json_output or prepare_only or export):
-        raise NativeInterfaceRetired(
-            "native_gui_retired: Use task create/edit or project inspect. "
-            "Saved native preparation and export remain available through "
-            "studio --json/--export; no window was opened."
-        )
+    require_headless_mode(new=new, qt_smoke=qt_smoke, json_output=json_output,
+                          prepare_only=prepare_only, export=export)
 
     if target is None:
         raise ValueError("studio needs PATH or --new.")

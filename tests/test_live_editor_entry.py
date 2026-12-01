@@ -132,6 +132,13 @@ def test_retired_browser_and_native_window_argv_never_launch_or_read_target(
     def forbidden(*_args, **_kwargs):
         pytest.fail("A retired frontend attempted a process or browser launch")
 
+    original_import = builtins.__import__
+    def no_retired_stack(name, *args, **kwargs):
+        assert name not in {"sciplot_core.studio", "sciplot_core.studio_core.studio_command",
+                            "sciplot_core.studio_core.source_update", "sciplot_core.studio_core.delivery_recovery"}
+        return original_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", no_retired_stack)
     monkeypatch.setattr(subprocess, "Popen", forbidden)
     monkeypatch.setattr(webbrowser, "open", forbidden)
     assert cli.main([argv[0], str(target), *argv[1:]]) == 1

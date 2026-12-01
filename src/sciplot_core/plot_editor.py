@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from PyQt6 import QtCore, QtGui, QtWidgets
 
-from sciplot_core.archive_plot_view import archive_plot_view, editor_target_path, is_archive_target
+from sciplot_core.archive_plot_view import archive_plot_view, editor_target_path
 from sciplot_core.plot_editor_dialogs import (
     approve_edit, archive_export_actions, build_plot_editor_controls, confirm_archive_save,
     confirm_native_preview, editor_ticks_value, update_archive_figure_choices,
@@ -21,6 +21,7 @@ from sciplot_core.plot_engine.typed_intent import LINE_COLOR
 from sciplot_core.plot_protocol.client import call
 from sciplot_core.plot_protocol.paths import TransportError
 from sciplot_core.project_lifecycle.errors import EngineError
+from sciplot_core.project_lifecycle.paths import is_standalone_project
 from sciplot_core.project_lifecycle.project_file import ProjectFileSession
 from sciplot_core.project_lifecycle.project_file_intent import ProjectFileEdit, project_file_intent
 from sciplot_core.project_lifecycle.project_file_summary import project_file_read_session
@@ -32,7 +33,7 @@ class PlotEditor(QtWidgets.QMainWindow):
     def __init__(self, plot: Path, *, socket_path: Path | None, timeout: float, figure_id: str | None = None) -> None:
         super().__init__()
         self.plot = plot
-        self.archive = is_archive_target(plot)
+        self.archive = is_standalone_project(plot)
         self.figure_id = figure_id
         self._choose_archive_figure = figure_id is None
         self.archive_project_id: str | None = None
@@ -319,11 +320,7 @@ class PlotEditor(QtWidgets.QMainWindow):
             return
         if result["commit_status"] == "committed":
             if result["ready_to_use"]:
-                try:
-                    self._load_current()
-                except (OSError, ValueError, RuntimeError, KeyError) as exc:
-                    self._disable_editing()
-                    self.status.setText(f"修订 {result['revision']} 已保存，但未能刷新窗口：{exc}")
+                self._refresh(saved_revision=result["revision"])
             else:
                 self._disable_editing()
                 self.status.setText(f"修订 {result['revision']} 已保存，但交付未完成。"

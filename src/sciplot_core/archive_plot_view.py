@@ -12,6 +12,7 @@ from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.plot_ir.figure_document import figure_spec
 from sciplot_core.project_lifecycle.contracts import RevisionToken
 from sciplot_core.project_lifecycle.errors import EngineError
+from sciplot_core.project_lifecycle.paths import is_standalone_project
 from sciplot_core.project_lifecycle.project_file import ProjectFileSession
 from sciplot_core.project_lifecycle.project_file_handoff import project_file_handoff
 from sciplot_core.project_lifecycle.project_file_summary import (
@@ -20,13 +21,9 @@ from sciplot_core.project_lifecycle.project_file_summary import (
 from sciplot_core.project_store.runtime import project_runtime
 
 
-def is_archive_target(path: Path) -> bool:
-    return path.suffix == ".sciplot" and (path.is_symlink() or not path.is_dir())
-
-
 def editor_target_path(path: Path, figure_id: str | None) -> Path:
     expanded = path.expanduser()
-    if is_archive_target(expanded):
+    if is_standalone_project(expanded):
         # The archive owner must see and reject aliases rather than resolve them.
         return expanded
     if figure_id is not None:
@@ -74,6 +71,7 @@ def archive_plot_view(service: PlotService, session: ProjectFileSession, figure_
              for view in spec["views"] for axis in view["axes"]}
     choices = figure_choices(session, entries, selected=document) if include_choices else []
     return ({"project_id": session.project_id, "project_file": str(session.path), "figures": choices,
+            "figure_count": len(entries),
             **{key: document[key] for key in ("plot_id", "revision", "scientific_hash", "presentation_hash")},
             "revision_token": RevisionToken.of(document), "edit_targets": _summarize(session, document)["edit_targets"],
             "axis_ticks": ticks, "domain_semantics": spec.get("domain_semantics")}, native, build["document_sha256"])
