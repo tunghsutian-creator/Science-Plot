@@ -57,7 +57,7 @@ def test_archive_window_owns_only_its_native_service(tmp_path, monkeypatch):
         revision = SimpleNamespace(revision=3)
         first._archive_session = session
         first.archive_project_id = "project-one"
-        first.summary = {"project_id": "project-one", "revision_token": revision}
+        first.summary = {"project_id": "project-one", "figure_count": 1, "revision_token": revision}
         first._show_archive_view(session, "plot-one")
         first._edit_archive({"idempotency_key": "edit-this"})
         assert calls == [("view", one, session, "plot-one", "project-one", False),
@@ -88,7 +88,7 @@ def test_archive_window_owns_only_its_native_service(tmp_path, monkeypatch):
                             lambda _window, _title, proposed, *_args, **_kwargs:
                             (proposals.append(Path(proposed)) or "", ""))
         for choice in choices:
-            first.summary = {"project_id": "project-one", "figures": choices,
+            first.summary = {"project_id": "project-one", "figure_count": len(choices),
                              "revision_token": SimpleNamespace(plot_id=choice["plot_id"], revision=3)}
             first.export_pdf.trigger()
         assert len(set(proposals)) == 2
@@ -336,7 +336,7 @@ def test_project_file_editor_and_daily_mcp_share_one_archive(tmp_path, monkeypat
 
 
 @pytest.mark.comprehensive
-def test_managed_editor_and_cli_share_axis_ticks_on_same_native_figure(tmp_path):
+def test_managed_editor_and_cli_share_axis_ticks_on_same_native_figure(tmp_path, monkeypatch):
     import json
     import subprocess
 
@@ -437,7 +437,15 @@ def test_managed_editor_and_cli_share_axis_ticks_on_same_native_figure(tmp_path)
             assert [float(number) for number in window.label.text().split(",")] == [1, 3, 7]
             assert window.viewer.__class__.__module__ == "veusz.windows.plotwindow"
             window.label.clear()
-            assert press_save(window)[0] == "核对主刻度"
+            def fail_refresh(*_args):
+                raise subprocess.CalledProcessError(1, "render")
+
+            with monkeypatch.context() as refresh_test:
+                refresh_test.setattr(window, "_load_current", fail_refresh)
+                assert press_save(window)[0] == "核对主刻度"
+            assert "修订 3 已保存" in window.status.text() and not window.review.isEnabled()
+            click(window.refresh)
+            assert window.review.isEnabled()
             final = describe()
             assert final["revision"] == 3 and final["current_value"] == {"mode": "automatic"}
             assert final["plot_id"] == created["plot_id"] and final["scientific_hash"] == created["scientific_hash"]
@@ -825,6 +833,21 @@ def test_multi_figure_editor_opens_only_the_explicitly_selected_saved_plot(tmp_p
         direct.show()
         assert direct.figures.isHidden() and direct.summary["plot_id"] == plots["B"]
         assert direct.summary["revision"] == 1 and direct.viewer is not None
+        # Switching in Finder and opening one figure via CLI both skip building
+        # sibling labels; the suggested export path must still identify the figure.
+        proposals = []
+        with monkeypatch.context() as selection_test:
+            def cancel_export(_window, _title, proposed, file_filter, **_options):
+                proposals.append(Path(proposed).name)
+                return "", file_filter
+
+            selection_test.setattr(QtWidgets.QFileDialog, "getSaveFileName", cancel_export)
+            window.export_pdf.trigger()
+            direct.export_pdf.trigger()
+        from hashlib import sha256
+
+        assert proposals == [f"{moved.stem} - {sha256(plots[k].encode()).hexdigest()[:10]}.pdf"
+                             for k in ("A", "B")]
         direct.axes.setCurrentIndex(direct.axes.findData("axis:xb"))
         assert direct.label.text() == "Edited B (Hz)"
         assert file_sha256(moved) == after_b and set(delivery.iterdir()) == {moved, target, tiff}

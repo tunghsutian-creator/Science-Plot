@@ -6,6 +6,7 @@ import pytest
 
 from sciplot_core.cli.parsers import build_parser
 from sciplot_core.cli.dispatch import project_revision as command
+from sciplot_core.studio_core import source_update
 
 
 def _args(*values: str):
@@ -37,7 +38,7 @@ def test_revision_cli_saves_review_and_applies_exact_preview(
         "changes": {"a": 1},
     }
     monkeypatch.setattr(
-        command, "preview_project_source_update", lambda p, s, worksheet: preview
+        source_update, "preview_project_source_update", lambda p, s, worksheet: preview
     )
     assert (
         command.dispatch_project_revision(
@@ -55,7 +56,7 @@ def test_revision_cli_saves_review_and_applies_exact_preview(
     assert json.loads(capsys.readouterr().out) == preview
     seen = []
     monkeypatch.setattr(
-        command,
+        source_update,
         "apply_project_source_update",
         lambda p, v: seen.append((p, v)) or {"status": "updated"},
     )
@@ -77,7 +78,7 @@ def test_revision_cli_never_overwrites_existing_preview_or_source(
     source = tmp_path / "new.csv"
     source.write_text("raw")
     monkeypatch.setattr(
-        command, "preview_project_source_update", lambda *a, **kw: {"status": "ready"}
+        source_update, "preview_project_source_update", lambda *a, **kw: {"status": "ready"}
     )
     with pytest.raises(ValueError, match="new preview JSON"):
         command.dispatch_project_revision(

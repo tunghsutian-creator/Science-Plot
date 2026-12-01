@@ -8,20 +8,13 @@ from typing import Any
 
 from sciplot_core.cli.value_io import _print_json
 from sciplot_core.foundation.json_io import atomic_write_json
-from sciplot_core.delivery_identity import DELIVERY_IDENTITY, read_delivery_binding, delivery_identity_path
-from sciplot_core.policy import DELIVERY_LAUNCHER
-from sciplot_core.studio_core.delivery_target import _managed_project
-from sciplot_core.studio_core.delivery_recovery import (
-    preview_delivery_recovery,
-    apply_delivery_recovery,
-)
-from sciplot_core.studio_core.source_update import (
-    preview_project_source_update,
-    apply_project_source_update,
-)
 
 
 def revision_project(target: Path) -> Path:
+    from sciplot_core.delivery_identity import DELIVERY_IDENTITY, delivery_identity_path, read_delivery_binding
+    from sciplot_core.policy import DELIVERY_LAUNCHER
+    from sciplot_core.studio_core.delivery_target import _managed_project
+
     path = target.expanduser().resolve()
     if path.name == "plot_request.json":
         path = path.parent
@@ -74,6 +67,9 @@ def dispatch_project_revision(args: Any) -> int | None:
         )
     project = revision_project(args.target)
     from sciplot_core.project_lifecycle.legacy_public_policy import require_public_editable
+
+    from sciplot_core.studio_core.delivery_recovery import apply_delivery_recovery, preview_delivery_recovery
+    from sciplot_core.studio_core.source_update import apply_project_source_update, preview_project_source_update
 
     if args.apply_revision:
         preview = json.loads(
