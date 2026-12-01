@@ -136,7 +136,7 @@ class ProjectSourceResolver:
                               for members in [self.store.location_members[key]]}}
         expectations = selected_expectations(self.snapshot)
         if expectations is not None:
-            value["source_expectations"] = expectations
+            value["source_expectations"] = expectations.to_payload()
         return value
 
 

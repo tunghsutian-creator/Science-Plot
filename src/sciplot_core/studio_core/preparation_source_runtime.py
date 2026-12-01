@@ -98,10 +98,7 @@ def current_preparation_runtime(store: FileProjectStore, snapshot: dict[str, Any
             trees.append(SealedSourceTree(*_current_tree_command(store, snapshot, SourceTreeRead(str(literal), expected))))
         existing = selected_expectations(snapshot)
         if existing is not None and expectations:
-            wanted = {(item.literal, item.source_id, item.sha256) for item in expectations}
-            supplied = {(item["literal"], item["source_id"], item["sha256"]) for item in existing["sources"]}
-            if (existing["mode"] != mode or supplied != wanted
-                    or existing.get("trees", []) != [item.to_payload() for item in trees]):
+            if existing.mode != mode or set(existing.sources) != set(expectations) or existing.trees != tuple(trees):
                 raise ProjectConflict("Ordinary preparation cannot replace a different explicit source selection.")
         context = (nullcontext() if existing is not None or not (expectations or trees) else
                    sealed_source_runtime(store, expectations, generation=generation, trees=trees) if mode == "sealed" else

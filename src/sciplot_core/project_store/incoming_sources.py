@@ -47,25 +47,33 @@ class SourceExpectation:
 
 
 @dataclass(frozen=True)
-class _Selection:
+class SourceSelection:
     project_id: str
     generation: str
     mode: SourceReadMode
     sources: tuple[SourceExpectation, ...]
     trees: tuple[SealedSourceTree, ...] = ()
 
+    def source_at(self, literal: str, version: str | None, identity: str | None) -> SourceExpectation | None:
+        item = next((source for source in self.sources if source.literal == literal), None)
+        if item is not None and (version is not None and version != item.sha256
+                                 or identity is not None and identity != item.source_id):
+            raise ProjectConflict("The requested source identity/version differs from the explicit invocation expectation.")
+        return item
 
-_SELECTED: ContextVar[_Selection | None] = ContextVar("project_source_expectations", default=None)
+    def to_payload(self) -> dict[str, Any]:
+        return {"mode": self.mode, "sources": [item.to_payload() for item in self.sources],
+                **({"trees": [tree.to_payload() for tree in self.trees]} if self.trees else {})}
 
 
-def selected_expectations(snapshot: dict[str, Any]) -> dict[str, Any] | None:
+_SELECTED: ContextVar[SourceSelection | None] = ContextVar("project_source_expectations", default=None)
+
+
+def selected_expectations(snapshot: dict[str, Any]) -> SourceSelection | None:
     selected = _SELECTED.get()
     if selected is None or (selected.project_id, selected.generation) != (snapshot["project_id"], snapshot["generation"]):
         return None
-    payload: dict[str, Any] = {"mode": selected.mode, "sources": [source.to_payload() for source in selected.sources]}
-    if selected.trees:
-        payload["trees"] = [tree.to_payload() for tree in selected.trees]
-    return payload
+    return selected
 
 
 def expectation_trees(value: dict[str, Any]) -> tuple[SealedSourceTree, ...]:
@@ -122,7 +130,7 @@ def source_expectation_scope(snapshot: dict[str, Any], mode: SourceReadMode,
             entry = snapshot["sources"][item.source_id].get(item.sha256)
             if entry is None or entry.get("locator") != item.literal:
                 raise ProjectConflict("A sealed baseline requires its exact registered source version and literal.")
-    token = _SELECTED.set(_Selection(snapshot["project_id"], snapshot["generation"], mode, frozen, sealed_trees))
+    token = _SELECTED.set(SourceSelection(snapshot["project_id"], snapshot["generation"], mode, frozen, sealed_trees))
     try:
         yield
     finally:
@@ -157,29 +165,25 @@ def _verify_file(path: Path, expected: str) -> None:
 
 def resolve_expected_source(store: FileProjectStore, snapshot: dict[str, Any], original: str | Path, *,
                             expected_sha256: str | None, source_id: str | None) -> Path | None:
-    payload = selected_expectations(snapshot)
-    if payload is None:
+    scope = selected_expectations(snapshot)
+    if scope is None:
         return None
-    mode, sources = expectation_payload(payload)
     literal = str(original)
-    matched = next((item for item in sources if item.literal == literal), None)
+    matched = scope.source_at(literal, expected_sha256, source_id)
     if matched is None:
-        tree = resolve_tree_view(store, expectation_trees(payload), original, expected_sha256=expected_sha256,
-                                 sealed=mode == "sealed", generation=snapshot["generation"])
+        tree = resolve_tree_view(store, scope.trees, original, expected_sha256=expected_sha256,
+                                 sealed=scope.mode == "sealed", generation=snapshot["generation"])
         if tree is None:
             return None
         actual, origin, root = tree
         if source_id is not None:
-            member = next((item for item in sources if item.literal == origin), None)
+            member = next((item for item in scope.sources if item.literal == origin), None)
             if (root or member is None or member.source_id != source_id
                     or expected_sha256 is not None and expected_sha256 != member.sha256):
                 raise ProjectConflict("A complete tree cannot invent a scientific file identity or version.")
             _verify_file(actual, member.sha256)
         return actual
-    if (expected_sha256 is not None and expected_sha256 != matched.sha256
-            or source_id is not None and source_id != matched.source_id):
-        raise ProjectConflict("The requested source identity/version differs from the explicit invocation expectation.")
-    actual = (Path(literal) if mode == "incoming" else
+    actual = (Path(literal) if scope.mode == "incoming" else
               store.resolve_source(matched.source_id, matched.sha256, generation=snapshot["generation"]))
     _verify_file(actual, matched.sha256)
     return actual
@@ -188,25 +192,24 @@ def resolve_expected_source(store: FileProjectStore, snapshot: dict[str, Any], o
 def selected_sealed_view(store: FileProjectStore, snapshot: dict[str, Any], actual: Path, *,
                          expected_sha256: str | None = None, source_id: str | None = None) -> Path | None:
     """A candidate can reread/reverse only the selected immutable baseline views."""
-    payload = selected_expectations(snapshot)
-    if payload is None or payload["mode"] != "sealed":
+    scope = selected_expectations(snapshot)
+    if scope is None or scope.mode != "sealed":
         return None
-    _, sources = expectation_payload(payload)
-    for item in sources:
+    for item in scope.sources:
         view = store.root / STORE / "sources" / item.source_id / item.sha256 / Path(item.literal).name
         if actual == view:
             return resolve_expected_source(store, snapshot, item.literal,
                 expected_sha256=expected_sha256, source_id=source_id)
-    tree = resolve_tree_view(store, expectation_trees(payload), actual, expected_sha256=expected_sha256)
+    tree = resolve_tree_view(store, scope.trees, actual, expected_sha256=expected_sha256)
     if tree is None:
         return None
     return resolve_expected_source(store, snapshot, actual, expected_sha256=expected_sha256, source_id=source_id)
 
 
 def literal_sealed_tree(store: FileProjectStore, snapshot: dict[str, Any], actual: Path) -> str | None:
-    payload = selected_expectations(snapshot)
-    if payload is None:
+    scope = selected_expectations(snapshot)
+    if scope is None:
         return None
-    tree = resolve_tree_view(store, expectation_trees(payload), actual,
-                             sealed=payload["mode"] == "sealed", generation=snapshot["generation"])
+    tree = resolve_tree_view(store, scope.trees, actual,
+                             sealed=scope.mode == "sealed", generation=snapshot["generation"])
     return tree[1] if tree is not None else None

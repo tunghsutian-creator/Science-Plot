@@ -20,6 +20,20 @@ class LocatorStore(Protocol):
     def resolve_source(self, source_id: str, version: str) -> Path: ...
 
 
+def registered_member(store: LocatorStore, value: dict[str, Any], literal: str) -> str | None:
+    """Prefer the generation's original locator; also recognize a relocated member."""
+    from .locators import logical_for_literal
+
+    logical = logical_for_literal(value, literal)
+    if logical is not None:
+        return logical
+    try:
+        logical = store.logical_path(Path(literal))
+    except ProjectStoreError:
+        return None
+    return logical if logical in value["files"] else None
+
+
 def resolve_path(store: LocatorStore, original: str | Path, *, expected_sha256: str | None = None,
                  source_id: str | None = None, generation: str | None = None) -> Path:
     import sciplot_core.project_store.locators as locators
@@ -36,26 +50,13 @@ def resolve_path(store: LocatorStore, original: str | Path, *, expected_sha256: 
             owned = directories.owned_view(io, value, Path(literal), expected_sha256=expected_sha256)
         if owned is not None:
             return owned[0]
+        logical = registered_member(store, value, literal)
         if (generation is not None and generation != current["generation"]
                 and source_id is not None and expected_sha256 is not None):
-            logical_source = locators.logical_for_literal(value, literal)
-            if logical_source is None:
-                try:
-                    selected = store.logical_path(Path(literal))
-                    logical_source = selected if selected in value["files"] else None
-                except ProjectStoreError:
-                    pass
-            origin = locators.original_for_logical(value, logical_source) if logical_source else literal
+            origin = locators.original_for_logical(value, logical) if logical else literal
             identity, version, _entry = locators.source_entry(io, value, origin,
                 expected_sha256=expected_sha256, source_id=source_id)
             return _bound_source_view(store, io, current, value, identity, version)
-        logical = locators.logical_for_literal(value, literal)
-        if logical is None:
-            try:
-                candidate = store.logical_path(Path(literal))
-                logical = candidate if candidate in value["files"] else None
-            except ProjectStoreError:
-                pass
         if logical is not None:
             entry = locators.checked_member(io, value, logical, expected_sha256)
             if source_id is not None:
