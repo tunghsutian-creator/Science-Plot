@@ -30,6 +30,7 @@ class BundleStore(Protocol):
 
 
 StoreT = TypeVar("StoreT", bound=BundleStore)
+CapturedT = TypeVar("CapturedT")
 
 
 def _members(fd: int, prefix: str = "") -> set[str]:
@@ -186,7 +187,7 @@ def _capture_bundle(source: Path, candidate: Path) -> dict[str, Any]:
         header = json.loads(raw)
         if not isinstance(header, dict) or header.get("kind") != "sciplot_project_bundle" or header.get("version") != 1:
             raise ProjectStoreError("Unsupported complete project bundle.")
-        locations = _locations(candidate, header)
+        _locations(candidate, header)
         expected = header["members"]
         root_fd = os.open(candidate, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
@@ -200,9 +201,6 @@ def _capture_bundle(source: Path, candidate: Path) -> dict[str, Any]:
                     raise ProjectConflict("The portable bundle file membership changed during copy.")
             if read_file(source_fd, "bundle.json")[0] != raw:
                 raise ProjectConflict("The portable bundle inventory changed during copy.")
-            for key in locations:
-                with directory(root_fd, (".sciplot_resources", key), create=True):
-                    pass
         finally:
             os.close(root_fd)
     finally:
@@ -213,14 +211,34 @@ def _capture_bundle(source: Path, candidate: Path) -> dict[str, Any]:
 def import_bundle(bundle: Path, destination: Path, *,
                   factory: Callable[[Path, Mapping[str, Path | ResourceRoot]], StoreT]) -> StoreT:
     source = Path(bundle).expanduser().resolve(strict=True)
+    store, _ = import_captured_bundle(
+        destination, capture=lambda candidate: (_capture_bundle(source, candidate), None), factory=factory,
+    )
+    return store
+
+
+def import_captured_bundle(
+    destination: Path, *,
+    capture: Callable[[Path], tuple[dict[str, Any], CapturedT]],
+    factory: Callable[[Path, Mapping[str, Path | ResourceRoot]], StoreT],
+) -> tuple[StoreT, CapturedT]:
+    """Restore a complete inventory captured directly into the private candidate's Store."""
     target = _target(destination)
     with TemporaryDirectory(prefix=".sciplot-import-", dir=target.parent) as temporary:
         candidate = Path(temporary) / "project"
         candidate.mkdir(mode=0o700)
-        header = _capture_bundle(source, candidate)
-        _restore(factory(candidate, _locations(candidate, header)), header)
+        header, captured = capture(candidate)
+        locations = _locations(candidate, header)
+        descriptor = os.open(candidate, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            for key in locations:
+                with directory(descriptor, (".sciplot_resources", key), create=True):
+                    pass
+        finally:
+            os.close(descriptor)
+        _restore(factory(candidate, locations), header)
         install_new_delivery(candidate, target)
-    return factory(target, _locations(target, header))
+    return factory(target, _locations(target, header)), captured
 
 
 def _restore(store: BundleStore, header: dict[str, Any]) -> None:

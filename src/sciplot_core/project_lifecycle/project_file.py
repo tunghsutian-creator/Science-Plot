@@ -19,14 +19,15 @@ from pathlib import Path
 import re
 import stat
 from tempfile import TemporaryDirectory, mkstemp
-from typing import IO, BinaryIO, NamedTuple
+from typing import IO, Any, BinaryIO, NamedTuple
 from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile
 
 from sciplot_core.delivery.install import install_new_delivery
 from sciplot_core.foundation.research_destination import require_data_destination
 from sciplot_core.foundation.writer_lease import DirectoryWriterLease, WriterLeaseBusy, WriterLeaseChanged
 from sciplot_core.project_store.errors import ProjectConflict, ProjectRecoveryRequired, ProjectStoreError
-from sciplot_core.project_store.io import parts
+from sciplot_core.project_store.io import STORE, directory, parts
+from sciplot_core.project_store.portable import import_captured_bundle
 from sciplot_core.project_store.repository import FileProjectStore
 
 _HEADER = "bundle.json"
@@ -75,7 +76,7 @@ class _Manifest:
     members: dict[str, tuple[str, int]]
 
 
-def _manifest(raw: bytes) -> _Manifest:
+def _manifest(raw: bytes) -> tuple[_Manifest, dict[str, Any]]:
     value = json.loads(raw)
     if (not isinstance(value, dict) or value.get("kind") != "sciplot_project_bundle"
             or type(value.get("version")) is not int or value["version"] != 1
@@ -96,7 +97,7 @@ def _manifest(raw: bytes) -> _Manifest:
                 or type(entry.get("mode")) is not int or not 0 <= entry["mode"] <= 0o777):
             raise ProjectStoreError("Invalid .sciplot member inventory.")
         members[f"store/{name}"] = (entry["sha256"], entry["size"])
-    return _Manifest(value["project_id"], value["generation"], members)
+    return _Manifest(value["project_id"], value["generation"], members), value
 
 
 def _copy_hash(incoming: IO[bytes], output: BinaryIO | None = None) -> str:
@@ -108,9 +109,28 @@ def _copy_hash(incoming: IO[bytes], output: BinaryIO | None = None) -> str:
     return digest.hexdigest()
 
 
+def _extract_member(member: IO[bytes], store: int, name: str, entry: dict[str, Any]) -> str:
+    # The manifest already verified paths, permissions, declared size and hash syntax.
+    if entry.keys() != {"sha256", "size", "mode"}:
+        raise ProjectConflict("Portable project bytes differ from their complete bundle inventory.")
+    components = parts(name)
+    with directory(store, components[:-1], create=True) as parent:
+        fd = os.open(components[-1], os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW,
+                     entry["mode"], dir_fd=parent)
+        with os.fdopen(fd, "wb") as output:
+            actual = _copy_hash(member, output)
+            os.fchmod(output.fileno(), entry["mode"])
+            output.flush()
+            if os.fstat(output.fileno()).st_size != entry["size"]:
+                raise ProjectStoreError("A .sciplot member has an incorrect size.")
+            os.fsync(output.fileno())
+        os.fsync(parent)
+    return actual
+
+
 def _read_archive(
-    stream: BinaryIO, *, extract: Path | None = None, expected_header: bytes | None = None
-) -> _Manifest:
+    stream: BinaryIO, *, extract: int | None = None, expected_header: bytes | None = None
+) -> tuple[_Manifest, dict[str, Any]]:
     try:
         with ZipFile(stream) as archive:
             infos = {info.filename: info for info in archive.infolist()}
@@ -122,7 +142,7 @@ def _read_archive(
             raw = archive.read(_HEADER)
             if expected_header is not None and raw != expected_header:
                 raise ProjectConflict("The .sciplot candidate manifest differs from the exported Store bundle.")
-            manifest = _manifest(raw)
+            manifest, header = _manifest(raw)
             if infos.keys() != manifest.members.keys() | {_HEADER}:
                 raise ProjectStoreError("The .sciplot archive does not match its manifest inventory.")
             for name, (sha, size) in manifest.members.items():
@@ -132,15 +152,11 @@ def _read_archive(
                     if extract is None:
                         actual = _copy_hash(member)
                     else:
-                        target = extract / name
-                        target.parent.mkdir(parents=True, exist_ok=True)
-                        with target.open("xb") as output:
-                            actual = _copy_hash(member, output)
+                        relative = name.removeprefix("store/")
+                        actual = _extract_member(member, extract, relative, header["members"][relative])
                 if actual != sha:
                     raise ProjectStoreError("A .sciplot member differs from its manifest hash.")
-            if extract is not None:
-                (extract / _HEADER).write_bytes(raw)
-            return manifest
+            return manifest, header
     except (BadZipFile, UnicodeError, json.JSONDecodeError, NotImplementedError, EOFError, FileExistsError) as exc:
         raise ProjectStoreError("Invalid or incomplete .sciplot archive.") from exc
 
@@ -229,7 +245,7 @@ def _candidate(
     with TemporaryDirectory(prefix="sciplot-capture-") as temporary:
         bundle = store.export_bundle(Path(temporary) / "bundle")
         raw = (bundle / _HEADER).read_bytes()
-        manifest = _manifest(raw)
+        manifest, _ = _manifest(raw)
         if manifest.generation != generation or project_id not in (None, manifest.project_id):
             raise ProjectConflict("The captured Store does not match the accepted project and generation.")
         fd, name = mkstemp(prefix=".sciplot-save-", dir=path.parent)
@@ -379,13 +395,22 @@ def open_project_file(path: Path, *, workspace_parent: Path | None = None) -> It
     target = _path(path)
     with TemporaryDirectory(prefix="sciplot-open-", dir=workspace_parent) as temporary:
         root = Path(temporary)
-        with TemporaryDirectory(prefix="extract-", dir=root) as stage:
+        def capture(candidate: Path) -> tuple[dict[str, Any], tuple[_Manifest, _FileVersion]]:
             with _regular_file(target) as stream:
                 version = _fingerprint(stream)
-                manifest = _read_archive(stream, extract=Path(stage))
+                descriptor = os.open(candidate, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+                try:
+                    with directory(descriptor, (STORE,), create=True) as members:
+                        manifest, header = _read_archive(stream, extract=members)
+                finally:
+                    os.close(descriptor)
                 if version.identity != _identity(os.fstat(stream.fileno())):
                     raise ProjectConflict("The .sciplot file changed during extraction.")
-            store = FileProjectStore.import_bundle(Path(stage), root / "project")
+            return header, (manifest, version)
+
+        store, (manifest, version) = import_captured_bundle(
+            root / "project", capture=capture, factory=lambda folder, locations: FileProjectStore(folder, locations=locations),
+        )
         session = ProjectFileSession(target, store, manifest, version)
         try:
             yield session
