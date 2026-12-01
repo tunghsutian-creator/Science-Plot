@@ -61,3 +61,25 @@ def test_prepared_save_refuses_changed_plan_before_publication(tmp_path):
         save_prepared_project(request_path)
     assert refused.value.reason_code == "managed_source_changed"
     assert not archive.exists()
+
+
+@pytest.mark.parametrize("axis,label", [
+    ("y", "Loss modulus (Pa)"),
+    ("x", "Angular frequency (rad/s)"),
+    ("x", "My horizontal variable (rad/s)"),
+])
+def test_prepared_save_rejects_wrong_or_unidentified_scientific_axis(tmp_path, axis, label):
+    plan, source, _ = _case(tmp_path / "original")
+    plan["figures"][1]["panels"][0][axis + "_label"] = label
+    from pathlib import Path
+    path = Path(source["path"])
+    path.write_text(json.dumps(plan))
+    archive = tmp_path / "never.sciplot"
+    request_path = tmp_path / "request.json"
+    request_path.write_text(json.dumps({"version": 1, "project_file": str(archive), "prepared_plan": str(path),
+        "prepared_plan_sha256": sha256(path.read_bytes()).hexdigest(),
+        "figure_ids": ["Fixed210", "Master"], "idempotency_key": "wrong-axis"}))
+    with pytest.raises(EngineError) as refused:
+        save_prepared_project(request_path)
+    assert refused.value.reason_code == "prepared_tts_trace_unsupported"
+    assert refused.value.repair["axis"] == axis and not archive.exists()

@@ -10,6 +10,11 @@ PREPARED_TTS_RULE = "rheology_tts_prepared"
 PREPARED_TTS_ROLES = ("measured_curve", "master_points")
 
 
+def prepared_tts_quantities(role: str) -> dict[str, str]:
+    return {"x": "reduced_angular_frequency" if role == "master_points" else "angular_frequency",
+            "y": "storage_modulus"}
+
+
 def prepared_tts_reference(provenance: dict[str, Any]) -> dict[str, Any] | None:
     return provenance.get("prepared_tts")
 

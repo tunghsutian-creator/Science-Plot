@@ -10,7 +10,7 @@ from sciplot_core.data_mapping.original_tables import original_rows, read_origin
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.foundation.source_locations import resolve_source_path
 from sciplot_core.plot_document.prepared_tts import (
-    PREPARED_TTS_ROLES, PREPARED_TTS_RULE as PREPARED_TTS_RULE, prepared_tts_reference,
+    PREPARED_TTS_ROLES, PREPARED_TTS_RULE as PREPARED_TTS_RULE, prepared_tts_quantities, prepared_tts_reference,
 )
 from sciplot_core.source_tables.read_session import with_table_reads
 
@@ -37,6 +37,36 @@ def _plan(source: dict[str, Any]) -> dict[str, Any]:
     return cast(dict[str, Any], plan)
 
 
+def _check_axis_identity(figure: dict[str, Any], panel: dict[str, Any]) -> None:
+    from sciplot_core.semantic_sources.paired_curve_table_metadata import header_quantity_text
+    from sciplot_core.source_inspection.semantic_evidence import _quantity
+
+    roles = {item.get("role") for item in panel["series"]}
+    if len(roles) != 1 or not roles.issubset(PREPARED_TTS_ROLES):
+        _unsupported("Choose one supported measured or shifted role per editable TTS figure.", figure_id=figure["id"])
+    role, = roles
+    required = prepared_tts_quantities(role)
+    reduced = role == "master_points"
+    quantity = {"storage_modulus_reduced_Pa" if reduced else "storage_modulus_Pa", required["y"]}
+    basis = {"temperature_reduced_master_coordinates"} if reduced else {
+        "original_210C_acquisition", "original_temperature_acquisition"}
+    labels = {axis: panel[axis + "_label"] for axis in ("x", "y")}
+    observed = {axis: _quantity(label) for axis, label in labels.items()}
+    x_token = header_quantity_text(labels["x"]).strip().casefold()
+    if x_token in {"reduced angular frequency", "reduced frequency", "shifted angular frequency", "shifted frequency"}:
+        observed["x"] = "reduced_angular_frequency"
+    if (("quantity" in figure and figure["quantity"] not in quantity)
+            or (observed["y"] is not None and observed["y"] != required["y"])
+            or (observed["y"] is None and figure.get("quantity") not in quantity)):
+        _unsupported("The declared Y quantity must agree with the original storage modulus Gp.",
+                     figure_id=figure["id"], panel_id=panel["id"], axis="y", declared=labels["y"])
+    if (("data_basis" in figure and figure["data_basis"] not in basis)
+            or (observed["x"] is not None and observed["x"] != required["x"])
+            or (observed["x"] is None and figure.get("data_basis") not in basis)):
+        _unsupported("The declared X basis must agree with the measured or shifted frequency role.",
+                     figure_id=figure["id"], panel_id=panel["id"], axis="x", declared=labels["x"])
+
+
 def _series(plan: dict[str, Any], figure_id: str) -> dict[tuple[str, str], dict[str, Any]]:
     from sciplot_core.rheology_tts_style import prepared_series_id
 
@@ -48,6 +78,7 @@ def _series(plan: dict[str, Any], figure_id: str) -> dict[tuple[str, str], dict[
                for axis, unit in (("x", "rad/s"), ("y", "Pa"))):
         _unsupported("Editable TTS currently requires the prepared axis declarations (rad/s) and (Pa).",
                      figure_id=figure_id, panel_id=panel["id"])
+    _check_axis_identity(matches[0], panel)
     return {(panel["id"], prepared_series_id(index)): series for index, series in enumerate(panel["series"])}
 
 
