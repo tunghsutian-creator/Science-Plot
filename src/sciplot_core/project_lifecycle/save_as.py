@@ -116,21 +116,22 @@ def _capture(owner: "ProjectApplication", plot: Path, destination: Path, plot_id
         return _Captured(token, document, binding["ir_hash"], project_id, content, tuple(raw))
 
 
-def _attachment(store: FileProjectStore, project_id: str, key: str) -> Attachment:
+def _attachment(store: FileProjectStore, project_id: str, key: str, figure_id: str | None) -> Attachment:
     identity = attachment_id(project_id, key)
     root = store.root / ".sciplot_semantic" / identity
     output = store.root / STORE / "semantic-derived" / identity / "output"
     plot_id = "plot:" + digest([project_id, key])[:24]
-    return Attachment(store, entry_for(store, key=key, figure_id=plot_id, origin=root,
+    return Attachment(store, entry_for(store, key=key, figure_id=figure_id or plot_id, origin=root,
                                        plot_id=plot_id, managed_output=str(output)))
 
 
 def prepare_forked_member(
     store: FileProjectStore, snapshot: dict[str, Any], key: str,
     captured: _Captured, sources: tuple[PreparedSource, ...], *, capabilities: dict[str, Any] | None,
+    figure_id: str | None = None,
 ) -> tuple[Attachment, dict[str, Any], dict[str, bytes | None]]:
     """Build one independent current revision, without publishing it."""
-    attachment = _attachment(store, snapshot["project_id"], key)
+    attachment = _attachment(store, snapshot["project_id"], key, figure_id)
     if snapshot["project_id"] == captured.project_id or attachment.entry["plot_id"] == captured.revision.plot_id:
         raise EngineError("save_as_identity_conflict", "The new file must receive a different project and plot identity.")
     document = seal_document({**captured.document, "plot_id": attachment.entry["plot_id"], "revision": 0})
