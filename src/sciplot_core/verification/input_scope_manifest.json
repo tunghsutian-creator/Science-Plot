@@ -10440,7 +10440,15 @@
       "tests/test_prepared_tts_project.py::test_prepared_save_as_preserves_figure_names_but_not_plot_handles_or_history",
       "tests/test_prepared_tts_project.py::test_prepared_save_rejects_wrong_or_unidentified_scientific_axis[x-Angular frequency (rad/s)]",
       "tests/test_prepared_tts_project.py::test_prepared_save_rejects_wrong_or_unidentified_scientific_axis[x-My horizontal variable (rad/s)]",
-      "tests/test_prepared_tts_project.py::test_prepared_save_rejects_wrong_or_unidentified_scientific_axis[y-Loss modulus (Pa)]"
+      "tests/test_prepared_tts_project.py::test_prepared_save_rejects_wrong_or_unidentified_scientific_axis[y-Loss modulus (Pa)]",
+      "tests/test_mechanical_workflow_bundle.py::test_bundle_verification_failure_restores_previous_generation",
+      "tests/test_project_file.py::test_archive_restores_declared_member_modes_without_directory_recapture",
+      "tests/test_project_file_intent.py::test_archive_plan_rejects_a_diverged_copy_but_not_a_sibling_edit",
+      "tests/test_project_store_read_windows.py::test_exact_cold_source_view_uses_one_fresh_read_and_falls_back_only_for_absence",
+      "tests/test_project_store_read_windows.py::test_managed_attached_fingerprint_scopes_sealed_role_reads_but_not_the_next_call",
+      "tests/test_project_store_read_windows.py::test_regular_source_inspection_enters_the_store_once_and_observes_new_input_bytes",
+      "tests/test_workflow_figure_plan_spine.py::test_frequency_publish_preserves_dangling_figures_link_on_rename_failure[False]",
+      "tests/test_workflow_figure_plan_spine.py::test_frequency_publish_preserves_dangling_figures_link_on_rename_failure[True]"
     ],
     "private": [
       "tests/test_delivery_recovery_native.py::test_visible_native_style_recovery_then_normal_project_delivery",
@@ -20663,7 +20671,15 @@
       "tests/test_prepared_tts_project.py::test_prepared_save_as_preserves_figure_names_but_not_plot_handles_or_history",
       "tests/test_prepared_tts_project.py::test_prepared_save_rejects_wrong_or_unidentified_scientific_axis[x-Angular frequency (rad/s)]",
       "tests/test_prepared_tts_project.py::test_prepared_save_rejects_wrong_or_unidentified_scientific_axis[x-My horizontal variable (rad/s)]",
-      "tests/test_prepared_tts_project.py::test_prepared_save_rejects_wrong_or_unidentified_scientific_axis[y-Loss modulus (Pa)]"
+      "tests/test_prepared_tts_project.py::test_prepared_save_rejects_wrong_or_unidentified_scientific_axis[y-Loss modulus (Pa)]",
+      "tests/test_mechanical_workflow_bundle.py::test_bundle_verification_failure_restores_previous_generation",
+      "tests/test_project_file.py::test_archive_restores_declared_member_modes_without_directory_recapture",
+      "tests/test_project_file_intent.py::test_archive_plan_rejects_a_diverged_copy_but_not_a_sibling_edit",
+      "tests/test_project_store_read_windows.py::test_exact_cold_source_view_uses_one_fresh_read_and_falls_back_only_for_absence",
+      "tests/test_project_store_read_windows.py::test_managed_attached_fingerprint_scopes_sealed_role_reads_but_not_the_next_call",
+      "tests/test_project_store_read_windows.py::test_regular_source_inspection_enters_the_store_once_and_observes_new_input_bytes",
+      "tests/test_workflow_figure_plan_spine.py::test_frequency_publish_preserves_dangling_figures_link_on_rename_failure[False]",
+      "tests/test_workflow_figure_plan_spine.py::test_frequency_publish_preserves_dangling_figures_link_on_rename_failure[True]"
     ],
     "comprehensive": [
       "tests/test_annotation_operations_native.py::test_initial_crop_can_be_reviewed_and_exported_without_regeneration",
