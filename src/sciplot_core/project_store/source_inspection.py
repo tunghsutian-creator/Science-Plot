@@ -9,9 +9,9 @@ from typing import Any
 from . import commands, directories, locators, state
 from .errors import ProjectConflict, ProjectStoreError, ProjectSourceVersionMismatch
 from .io import StoreIO, directory, parts, read_file, sha
-from .incoming_sources import expectation_payload, expectation_trees, selected_expectations
+from .incoming_sources import selected_expectations
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
-from .paths import LocatorStore
+from .paths import LocatorStore, registered_member
 from .root_bindings import require as require_roots
 from .source_tree_io import observe
 from .repository import FileProjectStore
@@ -25,13 +25,12 @@ class SourceFileObservation:
 
 
 def _scoped_parent(value: dict[str, Any], literal: Path) -> bool:
-    payload = selected_expectations(value)
-    if payload is None:
+    scope = selected_expectations(value)
+    if scope is None:
         return False
-    _, sources = expectation_payload(payload)
-    return (any(Path(item.literal).is_relative_to(literal) for item in sources)
+    return (any(Path(item.literal).is_relative_to(literal) for item in scope.sources)
             or any(literal.is_relative_to(item.tree.locator) or Path(item.tree.locator).is_relative_to(literal)
-                   for item in expectation_trees(payload)))
+                   for item in scope.trees))
 
 
 def inspect_invocation_file(store: LocatorStore, original: str | Path, *, expected_sha256: str | None = None,
@@ -54,13 +53,12 @@ def inspect_invocation_tree(store: FileProjectStore, original: str | Path, *,
     with store._locked() as (io, current):
         value = state.reachable(io, current, generation) if generation else current
         require_roots(io, current)
-        payload = selected_expectations(value)
-        if payload is None:
+        scope = selected_expectations(value)
+        if scope is None:
             return None
-        mode, _sources = expectation_payload(payload)
         literal = Path(original).expanduser().absolute()
-        for item in expectation_trees(payload):
-            actual = item.view(store) if mode == "sealed" else item.live(store, generation=value["generation"])
+        for item in scope.trees:
+            actual = item.view(store) if scope.mode == "sealed" else item.live(store, generation=value["generation"])
             if literal not in {Path(item.tree.locator), actual}:
                 continue
             # live()/view() already verified the exact admitted origin or bound
@@ -96,20 +94,16 @@ def physical_file(path: Path, expected_sha256: str | None = None) -> SourceFileO
 
 def _invocation_file(io: StoreIO, value: dict[str, Any], literal: Path,
                      expected: str | None, source_id: str | None) -> SourceFileObservation | None:
-    payload = selected_expectations(value)
-    if payload is None:
+    scope = selected_expectations(value)
+    if scope is None:
         return None
-    mode, sources = expectation_payload(payload)
-    selected = next((item for item in sources if item.literal == str(literal)), None)
+    selected = scope.source_at(str(literal), expected, source_id)
     if selected is None:
         if any(literal.is_relative_to(item.tree.locator) or Path(item.tree.locator).is_relative_to(literal)
-               for item in expectation_trees(payload)):
+               for item in scope.trees):
             raise ProjectStoreError("Read-only query requires explicit file facts for an invocation tree.")
         return None
-    if (expected is not None and expected != selected.sha256
-            or source_id is not None and source_id != selected.source_id):
-        raise ProjectConflict("The requested source identity/version differs from the explicit invocation expectation.")
-    if mode == "incoming":
+    if scope.mode == "incoming":
         with io.validation_fence():
             return physical_file(literal, selected.sha256)
     entry = value["sources"].get(selected.source_id, {}).get(selected.sha256)
@@ -132,14 +126,7 @@ def inspect_file(store: LocatorStore, original: str | Path, *, expected_sha256: 
             expected_sha256=expected_sha256, source_id=source_id)
         if cached is not None:
             literal = Path(cached[1])
-        logical = locators.logical_for_literal(value, str(literal))
-        if logical is None:
-            try:
-                actual = store.logical_path(literal)
-            except ProjectStoreError:
-                actual = None
-            if actual is not None and actual in value["files"]:
-                logical = actual
+        logical = registered_member(store, value, str(literal))
         if generation is not None and generation != current["generation"] and source_id is not None and expected_sha256 is not None:
             origin = locators.original_for_logical(value, logical) if logical else str(literal)
             _identity, version, entry = locators.source_entry(io, value, origin,
@@ -175,21 +162,14 @@ def inspect_tree(store: LocatorStore, original: str | Path, *, generation: str |
         value = state.reachable(io, current, generation) if generation else current
         require_roots(io, current)
         literal = Path(original).expanduser().absolute()
-        payload = selected_expectations(value)
-        if payload is not None:
+        scope = selected_expectations(value)
+        if scope is not None:
             explicit = _invocation_file(io, value, literal, None, None)
             if explicit is not None:
                 return canonical_json_sha256({"kind": "file", "content_sha256": explicit.sha256}, allow_nan=False)
             if _scoped_parent(value, literal):
                 raise ProjectStoreError("Invocation file scope cannot be replaced by the parent source directory.")
-        logical = locators.logical_for_literal(value, str(literal))
-        if logical is None:
-            try:
-                actual = store.logical_path(literal)
-            except ProjectStoreError:
-                actual = None
-            if actual is not None and actual in value["files"]:
-                logical = actual
+        logical = registered_member(store, value, str(literal))
         if logical is not None:
             entry = locators.checked_member(io, value, logical, None)
             return canonical_json_sha256({"kind": "file", "content_sha256": entry["sha256"]}, allow_nan=False)
