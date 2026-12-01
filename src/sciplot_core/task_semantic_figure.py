@@ -249,6 +249,8 @@ def _compose(state: dict[str, Any], records: list[dict[str, Any]], sources: list
         label = "Temperature" if temperature else (intent.get("labels", [])[index] if index < len(intent.get("labels", [])) else record.get("label", record["sample"]))
         line = {"id": identifier + ":line", "type": "line", "style": {"line_color": "#888888", "line_style": "dash"} if temperature else {}}
         display = intent.get("display", {})
+        if "line_width_pt" in display:
+            line["style"]["line_width_pt"] = display["line_width_pt"]
         if not temperature and display.get("interpolation"):
             line["interpolation"] = deepcopy(display["interpolation"])
         marks = [line]
