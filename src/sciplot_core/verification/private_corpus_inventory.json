@@ -7,9 +7,9 @@
   "collection_audit": {
     "version": 1,
     "static_review_complete": true,
-    "nodeid_count": 10612,
-    "nodeids_sha256": "7bc003a8502162b0da9bdd90543705469c3a48d759de929703ddfe709fbeabcb",
-    "test_sources_sha256": "356711bdb3442273af34ba7dc25d568e2fa29d24a46bed427f3187e39c0398b9",
+    "nodeid_count": 10613,
+    "nodeids_sha256": "7601ea3f3b389bdf84d9cfb8c6e435a08dc653983edf66ca8b45a27be2b04451",
+    "test_sources_sha256": "e1b06c823e32ae1b41b9386cf51a72ede66e216132fc88593879c0398ec25736",
     "test_source_count": 679,
     "candidate_nodeids": [
       "tests/test_plot_template_native.py::test_legacy_paired_template_reauthored_as_managed_preserves_data_and_styles",
@@ -5928,7 +5928,8 @@
       "tests/test_task_comparisons.py::test_cli_selection_reports_saved_result_when_overview_replace_fails",
       "tests/test_task_groups.py::test_cli_group_resume_reports_committed_work_when_overview_replace_fails",
       "tests/test_task_saved_work.py::test_standalone_saved_work_finds_bound_source_without_selecting_unrelated_figures",
-      "tests/test_task_semantic_creation.py::test_ordinary_xy_keeps_exact_data_for_line_only_sparse_and_default_markers"
+      "tests/test_task_semantic_creation.py::test_ordinary_xy_keeps_exact_data_for_line_only_sparse_and_default_markers",
+      "tests/test_performance_comparison.py::test_grouped_scatter_plan_binds_legend_series_not_replicate_metadata"
     ],
     "synthetic_candidates": [
       {
@@ -28938,6 +28939,10 @@
       {
         "nodeid": "tests/test_task_semantic_creation.py::test_ordinary_xy_keeps_exact_data_for_line_only_sparse_and_default_markers",
         "reason": "Generated small XY data and inspected native presentation only; no retained private scientific inputs."
+      },
+      {
+        "nodeid": "tests/test_performance_comparison.py::test_grouped_scatter_plan_binds_legend_series_not_replicate_metadata",
+        "reason": "Generated temporary comparative metric and XY tables test routing and explicit series/metric binding; no retained private scientific inputs."
       }
     ],
     "review_method": "2026-11-10: actual unfiltered collect-only confirmed 10236 unique nodes, 9740 focused and 496 comprehensive, zero test reports and unchanged Python inputs. Thirty-six added storage lifecycle and changed-runner controls use generated data only and are public-focused. Eighteen unchanged registered Python fixture helpers were adopted by original SHA; no raw or golden data was copied. All 165 private cases, 210 dependencies, 23 directory roles, 111 historical duties and remaining full/scientific access obligations are retained. Static disposition is not full execution or scientific acceptance. 2026-11-10 storage closure: actual zero-body unfiltered10342-node collection,81 additive generated public-focused cases, original tiers/private dependencies/duties retained. Synthetic host providers isolate unit paths; production has no test-environment placement exemption. Static review is not full/private scientific acceptance. 2026-11-10 CI workspace correction: original10342 full collection plus complete11-node policy-module collection gives10345, three additive generated focused allocator controls. The actual unchanged12-node staged native preflight must freshly confirm full scope before any body; no historical node, tier or scientific duty removed. 2026-11-10 callback migration closure: complete50-node collection for four consumer modules remains exact (49 original focused bodies PASS,one original comprehensive deselected). Five test doubles explicitly accept their real namespace parameter and check containment; no production code,scientific assertion,node,tier,dependency or duty change. Only current test-byte binding changes; earlier c29112-node receipt remains historical under its own SHA. 2026-11-10 public capture carrier consumer: the actual guarded child now receives build_check_spec prepared environment; dropping only the workspace carrier is explicitly refused in the same original node. Thirty unchanged module node IDs, no production guard,scientific assertion,scope classification or dependency change. Previous5299705 successful bodies and one failure remain historical,not a new-SHA pass. 2026-11-11 targeted correctness remediation: actual unfiltered 10370-node collection, zero executed bodies, 25 additive generated public-focused controls. Original private cases, dependencies, tiers, and responsibilities remain unchanged. Static test-byte binding only; no new full-suite or scientific acceptance claim. 2026-11-16: unfiltered collect-only confirmed 10372 nodes, zero bodies, two new generated public-focused worksheet controls. Existing tiers, private dependencies and scientific responsibilities unchanged.",
