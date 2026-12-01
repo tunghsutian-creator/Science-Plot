@@ -3,24 +3,17 @@
 from __future__ import annotations
 
 import json
-import mimetypes
 import os as os
 import zipfile as zipfile
 from pathlib import Path
 from typing import Any
 from sciplot_core.foundation.json_values import json_safe
 from sciplot_core.foundation.path_names import safe_filename
-from sciplot_core._paths import resolved_path_is_within
 from sciplot_core.assisted_cleanup import (
     CLEANUP_REQUEST_FILENAME,
     write_cleanup_request,
 )
-from sciplot_core.launchers import (
-    PROJECT_EXPORT_LAUNCHER,
-    inspect_project_export_command,
-)
 
-from .path_security import _resolve_path_within_root
 from .archive_storage import _write_zip_snapshot_unlocked
 from sciplot_core.project_manifest import (
     locked_intake_project_manifest,
@@ -97,128 +90,3 @@ def _write_render_failure_cleanup_request(
         provider="codex",
     )
     return str(cleanup_request)
-
-
-def _project_dir_fromslug(output_root: Path, project_slug: str) -> Path:
-    safe_slug = safe_filename(project_slug)
-    project_dir = (output_root.expanduser().resolve() / safe_slug).resolve()
-    if not resolved_path_is_within(project_dir, output_root):
-        raise PermissionError("Project path is outside the configured output root.")
-    return project_dir
-
-
-def _artifact_info(
-    path: Path,
-    *,
-    authorized_root: Path | None = None,
-) -> dict[str, Any]:
-    display_path = path
-    authorized = True
-    if authorized_root is not None:
-        try:
-            display_path = _resolve_path_within_root(
-                path,
-                root=authorized_root,
-                require_regular_file=False,
-            )
-        except (FileNotFoundError, OSError, PermissionError, RuntimeError, ValueError):
-            authorized = False
-    artifact_stat = None
-    if authorized:
-        try:
-            display_path = _resolve_path_within_root(
-                display_path,
-                root=authorized_root or display_path.parent,
-                require_regular_file=True,
-            )
-            artifact_stat = display_path.stat()
-        except (FileNotFoundError, OSError, PermissionError, RuntimeError, ValueError):
-            artifact_stat = None
-    exists = artifact_stat is not None
-    return {
-        "exists": exists,
-        "path": str(display_path) if authorized else "",
-        "name": path.name,
-        "size_bytes": artifact_stat.st_size if artifact_stat is not None else 0,
-        "mtime_ns": artifact_stat.st_mtime_ns if artifact_stat is not None else 0,
-        "content_type": mimetypes.guess_type(path.name)[0]
-        or "application/octet-stream",
-
-    }
-
-
-def _download_info(path: Path, *, authorized_root: Path) -> dict[str, Any]:
-    try:
-        safe_path = _resolve_path_within_root(
-            path,
-            root=authorized_root,
-            require_regular_file=True,
-        )
-        download_stat = safe_path.stat()
-    except (FileNotFoundError, OSError, PermissionError, RuntimeError, ValueError):
-        safe_path = path
-        download_stat = None
-    exists = download_stat is not None
-    return {
-        "exists": exists,
-        "path": str(safe_path) if exists else "",
-        "name": path.name,
-        "size_bytes": download_stat.st_size if download_stat is not None else 0,
-        "mtime_ns": download_stat.st_mtime_ns if download_stat is not None else 0,
-        "content_type": mimetypes.guess_type(path.name)[0]
-        or "application/octet-stream",
-    }
-
-
-def _project_package_info(project_dir: Path, *, project_slug: str) -> dict[str, Any]:
-    command = inspect_project_export_command(project_dir)
-    export_edited_launcher = project_dir / PROJECT_EXPORT_LAUNCHER
-    export_edited_launcher_info = _artifact_info(
-        export_edited_launcher,
-        authorized_root=project_dir,
-    )
-    export_edited_launcher_info["executable"] = bool(
-        export_edited_launcher_info["exists"]
-        and (export_edited_launcher.stat().st_mode & 0o111)
-    )
-    studio_documents = [
-        _artifact_info(
-            path,
-            authorized_root=project_dir,
-        )
-        for path in sorted((project_dir / "studio").glob("*.vsz"))
-    ]
-    sciplot_manifests = [
-        _artifact_info(
-            path,
-            authorized_root=project_dir,
-        )
-        for path in sorted(project_dir.glob("*.sciplot.json"))
-    ]
-    zip_path = project_dir.parent / safe_filename(f"{project_slug}.zip")
-    zip_info = _download_info(zip_path, authorized_root=project_dir.parent)
-    studio_complete = bool(
-        command["safe"] is True
-        and export_edited_launcher_info["exists"]
-        and export_edited_launcher_info["executable"]
-        and studio_documents
-        and all(item["exists"] for item in studio_documents)
-    )
-    return {
-        "kind": "sciplot_project_package_status",
-        "complete": bool(
-            studio_complete
-            and (project_dir / "plot_request.json").is_file()
-            and sciplot_manifests
-            and all(item["exists"] for item in sciplot_manifests)
-            and zip_info["exists"]
-        ),
-        "headless_export_command": json_safe(command),
-        "studio": {
-            "export_edited_launcher": export_edited_launcher_info,
-            "documents": studio_documents,
-            "complete": studio_complete,
-        },
-        "sciplot_manifests": sciplot_manifests,
-        "zip": zip_info,
-    }

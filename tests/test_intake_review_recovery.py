@@ -250,7 +250,6 @@ def test_current_export_failure_never_reuses_stale_intervention_output(
     tmp_path: Path, monkeypatch
 ) -> None:
     from sciplot_core.intake import run
-    from sciplot_core.intake.status import intake_project_status
 
     project = tmp_path / "project"
     stale = project / "runs" / "run_001"
@@ -292,7 +291,6 @@ def test_current_export_failure_never_reuses_stale_intervention_output(
     assert result["last_run"]["output"] != str(stale)
     assert result["last_run"]["failure_kind"] == "execution_error"
     assert result["last_run"]["needs_assisted_cleanup"] is False
-    assert intake_project_status(project)["needs_assisted_cleanup"] is False
     assert json.loads((stale / "manifest.json").read_text())["ready_to_use"] is True
 
 
