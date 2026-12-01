@@ -377,3 +377,67 @@ def test_save_as_refuses_invalid_asset_inventory(tmp_path, invalid):
         save_project_file_as(original, refused, **_save_as_target(original))
     assert rejected.value.reason_code == "project_file_save_as_unsupported"
     assert not refused.exists() and original.read_bytes() == before
+
+
+@pytest.mark.comprehensive
+def test_save_as_after_committed_series_preserves_both_sealed_sources(tmp_path):
+    from contextlib import closing
+    from shutil import copyfile
+
+    from sciplot_core.plot_engine.content_store import resolve_document_content
+    from sciplot_core.plot_engine.service import PlotService
+    from sciplot_core.plot_protocol.rpc import invoke
+    from sciplot_core.project_lifecycle.context import repository_scope
+    from test_project_file_add_series import _request, _source
+
+    folder = tmp_path.resolve()
+    original, figures, [original_source] = _seal_archive(folder, count=1)
+    plot_id = figures[0]["plot_id"]
+    incoming = _source(folder)
+    incoming_bytes = incoming.read_bytes()
+    with closing(PlotService()) as service:
+        opened = service.open(original, plot_id)
+        args = {"target": str(original), "request": _request(opened, incoming, sheet="Measured")}
+        planned = invoke(service, "project.file-add-series", args)
+        result = invoke(service, "project.file-add-series", {**args, "request": planned["apply_request"]})
+        assert result["saved"] and result["revision"] == 1
+    incoming.unlink()
+    original_bytes = original.read_bytes()
+    copied = folder / "both curves.sciplot"
+    committed_hash = result["scientific_hash"]
+    expected = {"expected_project_id": result["project_id"], "expected_generation": result["generation"]}
+    result = _cli("project", "save-as-file", original, "--project-id", expected["expected_project_id"],
+                  "--expected-generation", expected["expected_generation"], "--out", copied)
+    [figure] = result["figures"]
+    assert figure["plot_id"] != plot_id and figure["revision"] == 0
+    reopened = _cli("plot", "open", copied, "--figure", figure["plot_id"], "--scope", "summary", "--direct")
+    assert reopened["project_id"] == result["project_id"] != opened["project_id"]
+    assert reopened["scientific_hash"] == committed_hash != opened["scientific_hash"]
+    with project_file_figure(copied, figure["plot_id"]) as (session, owner, document):
+        with repository_scope(owner), owner.query_scope(owner.attachment.root):
+            content = resolve_document_content(owner.attachment.root, document)
+        layers = figure_spec(content)["views"][0]["layers"]
+        datasets = content["scientific"]["provenance"]["datasets"]
+        assert [{axis: datasets[layer["dataset_id"]]["columns"][layer["mappings"][axis]]["values"]
+                 for axis in ("x", "y")} for layer in layers] == [
+            {"x": [66., 61., 53.], "y": [-.023, 0., -.016]},
+            {"x": [50., 51., 53., 56.], "y": [-.9, .2, None, .4]},
+        ]
+        snapshot = session.store.snapshot()
+        assert {session.store.resolve_source(identity, version).read_bytes()
+                for identity, versions in snapshot["sources"].items() for version in versions} == {
+            original_source, incoming_bytes,
+        }
+
+    altered = folder / "altered before evidence.sciplot"
+    copyfile(original, altered)
+    with project_file_read_session(altered) as session:
+        [name] = [name for name in session.opened_member_hashes() if name.endswith("/before.png")]
+        (session.store.root / ".sciplot_store" / name).write_bytes(b"not the transaction's recorded before image")
+        session.save(expected_generation=session.opened_generation)
+    refused = folder / "must not appear.sciplot"
+    altered_bytes = altered.read_bytes()
+    with pytest.raises(EngineError) as unbound:
+        save_project_file_as(altered, refused, **expected)
+    assert unbound.value.reason_code == "project_file_save_as_unsupported" and not refused.exists()
+    assert original.read_bytes() == original_bytes and altered.read_bytes() == altered_bytes

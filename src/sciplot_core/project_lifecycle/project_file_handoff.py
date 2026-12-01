@@ -14,7 +14,7 @@ from .attached_repository import AttachedProjectRepository
 from .context import repository_scope, transaction_path
 from .contracts import RevisionToken
 from .errors import EngineError
-from .journal_identity import saved_command
+from .journal_identity import is_archive_series_command, saved_command
 from .project_file_summary import project_file_figure
 
 if TYPE_CHECKING:
@@ -43,18 +43,8 @@ def _has_deferred_export(owner: AttachedProjectRepository, root: Path) -> bool:
         command = saved_command(tx)
         if command is None or transaction_path(root, command.idempotency_key) != journal:
             return False
-        if command.kind != "intent":
-            changes = command.business_payload.get("changes", [])
-            if (command.kind != "patch" or re.fullmatch(r"archive-series:[a-f0-9]{64}", command.idempotency_key) is None
-                    or len(changes) != 1):
-                return False
-            change = changes[0]
-            replacement = change.get("value")
-            if change.get("property") != "source.append" and not (
-                    change.get("property") == "source.sha256" and isinstance(replacement, dict)
-                    and isinstance(replacement.get("replacement_path"), str)
-                    and Path(replacement["replacement_path"]).is_absolute()):
-                return False
+        if command.kind != "intent" and not is_archive_series_command(command):
+            return False
         fallback_ir = owner.read(path)["export"].get("ir_hash")
         if not isinstance(fallback_ir, str):
             return False
