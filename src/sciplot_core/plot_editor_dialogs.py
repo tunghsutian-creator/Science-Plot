@@ -7,7 +7,7 @@ from hashlib import sha256
 from math import isfinite
 from pathlib import Path
 from subprocess import SubprocessError
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 
 from PyQt6 import QtCore, QtGui, QtWidgets
 
@@ -237,3 +237,48 @@ def update_archive_figure_choices(widget: QtWidgets.QComboBox, choices: list[dic
             widget.addItem(saved.get("label") or saved["figure_id"], saved["plot_id"])
         widget.setCurrentIndex(widget.findData(selected))
     widget.show()
+
+
+class PlotEditorControls(NamedTuple):
+    body_layout: QtWidgets.QVBoxLayout
+    status: QtWidgets.QLabel
+    figures: QtWidgets.QComboBox
+    axes: QtWidgets.QComboBox
+    edit_property: QtWidgets.QComboBox
+    label: QtWidgets.QLineEdit
+    review: QtWidgets.QPushButton
+    refresh: QtWidgets.QPushButton
+    retry: QtWidgets.QPushButton
+    curve_colors: CurveColorEdit
+
+
+def build_plot_editor_controls(window: QtWidgets.QMainWindow, plot: Path, *, archive: bool,
+                               submit_color: Callable[[str, str], None]) -> PlotEditorControls:
+    window.setWindowTitle(f"{plot.name} · SciPlot" if archive else "SciPlot · 坐标轴")
+    window.resize(680, 610)
+    body = QtWidgets.QWidget(window)
+    body_layout = QtWidgets.QVBoxLayout(body)
+    status = QtWidgets.QLabel()
+    status.setTextFormat(QtCore.Qt.TextFormat.PlainText)
+    status.setWordWrap(True)
+    status.setTextInteractionFlags(QtCore.Qt.TextInteractionFlag.TextSelectableByMouse)
+    body_layout.addWidget(status)
+    figures = QtWidgets.QComboBox()
+    figures.setAccessibleName("项目图")
+    figures.setPlaceholderText("选择要打开的图")
+    figures.hide()
+    body_layout.addWidget(figures)
+    (axes, edit_property, label, review, refresh, retry) = add_axis_editor(body_layout)
+    curve_colors = CurveColorEdit(submit_color)
+    body_layout.addWidget(curve_colors)
+    window.setCentralWidget(body)
+    return PlotEditorControls(body_layout, status, figures, axes, edit_property, label, review, refresh, retry, curve_colors)
+
+
+def editor_ticks_value(text: str, status: QtWidgets.QLabel, *,
+                       automatic: bool) -> list[float] | dict[str, str] | None:
+    try:
+        return parse_major_ticks(text, automatic=automatic)
+    except ValueError:
+        status.setText("主刻度须为逗号分隔的有限数字，例如 0, 5, 10。")
+        return None
