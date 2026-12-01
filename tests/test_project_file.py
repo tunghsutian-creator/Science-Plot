@@ -190,6 +190,38 @@ def test_bad_archive_has_no_working_project(tmp_path, defect, message):
     assert not list(work.iterdir()) and file_sha256(archive) == original
 
 
+def test_archive_restores_declared_member_modes_without_directory_recapture(tmp_path, monkeypatch):
+    from sciplot_core.project_store import portable
+    from sciplot_core.project_store.io import STORE
+
+    store, generation = _new_store(tmp_path)
+    original = tmp_path / "sample.sciplot"
+    receipt = create_project_file(original, store, expected_generation=generation)
+    archive = tmp_path / "readonly-member.sciplot"
+    with ZipFile(original) as source, ZipFile(archive, "w") as target:
+        raw = json.loads(source.read("bundle.json"))
+        raw["members"]["head.json"]["mode"] = 0o444
+        target.writestr("bundle.json", json.dumps(raw))
+        for name in source.namelist():
+            if name != "bundle.json":
+                target.writestr(name, source.read(name))
+
+    def no_second_capture(*_args, **_kwargs):
+        pytest.fail("The private ZIP extraction already captured this Store member.")
+
+    monkeypatch.setattr(portable, "_copy_member", no_second_capture)
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    before = file_sha256(archive)
+    with open_project_file(archive, workspace_parent=workspace) as session:
+        assert session.project_id == receipt.project_id
+        assert session.opened_generation == receipt.generation == session.store.snapshot()["generation"]
+        assert stat.S_IMODE((session.store.root / STORE / "head.json").stat().st_mode) == 0o444
+        assert stat.S_IMODE((session.store.root / STORE).stat().st_mode) == 0o700
+        assert stat.S_IMODE(session.store.root.stat().st_mode) == 0o700
+    assert not list(workspace.iterdir()) and file_sha256(archive) == before
+
+
 def test_publication_failure_before_and_after_replace(tmp_path, monkeypatch):
     store, generation = _new_store(tmp_path)
     output = tmp_path / "documents"
