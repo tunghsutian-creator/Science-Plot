@@ -24,6 +24,10 @@ const cards = [...document.querySelectorAll('[data-review-card]')];
 const search = $('#review-search');
 const filter = $('#review-filter');
 const gallery = $('#gallery-view');
+const galleryGrid = gallery.querySelector('.grid');
+const comparisonState = gallery.querySelector('[data-comparison-state]');
+const comparisonHome = document.createComment('comparison state');
+if (comparisonState) comparisonState.before(comparisonHome);
 const workbench = $('#workspace-view');
 const inspector = $('#inspector');
 const detailButton = $('#details-toggle');
@@ -32,7 +36,6 @@ const rail = $('#rail-list');
 const viewport = $('#canvas-viewport');
 const canvasImage = $('#canvas-image');
 const canvasEmpty = $('#canvas-empty');
-const drafts = new Map();
 let selectedCard;
 let currentMode = 'workspace';
 let zoom = 1;
@@ -54,11 +57,7 @@ function editText(section) {
   return output;
 }
 document.addEventListener('input', event => {
-  if (!event.target.matches('[data-edit-instruction]')) return;
-  const section = event.target.closest('[data-edit-request]');
-  const card = event.target.closest('[data-review-card]') || selectedCard;
-  drafts.set(card, event.target.value);
-  editText(section);
+  if (event.target.matches('[data-edit-instruction]')) editText(event.target.closest('[data-edit-request]'));
 });
 document.addEventListener('click', event => {
   const copy = event.target.closest('[data-copy]');
@@ -161,23 +160,15 @@ detailButton.addEventListener('click', () => showDetails(inspector.hidden));
 showDetails(!matchMedia('(max-width: 1000px)').matches);
 
 function renderInspector(card) {
-  inspectorContent.replaceChildren();
-  if (!card) return;
-  const clone = card.cloneNode(true);
-  const taskState = clone.querySelector('header .badge');
-  if (taskState && clone.querySelector('.tags')) clone.querySelector('.tags').append(taskState);
-  clone.querySelectorAll(':scope > header, :scope > .image').forEach(node => node.remove());
-  const common = gallery.querySelector('[data-comparison-state]');
-  if (common) clone.prepend(common.cloneNode(true));
-  // Cloned copy fields must never point at hidden fields in the gallery.
-  clone.querySelectorAll('[id]').forEach(node => { node.id = `active-${node.id}`; });
-  clone.querySelectorAll('[data-copy]').forEach(node => { node.dataset.copy = `active-${node.dataset.copy}`; });
-  clone.querySelectorAll('[for]').forEach(node => { node.htmlFor = `active-${node.htmlFor}`; });
-  inspectorContent.append(...clone.childNodes);
-  const editor = inspectorContent.querySelector('[data-edit-request]');
-  if (editor) {
-    editor.querySelector('[data-edit-instruction]').value = drafts.get(card) || '';
-    editText(editor);
+  const current = inspectorContent.querySelector('[data-review-card]');
+  if (current === (card ?? null)) return;
+  // Rehome the same controls, labels and draft instead of mirroring their state.
+  if (current) galleryGrid.insertBefore(current, cards[cards.indexOf(current) + 1] ?? null);
+  if (card) {
+    if (comparisonState && !inspectorContent.contains(comparisonState)) inspectorContent.append(comparisonState);
+    inspectorContent.append(card);
+  } else if (comparisonState) {
+    comparisonHome.after(comparisonState);
   }
 }
 function selectCard(card, focus = false) {
@@ -195,7 +186,7 @@ function selectCard(card, focus = false) {
   $('#canvas-position').textContent = card ? `${index + 1} / ${shown.length}` : '0 张图形';
   $('#figure-prev').disabled = index <= 0;
   $('#figure-next').disabled = index < 0 || index >= shown.length - 1;
-  renderInspector(card);
+  if (currentMode === 'workspace') renderInspector(card);
   setImageReady(false);
   canvasImage.removeAttribute('src');
   canvasImage.alt = card ? titleOf(card) : '';
@@ -269,10 +260,7 @@ function setMode(mode) {
   }
   document.querySelectorAll('[data-view]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.view === mode)));
   if (mode === 'workspace') { renderInspector(selectedCard); fitMode = true; requestAnimationFrame(fitImage); }
-  else gallery.querySelectorAll('[data-edit-request]').forEach(section => {
-    section.querySelector('[data-edit-instruction]').value = drafts.get(section.closest('[data-review-card]')) || '';
-    editText(section);
-  });
+  else renderInspector(null);
 }
 document.querySelectorAll('[data-view]').forEach(button => button.addEventListener('click', () => setMode(button.dataset.view)));
 
@@ -308,17 +296,15 @@ if (picker) {
   document.addEventListener('click', event => {
     const button = event.target.closest('[data-compare]');
     if (!button) return;
-    compareOpener = button; picker.value = button.dataset.compare;
+    compareOpener = { button, fromWorkspace: workbench.contains(button) };
+    picker.value = button.dataset.compare;
     showCandidate(); setMode('gallery'); compareView.hidden = false;
     compareView.scrollIntoView({ block: 'start' }); $('#compare-title').focus({ preventScroll: true });
   });
   $('#close-compare').addEventListener('click', () => {
     compareView.hidden = true;
-    if (compareOpener?.closest('#inspector')) {
-      setMode('workspace');
-      [...inspectorContent.querySelectorAll('[data-compare]')]
-        .find(button => button.dataset.compare === compareOpener.dataset.compare)?.focus();
-    } else compareOpener?.focus();
+    if (compareOpener?.fromWorkspace) setMode('workspace');
+    compareOpener?.button.focus();
   });
 }
 // Enhancement only changes presentation. No request writes or renderer calls exist here.

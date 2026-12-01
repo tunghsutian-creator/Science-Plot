@@ -256,7 +256,7 @@ def test_stale_comparison_exposes_one_shared_current_state_despite_passed_candid
     page = Page(html)
     sections = [attrs for _, attrs in page.elements if 'data-comparison-state' in attrs]
     assert len(sections) == 1 and sections[0]['aria-label'] == '当前项目与比较状态'
-    # Shared state remains outside individual historical cards and can be cloned intact.
+    # Shared state remains outside individual historical cards and can move as one section.
     section_start = html.index('data-comparison-state')
     section_end = html.index('</section>', section_start)
     assert section_end < html.index('<article')
