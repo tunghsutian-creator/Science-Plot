@@ -1,15 +1,11 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
-from sciplot_core.intake import intake_project_status
 from sciplot_core.scientific_review import (
     build_scientific_transform_review,
     scientific_transform_review_from_ledger,
 )
-
-
 
 
 def _contract(anchor_time: float) -> dict[str, object]:
@@ -206,82 +202,3 @@ def test_scientific_review_blocks_failed_ledger_with_residual_payload() -> None:
     assert review["ledger_status"] == "failed"
     assert review["items"] == []
     assert "0.314159" not in json.dumps(review)
-
-
-def test_intake_status_reads_only_run_local_scientific_transform(
-    tmp_path: Path,
-) -> None:
-    project_dir = tmp_path / "project"
-    project_dir.mkdir()
-    run_dir = project_dir / "runs" / "run_001"
-    run_dir.mkdir(parents=True)
-    (run_dir / "manifest.json").write_text(
-        json.dumps({"transform_ledger": _ledger(0.123)}),
-        encoding="utf-8",
-    )
-    (project_dir / "plot_request.json").write_text(
-        json.dumps({"transform_ledger": _ledger(0.271)}),
-        encoding="utf-8",
-    )
-    (project_dir / "intake_manifest.json").write_text(
-        json.dumps(
-            {
-                "project_slug": "project",
-                "project_name": "Project",
-                "outputs_dir": str(run_dir),
-                "transform_ledger": _ledger(0.456),
-                "last_run": {
-                    "output": str(run_dir),
-                    "figures": [],
-                    "transform_ledger": _ledger(0.789),
-                },
-            }
-        ),
-        encoding="utf-8",
-    )
-
-    status = intake_project_status(project_dir)
-
-    assert status["scientific_transform_review"]["anchors"][0][
-        "source_time"
-    ] == 0.123
-    assert status["scientific_transform_review"]["phase"] == "run_result"
-
-    (run_dir / "manifest.json").unlink()
-    assert intake_project_status(project_dir)["scientific_transform_review"] is None
-
-
-def test_intake_status_reads_prepared_review_from_canonical_request(
-    tmp_path: Path,
-) -> None:
-    project_dir = tmp_path / "project"
-    project_dir.mkdir()
-    stale_request = project_dir / "stale_request.json"
-    stale_request.write_text(
-        json.dumps({"transform_ledger": _ledger(0.789)}),
-        encoding="utf-8",
-    )
-    request_path = project_dir / "plot_request.json"
-    request_path.write_text(
-        json.dumps({"transform_ledger": _ledger(0.271)}),
-        encoding="utf-8",
-    )
-    (project_dir / "intake_manifest.json").write_text(
-        json.dumps(
-            {
-                "project_slug": "project",
-                "project_name": "Project",
-                "plot_request": str(stale_request),
-                "transform_ledger": _ledger(0.456),
-            }
-        ),
-        encoding="utf-8",
-    )
-
-    review = intake_project_status(project_dir)["scientific_transform_review"]
-
-    assert review["anchors"][0]["source_time"] == 0.271
-    assert review["phase"] == "prepared"
-
-    request_path.unlink()
-    assert intake_project_status(project_dir)["scientific_transform_review"] is None

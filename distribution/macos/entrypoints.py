@@ -51,11 +51,6 @@ fi
 exec "$SCIPLOT_PYTHON" -m sciplot_core.cli "$@"
 '''.replace("pythonVERSION", "python" + version)
     write_executable(contents / "MacOS" / "sciplot", script)
-    write_executable(contents / "MacOS" / "SciPlotLauncher", '''#!/bin/bash
-set -euo pipefail
-APP_EXECUTABLES="$(cd -- "$(dirname -- "$0")" && pwd)"
-exec "$APP_EXECUTABLES/sciplot" --finder "$@"
-''')
     # Doctor and generated delivery launchers retain the public wrapper contract.
     write_executable(resources / "app" / "skill" / "scripts" / "sciplot", '''#!/bin/bash
 set -euo pipefail

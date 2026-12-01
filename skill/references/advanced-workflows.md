@@ -49,6 +49,8 @@ SciPlot-specific Qt, manual assembly and Intake HTTP/browser surfaces are retire
 CLI/MCP retain scientific confirmation and AI-driven assembly. Historical files
 and recovery refusals remain separate from current frontend capabilities.
 Headless Qt/Veusz rendering, font checks, old native readers and scientific QA stay.
+The retired Browser Intake status and listing are no longer exported from Python;
+use CLI/MCP Intake for prepare, table preview and confirmed creation.
 
 ## Source revisions, edits and related tasks
 

@@ -161,13 +161,12 @@ def test_source_update_does_not_recreate_or_delete_historical_gui_entries(tmp_pa
     assert _files(project) == before
 
 
-def test_archive_and_package_status_do_not_treat_old_gui_entries_as_ready_authority(tmp_path):
+def test_archive_keeps_old_gui_entries_without_changing_headless_authority(tmp_path):
     from zipfile import ZipFile
-    from sciplot_core.intake.packaging import _project_package_info, _write_zip
+    from sciplot_core.intake.packaging import _write_zip
 
     project = _project(tmp_path)
     _write_export_edited_launcher(project)
-    (project / "project.sciplot.json").write_text('{}')
     for name in GUI_NAMES:
         (project / name).write_bytes(b"historical opaque script")
     archive = project.parent / "project.zip"
@@ -176,37 +175,7 @@ def test_archive_and_package_status_do_not_treat_old_gui_entries_as_ready_author
     with ZipFile(archive) as snapshot:
         for name in GUI_NAMES:
             assert snapshot.read("project/" + name) == original[name][0]
-    status = _project_package_info(project, project_slug="project")
-    assert status["complete"] and status["studio"]["complete"]
-    assert "launcher" not in status and "primary_launcher" not in status and "launcher_contract" not in status
-    assert "launcher" not in status["studio"] and "veusz_launcher" not in status["studio"]
-    assert status["headless_export_command"]["safe"] is True
-    assert all(_files(project)[name] == value for name, value in original.items())
-    assert "url" not in status["zip"]
-    assert "url" not in status["studio"]["documents"][0]
-    (project / "studio/document.vsz").unlink()
-    assert not _project_package_info(project, project_slug="project")["complete"]
-
-
-def test_status_keeps_historical_manifest_bytes_without_advertising_http_endpoints(tmp_path):
-    from sciplot_core.intake.status import intake_project_status
-
-    project = _project(tmp_path)
-    _write_export_edited_launcher(project)
-    historical = {"project_slug": "project", "launcher": str(project / GUI_NAMES[0]),
-                  "download_url": "/api/historical-only"}
-    (project / "intake_manifest.json").write_text(json.dumps(historical))
-    run_manifest = project / "runs/run_001/manifest.json"
-    run_manifest.parent.mkdir(parents=True)
-    run_manifest.write_text('{"kind":"historical_run"}')
-    before = _files(project)
-    result = intake_project_status(project)
-    # Existing records remain historical data, not a fresh callable endpoint.
-    assert result["manifest"] == historical
-    assert _files(project) == before
-    for value in [*result["artifacts"].values(), result["preview_figure"],
-                  result["project_package"]["zip"], result["project_package"]["headless_export_command"]]:
-        assert "url" not in value and "download_url" not in value
-    assert result["artifacts"]["manifest"]["path"] == str(run_manifest)
-    assert result["artifacts"]["manifest"]["size_bytes"] == len(before["runs/run_001/manifest.json"][0])
-    assert result["preview_figure"]["display_kind"] == "none"
+    published = _files(project)
+    assert all(published[name] == value for name, value in original.items())
+    assert inspect_project_export_command(project)["safe"] is True
+    assert _files(project) == published

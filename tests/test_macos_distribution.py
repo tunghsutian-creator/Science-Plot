@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from distribution.macos.build import build_app, isolated_environment, source_snapshot
-from distribution.macos.entrypoints import write_entrypoints
+from distribution.macos.entrypoints import compile_finder_launcher, write_entrypoints
 from distribution.macos import macho
 from distribution.macos.macho import relocated_reference, system_library
 from distribution.macos.welcome import connection_files, render_page
@@ -60,17 +60,23 @@ def test_build_snapshot_and_source_copy_ignore_regenerated_egg_metadata(tmp_path
 
 
 def test_bundle_entrypoint_uses_only_moved_bundle_runtime(tmp_path: Path) -> None:
+    build_location = tmp_path / "before" / "SciPlot.app"
+    write_entrypoints(build_location, "3.14")
+    if sys.platform == "darwin":
+        compile_finder_launcher(build_location)
     app = tmp_path / "有空格的应用" / "SciPlot.app"
+    app.parent.mkdir()
+    build_location.rename(app)
     resources = app / "Contents/Resources"
-    write_entrypoints(app, "3.14")
     runtime_python = resources / "runtime/bin/python3"
     runtime_python.parent.mkdir(parents=True)
-    runtime_python.write_text('#!/bin/bash\nprintf "%s\\n" "$SCIPLOT_REPO" "$PYTHONPATH" "$SCIPLOT_BUNDLED_QT_LIB" "$*"\n')
+    runtime_python.write_text('#!/bin/bash\nprintf "%s\\n" "$SCIPLOT_REPO" "$PYTHONPATH" "$SCIPLOT_BUNDLED_QT_LIB" "$@"\n')
     runtime_python.chmod(0o755)
     document = tmp_path / "研究 图.sciplot"
-    finder = app / "Contents/MacOS/SciPlotLauncher"
-    launched = subprocess.run([str(finder), str(document)], check=True, capture_output=True, text=True)
-    assert launched.stdout.splitlines()[-1] == f"{resources / 'distribution-source/finder.py'} {document}"
+    if sys.platform == "darwin":
+        finder = app / "Contents/MacOS/SciPlotLauncher"
+        launched = subprocess.run([str(finder), str(document)], check=True, capture_output=True, text=True, timeout=10)
+        assert launched.stdout.splitlines()[3:] == [str(resources / "distribution-source/finder.py"), str(document)]
     with (app / "Contents/Info.plist").open("rb") as stream:
         info = plistlib.load(stream)
     [handler] = info["CFBundleDocumentTypes"]
@@ -87,7 +93,7 @@ def test_bundle_entrypoint_uses_only_moved_bundle_runtime(tmp_path: Path) -> Non
     assert "/old/" not in result.stdout
     assert str(resources / "app") in result.stdout
     assert str(resources / "runtime/lib/python3.14/site-packages/PyQt6/Qt6/lib") in result.stdout
-    assert result.stdout.splitlines()[-1] == "-m sciplot_core.cli mcp"
+    assert result.stdout.splitlines()[3:] == ["-m", "sciplot_core.cli", "mcp"]
 
 
 def test_finder_qt_intake_handles_cold_and_warm_file_events(tmp_path: Path) -> None:
