@@ -7,12 +7,18 @@ import re
 from pathlib import Path
 from typing import Any, NoReturn, cast
 
+import pandas as pd
+
 from sciplot_core.data_mapping.original_tables import original_rows, read_original_table
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.foundation.source_locations import resolve_source_path
+from sciplot_core.foundation.text_values import clean_text
 from sciplot_core.plot_document.prepared_tts import (
     PREPARED_TTS_ROLES, PREPARED_TTS_RULE as PREPARED_TTS_RULE, prepared_tts_quantities, prepared_tts_reference,
 )
+from sciplot_core.semantic_sources.instrument_regions import InstrumentLayoutError, rheology_instrument_regions
+from sciplot_core.semantic_sources.numeric_separators import parse_numeric_cell, selected_rows_use_decimal_comma
+from sciplot_core.semantic_sources.rheology_interval import _explicit_interval_units, _identity_interval_unit
 from sciplot_core.source_tables.read_session import with_table_reads
 
 from .errors import EngineError
@@ -171,37 +177,101 @@ def _number(value: Any, field: str) -> float:
     return result
 
 
-def _table(source: dict[str, Any]) -> tuple[list[Any], list[list[Any]]]:
+def _table(source: dict[str, Any]) -> pd.DataFrame:
     literal = Path(source["path"])
     if literal.suffix.casefold() not in {".csv", ".tsv"}:
-        _unsupported("This editable TTS path requires an explicit rectangular CSV or TSV original.", original=literal.name)
+        _unsupported("This editable TTS path requires an explicit CSV or TSV original.", original=literal.name)
     path = _path(source)
     if file_sha256(path) != source["sha256"]:
         raise EngineError("managed_source_changed", "Use the exact prepared TTS original table bytes.")
     frame = read_original_table(literal, None, source["sha256"], read_path=path)
     if file_sha256(path) != source["sha256"]:
         raise EngineError("managed_source_changed", "The prepared TTS original changed while reading.")
-    rows = [item["cells"] for item in original_rows(frame, list(range(len(frame))))]
-    if not rows:
+    if frame.empty:
         _unsupported("The prepared TTS original contains no physical source rows.", original=literal.name)
-    return rows[0], rows
+    return frame
+
+
+def _flat_measurements(table: pd.DataFrame, record: dict[str, Any], rows: list[int]) -> tuple[
+        dict[str, int], dict[str, str], dict[str, list[float]], dict[str, Any]]:
+    physical = {r["row_index"]: r["cells"] for r in original_rows(table, [0, *rows])}
+    headers = physical[0]
+    required = ("Test", "Result", "T_C", "omega", "Gp")
+    if any(headers.count(name) != 1 for name in required):
+        _unsupported("TTS trace requires unique Test, Result, T_C, omega and Gp original columns.")
+    indices = {name: headers.index(name) for name in required}
+    if any(physical[row][indices[field]] != record[field.casefold()] for row in rows for field in ("Test", "Result")):
+        _unsupported("Declared Test and Result do not match the selected original rows.")
+    columns = {name: indices[name] for name in ("T_C", "omega", "Gp")}
+    values = {name: [_number(physical[row][index], name) for row in rows] for name, index in columns.items()}
+    return columns, {name: name for name in columns}, values, {"header_rows": [0]}
+
+
+def _instrument_measurements(
+        table: pd.DataFrame, source: dict[str, Any], record: dict[str, Any], rows: list[int], regions: list[dict[str, Any]],
+) -> tuple[dict[str, int], dict[str, str], dict[str, list[float]], dict[str, Any], dict[str, Any]]:
+    from sciplot_core.source_inspection.semantic_evidence import _quantity
+
+    instrument = record["instrument"]
+    if not isinstance(instrument, dict) or set(instrument) != {"header_row", "unit_row", "columns"}:
+        _unsupported("Declare exact instrument header, unit row and physical columns.")
+    header, unit_row = instrument["header_row"], instrument["unit_row"]
+    matches = [r for r in regions if r["header_row"] == header and r.get("unit_row") == unit_row
+               and r.get("test_name") == record["test"] and r.get("result") == record["result"]]
+    if (type(header) is not int or type(unit_row) is not int or len(matches) != 1
+            or not all(matches[0]["data_start_row"] <= row < matches[0]["data_end_row"] for row in rows)):
+        _unsupported("Declared Test, Result, header, unit and physical rows must match one original instrument interval.",
+                     header_row=header)
+    region, = matches
+    declared = instrument["columns"]
+    if not isinstance(declared, dict) or set(declared) != {"omega", "Gp", "temperature"}:
+        _unsupported("Declare physical omega, Gp and temperature columns (null for an absent temperature column).")
+    columns = {"omega": declared["omega"], "Gp": declared["Gp"]}
+    if declared["temperature"] is not None:
+        columns["T_C"] = declared["temperature"]
+    quantities = {"omega": "angular_frequency", "Gp": "storage_modulus", "T_C": "temperature"}
+    units = {"omega": "rad/s", "Gp": "Pa", "T_C": "°C"}
+    headers = [clean_text(value) for value in table.iloc[header]]
+    if (any(type(index) is not int or not 0 <= index < len(headers) for index in columns.values())
+            or len(set(columns.values())) != len(columns)
+            or any(_quantity(headers[index]) != quantities[name] for name, index in columns.items())
+            or ("T_C" not in columns and any(_quantity(label) == "temperature" for label in headers))):
+        _unsupported("Declared instrument columns disagree with original frequency, storage modulus or temperature headers.",
+                     header_row=header)
+    wanted = {index: units[name] for name, index in columns.items()}
+    literal = Path(source["path"])
+    try:
+        observed = _explicit_interval_units(table, source=literal, header_index=header, headers=headers,
+                                            columns=tuple(columns.values()), expected_units=wanted,
+                                            stop=region["data_start_row"])
+        for index, (unit, row) in observed.items():
+            if row != unit_row:
+                raise ValueError(f"The declared instrument unit row must provide the selected unit for {headers[index]}.")
+            _identity_interval_unit(unit, wanted[index], header=headers[index], source=literal)
+        comma = selected_rows_use_decimal_comma(table, rows=rows, columns=tuple(columns.values()))
+    except ValueError as exc:
+        _unsupported(str(exc), header_row=header)
+    labels = {name: headers[index] for name, index in columns.items()}
+    values = {name: [_number(parse_numeric_cell(table.iat[row, index], decimal_comma=comma), name) for row in rows]
+              for name, index in columns.items()}
+    region_ref = {"header_rows": [header], "unit_row": unit_row, "sample_row": region["test_row"]}
+    markers = {"test_row": region["test_row"], "result_row": region["result_row"]}
+    return columns, labels, values, region_ref, markers
 
 
 def _resolve_curve(source: dict[str, Any], plan_source: dict[str, Any], selector: dict[str, Any],
                    member: dict[str, Any], raw_series: dict[str, Any], record: dict[str, Any],
-                   table: tuple[list[Any], list[list[Any]]]) -> tuple[dict[str, Any], dict[str, Any]]:
-    headers, cells = table
-    required = ("Test", "Result", "T_C", "omega", "Gp")
-    if any(headers.count(name) != 1 for name in required):
-        _unsupported("TTS trace requires unique Test, Result, T_C, omega and Gp original columns.")
+                   table: pd.DataFrame, regions: list[dict[str, Any]],
+                   plan_reference_C: Any) -> tuple[dict[str, Any], dict[str, Any]]:
     rows = record["rows"]
-    if (not isinstance(rows, list) or not rows or any(type(row) is not int or not 0 < row < len(cells) for row in rows)
+    if (not isinstance(rows, list) or not rows or any(type(row) is not int or not 0 < row < len(table) for row in rows)
             or len(rows) != len(set(rows)) or not all(isinstance(record[key], str) and record[key] for key in ("test", "result"))):
         _unsupported("Prepared TTS rows must be explicit unique original row indices after the header.")
-    indices = {name: headers.index(name) for name in required}
-    if any(cells[row][indices[field]] != record[field.casefold()] for row in rows for field in ("Test", "Result")):
-        _unsupported("Declared Test and Result do not match the selected original rows.")
-    column = {name: [_number(cells[row][indices[name]], name) for row in rows] for name in ("T_C", "omega", "Gp")}
+    if "instrument" in record:
+        indices, labels, column, region, markers = _instrument_measurements(table, source, record, rows, regions)
+    else:
+        indices, labels, column, region = _flat_measurements(table, record, rows)
+        markers = {}
     role = member["role"]
     if raw_series.get("role") != role or ("aT" in record) != (role == "master_points"):
         _unsupported("Shift factors belong to master points only, never the measured comparison.")
@@ -217,25 +287,56 @@ def _resolve_curve(source: dict[str, Any], plan_source: dict[str, Any], selector
     # factor. This compares only; the sealed plot receives the original plan X.
     x_matches = len(x) == len(rows) and (x == expected if at is None else all(
         math.isclose(supplied, actual, rel_tol=1e-12) for supplied, actual in zip(x, expected, strict=True)))
-    if not x_matches or y != column["Gp"]:
-        _unsupported("Supplied TTS coordinates disagree with the declared physical rows or shift factor.")
+    temperatures = column.get("T_C")
+    condition = record.get("declared_temperature_C")
+    if "declared_temperature_C" in record:
+        condition = _number(condition, "declared_temperature_C")
+        if role != "measured_curve" or condition <= -273.15:
+            _unsupported("A declared fixed temperature must be valid and belong to the measured comparison.")
+    if temperatures is None and condition is None:
+        _unsupported("Declare the acquisition condition when the original measured interval has no temperature column.")
+    correction = record.get("vertical_correction")
+    gp = column["Gp"]
+    y_matches = y == gp
+    if "vertical_correction" in record:
+        if (role != "master_points" or temperatures is None or not isinstance(correction, dict)
+                or set(correction) != {"kind", "reference_temperature_K"} or correction["kind"] != "temperature_ratio"):
+            _unsupported("A temperature-ratio correction requires master points and original per-point temperatures.")
+        reference_K = _number(correction["reference_temperature_K"], "reference_temperature_K")
+        if (reference_K <= 0 or any(temp <= -273.15 for temp in temperatures)
+                or (plan_reference_C is not None and reference_K != _number(plan_reference_C, "reference_temperature_C") + 273.15)):
+            _unsupported("Use valid absolute temperatures and the declared TTS reference for the vertical correction.")
+        expected_y = [value * reference_K / (temp + 273.15) for value, temp in zip(gp, temperatures, strict=True)]
+        y_matches = len(y) == len(gp) and all(
+            math.isclose(supplied, actual, rel_tol=1e-12) for supplied, actual in zip(y, expected_y, strict=True))
+        correction = {"kind": "temperature_ratio", "reference_temperature_K": reference_K}
+    if not x_matches or not y_matches:
+        _unsupported("Supplied TTS coordinates disagree with the declared original rows, shift factor or vertical correction.")
     data = {name: {"label": label, "unit": unit, "values": values} for name, label, unit, values in (
         ("x", "Reduced angular frequency" if at is not None else "Angular frequency", "rad/s", x),
-        ("y", "Storage modulus", "Pa", y), ("omega", "omega", "rad/s", observed_frequency),
-        ("Gp", "Gp", "Pa", column["Gp"]), ("temperature", "T_C", "°C", column["T_C"]))}
+        ("y", "Reduced storage modulus" if correction else "Storage modulus", "Pa", y),
+        ("omega", labels["omega"], "rad/s", observed_frequency), ("Gp", labels["Gp"], "Pa", gp))}
+    if temperatures is not None:
+        data["temperature"] = {"label": labels["T_C"], "unit": "°C", "values": temperatures}
     if "error_values" in raw_series:
         from sciplot_core.rheology_tts_errors import supplied_error_values
         data["y_error"] = {"label": "Supplied symmetric Y uncertainty", "unit": "Pa",
                            "values": list(supplied_error_values(raw_series, y, "linear"))}
-    selection = {"sheet": None, "header_rows": [0], "data_start_row": min(rows), "data_end_row": max(rows) + 1}
+    selection = {"sheet": None, **region, "data_start_row": min(rows), "data_end_row": max(rows) + 1}
+    physical_columns = {name: indices[name] for name in ("omega", "Gp")}
+    if "T_C" in indices:
+        physical_columns["temperature"] = indices["T_C"]
     original = {"source_id": source["source_id"], "sha256": source["sha256"], "table_selection": selection,
-                "column_indices": {"omega": indices["omega"], "Gp": indices["Gp"], "temperature": indices["T_C"]},
-                "rows": sorted(rows)}
+                "column_indices": physical_columns, "rows": sorted(rows)}
     dataset = {"id": member["dataset_id"], "columns": data, "provenance": {"sources": [original], "transforms": []}}
     evidence = {"figure_id": selector["figure_id"], "panel_id": member["panel_id"],
                 "series_id": member["series_id"], "role": role, "test": record["test"],
                 "result": record["result"], "ordered_rows": rows,
-                "plan": {key: plan_source[key] for key in ("source_id", "sha256")}}
+                "plan": {key: plan_source[key] for key in ("source_id", "sha256")}, **markers}
+    if condition is not None:
+        evidence["declared_temperature_C"] = condition
+    if correction is not None:
+        evidence["vertical_correction"] = correction
     if at is not None:
         evidence["aT"] = at
     return dataset, evidence
@@ -254,6 +355,9 @@ def resolve_prepared_tts(document: dict[str, Any]) -> tuple[dict[str, Any], dict
     if {(member["panel_id"], member["series_id"]) for member in selector["curves"].values()} != set(series):
         _unsupported("Editable TTS must retain exact prepared-plan series membership.")
     datasets, trace, tables = {}, {}, {}
+    regions: dict[str, list[dict[str, Any]]] = {}
+    ledger = plan["transform_ledger"]
+    plan_reference_C = ledger.get("reference_temperature_C") if isinstance(ledger, dict) else None
     for layer_id, member in selector["curves"].items():
         panel_id, series_id = member["panel_id"], member["series_id"]
         record = _ledger(plan, selector["figure_id"], series_id)
@@ -264,7 +368,16 @@ def resolve_prepared_tts(document: dict[str, Any]) -> tuple[dict[str, Any], dict
         identity = source["source_id"]
         if identity not in tables:
             tables[identity] = _table(source)
-        dataset, evidence = _resolve_curve(source, plan_source, selector, member, series[panel_id, series_id],
-                                           record, tables[identity])
+        try:
+            if "instrument" in record and identity not in regions:
+                regions[identity] = rheology_instrument_regions(tables[identity]) or []
+            dataset, evidence = _resolve_curve(source, plan_source, selector, member, series[panel_id, series_id],
+                                               record, tables[identity], regions.get(identity, []), plan_reference_C)
+        except (EngineError, InstrumentLayoutError) as exc:
+            if isinstance(exc, EngineError) and exc.reason_code != "prepared_tts_trace_unsupported":
+                raise
+            details = exc.repair if isinstance(exc, EngineError) else {"row_index": exc.row}
+            _unsupported(str(exc), **{**details, "figure_id": selector["figure_id"],
+                                       "panel_id": panel_id, "series_id": series_id})
         datasets[dataset["id"]], trace[layer_id] = dataset, evidence
     return datasets, trace

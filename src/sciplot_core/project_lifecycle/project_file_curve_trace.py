@@ -71,6 +71,10 @@ def _prepared_coordinates(document: dict[str, Any], datasets: dict[str, Any], la
         raw, mapped = cols[name], cols[axis]
         transforms = ([{"operation": "supplied_tts_shift", "aT": evidence["aT"]}]
                       if axis == "x" and "aT" in evidence else [])
+        if axis == "y" and "vertical_correction" in evidence:
+            transforms.append({"operation": "tts_temperature_ratio",
+                               "reference_temperature_K": evidence["vertical_correction"]["reference_temperature_K"],
+                               "temperature_column_index": original["column_indices"]["temperature"]})
         coordinates[axis] = {"original": {"source_id": source["source_id"], "file_name": Path(source["path"]).name,
                             "sha256": source["sha256"], "table_selection": selection,
                             "column_index": original["column_indices"][name], "column_label": raw["label"],
@@ -83,7 +87,7 @@ def _prepared_coordinates(document: dict[str, Any], datasets: dict[str, Any], la
             axis: {"row_index": rows[index], "value": cols[name]["values"][index]}
             for axis, name in (("x", "omega"), ("y", "Gp"))},
             "mapped": {axis: cols[axis]["values"][index] for axis in ("x", "y")},
-            "temperature_C": cols["temperature"]["values"][index]}
+            "temperature_C": cols["temperature"]["values"][index] if "temperature" in cols else None}
         if "y_error" in cols:
             result["supplied_y_error"] = cols["y_error"]["values"][index]
         return result
