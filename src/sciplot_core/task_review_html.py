@@ -2,12 +2,30 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from html import escape
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
 from sciplot_core.foundation.iso_timestamps import local_display_time
+
+
+class OverviewWriteError(OSError):
+    """Writing the optional page failed after its evidence was assembled."""
+
+
+def attach_overview(root: Path, result: dict[str, Any],
+                    write_gallery: Callable[[Path, dict[str, Any]], str]) -> None:
+    try:
+        result["overview"] = write_gallery(root, result)
+    except OverviewWriteError as exc:
+        result["overview_error"] = {
+            "reason_code": "overview_write_failed",
+            "path": str(root / "overview.html"),
+            "message": "The recorded task result is unchanged. Fix the page output, then inspect this record to regenerate it.",
+            "detail": str(exc),
+        }
 
 
 def text(value: object) -> str:
@@ -121,6 +139,9 @@ def write_page(root: Path, *, title: str, kind: str, intro: str, queried_at: str
 <details><summary>查看完整许可证</summary><pre class="license-text">{text(license_text)}</pre></details></dialog>
 <p class="toast" id="notice" role="status" hidden></p><script type="module">{script}</script></body></html>'''
     temporary = root / "overview.tmp"
-    temporary.write_text(html, encoding="utf-8")
-    temporary.replace(root / "overview.html")
+    try:
+        temporary.write_text(html, encoding="utf-8")
+        temporary.replace(root / "overview.html")
+    except OSError as exc:
+        raise OverviewWriteError(str(exc)) from exc
     return str(root / "overview.html")

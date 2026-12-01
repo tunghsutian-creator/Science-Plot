@@ -479,6 +479,40 @@ def test_create_presentations_prepare_once_review_together_and_export_only_after
     assert len(calls) == 6
 
 
+def test_cli_group_resume_reports_committed_work_when_overview_replace_fails(case, monkeypatch, capsys):
+    from sciplot_core.cli import main
+
+    request, root, calls, _, resumes = case
+    first = groups.start_group(with_presentations(request), group_dir=root)
+    responses = root.parent / 'responses.json'
+    responses.write_text(json.dumps(first['next_step']['responses_template']))
+    overview = root / 'overview.html'
+    previous_page = overview.read_bytes()
+
+    def fail_overview(path, target):
+        if target == overview:
+            raise OSError('overview replace failed')
+        return replace(path, target)
+
+    replace = Path.replace
+    with monkeypatch.context() as fault:
+        fault.setattr(Path, 'replace', fail_overview)
+        status = main(['task', 'group', 'resume', str(root), '--responses', str(responses), '--json'])
+    assert len(resumes) == 2 and [call['action'] for call in calls].count('export') == 2
+    assert status == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['status'] == 'complete'
+    assert result['overview_error']['reason_code'] == 'overview_write_failed'
+    assert 'inspect' in result['overview_error']['message']
+    assert 'overview' not in result and overview.read_bytes() == previous_page
+
+    assert main(['task', 'group', 'inspect', str(root), '--json']) == 0
+    recovered = json.loads(capsys.readouterr().out)
+    assert recovered['status'] == 'complete' and recovered['overview'] == str(overview)
+    assert 'overview_error' not in recovered and overview.read_bytes() != previous_page
+    assert len(resumes) == 2 and [call['action'] for call in calls].count('export') == 2
+
+
 def test_shared_preset_and_explicit_presentation_use_one_batch_for_the_selected_figure(case):
     request, root, calls, _, _ = case
     with_presentations(request)
