@@ -49,8 +49,13 @@ def _preserve_permissions(fd: int, existing: _FileIdentity, staged: _FileIdentit
 
 def _preserve_finder_tags(source_fd: int, destination_fd: int) -> bool:
     """Keep only Finder tags on the incoming inode, never quarantine or other xattrs."""
-    if sys.platform != "darwin":
+    if sys.platform == "darwin":
+        return _preserve_darwin_finder_tags(source_fd, destination_fd)
+    else:
         return False
+
+
+def _preserve_darwin_finder_tags(source_fd: int, destination_fd: int) -> bool:
     from ctypes import CDLL, c_char_p, c_int, c_size_t, c_ssize_t, c_uint32, c_void_p, create_string_buffer, get_errno
 
     attrs = CDLL(None, use_errno=True)
