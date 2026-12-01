@@ -105,7 +105,7 @@ def create_task(
             request["project_file"] = str(project_file)
         else:
             request.update(append_to=str(append_to), expected_generation=expected_generation)
-        return start_task(validate_task_request(request), task_dir=task_dir)
+        return start_task(request, task_dir=task_dir)
     request = validate_task_request(request)
     runtime = doctor_payload()
     doctor = {"kind": runtime["kind"], "status": runtime["status"],

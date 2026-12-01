@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from sciplot_core.foundation.writer_lease import WriterLeaseBusy, WriterLeaseChanged
+from sciplot_core.plot_document import DocumentError
 from sciplot_core.plot_engine.typed_intent import compile_intent, validate_intent
 from sciplot_core.project_store.errors import ProjectConflict
 from sciplot_core.project_store.runtime import project_runtime
@@ -169,9 +170,9 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
             raise EngineError("document_revision_conflict", "Read the current revision before changing this plot.",
                               action="inspect_project_file", current_revision=before["revision"])
 
-        # A sealed semantic head suffices for a plan; no renderer or files change.
-        _, plan = compile_intent(before, request)
         if request["mode"] == "plan":
+            # A sealed semantic head suffices; no renderer or files change.
+            _, plan = compile_intent(before, request)
             return {**plan, **locator, "saved": False, "apply_request": {
                 **request, "mode": "apply", "expected_revision": current_revision.to_payload(),
             }}
@@ -192,17 +193,30 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
                     work.enter_context(private.storage_batch(root))
                 result = service._apply_intent(root, request, defer_export=True)
                 if result.get("status") != "complete":
-                    raise EngineError("project_file_edit_not_saved", "The edit could not complete; no file was replaced.")
+                    error = result.get("error") or {}
+                    # Its diagnostic belongs to the disposable Store, but the
+                    # failure and whether retry can help survive in the reply.
+                    action = "retry_same_request" if error.get("action") == "retry_same_request" else "inspect_project_file"
+                    raise EngineError("project_file_edit_not_saved", "The edit could not complete; no file was replaced.",
+                                      action=action, **locator, **({"native_error": error["reason_code"],
+                                                                  "stage": error["stage"]} if error else {}))
             edited = observe_plot_head(owner.attachment.root, owner=owner)
             if (edited is None or edited["document"]["scientific_hash"] != before["scientific_hash"]
                     or edited["document"]["revision"] != before["revision"] + bool(result.get("changed"))):
-                raise EngineError("project_file_edit_not_saved", "The private edit did not produce the expected revision.")
+                raise EngineError("project_file_edit_not_saved", "The private edit did not produce the expected revision.",
+                                  action="inspect_project_file", **locator)
             if result["changed"] or not had_cache:
                 # Keep a no-op's existing cache. A lease can materialize an older
                 # archived cache, which must not become the current derivative.
                 cache.unlink(missing_ok=True)
             generation = session.store.observe_members(projection=False).head["generation"]
         except (OSError, ValueError, KeyError, TypeError) as exc:
+            if isinstance(exc, (DocumentError, EngineError)) and (
+                exc.reason_code.startswith("plot_intent_") or exc.reason_code in {
+                    "document_identity_conflict", "document_revision_conflict", "project_file_edit_not_saved",
+                }
+            ):
+                raise
             raise EngineError("project_file_edit_not_saved", "The edit could not complete; no file was replaced.",
                               action="inspect_project_file", **locator) from exc
 
