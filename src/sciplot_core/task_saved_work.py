@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from sciplot_core.foundation.file_hashing import existing_file_sha256
+from sciplot_core.foundation.source_locations import selected_source_resolver
 from sciplot_core.delivery_identity import DELIVERY_IDENTITY, read_delivery_binding, delivery_identity_path
 from sciplot_core.output_contract import resolve_user_output_layout
 from sciplot_core.policy import DELIVERY_LAUNCHER
@@ -18,8 +19,10 @@ from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.project_lifecycle.head_observation import require_matching_figure
 from sciplot_core.project_store.io import digest
 from sciplot_core.project_store.runtime import inspect_runtime_source_file
+from sciplot_core.project_store.source_tree_io import observe_with_file_sha256
 from sciplot_core.task_contract import TaskControlError
 from sciplot_core.task_next_step import task_next_step
+from sciplot_core.task_semantic_contract import archive_task_target
 from sciplot_core.task_storage import load_task
 from sciplot_core.task_saved_work_evidence import (
     document_evidence, managed_evidence, project_evidence, project_file_evidence, record_path, source_relation,
@@ -64,6 +67,28 @@ def _small_file(path: Path) -> Path:
     return path
 
 
+def _file_witness(sha256: str) -> str:
+    return digest({"kind": "file", "content_sha256": sha256})
+
+
+def _receipt_source(state: dict[str, Any], source: Path, source_sha: str | None
+                    ) -> tuple[Path, str | None, str] | None:
+    request = state["request"]
+    candidates: list[tuple[Path, str | None]]
+    if "sources" in request:
+        hashes = state["source_hashes"]
+        candidates = [(record_path(value), _file_witness(hashes[value])) for value in request["sources"]]
+        # Prefer the exact recorded path when two attached files had the same bytes.
+        candidates.sort(key=lambda item: item[0] != source)
+    else:
+        candidates = [(record_path(request["source"]), state.get("source_sha256"))]
+    for recorded, expected in candidates:
+        relation = source_relation(recorded, expected, source, source_sha)
+        if relation is not None:
+            return recorded, expected, relation
+    return None
+
+
 def find_saved_work(source: Path, *, search_roots: list[Path] | None = None,
                     tasks_root: Path | None = None, limit: int = 20) -> dict[str, Any]:
     """Read only known saved entries within explicit, budgeted local scopes."""
@@ -71,9 +96,13 @@ def find_saved_work(source: Path, *, search_roots: list[Path] | None = None,
         raise TaskControlError("invalid_find_limit", "limit must be an integer from 1 to 100.")
     source = canonical_path(source)
     roots = _roots(source, search_roots, tasks_root)
-    source_sha, source_error = None, None
+    source_sha = raw_sha = source_error = None
+    scoped = selected_source_resolver() is not None
     try:
-        source_sha = _tree_hash(source)
+        if scoped:
+            source_sha = _tree_hash(source)
+        else:
+            source_sha, _, raw_sha = observe_with_file_sha256(str(source))
     except (OSError, ValueError) as exc:
         source_error = str(exc)[:500]
     issues: list[dict[str, str]] = []
@@ -95,6 +124,21 @@ def find_saved_work(source: Path, *, search_roots: list[Path] | None = None,
     receipts: list[dict[str, Any]] = []
     linked: dict[Path, dict[str, Any]] = {}
     scanned, truncated = 0, False
+    if (search_roots is None and source.parent not in roots
+            and (raw_sha is not None or (scoped and source_sha is not None and source.is_file()))):
+        # Alongside the original, consider only sibling standalone files.
+        # Other authorities retain the existing bounded search roots.
+        try:
+            siblings = sorted(entry for entry in source.parent.iterdir() if entry.suffix == ".sciplot")
+            for entry in siblings[:MAX_SCAN_ENTRIES]:
+                scanned += 1
+                if entry.is_symlink():
+                    issue(entry, ValueError("Saved-work discovery does not follow symlinks."))
+                elif entry.is_file():
+                    project_files.add(entry)
+            truncated = len(siblings) > MAX_SCAN_ENTRIES
+        except OSError as exc:
+            issue(source.parent, exc)
     while queue:
         directory, depth = queue.popleft()
         if directory in visited:
@@ -142,40 +186,47 @@ def find_saved_work(source: Path, *, search_roots: list[Path] | None = None,
                     request = state["request"]
                     if request["action"] != "create":
                         continue
-                    recorded = record_path(request["source"])
-                    relation = source_relation(recorded, state.get("source_sha256"), source, source_sha)
-                    if relation is None:
+                    matched = _receipt_source(state, source, source_sha)
+                    if matched is None:
                         continue
-                    project = record_path(state["project"]) if state.get("project") is not None else None
+                    recorded, expected, relation = matched
+                    archive_target = archive_task_target(request)
+                    saved = archive_target or state.get("project")
+                    project = record_path(saved) if saved is not None else None
                     summary = {"task_dir": str(directory), "status": state["status"], "phase": state["phase"],
                                "source_relation": relation, "recorded_source": str(recorded),
-                               "recorded_source_sha256": state.get("source_sha256"),
+                               "recorded_source_sha256": expected,
                                "project": str(project) if project else None,
                                "next_step": task_next_step(state),
                                "resume_available": relation == "recorded_path" and source_sha is not None
-                               and source_sha == state.get("source_sha256")}
+                               and source_sha == expected}
                     receipts.append(summary)
-                    if project is not None:
-                        projects.add(project)
-                        linked[project] = summary
+                    if project is not None and archive_target is None:
+                        if "sources" in request:
+                            if project.exists():
+                                documents.add(project)
+                        else:
+                            projects.add(project)
+                            linked[project] = summary
             except (OSError, ValueError, TypeError, KeyError) as exc:
                 issue(entry, exc)
     matches: dict[str, dict[str, Any]] = {}
-    if project_files and source_sha is not None and source.is_file():
+    if scoped and project_files and source_sha is not None and source.is_file():
         try:
-            raw_sha = inspect_runtime_source_file(source).sha256
-            if digest({"kind": "file", "content_sha256": raw_sha}) != source_sha:
+            sha256 = inspect_runtime_source_file(source).sha256
+            if _file_witness(sha256) != source_sha:
                 raise ValueError("The search source changed while reading its saved-work identity.")
+            raw_sha = sha256
         except (OSError, ValueError) as exc:
             source_error = str(exc)[:500]
-        else:
-            for project_file in sorted(project_files):
-                try:
-                    match = project_file_evidence(project_file, source, raw_sha, max_manifest_bytes=MAX_RECORD_BYTES)
-                    if match:
-                        matches[match["target"]] = match
-                except (OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
-                    issue(project_file, exc)
+    if raw_sha is not None:
+        for project_file in sorted(project_files):
+            try:
+                match = project_file_evidence(project_file, source, raw_sha, max_manifest_bytes=MAX_RECORD_BYTES)
+                if match:
+                    matches[match["target"]] = match
+            except (OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
+                issue(project_file, exc)
     for project in sorted(projects):
         try:
             if not project.exists():
@@ -277,7 +328,8 @@ def find_saved_work(source: Path, *, search_roots: list[Path] | None = None,
     return {"kind": "sciplot_saved_work_search", "version": 1, "status": "ok",
             "source": str(source), "source_sha256": source_sha, "source_error": source_error,
             "search_roots": [str(root) for root in roots],
-            "scope": "Explicit roots only, at most four descendant levels and 2000 entries; no index or global scan.",
+            "scope": ("At most four descendant levels within the search roots, and at most 2000 entries; "
+                      "default searches also check sibling .sciplot files without descending."),
             "scan_complete": complete, "scanned_entries": scanned, "issues": issues,
             "issue_count": issues_count, "tasks": receipts, "match_count": len(values),
             "matches": values[:limit], "has_more_matches": len(values) > limit,
