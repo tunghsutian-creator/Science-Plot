@@ -32,7 +32,7 @@ from sciplot_core.performance_comparison.source_tables import (  # noqa: F401
     _read_text_table,
     _read_source_frame,
     _canonical_header_map,
-    _required_headers_present,
+    has_performance_headers,
     _source_has_required_headers,
     is_performance_comparison_source,
 )

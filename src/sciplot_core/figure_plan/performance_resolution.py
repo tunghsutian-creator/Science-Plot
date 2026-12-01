@@ -126,8 +126,8 @@ def _task_for_template(
     if template == PERFORMANCE_SCATTER_TEMPLATE_ID:
         payload = (build_selected_scatter_payload(comparison) if comparison.selection is not None
                    else build_performance_scatter_payload(comparison))
-        if comparison.selection is not None:
-            material_order = tuple(str(item["label"]) for item in payload["series"])
+        # A legend series may contain several distinct material observations.
+        material_order = tuple(str(item["label"]) for item in payload["series"])
         x_metric, y_metric = comparison.scatter_metrics
         return FigureTask.with_metric_binding(
             figure_id=_PERFORMANCE_SCATTER_FIGURE_ID,

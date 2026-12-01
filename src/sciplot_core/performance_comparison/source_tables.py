@@ -80,7 +80,7 @@ def _read_source_frame(
         matching = [
             frame
             for frame in sheets.values()
-            if _required_headers_present(
+            if has_performance_headers(
                 frame.columns, allow_missing_unit=allow_missing_unit
             )
         ]
@@ -118,7 +118,7 @@ def _canonical_header_map(columns: Any) -> dict[str, object]:
     return resolved
 
 
-def _required_headers_present(
+def has_performance_headers(
     columns: Any, *, allow_missing_unit: bool = False
 ) -> bool:
     try:
@@ -138,14 +138,14 @@ def _source_has_required_headers(
             sheets = pd.read_excel(path, sheet_name=None, nrows=1)
             return (
                 sum(
-                    _required_headers_present(
+                    has_performance_headers(
                         frame.columns, allow_missing_unit=allow_missing_unit
                     )
                     for frame in sheets.values()
                 )
                 == 1
             )
-        return _required_headers_present(
+        return has_performance_headers(
             _read_text_table(path).columns, allow_missing_unit=allow_missing_unit
         )
     except Exception:

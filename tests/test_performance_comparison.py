@@ -551,6 +551,27 @@ def test_scatter_groups_shared_marker_identities_in_compact_120mm_index(
     } == {"Sandwich foam", "Bulk polymer", "Laminate"}
 
 
+def test_grouped_scatter_plan_binds_legend_series_not_replicate_metadata(tmp_path: Path) -> None:
+    from sciplot_core.figure_plan import CartesianMetricBinding
+    from sciplot_core.figure_plan.performance_resolution import resolve_performance_plan
+    from sciplot_core.studio_render.frame_series import _series_from_frame_records
+    from sciplot_core.studio_render.models import StudioPreparationBlocked, StudioSourceFrame
+
+    frame = _summary_scatter_frame()
+    frame["ReplicateN"] = 5
+    source = _write_frame(tmp_path, frame)
+    # Plot-ready XY must not mistake journal years or replicate counts for observations.
+    with pytest.raises(StudioPreparationBlocked, match="material/metric long table"):
+        _series_from_frame_records({"template": "scatter"}, frames=[
+            StudioSourceFrame("comparison", source, "unused", frame)
+        ])
+    task, = resolve_performance_plan(input_path=source, request={
+        "template": "scatter", "explicit_template_selection": True,
+    }).tasks
+    assert task.sample_order == ("This work", "Sandwich foam", "Bulk polymer", "Laminate")
+    assert task.metric_binding == CartesianMetricBinding("density", "specific_impact_strength")
+
+
 def test_scatter_group_summary_uses_60mm_inside_legend_contract(
     tmp_path: Path,
 ) -> None:

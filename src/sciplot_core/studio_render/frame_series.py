@@ -106,6 +106,15 @@ def _series_from_frame_records(
         for frame_index, source_frame in enumerate(frames):
             source_label = source_frame.label
             frame = source_frame.frame
+            if template_id == "scatter":
+                from sciplot_core.performance_comparison.source_tables import has_performance_headers
+
+                if has_performance_headers(frame.columns):
+                    raise StudioPreparationBlocked(
+                        "performance_table_requires_metric_binding",
+                        "This is a material/metric long table, not plot-ready XY columns. "
+                        "Use render --auto --template scatter to plot its declared X/Y metrics.",
+                    )
             numeric = _coerced_numeric_frame(frame)
             if numeric.shape[1] < 2:
                 continue
