@@ -16,6 +16,7 @@ import sys
 from typing import Any
 
 from sciplot_core.delivery import install
+from sciplot_core.native_process import active_worker
 from sciplot_core.foundation.canonical_paths import canonical_path
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.studio_core.source_update_files import file_inventory
@@ -35,9 +36,13 @@ class SnapshotImportUnselected(SnapshotSealChanged):
 
 
 def _native(*arguments: str) -> Any:
-    result = subprocess.run([sys.executable, "-m", "sciplot_core.task_paper_native", *arguments],
-                            env=veusz_worker_environment(), capture_output=True, text=True,
-                            timeout=120, check=False)
+    worker = active_worker()
+    if worker is not None:
+        result = worker.run([sys.executable, "-m", "sciplot_core.veusz_worker", "portable-snapshot", *arguments],
+                            timeout=120)
+    else:
+        result = subprocess.run([sys.executable, "-m", "sciplot_core.task_paper_native", *arguments],
+                                env=veusz_worker_environment(), capture_output=True, text=True, timeout=120)
     if result.returncode:
         raise NativeSnapshotError(result.stderr[-2000:])
     try:

@@ -64,6 +64,18 @@ def test_warm_worker_matches_cold_audit_pixels_and_reopens_changed_vsz(tmp_path)
         copied.write_bytes(candidate.read_bytes())
         after = warm(["inspect-document-state", copied])
         assert after["widgets"]["/page1/graph1/series_1"]["settings"]["PlotLine/width"] == "1.3pt"
+        # Capture and relocated verification each open a fresh document, but do
+        # not spawn another interpreter when their owning task already has one.
+        from sciplot_core.delivery import native_snapshot
+
+        portable = tmp_path / "portable.vsz"
+        with worker.activate():
+            saved = native_snapshot.stage_standalone_native(
+                document, portable, tmp_path / "scratch", original_sha256=native_sha)
+            assert file_sha256(portable) == saved["portable_sha256"]
+            portable.write_bytes(candidate.read_bytes())
+            with pytest.raises(native_snapshot.NativeSnapshotError):
+                native_snapshot._native("inspect", str(portable), "--expected-sha256", saved["portable_sha256"])
         assert worker.starts == 1 and worker.last_pid is not None
         assert file_sha256(document) == native_sha and file_sha256(source) == source_sha
     finally:

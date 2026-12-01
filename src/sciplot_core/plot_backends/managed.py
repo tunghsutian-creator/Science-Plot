@@ -54,12 +54,12 @@ class ManagedVeuszCompiler:
         if self._worker is not None:
             self._worker.close()
 
-    def _scope(self) -> Any:
+    def native_scope(self) -> Any:
         return self._worker.activate() if self._worker else nullcontext()
 
     def _run(self, arguments: list[str]) -> dict[str, Any]:
         try:
-            with self._scope():
+            with self.native_scope():
                 result = run_worker([sys.executable, "-m", "sciplot_core.veusz_worker", *arguments],
                                     text=True, capture_output=True, check=True, timeout=120,
                                     env=veusz_worker_environment(), cold_runner=subprocess.run)
@@ -135,7 +135,7 @@ class ManagedVeuszCompiler:
         output = output.expanduser().resolve()
         if formats:
             arguments = ["export-document", str(document), "--formats", ",".join(formats), "--out", str(output)]
-            with self._scope(), artifact_scope(arguments, inputs={"document": document}):
+            with self.native_scope(), artifact_scope(arguments, inputs={"document": document}):
                 result = export_studio_document(document, formats=list(formats), output_dir=output)
         else:
             # A data or editable-source handoff needs the exact native audit,
