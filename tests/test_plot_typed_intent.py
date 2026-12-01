@@ -287,13 +287,16 @@ def test_rpc_cli_mcp_parity(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cap
     assert not tool.annotations.read_only_hint and tool.annotations.destructive_hint
     assert tool.input_schema["properties"]["request"]["properties"]["property"]["enum"] == [
         "axis.label", "axis.ticks", "annotation.text", "style.line.color", "series.display_label",
-        "style.point.marker", "style.point.marker_thin_factor"]
+        "style.point.marker", "style.point.marker_thin_factor", "style.point.marker_opacity"]
     marker = {**request, "property": "style.point.marker", "value": "diamond", "target_id": "layer:modulus"}
     del marker["target_label"]
     assert validate_intent(marker) == marker
     factor = {**marker, "property": "style.point.marker_thin_factor", "value": 3}
     assert validate_intent(factor) == factor
-    for invalid in ({**marker, "value": "not-a-marker"}, {**factor, "value": 0}, {**factor, "value": 1.1}):
+    opacity = {**marker, "property": "style.point.marker_opacity", "value": 0}
+    assert validate_intent(opacity) == opacity
+    for invalid in ({**marker, "value": "not-a-marker"}, {**factor, "value": 0}, {**factor, "value": 1.1},
+                    {**opacity, "value": -0.1}, {**opacity, "value": 1.1}):
         with pytest.raises(ValueError) as wrong_value:
             validate_intent(invalid)
         assert wrong_value.value.reason_code == "plot_intent_invalid"

@@ -216,7 +216,9 @@ and `plot rollback` use the existing revision transaction.
 For an explicit request to make dense glyphs reveal a connecting line, inspect
 the current Managed point mark's `style` schema and preserve its other fields
 while setting `marker_thin_factor` (an integer >=1), or `marker_opacity=0` for a
-requested line-only display. These change marker presentation; all measurements
+requested line-only display. In an ordinary XY `.sciplot`, plan and apply
+`style.point.marker_thin_factor` or `style.point.marker_opacity` on the exact layer
+ID from `plot open`. An opacity of zero requires a connecting line. These change marker presentation; all measurements
 and line vertices remain intact. For a Legacy ordinary curve, `task edit-context
 TARGET --operation set_style --json` advertises the native `marker` choice;
 `none` is available only when a visible connecting line remains. Use that exact

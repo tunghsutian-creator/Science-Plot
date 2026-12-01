@@ -399,7 +399,8 @@ or a secondary axis with these bindings. Unknown or conflicting quantities
 remain a correctable scientific question.
 
 `--marker-every N` renders every Nth original point while keeping every source
-measurement. Explicit PCHIP uses four display subdivisions per interval by default
+measurement. For lines without markers, use `--line-only` or `intent.display.line_only: true`,
+not a large marker interval. Explicit PCHIP uses four display subdivisions per interval by default
 (`--interpolation-subdivisions 2..32`). It is shape preserving, splits at missing
 and duplicate-X boundaries without deleting or sorting points, and rejects
 backwards time until the declared stage transform resolves it. These are display

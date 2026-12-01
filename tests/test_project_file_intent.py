@@ -399,9 +399,9 @@ def test_relocated_semantic_xy_can_save_twice_across_installations(tmp_path):
                       for source_id, versions in session.store.snapshot()["sources"].items()
                       for version in versions) == sorted([raw, reference_raw])
 
-    props = ("style.point.marker", "style.point.marker_thin_factor")
+    props = ("style.point.marker", "style.point.marker_thin_factor", "style.point.marker_opacity")
     with closing(PlotService()) as service:
-        for revision, prop, value in zip((4, 5), props, ("diamond", 3), strict=True):
+        for revision, prop, value in zip((4, 5, 6), props, ("diamond", 3, 0), strict=True):
             current = service.open(target)
             assert set(props) <= set(current["edit_targets"][targets["Selected"]]["properties"])
             style = {**intent, "base_revision": revision, "idempotency_key": f"point-edit-{revision}",
@@ -428,10 +428,10 @@ def test_relocated_semantic_xy_can_save_twice_across_installations(tmp_path):
             [view] = expected["views"]
             point, = [mark for layer in view["layers"] if layer["id"] == selected
                       for mark in layer["marks"] if mark["type"] == "point"]
-            point["style"].update(marker="diamond", marker_thin_factor=3)
+            point["style"].update(marker="diamond", marker_thin_factor=3, marker_opacity=0)
             assert figure_spec(after) == expected  # Includes the entire line and the other series.
             prior_audit = owner.read(transaction_path(attached, "selected-alias"))["review"]["scientific_audit"]
-            new_audit = owner.read(transaction_path(attached, "point-edit-5"))["review"]["scientific_audit"]
+            new_audit = owner.read(transaction_path(attached, "point-edit-6"))["review"]["scientific_audit"]
             assert new_audit["status"] == "passed"
             assert {key: new_audit[key] for key in ("datasets", "layers", "scales")} == {
                 key: prior_audit[key] for key in ("datasets", "layers", "scales")}
@@ -442,6 +442,11 @@ def test_relocated_semantic_xy_can_save_twice_across_installations(tmp_path):
                 path = mark_path(view["id"], selected, point["id"])
                 assert native.resolveSettingPath(None, path + "/marker").get() == "diamond"
                 assert native.resolveSettingPath(None, path + "/thinfactor").get() == 3
+                assert native.resolveSettingPath(None, path + "/hide").get() is True
+                line, = [mark for layer in view["layers"] if layer["id"] == selected
+                         for mark in layer["marks"] if mark["type"] == "line"]
+                line_path = mark_path(view["id"], selected, line["id"])
+                assert native.resolveSettingPath(None, line_path + "/hide").get() is False
 
 
 def test_public_resume_confirms_a_moved_archive_key_without_edit_or_export(tmp_path, monkeypatch):

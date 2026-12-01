@@ -144,7 +144,7 @@ def mark_nodes(ir: dict[str, Any], view: dict[str, Any], layer: dict[str, Any], 
                     **line_settings({"line_color": style["border_color"], "line_width_pt": style["border_width_pt"]}), **geometry}
             else:
                 settings["Line/hide"] = True
-        settings["hide"] = not layer.get("visible", True)
+        settings["hide"] = not layer.get("visible", True) or (kind == "point" and style.get("marker_opacity") == 0)
         nodes.append({"type": node_type, "path": path if index == 0 else f"{path}_{index}",
                       "settings": settings, "semantic_id": mark["id"], "view_id": view["id"],
                       "role": "annotation" if kind == "text" else "mark"})

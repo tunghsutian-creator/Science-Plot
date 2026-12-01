@@ -175,7 +175,8 @@ def _guide_nodes(guide: dict[str, Any], ir: dict[str, Any]) -> list[dict[str, An
                 "yPos": [1 - (y + h / 2) / layout["height_mm"]], "hide": False}
             native_type = "line"
             if kind == "point":
-                nodes.extend(_legend_point(identity + mark["id"], values, entry["symbol_mm"], layout))
+                if values.get("marker_opacity") != 0:
+                    nodes.extend(_legend_point(identity + mark["id"], values, entry["symbol_mm"], layout))
                 continue
             if kind in {"bar", "band"}:
                 native_type = "rect"

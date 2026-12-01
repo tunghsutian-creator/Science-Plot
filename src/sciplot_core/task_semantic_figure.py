@@ -252,7 +252,7 @@ def _compose(state: dict[str, Any], records: list[dict[str, Any]], sources: list
         if not temperature and display.get("interpolation"):
             line["interpolation"] = deepcopy(display["interpolation"])
         marks = [line]
-        if not raw_curve:
+        if not raw_curve and not display.get("line_only"):
             marks.append({"id": identifier + ":points", "type": "point", "style": {
                 "marker_thin_factor": display.get("marker_every", 1), **({"marker_color": "#888888"} if temperature else {})}})
         layers.append({"id": identifier, "dataset_id": record["dataset_id"], "mappings": {"x": "x", "y": role},

@@ -27,6 +27,34 @@ def _resolved_semantic_control(tmp_path, sources, intent):
     return wire, [datasets[layer['dataset_id']] for layer in layers]
 
 
+def test_ordinary_xy_keeps_exact_data_for_line_only_sparse_and_default_markers(tmp_path):
+    first, second = tmp_path / "first.csv", tmp_path / "second.csv"
+    first.write_text("Temperature,Heat Flow\nC,W/g\nSample A,Sample A\n40,0.4\n46,-0.1\n55,0.2\n")
+    second.write_text("Temperature,Heat Flow\nC,W/g\nSample B,Sample B\n41,0.3\n47,-0.2\n56,0.1\n")
+    sources = [first, second]
+    raw = [source.read_bytes() for source in sources]
+    base = {"x": {"quantity": "temperature"}, "y": {"quantity": "heat_flow"}, "rule_id": "ordinary_xy"}
+    for display, interval in ((None, 1), ({"marker_every": 2}, 2), ({"line_only": True}, None)):
+        intent = {**base, **({"display": display} if display else {})}
+        validated = validate_task_request({"version": 1, "action": "create", "sources": list(map(str, sources)), "intent": intent})
+        wire, datasets = _resolved_semantic_control(tmp_path, sources, validated["intent"])
+        assert [data["columns"]["x"]["values"] for data in datasets] == [[40, 46, 55], [41, 47, 56]]
+        assert [data["columns"]["y"]["values"] for data in datasets] == [[0.4, -0.1, 0.2], [0.3, -0.2, 0.1]]
+        [view] = wire["template_definition"]["figure_spec"]["views"]
+        for layer in view["layers"]:
+            if interval is None:
+                [line] = layer["marks"]
+            else:
+                line, point = layer["marks"]
+                assert point["type"] == "point" and point["style"]["marker_thin_factor"] == interval
+            assert line["type"] == "line"
+        assert [source.read_bytes() for source in sources] == raw
+
+    with pytest.raises(TaskControlError):
+        validate_task_request({"version": 1, "action": "create", "sources": list(map(str, sources)),
+            "intent": {**base, "display": {"line_only": True, "marker_every": 2}}})
+
+
 def test_sample_columns_are_curves_with_independent_grids_and_registered_conversion(tmp_path):
     source = tmp_path / 'three-row.csv'
     source.write_text('Angular Frequency,Complex Viscosity,Angular Frequency,Complex Viscosity\n'
