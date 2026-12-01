@@ -143,6 +143,40 @@ def test_compare_same_baseline_once_then_apply_only_chosen_candidate(case):
         comparisons.select_comparison(root, choose(result, 'a'))
 
 
+def test_cli_selection_reports_saved_result_when_overview_replace_fails(case, monkeypatch, capsys):
+    from sciplot_core.cli import main
+
+    request, root, document, _, _, applies, _ = case
+    first = comparisons.start_comparison(request, comparison_dir=root)
+    selection = root.parent / 'selection.json'
+    selection.write_text(json.dumps(choose(first)))
+    overview = root / 'overview.html'
+    previous_page = overview.read_bytes()
+
+    def fail_overview(path, target):
+        if target == overview:
+            raise OSError('overview replace failed')
+        return replace(path, target)
+
+    replace = Path.replace
+    with monkeypatch.context() as fault:
+        fault.setattr(Path, 'replace', fail_overview)
+        status = main(['task', 'compare', 'select', str(root), '--selection', str(selection), '--json'])
+    assert document.read_text() == '3pt' and applies == ['b']
+    assert status == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['status'] == 'complete' and result['selection']['candidate_id'] == 'b'
+    assert result['overview_error']['reason_code'] == 'overview_write_failed'
+    assert 'inspect' in result['overview_error']['message']
+    assert 'overview' not in result and overview.read_bytes() == previous_page
+
+    assert main(['task', 'compare', 'inspect', str(root), '--json']) == 0
+    recovered = json.loads(capsys.readouterr().out)
+    assert recovered['status'] == 'complete' and recovered['overview'] == str(overview)
+    assert 'overview_error' not in recovered and overview.read_bytes() != previous_page
+    assert applies == ['b']
+
+
 @pytest.mark.parametrize('candidate', ['baseline', 'a'])
 def test_keep_original_or_unchanged_candidate_has_no_write(case, candidate):
     request, root, document, spec, _, applies, _ = case

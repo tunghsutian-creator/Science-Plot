@@ -12,6 +12,7 @@ from sciplot_core.studio_core.document_edit_state import check_artifact, edit_st
 from sciplot_core.studio_core.project_query import inspect_project
 from sciplot_core.task_comparison_storage import candidate_review, candidate_task
 from sciplot_core.task_comparison_gallery import write_comparison_gallery
+from sciplot_core.task_review_html import attach_overview
 
 
 def _different(change: dict[str, Any]) -> bool:
@@ -110,5 +111,5 @@ def comparison_snapshot(root: Path, state: dict[str, Any]) -> dict[str, Any]:
 
 def comparison_overview(root: Path, state: dict[str, Any]) -> dict[str, Any]:
     result = comparison_snapshot(root, state)
-    result["overview"] = write_comparison_gallery(root, result)
+    attach_overview(root, result, write_comparison_gallery)
     return result

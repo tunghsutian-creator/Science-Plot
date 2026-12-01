@@ -20,6 +20,7 @@ from sciplot_core.studio_core.project_query import inspect_project
 from sciplot_core.foundation.canonical_paths import canonical_path
 from sciplot_core.task_group_storage import original_source_current, active_step, step_state
 from sciplot_core.task_group_gallery import write_group_gallery as _write_gallery
+from sciplot_core.task_review_html import attach_overview
 from sciplot_core.task_next_step import task_next_step
 
 
@@ -256,5 +257,5 @@ def group_overview(root: Path, state: dict[str, Any]) -> dict[str, Any]:
                                   "--responses", "RESPONSES_JSON_FILE", "--json"],
             "message": "Review every candidate image and scientific audit, then answer the bound items together. Keep unanswered scientific questions and rejected candidates pending; no automatic acceptance.",
         }
-    result["overview"] = _write_gallery(root, result)
+    attach_overview(root, result, _write_gallery)
     return result
