@@ -157,7 +157,8 @@ def _read_archive(
                 if actual != sha:
                     raise ProjectStoreError("A .sciplot member differs from its manifest hash.")
             return manifest, header
-    except (BadZipFile, UnicodeError, json.JSONDecodeError, NotImplementedError, EOFError, FileExistsError) as exc:
+    except (BadZipFile, UnicodeError, json.JSONDecodeError, NotImplementedError, EOFError,
+            FileExistsError, NotADirectoryError) as exc:
         raise ProjectStoreError("Invalid or incomplete .sciplot archive.") from exc
 
 
