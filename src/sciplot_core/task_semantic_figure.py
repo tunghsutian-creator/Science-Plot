@@ -247,7 +247,7 @@ def _compose(state: dict[str, Any], records: list[dict[str, Any]], sources: list
         role = "temperature" if temperature else "y"
         identifier = "layer:temperature" if temperature else f"layer:response:{index}"
         label = "Temperature" if temperature else (intent.get("labels", [])[index] if index < len(intent.get("labels", [])) else record.get("label", record["sample"]))
-        line = {"id": identifier + ":line", "type": "line", "style": {"line_color": "#888888", "line_style": "dash"} if temperature else {}}
+        line: dict[str, Any] = {"id": identifier + ":line", "type": "line", "style": {"line_color": "#888888", "line_style": "dash"} if temperature else {}}
         display = intent.get("display", {})
         if "line_width_pt" in display:
             line["style"]["line_width_pt"] = display["line_width_pt"]

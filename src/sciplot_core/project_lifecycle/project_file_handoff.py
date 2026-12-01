@@ -74,8 +74,11 @@ def _export_formats(service: "ProjectApplication", owner: AttachedProjectReposit
         if export_selected is None:
             raise EngineError("figure_handoff_publication_unready", "The native backend cannot render selected formats.")
         exported = export_selected(ir_binding, destination, missing)
+        expected_formats: set[str] = set(missing)
+        if not expected_formats:
+            expected_formats.add("vsz")
         if (exported.get("ready_to_use") is not True
-                or {record["format"] for record in exported["exports"]} != (set(missing) or {"vsz"})):
+                or {record["format"] for record in exported["exports"]} != expected_formats):
             raise EngineError("figure_handoff_publication_unready", "The native export did not produce just the missing formats.")
         exported["exports"] = [*existing, *exported["exports"]]
         files = {**exported["evidence_files"], **{record["path"]: record["sha256"] for record in existing}}
