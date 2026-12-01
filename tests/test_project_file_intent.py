@@ -592,6 +592,81 @@ def test_archive_plan_rejects_a_diverged_copy_but_not_a_sibling_edit(tmp_path):
     assert operation("project.open", target=str(a), figure_id=sibling)["revision_token"] == sibling_before["revision_token"]
 
 
+@pytest.mark.comprehensive
+def test_standalone_intent_compiles_once_and_returns_actionable_failures(tmp_path, monkeypatch):
+    from sciplot_core.plot_engine import typed_intent
+    from sciplot_core.plot_engine.managed_backend import ManagedBackend
+    from sciplot_core.plot_protocol.client import call
+    from sciplot_core.plot_protocol.rpc import RemoteError
+    from sciplot_core.project_lifecycle import project_file_intent as file_intent
+    from sciplot_core.project_lifecycle.capabilities import COMPATIBILITY_CAPABILITIES
+    from sciplot_core.project_lifecycle.project_file_append import project_file_create_xy
+    from test_project_file_append import _ordinary_request
+
+    source = tmp_path / "sample.csv"
+    source.write_text("Temperature,Heat Flow\nC,W/g\nSample,Sample\n66,-0.023\n61,0.008\n53,-0.016\n")
+    archive = tmp_path / "sample.sciplot"
+    project_file_create_xy(archive, _ordinary_request(source), capabilities=COMPATIBILITY_CAPABILITIES)
+    opened = call("project.open", {"target": str(archive)}, direct=True)
+    intent = {"mode": "plan", "plot_id": opened["plot_id"], "base_revision": opened["revision"],
+              "idempotency_key": "single-compile", "property": "axis.label",
+              "target_id": "axis:x", "value": "New temperature caption (C)"}
+    compiled = []
+    compile_intent = typed_intent.compile_intent
+
+    def count(document, request):
+        compiled.append(request["mode"])
+        return compile_intent(document, request)
+
+    monkeypatch.setattr(typed_intent, "compile_intent", count)
+    monkeypatch.setattr(file_intent, "compile_intent", count)
+
+    def edit(request):
+        return call("plot.intent", {"plot": str(archive), "request": request}, direct=True)
+
+    initial = archive.read_bytes()
+    plan = edit(intent)
+    assert compiled == ["plan"] and archive.read_bytes() == initial
+
+    saved = edit(plan["apply_request"])
+    assert compiled == ["plan", "apply"] and saved["status"] == "saved"
+    assert saved["revision"] == opened["revision"] + 1
+    assert saved["scientific_hash"] == opened["scientific_hash"]
+    published = archive.read_bytes()
+    assert edit(plan["apply_request"]) == {**saved, "status": "already_saved"}
+    assert compiled == ["plan", "apply"] and archive.read_bytes() == published
+
+    followup = {**intent, "mode": "apply", "base_revision": saved["revision"], "idempotency_key": "not-published",
+                "value": "Another temperature caption (C)"}
+    with pytest.raises(RemoteError) as conflict:
+        edit({**followup, "base_revision": opened["revision"]})
+    assert conflict.value.reason_code == "document_revision_conflict"
+    assert conflict.value.repair["current_revision"] == saved["revision"]
+
+    with pytest.raises(RemoteError) as invalid:
+        edit({**followup, "target_id": "axis:absent"})
+    assert invalid.value.reason_code == "plot_intent_unknown_target"
+    assert invalid.value.repair["action"] == "choose_target"
+    assert "axis:x" in {target["id"] for target in invalid.value.repair["candidates"]}
+
+    for exception, native_error, next_action in (
+        (EngineError("document_scientific_audit_failed", "Preview audit did not pass."),
+         "document_scientific_audit_failed", "inspect_project_file"),
+        (subprocess.TimeoutExpired(["private renderer"], 1), "backend_failure", "retry_same_request"),
+    ):
+        def fail_preview(*_args, failure=exception, **_kwargs):
+            raise failure
+
+        monkeypatch.setattr(ManagedBackend, "preview", fail_preview)
+        with pytest.raises(RemoteError) as failed:
+            edit(followup)
+        assert failed.value.reason_code == "project_file_edit_not_saved"
+        assert failed.value.repair == {"action": next_action, "native_error": native_error, "stage": "preview",
+                                       "project_file": str(archive), "project_id": saved["project_id"],
+                                       "plot_id": saved["plot_id"], "idempotency_key": "not-published"}
+        assert archive.read_bytes() == published
+
+
 def test_archive_open_reports_missing_invalid_and_denied_as_distinct_actions(tmp_path, monkeypatch):
     from sciplot_core.plot_protocol.client import call
     from sciplot_core.plot_protocol.rpc import RemoteError

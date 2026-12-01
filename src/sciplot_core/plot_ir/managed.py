@@ -32,13 +32,13 @@ def validate_managed(document: Any) -> dict[str, Any]:
     validate_binding({"kind": "sciplot_binding", "schema_version": 1, "template_id": marker["template_id"],
         "data_sources": scientific["data_sources"], "slots": scientific["mappings"], "transforms": scientific["transforms"],
         "guards": scientific["guards"], "provenance": {"prepared_tts": prepared} if prepared is not None else {}})
-    ordered_nodes(scientific["transforms"], [source["source_id"] for source in scientific["data_sources"]])
+    sorted_nodes = ordered_nodes(scientific["transforms"], [source["source_id"] for source in scientific["data_sources"]])
     if scientific["guards"]:
         fail("managed_guard_unsupported", "Custom scientific guards require an implemented executor.", "/scientific/guards", "supported_guards")
     validate_wire(result["presentation"]["export_configuration"], closed({"formats": {"const": ["pdf", "tiff_300"]}}),
                   code="managed_export_unsupported")
     needed = {mapping[axis]["source_id"] for mapping in scientific["mappings"].values() for axis in ("x", "y")}
-    for node in reversed(ordered_nodes(scientific["transforms"], [source["source_id"] for source in scientific["data_sources"]])):
+    for node in reversed(sorted_nodes):
         if node["output"] not in needed:
             fail("managed_unused_transform", "Managed documents cannot retain unreferenced scientific transforms.", "/scientific/transforms", "used_dependency")
         needed.update(node["inputs"])
