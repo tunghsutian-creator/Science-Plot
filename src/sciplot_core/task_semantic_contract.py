@@ -38,6 +38,10 @@ def intent_schema() -> dict[str, Any]:
     from sciplot_core.plot_grammar.schema import quantity_members_schema
 
     response = {**coordinate, "properties": {**coordinate["properties"], "quantity_members": quantity_members_schema()}}
+    display = closed({"marker_every": {"type": "integer", "minimum": 1, "maximum": 100000},
+                      "line_only": {"const": True, "description": "Draw lines without markers; original values stay unchanged."},
+                      "interpolation": interpolation}, [])
+    display["not"] = {"required": ["line_only", "marker_every"]}
     return closed({"x": coordinate, "y": response, "secondary_y": secondary,
                    "curve_bindings": {"type": "array", "minItems": 1, "maxItems": 256, "uniqueItems": True,
                                       "items": curve_binding_schema(), "description": "Exact original column pairs for every selected block; use distinct response columns for multiple curves of the same Y quantity, or one pair per quantity member on a shared axis."},
@@ -51,8 +55,7 @@ def intent_schema() -> dict[str, Any]:
                    "stages": closed({"mode": {"enum": ["source_order", "concatenate"]},
                                      "boundary": {"enum": ["preserve_endpoint", "next_sample"]},
                                      "order": {"enum": ["source_order", "temperature_continuity"]}}, ["mode"]),
-                   "display": closed({"marker_every": {"type": "integer", "minimum": 1, "maximum": 100000},
-                                      "interpolation": interpolation}, []),
+                   "display": display,
                    "temperature_header": {"type": "string", "minLength": 1},
                    "temperature_source": {"type": "integer", "minimum": 0, "maximum": 31}}, ["x", "y"])
 

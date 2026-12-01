@@ -23,9 +23,11 @@ LINE_COLOR = "style.line.color"
 DISPLAY_LABEL = "series.display_label"
 POINT_MARKER = "style.point.marker"
 POINT_MARKER_THIN_FACTOR = "style.point.marker_thin_factor"
-POINT_STYLE_PROPERTIES = (POINT_MARKER, POINT_MARKER_THIN_FACTOR)
+POINT_MARKER_OPACITY = "style.point.marker_opacity"
+POINT_STYLE_PROPERTIES = (POINT_MARKER, POINT_MARKER_THIN_FACTOR, POINT_MARKER_OPACITY)
 _CURVE_STYLE_FIELDS = {LINE_COLOR: ("line", "line_color"), POINT_MARKER: ("point", "marker"),
-                       POINT_MARKER_THIN_FACTOR: ("point", "marker_thin_factor")}
+                       POINT_MARKER_THIN_FACTOR: ("point", "marker_thin_factor"),
+                       POINT_MARKER_OPACITY: ("point", "marker_opacity")}
 EDIT_KINDS = {"axis.label": "axis", "axis.ticks": "axis", "annotation.text": "annotation",
               LINE_COLOR: "layer", DISPLAY_LABEL: "layer", **dict.fromkeys(POINT_STYLE_PROPERTIES, "layer")}
 
@@ -157,8 +159,16 @@ def compile_intent(document: dict[str, Any], request: dict[str, Any]) -> tuple[P
         elif prop == POINT_MARKER_THIN_FACTOR:
             after = int(after)
         scopes = [spec["theme"]["project"], spec["theme"]["figure"], view["style"], layer["style"]]
-        before = StyleResolver(spec).resolve(mark["id"], mark_type, scopes, mark["style"],
-                                             index=view["layers"].index(layer))[style_field]
+        resolver = StyleResolver(spec)
+        index = view["layers"].index(layer)
+        if prop == POINT_MARKER_OPACITY and after == 0 and not any(
+            item["type"] == "line"
+            and resolver.resolve(item["id"], "line", scopes, item["style"], index=index).get("line_opacity", 1) > 0
+            for item in layer["marks"]
+        ):
+            raise EngineError("plot_intent_invalid_value", "Hiding markers requires a visible connecting line.",
+                              action="choose_target")
+        before = resolver.resolve(mark["id"], mark_type, scopes, mark["style"], index=index)[style_field]
         patch_target, patch_property = mark["id"], "style"
         patch_value = mark["style"] if before == after else {**mark["style"], style_field: after}
         risk = "presentation"

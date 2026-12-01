@@ -156,7 +156,7 @@ def _symbol_provider(guide: dict[str, Any], entry: dict[str, Any], layer: dict[s
         style = mark["style"]
         if mark["type"] == "line":
             settings.update(line_settings(style, "PlotLine"))
-        elif mark["type"] == "point":
+        elif mark["type"] == "point" and style["marker_opacity"] != 0:
             settings.update({
                 "marker": style["marker"], "markerSize": number_unit(style["marker_size_pt"], "pt"),
                 "MarkerLine/hide": False, "MarkerFill/hide": False,

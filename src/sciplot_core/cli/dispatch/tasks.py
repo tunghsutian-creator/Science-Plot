@@ -39,7 +39,7 @@ def _object(path: Path) -> dict[str, Any]:
 def _semantic_intent(args: Any) -> dict[str, Any] | None:
     flags = ("x", "x_header", "y_header", "x_unit", "x_direction", "x_scale", "y", "y_unit", "y_direction", "y_scale", "y_min", "y_max", "secondary_y", "secondary_y_unit",
              "stages", "stage_order", "time_boundary", "temperature_header", "temperature_source", "labels", "marker_every", "interpolation", "test_names", "source_blocks")
-    has_flags = any(getattr(args, key, None) is not None for key in flags)
+    has_flags = getattr(args, "line_only", False) or any(getattr(args, key, None) is not None for key in flags)
     if args.intent is not None:
         if has_flags:
             raise TaskControlError("invalid_semantic_intent", "Use --intent JSON_FILE or semantic flags, keeping the attachment list unchanged.")
@@ -95,6 +95,8 @@ def _semantic_intent(args: Any) -> dict[str, Any] | None:
         if getattr(args, key) is not None:
             intent[key] = getattr(args, key)
     display: dict[str, Any] = {}
+    if getattr(args, "line_only", False):
+        display["line_only"] = True
     if args.marker_every is not None:
         display["marker_every"] = args.marker_every
     if args.interpolation:
