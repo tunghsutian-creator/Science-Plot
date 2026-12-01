@@ -7,7 +7,7 @@ from typing import Any, NoReturn
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.plot_document.errors import fail
 
-EXECUTE_TRANSFORM = "transform.execute"
+from sciplot_core.host_grant_action import EXECUTE_TRANSFORM as EXECUTE_TRANSFORM
 
 
 def denied(code: str, message: str) -> NoReturn:

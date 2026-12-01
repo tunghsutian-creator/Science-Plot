@@ -3,6 +3,7 @@ from contextlib import nullcontext
 from copy import deepcopy
 import json
 from pathlib import Path
+import subprocess
 import sys
 
 import anyio
@@ -267,6 +268,19 @@ def test_environment_labels_cannot_enable_ungranted_execution(tmp_path, monkeypa
 def test_canonical_local_entry_grants_and_revokes_but_mcp_and_rpc_have_no_admin(tmp_path, capsys):
     from sciplot_core.mcp_server.server import Adapter
     from sciplot_core.plot_protocol import rpc
+
+    help_result = subprocess.run(
+        [sys.executable, "-c", """
+import sys
+from sciplot_core import cli
+try:
+    cli.main(["--help"])
+finally:
+    assert "sciplot_core.host_grants.administration" not in sys.modules
+"""],
+        check=True, capture_output=True, text=True,
+    )
+    assert "Manage trusted local scientific executor grants" in help_result.stdout
 
     store, executor, _, scope, _, canary = setup(tmp_path)
     registration = tmp_path / "registration.json"
