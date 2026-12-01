@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from contextlib import ExitStack
-from importlib import import_module
 from pathlib import Path
 from subprocess import SubprocessError
 from typing import Any
@@ -12,11 +11,11 @@ from uuid import uuid4
 from PyQt6 import QtCore, QtGui, QtWidgets
 
 from sciplot_core.archive_plot_view import archive_plot_view, editor_target_path, is_archive_target
-from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.plot_editor_dialogs import (
-    CurveColorEdit, add_axis_editor, approve_edit, archive_export_actions, confirm_archive_save,
-    confirm_native_preview, parse_major_ticks, update_archive_figure_choices,
+    approve_edit, archive_export_actions, build_plot_editor_controls, confirm_archive_save,
+    confirm_native_preview, editor_ticks_value, update_archive_figure_choices,
 )
+from sciplot_core.plot_editor_native_view import open_plot_view
 from sciplot_core.plot_engine.service import public_plot_service
 from sciplot_core.plot_engine.typed_intent import LINE_COLOR
 from sciplot_core.plot_protocol.client import call
@@ -27,7 +26,6 @@ from sciplot_core.project_lifecycle.project_file_intent import ProjectFileEdit, 
 from sciplot_core.project_lifecycle.project_file_summary import project_file_read_session
 from sciplot_core.studio_core.qt_compat import ensure_veusz_qsettings_compat
 from sciplot_core.studio_core.runtime import ensure_veusz_runtime_path
-from sciplot_core.veusz_worker.document_edit import loaded_native_document
 
 
 class PlotEditor(QtWidgets.QMainWindow):
@@ -47,26 +45,11 @@ class PlotEditor(QtWidgets.QMainWindow):
         self.summary: dict[str, Any] = {}
         self.viewer: Any = None
         self.unconfirmed: tuple[int, str] | None = None
-        self.setWindowTitle(f"{plot.name} · SciPlot" if self.archive else "SciPlot · 坐标轴")
-        self.resize(680, 610)
-        body = QtWidgets.QWidget(self)
-        self.body_layout = QtWidgets.QVBoxLayout(body)
-        self.status = QtWidgets.QLabel()
-        self.status.setTextFormat(QtCore.Qt.TextFormat.PlainText)
-        self.status.setWordWrap(True)
-        self.status.setTextInteractionFlags(QtCore.Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.body_layout.addWidget(self.status)
-        self.figures = QtWidgets.QComboBox()
-        self.figures.setAccessibleName("项目图")
-        self.figures.setPlaceholderText("选择要打开的图")
-        self.figures.hide()
+        (self.body_layout, self.status, self.figures, self.axes, self.edit_property,
+         self.label, self.review, self.refresh, self.retry, self.curve_colors) = build_plot_editor_controls(
+            self, plot, archive=self.archive, submit_color=self._edit_color)
         self.figures.currentIndexChanged.connect(self._select_archive_plot)
-        self.body_layout.addWidget(self.figures)
-        (self.axes, self.edit_property, self.label, self.review, self.refresh, self.retry) = add_axis_editor(self.body_layout)
         self.retry.clicked.connect(self._confirm_archive)
-        self.curve_colors = CurveColorEdit(self._edit_color)
-        self.body_layout.addWidget(self.curve_colors)
-        self.setCentralWidget(body)
         self.axes.currentIndexChanged.connect(self._selected_axis)
         self.edit_property.currentIndexChanged.connect(self._selected_axis)
         self.review.clicked.connect(self._edit)
@@ -270,15 +253,7 @@ class PlotEditor(QtWidgets.QMainWindow):
         return summary, native is not None
 
     def _view(self, path: Path, expected_sha: str) -> None:
-        if file_sha256(path) != expected_sha:
-            raise ValueError("原生图已改变，请读取最新版本。")
-        with loaded_native_document(path) as document:
-            if file_sha256(path) != expected_sha:
-                raise ValueError("加载时原生图已改变，请读取最新版本。")
-            PlotWindow = import_module("veusz.windows.plotwindow").PlotWindow
-            viewer = PlotWindow(document, self)
-        viewer.setAttribute(QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        viewer.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
+        viewer = open_plot_view(self, path, expected_sha)
         self._close_viewer()
         self.viewer = viewer
         self.body_layout.insertWidget(0, viewer, 1)
@@ -311,7 +286,9 @@ class PlotEditor(QtWidgets.QMainWindow):
     def _edit(self) -> None:
         prop = self.edit_property.currentData()
         value: str | list[float] | dict[str, str] | None
-        value = self._ticks_value() if prop == "axis.ticks" else self.label.text()
+        value = (editor_ticks_value(self.label.text(), self.status,
+                                    automatic=bool(self.summary.get("domain_semantics")))
+                 if prop == "axis.ticks" else self.label.text())
         if value is None:
             return
         request = self._intent_request(prop, self.axes.currentData(), value)
@@ -354,13 +331,6 @@ class PlotEditor(QtWidgets.QMainWindow):
         elif result["status"] != "rejected":
             self._disable_editing()
             self.status.setText("操作尚未确认保存。请读取最新版本并按现有项目的继续提示操作。")
-
-    def _ticks_value(self) -> list[float] | dict[str, str] | None:
-        try:
-            return parse_major_ticks(self.label.text(), automatic=bool(self.summary.get("domain_semantics")))
-        except ValueError:
-            self.status.setText("主刻度须为逗号分隔的有限数字，例如 0, 5, 10。")
-            return None
 
     def _edit_archive(self, request: dict[str, Any]) -> None:
         expected = self.summary["revision_token"]

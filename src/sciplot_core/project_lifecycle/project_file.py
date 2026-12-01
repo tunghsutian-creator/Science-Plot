@@ -11,7 +11,6 @@ from __future__ import annotations
 from collections.abc import Iterator
 from contextlib import ExitStack, closing, contextmanager
 from dataclasses import dataclass
-import errno
 import fcntl
 import hashlib
 import json
@@ -19,9 +18,8 @@ import os
 from pathlib import Path
 import re
 import stat
-import sys
 from tempfile import TemporaryDirectory, mkstemp
-from typing import IO, Any, BinaryIO, NamedTuple
+from typing import IO, Any, BinaryIO
 from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile
 
 from sciplot_core.delivery.install import install_new_delivery
@@ -31,6 +29,8 @@ from sciplot_core.project_store.errors import ProjectConflict, ProjectRecoveryRe
 from sciplot_core.project_store.io import STORE, directory, parts
 from sciplot_core.project_store.portable import import_captured_bundle
 from sciplot_core.project_store.repository import FileProjectStore
+
+from .project_file_metadata import _FileIdentity, _identity, _preserve_finder_tags, _preserve_permissions
 
 _HEADER = "bundle.json"
 
@@ -48,17 +48,6 @@ class ProjectFileSaveUnconfirmed(ProjectRecoveryRequired):
     def __init__(self, receipt: ProjectFileSave) -> None:
         self.receipt = receipt
         super().__init__("Project file publication is unconfirmed; check this exact candidate before retrying.")
-
-
-class _FileIdentity(NamedTuple):
-    device: int
-    inode: int
-    mode: int
-    uid: int
-    gid: int
-    size: int
-    mtime_ns: int
-    ctime_ns: int
 
 
 @dataclass(frozen=True)
@@ -167,63 +156,6 @@ def _path(path: Path) -> Path:
     if value.suffix != ".sciplot":
         raise ProjectStoreError("Expected an ordinary .sciplot project file.")
     return value.parent.resolve(strict=True) / value.name
-
-
-def _identity(info: os.stat_result) -> _FileIdentity:
-    return _FileIdentity(
-        info.st_dev, info.st_ino, info.st_mode, info.st_uid, info.st_gid,
-        info.st_size, info.st_mtime_ns, info.st_ctime_ns,
-    )
-
-
-def _preserve_permissions(fd: int, existing: _FileIdentity, staged: _FileIdentity) -> _FileIdentity:
-    mode = existing.mode & 0o777
-    if (staged.uid, staged.gid, staged.mode & 0o777) == (existing.uid, existing.gid, mode):
-        return staged
-    try:
-        if (staged.uid, staged.gid) != (existing.uid, existing.gid):
-            os.fchown(fd, existing.uid, existing.gid)
-        os.fchmod(fd, mode)
-        os.fsync(fd)
-        adjusted = _identity(os.fstat(fd))
-    except OSError as exc:
-        raise ProjectStoreError("Could not preserve the existing .sciplot file permissions.") from exc
-    if (adjusted.uid, adjusted.gid, adjusted.mode & 0o777) != (existing.uid, existing.gid, mode):
-        raise ProjectStoreError("Could not preserve the existing .sciplot file permissions.")
-    if (adjusted.device, adjusted.inode, adjusted.size, adjusted.mtime_ns) != (
-        staged.device, staged.inode, staged.size, staged.mtime_ns
-    ):
-        raise ProjectConflict("The staged .sciplot candidate changed before save.")
-    return adjusted
-
-
-def _preserve_finder_tags(source_fd: int, destination_fd: int) -> bool:
-    """Keep only Finder tags on the incoming inode, never quarantine or other xattrs."""
-    if sys.platform != "darwin":
-        return False
-    from ctypes import CDLL, c_char_p, c_int, c_size_t, c_ssize_t, c_uint32, c_void_p, create_string_buffer, get_errno
-
-    attrs = CDLL(None, use_errno=True)
-    get = attrs.fgetxattr
-    get.argtypes = [c_int, c_char_p, c_void_p, c_size_t, c_uint32, c_int]
-    get.restype = c_ssize_t
-    set_attr = attrs.fsetxattr
-    set_attr.argtypes = get.argtypes
-    set_attr.restype = c_int
-    key = b"com.apple.metadata:_kMDItemUserTags"
-    size = get(source_fd, key, None, 0, 0, 0)
-    if size == -1 and get_errno() in {getattr(errno, 'ENOATTR', 93), errno.ENOTSUP}:
-        return False
-    if size < 0:
-        raise OSError(get_errno(), "Could not read Finder tags from the existing project.")
-    value = create_string_buffer(size)
-    count = get(source_fd, key, value, size, 0, 0)
-    if count != size:
-        raise ProjectConflict("The existing .sciplot Finder tags changed before save.")
-    if set_attr(destination_fd, key, value, size, 0, 0) != 0:
-        raise OSError(get_errno(), "Could not preserve Finder tags in the saved project.")
-    os.fsync(destination_fd)
-    return True
 
 
 @contextmanager
