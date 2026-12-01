@@ -6,6 +6,7 @@ from collections.abc import Callable
 from hashlib import sha256
 from math import isfinite
 from pathlib import Path
+from subprocess import SubprocessError
 from typing import Any, Literal
 
 from PyQt6 import QtCore, QtGui, QtWidgets
@@ -165,6 +166,8 @@ def archive_export_actions(window: QtWidgets.QMainWindow, plot: Path, status: Qt
                     status.setText("未导出：项目或图已更新。请读取最新版本。")
                 else:
                     status.setText(f"未导出：{exc}")
+            except SubprocessError:
+                status.setText("未导出：原生绘图未完成。可再次导出，已保存的图不受影响。")
             except (OSError, ValueError, RuntimeError) as exc:
                 status.setText(f"未导出：{exc}")
             else:

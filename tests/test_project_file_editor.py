@@ -586,6 +586,8 @@ def test_standalone_editor_and_cli_save_major_ticks_in_the_same_relocated_archiv
 @pytest.mark.comprehensive
 def test_multi_figure_editor_opens_only_the_explicitly_selected_saved_plot(tmp_path, monkeypatch):
     from copy import deepcopy
+    import subprocess
+    import sys
 
     import pymupdf
     from PIL import Image
@@ -594,6 +596,7 @@ def test_multi_figure_editor_opens_only_the_explicitly_selected_saved_plot(tmp_p
 
     from sciplot_core import archive_plot_view
     from sciplot_core.plot_backends.figure_marks import mark_path
+    from sciplot_core.plot_backends.managed import ManagedVeuszCompiler
     from sciplot_core.plot_editor import PlotEditor
     from sciplot_core.project_lifecycle.project_file_summary import project_file_summary
 
@@ -685,6 +688,18 @@ def test_multi_figure_editor_opens_only_the_explicitly_selected_saved_plot(tmp_p
         assert "Frequency B (Hz)" in window.figures.itemText(window.figures.findData(plots["B"]))
         assert file_sha256(moved) == initial.sha256
 
+        def failed_worker(*args, **kwargs):
+            subprocess.run([sys.executable, "-c", "raise SystemExit(7)"], check=True)
+
+        # The real QComboBox signal owns this failure. PyQt would otherwise
+        # terminate the process when the native-view operation fails.
+        with monkeypatch.context() as render_test:
+            render_test.setattr(PlotEditor, "_view", failed_worker)
+            window.figures.setCurrentIndex(window.figures.findData(plots["B"]))
+            assert window.figures.currentData() is None
+            assert "原生绘图未完成" in window.status.text()
+            assert window.viewer is None and file_sha256(moved) == initial.sha256
+
         window.figures.setCurrentIndex(window.figures.findData(plots["B"]))
         assert window.summary["plot_id"] == plots["B"] and window.summary["revision"] == 0
         assert window.viewer.__class__.__module__ == "veusz.windows.plotwindow"
@@ -753,6 +768,12 @@ def test_multi_figure_editor_opens_only_the_explicitly_selected_saved_plot(tmp_p
         assert file_sha256(moved) == after_b
 
         target = delivery / "Selected B.pdf"
+        with monkeypatch.context() as export_test:
+            export_test.setattr(QtWidgets.QFileDialog, "getSaveFileName", lambda *_a, **_kw: (str(target), ""))
+            export_test.setattr(ManagedVeuszCompiler, "_run", failed_worker)
+            window.export_pdf.trigger()
+            assert "原生绘图未完成" in window.status.text()
+            assert window.export_pdf.isEnabled() and not target.exists() and file_sha256(moved) == after_b
         names = iter(("", str(target.with_suffix("")), str(target), str(delivery / "stale.pdf")))
         monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", lambda *_a, **_kw: (next(names), "PDF (*.pdf)"))
         assert window.export_pdf.isEnabled()
@@ -785,11 +806,31 @@ def test_multi_figure_editor_opens_only_the_explicitly_selected_saved_plot(tmp_p
         assert direct.label.text() == "Edited B (Hz)"
         assert file_sha256(moved) == after_b and set(delivery.iterdir()) == {moved, target, tiff}
 
+        window.figures.setCurrentIndex(window.figures.findData(plots["B"]))
+        window.axes.setCurrentIndex(window.axes.findData("axis:xb"))
+        QtTest.QTest.keyClicks(window.label, " draft")
+        assert window.label.isModified() and window.label.text() == "Edited B (Hz) draft"
         with closing(PlotService()) as service:
             changed = service.intent(moved, {"mode": "apply", "property": "axis.label", "target_id": "axis:xb",
                 "plot_id": plots["B"], "base_revision": 1, "idempotency_key": "new-b", "value": "Newest B (Hz)"})
             assert changed["revision"] == 2
         latest = file_sha256(moved)
+        window.refresh_on_reopen()
+        assert window.summary["revision"] == 1 and window.label.text() == "Edited B (Hz) draft"
+        assert file_sha256(moved) == latest
+        window.label.setText("Edited B (Hz)")
+        colors = window.curve_colors
+        colors.curves.setCurrentIndex(colors.curves.findData(selected_curve))
+        QtTest.QTest.keyClicks(colors.color, "#ab147c")
+        assert colors.color.isModified()
+        window.refresh_on_reopen()
+        assert window.summary["revision"] == 1 and colors.color.text() == "#ab147c"
+        colors.color.clear()
+        window.refresh_on_reopen()
+        assert window.figures.currentData() == plots["B"] and window.summary["revision"] == 2
+        assert window.axes.currentData() == "axis:xb" and window.label.text() == "Newest B (Hz)"
+        assert file_sha256(moved) == latest
+        window.figures.setCurrentIndex(window.figures.findData(plots["A"]))
         direct.export_pdf.trigger()
         assert "项目或图已更新" in direct.status.text()
         assert not direct.export_pdf.isEnabled() and not direct.export_tiff.isEnabled()

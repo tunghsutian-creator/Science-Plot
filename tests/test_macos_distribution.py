@@ -220,8 +220,11 @@ class Editor(QWidget):
         super().__init__()
         created.append(self)
         self.activations = 0
+        self.reopens = 0
     def activateWindow(self):
         self.activations += 1
+    def refresh_on_reopen(self):
+        self.reopens += 1
 
 stub = types.ModuleType("sciplot_core.plot_editor")
 stub.PlotEditor = Editor
@@ -253,7 +256,7 @@ def exercise(self):
     first, = created
     first.showMinimized()
     self._open_document(Path("first.sciplot").absolute())
-    assert created == [first] and first.activations == 2 and not first.isMinimized()
+    assert created == [first] and first.activations == 2 and first.reopens == 1 and not first.isMinimized()
     self._open_document(Path("second.sciplot"))
     assert len(created) == 2
     first.close()
@@ -276,16 +279,19 @@ def test_finder_reports_distinct_project_open_repairs(tmp_path: Path) -> None:
     missing = tmp_path / "已移动.sciplot"
     denied = tmp_path / "权限受限.sciplot"
     invalid = tmp_path / "损坏.sciplot"
-    for path in (denied, invalid):
+    render_failure = tmp_path / "绘图失败.sciplot"
+    for path in (denied, invalid, render_failure):
         path.write_bytes(b"not an archive")
     driver = """
 import sys
 from pathlib import Path
+from subprocess import CalledProcessError
 from PyQt6.QtWidgets import QFileDialog, QMessageBox, QPushButton
 from distribution.macos.finder import FinderApplication, main
+from sciplot_core.plot_editor import PlotEditor
 from sciplot_core.project_lifecycle import project_file_summary as owner
 
-missing, denied, invalid = map(Path, sys.argv[1:])
+missing, denied, invalid, render_failure = map(Path, sys.argv[1:])
 sys.argv = ["sciplot"]
 open_project_file = owner.open_project_file
 def open_with_denial(path):
@@ -293,6 +299,12 @@ def open_with_denial(path):
         raise PermissionError("private temporary path")
     return open_project_file(path)
 owner.open_project_file = open_with_denial
+load_current = PlotEditor._load_current
+def load_with_renderer_failure(self):
+    if self.plot == render_failure:
+        raise CalledProcessError(1, ["private temporary path"])
+    return load_current(self)
+PlotEditor._load_current = load_with_renderer_failure
 
 def start(self, arguments, show_empty):
     assert not arguments
@@ -306,6 +318,7 @@ def exercise(self):
         (missing, "从新位置重新打开"),
         (denied, "读取权限"),
         (invalid, "有效的 .sciplot 项目文件"),
+        (render_failure, "原生绘图未完成"),
     ):
         def selected(*args, **kwargs):
             return str(path), ""
@@ -322,12 +335,12 @@ FinderApplication.exec = exercise
 assert main() == 0
 """
     result = subprocess.run(
-        [sys.executable, "-c", driver, str(missing), str(denied), str(invalid)],
+        [sys.executable, "-c", driver, *map(str, (missing, denied, invalid, render_failure))],
         capture_output=True, text=True, timeout=10, env=os.environ | {"QT_QPA_PLATFORM": "offscreen"},
     )
     assert result.returncode == 0, result.stderr
     assert not missing.exists()
-    assert denied.read_bytes() == invalid.read_bytes() == b"not an archive"
+    assert denied.read_bytes() == invalid.read_bytes() == render_failure.read_bytes() == b"not an archive"
 
 
 def test_build_refuses_a_checkout_without_compiled_veusz_helpers(
