@@ -1,12 +1,9 @@
 """One reviewed same-layout correction for every current use of an original."""
 from collections.abc import Callable
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import Any
 
 from sciplot_core.data_mapping.original_tables import read_original_table, source_table_snapshot
-from sciplot_core.foundation.canonical_paths import canonical_path
-from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.foundation.writer_lease import WriterLeaseBusy, WriterLeaseChanged
 from sciplot_core.plot_document.schema import DIGEST, IDENTIFIER, closed
 from sciplot_core.plot_engine.append_source_regions import append_source_candidates
@@ -20,12 +17,15 @@ from sciplot_core.project_store.errors import ProjectConflict
 from sciplot_core.project_store.runtime import project_runtime
 
 from .attachment_admission import scientific_sources
-from .attachment_sources import _read_source
 from .context import digest, repository_scope
 from .contracts import RevisionToken
 from .errors import EngineError
 from .ports import ProjectRepository
 from .project_file import ProjectFileSaveUnconfirmed, ProjectFileSession
+from .project_file_correction_inputs import (
+    ReplacementSource, correction_replacement_schema, correction_source_selector, normalized_correction_request, replacement_source,
+    verify_replacement_source,
+)
 from .project_file_series_replacement import same_layout_source_change
 from .project_file_sources import archived_source
 from .project_file_source_usage import project_source_usage
@@ -38,11 +38,14 @@ _ADAPTER = "project_file_shared_source_correction"
 def correction_schema() -> dict[str, Any]:
     fields = {"expected_project_id": IDENTIFIER, "expected_generation": {"type": "string", "minLength": 1},
               "idempotency_key": {"type": "string", "minLength": 1, "maxLength": 128},
-              "shared_source": closed({"source_id": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
-                                       "sha256": DIGEST}),
-              "source": {"type": "string", "pattern": "^/"}}
-    return {"oneOf": [closed({**fields, "mode": {"const": "plan"}}),
-                      closed({**fields, "mode": {"const": "apply"}, "plan_id": DIGEST, "replacement_sha256": DIGEST})]}
+              "shared_source": correction_source_selector(),
+              "source": {"type": "string", "pattern": "^/"},
+              "archived_source": correction_source_selector()}
+    required = [key for key in fields if key not in {"source", "archived_source"}]
+    return {"oneOf": [correction_replacement_schema(closed({**fields, "mode": {"const": "plan"}}, [*required, "mode"])),
+                      correction_replacement_schema(closed({**fields, "mode": {"const": "apply"}, "plan_id": DIGEST,
+                                                          "replacement_sha256": DIGEST},
+                                                         [*required, "mode", "plan_id", "replacement_sha256"]))]}
 
 
 def _bindings(usage: dict[str, Any]) -> tuple[str, dict[str, Any], list[int]]:
@@ -53,7 +56,7 @@ def _bindings(usage: dict[str, Any]) -> tuple[str, dict[str, Any], list[int]]:
                           "This exact dependency cannot be corrected as a direct ordinary XY source.",
                           use=usage, action="plot.describe")
     source, = regions
-    columns = set()
+    columns: set[int] = set()
     for curve in curves:
         mapped = curve["coordinates"]
         if (curve["role"] != "measurement" or set(mapped) != {"x", "y"}
@@ -79,7 +82,8 @@ def _physical_changes(literal: Path, old: Path, old_sha: str, incoming: Path, ne
         if before.isna().tolist() != after.isna().tolist():
             raise EngineError("project_file_shared_source_relayout", "A corrected column cannot move the original missing measurements.",
                               column_index=column, sheet=selection["sheet"])
-        sample, count = [], 0
+        sample: list[dict[str, Any]] = []
+        count = 0
         for row, (a, b, present) in enumerate(zip(before, after, before.notna(), strict=True), start):
             if present and a != b:
                 count += 1
@@ -89,9 +93,10 @@ def _physical_changes(literal: Path, old: Path, old_sha: str, incoming: Path, ne
     return result
 
 
-def _patches(session: ProjectFileSession, literal: Path, old: Path, selected: dict[str, Any], incoming: Path,
-             staged: Path, sha256: str, key: str) -> tuple[list[tuple[Any, dict[str, Any], dict[str, Any], dict[str, Any]]],
-                                                        list[dict[str, Any]]]:
+def _patches(session: ProjectFileSession, literal: Path, old: Path, selected: dict[str, Any],
+             replacement: ReplacementSource, key: str) -> tuple[
+                 list[tuple[Any, dict[str, Any], dict[str, Any], dict[str, Any]]], list[dict[str, Any]]]:
+    incoming, staged, sha256 = replacement.literal, replacement.read_path, replacement.sha256
     matched, pages = project_source_usage(session, literal, selected["sha256"])
     bindings = [_bindings(usage) for _, _, usage in matched]
     if sum(len(usage["curves"]) for _, _, usage in matched) < 2:
@@ -164,8 +169,7 @@ def correct_shared_source(path: Path, request: dict[str, Any], *, repository: Pr
                           apply_private: Callable[..., dict[str, Any]]) -> dict[str, Any]:
     if not isinstance(repository, ComposedProjectRepository):
         raise EngineError("project_file_shared_source_unsupported", "Use the composed archive plot service.")
-    incoming = canonical_path(Path(request["source"]))
-    request = {**request, "source": str(incoming)}
+    request = normalized_correction_request(request)
     applying = request["mode"] == "apply"
     key = "archive-shared-source:" + digest(request["idempotency_key"])
     selected = request["shared_source"]
@@ -179,13 +183,10 @@ def correct_shared_source(path: Path, request: dict[str, Any], *, repository: Pr
         if session.opened_generation != request["expected_generation"]:
             raise EngineError("project_file_generation_conflict", "The project changed. Review the complete current dependency set again.",
                               current_generation=session.opened_generation)
-        sha256 = file_sha256(incoming)
-        if sha256 == selected["sha256"] or (applying and sha256 != request["replacement_sha256"]):
-            raise EngineError("project_file_shared_source_changed", "Use the reviewed changed original bytes.")
-        with archived_source(session, selected["source_id"], selected["sha256"]) as (literal, old), TemporaryDirectory() as directory:
-            staged = Path(directory) / incoming.name
-            staged.write_bytes(_read_source(incoming, sha256)[0])
-            patches, pages = _patches(session, literal, old, selected, incoming, staged, sha256, key)
+        with (archived_source(session, selected["source_id"], selected["sha256"]) as (literal, old),
+              replacement_source(session, request, expected_sha256=request.get("replacement_sha256")) as replacement):
+            sha256 = replacement.sha256
+            patches, pages = _patches(session, literal, old, selected, replacement, key)
             cohort = [usage for _, _, _, usage in patches]
             plan = {k: v for k, v in request.items() if k not in {"mode", "replacement_sha256", "plan_id"}}
             plan_id = digest([plan, sha256, cohort, pages, [patch for _, _, patch, _ in patches]])
@@ -194,7 +195,7 @@ def correct_shared_source(path: Path, request: dict[str, Any], *, repository: Pr
                       "source": selected, "replacement_sha256": sha256, "uses": cohort, "page_bindings": pages}
             if applying and request["plan_id"] != plan_id:
                 raise EngineError("project_file_shared_source_changed", "Review the exact current cohort and corrected table again.")
-            sealed = {(str(incoming), sha256): staged}
+            sealed = {(str(replacement.literal), sha256): replacement.read_path}
             modified = []
             with project_runtime(session.store), repository_scope(repository, capabilities=capabilities):
                 for discovered, before, patch, _ in patches:
@@ -210,7 +211,7 @@ def correct_shared_source(path: Path, request: dict[str, Any], *, repository: Pr
             if not applying:
                 return {**common, "status": "ready", "generation": session.opened_generation,
                         "apply_request": {**plan, "mode": "apply", "plan_id": plan_id, "replacement_sha256": sha256}}
-            _read_source(incoming, sha256)  # Saving never accepts bytes changed since review.
+            verify_replacement_source(session, request, sha256)
             result = {**common, "modified": modified,
                       "page_bindings": [{**page, "status": "historical"} for page in pages]}
             app = ProjectCommands(session.store)

@@ -1,0 +1,86 @@
+"""One byte-verified replacement observation for the shared correction owner."""
+
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from hashlib import sha256
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Any
+
+from sciplot_core.foundation.canonical_paths import canonical_path
+from sciplot_core.plot_document.schema import DIGEST, closed
+
+from .attachment_sources import capture_source
+from .errors import EngineError
+from .project_file import ProjectFileSession
+from .project_file_sources import archived_source
+
+
+def correction_source_selector() -> dict[str, Any]:
+    return closed({"source_id": {"type": "string", "pattern": "^[0-9a-f]{32}$"}, "sha256": DIGEST})
+
+
+def correction_replacement_schema(schema: dict[str, Any]) -> dict[str, Any]:
+    return {**schema, "oneOf": [{"required": ["source"]}, {"required": ["archived_source"]}]}
+
+
+def normalized_correction_request(request: dict[str, Any]) -> dict[str, Any]:
+    if "source" in request:
+        return {**request, "source": str(canonical_path(Path(request["source"])))}
+    return request
+
+
+@dataclass(frozen=True)
+class ReplacementSource:
+    literal: Path
+    read_path: Path
+    sha256: str
+    archived: bool
+
+
+def _check_version(version: str, request: dict[str, Any], expected: str | None) -> None:
+    if version == request["shared_source"]["sha256"] or expected is not None and version != expected:
+        raise EngineError("project_file_shared_source_changed", "Use the reviewed changed original bytes.")
+
+
+def _capture_host(path: Path) -> tuple[bytes, str]:
+    try:
+        data, _ = capture_source(path)
+    except OSError as exc:
+        raise EngineError("project_file_shared_source_changed", "Use the exact reviewed original file.") from exc
+    return data, sha256(data).hexdigest()
+
+
+@contextmanager
+def replacement_source(session: ProjectFileSession, request: dict[str, Any], *,
+                       expected_sha256: str | None = None) -> Iterator[ReplacementSource]:
+    """Resolve exact archive identity in place, or stage one captured external file."""
+    if "archived_source" in request:
+        selector = request["archived_source"]
+        version = selector["sha256"]
+        _check_version(version, request, expected_sha256)
+        with archived_source(session, selector["source_id"], version) as (literal, read_path):
+            if not literal.is_absolute():
+                raise EngineError("project_file_source_not_original", "Choose a saved version with its exact original locator.")
+            yield ReplacementSource(literal, read_path, version, True)
+        return
+    literal = Path(request["source"])
+    data, version = _capture_host(literal)
+    _check_version(version, request, expected_sha256)
+    with TemporaryDirectory(prefix="sciplot-correction-source-") as directory:
+        read_path = Path(directory) / literal.name
+        read_path.write_bytes(data)
+        read_path.chmod(0o400)
+        yield ReplacementSource(literal, read_path, version, False)
+
+
+def verify_replacement_source(session: ProjectFileSession, request: dict[str, Any], expected_sha256: str) -> None:
+    """Check the exact input again before any native-reviewed bytes are published."""
+    if "archived_source" in request:
+        selector = request["archived_source"]
+        _check_version(selector["sha256"], request, expected_sha256)
+        with archived_source(session, selector["source_id"], selector["sha256"]):
+            return
+    _, version = _capture_host(Path(request["source"]))
+    _check_version(version, request, expected_sha256)
