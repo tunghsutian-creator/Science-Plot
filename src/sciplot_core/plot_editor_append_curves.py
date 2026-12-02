@@ -208,7 +208,9 @@ def _show_review(parent: QtWidgets.QWidget, service: PlotService, archive: Path,
 def _selection_detail(plan: dict[str, Any], row: dict[str, Any]) -> str:
     selection = plan["selection"]
     table = selection["source"]["table_selection"]
-    lines = [f"封存原件 · {table['sheet']} · 原始行 [{table['data_start_row']}, {table['data_end_row']})"]
+    lines = [f"实际选区 · {table['sheet'] or '原始文本表'} · 原始行 [{table['data_start_row']}, {table['data_end_row']})",
+             "保存时封存完整原件（包括未选页签），只绘制已选 X/Y 列。",
+             f"原件 SHA-256：{plan['source_sha256']}"]
     for curve, relations in zip(selection["curves"], selection["unit_relations"], strict=True):
         style = curve.get("display", {})
         mark = ("只画线" if style.get("line_only") else f"原始点每隔 {style['marker_every']} 个加标记"
