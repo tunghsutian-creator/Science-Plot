@@ -170,7 +170,7 @@ def main() -> int:
         empty_window = QWidget()
         empty_window.setWindowTitle("SciPlot")
         layout = QVBoxLayout(empty_window)
-        layout.addWidget(QLabel("打开已有项目，或连接 AI 来绘制新图。"))
+        layout.addWidget(QLabel("打开已有项目、从数据找回已存图，或连接 AI。"))
         open_button = QPushButton("打开 .sciplot 项目…")
         open_button.clicked.connect(choose_document)
         layout.addWidget(open_button)
