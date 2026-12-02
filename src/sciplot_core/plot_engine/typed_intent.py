@@ -13,62 +13,26 @@ from sciplot_core.plot_document.requests import PatchRequest, admit_patch
 from sciplot_core.plot_document.schema import DIGEST, IDENTIFIER, closed, project_file_edit_guards_schema
 from sciplot_core.plot_document.validation import validate_wire
 from sciplot_core.plot_grammar.current_view import is_current_view
-from sciplot_core.plot_grammar.house import StyleResolver
 from sciplot_core.plot_grammar.schema import PAIR, domain_rule_schema
 from sciplot_core.plot_grammar.styles import COLOR, style_schema
 from sciplot_core.plot_ir.figure_document import figure_spec, is_figure
 
 from sciplot_core.project_lifecycle.errors import EngineError
 from .figure_updates import current_edit_value, patch_capabilities
+from .measured_curve_style import (
+    CURVE_STYLE_FIELDS, CurveStyle, LINE_COLOR as LINE_COLOR, LINE_WIDTH as LINE_WIDTH,
+    LINE_STYLE_PROPERTIES as LINE_STYLE_PROPERTIES, POINT_COLOR as POINT_COLOR,
+    POINT_MARKER as POINT_MARKER, POINT_MARKER_OPACITY as POINT_MARKER_OPACITY,
+    POINT_MARKER_THIN_FACTOR as POINT_MARKER_THIN_FACTOR, POINT_STYLE_PROPERTIES as POINT_STYLE_PROPERTIES,
+    line_style_targets as line_style_targets, point_marker_targets as point_marker_targets,
+    measured_curve_styles as measured_curve_styles, supported_curve_styles,
+)
 
 SCALE_DOMAIN = "scale.domain"
-LINE_COLOR = "style.line.color"
-LINE_WIDTH = "style.line.width_pt"
-LINE_STYLE_PROPERTIES = (LINE_COLOR, LINE_WIDTH)
 DISPLAY_LABEL = "series.display_label"
-POINT_MARKER = "style.point.marker"
-POINT_MARKER_THIN_FACTOR = "style.point.marker_thin_factor"
-POINT_MARKER_OPACITY = "style.point.marker_opacity"
-POINT_STYLE_PROPERTIES = (POINT_MARKER, POINT_MARKER_THIN_FACTOR, POINT_MARKER_OPACITY)
-_CURVE_STYLE_FIELDS = {LINE_COLOR: ("line", "line_color"), LINE_WIDTH: ("line", "line_width_pt"),
-                       POINT_MARKER: ("point", "marker"),
-                       POINT_MARKER_THIN_FACTOR: ("point", "marker_thin_factor"),
-                       POINT_MARKER_OPACITY: ("point", "marker_opacity")}
 EDIT_KINDS = {"axis.label": "axis", "axis.ticks": "axis", "annotation.text": "annotation",
               **dict.fromkeys(LINE_STYLE_PROPERTIES, "layer"), DISPLAY_LABEL: "layer",
               **dict.fromkeys(POINT_STYLE_PROPERTIES, "layer")}
-
-
-def _curve_mark_targets(document: dict[str, Any], spec: dict[str, Any], kind: str,
-                        rule_ids: tuple[str, ...]) -> dict[
-        str, tuple[dict[str, Any], dict[str, Any], dict[str, Any]]]:
-    if document["scientific"]["provenance"]["managed"].get("rule_id") not in rule_ids:
-        return {}
-    # Only a bound point style guarantees the existing native thinning control.
-    if kind == "point" and "rendering_contract" not in spec:
-        return {}
-    targets = {}
-    for view in spec["views"]:
-        for layer in view["layers"]:
-            marks = layer["marks"]
-            matches = [mark for mark in marks if mark["type"] == kind]
-            if (layer["role"] == "measurement" and len(matches) == 1
-                    and all(mark["type"] in {"line", "point"} for mark in marks)):
-                targets[layer["id"]] = (view, layer, matches[0])
-    return targets
-
-
-def line_style_targets(document: dict[str, Any], spec: dict[str, Any], *,
-                       rule_ids: tuple[str, ...] = ("ordinary_xy",)) -> dict[
-        str, tuple[dict[str, Any], dict[str, Any], dict[str, Any]]]:
-    return _curve_mark_targets(document, spec, "line", rule_ids)
-
-
-def point_marker_targets(document: dict[str, Any], spec: dict[str, Any], *,
-                       rule_ids: tuple[str, ...] = ("ordinary_xy",)) -> dict[
-        str, tuple[dict[str, Any], dict[str, Any], dict[str, Any]]]:
-    return _curve_mark_targets(document, spec, "point", rule_ids)
-
 
 def display_label_targets(spec: dict[str, Any]) -> list[str]:
     return [layer["id"] for view in spec["views"] for layer in view["layers"]
@@ -95,7 +59,8 @@ def viewport_domain_schema() -> dict[str, Any]:
 
 def intent_schema(*, standalone: bool = True) -> dict[str, Any]:
     """Closed request used identically by the service, RPC, CLI, and MCP."""
-    fields = {"property": {"enum": [*EDIT_KINDS, *([SCALE_DOMAIN] if standalone else [])]}, "target_id": IDENTIFIER,
+    properties = [prop for prop in EDIT_KINDS if standalone or prop != POINT_COLOR]
+    fields = {"property": {"enum": [*properties, *([SCALE_DOMAIN] if standalone else [])]}, "target_id": IDENTIFIER,
               "target_label": {"type": "string", "minLength": 1, "maxLength": 4096}, "value": {}}
     required = ["mode", "plot_id", "base_revision", "idempotency_key"]
     request = closed({
@@ -111,10 +76,12 @@ def intent_schema(*, standalone: bool = True) -> dict[str, Any]:
                   closed({"mode": {"const": "automatic"}}, ["mode"]),
               ]},
               LINE_WIDTH: style_schema("line")["properties"]["line_width_pt"],
-              **{prop: point[_CURVE_STYLE_FIELDS[prop][1]] for prop in POINT_STYLE_PROPERTIES}}
+              **{prop: point[CURVE_STYLE_FIELDS[prop][1]] for prop in POINT_STYLE_PROPERTIES if prop != POINT_COLOR}}
     if standalone:
         values[SCALE_DOMAIN] = viewport_domain_schema()
     field_values = [
+        *([{"if": {"properties": {"property": {"const": POINT_COLOR}}},
+            "then": {"properties": {"value": COLOR}}}] if standalone else []),
         *({"if": {"properties": {"property": {"const": prop}}},
            "then": {"properties": {"value": schema}}} for prop, schema in values.items()),
         {"if": {"properties": {"property": {"not": {"enum": list(values)}}}},
@@ -173,8 +140,10 @@ def compile_intent(document: dict[str, Any], request: dict[str, Any]) -> tuple[P
     changes: dict[tuple[str, str], dict[str, Any]] = {}
     plans: list[dict[str, Any]] = []
     seen: set[tuple[str, str]] = set()
-    for edit in intent_edits(request):
-        change, plan = _compile_edit(document, spec, edit)
+    entries = intent_edits(request)
+    styles = supported_curve_styles(document, spec) if any(edit["property"] in CURVE_STYLE_FIELDS for edit in entries) else {}
+    for edit in entries:
+        change, plan = _compile_edit(document, spec, edit, styles)
         logical_key = (plan["target"]["id"], edit["property"])
         if logical_key in seen:
             raise EngineError("plot_intent_duplicate_edit", "Choose each target and property once in a batch.",
@@ -187,7 +156,7 @@ def compile_intent(document: dict[str, Any], request: dict[str, Any]) -> tuple[P
         elif plan["status"] == "ready":
             # Two separately reviewed fields, such as line width and color,
             # may lower to the same complete style dictionary on one mark.
-            field = _CURVE_STYLE_FIELDS[edit["property"]][1]
+            field = CURVE_STYLE_FIELDS[edit["property"]][1]
             changes[key]["value"][field] = change["value"][field]
     patch = admit_patch({"plot_id": request["plot_id"], "base_revision": request["base_revision"],
                         "idempotency_key": request["idempotency_key"],
@@ -202,19 +171,17 @@ def compile_intent(document: dict[str, Any], request: dict[str, Any]) -> tuple[P
 
 
 def _compile_edit(document: dict[str, Any], spec: dict[str, Any],
-                  request: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+                  request: dict[str, Any], styles: dict[str, dict[str, CurveStyle]]) -> tuple[dict[str, Any], dict[str, Any]]:
     prop = request["property"]
     kind = "scale" if prop == SCALE_DOMAIN else EDIT_KINDS[prop]
     objects = document["presentation"]["objects"]
     if prop == SCALE_DOMAIN:
         contexts = viewport_targets(spec)
         candidates = list(contexts)
-    elif prop in _CURVE_STYLE_FIELDS:
-        mark_type, style_field = _CURVE_STYLE_FIELDS[prop]
-        curve_targets = _curve_mark_targets(document, spec, mark_type, ("ordinary_xy",))
-        candidates = list(curve_targets)
-        contexts = {target: {"view_id": view["id"], "mark_id": mark["id"]}
-                    for target, (view, _, mark) in curve_targets.items()}
+    elif prop in CURVE_STYLE_FIELDS:
+        candidates = [target for target, props in styles.items() if prop in props]
+        contexts = {target: {"view_id": styles[target][prop].view_id, "mark_id": styles[target][prop].mark["id"]}
+                    for target in candidates}
     else:
         contracts = patch_capabilities(spec)
         candidates = [identifier for identifier, obj in objects.items()
@@ -247,24 +214,19 @@ def _compile_edit(document: dict[str, Any], spec: dict[str, Any],
         before = current_edit_value(spec, target, prop)
         target_context = contexts[target]
         risk = "scientific"  # The generic patch still requires this explicit intent.
-    elif prop in _CURVE_STYLE_FIELDS:
-        view, layer, mark = curve_targets[target]
-        if prop == LINE_COLOR:
+    elif prop in CURVE_STYLE_FIELDS:
+        current = styles[target][prop]
+        mark = current.mark
+        style_field = CURVE_STYLE_FIELDS[prop][1]
+        if prop in (LINE_COLOR, POINT_COLOR):
             validate_wire(after, COLOR, code="plot_intent_invalid_value")
             after = after.lower()
         elif prop == POINT_MARKER_THIN_FACTOR:
             after = int(after)
-        scopes = [spec["theme"]["project"], spec["theme"]["figure"], view["style"], layer["style"]]
-        resolver = StyleResolver(spec)
-        index = view["layers"].index(layer)
-        if prop == POINT_MARKER_OPACITY and after == 0 and not any(
-            item["type"] == "line"
-            and resolver.resolve(item["id"], "line", scopes, item["style"], index=index).get("line_opacity", 1) > 0
-            for item in layer["marks"]
-        ):
+        if prop == POINT_MARKER_OPACITY and after == 0 and not current.visible_line:
             raise EngineError("plot_intent_invalid_value", "Hiding markers requires a visible connecting line.",
                               action="choose_target")
-        before = resolver.resolve(mark["id"], mark_type, scopes, mark["style"], index=index)[style_field]
+        before = current.value
         patch_target, patch_property = mark["id"], "style"
         patch_value = mark["style"] if before == after else {**mark["style"], style_field: after}
         risk = "presentation"

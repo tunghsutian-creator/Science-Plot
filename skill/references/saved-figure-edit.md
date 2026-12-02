@@ -38,6 +38,11 @@ Choose the first read from authority already established for this figure:
   mode and idempotency key and replace the single property/target/value with
   an `edits` array, for example:
   `[{"property":"axis.label","target_id":"axis:x","value":"Time (s)"},{"property":"axis.label","target_id":"axis:y","value":"Torque (N·m)"}]`.
+  For existing ordinary XY, DSC and raw-overlay FTIR measurement marks, the
+  advertised `style_values` show the current literal fields. Use the layer ID
+  for `style.line.color`, `style.line.width_pt`, `style.point.color` and
+  `style.point.marker` when available. The point color changes its existing
+  marks, not the connecting line; a line-only curve has no point fields.
   Read every before/after pair in the plan. Its bound apply request saves one
   presentation revision, or none if any member is refused or all are unchanged.
   For an unconfirmed save, use the returned `plot.resume` step with the

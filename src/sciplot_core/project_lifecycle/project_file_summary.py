@@ -13,7 +13,7 @@ from sciplot_core.plot_engine.description_scope import edit_target_summary
 from sciplot_core.plot_engine.figure_updates import figure_property_names
 from sciplot_core.plot_engine.typed_intent import (
     DISPLAY_LABEL, LINE_STYLE_PROPERTIES, POINT_STYLE_PROPERTIES, SCALE_DOMAIN,
-    display_label_targets, line_style_targets, point_marker_targets, viewport_targets,
+    display_label_targets, measured_curve_styles, viewport_targets,
 )
 from sciplot_core.plot_ir.figure_document import figure_spec, is_figure
 from sciplot_core.project_store.errors import ProjectConflict
@@ -260,14 +260,13 @@ def _summarize(session: ProjectFileSession, document: dict[str, Any]) -> dict[st
     targets = {target: [prop for prop in properties if prop in PROJECT_FILE_AXIS_PROPERTIES]
                for target, properties in figure_property_names(spec).items()
                if "axis.label" in properties and objects[target]["kind"] == "axis"}
-    line_targets = line_style_targets(document, spec)
-    point_targets = point_marker_targets(document, spec)
-    targets.update({target: [DISPLAY_LABEL, *(LINE_STYLE_PROPERTIES if target in line_targets else ()),
-                             *(POINT_STYLE_PROPERTIES if target in point_targets else ())]
-                    for target in display_label_targets(spec)})
+    curve_styles = measured_curve_styles(document, spec)
+    targets.update({target: [DISPLAY_LABEL, *curve_styles.get(target, {})] for target in display_label_targets(spec)})
     viewports = viewport_targets(spec)
     targets.update({target: [SCALE_DOMAIN] for target in viewports})
     edits = edit_target_summary(objects, targets, {})
+    for target, fields in curve_styles.items():
+        edits[target]["style_values"] = fields
     for target, viewport in viewports.items():
         edits[target]["label"] = f"{viewport['dimension'].upper()} · {viewport['quantity']} ({viewport['unit']})"
         edits[target]["viewport"] = viewport

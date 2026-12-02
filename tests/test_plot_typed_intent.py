@@ -171,13 +171,13 @@ def test_plan_is_read_only_and_apply_delegates_to_patch(tmp_path: Path, monkeypa
     monkeypatch.setattr(service, "_patch", lambda _root, patch, **options:
                         captured.append((patch.to_payload(), options)) or {"status": "complete"})
     assert service.intent(root, _request(mode="apply"))["status"] == "complete"
-    assert captured == [(result["patch_request"], {"defer_export": False, "explicit_alias": False})]
+    assert captured == [(result["patch_request"], {"defer_export": False, "comparison": None, "explicit_alias": False})]
     assert service._apply_intent(root, _request(mode="apply"), defer_export=True)["status"] == "complete"
-    assert captured[-1] == (result["patch_request"], {"defer_export": True, "explicit_alias": False})
+    assert captured[-1] == (result["patch_request"], {"defer_export": True, "comparison": None, "explicit_alias": False})
     alias = _request(mode="apply", property="series.display_label", target_id="layer:modulus", value="Updated label")
     del alias["target_label"]
     assert service.intent(root, alias)["status"] == "complete"
-    assert captured[-1][1] == {"defer_export": False, "explicit_alias": True}
+    assert captured[-1][1] == {"defer_export": False, "comparison": None, "explicit_alias": True}
 
 
 def test_unsupported_plan_never_fingerprints_or_launches_native(tmp_path: Path,
@@ -297,7 +297,17 @@ def test_rpc_cli_mcp_parity(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cap
         prop = tool.input_schema["$defs"][prop["$ref"].split("/")[-1]]
     assert prop["enum"] == [
         "axis.label", "axis.ticks", "annotation.text", "style.line.color", "style.line.width_pt", "series.display_label",
-        "style.point.marker", "style.point.marker_thin_factor", "style.point.marker_opacity"]
+        "style.point.color", "style.point.marker", "style.point.marker_thin_factor", "style.point.marker_opacity", "scale.domain"]
+    point_color = {**request, "property": "style.point.color", "value": "#A13679", "target_id": "layer:modulus"}
+    del point_color["target_label"]
+    assert validate_intent(point_color, standalone=True) == point_color
+    for rgb in ("red", "#abc", 0xA13679):
+        with pytest.raises(ValueError) as wrong_color:
+            validate_intent({**point_color, "value": rgb}, standalone=True)
+        assert wrong_color.value.reason_code == "plot_intent_invalid"
+    with pytest.raises(ValueError) as not_standalone:
+        validate_intent(point_color)
+    assert not_standalone.value.reason_code == "plot_intent_invalid"
     marker = {**request, "property": "style.point.marker", "value": "diamond", "target_id": "layer:modulus"}
     del marker["target_label"]
     assert validate_intent(marker) == marker
