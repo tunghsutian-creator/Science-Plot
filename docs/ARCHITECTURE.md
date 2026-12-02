@@ -546,7 +546,7 @@ appends a revision and exports without rewriting the manually saved VSZ.
 contracts. ProjectApplication owns lifecycle transitions; ProjectRepository is
 the sole writer of immutable revision snapshots, atomic head pointers and durable
 idempotency journals. Independent commit/export statuses and compact receipts
-project that same store; compatibility modules under `plot_engine/` delegate.
+project that same store. CLI, MCP and editor adapters call the lifecycle owners directly; legacy formats keep their explicit open, recovery and redraw paths.
 Its sibling `.sciplot_documents/` storage is outside the native project inventory.
 Each new patch validates its entire batch and base revision before reserving work.
 `plot_document.requests` owns finite JSON snapshots. `RequestBody` retains exact
