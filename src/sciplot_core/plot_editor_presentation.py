@@ -256,6 +256,33 @@ class ArchivePresentationDraft(QtWidgets.QDialog):
             self.message.setText(detail)
 
 
+def presentation_review_notes(plan: dict[str, Any]) -> list[str]:
+    summaries = []
+    for edit in plan.get("edits", [plan]):
+        target, prop = edit["target"], edit["property"]
+        unit = edit["target_context"].get("unit")
+        summaries.append(f"{target['label']} ({target['id']}) · {EDIT_LABELS[prop]}\n"
+                         f"{edit_value_text(edit['before'], prop)} → {edit_value_text(edit['after'], prop)}"
+                         + (f" · 单位不变：{unit}" if unit else "")
+                         + ("（未改变）" if edit["status"] == "no_change" else ""))
+    for change in plan.get("changes", ()):
+        if change.get("derived"):
+            summaries.append(f"{change['target']} 实际范围：{edit_value_text(change['before'])} → {edit_value_text(change['after'])}")
+    if appearance := plan.get("appearance"):
+        before, after = appearance["before"], appearance["after"]
+        for axis, new in after["axes"].items():
+            old = before["axes"][axis]
+            for field, label in (("domain", "范围"), ("ticks", "刻度")):
+                if new[field] != old[field]:
+                    summaries.append(f"{axis.upper()} 轴{label}：{old[field]} → {new[field]}")
+        hidden = [item["label"] for item in after["layers"] if not item["visible"]]
+        if hidden:
+            summaries.append("当前图隐藏（保留原始观测）：" + "、".join(hidden))
+    if plan.get("clipped_geometry"):
+        summaries.append("视窗之外的图形元素不会显示；原始观测仍保留。")
+    return summaries
+
+
 def parse_major_ticks(text: str, *, automatic: bool) -> list[float] | dict[str, str]:
     literal = text.strip()
     if not literal:
