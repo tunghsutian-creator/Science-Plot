@@ -1157,6 +1157,56 @@ def test_point_line_binds_source_sample_labels_to_numeric_positions(
     assert result["qa_reports"][0]["issues"] == []
 
 
+def test_legacy_native_tick_provider_contributes_labels_but_no_bar_marks(tmp_path):
+    import pymupdf
+
+    from sciplot_core.veusz_worker.document_edit import loaded_native_document
+    from sciplot_core.veusz_worker.spec_audit import audit_spec_data
+
+    source = tmp_path / "replicates.csv"
+    source.write_text("Sample,Impact strength\nA,10\nA,12\nA,15\nB,20\nB,22\nB,25\n")
+    result = render_to_dir(
+        source, template="box", output_dir=tmp_path / "original",
+        options={"size": "60x55", "summary_statistic": "median_iqr"}, export_formats=("pdf",),
+    )
+    document, spec = Path(result["veusz_documents"][0]), Path(result["veusz_specs"][0])
+    baseline = audit_spec_data(document, spec)
+    name = "category_axis_tick_label_provider"
+    renders = {}
+    for mode in ("original", "tick_only", "visible"):
+        pdf_path = tmp_path / f"{mode}.pdf"
+        with loaded_native_document(document) as native:
+            from veusz.document import CommandInterface
+
+            interface = CommandInterface(native)
+            if mode != "original":
+                interface.To("/page1/graph1")
+                interface.Add("bar", name=name)
+                interface.To(name)
+                labels = "category_axis_display_labels" if "category_axis_display_labels" in native.data else "category_axis_labels"
+                interface.Set("labels", labels)
+                interface.Set("posn", "category_axis_x")
+                interface.Set("lengths", ["category_axis_y"])
+                interface.Set("errorstyle", "none")
+                if mode == "tick_only":
+                    interface.Set("barfill", 0.0)
+                    interface.Set("BarFill/fills", [("solid", "auto", True)])
+                    interface.Set("BarLine/lines", [("solid", "0.5pt", "black", True)])
+                provider = native.resolveWidgetPath(None, f"/page1/graph1/{name}")
+                ticks, positions = provider.getAxisLabels("horizontal")
+                assert list(ticks) == list(native.data[labels].data)
+                assert list(positions) == list(native.data["category_axis_x"].data)
+                interface.Save(str(tmp_path / f"{mode}.vsz"))
+            interface.Export(str(pdf_path), page=[0], pdfdpi=72)
+        with pymupdf.open(pdf_path) as pdf:
+            renders[mode] = pdf[0].get_pixmap(dpi=72).samples, pdf[0].get_text()
+    assert renders["tick_only"] == renders["original"]
+    assert renders["visible"][0] != renders["original"][0]
+    assert audit_spec_data(tmp_path / "tick_only.vsz", spec)["units"] == baseline["units"]
+    with pytest.raises(ValueError, match=f"unapproved visible data-bearing or overlay widget: .*{name}"):
+        audit_spec_data(tmp_path / "visible.vsz", spec)
+
+
 @pytest.mark.comprehensive
 @pytest.mark.parametrize(
     ("template", "expected_widget"),
