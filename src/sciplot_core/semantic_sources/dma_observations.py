@@ -2,19 +2,15 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import math
 from pathlib import Path
 import re
-from typing import TYPE_CHECKING
 
 import pandas as pd
 
 from sciplot_core.foundation.text_values import clean_text, token
+from .models import CurveSeriesPayload, DMATemperatureMeasurement, DMATemperatureRow
 from .numeric_separators import parse_numeric_cell
-
-if TYPE_CHECKING:
-    from .models import CurveSeriesPayload
 
 
 _STORAGE_MODULUS = re.compile(r"\bstorage[\s_-]*modulus\b|(?<!\w)e['′’](?!\w)", re.IGNORECASE)
@@ -28,21 +24,6 @@ _TEMPERATURE_DECLARATION = re.compile(
     r"(?:\s*/\s*(?:s|min|h))?", re.IGNORECASE,
 )
 _MISSING = {"", "na", "n/a"}
-
-
-@dataclass(frozen=True)
-class DMATemperatureRow:
-    row_index: int
-    temperature: float | None
-    storage_modulus: float | None
-
-
-@dataclass(frozen=True)
-class DMATemperatureMeasurement:
-    sample_position: str
-    start_row_index: int
-    end_row_index: int
-    rows: tuple[DMATemperatureRow, ...]
 
 
 def dma_temperature_unit_declaration(text: str) -> bool:

@@ -5,10 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
-
-if TYPE_CHECKING:
-    from .dma_observations import DMATemperatureMeasurement
+from typing import Any
 
 
 @dataclass(frozen=True)
@@ -30,6 +27,21 @@ class StressRelaxationMeasurement:
     time_reference: str
     display_indices: tuple[int, ...]
     anchor_index: int | None
+
+
+@dataclass(frozen=True)
+class DMATemperatureRow:
+    row_index: int
+    temperature: float | None
+    storage_modulus: float | None
+
+
+@dataclass(frozen=True)
+class DMATemperatureMeasurement:
+    sample_position: str
+    start_row_index: int
+    end_row_index: int
+    rows: tuple[DMATemperatureRow, ...]
 
 
 @dataclass(frozen=True)
