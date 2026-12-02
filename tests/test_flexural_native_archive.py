@@ -124,7 +124,8 @@ def test_flexural_archive_native_gap_and_box_fences(tmp_path):
                 assert [box.settings.get(field).getData(native_document).data.tolist() for field in
                         ("boxmin", "median", "boxmax", "whiskermin", "whiskermax")] == [[2.], [3.], [4.], [1.], [7.]]
                 raw = [artist.settings.get("yData").getData(native_document).data.tolist()
-                       for artist in plot_graph.children if artist.typename == "xy" and artist.settings.PlotLine.hide]
+                       for artist in plot_graph.children if artist.typename == "xy"
+                       and artist.name.startswith("mark_") and artist.settings.PlotLine.hide]
                 assert sorted(sorted(v for v in points if math.isfinite(v)) for points in raw) == [[1., 2., 3., 4., 7.], [60.]]
                 assert list(arrays.values())[1]["columns"]["y"]["values"] == [None, 60., None]
     assert file_sha256(archive) == original_bytes
