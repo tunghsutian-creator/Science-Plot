@@ -77,6 +77,9 @@ def make_custody_cohort(root, count, points):
 @pytest.mark.parametrize("count,points", [(2, 31), (8, 601)])
 def test_cohort_reuses_selected_inspected_review_and_one_archive_save(tmp_path, capfd, monkeypatch, count, points):
     from sciplot_core.panel_assembly import archive_review_storage
+    from sciplot_core.project_lifecycle.application import ProjectApplication
+    from sciplot_core.project_store.io import owned_io
+    from sciplot_core.project_store.runtime import selected_project_store
 
     cache = tmp_path / "review cache"
     monkeypatch.setattr(archive_review_storage, "user_cache_path", lambda _family: cache)
@@ -86,6 +89,9 @@ def test_cohort_reuses_selected_inspected_review_and_one_archive_save(tmp_path, 
     real = PersistentWorker.run
 
     def observe(worker, command, **kwargs):
+        store = selected_project_store()
+        if store is not None and (io := owned_io(store.root)) is not None:
+            assert io._checked_window is None, "A checked Store read must end before the independent worker."
         events.append((command[3], Path(command[4]).name))
         return real(worker, command, **kwargs)
 
@@ -165,9 +171,18 @@ def test_cohort_reuses_selected_inspected_review_and_one_archive_save(tmp_path, 
         os.utime(stage, None)
         assert not events
 
-    outer, inner = [], []
+    outer, inner, typed_patches = [], [], []
     save = ProjectFileSession.save
     publish = ProjectCommands.publish_prepared
+    apply_intent = ProjectApplication._apply_intent
+
+    def measured_intent(service, root, request, **options):
+        admitted = options["prepared"].to_payload()
+        assert admitted["idempotency_key"] == request["idempotency_key"]
+        assert admitted["base_revision"] == request["base_revision"]
+        assert [item["property"] for item in admitted["changes"]] == [item["property"] for item in request["edits"]]
+        typed_patches.append(request["plot_id"])
+        return apply_intent(service, root, request, **options)
 
     def measured_save(session, **kwargs):
         outer.append(kwargs["expected_generation"])
@@ -181,8 +196,10 @@ def test_cohort_reuses_selected_inspected_review_and_one_archive_save(tmp_path, 
     with monkeypatch.context() as checks:
         checks.setattr(ProjectFileSession, "save", measured_save)
         checks.setattr(ProjectCommands, "publish_prepared", measured_publish)
+        checks.setattr(ProjectApplication, "_apply_intent", measured_intent)
         receipt = run(approval)
     assert receipt["status"] == "saved" and not stage.exists() and len(outer) == len(inner) == 1
+    assert typed_patches == [pin["plot_id"] for pin in approval["review"]]
     assert [event for event, _ in events] == ["inspect-plot-ir"] * count
     assert [stamp for _, stamp in events] == [f"plot-ir-{pin['after']['ir_hash']}.json" for pin in approval["review"]]
     assert all(row["new_revision"] == rev(row["old_revision"])
