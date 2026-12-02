@@ -314,10 +314,12 @@ def _summarize(session: ProjectFileSession, document: dict[str, Any], *, owner: 
     from .project_file_frequency_terminal import frequency_terminal_targets
     from .project_file_grouped_replicates import grouped_replicate_report
     from .project_file_observed_peaks import observed_peak_targets
+    from .project_file_scalar_cells import scalar_cell_report
 
     spec = figure_spec(document)
     scalar_colors = scalar_color_context(owner, document, spec) if owner is not None else {}
     identity.update(grouped_replicate_report(session, document, spec))
+    identity.update(scalar_cell_report(session, document, spec, scalar_colors=scalar_colors))
 
     terminal = frequency_terminal_targets(document, spec)
     if terminal:

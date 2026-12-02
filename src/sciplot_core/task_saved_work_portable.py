@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from sciplot_core.plot_engine.managed_state import read_canonical
+from sciplot_core.project_lifecycle.attached_repository import AttachedProjectRepository
 from sciplot_core.project_lifecycle.context import repository_scope
 from sciplot_core.project_lifecycle.contracts import RevisionToken
 from sciplot_core.project_lifecycle.errors import EngineError
@@ -17,6 +18,7 @@ from sciplot_core.project_store import locators
 class _MatchedFigure(NamedTuple):
     row: dict[str, Any]
     document: dict[str, Any]
+    owner: AttachedProjectRepository
 
 
 def _missing(path: Path) -> bool:
@@ -93,7 +95,7 @@ def _matched_figures(session: ProjectFileSession, source: Path, sha256: str | No
                  "open_arguments": {"target": str(session.path), "figure_id": token.plot_id,
                      "description": {"scope": "summary", "expected_project_id": session.project_id,
                                      "expected_revision": token.to_payload()}}},
-                document))
+                document, owner))
     return figures
 
 
@@ -130,7 +132,7 @@ def _observe(path: Path, source: Path, sha256: str | None, *, max_manifest_bytes
             if summarize and len(chosen) == 1 and chosen[0].row["continuation_available"]:
                 selected = chosen[0]
                 historic = selected.row["read_only"]
-                current = _summarize(session, selected.document, observation_only=historic)
+                current = _summarize(session, selected.document, owner=selected.owner, observation_only=historic)
                 if historic:
                     current.update(observation_revision=selected.row["revision_token"],
                                    current_revision=selected.row["current_revision_token"])
