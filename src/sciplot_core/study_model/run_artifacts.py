@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import stat
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -50,7 +51,10 @@ def attach_run_artifacts_to_study_model(
     updated = normalize_study_model(study_model)
     artifact_groups: dict[str, list[dict[str, Any]]] = {}
     for figure_path in figures:
-        artifact_groups.setdefault(_figure_artifact_key(figure_path), []).append(
+        stem = _figure_artifact_key(figure_path)
+        if not stem.strip():
+            continue
+        artifact_groups.setdefault(stem, []).append(
             {
                 "path": literal_artifact_path(figure_path),
                 "name": Path(figure_path).name,
@@ -137,36 +141,38 @@ def attach_run_artifacts_to_study_model(
             "qa": qa or {},
         }
         return updated
-    bound_keys: set[str] = set()
     bindable_figures = [figure for figure in queue if isinstance(figure, dict)]
-    for figure in bindable_figures:
-        figure_id = str(figure.get("id") or "")
-        normalized_id = _figure_artifact_key(figure_id) if figure_id else ""
+    normalized_ids = [
+        _figure_artifact_key(str(figure["id"])) if figure.get("id") else ""
+        for figure in bindable_figures
+    ]
+    # A known exact figure identity takes priority over legacy metric/stem
+    # similarities. Never let one artifact satisfy competing scientific tasks.
+    exact_keys = set(normalized_ids) & artifact_groups.keys()
+    candidates: list[list[str]] = []
+    for figure, normalized_id in zip(bindable_figures, normalized_ids, strict=True):
+        if normalized_id in exact_keys:
+            candidates.append([normalized_id])
+            continue
         semantic_tokens = {
             token.casefold()
             for field in ("id", "metric", "y_metric")
             if (token := str(figure.get(field) or "").strip())
         }
-        candidate_keys = [
-            key
-            for key in artifact_groups
-            if key == normalized_id
-            or (
-                normalized_id
-                and (key.endswith(normalized_id) or normalized_id.endswith(key))
+        candidates.append([
+            key for key in artifact_groups
+            if key not in exact_keys and (
+                (normalized_id and (key.endswith(normalized_id) or normalized_id.endswith(key)))
+                or any(token in key for token in semantic_tokens)
             )
-            or any(token in key for token in semantic_tokens)
-        ]
-        matched_key = candidate_keys[0] if len(candidate_keys) == 1 else None
-        if (
-            matched_key is None
-            and len(bindable_figures) == 1
-            and len(artifact_groups) == 1
-        ):
-            matched_key = next(iter(artifact_groups))
-        artifacts = (
-            artifact_groups.get(matched_key, []) if matched_key is not None else []
-        )
+        ])
+    if len(bindable_figures) == len(artifact_groups) == 1 and not candidates[0]:
+        candidates[0] = list(artifact_groups)
+    claims = Counter(key for keys in candidates for key in keys)
+    bound_keys: set[str] = set()
+    for figure, keys in zip(bindable_figures, candidates, strict=True):
+        matched_key = keys[0] if len(keys) == 1 and claims[keys[0]] == 1 else None
+        artifacts = artifact_groups[matched_key] if matched_key is not None else []
         if matched_key is not None:
             bound_keys.add(matched_key)
         figure["status"] = "rendered" if artifacts else "planned"

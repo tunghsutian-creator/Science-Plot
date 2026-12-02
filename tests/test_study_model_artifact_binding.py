@@ -233,3 +233,46 @@ def test_impact_plan_expansion_does_not_bind_unselected_queue_entries(
     assert "resolved_figure_plan_id" not in run
     assert "resolved_figure_plan_sha256" not in run
     assert "figure_outcomes" not in run
+
+
+def test_legacy_artifact_binding_requires_a_unique_source_for_each_figure(tmp_path):
+    model = {
+        "kind": "sciplot_study_model",
+        "version": 2,
+        "figure_queue": [
+            {"id": "yield_strength", "metric": "strength"},
+            {"id": "tensile_strength", "metric": "strength"},
+        ],
+    }
+    ambiguous = str(tmp_path / "strength.pdf")
+    unbound = attach_run_artifacts_to_study_model(
+        model, output_dir=tmp_path, figures=[ambiguous],
+    )
+    assert [row["status"] for row in unbound["figure_queue"]] == ["planned", "planned"]
+    assert [row["artifacts"] for row in unbound["figure_queue"]] == [[], []]
+    assert [row["path"] for row in unbound["run"]["unbound_figure_artifacts"]] == [ambiguous]
+
+    tensile_pdf = str(tmp_path / "TENSILE_STRENGTH.pdf")
+    tensile_tiff = str(tmp_path / "tensile_strength_300dpi.tiff")
+    exact = attach_run_artifacts_to_study_model(
+        model, output_dir=tmp_path, figures=[tensile_pdf, tensile_tiff],
+    )
+    assert [row["status"] for row in exact["figure_queue"]] == ["planned", "rendered"]
+    assert [row["path"] for row in exact["figure_queue"][1]["artifacts"]] == [tensile_pdf, tensile_tiff]
+    assert exact["run"]["unbound_figure_artifacts"] == []
+
+
+def test_legacy_singleton_fallback_only_uses_named_figure_artifacts(tmp_path):
+    model = {
+        "kind": "sciplot_study_model",
+        "version": 2,
+        "figure_queue": [{"id": "primary_curve"}],
+    }
+    for invalid in ("", "   ", str(tmp_path / "_300dpi.tiff")):
+        observed = attach_run_artifacts_to_study_model(model, output_dir=tmp_path, figures=[invalid])
+        assert observed["figure_queue"][0]["status"] == "planned"
+        assert observed["run"]["figure_artifacts"] == []
+    legacy = str(tmp_path / "result.pdf")
+    observed = attach_run_artifacts_to_study_model(model, output_dir=tmp_path, figures=[legacy])
+    assert observed["figure_queue"][0]["status"] == "rendered"
+    assert [artifact["path"] for artifact in observed["figure_queue"][0]["artifacts"]] == [legacy]
