@@ -6,19 +6,19 @@ from contextlib import ExitStack
 from pathlib import Path
 from subprocess import SubprocessError
 from typing import Any
-from uuid import uuid4
 
 from PyQt6 import QtCore, QtGui, QtWidgets
 
 from sciplot_core.archive_plot_view import archive_plot_view, editor_target_path
 from sciplot_core.plot_editor_dialogs import (
     approve_edit, archive_export_actions, build_plot_editor_controls, confirm_archive_save,
-    confirm_native_preview, editor_ticks_value, update_archive_figure_choices,
+    confirm_native_preview, editor_tick_text, editor_ticks_value, update_archive_figure_choices,
 )
 from sciplot_core.plot_editor_native_view import open_plot_view
 from sciplot_core.plot_editor_pages import paper_pages_button
 from sciplot_core.plot_editor_presentation import (
-    ArchivePresentationDraft, edit_presentation, has_presentation_styles, review_archive_edit,
+    ArchivePresentationDraft, create_presentation_editor, editor_intent_address,
+    has_presentation_styles, review_archive_edit,
 )
 from sciplot_core.plot_engine.service import public_plot_service
 from sciplot_core.plot_protocol.client import call
@@ -52,7 +52,7 @@ class PlotEditor(QtWidgets.QMainWindow):
         (self.body_layout, self.status, self.figures, self.axes, self.edit_property,
          self.label, self.review, self.refresh, self.retry, self.presentation) = build_plot_editor_controls(
             self, plot, archive=self.archive)
-        self.presentation.clicked.connect(lambda: edit_presentation(self))
+        self.presentation.clicked.connect(self._edit_presentation)
         self.figures.currentIndexChanged.connect(self._select_archive_plot)
         self.retry.clicked.connect(self._confirm_archive)
         self.axes.currentIndexChanged.connect(self._selected_axis)
@@ -94,17 +94,9 @@ class PlotEditor(QtWidgets.QMainWindow):
         self.label.setText("" if ticks else selected.get("label", ""))
         if enabled and ticks:
             try:
-                if "axis.ticks" not in selected["properties"]:
-                    raise ValueError("此坐标轴不支持设置主刻度。")
-                if self.archive:
-                    value = self.summary["axis_ticks"][target]
-                else:
-                    detail = self._call("plot.describe", description={"scope": "edit", "target": target,
-                                                                     "property": "axis.ticks"})
-                    if (detail["plot_id"], detail["revision"]) != (self.summary["plot_id"], self.summary["revision"]):
-                        raise ValueError("图已更新。")
-                    value = detail["current_value"]
-                self.label.setText(", ".join(map(str, value)) if isinstance(value, list) else "")
+                text = editor_tick_text(self.summary, target, archive=self.archive,
+                                        describe=lambda query: self._call("plot.describe", description=query))
+                self.label.setText(text)
                 self.label.setPlaceholderText("留空恢复自动刻度" if self.summary.get("domain_semantics")
                                               else "留空隐藏主刻度")
             except (OSError, ValueError, RuntimeError, KeyError) as exc:
@@ -284,9 +276,14 @@ class PlotEditor(QtWidgets.QMainWindow):
         self._archive_session = None
         super().closeEvent(event)
 
-    def _intent_header(self) -> dict[str, Any]:
-        return {"plot_id": self.summary["plot_id"], "base_revision": self.summary["revision"],
-                "idempotency_key": uuid4().hex}
+    def _edit_presentation(self) -> None:
+        draft = create_presentation_editor(self, self.summary, self.status, self._edit_archive)
+        self._presentation_draft = draft
+        try:
+            draft.exec()
+        finally:
+            self._presentation_draft = None
+            draft.deleteLater()
 
     def _edit(self) -> None:
         prop = self.edit_property.currentData()
@@ -296,7 +293,7 @@ class PlotEditor(QtWidgets.QMainWindow):
                  if prop == "axis.ticks" else self.label.text())
         if value is None:
             return
-        request = {**self._intent_header(), "property": prop, "target_id": self.axes.currentData(), "value": value}
+        request = {**editor_intent_address(self.summary), "property": prop, "target_id": self.axes.currentData(), "value": value}
         if self.archive:
             self._edit_archive(request)
             return
@@ -334,7 +331,12 @@ class PlotEditor(QtWidgets.QMainWindow):
             self.status.setText("操作尚未确认保存。请读取最新版本并按现有项目的继续提示操作。")
 
     def _edit_archive(self, request: dict[str, Any]) -> bool:
-        return review_archive_edit(self, request, approve_edit)
+        assert self._archive_service is not None
+        return review_archive_edit(
+            self._presentation_draft or self, self.status, request, service=self._archive_service,
+            plot=self.plot, summary=self.summary, preview_session=self._archive_session,
+            approve=approve_edit, save=self._save_archive, disable_editing=self._disable_editing,
+        )
 
     def _confirm_archive(self) -> None:
         if self.archive_request is not None and self.export_saved is not None:

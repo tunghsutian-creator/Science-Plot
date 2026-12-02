@@ -4,20 +4,21 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from math import isfinite
-from typing import TYPE_CHECKING, Any
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
 
 from PyQt6 import QtCore, QtWidgets
 
+from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.plot_engine.typed_intent import (
     DISPLAY_LABEL, LINE_COLOR, LINE_STYLE_PROPERTIES, LINE_WIDTH, POINT_MARKER,
     POINT_MARKER_OPACITY, POINT_MARKER_THIN_FACTOR, POINT_STYLE_PROPERTIES,
 )
 from sciplot_core.plot_grammar.styles import COLOR, style_schema
 from sciplot_core.project_lifecycle.errors import EngineError
+from sciplot_core.project_lifecycle.project_file import ProjectFileSession
 from sciplot_core.project_lifecycle.project_file_intent import project_file_intent
-
-if TYPE_CHECKING:
-    from sciplot_core.plot_editor import PlotEditor
 
 
 EDIT_LABELS = {
@@ -192,42 +193,43 @@ def parse_major_ticks(text: str, *, automatic: bool) -> list[float] | dict[str, 
     return value
 
 
-def edit_presentation(window: PlotEditor) -> None:
-    def submit(edits: list[dict[str, Any]]) -> tuple[bool, str]:
-        request = {**window._intent_header(), **(edits[0] if len(edits) == 1 else {"edits": edits})}
-        status = window.status.text()
-        submitted = window._edit_archive(request)
-        detail = window.status.text()
-        return submitted, detail if status != detail or submitted else "未保存。可继续修改或取消草稿。"
+def editor_intent_address(summary: dict[str, Any]) -> dict[str, Any]:
+    return {"plot_id": summary["plot_id"], "base_revision": summary["revision"],
+            "idempotency_key": uuid4().hex}
 
-    dialog = ArchivePresentationDraft(window, window.summary, submit)
-    window._presentation_draft = dialog
-    try:
-        dialog.exec()
-    finally:
-        window._presentation_draft = None
-        dialog.deleteLater()
+
+def create_presentation_editor(parent: QtWidgets.QWidget, summary: dict[str, Any], status: QtWidgets.QLabel,
+                               edit: Callable[[dict[str, Any]], bool]) -> ArchivePresentationDraft:
+    def submit(edits: list[dict[str, Any]]) -> tuple[bool, str]:
+        request = {**editor_intent_address(summary), **(edits[0] if len(edits) == 1 else {"edits": edits})}
+        before = status.text()
+        submitted = edit(request)
+        detail = status.text()
+        return submitted, detail if before != detail or submitted else "未保存。可继续修改或取消草稿。"
+
+    return ArchivePresentationDraft(parent, summary, submit)
 
 
 def review_archive_edit(
-    window: PlotEditor, request: dict[str, Any],
+    parent: QtWidgets.QWidget, status: QtWidgets.QLabel, request: dict[str, Any], *,
+    service: PlotService, plot: Path, summary: dict[str, Any], preview_session: ProjectFileSession | None,
     approve: Callable[[QtWidgets.QWidget, QtWidgets.QLabel, dict[str, Any]], bool],
+    save: Callable[[dict[str, Any]], None], disable_editing: Callable[[], None],
 ) -> bool:
-    expected = window.summary["revision_token"]
-    project_id = window.summary["project_id"]
-    assert window._archive_service is not None
     try:
-        plan = project_file_intent(window._archive_service, window.plot, {
-            **request, "mode": "plan", "expected_project_id": project_id, "expected_revision": expected.to_payload(),
-        }, preview_session=window._archive_session)
+        plan = project_file_intent(service, plot, {
+            **request, "mode": "plan", "expected_project_id": summary["project_id"],
+            "expected_revision": summary["revision_token"].to_payload(),
+        }, preview_session=preview_session)
     except (OSError, ValueError, RuntimeError, KeyError) as exc:
-        if window._presentation_draft is None or not isinstance(exc, EngineError) or exc.reason_code not in {
+        can_fix = isinstance(parent, ArchivePresentationDraft) and isinstance(exc, EngineError) and exc.reason_code in {
             "plot_intent_invalid", "plot_intent_invalid_value",
-        }:
-            window._disable_editing()
-        window.status.setText(f"未保存：{exc}" + (" 请读取最新版本。" if not window.presentation.isEnabled() else ""))
+        }
+        if not can_fix:
+            disable_editing()
+        status.setText(f"未保存：{exc}" + ("" if can_fix else " 请读取最新版本。"))
         return False
-    if not approve(window._presentation_draft or window, window.status, plan):
+    if not approve(parent, status, plan):
         return False
-    window._save_archive(plan["apply_request"])
+    save(plan["apply_request"])
     return True

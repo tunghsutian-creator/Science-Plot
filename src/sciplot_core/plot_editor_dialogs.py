@@ -264,6 +264,20 @@ def build_plot_editor_controls(window: QtWidgets.QMainWindow, plot: Path, *, arc
     return PlotEditorControls(body_layout, status, figures, axes, edit_property, label, review, refresh, retry, presentation)
 
 
+def editor_tick_text(summary: dict[str, Any], target: str, *, archive: bool,
+                     describe: Callable[[dict[str, str]], dict[str, Any]]) -> str:
+    if "axis.ticks" not in summary["edit_targets"][target]["properties"]:
+        raise ValueError("此坐标轴不支持设置主刻度。")
+    if archive:
+        value = summary["axis_ticks"][target]
+    else:
+        detail = describe({"scope": "edit", "target": target, "property": "axis.ticks"})
+        if (detail["plot_id"], detail["revision"]) != (summary["plot_id"], summary["revision"]):
+            raise ValueError("图已更新。")
+        value = detail["current_value"]
+    return ", ".join(map(str, value)) if isinstance(value, list) else ""
+
+
 def editor_ticks_value(text: str, status: QtWidgets.QLabel, *,
                        automatic: bool) -> list[float] | dict[str, str] | None:
     try:
