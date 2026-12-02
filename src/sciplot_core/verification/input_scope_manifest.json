@@ -10054,7 +10054,21 @@
         "tests/test_panel_assembly_entries.py::test_full_archived_layout_save_preserves_or_explicitly_resets_weighted_axes",
         "tests/test_panel_assembly_model.py::test_grid_count_requires_explicit_weights_or_reset_without_losing_other_dimension",
         "tests/test_panel_assembly_model.py::test_grid_weights_refuse_wrong_length_nonpositive_nonfinite_or_no_physical_space",
-        "tests/test_panel_assembly_model.py::test_grid_weights_share_physical_span_and_equal_legacy_defaults"
+        "tests/test_panel_assembly_model.py::test_grid_weights_share_physical_span_and_equal_legacy_defaults",
+        "tests/test_scientific_source_pipeline.py::test_explicit_stress_uses_measured_target_row_in_original_declared_units",
+        "tests/test_scientific_source_pipeline.py::test_paired_stress_pre_display_measurement_keeps_exact_zero_and_pair_selection",
+        "tests/test_scientific_source_pipeline.py::test_stress_explicit_target_refuses_unobserved_anchor_and_marks_post_anchor_gaps",
+        "tests/test_stress_relaxation_metrics.py::test_first_reach_distinguishes_exact_censoring_gaps_and_ambiguous_clock[points0-options0-expected0-rows0]",
+        "tests/test_stress_relaxation_metrics.py::test_first_reach_distinguishes_exact_censoring_gaps_and_ambiguous_clock[points1-options1-expected1-rows1]",
+        "tests/test_stress_relaxation_metrics.py::test_first_reach_distinguishes_exact_censoring_gaps_and_ambiguous_clock[points2-options2-expected2-rows2]",
+        "tests/test_stress_relaxation_metrics.py::test_first_reach_distinguishes_exact_censoring_gaps_and_ambiguous_clock[points3-options3-expected3-rows3]",
+        "tests/test_stress_relaxation_metrics.py::test_first_reach_distinguishes_exact_censoring_gaps_and_ambiguous_clock[points4-options4-expected4-rows4]",
+        "tests/test_stress_relaxation_metrics.py::test_first_reach_distinguishes_exact_censoring_gaps_and_ambiguous_clock[points5-options5-expected5-rows5]",
+        "tests/test_stress_relaxation_metrics.py::test_first_reach_distinguishes_exact_censoring_gaps_and_ambiguous_clock[points6-options6-expected6-rows6]",
+        "tests/test_stress_relaxation_metrics.py::test_first_reach_distinguishes_exact_censoring_gaps_and_ambiguous_clock[points7-options7-expected7-rows7]",
+        "tests/test_stress_relaxation_metrics.py::test_first_reach_distinguishes_exact_censoring_gaps_and_ambiguous_clock[points8-options8-expected8-rows8]",
+        "tests/test_stress_relaxation_metrics.py::test_measured_start_reports_first_1e_by_linear_physical_time_and_exact_rows",
+        "tests/test_stress_relaxation_metrics.py::test_source_bound_series_identity_is_not_a_display_sample_or_axis"
       ],
       "comprehensive": [
         "tests/test_annotation_operations_native.py::test_initial_crop_can_be_reviewed_and_exported_without_regeneration",
@@ -10659,7 +10673,12 @@
         "tests/test_panel_assembly_archive_review.py::test_review_refuses_native_unfit_and_tampering_and_concurrent_edit_without_save",
         "tests/test_panel_assembly_archive_review.py::test_reviewed_full_default_save_and_delivery_failure_remain_distinct",
         "tests/test_panel_assembly_entries.py::test_weighted_archived_manuscript_page_uses_one_native_physical_grid",
-        "tests/test_plot_editor_mixed_page_review.py::test_qt_reviews_one_mixed_paper_page_and_publishes_approved_bytes"
+        "tests/test_plot_editor_mixed_page_review.py::test_qt_reviews_one_mixed_paper_page_and_publishes_approved_bytes",
+        "tests/test_project_file_relaxation.py::test_measured_relaxation_append_exact_identity_protocol_and_source",
+        "tests/test_project_file_relaxation.py::test_portable_relaxation_offline_native_and_selected_workbench",
+        "tests/test_scientific_source_pipeline.py::test_explicit_stress_public_task_freezes_measured_anchor_and_native_pdf",
+        "tests/test_stress_relaxation_inspector.py::test_native_relaxation_inspector_and_offline_peers_read_the_same_sealed_curve",
+        "tests/test_stress_relaxation_metrics.py::test_live_native_linear_log_use_same_complete_measurements_without_rereading_display_csv"
       ]
     },
     "private": {
