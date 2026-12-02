@@ -319,6 +319,8 @@ class ProjectFileSession:
             self._version = current
             self._pending = None
             return pending.receipt
+        if not self.matches_path(self.path):
+            raise ProjectConflict("The .sciplot save target changed since open.")
         baseline = self._version
         with _candidate(self.store, self.path, expected_generation, project_id=self.project_id) as (stage, candidate):
             try:

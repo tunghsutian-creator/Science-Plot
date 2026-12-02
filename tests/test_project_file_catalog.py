@@ -217,3 +217,89 @@ def test_catalogue_rejects_invalid_or_stale_order_and_recovers_a_saved_reply(tmp
         project_file_catalog(archive, {**desired, "idempotency_key": "another"})
     assert file_sha256(archive) == after
     assert project_file_catalog(archive)["items"][0]["name"] == "样品 β"
+
+
+def test_catalogue_stale_archive_vetoes_pack_but_late_collision_still_checks_sha(tmp_path, monkeypatch, capsys):
+    from contextlib import contextmanager
+    import os
+    import shutil
+
+    from sciplot_core.cli import main
+    from sciplot_core.project_lifecycle import project_file
+
+    archive, _, originals = _existing(tmp_path, 2)
+    for source in originals:
+        source.unlink()
+    old = project_file_catalog(archive)
+    immutable = _seal(archive)
+    baseline = archive.read_bytes()
+
+    winner = tmp_path / "Elsewhere.sciplot"
+    shutil.copyfile(archive, winner)
+    items = old["items"]
+    won = project_file_catalog(winner, _request(
+        old, [{**items[0], "name": "Other writer"}, items[1]], "winner"))
+    assert won["generation"] != old["generation"] and _seal(winner) == immutable
+    expected = winner.read_bytes()
+    request = tmp_path / "rename.json"
+    request.write_text(json.dumps(_request(
+        old, [{**items[0], "name": "My edit"}, items[1]], "original editor")))
+
+    def cli(code):
+        result = main(["project", "catalog", str(archive), "--request", str(request), "--json"])
+        captured = capsys.readouterr()
+        assert result == code, captured.out + captured.err
+        return json.loads(captured.out)
+
+    pack = project_file._candidate
+    check_current = project_file._current
+    save = project_file.ProjectFileSession.save
+    def run(when):
+        archive.write_bytes(baseline)
+        competitor = tmp_path / "competing-save.sciplot"
+        shutil.copyfile(winner, competitor)
+        packed, locked_hashes = [], []
+
+        def save_open_session(session, **kwargs):
+            if when == "before_pack":
+                os.replace(competitor, archive)
+            return save(session, **kwargs)
+
+        @contextmanager
+        def pack_candidate(*args, **kwargs):
+            with pack(*args, **kwargs) as (stage, candidate):
+                packed.append(stage.stat().st_size)
+                if when == "after_pack":
+                    assert os.stat(archive).st_ino != os.stat(competitor).st_ino
+                    os.replace(competitor, archive)
+                yield stage, candidate
+
+        def read_locked_target(stream, *args, **kwargs):
+            version = check_current(stream, *args, **kwargs)
+            locked_hashes.append(version.sha256)
+            return version
+
+        with monkeypatch.context() as observe:
+            observe.setattr(project_file.ProjectFileSession, "save", save_open_session)
+            observe.setattr(project_file, "_candidate", pack_candidate)
+            observe.setattr(project_file, "_current", read_locked_target)
+            if when == "never":
+                saved = cli(0)
+                assert saved["status"] == "saved"
+                saved_bytes = archive.read_bytes()
+                assert cli(0)["status"] == "already_saved" and archive.read_bytes() == saved_bytes
+                assert len(packed) == 1 and locked_hashes == [hashlib.sha256(baseline).hexdigest()]
+                assert project_file_catalog(archive)["items"][0]["name"] == "My edit"
+            else:
+                assert cli(1)["reason_code"] == "project_file_generation_conflict"
+                assert archive.read_bytes() == expected
+                assert project_file_catalog(archive)["items"][0]["name"] == "Other writer"
+                if when == "before_pack":
+                    assert not packed and not locked_hashes
+                else:
+                    assert len(packed) == 1 and locked_hashes == [hashlib.sha256(expected).hexdigest()]
+        assert not list(tmp_path.glob(".sciplot-save-*"))
+        assert _seal(archive) == immutable
+
+    for phase in ("before_pack", "after_pack", "never"):
+        run(phase)
