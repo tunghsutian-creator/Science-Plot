@@ -171,7 +171,9 @@ def test_style_cohort_one_archive_generation_with_native_review_and_loss_recover
     expected = {row["sample"]: row["properties"] for row in recipe["styles"]}
     for n in ("dsc", "ftir"):
         assert after[n]["token"]["revision"] == before[n]["token"]["revision"] + 1
-        assert (after[n]["scientific"], after[n]["geometry"], after[n]["marks"]) == (before[n]["scientific"], before[n]["geometry"], expected)
+        assert after[n]["scientific"] == before[n]["scientific"] and after[n]["geometry"] == before[n]["geometry"]
+        assert after[n]["marks"] == {
+            name: {**before[n]["marks"][name], **properties} for name, properties in expected.items()}
     assert all(before[n] == after[n] for n in ("donor", "skip", "unselected"))
     assert cli("project", "catalog", archive)["generation"] == outer[0]
     view = after["ftir"]["token"]
