@@ -162,12 +162,17 @@ CHANGED_OWNERS = (
             }
         ),
         owned_test_paths=frozenset(
-            {"tests/test_dtg_analysis.py", "tests/test_impact_unit_evidence.py"}
+            {
+                "tests/test_dtg_analysis.py",
+                "tests/test_impact_unit_evidence.py",
+                "tests/test_analysis_contract_probe_coverage.py",
+            }
         ),
         pytest_targets=(
             "tests/test_dtg_analysis.py",
             "tests/test_impact_unit_evidence.py",
             "tests/test_analysis_metric_observation.py",
+            "tests/test_analysis_contract_probe_coverage.py",
             "tests/test_dsc_cycle_workflow.py",
             "tests/test_tga_scientific_transform.py",
         ),
