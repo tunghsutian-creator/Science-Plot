@@ -12,6 +12,7 @@ ASSEMBLY_TESTS = (
     "tests/test_panel_assembly_sources.py",
     "tests/test_panel_assembly_physical_styles.py",
     "tests/test_panel_assembly_entries.py",
+    "tests/test_panel_assembly_archive_review.py",
     "tests/test_figure_layout_spans.py",
     "tests/test_figure_grammar_spans.py",
     "tests/test_snapshot_consumer_source_versions.py",
