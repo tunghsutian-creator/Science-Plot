@@ -362,6 +362,7 @@ def test_task_create_appends_from_original_without_a_request_file(ordinary_archi
     assert main(args) == 0
     result = json.loads(capsys.readouterr().out)
     assert result["status"] == "complete" and result["result"]["status"] == "saved"
+    assert "edit_targets" not in result["result"]
     new_id = result["result"]["plot_id"]
     assert result["next_step"]["arguments"]["figure_id"] == new_id != first_id
     assert set(tmp_path.iterdir()) == before_files | {state_root}
@@ -1174,3 +1175,115 @@ def test_sealed_named_append_expert_wire_remains_closed_and_compact_daily_guides
         assert not validator.is_valid({**req, "request": {**inner, **override}})
     for mode in ("apply", "lookup"):
         assert validator.is_valid({**req, "request": {**inner, "mode": mode, "approval_id": "2" * 64}})
+
+
+@pytest.mark.comprehensive
+@pytest.mark.parametrize("rows", [60, 10_000])
+def test_fresh_ordinary_task_exposes_exact_axis_targets_without_reopening(tmp_path, monkeypatch, capsys, rows):
+    from sciplot_core.cli import main
+    from sciplot_core.project_lifecycle import project_file_append, project_file_summary
+
+    original = tmp_path / "dsc.csv"
+    archive = tmp_path / "fresh.sciplot"
+    original.write_text("Temperature,Heat Flow\nC,W/g\nS1,S1\n"
+                        + "".join(f"{index / 100},{(index % 19) / 100}\n" for index in range(rows)))
+    monkeypatch.setattr("platformdirs.user_state_path", lambda _: tmp_path / "state")
+    with monkeypatch.context() as observe:
+        def deny_open(*_args, **_kwargs):
+            pytest.fail("fresh saved figure reopened an already sealed project")
+        observe.setattr(project_file_append, "open_project_file", deny_open)
+        observe.setattr(project_file_summary, "open_project_file", deny_open)
+        observe.setattr(project_file_summary, "open_project_file_observation", deny_open)
+        assert main(["task", "create", str(original), "--rule", "ordinary_xy", "--x", "temperature",
+                     "--y", "heat_flow", "--project-file", str(archive), "--json"]) == 0
+    created = json.loads(capsys.readouterr().out)
+    receipt = created["result"]
+    assert receipt["status"] == "saved" and receipt["revision"] == 0
+    axes = receipt["edit_targets"]
+    assert len(axes) == 2
+    assert all(axis["kind"] == "axis" and set(axis["properties"]) == {"axis.label", "axis.ticks"}
+               for axis in axes.values())
+    assert receipt["next_step"]["action"] == "project.open"
+
+    original.rename(tmp_path / "offline.csv")
+    stamp = archive.stat().st_ino, archive.read_bytes()
+    assert main(["plot", "open", str(archive), "--figure", receipt["plot_id"], "--scope", "summary",
+                 "--direct", "--json"]) == 0
+    reopened = json.loads(capsys.readouterr().out)
+    assert axes == {key: value for key, value in reopened["edit_targets"].items() if value["kind"] == "axis"}
+    assert all(reopened[field] == receipt[field] for field in (
+        "project_id", "revision_token", "generation", "scientific_hash", "presentation_hash"))
+    x_id, = (key for key, info in axes.items() if info["label"] == "Temperature (°C)")
+    edit = tmp_path / "axis-intent.json"
+    edit.write_text(json.dumps({"mode": "plan", "plot_id": receipt["plot_id"], "base_revision": 0,
+                                "expected_project_id": receipt["project_id"],
+                                "expected_revision": receipt["revision_token"], "idempotency_key": "label-axis",
+                                "property": "axis.label", "target_id": x_id, "value": "Calibration T"}))
+    assert main(["plot", "intent", str(archive), "--request", str(edit), "--direct", "--json"]) == 0
+    approval = json.loads(capsys.readouterr().out)
+    assert approval["status"] == "ready" and not approval["saved"]
+    assert approval["before"] == "Temperature (°C)" and approval["after"] == "Calibration T"
+    assert approval["apply_request"]["expected_revision"] == receipt["revision_token"]
+    assert (archive.stat().st_ino, archive.read_bytes()) == stamp
+
+
+def test_original_creation_recovery_replays_r0_without_fresh_axis_targets(tmp_path):
+    from sciplot_core.project_lifecycle import project_file_append
+
+    original = tmp_path / "measurements.csv"
+    original.write_text("Temperature,Heat Flow\nC,W/g\nS1,S1\n1,3\n2,5\n3,7\n")
+    request = _ordinary_request(original)
+    other = tmp_path / "retry.sciplot"
+    saved = project_file_append.project_file_create_xy(other, request, capabilities=COMPATIBILITY_CAPABILITIES)
+    assert "edit_targets" in saved
+    _save_axis_revision(other, saved["plot_id"], "Calibrated")
+    original.unlink()
+    persisted = other.read_bytes()
+    found = project_file_append.project_file_create_xy(other, request, capabilities=COMPATIBILITY_CAPABILITIES)
+    assert found["status"] == "already_saved" and found["revision_token"] == saved["revision_token"]
+    assert "edit_targets" not in found
+    assert other.read_bytes() == persisted
+
+
+@pytest.mark.comprehensive
+def test_daily_fresh_ordinary_axis_continuation_keeps_named_figure_contract(tmp_path):
+    import anyio
+    from socket_fixture_helpers import socket_directory
+    from test_mcp_stdio import _call, _parameters
+
+    original = tmp_path / "measurements.csv"
+    original.write_text("Temperature,Heat Flow\nC,W/g\nRun one,Run one\n51,1\n54,2\n61,3\n")
+    selected = tmp_path / "Measurements.sciplot"
+    named = tmp_path / "Established DSC.sciplot"
+    intent = {"x": {"quantity": "temperature"}, "y": {"quantity": "heat_flow"}}
+    request = {"version": 1, "action": "create", "sources": [str(original)], "project_file": str(selected),
+               "intent": {"rule_id": "ordinary_xy", **intent}}
+
+    async def scenario(parameters):
+        async with Client(parameters, read_timeout_seconds=60) as client:
+            ordinary = (await _call(client, "sciplot_task_start", {
+                "request": request, "task_dir": str(tmp_path / "ordinary"),
+            }))["result"]
+            special = (await _call(client, "sciplot_task_start", {
+                "request": {**request, "project_file": str(named), "intent": {"rule_id": "dsc_curve", **intent}},
+                "task_dir": str(tmp_path / "named"),
+            }))["result"]
+            assert ordinary["status"] == special["status"] == "saved"
+            assert "edit_targets" not in special
+            original.unlink()
+            current = await _call(client, "sciplot_project_open", ordinary["next_step"]["arguments"])
+            assert ordinary["edit_targets"] == {
+                key: value for key, value in current["edit_targets"].items() if value["kind"] == "axis"}
+            x_id, = (key for key, value in ordinary["edit_targets"].items() if value["label"] == "Temperature (°C)")
+            approval = await _call(client, "sciplot_plot_intent", {"plot": str(selected), "request": {
+                "mode": "plan", "plot_id": ordinary["plot_id"], "idempotency_key": "daily-axis",
+                "base_revision": 0, "expected_project_id": ordinary["project_id"],
+                "expected_revision": ordinary["revision_token"], "property": "axis.label", "target_id": x_id,
+                "value": "Calibration temperature",
+            }})
+            assert approval["status"] == "ready" and not approval["saved"]
+
+    with socket_directory(prefix="sp-r29-a-", dir="/tmp") as directory:
+        parameters = _parameters(cli=True, profile="daily")
+        parameters.env = {**(parameters.env or {}), "SCIPLOT_ENGINE_SOCKET": str(Path(directory) / "engine.sock")}
+        anyio.run(scenario, parameters)
