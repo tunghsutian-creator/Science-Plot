@@ -30,16 +30,14 @@ _SOURCE_CHANGES = {"missing": "原图缺失", "scientific": "科研数据或定�
 
 
 def paper_pages_button(parent: QtWidgets.QWidget, path: Path, project_id: Callable[[], str | None],
-                       refresh_original: Callable[[], None], status: QtWidgets.QLabel) -> QtWidgets.QPushButton:
+                       refresh_original: Callable[[], None], can_review: Callable[[], bool]) -> QtWidgets.QPushButton:
     def open_pages() -> None:
         identity = project_id()
         if identity is not None:
-            dialog = PaperPages(parent, path, identity)
+            dialog = PaperPages(parent, path, identity, can_review=can_review)
             dialog.exec()
             dialog.deleteLater()
             refresh_original()
-        else:
-            status.setText("请先处理当前图的草稿或待确认的保存，再打开稿件版面。")
 
     button = QtWidgets.QPushButton("查看稿件版面…", parent)
     button.clicked.connect(open_pages)
@@ -47,9 +45,10 @@ def paper_pages_button(parent: QtWidgets.QWidget, path: Path, project_id: Callab
 
 
 class PaperPages(QtWidgets.QDialog):
-    def __init__(self, parent: QtWidgets.QWidget, path: Path, project_id: str) -> None:
+    def __init__(self, parent: QtWidgets.QWidget, path: Path, project_id: str, *,
+                 can_review: Callable[[], bool] = lambda: True) -> None:
         super().__init__(parent)
-        self.path, self.project_id = path, project_id
+        self.path, self.project_id, self.can_review = path, project_id, can_review
         self.setWindowTitle(f"{path.name} · 稿件版面")
         self.resize(680, 420)
         layout = QtWidgets.QVBoxLayout(self)
@@ -171,7 +170,8 @@ class PaperPages(QtWidgets.QDialog):
                     self.pages.addItem(row["name"] + ("（有待更新面板）" if key in stale else ""), key)
                 self.pages.setCurrentIndex(self.pages.findData(page["page_id"]) if page else -1)
         self.new_page.setEnabled(True)
-        self.review_page.setEnabled(page is None or not page["source_issues"])
+        self.review_page.setEnabled(self.can_review() and (page is None or not page["source_issues"]))
+        self.review_page.setToolTip("请先处理当前图的草稿或待确认的保存。" if not self.can_review() else "")
         if page is None:
             self.status.setText("项目里还没有保存的版面。可新建版面并添加项目里的原图。")
             return
@@ -363,7 +363,7 @@ class PaperPages(QtWidgets.QDialog):
     def _review_page(self) -> None:
         from sciplot_core.plot_editor_page_draft import edit_page_draft
 
-        if self._page_generation is not None:
+        if self._page_generation is not None and self.can_review():
             result = edit_page_draft(self, self.page, self._selected()[0], project=self.project_id,
                 generation=self._page_generation, path=str(self.path), new_name=f"版面 {self.pages.count() + 1}",
                 formats=_EXPORT_FORMATS, figures=self._figure_box, bind=self._binding)

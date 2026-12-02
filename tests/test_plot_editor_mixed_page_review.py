@@ -240,9 +240,18 @@ def test_qt_reviews_one_mixed_paper_page_and_publishes_approved_bytes(tmp_path, 
         # Actual main-window control must not discard an unrelated figure draft.
         w.label.setModified(True)
         before = archive.read_bytes()
+
+        def dirty_page(pages):
+            assert isinstance(pages, PaperPages) and pages.page["page_id"] == "paper"
+            assert not pages.review_page.isEnabled() and "请先处理当前图的草稿" in pages.review_page.toolTip()
+            assert pages.export_page.isEnabled()  # The legacy read/export continues to work.
+            click(pages.review_page)
+            assert app.activeModalWidget() is pages and archive.read_bytes() == before
+            pages.accept()
+
+        schedule(dirty_page)
         click(w.pages_button)
-        assert app.activeModalWidget() is None and w.label.isModified() and archive.read_bytes() == before
-        assert "请先处理当前图的草稿" in w.status.text()
+        assert not errors and w.label.isModified() and archive.read_bytes() == before
         w.label.setModified(False)
         schedule(paper_actions)
         click(w.pages_button)
