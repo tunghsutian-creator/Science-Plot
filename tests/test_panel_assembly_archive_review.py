@@ -110,7 +110,13 @@ def test_native_review_cross_process_exact_publish_after_lost_archive_response(m
         assert _["size"] == len(original_photo)
 
     async def recover():
-        async with Client(_parameters(cli=True, profile="daily"), read_timeout_seconds=90) as client:
+        # The in-process CLI here uses the test bundle's direct Python runtime.
+        # Start the real MCP stdio peer with the identical runtime environment;
+        # the macOS checkout shell would clear this fixture's injected DYLD env.
+        parameters = _parameters()
+        parameters.args[:] = ["-m", "sciplot_core.cli", "mcp", "--profile", "daily"]
+        async with Client(parameters, read_timeout_seconds=90) as client:
+            assert "sciplot_plot_create" not in {tool.name for tool in (await client.list_tools()).tools}
             changed = await client.call_tool("sciplot_compose", {"request":
                 _confirm(paper, result, proof, "apply", preview_pdf=str(pdf))})
             assert changed.is_error and changed.structured_content["error"]["code"] == "invalid_arguments"
@@ -121,6 +127,7 @@ def test_native_review_cross_process_exact_publish_after_lost_archive_response(m
 
     with capsys.disabled():
         published = anyio.run(recover)
+    assert "delivery_error" not in published, published.get("delivery_error")
     assert published["status"] == "published" and published["saved"], published
     delivery = published["delivery"]
     assert sorted(file.name for file in output.iterdir()) == ["Figure.pdf", "Figure_300dpi.tiff", "Source Data.csv"]
