@@ -61,22 +61,13 @@ _ASSEMBLY_EXPORT_PATHS = frozenset({
     "src/sciplot_core/panel_assembly/export.py", "tests/test_panel_assembly_export.py",
     _ASSEMBLY_NATIVE_PATH,
 })
-_ASSEMBLY_PREVIEW_PATHS = frozenset({
-    "src/sciplot_core/panel_assembly/preview.py", "tests/test_panel_assembly_preview.py",
-    _ASSEMBLY_NATIVE_PATH,
-})
 _ASSEMBLY_CHECKS = (
-    "tests/test_panel_assembly_export.py", "tests/test_panel_assembly_preview.py",
+    "tests/test_panel_assembly_export.py",
     "tests/test_panel_assembly_sources.py",
 )
 _ASSEMBLY_NATIVE_EXPORT_CHECKS = (
     "tests/test_panel_assembly_export.py::test_native_legacy_mixed_export_preserves_state_science_and_portable_sources",
     "tests/test_panel_assembly_export.py::test_native_managed_reflows_canonical_document_without_source_artifacts",
-)
-
-_ASSEMBLY_NATIVE_PREVIEW_CHECKS = (
-    "tests/test_panel_assembly_preview.py::test_legacy_preview_uses_current_native_not_adjacent_pdf_and_does_not_accept_export",
-    "tests/test_panel_assembly_preview.py::test_managed_preview_compiles_current_semantics_without_native_save_or_qa_claim",
 )
 
 
@@ -127,7 +118,6 @@ def reviewed_feedback(
         (_TABLE_PATHS, _TABLE_CHECKS, ()),
         (_INTAKE_PATHS, _INTAKE_CHECKS, ()),
         (_ASSEMBLY_EXPORT_PATHS, _ASSEMBLY_CHECKS, _ASSEMBLY_NATIVE_EXPORT_CHECKS),
-        (_ASSEMBLY_PREVIEW_PATHS, _ASSEMBLY_CHECKS, _ASSEMBLY_NATIVE_PREVIEW_CHECKS),
         (FREQUENCY_WORKFLOW_PATHS, FREQUENCY_FOCUSED, FREQUENCY_WORKFLOW_NATIVE),
         (FREQUENCY_ENTRY_PATHS, FREQUENCY_FOCUSED, FREQUENCY_ENTRY_NATIVE),
         (MANAGED_CURVE_PROJECT_PATHS, MANAGED_CURVE_PROJECT_FOCUSED, MANAGED_CURVE_PROJECT_NATIVE),

@@ -219,10 +219,10 @@ def exercise_ci_feedback_layers(root, tmp_path, monkeypatch):
     assert ci_feedback.ci_feedback_plan(["README.md"], root, ref="refs/heads/main")["source_only"] is True
     assert ci_feedback.ci_feedback_plan(["README.md"], root, ref="refs/heads/integration/candidate")["source_only"] is False
     paths = ["src/sciplot_core/intake/table_preview.py", "tests/test_intake_review_recovery.py",
-             "src/sciplot_core/panel_assembly/export.py", "src/sciplot_core/panel_assembly/preview.py",
+             "src/sciplot_core/panel_assembly/export.py",
              "tests/test_panel_assembly_export.py"]
     panel = ci_feedback.ci_feedback_plan(paths, root, event="pull_request")
-    assert panel["layer"] == "affected" and len(panel["native_targets"]) == 4
+    assert panel["layer"] == "affected" and len(panel["native_targets"]) == 2
     assert {"tests/test_intake_review_recovery.py", "tests/test_panel_assembly_export.py"} <= set(panel["targets"])
     for ref in ("refs/heads/integration", "refs/heads/release/next", "refs/tags/v1"):
         assert ci_feedback.ci_feedback_plan(paths, root, ref=ref)["layer"] == "full"
@@ -232,14 +232,11 @@ def exercise_ci_feedback_layers(root, tmp_path, monkeypatch):
     assert ci_feedback.ci_feedback_plan(paths, tmp_path)["layer"] == "full"
     native_path = "src/sciplot_core/panel_assembly/native.py"
     native = ci_feedback.ci_feedback_plan([native_path], root)
-    assert native["layer"] == "affected" and len(native["native_targets"]) == 4
-    for path, test_file in (
-        ("src/sciplot_core/panel_assembly/export.py", "tests/test_panel_assembly_export.py"),
-        ("src/sciplot_core/panel_assembly/preview.py", "tests/test_panel_assembly_preview.py"),
-    ):
-        for changed in (path, test_file):
-            targets = ci_feedback.ci_feedback_plan([changed], root)["native_targets"]
-            assert len(targets) == 2 and all(target.startswith(test_file + "::") for target in targets)
+    assert native["layer"] == "affected" and len(native["native_targets"]) == 2
+    export_test = "tests/test_panel_assembly_export.py"
+    for changed in ("src/sciplot_core/panel_assembly/export.py", export_test):
+        targets = ci_feedback.ci_feedback_plan([changed], root)["native_targets"]
+        assert len(targets) == 2 and all(target.startswith(export_test + "::") for target in targets)
     reviewed = [
         "src/sciplot_core/studio_core/managed_frequency_query.py",
         "src/sciplot_core/workflow/frequency_managed_requests.py",

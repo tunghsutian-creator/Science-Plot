@@ -8,7 +8,6 @@ ASSEMBLY_TESTS = (
     "tests/test_panel_assembly_writer_lease.py",
     "tests/test_panel_assembly_export.py",
     "tests/test_panel_assembly_sources.py",
-    "tests/test_panel_assembly_preview.py",
     "tests/test_panel_assembly_physical_styles.py",
     "tests/test_panel_assembly_entries.py",
     "tests/test_figure_layout_spans.py",
