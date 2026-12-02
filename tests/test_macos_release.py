@@ -52,10 +52,13 @@ def _ok(command, **kwargs):
     return subprocess.CompletedProcess(command, 0, json.dumps(payload), "")
 
 
-def _mock_runtime(monkeypatch):
-    def mcp(command, _environment, connection_directory):
+def _mock_runtime(monkeypatch, *, first_figure=None):
+    def mcp(command, _environment, connection_directory, *, first_figure_directory=None):
         assert read_connection(connection_directory, command) == (str(command), ["mcp", "--profile", "daily"])
-        return {"status": "passed"}
+        if first_figure_directory is None:
+            return {"status": "passed"}
+        assert first_figure_directory == connection_directory.parent / "first-figure"
+        return {"status": "passed"} | ({"first_figure": first_figure} if first_figure is not None else {})
 
     monkeypatch.setattr(verification, "audit_runtime", lambda path: {"external_non_system_dependencies": 0})
     monkeypatch.setattr(verification.subprocess, "run", _ok)
@@ -146,6 +149,7 @@ def test_verification_binds_actual_bundle_and_detects_runtime_writes(tmp_path, m
     assert report["developer_id_signed"] is None
     quick = verification.verify_app(app, tmp_path / "quick")
     assert quick["runtime_smoke_profile"] == "quick" and quick["status"] == "passed"
+    assert not quick["first_figure_required"] and "first_figure" not in quick["mcp"]
 
     def writes_to_app(*args):
         (app / "unexpected.pyc").write_bytes(b"cache")
@@ -154,6 +158,29 @@ def test_verification_binds_actual_bundle_and_detects_runtime_writes(tmp_path, m
     monkeypatch.setattr(verification, "verify_mcp", writes_to_app)
     with pytest.raises(RuntimeError, match="changed during verification"):
         verification.verify_app(app, tmp_path / "changed")
+
+
+@pytest.mark.parametrize("first_figure", [None, {"status": "failed"}, {"status": "passed"}],
+                         ids=["missing", "failed", "passed"])
+def test_candidate_requires_the_relocated_daily_first_figure(tmp_path, monkeypatch, first_figure):
+    app = _app(tmp_path)
+    original = bundle_snapshot(app)
+    moved = tmp_path / "Moved App" / app.name
+    moved.parent.mkdir()
+    app.rename(moved)
+    _mock_runtime(monkeypatch, first_figure=first_figure)
+    evidence = tmp_path / "candidate"
+    passed = first_figure == {"status": "passed"}
+    if passed:
+        verification.verify_app(moved, evidence, smoke=True, candidate=True)
+    else:
+        with pytest.raises(RuntimeError, match="Daily first-figure workflow did not pass"):
+            verification.verify_app(moved, evidence, smoke=True, candidate=True)
+    report = json.loads((evidence / "verification.json").read_text())
+    assert report["status"] == ("passed" if passed else "failed")
+    assert report["first_figure_required"] and report["mcp"].get("first_figure") == first_figure
+    assert report["bundle_sha256"] == content_digest(original)
+    assert report["app"] == str(moved) and bundle_snapshot(moved) == original
 
 
 def test_public_release_cannot_package_unsigned_app_or_overwrite_output(tmp_path, monkeypatch):
@@ -203,8 +230,8 @@ def test_release_removes_only_verified_archive_extraction(tmp_path, monkeypatch)
             shutil.copytree(command[1], command[2], symlinks=True)
         return subprocess.CompletedProcess(command, 0)
 
-    def verify(staged, evidence, *, smoke):
-        assert smoke and bundle_snapshot(staged) == original
+    def verify(staged, evidence, *, smoke, candidate):
+        assert smoke and candidate and bundle_snapshot(staged) == original
         evidence.mkdir()
         (evidence / "verification.json").write_text('{"status":"passed"}')
         return {"status": "passed", "bundle_sha256": content_digest(original)}

@@ -73,7 +73,9 @@ python -m distribution.macos.codex_probe \
   --out "$artifact_root/candidate"
 ```
 
-此命令复制应用、核对身份、在搬移后的副本执行全部本地验证和 runtime smoke，随后生成 ZIP，
+此命令复制应用、核对身份，在搬移后的副本执行全部本地验证、runtime smoke 和一次通过 Daily MCP 的合成首图工作流，随后生成 ZIP。
+默认构建验证不运行首图工作流；发行候选缺少成功的首图记录时不会生成 ZIP。首图验证不启动模型，也不是 Finder 或独立用户验收。
+命令将 ZIP
 解压并逐文件复核，输出 `release.json`、`SHA256SUMS` 和新用户说明。失败记录不被重试覆盖。
 默认渠道是 candidate，不表示已具备公开分发身份。已由维护者完成签名/公证的应用可加
 `--public`，强制验证 Developer ID、附加公证票据和 Gatekeeper；不通过则不生成公开 ZIP。

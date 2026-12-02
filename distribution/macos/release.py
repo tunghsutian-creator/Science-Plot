@@ -69,7 +69,7 @@ def prepare_release(app: Path, out: Path, *, public: bool = False) -> dict:
         save()
         if public and not signing["passed"]:
             raise ValueError("Public distribution requires Developer ID, a stapled notarization ticket and Gatekeeper acceptance; see signing logs")
-        verification = verify_app(staged, out / "verification", smoke=True)
+        verification = verify_app(staged, out / "verification", smoke=True, candidate=True)
         if verification["status"] != "passed" or verification["bundle_sha256"] != content_digest(original):
             raise RuntimeError("Release verification does not identify the staged application")
         report["verification_sha256"] = file_hash(out / "verification/verification.json")

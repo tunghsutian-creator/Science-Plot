@@ -39,7 +39,7 @@ def validate_command_result(name: str, result: subprocess.CompletedProcess) -> d
     return payload
 
 
-def verify_app(app: Path, evidence: Path, *, smoke: bool = False) -> dict:
+def verify_app(app: Path, evidence: Path, *, smoke: bool = False, candidate: bool = False) -> dict:
     app, evidence = app.resolve(), evidence.resolve()
     if evidence.is_relative_to(app):
         raise ValueError("Verification evidence must be outside the application")
@@ -51,6 +51,7 @@ def verify_app(app: Path, evidence: Path, *, smoke: bool = False) -> dict:
         "app": str(app), "platform": {"system": platform.system(), "macos": platform.mac_ver()[0], "architecture": platform.machine()}, "checks": [],
         "launch_environment": "inherited Python/Qt/SciPlot paths removed; PATH contains system tools only",
         "runtime_smoke_requested": smoke, "runtime_smoke_profile": smoke_profile,
+        "first_figure_required": candidate,
         "clean_machine_test": "not_performed", "novice_user_test": "not_performed",
         "signing_assessed": False, "developer_id_signed": None, "notarized": None,
     }
@@ -114,10 +115,14 @@ def verify_app(app: Path, evidence: Path, *, smoke: bool = False) -> dict:
                 raise
             finally:
                 save()
-        print("Verifying MCP stdio discovery and task capabilities…", flush=True)
-        report["mcp"] = verify_mcp(command, isolated_environment(), connection_directory)
+        print("Verifying bundled Daily first figure…" if candidate
+              else "Verifying MCP stdio discovery and task capabilities…", flush=True)
+        options = {"first_figure_directory": evidence / "first-figure"} if candidate else {}
+        report["mcp"] = verify_mcp(command, isolated_environment(), connection_directory, **options)
         if report["mcp"].get("status") != "passed":
             raise RuntimeError("Bundled MCP verification failed")
+        if candidate and report["mcp"].get("first_figure", {}).get("status") != "passed":
+            raise RuntimeError("Bundled Daily first-figure workflow did not pass")
         if bundle_snapshot(app) != before:
             raise RuntimeError("Application bytes or permissions changed during verification")
         report["status"] = "passed"
