@@ -108,3 +108,35 @@ def test_portable_match_reports_existing_pending_journal_without_authorizing_con
     assert not match["continuation_available"] and not choice["continuation_available"]
     assert match["state"] == "project_file_pending" and choice["pending"] == {"phase": "planned"}
     assert (archive.read_bytes(), archive.stat().st_ino) == signature
+
+
+@pytest.mark.comprehensive
+@pytest.mark.parametrize("changed", ["archive_identity", "original_appeared"])
+def test_portable_continuation_refuses_a_change_after_selecting_exact_summary(tmp_path, capsys, monkeypatch, changed):
+    from sciplot_core.project_lifecycle.errors import EngineError
+
+    archive, literal, raw, _ = _create(tmp_path, capsys)
+    signature = archive.read_bytes(), archive.stat().st_ino
+    summarize = owner._summarize
+    offline = changed == "original_appeared"
+    if offline:
+        literal.unlink()
+    instructions = {"source_changed_during_continuation" if offline else "project_file_open_conflict"}
+
+    def replace_after_proving(*args, **kwargs):
+        current = summarize(*args, **kwargs)
+        if offline:
+            literal.write_bytes(raw + b"4,99\n")
+        else:
+            replacement = archive.with_name("Competing exact bytes.sciplot")
+            replacement.write_bytes(signature[0])
+            replacement.replace(archive)
+        return current
+
+    monkeypatch.setattr(owner, "_summarize", replace_after_proving)
+    with pytest.raises(EngineError) as failure:
+        owner.project_file_continuation_evidence(archive, literal, None if offline else sha256(raw).hexdigest(),
+                                                 max_manifest_bytes=1 << 20, offline=offline)
+    assert failure.value.reason_code in instructions
+    assert archive.read_bytes() == signature[0]
+    assert (archive.stat().st_ino == signature[1]) is offline
