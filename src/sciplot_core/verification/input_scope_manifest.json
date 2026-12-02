@@ -10075,7 +10075,12 @@
         "tests/test_project_file_peak_intent.py::test_peak_wire_contains_choice_not_user_coordinates",
         "tests/test_project_file_peak_source_guard.py::test_peak_dependency_selects_original_version_and_source_id_not_digest_alone",
         "tests/test_project_file_frequency_campaign.py::test_frequency_campaign_request_is_closed_and_preserves_prior_raw_requests",
-        "tests/test_project_file_frequency_terminal.py::test_terminal_observation_matches_legacy_finite_pair_and_stable_tie"
+        "tests/test_project_file_frequency_terminal.py::test_terminal_observation_matches_legacy_finite_pair_and_stable_tie",
+        "tests/test_project_file.py::test_logical_observation_checks_unselected_history_and_pending_closure[historical_blob]",
+        "tests/test_project_file.py::test_logical_observation_checks_unselected_history_and_pending_closure[pending_native_binding]",
+        "tests/test_project_file.py::test_logical_observation_checks_unselected_history_and_pending_closure[prepared_blob]",
+        "tests/test_project_file.py::test_logical_observation_keeps_sealed_pending_authority_without_projecting_or_writing",
+        "tests/test_project_file_catalog.py::test_catalogue_stale_archive_vetoes_pack_but_late_collision_still_checks_sha"
       ],
       "comprehensive": [
         "tests/test_annotation_operations_native.py::test_initial_crop_can_be_reviewed_and_exported_without_regeneration",
@@ -10705,7 +10710,10 @@
         "tests/test_project_file_frequency_campaign.py::test_real_frequency_campaign_cli_projects_exact_four_figures_and_daily_same_receipt",
         "tests/test_project_file_frequency_editor.py::test_moved_frequency_editor_and_official_daily_publish_one_exact_report",
         "tests/test_project_file_frequency_terminal.py::test_legacy_bundled_frequency_report_current_and_historical_cli_daily",
-        "tests/test_project_file_frequency_trace.py::test_standard_frequency_curves_keep_offline_contributors_for_each_metric_and_revision"
+        "tests/test_project_file_frequency_trace.py::test_standard_frequency_curves_keep_offline_contributors_for_each_metric_and_revision",
+        "tests/test_project_file_handoff.py::test_current_archive_handoff_refuses_new_revision_after_native_staging",
+        "tests/test_project_file_logical_queries.py::test_public_logical_queries_do_not_scan_or_restore_physical_projection",
+        "tests/test_project_file_logical_queries.py::test_real_paper_keeps_frequency_placeholders_without_discarding_contributor_rows"
       ]
     },
     "private": {
