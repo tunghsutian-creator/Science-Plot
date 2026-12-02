@@ -24,7 +24,9 @@ def test_native_peak_editor_and_official_daily_share_one_saved_anchor(tmp_path, 
     from sciplot_core.plot_editor import PlotEditor
     from sciplot_core.plot_editor_dialogs import NativePairReview
     from sciplot_core.plot_editor_peaks import ArchivePeakEditor
+    from sciplot_core.plot_ir.figure_document import figure_spec
     from sciplot_core.plot_protocol.paths import read_owner
+    from sciplot_core.project_lifecycle.project_file_summary import project_file_figure
 
     source = tmp_path / "Original DSC.csv"
     source.write_text("Temperature,Heat Flow\nC,W/g\n9-4001,9-4001\n"
@@ -41,7 +43,8 @@ def test_native_peak_editor_and_official_daily_share_one_saved_anchor(tmp_path, 
     window.show()
     errors = []
     initial = archive.read_bytes()
-    original_domain = window.summary["domain_semantics"]
+    with project_file_figure(archive, plot_id) as (_, _, stored):
+        original_scales = figure_spec(stored)["scales"]
     buttons = QtWidgets.QDialogButtonBox.StandardButton
 
     def click(widget):
@@ -121,11 +124,14 @@ def test_native_peak_editor_and_official_daily_share_one_saved_anchor(tmp_path, 
         window = PlotEditor(archive, socket_path=None, timeout=75, figure_id=plot_id)
         window.show()
         assert window.summary["revision"] == 1
+        bound_science = window.summary["scientific_hash"]
         schedule(edit)
         peak_action().trigger()
         assert not errors, errors
         assert window.summary["revision"] == 2, window.status.text()
-        assert window.summary["domain_semantics"] == original_domain
+        assert window.summary["scientific_hash"] == bound_science
+        with project_file_figure(archive, plot_id) as (_, _, stored):
+            assert figure_spec(stored)["scales"] == original_scales
         exact = window.summary["revision_token"].to_payload()
         before_daily = archive.read_bytes()
 
