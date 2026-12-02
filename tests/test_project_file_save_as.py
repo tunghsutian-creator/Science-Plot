@@ -496,3 +496,107 @@ def test_save_as_after_committed_series_preserves_both_sealed_sources(tmp_path):
         save_project_file_as(altered, refused, **expected)
     assert unbound.value.reason_code == "project_file_save_as_unsupported" and not refused.exists()
     assert original.read_bytes() == original_bytes and altered.read_bytes() == altered_bytes
+
+
+@pytest.mark.comprehensive
+def test_page_fork_captures_distinct_sealed_revisions_and_reuses_exact_duplicate(tmp_path, monkeypatch):
+    from collections import Counter
+    from contextlib import closing
+    from sciplot_core.panel_assembly.archive import read_selected_page
+    from sciplot_core.panel_assembly.service import compose
+    from sciplot_core.plot_engine.service import PlotService
+    from sciplot_core.project_lifecycle.project_file_fork_members import capture_page_fork_members, _copy_sources
+    from sciplot_core.project_lifecycle.save_as import prepare_forked_member
+    from sciplot_core.project_store.repository import FileProjectStore
+    from test_archive_saved_page_selection import _page, _read
+
+    folder = tmp_path.resolve()
+    raw = folder / "Runs.csv"
+    before_bytes = b"Temperature,Heat Flow\nC,W/g\nE1,E1\n0,.31\n5,.5\n5,\n10,.15\n"
+    after_bytes = before_bytes.replace(b".31", b".76")
+    raw.write_bytes(before_bytes)
+    source = folder / "Figure project.sciplot"
+    created = project_file_create_xy(source, _ordinary_request(raw), capabilities=COMPATIBILITY_CAPABILITIES)
+    plot_id = created["plot_id"]
+    _page([plot_id, plot_id], "article", source)
+    corrected = folder / "Corrected Runs.csv"
+    corrected.write_bytes(after_bytes)
+    with closing(PlotService()) as service:
+        opened = service.open(source, plot_id)
+        layer, = [key for key, target in opened["edit_targets"].items() if target["kind"] == "layer"]
+    request = folder / "replace.json"
+    request.write_text(json.dumps({"mode": "plan", "plot_id": plot_id, "base_revision": 0,
+        "expected_generation": opened["generation"], "source": str(corrected), "x_column": 0, "y_column": 1,
+        "replace_layer": layer}))
+    planned = _cli("plot", "replace-series-source", source, "--request", request, "--direct")
+    request.write_text(json.dumps(planned["apply_request"]))
+    applied = _cli("plot", "replace-series-source", source, "--request", request, "--direct")
+    assert applied["revision"] == 1
+    third_bytes = before_bytes.replace(b".31", b".93")
+    raw.write_bytes(third_bytes)
+    other = _ordinary_request(raw)
+    other["idempotency_key"] = "separate-run-same-locator"
+    added = project_file_append_xy(source, other, expected_generation=applied["generation"],
+                                   capabilities=COMPATIBILITY_CAPABILITIES)
+    other_plot = added["plot_id"]
+    saved = compose({"action": "archive-apply", "project_file": str(source), "page_id": "article",
+        "expected_revision": 0, "operations": [{"op": "set_grid", "rows": 1, "columns": 4},
+            {"op": "add_figure", "id": "current", "plot_id": plot_id, "row": 0, "column": 2},
+            {"op": "add_figure", "id": "other", "plot_id": other_plot, "row": 0, "column": 3}]})
+    moved = source.rename(folder / "Moved original.sciplot")
+    raw.unlink()
+    corrected.unlink()
+    before = moved.read_bytes(), moved.stat().st_ino
+    scope = _read(moved, saved, _save_as_target(moved)["expected_generation"], source_policy="exact_saved_bindings")
+    versions = {sha256(data).hexdigest(): data for data in (before_bytes, after_bytes, third_bytes)}
+    with read_selected_page(scope) as (session, page), session.store._validation_window():
+        with monkeypatch.context() as local:
+            def no_source_view(*args, **kwargs):
+                pytest.fail("Selecting or copying an original should not project or read a physical source view.")
+
+            local.setattr(FileProjectStore, "resolve_source", no_source_view)
+            captures = capture_page_fork_members(session, page)
+            assert page.selected["curve:0"] is page.selected["curve:1"]
+            assert [(item.revision.plot_id, item.revision.revision) for _, item in captures] == [(plot_id, 0), (plot_id, 1), (other_plot, 0)]
+            snapshot = session.store.observe_members(projection=False).selected
+            selected = {}
+            for _, item in captures:
+                bound, = item.document["scientific"]["data_sources"]
+                alias, version = bound["source_id"], bound["sha256"]
+                assert bound["path"] in {str(raw), str(corrected)} and version in versions
+                identity, = [i for i, variants in snapshot["sources"].items() if (entry := variants.get(version))
+                              and (alias == i or alias in entry.get("aliases", ()))]
+                selected[identity, version] = {alias}
+            assert Counter(identity for identity, _ in selected).most_common(1)[0][1] == 2
+            originals, aliases = _copy_sources(session, snapshot, "synthetic destination", selected=selected)
+            assert len(originals) == len(aliases) == 3
+            assert {item.version: item.data for item in originals} == versions
+        # A retained exact-looking witness cannot borrow the newer generation
+        # when its original generation is not reachable.
+        historical = page.selected["curve:0"]
+        envelope = {**historical.envelope, "binding": {**historical.envelope["binding"],
+                    "_semantic_project_generation": "0" * 32}}
+        invalid = page._replace(selected={**page.selected, "curve:0": historical._replace(envelope=envelope)})
+        with pytest.raises(EngineError) as rejected:
+            capture_page_fork_members(session, invalid)
+        assert rejected.value.reason_code == "project_file_save_as_unsupported"
+        assert "exact sealed original version" in str(rejected.value)
+
+    # Actual same retained-IR preparation under the existing new Store owner.
+    destination = folder / "new project"
+    destination.mkdir()
+    store = FileProjectStore(destination)
+    fresh = store.snapshot(import_legacy=True)
+    new_ids = set()
+    for _, captured in captures:
+        declaration, = captured.document["scientific"]["data_sources"]
+        source_version = next(item for item in originals if item.version == declaration["sha256"])
+        attachment, document, writes = prepare_forked_member(store, fresh, f"variant:{captured.revision.plot_id}:{captured.revision.revision}",
+            captured, (source_version,), capabilities=COMPATIBILITY_CAPABILITIES)
+        assert document["plot_id"] == attachment.entry["plot_id"] != plot_id
+        assert document["revision"] == 0 and any(name.endswith("/head.json") for name in writes)
+        assert document["scientific"] == captured.document["scientific"]
+        assert document["presentation"] == captured.document["presentation"]
+        new_ids.add(document["plot_id"])
+    assert len(new_ids) == 3 and len({item.ir_hash for _, item in captures}) == 3
+    assert (moved.read_bytes(), moved.stat().st_ino) == before

@@ -16,8 +16,7 @@ from sciplot_core.plot_backends.figure_plan import capability_profile
 from sciplot_core.plot_document.schema import DIGEST, closed, project_file_revision_schema
 from sciplot_core.plot_document.validation import validate_wire
 from sciplot_core.plot_engine.content_store import capture_document_content
-from sciplot_core.plot_ir.figure_document import is_figure
-from sciplot_core.project_commands import PreparedMutation, PreparedSource, ProjectCommand, ProjectCommands
+from sciplot_core.project_commands import PreparedMutation, ProjectCommand, ProjectCommands
 from sciplot_core.project_store.repository import FileProjectStore
 from sciplot_core.project_store.save_as_sources import FILE_SAVE_AS_ADAPTER, bind_staged_source_copies
 
@@ -30,6 +29,9 @@ from .head_observation import observe_plot_head
 from .project_file import ProjectFileSaveUnconfirmed, ProjectFileSession, _path, create_project_file
 from .project_file_page_fork import page_fork_disclosure, page_fork_selection_schema
 from .project_file_summary import project_file_read_session
+from .project_file_fork_members import (
+    _copy_sources, _require_forkable_document, _require_forkable_entry, _require_terminal_member, _unsupported,
+)
 from .project_file_edit_evidence import _RecordedEdit, _recorded_before_edit, _recorded_edit, archive_inventory_recognized
 from .save_as import _Captured, prepare_forked_member
 
@@ -38,42 +40,10 @@ _BUILTIN_CACHE = re.compile(r"transform-cache/([a-f0-9]{64})\.(result|started)\.
 _HISTORY_FILE = re.compile(r"models/([a-f0-9]{64})\.json|revisions/[0-9]{8}\.json|transactions/[a-f0-9]{64}/transaction\.json")
 
 
-def _unsupported(detail: str) -> EngineError:
-    return EngineError("project_file_save_as_unsupported",
-                       "Save As cannot copy the requested figures; the destination was not saved. " + detail,
-                       action="inspect_project_file")
-
-
 def file_fork_selection_schema() -> dict[str, Any]:
     return {"oneOf": [closed({"revisions": {"type": "array", "minItems": 1, "uniqueItems": True,
                                              "items": project_file_revision_schema()}}),
                       page_fork_selection_schema()]}
-
-
-def _copy_sources(session: ProjectFileSession, snapshot: dict[str, Any], project_id: str,
-                  *, selected: dict[tuple[str, str], set[str]] | None = None
-                  ) -> tuple[tuple[PreparedSource, ...], dict[tuple[str, str, str], PreparedSource]]:
-    sources: list[PreparedSource] = []
-    use: dict[tuple[str, str, str], PreparedSource] = {}
-    for identity, versions in snapshot["sources"].items():
-        source_id = digest([project_id, "saved-source", identity])[:32]
-        for version, entry in versions.items():
-            if selected is not None and (identity, version) not in selected:
-                continue
-            locator = entry.get("locator")
-            if not locator or entry.get("produced_resource") is not None:
-                raise _unsupported("A source has no independent sealed original.")
-            aliases = tuple(sorted(set(entry.get("aliases", ())) | {identity} if selected is None
-                                   else selected[identity, version]))
-            sealed = session.store.resolve_source(identity, version, generation=session.opened_generation).read_bytes()
-            source = PreparedSource(source_id, locator, version, sealed, aliases, entry["mode"])
-            sources.append(source)
-            for alias in aliases:
-                key = (locator, version, alias)
-                if key in use:
-                    raise _unsupported("One exact source alias identifies different saved inputs.")
-                use[key] = source
-    return tuple(sources), use
 
 
 def _require_known_members(session: ProjectFileSession, entry: dict[str, Any], members: list[str],
@@ -121,9 +91,7 @@ def _require_known_members(session: ProjectFileSession, entry: dict[str, Any], m
 
 def _capture_member(session: ProjectFileSession, entry: dict[str, Any], names: list[str],
                     recorded_edits: list[_RecordedEdit], *, expected: RevisionToken | None = None) -> _Captured:
-    if any(entry.get(key) for key in ("archived_derivatives", "archived_artifacts", "legacy_prefix",
-                                      "transfer_root", "publication_output", "history_root")):
-        raise _unsupported("A figure owns imported or published assets that are not supported by this Save As.")
+    _require_forkable_entry(entry)
     owner = AttachedProjectRepository(Attachment(session.store, entry))
     root = owner.attachment.root
     head = observe_plot_head(root, owner=owner)
@@ -132,17 +100,11 @@ def _capture_member(session: ProjectFileSession, entry: dict[str, Any], names: l
     if expected is not None and RevisionToken.of(document) != expected:
         raise EngineError("project_file_save_as_stale", "The selection must name each exact current saved revision.",
                           plot_id=expected.plot_id)
-    scientific = document["scientific"]
-    if (document.get("plot_type") != "ManagedPlot" or not is_figure(document)
-            or document["plot_id"] != entry["plot_id"] or not scientific["data_sources"]
-            or scientific["provenance"]["managed"].get("executors")
-            or any(item["executor"].get("kind") != "builtin" for item in scientific["transforms"])):
-        raise _unsupported("Every figure must be a saved Managed v2 figure with sealed sources and builtin transforms.")
+    _require_forkable_document(entry, document)
     with repository_scope(owner):
         content = capture_document_content(root, document)
         pending = owner.active(root)
-    if pending is not None and pending["phase"] not in _TERMINAL:
-        raise _unsupported("Finish or reject the figure's pending change before copying.")
+    _require_terminal_member(pending)
     _require_known_members(session, entry, names, content, document, recorded_edits, owner)
     return _Captured(RevisionToken.of(document), document, head["binding"]["ir_hash"],
                      session.project_id, content, ())
