@@ -39,7 +39,7 @@ def resolve_house_legends(spec: dict[str, Any], guides: list[dict[str, Any]], da
             ):
                 # Layout shares the exact line runs and point anchors already
                 # projected for domains and viewport validation.
-                paths = [item.points for layer in selected for item in geometry[layer["id"]]]
+                paths = [path for entry in guide["entries"] for path in _legend_paths(entry, geometry[entry["layer_id"]])]
             curves = []
             for entry, layer in zip(guide["entries"], selected, strict=True):
                 if paths is not None:
@@ -59,6 +59,15 @@ def resolve_house_legends(spec: dict[str, Any], guides: list[dict[str, Any]], da
                and len({mark["type"] for mark in entry["marks"]}) == len(entry["marks"])
                for entry in guide["entries"]):
             guide["text_layout"] = "legend-metric-flow"
+
+def _legend_paths(entry: dict[str, Any], geometry: list[Geometry]) -> list[tuple[Point, ...]]:
+    marker_strides = {mark["id"]: mark["style"]["marker_thin_factor"]
+                      for mark in entry["marks"] if mark["type"] == "point"
+                      and mark["style"]["marker_opacity"] > 0}
+    # Veusz applies the stride to each finite run before graph clipping.
+    return [item.points for item in geometry if item.kind != "point" or
+            (item.mark_id in marker_strides and item.run_index % marker_strides[item.mark_id] == 0)]
+
 
 def _placement(curves: list[tuple[str, list[Point]]], options: dict[str, Any],
                resolver: StyleResolver, *, paths: list[tuple[Point, ...]] | None) -> tuple[dict[str, Any], list[float]]:

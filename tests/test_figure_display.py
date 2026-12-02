@@ -196,3 +196,66 @@ def test_native_ordinary_legend_avoids_the_displayed_pchip_curve(tmp_path, capsy
         page = rendered[0]
         assert next(word[1] for word in page.get_text("words") if word[4] == "A") > page.rect.height * .65
     assert source.read_bytes() == original
+
+
+@pytest.mark.comprehensive
+def test_legend_marker_anchors_match_native_stride_restart_and_transparency(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    import pymupdf
+
+    from sciplot_core.plot_backends.managed import ManagedVeuszCompiler
+    from sciplot_core.plot_grammar.current_view import resolve_current_view
+    from sciplot_core.plot_grammar.domain_values import CURRENT_VIEW_V2
+    from sciplot_core.rendering_contract import current_inside_best
+    from sciplot_core.rendering_contract.registry import writer_binding
+    from test_current_view import current, fixed
+
+    spec, raw = current()
+    spec.update(domain_semantics=CURRENT_VIEW_V2, rendering_contract=writer_binding())
+    spec["guides"][0]["location"] = "inside-best"
+    fixed(spec, (0., 1.), (0., 1.))
+    dataset = raw["raw:A"]
+    dataset["columns"]["column:0"]["values"] = [.1, .2, .3, .4, None, .6, .7, .8, .9]
+    dataset["columns"]["column:1"]["values"] = [.1, .2, .3, None, .5, .6, .7, .8, .9]
+    source = dataset["provenance"]["sources"][0]
+    source["rows"] = list(range(2, 11))
+    source["table_selection"]["data_end_row"] = 11
+    layer = spec["views"][0]["layers"][0]
+    layer["marks"] = [mark for mark in layer["marks"] if mark["type"] == "point"]
+    marker = layer["marks"][0]
+    marker["style"].update(marker="diamond", marker_color="#d42b92", marker_thin_factor=2)
+
+    prepared = current_inside_best.inside_best_geometry
+    observations = []
+
+    def observe(*args, **kwargs):
+        observations.append(kwargs["paths"])
+        return prepared(*args, **kwargs)
+
+    monkeypatch.setattr(current_inside_best, "inside_best_geometry", observe)
+    compiler = ManagedVeuszCompiler(warm=False)
+    try:
+        for index, (opacity, visible) in enumerate(((1., [.1, .3, .6, .8]), (0., []), (.01, [.1, .3, .6, .8]))):
+            marker["style"]["marker_opacity"] = opacity
+            ir = resolve(resolve_current_view(spec, raw), raw)
+            assert observations[-1] == [((coordinate, coordinate),) for coordinate in visible]
+            assert ir["datasets"] == raw and all(scale["domain"] == [0., 1.] for scale in ir["scales"])
+            built = compiler.compile_ir(ir, tmp_path / str(index))
+            exported = compiler.export_ir(ir, Path(built["document"]), tmp_path / str(index) / "pdf")
+            assert exported["ready_to_use"]
+            pdf = next(item["path"] for item in exported["exports"] if item["format"] == "pdf")
+            px, py, pw, ph = ir["layout"]["panels"][0]["plot_mm"]
+            with pymupdf.open(pdf) as rendered:
+                centers = [(path["rect"].tl + path["rect"].br) / 2 for path in rendered[0].get_drawings()
+                           if path["fill"] == pytest.approx((212 / 255, 43 / 255, 146 / 255), abs=.01)
+                           and path["fill_opacity"] > 0]
+            # Legend glyphs may share the color, but cannot coincide with these
+            # native data positions on the diagonal of the actual plot bounds.
+            marked = [coordinate for coordinate in (.1, .2, .3, .6, .7, .8, .9)
+                      if any(abs(center.x - (px + coordinate * pw) * 72 / 25.4) < .75
+                             and abs(center.y - (py + (1 - coordinate) * ph) * 72 / 25.4) < .75
+                             for center in centers)]
+            assert marked == visible
+    finally:
+        compiler.close()
