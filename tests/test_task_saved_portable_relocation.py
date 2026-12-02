@@ -214,8 +214,9 @@ def test_moved_portable_saved_work_daily_opens_exact_old_source_without_substitu
                "idempotency_key": "after-choosing-current", "property": "axis.label", "target_id": "axis:x",
                "value": "Source-matched temperature"}
     stale = {**request, "expected_revision": first["revision_token"]}
-    assert _cli(capfd, "plot", "intent", moved, "--request", _wire(tmp_path / "stale.json", stale),
-                "--direct", code=1)["status"] == "blocked"
+    denied = _cli(capfd, "plot", "intent", moved, "--request", _wire(tmp_path / "stale.json", stale),
+                  "--direct", code=1)
+    assert denied["reason_code"] == "document_revision_conflict" and denied["repair"]["current_revision"] == 1
     assert _signature(moved) == seal
     changed = _cli(capfd, "plot", "intent", moved, "--request", _wire(tmp_path / "current.json", request), "--direct")
     assert changed["revision"] == 2 and changed["scientific_hash"] == r1["revision_token"]["scientific_hash"]
