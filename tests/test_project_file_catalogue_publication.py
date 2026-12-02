@@ -64,8 +64,8 @@ def test_catalogue_publication_uses_exact_order_and_same_native_paper_receipt(tm
     monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", lambda *_a, **_k: (str(output), ""))
     buttons = QtWidgets.QDialogButtonBox.StandardButton
 
-    def click(widget, modifier=QtCore.Qt.KeyboardModifier.NoModifier, at=QtCore.QPoint()):
-        QtTest.QTest.mouseClick(widget, QtCore.Qt.MouseButton.LeftButton, modifier, at)
+    def click(widget, modifier=QtCore.Qt.KeyboardModifier.NoModifier, at=None):
+        QtTest.QTest.mouseClick(widget, QtCore.Qt.MouseButton.LeftButton, modifier, QtCore.QPoint() if at is None else at)
 
     def schedule(action):
         def guarded():
@@ -142,7 +142,8 @@ def test_catalogue_publication_uses_exact_order_and_same_native_paper_receipt(tm
 
     try:
         pristine = archive.read_bytes()
-        w.label.setText("unsaved presentation"); w.label.setModified(True)
+        w.label.setText("unsaved presentation")
+        w.label.setModified(True)
         click(open_catalogue)
         assert w.label.text() == "unsaved presentation" and w.label.isModified()
         assert "草稿" in w.status.text() and archive.read_bytes() == pristine
