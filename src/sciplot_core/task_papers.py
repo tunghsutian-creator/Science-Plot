@@ -97,7 +97,8 @@ def paper_capabilities(*, project: Path | None = None, figure_id: str | None = N
                               "group_start": "task paper start --group GROUP --out NEW_OUTPUT --paper-dir NEW_CHECKPOINT",
                               "archive_selection": {"project": ".sciplot", "formats": list(ARCHIVE_PAPER_FORMATS),
                                                     "publication": "Ordered exact current revisions; only selected formats.",
-                                                    "source_data": "PDF-bound raw row evidence for supported named DSC/FTIR; requires PDF.",
+                                                    "source_data": "PDF-bound selected original rows for eligible sealed figures; requires PDF.",
+                                                    "editable_vsz": "One independent editable Veusz snapshot with its bound figure data; not a project archive.",
                                                     "plotted_csv": "Scientific layer data; does not claim native QA for data-only output."}}
     if project is not None:
         if figure_id is None:

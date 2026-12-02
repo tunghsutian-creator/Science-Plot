@@ -6,6 +6,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import subprocess
+import sys
 
 import pytest
 
@@ -16,6 +17,7 @@ from sciplot_core.project_lifecycle.project_file_summary import project_file_fig
 def test_catalogue_publication_uses_exact_order_and_same_native_paper_receipt(tmp_path, monkeypatch):
     import anyio
     from mcp import Client
+    from mcp.client.stdio import stdio_client
     from PIL import Image
     import pymupdf
     from PyQt6 import QtCore, QtTest, QtWidgets
@@ -55,7 +57,7 @@ def test_catalogue_publication_uses_exact_order_and_same_native_paper_receipt(tm
         "ftir": "Wavenumber",
     }
     expected_names = [
-        "001_F01.pdf", "001_F01_300dpi.tiff", "001_F01_Source Data.csv",
+        "001_F01.pdf", "001_F01_300dpi.tiff", "001_F01.vsz", "001_F01_Source Data.csv",
         "002_F02.pdf", "002_F02_300dpi.tiff", "002_F02_Source Data.csv",
         "003_F03_data_001.csv", "003_F03_data_002.csv", "003_F03_data_003.csv",
     ]
@@ -109,11 +111,12 @@ def test_catalogue_publication_uses_exact_order_and_same_native_paper_receipt(tm
 
         for row in (0, 1):
             source = dialog.checks[row]["source_data"]
-            assert not source.isEnabled()
+            assert not source.isEnabled() and not dialog.checks[row]["editable_vsz"].isChecked()
             tick(dialog.checks[row]["pdf"])
             assert source.isEnabled()
             tick(dialog.checks[row]["tiff_300"])
             tick(source)
+        tick(dialog.checks[0]["editable_vsz"])
         assert not dialog.checks[2]["source_data"].isEnabled()
         tick(dialog.checks[2]["plotted_csv"])
         assert not dialog.publish.isEnabled()  # Review before choosing a fresh target directory.
@@ -124,7 +127,7 @@ def test_catalogue_publication_uses_exact_order_and_same_native_paper_receipt(tm
         for name in expected_names:
             assert review.index(name) > offset, review
             offset = review.index(name)
-        assert "不会复制完整原件" in dialog.scope.text()
+        assert "不会复制完整原件" in dialog.scope.text() and "独立可编辑 Veusz" in dialog.scope.text()
         return review
 
     def catalogue(action):
@@ -206,11 +209,23 @@ def test_catalogue_publication_uses_exact_order_and_same_native_paper_receipt(tm
         assert json.loads(cli.stdout) == receipt
 
         async def peer():
-            async with Client(_parameters(cli=True, profile="daily"), read_timeout_seconds=75) as mcp:
+            async with Client(stdio_client(_parameters(cli=True, profile="daily"), errlog=sys.__stderr__),
+                              read_timeout_seconds=75) as mcp:
+                capabilities = await _call(mcp, "sciplot_paper_capabilities", {
+                    "project": str(archive), "figure_id": ids["dsc"],
+                })
+                assert "editable_vsz" in capabilities["archive_selection"]["formats"]
+                assert capabilities["selection"]["expected_revision"]["revision"] == 1
+                replay = await _call(mcp, "sciplot_paper_resume", {"paper": str(checkpoint)})
+                assert replay["ready_to_use"]
                 return await _call(mcp, "sciplot_paper_inspect", {"paper": str(checkpoint)})
 
         assert anyio.run(peer) == receipt
         assert archive.read_bytes() == seen["current"]
+        first, second = receipt["result"]["items"][:2]
+        assert first["mode"] == "independent_native_snapshot"
+        assert first["managed_project_included"] is False and len(first["native_state_sha256"]) == 64
+        assert "native_state_sha256" not in second
         for index, name in enumerate(("dsc", "ftir"), 1):
             stem = f"{index:03d}_F{index:02d}"
             pdf_path = target / f"{stem}.pdf"
@@ -229,6 +244,17 @@ def test_catalogue_publication_uses_exact_order_and_same_native_paper_receipt(tm
             assert {row["source_sha256"] for row in rows} == {original_hashes[name]}
             assert {row["pdf_sha256"] for row in rows} == {sha256(pdf_path.read_bytes()).hexdigest()}
             assert all("page_id" not in row for row in rows)
+        # Load the single elected VSZ from another directory with no adjacent imports.
+        from sciplot_core.plot_backends.managed_audit import native_state
+        from sciplot_core.veusz_worker.document_edit import loaded_native_document
+
+        portable = tmp_path / "Only native file" / "001_F01.vsz"
+        portable.parent.mkdir()
+        portable.write_bytes((target / portable.name).read_bytes())
+        with loaded_native_document(portable) as native:
+            snapshot = native_state(native)
+            assert snapshot["datasets"] and not any(row["linked"] for row in snapshot["datasets"].values())
+            assert any(row["type"] == "xy" for row in snapshot["widgets"].values())
         for data_name in expected_names[-3:]:
             assert len((target / data_name).read_text().splitlines()) == 4
     finally:

@@ -16,7 +16,8 @@ from sciplot_core.project_lifecycle.project_file_summary import (
 from sciplot_core.task_paper_contract import normalize_archive_paper_request, paper_stem
 from sciplot_core.task_storage import archive_paper_checkpoint
 
-_LABELS = {"pdf": "矢量 PDF", "tiff_300": "300 dpi TIFF", "plotted_csv": "绘图数据 CSV", "source_data": "本图原始行"}
+_LABELS = {"pdf": "矢量 PDF", "tiff_300": "300 dpi TIFF", "editable_vsz": "可编辑 VSZ",
+           "plotted_csv": "绘图数据 CSV", "source_data": "本图原始行"}
 _ERRORS = (OSError, ValueError, RuntimeError, SubprocessError)
 
 
@@ -32,7 +33,7 @@ class CataloguePublication(QtWidgets.QDialog):
     def __init__(self, parent: QtWidgets.QWidget, path: Path, project_id: str, figures: list[_Figure]) -> None:
         super().__init__(parent)
         self.setWindowTitle("核对所选图的出版清单")
-        self.resize(940, 640)
+        self.resize(1060, 640)
         self._path, self._project_id, self._figures = path, project_id, figures
         self._out: Path | None = None
         self._receipt: Path | None = None
@@ -60,7 +61,7 @@ class CataloguePublication(QtWidgets.QDialog):
                 choices[kind] = box
             self.checks.append(choices)
         layout.addWidget(self.options, 2)
-        self.scope = QtWidgets.QLabel("绘图数据是所绘图层的坐标；原始行只含该图用过的记录并绑定同一份 PDF。不会复制完整原件或工程。")
+        self.scope = QtWidgets.QLabel("VSZ 是含绘图所需数据的独立可编辑 Veusz 文件。绘图 CSV 是图层坐标；原始行只含该图用过的记录，并绑定同一份 PDF。不会复制完整原件或工程。")
         self.scope.setWordWrap(True)
         layout.addWidget(self.scope)
         folder = QtWidgets.QHBoxLayout()
@@ -133,7 +134,7 @@ class CataloguePublication(QtWidgets.QDialog):
                 available = figure.source_data and choices["pdf"].isChecked()
                 source.setEnabled(available)
                 source.setToolTip("与同一份 PDF 一起交付已核对的原始行。" if available else
-                                  "需选择 PDF，且只支持可逐行追溯的 DSC/FTIR 原始曲线。")
+                                  "需选择 PDF，且这张图必须有可逐行追溯的已封存原始记录。")
                 if not available:
                     with QtCore.QSignalBlocker(source):
                         source.setChecked(False)
