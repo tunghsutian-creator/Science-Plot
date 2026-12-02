@@ -112,8 +112,8 @@ def register_project_commands(subparsers: Any) -> None:
     whole.add_argument("--project-id", required=True, help="Project ID from the current open result.")
     whole.add_argument("--expected-generation", required=True, help="Generation from the current open result.")
     whole.add_argument("--out", required=True, type=Path, help="Unused .sciplot filename.")
-    whole.add_argument("--selection", type=Path, help="JSON object containing an ordered revisions array of exact revision tokens; plans a selected copy.")
-    whole.add_argument("--approve-plan", help="Save the exact selected copy after reviewing its complete-originals disclosure.")
+    whole.add_argument("--selection", type=Path, help="JSON with revisions (exact current tokens) or page {page_id,expected_revision,source_policy?}; plans a selected copy.")
+    whole.add_argument("--approve-plan", help="Save the exact selected copy after reviewing the whole originals and embedded-media disclosure.")
     whole.add_argument("--json", action="store_true")
     for name in ("annotations", "operations-preview", "peaks"):
         action = actions.add_parser(name)

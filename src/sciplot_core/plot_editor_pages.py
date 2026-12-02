@@ -88,7 +88,10 @@ class PaperPages(QtWidgets.QDialog):
         self.update_panel.clicked.connect(self._rebind)
         self.update_sources.clicked.connect(self._rebind_many)
         self.review_page.clicked.connect(self._review_page)
-        layout.addWidget(self.saved_actions.saved)
+        copy = QtWidgets.QHBoxLayout()
+        copy.addWidget(self.saved_actions.saved)
+        copy.addWidget(self.saved_actions.copy_project)
+        layout.addLayout(copy)
         self.refresh.clicked.connect(self.reload)
         self.back.clicked.connect(self.accept)
         self.page: dict[str, Any] | None = None
