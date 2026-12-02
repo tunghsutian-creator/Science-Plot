@@ -149,7 +149,8 @@ def _project(spec: dict[str, Any], datasets: dict[str, dict[str, Any]]) -> tuple
 
 
 def fit_figure_width(
-    spec: dict[str, Any], datasets: dict[str, dict[str, Any]], widths: list[float],
+    spec: dict[str, Any], datasets: dict[str, dict[str, Any]], widths: list[float], *,
+    native_legend_corner: bool = False,
 ) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
     """Project one creation candidate once, then try only its physical widths."""
     spec = validate_figure_spec(spec, pending_domains=True)
@@ -164,7 +165,8 @@ def fit_figure_width(
         spec["layout"]["width_mm"] = width
         candidate = validate_figure_spec(spec)
         try:
-            _compile_projected(candidate, datasets, display, geometry, warnings, scientific_hash="0" * 64, presentation_hash="0" * 64)
+            projected = _compile_projected(candidate, datasets, display, geometry, warnings,
+                                           scientific_hash="0" * 64, presentation_hash="0" * 64)
         except ValueError as exc:
             code = getattr(exc, "reason_code", "")
             if code not in {"figure_layout_legend_no_space", "layout_insufficient_plot_space", "layout_invalid_plot_extent"}:
@@ -172,6 +174,14 @@ def fit_figure_width(
             attempts.append({"width_mm": width, "status": "no_space", "reason_code": code})
         else:
             attempts.append({"width_mm": width, "status": "fit"})
+            if native_legend_corner:
+                # Retain the data-scored corner, but let the native key align its
+                # measured extent instead of pinning an estimated left edge.
+                corners = {guide["id"]: guide["location"] for guide in projected["guides"]
+                           if guide.get("text_layout") == "legend-metric-flow"}
+                for guide in candidate["guides"]:
+                    if guide["location"] == "inside-best" and guide["id"] in corners:
+                        guide["location"] = corners[guide["id"]]
             return candidate, attempts
     return None, attempts
 

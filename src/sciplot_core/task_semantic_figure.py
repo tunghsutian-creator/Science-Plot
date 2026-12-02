@@ -275,7 +275,8 @@ def _compose(state: dict[str, Any], records: list[dict[str, Any]], sources: list
     if "secondary_y" in intent:
         layer(next(record for record in records if record["source_id"] == temperature_source), len(records), temperature=True)
     legend_columns = 1
-    if state["semantic_plan"]["resolved_rule_id"] == "dma_temperature_sweep":
+    dma_temperature = state["semantic_plan"]["resolved_rule_id"] == "dma_temperature_sweep"
+    if dma_temperature:
         from sciplot_core.studio_render.legend_visibility import _legend_columns
 
         legend_columns = _legend_columns(series_count=len(layers))
@@ -301,9 +302,19 @@ def _compose(state: dict[str, Any], records: list[dict[str, Any]], sources: list
     else:
         contract = figure["rendering_contract"]
         height = float(contract_value("canvas.height_mm", contract))
-        width_candidates = sorted({float(item["width_mm"]) for item in contract_value("canvas.size_presets", contract).values()
-                                   if float(item["height_mm"]) == height})
-    fitted, layout_attempts = fit_figure_width(figure, datasets, width_candidates)
+        presets = contract_value("canvas.size_presets", contract)
+        minimum = 0.
+        if dma_temperature and figure["guides"][0]["visible"]:
+            from sciplot_core.studio_render.label_density import dense_legend_size
+
+            size = dense_legend_size([item["legend"]["label"] for item in layers])
+            if size is not None:
+                minimum = float(presets[size]["width_mm"])
+        width_candidates = sorted({float(item["width_mm"]) for item in presets.values()
+                                   if float(item["height_mm"]) == height and float(item["width_mm"]) >= minimum})
+    fitted, layout_attempts = fit_figure_width(
+        figure, datasets, width_candidates, native_legend_corner=dma_temperature and legend_columns > 1,
+    )
     if fitted is None:
         _error("semantic_layout_no_space", "No declared house size preset fits the confirmed axes and legend. Preserve scientific content and choose an explicit supported composition.", attempts=layout_attempts)
     figure = fitted

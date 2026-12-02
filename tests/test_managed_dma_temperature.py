@@ -91,7 +91,7 @@ def test_measured_dma_resolves_original_pairs_and_paints_native_gaps(tmp_path, s
     from sciplot_core.veusz_worker.document_edit import loaded_native_document
 
     input_file = tmp_path / "Thermal observations.csv"
-    names = ["00", "0", *(f"Specimen {index}" for index in range(2, samples))]
+    names = ["00", "0"] if samples == 2 else ["DMA 00", "DMA 0", *(f"DMA {index:02d}" for index in range(2, samples))]
     rows = []
     gap = count // 3
     with input_file.open("w", newline="") as handle:
@@ -133,6 +133,10 @@ def test_measured_dma_resolves_original_pairs_and_paints_native_gaps(tmp_path, s
         head = load_head(Path(result["plot"]))
         ir = read(Path(head["binding"]["ir_path"]))
         layers = ir["views"][0]["layers"]
+        guide, = ir["guides"]
+        assert guide["columns"] == (1 if samples == 2 else 2)
+        if samples > 2:
+            assert "position_fraction" not in guide
         assert [layer["label"] for layer in layers] == names
         for index, layer in enumerate(layers):
             xy = ir["datasets"][layer["dataset_id"]]["columns"]
@@ -156,6 +160,9 @@ def test_measured_dma_resolves_original_pairs_and_paints_native_gaps(tmp_path, s
             page = pdf[0]
             assert page.get_drawings() and not page.get_images()
             assert "MPa" in page.get_text() and "°C" in page.get_text()
+            assert page.rect.width * 25.4 / 72 == pytest.approx(60 if samples == 2 else 120, abs=.1)
+            if samples > 2:
+                assert all(name in page.get_text() for name in names)
         with Image.open(files["tiff_300"]) as raster:
             assert raster.info["dpi"] == pytest.approx((300., 300.))
     finally:
