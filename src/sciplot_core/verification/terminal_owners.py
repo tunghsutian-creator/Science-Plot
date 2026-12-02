@@ -10,6 +10,8 @@ GENERIC_TERMINAL_PREPARATION_OWNER = ChangedOwner(
     exact_paths=frozenset(
         {
             "src/sciplot_core/data_mapping/request_rebinding.py",
+            "src/sciplot_core/render/__init__.py",
+            "src/sciplot_core/render/export_files.py",
             "src/sciplot_core/render/panel_render.py",
             "src/sciplot_core/render/public_api.py",
             "src/sciplot_core/batch/run.py",
@@ -48,6 +50,7 @@ GENERIC_TERMINAL_PREPARATION_OWNER = ChangedOwner(
     ),
     owned_test_paths=frozenset(
         {
+            "tests/test_render_export_integrity.py",
             "tests/test_render_worksheet_selection.py",
             "tests/test_workflow_route_intent.py",
             "tests/test_render_worker_rejection.py",
@@ -71,6 +74,7 @@ GENERIC_TERMINAL_PREPARATION_OWNER = ChangedOwner(
         }
     ),
     pytest_targets=(
+        "tests/test_render_export_integrity.py",
         "tests/test_render_worksheet_selection.py",
         "tests/test_research_destination.py",
         "tests/test_workflow_route_intent.py",
