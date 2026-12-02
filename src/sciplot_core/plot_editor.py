@@ -80,7 +80,7 @@ class PlotEditor(QtWidgets.QMainWindow):
                 self.body_layout.addWidget(self.pages_button)
                 self.body_layout.addWidget(source_workbench_button(
                     self, plot, self.status, self._source_project, self._archive_saved, self._show_archive_unconfirmed,
-                    service, self.refresh_on_reopen))
+                    service, self.refresh_on_reopen, lambda: self.summary))
                 self.body_layout.addWidget(catalog_button(
                     self, plot, self.status, self._source_project,
                     self.refresh_on_reopen, self._show_archive_unconfirmed))
