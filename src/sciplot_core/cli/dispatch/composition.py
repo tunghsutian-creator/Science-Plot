@@ -21,7 +21,16 @@ def _archive_request(args: Any) -> dict[str, Any]:
         request["page_id"] = args.page
     if getattr(args, "project_id", None) is not None:
         request["expected_project_id"] = args.project_id
-    if args.compose_action == "archive-save":
+    if args.compose_action == "archive-review":
+        payload = _json_argument(args.request)
+        if not isinstance(payload, dict) or set(payload) != {"expected_project_id", "expected_generation", "edit", "formats"}:
+            raise AssemblyError("assembly_request_invalid", "Use the exact fields for a local archive review request.")
+        request.update(payload)
+    elif args.compose_action == "archive-confirm":
+        request.update(review_id=args.review_id, mode=args.mode)
+        if args.out is not None:
+            request["out"] = str(args.out)
+    elif args.compose_action == "archive-save":
         spec = _json_argument(args.spec)
         if not isinstance(spec, dict) or set(spec) != {"grid", "panels"}:
             raise AssemblyError("assembly_request_invalid", "The layout spec must contain exactly grid and panels.")

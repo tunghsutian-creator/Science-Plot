@@ -257,3 +257,36 @@ axis/legend font overrides survive. Marker thinning never removes data rows. Pag
 pages are rebound and resized. An unselected page pinned to an older revision remains untouched, and is
 reported as stale if you subsequently try to export it. Use archive-export-pdf with a **new PDF path**.
 An ambiguous sample, stale selected panel or native layout QA failure leaves the original archive unchanged.
+
+
+## Review and publish one saved-page draft
+
+Use the exact `project_id` and current `generation` from `project_open`,
+then an `archive-review` request. Its `edit` is one closed
+`archive-apply` batch (`page_id`, `expected_revision`, `operations`)
+or full `archive-save` layout (`expected_revision`, `grid`, `panels`).
+Select the output formats before rendering; source data requires PDF. For CLI,
+put `expected_project_id`, `expected_generation`, `edit` and `formats`
+in `draft.json`, and use:
+
+```bash
+sciplot compose archive-review PROJECT.sciplot --request @draft.json --json
+sciplot compose archive-confirm PROJECT.sciplot --project-id PROJECT_ID --review-id REVIEW_ID --mode apply --out NEW_FOLDER --json
+```
+
+The review returns the actual vector/mixed page PDF, panel evidence and its
+exact SHA without changing the archive. If a scientific panel cannot print
+in its allotted space, the review rejects the draft and identifies the panel.
+Inspect that PDF before approval. `apply` saves one page; if `out` is selected,
+publication uses the same PDF bytes and matching optional 300 dpi TIFF and
+Source Data. If saving succeeds but delivering does not, the receipt says
+the page was saved. Use read-only `lookup` after a lost result, or `publish`
+to ask for an output from the same saved review. Repeating `apply` does not
+write again or publish a new destination. `cancel` discards the private
+review, not any saved page. Reviews are short-lived local artifacts;
+later delivery from the project uses the normal saved-page export.
+
+The same actions are available on `sciplot_compose`. Do not pass a PDF path
+or a user-computed render hash into confirmation, only the returned review ID.
+`archive-save --plan` is still metadata-only, and direct unreviewed writing
+does not certify native print readiness.

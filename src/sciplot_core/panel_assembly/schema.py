@@ -92,12 +92,29 @@ def archive_requests(path: dict[str, Any]) -> list[dict[str, Any]]:
         "if": {"required": ["formats"], "properties": {"formats": {"contains": {"const": "source_data"}}}},
         "then": {"properties": {"formats": {"contains": {"const": "pdf"}}}},
     })
+    review_project = {**project, "expected_project_id": IDENTIFIER}
+    apply_fields = {"page_id": PAGE_ID, "expected_revision": expected, "operations": archive_operations_schema()}
+    review_edit = {"oneOf": [
+        closed({"action": {"const": "archive-save"}, **{key: edit[key] for key in ("grid", "panels", "expected_revision")}}),
+        closed({"action": {"const": "archive-apply"}, **apply_fields}),
+    ]}
+    review = closed({"action": {"const": "archive-review"}, **review_project,
+                     "expected_generation": {"type": "string", "pattern": "^(?:[0-9a-f]{32}|[0-9a-f]{64})$"},
+                     "edit": review_edit, "formats": page_export["properties"]["formats"]})
+    review.update({key: page_export[key] for key in ("if", "then")})
+    confirm = closed({"action": {"const": "archive-confirm"}, **review_project, "review_id": DIGEST,
+                      "mode": {"enum": ["apply", "lookup", "cancel", "publish"]}, "out": path},
+                     ["action", *review_project, "review_id", "mode"])
+    confirm["allOf"] = [
+        {"if": {"properties": {"mode": {"const": "publish"}}}, "then": {"required": ["out"]}},
+        {"if": {"properties": {"mode": {"enum": ["lookup", "cancel"]}}}, "then": {"not": {"required": ["out"]}}},
+    ]
     return [
+        review, confirm,
         closed({"action": {"const": "archive-save"}, **edit}, ["action", *project, "grid", "panels", "expected_revision"]),
         closed({"action": {"const": "archive-list"}, **project}),
         closed({"action": {"const": "archive-inspect"}, **project, "page_id": PAGE_ID}, ["action", *project]),
-        closed({"action": {"const": "archive-apply"}, **project, "page_id": PAGE_ID, "expected_revision": expected,
-                "operations": archive_operations_schema(), "expected_project_id": IDENTIFIER},
+        closed({"action": {"const": "archive-apply"}, **project, **apply_fields, "expected_project_id": IDENTIFIER},
                ["action", *project, "page_id", "expected_revision", "operations"]),
         closed({"action": {"const": "archive-export-pdf"}, **export_fields}, required_export),
         page_export,

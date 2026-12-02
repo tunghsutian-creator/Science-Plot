@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +20,7 @@ from sciplot_core.project_lifecycle.project_file_summary import (
 from sciplot_core.project_store.errors import ProjectConflict
 
 from .archive_assets import asset_issues, prepare_assets, stored_asset_names
+from .archive_render import render_archive_page as _export
 from .document import archive_figure_binding, new_document, validate_and_resolve
 from .errors import AssemblyError
 from .archive_pages import decode_page, encode_page, page_member, page_members
@@ -68,13 +70,17 @@ def _require_current(mismatches: list[dict[str, Any]]) -> None:
 
 
 def stage_page(session: ProjectFileSession, document: dict[str, Any], files: dict[str, Any],
-               assets: dict[str, bytes], removed: set[str], *, page_id: str, name: str, generation: str) -> str:
+               assets: dict[str, bytes], removed: set[str], *, page_id: str, name: str, generation: str,
+               approval: dict[str, Any] | None = None) -> str:
     """Stage a validated layout in the private session, without publishing the archive."""
     writes: dict[str, bytes | None] = {page_member(page_id): encode_page(page_id, name, document), **assets}
     writes.update({name: None for name in removed if name in files})
-    mutation = PreparedMutation.from_values(writes, {"layout_revision": document["revision"]})
+    result = {"layout_revision": document["revision"], **({"review": approval} if approval is not None else {})}
+    mutation = PreparedMutation.from_values(writes, result)
+    key = (review_key(approval["review_id"]) if approval is not None else
+           f"archive-assembly:{page_id}:{document['revision']}:{mutation.prepared_digest}")
     command = ProjectCommand.create(
-        "semantic_record", f"archive-assembly:{page_id}:{document['revision']}:{mutation.prepared_digest}",
+        "semantic_record", key,
         project_id=session.project_id, expected_generation=generation,
         read_set={name: files.get(name, {}).get("sha256") for name in writes}, write_set=sorted(writes),
         request={"prepared_digest": mutation.prepared_digest, "layout_revision": document["revision"]},
@@ -83,12 +89,18 @@ def stage_page(session: ProjectFileSession, document: dict[str, Any], files: dic
     return str(result["generation"])
 
 
+def review_key(review_id: str) -> str:
+    return f"archive-assembly-review:{review_id}"
+
+
 def _write_layout(session: ProjectFileSession, document: dict[str, Any], files: dict[str, Any],
-                  assets: dict[str, bytes], removed: set[str], *, page_id: str, name: str) -> None:
+                  assets: dict[str, bytes], removed: set[str], *, page_id: str, name: str,
+                  approval: dict[str, Any] | None = None) -> str:
     try:
         generation = stage_page(session, document, files, assets, removed, page_id=page_id, name=name,
-                                generation=session.opened_generation)
+                                generation=session.opened_generation, approval=approval)
         session.save(expected_generation=generation)
+        return generation
     except ProjectFileSaveUnconfirmed as exc:
         raise AssemblyError("assembly_archive_save_unconfirmed",
                             "The layout save could not be confirmed. Inspect the saved layout before trying again.") from exc
@@ -108,66 +120,6 @@ def _summary(session: ProjectFileSession, document: dict[str, Any], solved: dict
             "source_issues": mismatches}
 
 
-def _export(session: ProjectFileSession, document: dict[str, Any], solved: dict[str, Any],
-            selected: dict[str, tuple[AttachedProjectRepository, dict[str, Any]]], out: str, *,
-            assets: dict[str, bytes], display_curves: dict[str, Any] | None = None) -> dict[str, Any]:
-    from sciplot_core.native_process import PersistentWorker
-    from sciplot_core.plot_engine.managed_state import require_inputs
-    from sciplot_core.project_lifecycle.capabilities import COMPATIBILITY_CAPABILITIES
-    from sciplot_core.project_lifecycle.context import repository_scope
-    from sciplot_core.project_store.runtime import project_runtime
-
-    from .archive_assets import asset_member_name
-    from .export import _export_pdf, _native_mm, _place_image_bytes, _place_scientific
-    from .native import _reflow_managed_head
-
-    def place(page: Any, panel: dict[str, Any], stage: Path) -> dict[str, Any]:
-        token = panel["source"]["binding"]
-        if panel["source"]["kind"] == "archive_asset":
-            data = assets[asset_member_name(token["sha256"])]
-            evidence = _place_image_bytes(page, panel, data, media_type=token["media_type"],
-                                          source_sha256=token["sha256"])
-            return {**evidence, "authority": "same_project_saved_asset", "source": token}
-        owner, sealed = selected[token["plot_id"]]
-        root = owner.attachment.root
-        # Panels only create disposable renderer files; the source authority is
-        # the selected semantic revision in the verified project session.
-        # The existing grid model gives every occupied position a unique cell.
-        folder = stage / f"native-{panel['row']}-{panel['column']}"
-        folder.mkdir()
-        width, height = _native_mm(*panel["content_mm"][2:])
-        try:
-            with project_runtime(session.store), repository_scope(owner, capabilities=COMPATIBILITY_CAPABILITIES), owner.query_scope(root):
-                head = owner.load_head(root)
-                require_inputs(head["document"])
-                display = None if display_curves is None else display_curves.setdefault(panel["id"], {})
-                evidence = _reflow_managed_head(root, head, folder, width, height, pdf_only=True, display_curves=display)
-            if evidence["publication_qa"]["status"] != "passed" or evidence["scientific_hash"] != sealed["scientific_hash"]:
-                raise AssemblyError("assembly_native_qa_failed", "Native panel reflow did not preserve the required scientific evidence.")
-            physical = _place_scientific(page, folder / "panel.pdf", panel["content_mm"], panel["cell_mm"])
-        except Exception as exc:
-            # Native diagnostics refer to disposable renderer and Store paths;
-            # return the stable reason and readable panel identity instead.
-            code = exc.code if isinstance(exc, AssemblyError) else "assembly_native_export_failed"
-            raise AssemblyError(code, f"Panel {panel['label'] or panel['id']} failed native export. "
-                                "Check the saved figure and its allotted physical size.",
-                                issues=[{"code": code, "panel_id": panel["id"], "plot_id": token["plot_id"]}]) from exc
-        return {"status": "passed", "authority": "same_project_saved_figure", "source": token,
-                "physical_size": physical, "publication_qa": "passed", "scientific_data_preserved": True}
-
-    def verify() -> None:
-        if not session.matches_path(session.path):
-            raise AssemblyError("assembly_archive_changed", "The project file changed during export. Inspect the saved layout and export again.")
-
-    worker = PersistentWorker()
-    try:
-        with worker.activate():
-            result = _export_pdf(document, solved, out, place=place, verify=verify)
-    finally:
-        worker.close()
-    return {**result, "revision": document["revision"], "project_file": str(session.path), "project_id": session.project_id}
-
-
 _PANEL_DEFAULTS = {"row_span": 1, "column_span": 1, "label": None, "crop": None}
 
 
@@ -179,7 +131,8 @@ def _new_layout(grid: dict[str, Any], *, current: dict[str, Any] | None = None) 
 
 
 def _apply_layout(session: ProjectFileSession, before: dict[str, Any] | None, name: str,
-                  operations: list[dict[str, Any]]) -> tuple[str, dict[str, Any]]:
+                  operations: list[dict[str, Any]], entries: list[dict[str, Any]],
+                  selected: dict[str, tuple[AttachedProjectRepository, dict[str, Any]]]) -> tuple[str, dict[str, Any]]:
     create = operations[0] if operations[0]["op"] == "create_page" else None
     if before is None:
         if create is None:
@@ -193,8 +146,6 @@ def _apply_layout(session: ProjectFileSession, before: dict[str, Any] | None, na
         document = deepcopy(before)
         document["revision"] += 1
 
-    entries = None
-    bindings: dict[str, dict[str, Any]] = {}
     for operation in operations:
         op = operation["op"]
         if op == "create_page":
@@ -217,12 +168,9 @@ def _apply_layout(session: ProjectFileSession, before: dict[str, Any] | None, na
                 plot_id = original["binding"]["plot_id"]
             else:
                 plot_id = operation["plot_id"]
-            if plot_id not in bindings:
-                if entries is None:
-                    entries = saved_project_file_entries(session)
-                _, current = saved_project_file_figure(session, plot_id, exact_plot_id=True, entries=entries)
-                bindings[plot_id] = archive_figure_binding(session.project_id, current)
-            binding = bindings[plot_id]
+            if plot_id not in selected:
+                selected[plot_id] = saved_project_file_figure(session, plot_id, exact_plot_id=True, entries=entries)
+            binding = archive_figure_binding(session.project_id, selected[plot_id][1])
             if (operation.get("expected_plot_revision", binding["revision"]) != binding["revision"]
                     or operation.get("expected_figure_binding", binding) != binding):
                 raise AssemblyError("assembly_archive_source_stale", "The selected plot changed. Inspect it before binding.")
@@ -297,6 +245,53 @@ def read_archive_page_workspace(path: Path, *, expected_project_id: str, page_id
         return {"generation": generation, "listing": listing, "selected": summary}
 
 
+@dataclass
+class PreparedPage:
+    name: str
+    document: dict[str, Any]
+    solved: dict[str, Any]
+    selected: dict[str, tuple[AttachedProjectRepository, dict[str, Any]]]
+    new_assets: dict[str, bytes]
+    verified_assets: dict[str, bytes]
+    removed: set[str]
+    mismatches: list[dict[str, Any]]
+
+
+def prepare_archive_page(session: ProjectFileSession, request: dict[str, Any], files: dict[str, Any],
+                         members: dict[str, str], name: str, before: dict[str, Any] | None, *,
+                         review: bool = False, plan_only: bool = False) -> PreparedPage:
+    revision = before["revision"] if before is not None else None
+    if revision != request["expected_revision"]:
+        raise AssemblyError("assembly_revision_conflict", "The layout revision differs. Inspect the project file before saving.")
+    full = request["action"] == "archive-save"
+    page_id = request.get("page_id", "default")
+    entries = saved_project_file_entries(session)
+    selected: dict[str, tuple[AttachedProjectRepository, dict[str, Any]]] = {}
+    if full:
+        document = _new_layout(request["grid"], current=before["layout"] if before is not None else None)
+        document["revision"] = 0 if revision is None else revision + 1
+        document["panels"] = [{**_PANEL_DEFAULTS, **panel} for panel in request["panels"]]
+    else:
+        if page_id == "default" and before is None:
+            raise AssemblyError("assembly_request_invalid", "Use a distinct page ID or archive-save for the default page.")
+        name, document = _apply_layout(session, before, name, request["operations"], entries, selected)
+    assets, document["panels"] = prepare_assets(document["panels"], files=files)
+    document, solved = validate_and_resolve(document, archive=True)
+    _, mismatches = _selections(session, document["panels"], entries=entries, selected=selected)
+    if review and not document["panels"]:
+        raise AssemblyError("assembly_empty", "Add at least one panel before reviewing.")
+    verified: dict[str, bytes] = {}
+    bad_assets = asset_issues(session.store, document["panels"], files, assets, generation=session.opened_generation,
+                              verified=verified if review else None)
+    _require_current(mismatches + bad_assets if full or review else bad_assets)
+    removed = stored_asset_names(before["panels"]) - stored_asset_names(document["panels"]) if before and not plan_only else set()
+    if removed:
+        others = _load_pages(session, {key: value for key, value in members.items() if key != page_id})
+        for _, other, _ in others.values():
+            removed.difference_update(stored_asset_names(other["panels"]))
+    return PreparedPage(name, document, solved, selected, assets, verified, removed, mismatches)
+
+
 def compose_archive(request: dict[str, Any]) -> dict[str, Any]:
     action = request["action"]
     page_id = request.get("page_id", "default")
@@ -311,32 +306,13 @@ def compose_archive(request: dict[str, Any]) -> dict[str, Any]:
         name, before, solved = pages.get(page_id, ("Default", None, None))
         revision = before["revision"] if before is not None else None
         if action in {"archive-save", "archive-apply"}:
-            if revision != request["expected_revision"]:
-                raise AssemblyError("assembly_revision_conflict", "The layout revision differs. Inspect the project file before saving.")
-            if action == "archive-save":
-                document = _new_layout(request["grid"], current=before["layout"] if before is not None else None)
-                document["revision"] = 0 if revision is None else revision + 1
-                document["panels"] = [{**_PANEL_DEFAULTS, **panel} for panel in request["panels"]]
-            else:
-                if page_id == "default" and before is None:
-                    raise AssemblyError("assembly_request_invalid", "Use a distinct page ID or archive-save for the default page.")
-                name, document = _apply_layout(session, before, name, request["operations"])
-            assets, document["panels"] = prepare_assets(document["panels"], files=files)
-            document, solved = validate_and_resolve(document, archive=True)
-            _, mismatches = _selections(session, document["panels"])
-            bad_assets = asset_issues(session.store, document["panels"], files, assets, generation=generation)
-            _require_current(mismatches + bad_assets if action == "archive-save" else bad_assets)
             planned = request.get("plan_only", False)
+            candidate = prepare_archive_page(session, request, files, members, name, before, plan_only=planned)
             if not planned:
-                removed = stored_asset_names(before["panels"]) - stored_asset_names(document["panels"]) if before else set()
-                if removed:
-                    # Collect an asset only when no other current page still references it.
-                    others = _load_pages(session, {key: member for key, member in members.items() if key != page_id})
-                    for _, other, _ in others.values():
-                        removed.difference_update(stored_asset_names(other["panels"]))
-                _write_layout(session, document, files, assets, removed, page_id=page_id, name=name)
-            return _summary(session, document, solved, status="planned" if planned else "saved",
-                            mismatches=mismatches, page_id=page_id, name=name)
+                _write_layout(session, candidate.document, files, candidate.new_assets, candidate.removed,
+                              page_id=page_id, name=candidate.name)
+            return _summary(session, candidate.document, candidate.solved, status="planned" if planned else "saved",
+                            mismatches=candidate.mismatches, page_id=page_id, name=candidate.name)
         if before is None or solved is None:
             raise AssemblyError("assembly_archive_layout_not_found", "This project file has no such saved layout.")
         exporting = action in {"archive-export-pdf", "archive-export-source-data"}

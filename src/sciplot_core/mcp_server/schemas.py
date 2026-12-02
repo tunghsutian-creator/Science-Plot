@@ -86,7 +86,9 @@ _DAILY_CONTRACTS: dict[str, tuple[str, dict[str, Any], str]] = {
 def discovery_tool(tool: Tool) -> Tool:
     if tool.name == "sciplot_compose":
         return tool.model_copy(update={
-            "description": "Arrange or export panels in a layout or .sciplot. Use compose_capabilities for actions and exact source bindings.",
+            "description": ("Arrange or export panels in a layout or .sciplot. Use compose_capabilities for exact source bindings. "
+                            "Use archive-review for an actual draft PDF without saving; explicit archive-confirm may save "
+                            "and deliver that reviewed page without redrawing."),
         })
     if tool.name == "sciplot_plot_export":
         return tool.model_copy(update={
@@ -260,7 +262,7 @@ def tool_definitions(profile: ToolProfile = "expert") -> list[Tool]:
     from sciplot_core.panel_assembly.service import composition_request_schema
 
     add("compose_capabilities", "Read the compact local panel assembly intent contract. Placement never calls a model or changes scientific state.", {}, [], read_only=True)
-    add("compose", "Create, inspect, arrange or export a local panel layout. Add/replace binds exact existing figures/images locally; apply requires expected_revision. Export reflows supported native panels at target mm, preserves text sizes and rejects source drift. Use export-pdf to place PDF diagrams and images in a standalone PDF without the full package. For figures stored in the same .sciplot file, use archive-list, archive-apply, archive-inspect and archive-export-pdf or archive-export-source-data for explicit pdf,tiff_300,source_data page files in a new folder (defaults to PDF and matched Source Data). Source Data requires PDF. TIFF rasterizes the same audited page. archive-save remains the full default-page import. AI layout batches use the same deterministic local owner; no manual workbench is started.",
+    add("compose", "Create, inspect, arrange or export a local panel layout. Add/replace binds exact existing figures/images locally; apply requires expected_revision. Export reflows supported native panels at target mm, preserves text sizes and rejects source drift. Use export-pdf to place PDF diagrams and images in a standalone PDF without the full package. For figures stored in the same .sciplot file, use archive-list, archive-apply, archive-inspect and archive-export-pdf or archive-export-source-data for explicit pdf,tiff_300,source_data page files in a new folder (defaults to PDF and matched Source Data). Source Data requires PDF. TIFF rasterizes the same audited page. archive-review renders the proposed page without saving; archive-confirm apply explicitly saves it and may deliver the same PDF, TIFF and matched Source Data. Lookup is read-only; cancel discards the stage. archive-save remains the full default-page import. AI layout batches use the same deterministic local owner; no manual workbench is started.",
         {"request": composition_request_schema()}, ["request"], destructive=True)
     add("task_capabilities", "Read a small task capability index or one exact schema. Pass its contract_sha256 as expected_contract_sha256 when fetching sections; server validation remains complete.",
         {"section": {"enum": ["request", "response", "operations", "table_region", "common_edit", "paper_request", "semantic_intent"]}, "name": string,

@@ -66,6 +66,7 @@ def composition_capabilities() -> dict[str, Any]:
                 "apply": "archive-apply creates or edits a named page by operations at expected_revision. Rebinding a specific panel requires the current plot revision.",
                 "save": "archive-save plans or saves a full layout. Bind native panels to the exact plot summary. Import a whole PDF or image with its exact SHA256; re-use its saved asset binding when moving panels. "
                         "Pass expected_revision=null to create, or the inspected layout revision to replace.",
+                "review": "archive-review uses an exact saved project generation and a closed archive-apply or archive-save draft. It renders a native preview without changing the archive. archive-confirm mode=apply explicitly saves the reviewed page; optional out publishes the same bytes. Lookup is read-only. Cancel discards temporary proof; publish retries a separately requested output after saving.",
                 "export": "archive-export-pdf renders the selected saved page to PDF. archive-export-source-data publishes selected page files to a new folder: PDF and Source Data.csv by default, or explicit formats pdf,tiff_300,source_data. source_data requires pdf. TIFF is rasterized from the same complete audited PDF.",
             },
             "scientific_resizing": "supported native reflow at target millimetres; never scaled PDF text"}
@@ -115,6 +116,10 @@ def compose(request: dict[str, Any]) -> dict[str, Any]:
     if not Draft202012Validator(composition_request_schema()).is_valid(request):
         raise AssemblyError("assembly_request_invalid", "Use one closed compose action and its advertised fields.")
     action = request["action"]
+    if action in {"archive-review", "archive-confirm"}:
+        from .archive_review import review_archive_page, confirm_archive_page
+
+        return review_archive_page(request) if action == "archive-review" else confirm_archive_page(request)
     if action.startswith("archive-"):
         from .archive import compose_archive
 

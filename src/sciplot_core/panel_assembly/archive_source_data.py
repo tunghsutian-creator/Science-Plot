@@ -7,6 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
+from sciplot_core.delivery import native_snapshot
 from sciplot_core.delivery.install import install_new_delivery
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.foundation.research_destination import require_data_destination
@@ -243,22 +244,56 @@ def write_figure_source_data(path: Path, digest: str, *, session: Any, owner: An
     return count
 
 
-def publish_page(session: Any, document: dict[str, Any], page_id: str, selected: dict[str, Any], out: str,
-                 render: Callable[[str, dict[str, Any] | None], dict[str, Any]], *,
-                 formats: Sequence[str] | None = None) -> dict[str, Any]:
-    """Publish exactly the selected files, all derived from one audited page."""
+PAGE_ARTIFACTS = {"pdf": "Figure.pdf", "tiff_300": "Figure_300dpi.tiff", "source_data": "Source Data.csv"}
+
+
+def stage_page_source_data(path: Path, session: Any, document: dict[str, Any], page_id: str,
+                           selected: dict[str, Any], digest: str, result: dict[str, Any],
+                           display_curves: dict[str, Any]) -> dict[str, Any]:
+    # The solved PDF receipt supplies auto letters and intentional blanks.
+    labels = {panel["id"]: panel["label"] for panel in result["panels"]}
+    count = _write_csv(path, session, document, page_id, selected, digest, labels, display_curves)
+    return {"data_rows": count, "source_data_sha256": file_sha256(path)}
+
+
+def _stage_page_tiff(pdf: Path, stage: Path, destination: Path, digest: str) -> dict[str, Any]:
     from .export import rasterize_page_tiff
 
-    chosen = ("pdf", "source_data") if formats is None else formats
+    tiff = stage / PAGE_ARTIFACTS["tiff_300"]
+    try:
+        pixels = rasterize_page_tiff(pdf, tiff, dpi=300)
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise AssemblyError("assembly_export_failed", "Could not rasterize the complete audited page at 300 dpi.") from exc
+    return {"tiff": str(destination / tiff.name), "tiff_sha256": file_sha256(tiff), "dpi": 300,
+            "tiff_pixels": pixels, "tiff_physical_size_mm": [value / 300 * 25.4 for value in pixels],
+            "tiff_source_pdf_sha256": digest}
+
+
+def _new_page_output(out: str) -> Path:
     destination = Path(out).expanduser().absolute()
     if destination.exists() or destination.is_symlink():
         raise AssemblyError("assembly_output_exists", "Choose a new folder for the selected page export.")
     destination = require_data_destination(destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
+    return destination
+
+
+def publication_result(result: dict[str, Any], formats: Sequence[str] | None, details: dict[str, Any]) -> dict[str, Any]:
+    return {**{key: val for key, val in result.items() if key != "pdf"},
+            "kind": "sciplot_panel_assembly_source_data" if formats is None else "sciplot_panel_assembly_page_export",
+            **({"formats": list(formats)} if formats is not None else {}), **details}
+
+
+def publish_page(session: Any, document: dict[str, Any], page_id: str, selected: dict[str, Any], out: str,
+                 render: Callable[[str, dict[str, Any] | None], dict[str, Any]], *,
+                 formats: Sequence[str] | None = None) -> dict[str, Any]:
+    """Publish exactly the selected files, all derived from one audited page."""
+    chosen = ("pdf", "source_data") if formats is None else formats
+    destination = _new_page_output(out)
     with TemporaryDirectory(dir=destination.parent, prefix=".sciplot-publication-") as scratch:
         stage = Path(scratch) / "publication"
         stage.mkdir()
-        pdf = (stage if "pdf" in chosen else stage.parent) / "Figure.pdf"
+        pdf = (stage if "pdf" in chosen else stage.parent) / PAGE_ARTIFACTS["pdf"]
         display_curves: dict[str, Any] | None = {} if "source_data" in chosen else None
         result = render(str(pdf), display_curves)
         digest = file_sha256(pdf)
@@ -266,30 +301,54 @@ def publish_page(session: Any, document: dict[str, Any], page_id: str, selected:
         if "pdf" in chosen:
             details.update(pdf=str(destination / pdf.name), pdf_sha256=digest)
         if "tiff_300" in chosen:
-            tiff = stage / "Figure_300dpi.tiff"
-            try:
-                pixels = rasterize_page_tiff(pdf, tiff, dpi=300)
-            except (OSError, RuntimeError, ValueError) as exc:
-                raise AssemblyError("assembly_export_failed", "Could not rasterize the complete audited page at 300 dpi.") from exc
-            details.update(tiff=str(destination / tiff.name), tiff_sha256=file_sha256(tiff),
-                           dpi=300, tiff_pixels=pixels,
-                           tiff_physical_size_mm=[value / 300 * 25.4 for value in pixels],
-                           tiff_source_pdf_sha256=digest)
+            details.update(_stage_page_tiff(pdf, stage, destination, digest))
         if display_curves is not None:
-            data = stage / "Source Data.csv"
-            # The solved PDF receipt supplies auto letters and intentional blanks.
-            labels = {panel["id"]: panel["label"] for panel in result["panels"]}
-            count = _write_csv(data, session, document, page_id, selected, digest, labels, display_curves)
-            details.update(source_data=str(destination / data.name), data_rows=count,
-                           source_data_sha256=file_sha256(data))
+            data = stage / PAGE_ARTIFACTS["source_data"]
+            details.update(source_data=str(destination / data.name),
+                           **stage_page_source_data(data, session, document, page_id, selected, digest, result, display_curves))
         if not session.matches_path(session.path):
             raise AssemblyError("assembly_archive_changed", "The saved project changed while preparing the page export.")
         try:
             install_new_delivery(stage, destination)
         except FileExistsError as exc:
             raise AssemblyError("assembly_output_exists", "Choose a new folder for the selected page export.") from exc
-    # The native render receipt points at a scratch PDF, not an offered file.
-    result.pop("pdf")
-    if formats is None:
-        return {**result, "kind": "sciplot_panel_assembly_source_data", **details}
-    return {**result, "kind": "sciplot_panel_assembly_page_export", "formats": list(chosen), **details}
+    return publication_result(result, formats, details)
+
+
+def publish_reviewed_page(out: str, proof: Path, record: dict[str, Any], *,
+                          validate: Callable[[], None],
+                          freeze: Callable[[Path, Path, dict[str, str], dict[str, Any]], None]) -> dict[str, Any]:
+    """Install the already audited bytes, without entering the renderer again."""
+    destination = _new_page_output(out)
+    chosen, pdf_sha = record["formats"], record["pdf_sha256"]
+    source = proof / PAGE_ARTIFACTS["pdf"]
+    with TemporaryDirectory(dir=destination.parent, prefix=".sciplot-publication-") as scratch:
+        stage = Path(scratch)
+        files, details = {}, {}
+        if "pdf" in chosen:
+            name = PAGE_ARTIFACTS["pdf"]
+            native_snapshot.copy_sealed_file(source, stage / name, pdf_sha)
+            details.update(pdf=str(destination / name), pdf_sha256=pdf_sha)
+            files[name] = pdf_sha
+        if "tiff_300" in chosen:
+            details.update(_stage_page_tiff(stage / PAGE_ARTIFACTS["pdf"] if "pdf" in chosen else source,
+                                            stage, destination, pdf_sha))
+            files[PAGE_ARTIFACTS["tiff_300"]] = details["tiff_sha256"]
+        if "source_data" in chosen:
+            name = PAGE_ARTIFACTS["source_data"]
+            data = record["source_data"]
+            native_snapshot.copy_sealed_file(proof / name, stage / name, data["source_data_sha256"])
+            details.update(source_data=str(destination / name), **data)
+            files[name] = data["source_data_sha256"]
+        result = publication_result(record["native_review"], chosen, details)
+
+        def checked_freeze(observed: dict[str, str]) -> None:
+            if observed != files:
+                raise AssemblyError("assembly_review_changed", "The prepared publication differs from the approved artifacts.")
+            freeze(stage, destination, files, result)
+
+        try:
+            native_snapshot.publish_snapshot(stage, destination, assembled=files, freeze=checked_freeze, validate=validate)
+        except FileExistsError as exc:
+            raise AssemblyError("assembly_output_exists", "Choose a new folder for the selected page export.") from exc
+    return result
