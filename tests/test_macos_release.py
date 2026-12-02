@@ -427,12 +427,29 @@ def test_synthetic_first_figure_runs_through_daily_stdio(tmp_path):
     report = verify_mcp(command, environment, tmp_path, first_figure_directory=tmp_path / "practice")
     first = report["first_figure"]
     assert first["status"] == "passed" and first["model_calls"] == 0
-    assert first["tool_calls"] == 7 and first["scripted_user_choices"] == 1
+    assert first["tool_calls"] == 17 and first["scripted_user_choices"] == 1
+    recovery = first["recovery"]
+    assert recovery["status"] == "already_saved" and recovery["apply_calls"] == 1
+    assert recovery["discarded_apply_response"] and recovery["project_relocated"] and recovery["original_offline"]
+    assert recovery["initial_lookup"] == "project_file_intent_unconfirmed"
+    assert recovery["forged_lookup"] == "document_revision_conflict"
+    transport = recovery["transport_restart"]
+    assert transport["claim"] == "closed_and_restarted_official_stdio_and_plot_engine"
+    for field in ("stdio_pids", "engine_pids", "engine_instances"):
+        assert len(set(transport[field])) == 2
+    assert recovery["revision_token"]["revision"] == 1 and recovery["previous_revision_token"]["revision"] == 0
+    publication = first["publication"]
+    assert publication["no_clobber"]["artifacts_unchanged"]
+    assert publication["current"]["revision_token"] == recovery["revision_token"]
+    assert publication["historical"]["revision_token"] == recovery["previous_revision_token"]
+    for output in ("current", "historical"):
+        assert set(publication[output]["files"]) == {"pdf", "tiff_300", "source_data"}
+        assert publication[output]["source_data_rows"] == 20
     archive = Path(first["project"])
     assert archive.is_file() and archive.suffix == ".sciplot" and list(archive.parent.iterdir()) == [archive]
     pdf = Path(first["files"]["pdf"])
-    assert pdf.parent != archive.parent and list(pdf.parent.iterdir()) == [pdf]
-    assert first["summary_labels"] == {"axes": ["Elapsed time (s)", "Mass (%)"], "series": ["Sample A", "Sample B"]}
+    assert pdf.parent != archive.parent and set(pdf.parent.iterdir()) == {Path(path) for path in first["files"].values()}
+    assert first["summary_labels"] == {"axes": ["Elapsed time (s)", "Mass (%)"], "series": ["Practice A", "Sample B"]}
     with pymupdf.open(pdf) as figure:
         assert len(figure) == 1
         labels = [line.strip() for line in figure[0].get_text().splitlines()]
