@@ -138,6 +138,7 @@ def test_catalogue_style_cohort_reviews_native_images_then_exports_exact_mixed_s
     from sciplot_core.plot_editor import PlotEditor
     from sciplot_core.plot_editor_catalog import CatalogDialog
     from sciplot_core.plot_editor_style_cohort import CohortReview
+    from sciplot_core.plot_engine.measured_curve_style import supported_curve_styles
     from sciplot_core.plot_engine.service import PlotService
 
     archive, ids, raws = _project(tmp_path)
@@ -256,16 +257,18 @@ def test_catalogue_style_cohort_reviews_native_images_then_exports_exact_mixed_s
                 continue
             assert saved["revision"] == before[name]["revision"] + 1
             actual = _layers(saved)
+            resolved = supported_curve_styles(saved, final_spec)
             for sample, layer in actual.items():
                 styles = _appearance(layer)
                 if sample == "E00":
                     assert _appearance(_layers(before[name])[sample]) == styles
                     continue
                 expected = look[sample]
-                assert styles["line"]["line_color"].lower() == expected["line_color"].lower()
-                assert styles["point"]["marker_color"].lower() == expected["point_color"].lower()
-                assert styles["point"]["marker"] == expected["marker"]
-                assert styles["line"]["line_width_pt"] == expected["width"]
+                values = resolved[layer["id"]]
+                assert values["style.line.color"].value.lower() == expected["line_color"].lower()
+                assert values["style.point.color"].value.lower() == expected["point_color"].lower()
+                assert values["style.point.marker"].value == expected["marker"]
+                assert values["style.line.width_pt"].value == expected["width"]
             window.figures.setCurrentIndex(window.figures.findData(plot_id))
             assert window.summary["revision"] == saved["revision"]
             output = tmp_path / (name + "-publication")
