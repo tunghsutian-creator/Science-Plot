@@ -101,19 +101,23 @@ def _review_scope(session: ProjectFileSession, request: dict[str, Any]) -> dict[
 def _retained(session: ProjectFileSession, request: dict[str, Any]) -> Iterator[tuple[Path, list[dict[str, Any]]]]:
     ticket = request.get("review_id")
     if ticket is None:
-        raise EngineError(_REVIEW_UNAVAILABLE, "The exact native cohort review is unavailable. Review again.")
+        raise EngineError(_REVIEW_UNAVAILABLE, "The exact native cohort review is unavailable. Review again.",
+                          action="review_again")
     try:
         with hold_native_review(ticket) as (stage, stored):
             if stored.get("scope") != _review_scope(session, request):
-                raise EngineError(_REVIEW_CHANGED, "The exact reviewed cohort, file or approved figures changed.")
+                raise EngineError(_REVIEW_CHANGED, "The exact reviewed cohort, file or approved figures changed.",
+                                  action="review_again")
             members = stored["members"]
             if [item["pin"] for item in members] != request["review"]:
-                raise EngineError(_REVIEW_CHANGED, "The exact reviewed cohort or member order changed.")
+                raise EngineError(_REVIEW_CHANGED, "The exact reviewed cohort or member order changed.",
+                                  action="review_again")
             yield stage, members
     except EngineError as exc:
         if exc.reason_code not in {"project_file_native_review_unavailable", "project_file_native_review_changed"}:
             raise
-        raise EngineError(_REVIEW_UNAVAILABLE, "The exact native cohort review is unavailable. Review again.") from exc
+        raise EngineError(_REVIEW_UNAVAILABLE, "The exact native cohort review is unavailable. Review again.",
+                          action="review_again") from exc
 
 
 def _preview(session: ProjectFileSession, request: dict[str, Any], plot_id: str) -> dict[str, Any]:
