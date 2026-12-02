@@ -135,7 +135,7 @@ def archive_plot_view(service: PlotService, session: ProjectFileSession, figure_
             "figure_count": len(entries),
             **{key: document[key] for key in ("plot_id", "revision", "scientific_hash", "presentation_hash")},
             "revision_token": RevisionToken.of(document), "edit_targets": summary["edit_targets"],
-            **{key: summary[key] for key in ("stress_relaxation_report", "curve_trace_targets", "frequency_terminal_report")
+            **{key: summary[key] for key in ("stress_relaxation_report", "curve_trace_targets", "frequency_terminal_report", "grouped_replicate_report")
                if key in summary},
             "axis_ticks": ticks, "domain_semantics": spec.get("domain_semantics"), "native_export_view": view,
             "supports_figure_source_data": _standalone_source_delivery(document),

@@ -15,6 +15,7 @@ from sciplot_core.archive_plot_view import export_archive_figure
 from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.plot_editor_flexural import archive_flexural_action
 from sciplot_core.plot_editor_frequency import archive_frequency_action
+from sciplot_core.plot_editor_grouped_replicates import archive_grouped_replicates_action
 from sciplot_core.plot_editor_presentation import EDIT_LABELS, edit_value_text, parse_major_ticks
 from sciplot_core.plot_editor_relaxation import archive_relaxation_action
 from sciplot_core.plot_engine.typed_intent import LINE_COLOR, SCALE_DOMAIN
@@ -259,8 +260,6 @@ def archive_export_actions(window: QtWidgets.QMainWindow, plot: Path, status: Qt
 
     plot_data = add_action("pdf_and_source_data", "PDF + 本图原始行到新文件夹", (), "", attaches=False)
 
-    update_analysis = archive_relaxation_action(window, plot, current, service=service)
-
     def publish_selected(selected: dict[str, Any]) -> str:
         opened = current()
         if not plot_data.isEnabled() or any(opened.get(key) != selected[key] for key in ("project_id", "revision_token")):
@@ -269,13 +268,16 @@ def archive_export_actions(window: QtWidgets.QMainWindow, plot: Path, status: Qt
         plot_data.trigger()
         return status.text() if status.text() != previous else ""
 
-    update_frequency = archive_frequency_action(window, plot, current, publish=publish_selected)
-    update_flexural = archive_flexural_action(window, plot, status, current, publish=publish_selected)
+    update_reports = (
+        archive_relaxation_action(window, plot, current, service=service),
+        archive_frequency_action(window, plot, current, publish=publish_selected),
+        archive_flexural_action(window, plot, status, current, publish=publish_selected),
+        archive_grouped_replicates_action(window, plot, current, publish=publish_selected),
+    )
 
     def update_current(summary: dict[str, Any]) -> None:
-        update_analysis(summary)
-        update_frequency(summary)
-        update_flexural(summary)
+        for update_report in update_reports:
+            update_report(summary)
         for action in (*actions[:2], both):
             action.setEnabled(bool(summary))
         available = summary.get("supports_figure_source_data", False)
