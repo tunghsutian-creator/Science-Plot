@@ -61,7 +61,7 @@ def dispatch_diagnostics(args: Any, argv: list[str] | None) -> int | None:
         from sciplot_core.render import inspect_payload
 
         payload = inspect_payload(
-            _resolve_input(args.input), sheet=_coerce_sheet(args.sheet)
+            _resolve_input(args.input), sheet=_coerce_sheet(args.sheet) if args.sheet is not None else 0
         )
         if args.json:
             _print_json(payload)

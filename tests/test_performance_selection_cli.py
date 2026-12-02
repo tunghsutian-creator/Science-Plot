@@ -58,6 +58,15 @@ def test_public_metadata_and_unit_clarification_continue_in_same_plan_route(
     assert facts["read_only"] is True
     assert facts["metrics"][1]["metric_id"] == "specific_impact_strength"
     assert facts["metrics"][1]["missing_unit_count"] == 7
+    # Performance discovers the one eligible table itself; --sheet is not
+    # part of its source-bound selection contract, not even explicit index 0.
+    for sheet in ("SECOND", "MISSING", "0"):
+        rejected_sheet = cli(
+            "inspect", str(source), "--performance", "--sheet", sheet, "--json", expected=2
+        )
+        assert rejected_sheet["reason_code"] == "cli_invalid_arguments"
+        assert "--sheet" in rejected_sheet["message"]
+        assert "--performance" in rejected_sheet["message"]
     selection = selection_for(source)
     selected = write_json(tmp_path / "selection.json", selection)
     blocked = plan(source, selected, expected=1)

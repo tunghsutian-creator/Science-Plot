@@ -39,10 +39,15 @@ def register_diagnostics_commands(subparsers: Any) -> None:
     )
 
     inspect_parser.add_argument("input", type=Path)
-    inspect_parser.add_argument("--performance", action="store_true",
-                                help="Read only original long-table Metric IDs, unit facts and a source-bound confirmation template.")
-
-    inspect_parser.add_argument("--sheet", default="0")
+    inspect_mode = inspect_parser.add_mutually_exclusive_group()
+    inspect_mode.add_argument(
+        "--performance",
+        action="store_true",
+        help="Read Metric IDs and unit facts from the workbook's sole performance table.",
+    )
+    inspect_mode.add_argument(
+        "--sheet", help="Select a worksheet for ordinary inspection."
+    )
 
     inspect_parser.add_argument(
         "--json", action="store_true", help="Emit machine-readable JSON."
