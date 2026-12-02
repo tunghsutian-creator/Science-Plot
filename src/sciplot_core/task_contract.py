@@ -24,10 +24,10 @@ _REQUIRED = {
 }
 
 
-def _frequency_campaign_schema() -> dict[str, Any]:
+def _measured_suite_schema() -> dict[str, Any]:
     location = {"type": "string", "minLength": 1}
     return closed({"version": {"type": "integer", "const": 1}, "action": {"const": "create"},
-                   "rule_id": {"const": "rheology_frequency_sweep"}, "source": location, "project_file": location,
+                   "rule_id": {"enum": ["rheology_frequency_sweep", "flexural_curve"]}, "source": location, "project_file": location,
                    "task_dir": location}, ["version", "action", "rule_id", "source", "project_file"])
 
 
@@ -85,7 +85,7 @@ def task_request_schema(*, selected_formats: bool = True) -> dict[str, Any]:
     if not selected_formats:
         semantic["properties"].pop("formats")
     return {"oneOf": [*variants, semantic, categorical_request_schema(), heatmap_request_schema(), relaxation_request_schema(),
-                       _frequency_campaign_schema()]}
+                       _measured_suite_schema()]}
 
 
 def task_response_schema() -> dict[str, Any]:
@@ -104,6 +104,8 @@ def task_response_schema() -> dict[str, Any]:
         "oneOf": [
             categorical_response_schema(),
             *semantic_response_schemas(),
+            closed({"expected_question_id": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+                    "confirm_plan": {"const": False}}, ["expected_question_id", "confirm_plan"]),
             missing_values_response_schema(),
             {"type": "object", "additionalProperties": False,
              "properties": {"expected_question_id": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
@@ -155,13 +157,13 @@ def validate_task_request(value: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise TaskControlError("invalid_task_request", "任务请求必须是 JSON 对象。")
     action = value.get("action")
-    if action == "create" and value.get("rule_id") == "rheology_frequency_sweep" and "project_file" in value and "source" in value:
+    if action == "create" and value.get("rule_id") in ("rheology_frequency_sweep", "flexural_curve") and "project_file" in value and "source" in value:
         from jsonschema import Draft202012Validator
 
-        if not Draft202012Validator(_frequency_campaign_schema()).is_valid(value) or any(
+        if not Draft202012Validator(_measured_suite_schema()).is_valid(value) or any(
             not value[key].strip() for key in ("source", "project_file", "task_dir") if key in value
         ):
-            raise TaskControlError("invalid_task_fields", "Save the standard frequency suite from one original instrument folder with its rule and a new .sciplot path only.")
+            raise TaskControlError("invalid_task_fields", "Save a standard frequency or curated flexural suite from its original folder, rule and new .sciplot path only.")
         return dict(value)
     if action == "create" and "heatmap" in value:
         from sciplot_core.task_bound_heatmap import validate_heatmap_request

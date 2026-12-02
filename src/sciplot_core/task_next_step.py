@@ -50,10 +50,16 @@ def task_next_step(state: dict[str, Any]) -> dict[str, Any]:
         return {"action": "continue_archive_group", "group": archive_group_parent(state),
                 "message": "This figure was prepared, not saved. Continue the original group to save all its reviewed figures together."}
     if archive_task_target(state["request"]):
+        question = state.get("question", {})
+        if status == "needs_input" and question.get("field") == "flexural_source_review":
+            return {"action": "confirm_source_plan", "task": task,
+                    "response_template": {"expected_question_id": question["question_id"], "confirm_plan": True},
+                    "message": "Review the curated sheets, columns, curve gaps and valid specimen counts. Approve both figures or set confirm_plan=false to cancel. No file is saved yet."}
         if status == "complete":
             return {**state["result"]["next_step"],
                     "message": "Saved, not exported. To export this exact revision, use the save receipt's revision_token if present. Open by ID to inspect the figure or obtain a missing token."}
-        if status == "running":
+        if status == "running" or (status == "blocked" and "flexural_approval" in state
+                                   and state.get("blocker", {}).get("reason_code") == "project_file_save_unconfirmed"):
             return {"action": "retry_same_task", "task": task, "response_template": {"retry": True},
                     "cli_argv": ["sciplot", "task", "resume", task, "--retry", "--json"],
                     "message": "Resume this exact file save to preserve its saved request and avoid adding a duplicate figure."}

@@ -164,7 +164,9 @@ def task_summary(state: dict[str, Any]) -> dict[str, Any]:
     if saved:
         summary.pop("edit_outcome", None)
     unchanged = saved and state["result"].get("status") == "unchanged"
-    prepared = (state.get("result") or {}).get("kind") == "sciplot_project_prepared_result"
+    result = state.get("result") or {}
+    prepared = result.get("kind") == "sciplot_project_prepared_result"
+    saved_group = result.get("kind") == "sciplot_project_file_managed_group"
     if state["request"]["action"] == "edit":
         summary["preview_revision"] = len(state.get("edit_revisions") or []) + 1
     return {
@@ -172,10 +174,11 @@ def task_summary(state: dict[str, Any]) -> dict[str, Any]:
         "next_step": next_step,
         "model_calls_by_sciplot": 0,
         "external_model_tokens": None,
-        "ready_to_use": False if prepared or {"intent", "heatmap", "relaxation"} & state["request"].keys() else None,
+        "ready_to_use": False if prepared or saved_group or {"intent", "heatmap", "relaxation"} & state["request"].keys() else None,
         "readiness_evaluated": False,
         "completion_scope": (
             "prepared_project" if prepared else
+            f"Saved {len(result['figures'])} figures in the project file without exporting." if saved_group else
             "Saved one figure in the project file without exporting." if archive_task_target(state["request"]) and state["status"] == "complete" else
             "Requested styles already matched; no document write or export. See current_project for fresh evidence."
             if unchanged else

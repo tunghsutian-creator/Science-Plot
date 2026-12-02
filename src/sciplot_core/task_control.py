@@ -21,7 +21,7 @@ from sciplot_core.task_contract import (
     TaskControlError, task_request_schema, task_response_schema, validate_task_request,
 )
 from sciplot_core.task_execution import (
-    can_resume_frequency_creation, record_failure, run_apply_export, run_creation, run_edit_preview, run_export,
+    can_resume_frequency_creation, record_failure, resume_archive_creation, run_apply_export, run_creation, run_edit_preview, run_export,
 )
 from sciplot_core.task_column_mapping import accept_column_response, accept_table_response
 from sciplot_core.task_ftir_block_choice import normalize_ftir_block_request
@@ -191,11 +191,7 @@ def _resume(root: Path, state: dict[str, Any], response: dict[str, Any], *, _pub
         resume(root, state, response)
         return
     if archive_task_target(state["request"]) and "categorical" not in state["request"]:
-        if state["status"] in {"complete", "cancelled"}:
-            return
-        if response != {"retry": True} or response.get("retry") is not True:
-            raise TaskControlError("invalid_task_response", "Retry the exact archive request or start a new one with corrected original bindings.")
-        run_creation(root, state)
+        resume_archive_creation(root, state, response)
         return
     if state.get("defer_creation_export") is True and "prepared_creation" in state and response == {"retry": True}:
         from sciplot_core.task_prepared_creation import complete_prepared

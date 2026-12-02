@@ -65,6 +65,11 @@ def run_creation(root: Path, state: dict[str, Any]) -> None:
     from sciplot_core.task_semantic_creation import save_archive_task
 
     target = archive_task_target(state["request"])
+    if target and "source" in state["request"] and state["request"].get("rule_id") == "flexural_curve":
+        from sciplot_core.task_flexural_archive import run_flexural_archive
+
+        run_flexural_archive(root, state, Path(target))
+        return
     if target and "source" in state["request"] and state["request"].get("rule_id") == "rheology_frequency_sweep":
         from sciplot_core.task_frequency_campaign import save_frequency_campaign
 
@@ -130,6 +135,19 @@ def run_creation(root: Path, state: dict[str, Any]) -> None:
         # Native ineligibility (not an execution error) is saved by the next
         # creating checkpoint before calling the native creator.
     _execute_creation(root, state, plan, observed=observed)
+
+
+def resume_archive_creation(root: Path, state: dict[str, Any], response: dict[str, Any]) -> None:
+    if state["status"] in {"complete", "cancelled"}:
+        return
+    if state["request"].get("rule_id") == "flexural_curve" and "confirm_plan" in response:
+        from sciplot_core.task_flexural_archive import answer_flexural_review
+
+        answer_flexural_review(root, state, response)
+        return
+    if response != {"retry": True} or response.get("retry") is not True:
+        raise TaskControlError("invalid_task_response", "Retry the exact archive request or start a new one with corrected original bindings.")
+    run_creation(root, state)
 
 
 def _execute_creation(root: Path, state: dict[str, Any], plan: dict[str, Any], *,
