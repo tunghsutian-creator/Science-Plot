@@ -197,6 +197,9 @@ def test_style_cohort_one_archive_generation_with_native_review_and_loss_recover
     assert archive.read_bytes() == after_bytes
     with project_file_read_session(archive) as session:
         assert session.opened_generation == outer[0]
+        persisted = ProjectCommands(session.store).query(command.key)
+        assert persisted["metadata"]["request"]["style_recipe"] == {
+            **recipe["donor"], "fingerprint": recipe["fingerprint"]}
     no_change = call({**scope, "expected_generation": outer[0], "idempotency_key": "repeat matching, not retry",
                       "targets": [{"revision_token": after[n]["token"], "unmatched": "reject"} for n in ("dsc", "ftir")]}, target=archive)
     assert no_change["status"] == "no_change" and "apply_request" not in no_change and archive.read_bytes() == after_bytes

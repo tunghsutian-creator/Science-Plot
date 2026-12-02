@@ -113,7 +113,10 @@ def _publish(session: ProjectFileSession, app: ProjectCommands, key: str, reques
     command = ProjectCommand.create("semantic_record", key, project_id=session.project_id,
         expected_generation=session.opened_generation, read_set=reads, write_set=sorted(writes),
         request={"style_cohort_request": digest(request), "prepared_digest": mutation.prepared_digest,
-                 "recipe_sha256": request["recipe_sha256"], "approval": review},
+                 "style_recipe": {"revision_token": request["donor_revision"], "fingerprint": request["recipe_sha256"],
+                                  "saved_revision": request.get("saved_donor", False),
+                                  **({"selection": request["donor_selection"]} if "donor_selection" in request else {})},
+                 "approval": review},
         read_memberships=[MembershipRead.capture(snapshot["files"], prefix) for prefix in sorted(directories)])
     try:
         publication = app.publish_prepared(command, mutation)
