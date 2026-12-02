@@ -54,7 +54,9 @@ def register_plot_commands(subparsers: Any) -> None:
             action.add_argument("--target-id", help="Stable semantic target ID for an edit, curve trace or relaxation report.")
             action.add_argument("--property", help="Property name for --scope edit.")
         if name == "open":
-            action.add_argument("--project-id", help="Project ID from the summary for a sealed relaxation report.")
+            action.add_argument("--project-id", help="Project ID for a sealed relaxation report or exact revision observation.")
+            action.add_argument("--revision-token", type=Path, metavar="JSON_FILE",
+                                help="Exact saved revision token from history (with --project-id and --figure).")
             action.add_argument("--expected-generation", help="Archive generation from the summary for a sealed relaxation report.")
             action.add_argument("--point-start", type=int, help="First bound point index (zero-based, inclusive).")
             action.add_argument("--point-end", type=int, help="End bound point index (exclusive); provide both for up to 100 points.")

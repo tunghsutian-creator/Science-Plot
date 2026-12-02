@@ -72,6 +72,9 @@ class PlotService(ProjectApplication):
             return project_file_summary(target, figure_id, description)
         if description is not None and description["scope"] == "curve_trace":
             raise EngineError("project_file_curve_trace_unsupported", "Curve traces require a standalone ordinary XY .sciplot project.")
+        if description is not None and "expected_revision" in description:
+            raise EngineError("project_file_revision_observation_unsupported",
+                              "Exact saved revision observations require a standalone .sciplot project.")
         if description is not None and description["scope"] == RELAXATION_SCOPE:
             raise EngineError("project_file_relaxation_report_unsupported", "Sealed relaxation reports require a .sciplot figure.")
         target = canonical_path(target)

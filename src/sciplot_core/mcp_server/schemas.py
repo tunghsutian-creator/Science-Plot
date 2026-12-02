@@ -199,16 +199,27 @@ def tool_definitions(profile: ToolProfile = "expert") -> list[Tool]:
         object_schema({"scope": {"const": "edit"}, "target": string, "property": string},
                       ["scope", "target", "property"]),
     ], "description": "Use summary or edit only when object_operations advertises that scope. Edit selects one advertised stable target/property. Omit for unknown authority or a full response; LegacyPlot native coverage remains explicit."}
+    from sciplot_core.plot_document.schema import project_file_edit_guards_schema
+
+    revision_fields = project_file_edit_guards_schema()
+
+    def revision_observable(properties: dict[str, Any], required: list[str]) -> dict[str, Any]:
+        return {**object_schema({**properties, **revision_fields}, required),
+                "dependentRequired": {field: [other for other in revision_fields if other != field]
+                                      for field in revision_fields}}
+
     trace = {"scope": {"const": "curve_trace"}, "target": string}
     range_index = {"type": "integer", "minimum": 0}
-    open_description = {"oneOf": [*description["oneOf"],
-        object_schema(trace, ["scope", "target"]),
-        object_schema({**trace, "point_start": range_index, "point_end": range_index},
-                      ["scope", "target", "point_start", "point_end"]),
+    trace_fields = {**trace, "point_start": range_index, "point_end": range_index}
+    trace_schema = revision_observable(trace_fields, ["scope", "target"])
+    trace_schema["dependentRequired"].update(point_start=["point_end"], point_end=["point_start"])
+    open_description = {"oneOf": [
+        revision_observable({"scope": {"const": "summary"}}, ["scope"]), description["oneOf"][1],
+        trace_schema,
         object_schema({"scope": {"const": RELAXATION_SCOPE}, "target": string,
                        **dict.fromkeys(RELAXATION_OBSERVATION_FIELDS, string)},
                       ["scope", "target", *RELAXATION_OBSERVATION_FIELDS]),
-    ], "description": "curve_trace reads an exact original-column .sciplot layer from the archive. Omit the range for count and first/last points. Supply both indices for a zero-based half-open range of at most 100 bound points, with zero-based original table rows and stored mapped values."}
+    ], "description": "curve_trace reads an exact original-column .sciplot layer from the archive. Omit the range for count and first/last points. Supply both indices for a zero-based half-open range of at most 100 bound points, with zero-based original table rows and stored mapped values. Pair the exact project ID and a saved revision token to read that observation rather than the current figure."}
     semantic_plot = {"plot": {**semantic_path, "description": "Exact absolute plot target returned in plot_objects or project_open: a document directory or a supported bound native figure VSZ."}}
     add("plot_deliver", "Package an ordered list of exact current ManagedPlot revisions from directory-backed plots into a new native-snapshot delivery and ZIP. For standalone .sciplot files, use plot_export with the selected format instead. Reuses per-plot audited export and native Save, retains original source bytes, reports partial completion and resumes the identical request. Never replaces an existing destination or claims a portable ManagedPlot registry. Local semantic continuation and independent native editing remain distinct.",
         {"request": managed_delivery_schema()}, ["request"], idempotent=True)

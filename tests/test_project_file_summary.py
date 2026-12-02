@@ -175,3 +175,129 @@ def test_relocated_project_file_opens_read_only_in_cli_and_daily_mcp(tmp_path):
     assert not original.exists()
     assert list(folder.iterdir()) == [moved]
     assert file_sha256(moved) == receipt.sha256
+
+
+@pytest.mark.comprehensive
+def test_exact_historical_curve_observation_reopens_offline_through_cli_and_daily_mcp(tmp_path):
+    import anyio
+    from mcp import Client
+    from socket_fixture_helpers import socket_directory
+    from test_mcp_stdio import _parameters
+    from test_project_file_source_correction import _request, _workbook
+
+    original, corrected = (tmp_path / name / "study.xlsx" for name in ("original", "corrected"))
+    _workbook(original)
+    _workbook(corrected, modulus=13)
+    old_sha, current_sha = file_sha256(original), file_sha256(corrected)
+    project = tmp_path / "build"
+    project.mkdir()
+    store = FileProjectStore(project)
+    store.snapshot(import_legacy=True)
+    with closing(PlotService()) as service:
+        request_dir = tmp_path / "request"
+        request_dir.mkdir()
+        made = service.create(_request(request_dir, original, "Measured"), project=project)
+        assert made["ready_to_use"], made
+    archive = tmp_path / "study.sciplot"
+    create_project_file(archive, store, expected_generation=store.snapshot()["generation"])
+    plot_id = made["plot_id"]
+    cli_path = REPO_ROOT / "skill/scripts/sciplot"
+    read_env = {**os.environ, "SCIPLOT_PYTHON": sys.executable}
+
+    def cli(*args, code=0, env=read_env):
+        proc = subprocess.run([str(cli_path), "plot", *map(str, args), "--direct", "--json"],
+                              env=env, cwd=tmp_path, capture_output=True, text=True, timeout=80, check=False)
+        assert proc.returncode == code, proc.stdout + proc.stderr
+        return json.loads(proc.stdout)
+
+    old_open = cli("open", archive, "--figure", plot_id)
+    project_id = old_open["project_id"]
+    replacement = ("replace-series-source", archive, corrected, "--plot-id", plot_id, "--revision", "0",
+                   "--expected-generation", old_open["generation"], "--sheet", "Runs", "--x-column", "0",
+                   "--y-column", "1", "--layer-id", "layer:modulus")
+    approval = cli(*replacement)["apply_request"]
+    saved = cli(*replacement, "--apply", "--plan-id", approval["plan_id"], "--source-sha256", approval["source_sha256"])
+    assert saved["saved"] and saved["revision"] == 1
+    original.unlink()
+    corrected.unlink()
+    shutil.rmtree(project)
+    archive = archive.rename(tmp_path / "moved 测量.sciplot")
+    before = file_sha256(archive)
+    current_open = cli("open", archive, "--figure", plot_id)
+    history_request = tmp_path / "history.json"
+    history_request.write_text(json.dumps({"mode": "history", "plot_id": plot_id,
+                                           "expected_project_id": project_id}))
+    history = cli("rollback", archive, "--request", history_request, env=read_env)
+    old_token, = [row["revision_token"] for row in history["history"]]
+    current_token = current_open["revision_token"]
+    assert old_token == old_open["revision_token"] and history["revision_token"] == current_token
+    assert old_token["scientific_hash"] != current_token["scientific_hash"]
+
+    pin = {"expected_project_id": project_id, "expected_revision": old_token}
+    selector = {**pin, "scope": "curve_trace", "target": "layer:modulus", "point_start": 0, "point_end": 4}
+    token_path = tmp_path / "observed-revision.json"
+    token_path.write_text(json.dumps(old_token))
+    read_no_renderer = {**read_env, "SCIPLOT_VEUSZ_ROOT": str(tmp_path / "no-renderer")}
+    args = ("open", archive, "--figure", plot_id)
+    guard = ("--project-id", project_id, "--revision-token", token_path)
+    curve = ("--scope", "curve_trace", "--target-id", "layer:modulus", "--point-start", 0, "--point-end", 4)
+    old_summary = cli(*args, "--scope", "summary", *guard, env=read_no_renderer)
+    assert old_summary["curve_trace_targets"] == {"layer:modulus": {"role": "measurement", "label": "Gprime"}}
+    assert "edit_targets" not in old_summary
+    old_trace = cli(*args, *curve, *guard, env=read_no_renderer)
+    current_trace = cli(*args, *curve, env=read_no_renderer)
+    for observation in (old_summary, old_trace):
+        assert observation["project_id"] == project_id
+        assert observation["generation"] == current_open["generation"]
+        assert observation["current_revision"] == current_token
+        assert observation["observation_revision"] == old_token and observation["revision"] == 0
+    assert current_trace["revision"] == 1 and "observation_revision" not in current_trace
+    assert [row["mapped"] for row in old_trace["points"]] == [
+        {"x": 0., "y": 11.}, {"x": 5., "y": 5.}, {"x": 5., "y": None}, {"x": 10., "y": 15.}]
+    assert [row["original"]["y"] for row in old_trace["points"]] == [
+        {"row_index": 2, "value": 11.}, {"row_index": 3, "value": 5.},
+        {"row_index": 4, "value": None}, {"row_index": 5, "value": 15.}]
+    assert old_trace["coordinates"]["x"]["original"]["unit"] == "Hz"
+    assert old_trace["coordinates"]["y"]["original"]["unit"] == "Pa"
+    assert old_trace["coordinates"]["y"]["original"]["file_name"] == "study.xlsx"
+    assert old_trace["coordinates"]["y"]["original"]["sha256"] == old_sha
+    assert current_trace["coordinates"]["y"]["original"]["sha256"] == current_sha
+    assert current_trace["first"]["original"]["y"] == {"row_index": 2, "value": 13.}
+    assert cli(*args, *curve, "--project-id", project_id, code=1)["reason_code"] == "invalid_rpc_params"
+
+    with socket_directory(prefix="sp-history-", dir="/tmp") as directory:
+        socket = Path(directory) / "engine.sock"
+        parameters = _parameters(cli=True, profile="daily")
+        parameters.env = {**(parameters.env or {}), **read_no_renderer, "SCIPLOT_ENGINE_SOCKET": str(socket)}
+
+        async def scenario():
+            async with Client(parameters, read_timeout_seconds=60) as client:
+                opened = {"target": str(archive), "figure_id": plot_id}
+                result = await client.call_tool("sciplot_project_open", {**opened, "description": selector})
+                assert not result.is_error and result.structured_content == old_trace
+                chosen_current = await client.call_tool("sciplot_project_open", {
+                    **opened, "description": {**selector, "expected_revision": current_token}})
+                assert not chosen_current.is_error
+                assert chosen_current.structured_content == {**current_trace, "current_revision": current_token,
+                                                             "observation_revision": current_token}
+                for invalid, reason in (
+                    ({"expected_project_id": "another-archive"}, "project_file_identity_conflict"),
+                    ({"expected_revision": {**old_token, "plot_id": "plot:another"}}, "project_file_revision_conflict"),
+                    ({"expected_revision": {**old_token, "scientific_hash": "0" * 64}}, "project_file_revision_conflict"),
+                    ({"expected_revision": {**old_token, "presentation_hash": "0" * 64}}, "project_file_revision_conflict"),
+                    ({"expected_revision": {**old_token, "revision": 8}}, "project_file_revision_conflict"),
+                    ({"point_end": 101}, "invalid_rpc_params"),
+                ):
+                    rejected = await client.call_tool("sciplot_project_open", {
+                        **opened, "description": {**selector, **invalid}})
+                    assert rejected.is_error and rejected.structured_content["error"]["code"] == reason, rejected.content
+                no_figure = await client.call_tool("sciplot_project_open", {"target": str(archive), "description": selector})
+                assert no_figure.is_error
+                assert no_figure.structured_content["error"]["code"] == "project_file_revision_figure_required"
+
+        try:
+            anyio.run(scenario)
+        finally:
+            if (engine := read_owner(socket)) is not None:
+                os.kill(engine["pid"], signal.SIGTERM)
+    assert file_sha256(archive) == before

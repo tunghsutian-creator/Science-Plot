@@ -7,6 +7,7 @@ from typing import Any, NoReturn
 from sciplot_core.plot_engine.content_store import resolve_provenance_value
 from sciplot_core.plot_document.schema import PROJECT_FILE_RULES
 from sciplot_core.plot_document.prepared_tts import PREPARED_TTS_RULE
+from sciplot_core.plot_document.stress_relaxation import RULE as RELAXATION
 from sciplot_core.plot_engine.original_coordinate import coordinate_origins
 from sciplot_core.plot_ir.figure_document import figure_spec
 
@@ -98,11 +99,18 @@ def _prepared_coordinates(document: dict[str, Any], datasets: dict[str, Any], la
     return coordinates, point, len(rows), {"prepared_tts": {key: value for key, value in evidence.items() if key != "ordered_rows"}}
 
 
+def curve_trace_targets(document: dict[str, Any]) -> dict[str, Any]:
+    rule = document["scientific"]["provenance"]["managed"].get("rule_id")
+    if rule not in (*PROJECT_FILE_RULES, PREPARED_TTS_RULE, RELAXATION):
+        return {}
+    return {layer["id"]: {"role": layer["role"], "label": layer["label"]}
+            for view in figure_spec(document)["views"] for layer in view["layers"]
+            if {"x", "y"} <= layer["mappings"].keys()}
+
+
 def read_curve_trace(session: ProjectFileSession, owner: AttachedProjectRepository,
                      document: dict[str, Any], selector: dict[str, Any], *, all_points: bool = False) -> dict[str, Any]:
     rule = document["scientific"]["provenance"]["managed"].get("rule_id")
-    from sciplot_core.plot_document.stress_relaxation import RULE as RELAXATION
-
     if rule == RELAXATION:
         return relaxation_curve_trace(session, owner, document, selector, all_points=all_points)
     if rule not in (*PROJECT_FILE_RULES, PREPARED_TTS_RULE):

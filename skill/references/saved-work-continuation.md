@@ -361,6 +361,16 @@ the stored data after scientific transforms, not display pixels. Missing
 measurements stay null. The operation neither changes the project nor renders
 or exports a figure.
 
+For a historical observation, use the exact plot ID, project ID and full
+`revision_token` from `plot rollback` history. Save the token object alone
+to a JSON file. Add `--project-id PROJECT_ID --revision-token TOKEN.json`
+to the command above, or add both `expected_project_id` and
+`expected_revision` (the token object) to the MCP description. The same pins
+with `--scope summary` (MCP: `scope:"summary"`) list that revision's trace
+targets without offering historical edit targets. The result reports
+`observation_revision` separately from `current_revision`; it never falls
+back to the current figure if the selected history is unavailable.
+
 ### Add one original curve to an existing figure
 
 For a saved ordinary XY figure in one `.sciplot`, open the exact figure first

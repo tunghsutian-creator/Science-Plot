@@ -187,6 +187,38 @@ def _read_saved_project_file_figure(
     return owner, document
 
 
+def observe_project_file_revision(
+    session: ProjectFileSession, owner: AttachedProjectRepository, current_document: dict[str, Any], *,
+    expected_project_id: str, expected_revision: RevisionToken,
+) -> dict[str, Any]:
+    """Read the exact selected revision envelope, never substituting today's head."""
+    if expected_project_id != session.project_id:
+        raise EngineError("project_file_identity_conflict", "This path no longer contains the observed project.",
+                          action="project.open", target=str(session.path))
+    root = owner.attachment.root
+    current = RevisionToken.of(current_document)
+    conflict = EngineError("project_file_revision_conflict", "Choose an exact saved revision token from this figure's history.",
+                           action="project.open", target=str(session.path), figure_id=current.plot_id)
+    if ((expected_revision.plot_id, expected_revision.authority) != (current.plot_id, current.authority)
+            or expected_revision.revision > current.revision):
+        raise conflict
+    try:
+        with owner.query_scope(root), session.store._validation_window():
+            if expected_revision.revision == current.revision:
+                envelope = owner.load_head(root)
+            elif owner.has_revision(root, expected_revision.revision):
+                envelope = owner.load_revision(root, expected_revision.revision)
+            else:
+                envelope = None
+            actual = RevisionToken.of(envelope["document"]) if envelope is not None else None
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise EngineError("project_file_figure_unreadable", "The chosen figure revision is not readable in this project file.",
+                          action="check_project_file") from exc
+    if envelope is None or actual != expected_revision:
+        raise conflict
+    return envelope
+
+
 @contextmanager
 def project_file_figure(path: Path, figure_id: str | None, *, exact_plot_id: bool = False) -> Iterator[
         tuple[ProjectFileSession, AttachedProjectRepository, dict[str, Any]]]:
@@ -215,7 +247,20 @@ def project_file_summary(path: Path, figure_id: str | None,
                                       action="project.open", target=str(session.path), figure_id=figure_id)
                 if figure_id is None:
                     raise EngineError("project_file_relaxation_figure_required", "Pass the exact plot ID from the project's figure summary.")
-            owner, document = saved_project_file_figure(session, figure_id, entries=entries, exact_plot_id=report)
+            pinned = description is not None and "expected_revision" in description
+            if pinned and figure_id is None:
+                raise EngineError("project_file_revision_figure_required",
+                                  "Pass the exact plot ID with the saved revision token.", action="project.open")
+            owner, document = saved_project_file_figure(session, figure_id, entries=entries, exact_plot_id=report or pinned)
+            revision_observation = {}
+            if pinned and description is not None:
+                current = RevisionToken.of(document)
+                selected = RevisionToken.from_payload(description["expected_revision"])
+                envelope = observe_project_file_revision(
+                    session, owner, document, expected_project_id=description["expected_project_id"], expected_revision=selected,
+                )
+                document = envelope["document"]
+                revision_observation = {"observation_revision": selected.to_payload(), "current_revision": current.to_payload()}
             if description is not None and report:
                 from .project_file_curve_trace import read_stress_relaxation_report
 
@@ -226,8 +271,8 @@ def project_file_summary(path: Path, figure_id: str | None,
             if description is not None and description["scope"] == "curve_trace":
                 from .project_file_curve_trace import read_curve_trace
 
-                return read_curve_trace(session, owner, document, description)
-            return _summarize(session, document)
+                return {**read_curve_trace(session, owner, document, description), **revision_observation}
+            return {**_summarize(session, document, observation_only=pinned), **revision_observation}
     except EngineError as exc:
         if exc.repair["action"] == "select_figure":
             target = exc.repair["project_file"]
@@ -274,7 +319,16 @@ def prepared_archive_handoff(session: ProjectFileSession) -> dict[str, Any] | No
                                       "idempotency_key": f"prepared-native-suite:{generation}"}}}
 
 
-def _summarize(session: ProjectFileSession, document: dict[str, Any]) -> dict[str, Any]:
+def _summarize(session: ProjectFileSession, document: dict[str, Any], *, observation_only: bool = False) -> dict[str, Any]:
+    identity = {"kind": "sciplot_project_file_summary", "version": 1, "read_only": True,
+                "project_file": str(session.path), "project_id": session.project_id, "generation": session.opened_generation,
+                "revision_token": RevisionToken.of(document).to_payload(),
+                **{key: document[key] for key in ("plot_id", "revision", "scientific_hash", "presentation_hash")}}
+    if observation_only:
+        from .project_file_curve_trace import curve_trace_targets
+
+        return {**identity, "curve_trace_targets": curve_trace_targets(document)}
+
     objects = document["presentation"]["objects"]
     spec = figure_spec(document)
     targets = {target: [prop for prop in properties if prop in PROJECT_FILE_AXIS_PROPERTIES]
@@ -303,8 +357,4 @@ def _summarize(session: ProjectFileSession, document: dict[str, Any]) -> dict[st
             "targets": {layer["id"]: {"label": layer["label"], "sample": science["mappings"][layer["id"]]["sample"]}
                         for view in spec["views"] for layer in view["layers"] if layer["id"] in science["mappings"]},
         }
-    return {"kind": "sciplot_project_file_summary", "version": 1, "read_only": True, **trace, **analysis,
-            "project_file": str(session.path), "project_id": session.project_id, "generation": session.opened_generation,
-            "edit_targets": edits,
-            "revision_token": RevisionToken.of(document).to_payload(),
-            **{key: document[key] for key in ("plot_id", "revision", "scientific_hash", "presentation_hash")}}
+    return {**identity, **trace, **analysis, "edit_targets": edits}

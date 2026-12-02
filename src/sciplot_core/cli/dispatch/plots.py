@@ -75,6 +75,8 @@ def dispatch_plot(args: Any, argv: list[str] | None = None) -> int | None:
             ("property", args.property), ("point_start", getattr(args, "point_start", None)),
             ("point_end", getattr(args, "point_end", None)), ("expected_project_id", getattr(args, "project_id", None)),
             ("expected_generation", getattr(args, "expected_generation", None))) if value is not None}
+        if action == "open" and args.revision_token is not None:
+            description["expected_revision"] = _request(args.revision_token)
         if description:
             params["description"] = description
     if action in {"create", "append", "patch", "resume", "intent", "rollback", "decide", "deliver"}:
