@@ -228,7 +228,7 @@ def tool_definitions(profile: ToolProfile = "expert") -> list[Tool]:
          "if": {"properties": {"scope": {"const": OBSERVED_PEAKS_SCOPE}}},
          "then": {"required": ["window", "polarity"]},
          "else": {"properties": {"window": False, "polarity": False}}},
-    ], "description": "curve_trace: omit the range for count/endpoints; otherwise pass both zero-based [start,end) bounds (max 100 points). Reports original row indices and mapped values. Pin project ID and saved revision for history."}
+    ], "description": "curve_trace: count/endpoints or up to 100 points in a zero-based [start,end) range. Pin project and revision for history."}
     semantic_plot = {"plot": {**semantic_path, "description": "Exact absolute plot target returned in plot_objects or project_open: a document directory or a supported bound native figure VSZ."}}
     add("plot_deliver", "Package an ordered list of exact current ManagedPlot revisions from directory-backed plots into a new native-snapshot delivery and ZIP. For standalone .sciplot files, use plot_export with the selected format instead. Reuses per-plot audited export and native Save, retains original source bytes, reports partial completion and resumes the identical request. Never replaces an existing destination or claims a portable ManagedPlot registry. Local semantic continuation and independent native editing remain distinct.",
         {"request": managed_delivery_schema()}, ["request"], idempotent=True)
