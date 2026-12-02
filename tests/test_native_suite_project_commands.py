@@ -599,7 +599,7 @@ def test_source_version_reuses_existing_registered_identity(tmp_path):
     current = store.snapshot()
     existing = next(identity for identity, versions in current['sources'].items()
                     if versions.get(file_sha256(source), {}).get('locator') == str(source))
-    supplied = source_versions(store, [{'path': str(source), 'sha256': file_sha256(source)}])
+    supplied = source_versions(current, [{'path': str(source), 'sha256': file_sha256(source)}])
     assert supplied == [{'source_id': existing, 'path': str(source), 'version': file_sha256(source)}]
 
 
