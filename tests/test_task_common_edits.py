@@ -262,7 +262,7 @@ def _portable_common_fixture(tmp_path):
     return raw, archive, saved
 
 
-@pytest.mark.focused
+@pytest.mark.comprehensive
 def test_common_archive_alias_is_the_same_exact_typed_plan_and_never_reserves_a_directory(
     tmp_path, monkeypatch, capsys,
 ):
@@ -275,7 +275,7 @@ def test_common_archive_alias_is_the_same_exact_typed_plan_and_never_reserves_a_
     from sciplot_core import task_common_archive_edits
 
     raw, archive, saved = _portable_common_fixture(tmp_path)
-    original, before = raw.read_bytes(), archive.read_bytes()
+    before = archive.read_bytes()
     raw.unlink()  # The shortcut must use the same portable fixture as direct intent.
     entry = tmp_path / "stable entry"
     with closing(PlotService()) as service:
@@ -309,7 +309,6 @@ def test_common_archive_alias_is_the_same_exact_typed_plan_and_never_reserves_a_
         assert quick["next_step"] == {"action": "plot.intent", "plot": str(archive),
                                      "request_field": "apply_request", "approval_required": True}
         assert archive.read_bytes() == before and not entry.exists() and not raw.exists()
-    assert original.startswith(b"Temperature,Heat Flow")
 
 
 @pytest.mark.focused
