@@ -155,7 +155,14 @@ def test_actual_reviewed_peak_lifecycle_preserves_native_axes_and_existing_write
     latest = current()
     raw = {"plot_id": plot, "base_revision": latest["revision"], "idempotency_key": "forge coordinates",
            "intent_class": "scientific", "changes": [{"op": "set", "target": [identifier], "property": "annotation.x", "value": 150}]}
-    assert wire("patch", raw, success=False)["reason_code"] == "document_unknown_target"
+    assert wire("patch", raw, success=False)["reason_code"] == "project_file_operation_unsupported"
+    from sciplot_core.plot_engine.figure_updates import prepare_figure_update
+    from sciplot_core.project_lifecycle.errors import EngineError
+
+    with project_file_figure(archive, plot) as (_session, _owner, document):
+        with pytest.raises(EngineError) as ignored:
+            prepare_figure_update(document, raw)
+        assert ignored.value.reason_code == "document_unknown_target"
     assert wire("intent", edit, success=False)["reason_code"] == "document_revision_conflict"
     rebind = named_edit(latest, "bind second observed peak", {"op": "rebind", "selector": selector,
                                                            "candidate_id": right["candidate_id"]})
