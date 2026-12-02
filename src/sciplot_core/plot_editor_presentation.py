@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from contextlib import suppress
 from math import isfinite
 from pathlib import Path
 from typing import Any
@@ -253,18 +254,47 @@ def create_presentation_editor(parent: QtWidgets.QWidget, summary: dict[str, Any
     return ArchivePresentationDraft(parent, summary, submit)
 
 
+
+def native_review_problem(error: BaseException) -> str | None:
+    if isinstance(error, EngineError) and error.repair.get("action") == "review_again":
+        return "未保存：原生预览已失效或不可用。请重新核对生成新预览，再确认保存。"
+    return None
+
+
+def show_archive_apply_error(status: QtWidgets.QLabel, error: EngineError, disable_editing: Callable[[], None]) -> None:
+    if message := native_review_problem(error):
+        status.setText(message)
+    else:
+        disable_editing()
+        status.setText(f"未保存：{error} 请读取最新版本。")
+
+
+def release_native_approval(approval: dict[str, Any]) -> None:
+    review_id = approval.get("review", {}).get("review_id")
+    if review_id is not None:
+        from sciplot_core.project_lifecycle.archive_native_review import discard_native_review
+
+        # Private custody has a bounded lifetime even if it is leased at dismissal.
+        with suppress(EngineError, OSError):
+            discard_native_review(review_id)
+
+
 def review_archive_edit(
     parent: QtWidgets.QWidget, status: QtWidgets.QLabel, request: dict[str, Any], *,
     service: PlotService, plot: Path, summary: dict[str, Any], preview_session: ProjectFileSession | None,
     approve: Callable[[QtWidgets.QWidget, QtWidgets.QLabel, dict[str, Any]], bool],
     save: Callable[[dict[str, Any]], bool], disable_editing: Callable[[], None],
 ) -> bool:
+    approval: dict[str, Any] = {}
+    accepted = False
     try:
         plan = project_file_intent(service, plot, {
             **request, "mode": "plan", "expected_project_id": summary["project_id"],
             "expected_revision": summary["revision_token"].to_payload(),
         }, preview_session=preview_session)
-        if not approve(parent, status, plan):
+        approval = plan.get("apply_request", {})
+        accepted = approve(parent, status, plan)
+        if not accepted:
             return False
     except (OSError, ValueError, RuntimeError, KeyError) as exc:
         can_fix = (isinstance(parent, ArchivePresentationDraft) and isinstance(exc, (DocumentError, EngineError))
@@ -274,4 +304,7 @@ def review_archive_edit(
             disable_editing()
         status.setText(f"未保存：{exc}" + ("" if can_fix else " 请读取最新版本。"))
         return False
-    return save(plan["apply_request"])
+    finally:
+        if not accepted:
+            release_native_approval(approval)
+    return save(approval)

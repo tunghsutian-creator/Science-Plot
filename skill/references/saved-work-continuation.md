@@ -499,6 +499,17 @@ sealed source, stay intact. To restore an earlier acquisition already stored
 under the same original filename, choose its exact archived SHA-256; the
 locator and selected layer ID stay the same.
 
+### Save a reviewed native edit or restore a saved style
+
+For an exact archived viewport or FTIR stack line edit, or a presentation
+restore from history, review the native candidate returned by the existing
+plan. Submit its `apply_request` unchanged. The reviewed candidate is what
+gets saved; no new preview is generated on approval. If the archive changed
+or the review evidence expired, reopen and start a new review before applying.
+For a lost reply, first look up the original operation with `plot resume`
+(MCP `sciplot_plot_resume`). An already saved receipt does not require the
+temporary review to remain available.
+
 ### Change one curve's existing point markers
 
 Open the exact saved .sciplot figure and choose a measurement layer that
@@ -710,7 +721,10 @@ With the current project ID and generation, call
 The reply lists every affected, unchanged, or skipped curve and reports exact
 paper panels that will still refer to the previous revision. Nothing writes
 during review. For a changed plot, obtain the actual native side-by-side pair
-with `{"mode":"preview","approval": <apply_request>,"plot_id":"…"}`. A
+with `{"mode":"preview","approval": <apply_request>,"plot_id":"…"}`. It reads
+the retained comparison, not a freshly rendered chart. To abandon this
+review, use `{"mode":"cancel","approval": <apply_request>}`. If the review
+expires without a save, return to plan instead of resubmitting. A
 `no_change` result has no apply step. After reviewing the entire cohort, send
 the **unchanged** `apply_request`; it makes one project generation for all
 actual changes, never copies source data or rebinds paper panels. If the

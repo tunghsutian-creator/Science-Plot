@@ -10,7 +10,7 @@ from PyQt6 import QtCore, QtWidgets
 
 from sciplot_core.plot_editor_dialogs import archive_review_image, confirm
 from sciplot_core.plot_editor_page_review import _pdf_picture
-from sciplot_core.plot_editor_presentation import editor_intent_address
+from sciplot_core.plot_editor_presentation import editor_intent_address, release_native_approval
 from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.project_lifecycle.project_file_handoff import project_file_handoff
 
@@ -167,15 +167,22 @@ def archive_history_action(window: QtWidgets.QMainWindow, plot: Path, status: Qt
             if plan["status"] == "no_change":
                 status.setText("该版本的样式已是当前样式。")
                 return
-            preview = archive_review_image(plan["preview"])
-            differences = plan["changes"]
-            changes = [f"{item['target']} · {item['property']}：{str(item['before'])[:80]} → {str(item['after'])[:80]}"
-                       for item in differences[:8]]
-            if len(differences) > 8:
-                changes.append(f"共 {len(differences)} 项样式差异，请核对完整预览。")
-            detail = "\n".join([f"恢复 r{target['revision']} 的样式，并保存为新修订。当前科研内容不变。", *changes])
-            if confirm(window, "核对恢复样式", detail, preview=preview):
-                save(plan["apply_request"])
+            approval = plan["apply_request"]
+            accepted = False
+            try:
+                preview = archive_review_image(plan["preview"])
+                differences = plan["changes"]
+                changes = [f"{item['target']} · {item['property']}：{str(item['before'])[:80]} → {str(item['after'])[:80]}"
+                           for item in differences[:8]]
+                if len(differences) > 8:
+                    changes.append(f"共 {len(differences)} 项样式差异，请核对完整预览。")
+                detail = "\n".join([f"恢复 r{target['revision']} 的样式，并保存为新修订。当前科研内容不变。", *changes])
+                accepted = confirm(window, "核对恢复样式", detail, preview=preview)
+            finally:
+                if not accepted:
+                    release_native_approval(approval)
+            if accepted:
+                save(approval)
         except (OSError, ValueError, RuntimeError, KeyError) as exc:
             status.setText(f"未完成历史操作：{exc}")
 

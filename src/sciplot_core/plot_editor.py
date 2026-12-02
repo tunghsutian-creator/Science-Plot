@@ -21,7 +21,7 @@ from sciplot_core.plot_editor_pages import paper_pages_button
 from sciplot_core.plot_editor_peaks import archive_peak_action
 from sciplot_core.plot_editor_presentation import (
     ArchivePresentationDraft, create_presentation_editor, editor_intent_address,
-    has_presentation_styles, review_archive_edit,
+    has_presentation_styles, review_archive_edit, show_archive_apply_error,
 )
 from sciplot_core.plot_editor_save_confirmation import complete_archive_confirmation, receipt_summary
 from sciplot_core.plot_editor_sources import source_workbench_button
@@ -371,8 +371,7 @@ class PlotEditor(QtWidgets.QMainWindow):
             if exc.reason_code == "project_file_save_unconfirmed":
                 self._show_archive_unconfirmed(pending)
                 return True
-            self._disable_editing()
-            self.status.setText(f"未保存：{exc} 请读取最新版本。")
+            show_archive_apply_error(self.status, exc, self._disable_editing)
             return False
         except (OSError, ValueError, RuntimeError, KeyError, SubprocessError):
             self._show_archive_unconfirmed(pending)

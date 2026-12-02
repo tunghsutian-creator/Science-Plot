@@ -1,6 +1,7 @@
 """Catalogue selection review for one approved archive presentation cohort."""
 
 from collections.abc import Callable
+from contextlib import suppress
 from pathlib import Path
 from subprocess import SubprocessError
 from typing import Any
@@ -9,7 +10,7 @@ from uuid import uuid4
 from PyQt6 import QtCore, QtGui, QtWidgets
 
 from sciplot_core.plot_editor_dialogs import NativePairReview, archive_review_image
-from sciplot_core.plot_editor_presentation import EDIT_LABELS, edit_value_text
+from sciplot_core.plot_editor_presentation import EDIT_LABELS, edit_value_text, native_review_problem
 from sciplot_core.project_lifecycle.contracts import RevisionToken
 from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.project_lifecycle.project_file_summary import (
@@ -92,19 +93,28 @@ def apply_catalogue_styles(parent: QtWidgets.QWidget, path: Path, record: dict[s
     if plan["status"] == "no_change":
         return False, "这组图的样式不需要更新。"
     approval = plan["apply_request"]
-    labels = {row["plot_id"]: row["name"] or row["label"] for row in record["items"]}
-    if set(previews) != {row["plot_id"] for row in plan["targets"] if row["changes"]}:
-        raise ValueError("核对图不完整，未保存任何图。")
-    review = CohortReview(parent, plan, labels, previews)
+    review = None
+    accepted = False
     try:
-        if review.exec() != _ACCEPTED:
+        labels = {row["plot_id"]: row["name"] or row["label"] for row in record["items"]}
+        if set(previews) != {row["plot_id"] for row in plan["targets"] if row["changes"]}:
+            raise ValueError("核对图不完整，未保存任何图。")
+        review = CohortReview(parent, plan, labels, previews)
+        accepted = review.exec() == _ACCEPTED
+        if not accepted:
             return False, "已取消，未更改任何图。"
     finally:
-        review.deleteLater()
+        if review is not None:
+            review.deleteLater()
+        if not accepted and "review_id" in approval:
+            with suppress(EngineError, OSError):
+                project_file_style_cohort(path, {"mode": "cancel", "approval": approval})
 
     try:
         receipt = project_file_style_cohort(path, approval)
     except EngineError as error:
+        if message := native_review_problem(error):
+            return False, message
         if error.reason_code != "project_file_style_cohort_unconfirmed":
             raise
     except _OPERATION_ERRORS:
