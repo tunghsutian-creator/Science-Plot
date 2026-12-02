@@ -282,7 +282,9 @@ For a separately editable native copy, [export only one Veusz
 file](skill/references/managed-delivery.md#export-only-one-editable-veusz-file).
 
 AI-driven panel assembly brings saved figures and microscopy images or diagrams
-onto one physical page. The `compose` commands and matching MCP tools use one
+onto named physical pages in one `.sciplot` project. A source change reports
+which placements need review. Update the chosen placement and export just that
+page to a new PDF; other pages and earlier exported PDFs are not changed. The `compose` commands and matching MCP tools use one
 saved layout, revision and history. A bounded batch
 sets panels, grid spans, millimetre gaps, panel letters and image crops. There is
 no manual workbench: historical `compose open` reports `manual_composer_retired`

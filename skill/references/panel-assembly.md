@@ -62,6 +62,32 @@ references are not automatically rebound. Custom outer panel letters use up to
 labels inside plots retain their existing text contract. Font portability and
 journal acceptance require their own evidence. Original files stay unchanged.
 
+## Named paper layouts in one .sciplot
+
+Use `archive-list` to see the saved page names and which figure placements
+need review. Choose the exact page ID, then inspect that page. The old
+unnamed layout remains available as `default` without migrating the project.
+
+```bash
+skill/scripts/sciplot compose archive-list PROJECT.sciplot --json
+skill/scripts/sciplot compose archive-inspect PROJECT.sciplot --page fig3 --json
+skill/scripts/sciplot compose archive-apply PROJECT.sciplot --page fig3 \
+  --expected-revision 0 --operations @changes.json --json
+skill/scripts/sciplot compose archive-export-pdf PROJECT.sciplot --page fig3 \
+  --expected-revision 1 --out Figure-3-revised.pdf --json
+```
+
+To create a named page, omit `--expected-revision` and begin the operation
+list with `create_page` and its name and physical grid. `add_figure` takes
+the exact local plot ID instead of making you copy the full revision binding.
+For a stale placement, use `rebind_figure` with its panel ID and the current
+plot revision. This updates only that placement and never silently updates
+another page using the same plot. Read the resulting page revision before
+exporting. Write a new PDF; do not overwrite an earlier delivery. A stale
+placement on a different page does not prevent exporting the selected current
+page. MCP uses the same actions through `sciplot_compose` with `page_id`
+and `expected_revision: null` when creating a page.
+
 ## Native figures in the same .sciplot
 
 For one layout saved in the project file itself, use the `archive-*` actions
