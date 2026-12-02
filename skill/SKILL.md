@@ -24,8 +24,7 @@ Read only the matching route for routine plotting. Reuse it until the contract c
 | Reauthor a compatible legacy template for Managed creation | [Template migration](references/managed-template-migration.md) |
 | Correct saved measurements or repeat an analysis on a new batch | [Batch data](references/saved-work-continuation.md#correct-a-saved-batch-or-start-an-independent-batch) |
 | Add an original table to an existing Managed XY figure | [Source append](references/source-append.md) |
-| Explicit AI-prepared HDPE/LDPE UDC rheology/TTS suite | [Prepared rheology](references/rheology-prepared.md) |
-| Save or inspect exact 1/e stress-relaxation evidence | [Portable stress relaxation](references/portable-stress-relaxation.md) |
+| Rheology: prepared HDPE/LDPE UDC TTS or exact 1/e stress-relaxation evidence | [Prepared TTS](references/rheology-prepared.md), [Stress relaxation](references/portable-stress-relaxation.md) |
 | Change or debug this project's implementation | [Development](references/development.md) |
 
 For source revisions, groups, comparisons or legacy diagnostics, use [advanced workflows](references/advanced-workflows.md). Use [external control](references/external-control.md) only for missing operation or recovery details.
