@@ -249,32 +249,64 @@ def _load_pages(session: ProjectFileSession, members: dict[str, str]) -> dict[
     return pages
 
 
+def _page_listing(
+    session: ProjectFileSession, pages: dict[str, tuple[str, dict[str, Any], dict[str, Any]]],
+) -> tuple[dict[str, Any], dict[str, list[dict[str, Any]]]]:
+    entries = saved_project_file_entries(session) if pages else None
+    selected: dict[str, tuple[AttachedProjectRepository, dict[str, Any]]] = {}
+    checked = {key: _selections(session, document["panels"], entries=entries, selected=selected)[1]
+               for key, (_, document, _) in pages.items()}
+    return ({"kind": "sciplot_project_file_assembly_pages", "version": 1, "status": "ready",
+             "project_file": str(session.path), "project_id": session.project_id,
+             "pages": [{"page_id": key, "name": name, "revision": document["revision"],
+                        "panel_count": len(document["panels"])} for key, (name, document, _) in pages.items()],
+             "source_issues": [{"page_id": key, **issue} for key, issues in checked.items() for issue in issues]},
+            checked)
+
+
+def _archive_page_inventory(session: ProjectFileSession, expected_project_id: str | None) -> tuple[
+    dict[str, Any], dict[str, str],
+]:
+    if expected_project_id is not None and session.project_id != expected_project_id:
+        raise AssemblyError("project_file_identity_conflict", "This path no longer contains the original project file.")
+    files = session.store.observe_members(generation=session.opened_generation, projection=False).selected["files"]
+    return files, page_members(files)
+
+
+def read_archive_page_workspace(path: Path, *, expected_project_id: str, page_id: str | None,
+                                known_generation: str | None = None) -> dict[str, Any]:
+    """One verified snapshot for a page chooser and its exact selected layout."""
+    with project_file_read_session(path) as session:
+        files, members = _archive_page_inventory(session, expected_project_id)
+        generation = session.opened_generation
+        listing, checked = None, {}
+        if known_generation == generation and page_id in members:
+            pages = _load_pages(session, {page_id: members[page_id]})
+        else:
+            pages = _load_pages(session, members)
+            listing, checked = _page_listing(session, pages)
+            page_id = page_id if page_id in pages else next(iter(pages), None)
+        summary = None
+        if page_id is not None:
+            name, document, solved = pages[page_id]
+            mismatches = checked[page_id] if page_id in checked else _selections(session, document["panels"])[1]
+            assets = asset_issues(session.store, document["panels"], files, {}, generation=generation)
+            summary = _summary(session, document, solved, status="ready", mismatches=[*mismatches, *assets],
+                               page_id=page_id, name=name)
+        return {"generation": generation, "listing": listing, "selected": summary}
+
+
 def compose_archive(request: dict[str, Any]) -> dict[str, Any]:
     action = request["action"]
     page_id = request.get("page_id", "default")
     with project_file_read_session(Path(request["project_file"])) as session:
-        expected_project_id = request.get("expected_project_id")
-        if expected_project_id is not None and session.project_id != expected_project_id:
-            raise AssemblyError("project_file_identity_conflict", "This path no longer contains the original project file.")
+        files, members = _archive_page_inventory(session, request.get("expected_project_id"))
         generation = session.opened_generation
-        files = session.store.observe_members(generation=generation, projection=False).selected["files"]
-        members = page_members(files)
         all_pages = action == "archive-list"
         pages = _load_pages(session, members if all_pages else
                             {page_id: members[page_id]} if page_id in members else {})
         if all_pages:
-            entries = saved_project_file_entries(session) if pages else None
-            selected: dict[str, tuple[AttachedProjectRepository, dict[str, Any]]] = {}
-            summaries: list[dict[str, Any]] = []
-            issues: list[dict[str, Any]] = []
-            for key, (name, document, _) in pages.items():
-                _, stale = _selections(session, document["panels"], entries=entries, selected=selected)
-                summaries.append({"page_id": key, "name": name, "revision": document["revision"],
-                                  "panel_count": len(document["panels"])})
-                issues.extend({"page_id": key, **issue} for issue in stale)
-            return {"kind": "sciplot_project_file_assembly_pages", "version": 1, "status": "ready",
-                    "project_file": str(session.path), "project_id": session.project_id,
-                    "pages": summaries, "source_issues": issues}
+            return _page_listing(session, pages)[0]
         name, before, solved = pages.get(page_id, ("Default", None, None))
         revision = before["revision"] if before is not None else None
         if action in {"archive-save", "archive-apply"}:

@@ -8,11 +8,22 @@ from uuid import uuid4
 
 from PyQt6 import QtCore, QtWidgets
 
+from sciplot_core.panel_assembly.archive import read_archive_page_workspace
 from sciplot_core.panel_assembly.errors import AssemblyError
 from sciplot_core.plot_editor_dialogs import confirm
 from sciplot_core.project_lifecycle.project_file_summary import (
     figure_choices, project_file_read_session, saved_project_file_entries,
 )
+
+_EXPORT_FORMATS = (
+    ("PDF", ("pdf",)),
+    ("300 dpi TIFF", ("tiff_300",)),
+    ("PDF + 300 dpi TIFF", ("pdf", "tiff_300")),
+    ("PDF + 源数据", ("pdf", "source_data")),
+    ("PDF + 300 dpi TIFF + 源数据", ("pdf", "tiff_300", "source_data")),
+)
+_EXPORT_STALE = {"assembly_archive_source_stale", "assembly_revision_conflict", "assembly_archive_changed"}
+
 
 _SOURCE_CHANGES = {"missing": "原图缺失", "scientific": "科研数据或定义已变",
                    "presentation": "图形样式已变", "revision": "来源修订已变"}
@@ -62,15 +73,14 @@ class PaperPages(QtWidgets.QDialog):
         self.move_panel = QtWidgets.QPushButton("移动或交换面板…")
         self.update_panel = QtWidgets.QPushButton("更新所选面板…")
         self.update_sources = QtWidgets.QPushButton("核对并更新多个来源…")
-        self.export_page = QtWidgets.QPushButton("导出版面 PDF…")
-        self.export_source = QtWidgets.QPushButton("导出 PDF 和源数据…")
+        self.export_page = QtWidgets.QPushButton("导出版面…")
         self.refresh = QtWidgets.QPushButton("读取最新版本")
         self.back = QtWidgets.QPushButton("返回原图")
         for button in (self.new_page, self.add_figure, self.move_panel, self.update_panel, self.update_sources):
             buttons.addWidget(button)
         delivery = QtWidgets.QHBoxLayout()
         layout.addLayout(delivery)
-        for button in (self.export_page, self.export_source, self.refresh, self.back):
+        for button in (self.export_page, self.refresh, self.back):
             delivery.addWidget(button)
         self.pages.currentIndexChanged.connect(self.load_page)
         self.grid.itemSelectionChanged.connect(self._selection_changed)
@@ -79,11 +89,11 @@ class PaperPages(QtWidgets.QDialog):
         self.move_panel.clicked.connect(self._move)
         self.update_panel.clicked.connect(self._rebind)
         self.update_sources.clicked.connect(self._rebind_many)
-        self.export_page.clicked.connect(lambda: self._export(with_sources=False))
-        self.export_source.clicked.connect(lambda: self._export(with_sources=True))
+        self.export_page.clicked.connect(self._export)
         self.refresh.clicked.connect(self.reload)
         self.back.clicked.connect(self.accept)
         self.page: dict[str, Any] | None = None
+        self._page_generation: str | None = None
         self.reload()
 
     def _request(self, action: str, **fields: Any) -> dict[str, Any] | None:
@@ -95,7 +105,12 @@ class PaperPages(QtWidgets.QDialog):
                 raise AssemblyError("project_file_identity_conflict", "同一路径的项目已被替换。请重新打开原项目。")
             return result
         except (OSError, ValueError, RuntimeError, SubprocessError) as exc:
-            self._show_failure(exc, placing=action == "archive-apply")
+            if action.startswith("archive-export-") and isinstance(exc, AssemblyError) and exc.code in _EXPORT_STALE:
+                self.reload()
+                if self.page is not None:
+                    self.status.setText(f"未导出：{exc} {self.status.text()}")
+            else:
+                self._show_failure(exc, placing=action == "archive-apply")
             return None
 
     def _show_failure(self, exc: Exception, *, placing: bool = False) -> None:
@@ -121,36 +136,37 @@ class PaperPages(QtWidgets.QDialog):
         self.grid.clearContents()
         self.grid.setRowCount(0)
         for button in (self.add_figure, self.move_panel, self.update_panel, self.update_sources,
-                       self.export_page, self.export_source):
+                       self.export_page):
             button.setEnabled(False)
 
     def reload(self, *, selected: str | None = None) -> None:
-        selected = selected or self.pages.currentData()
-        self._clear_page()
-        listing = self._request("archive-list")
-        with QtCore.QSignalBlocker(self.pages):
-            self.pages.clear()
-            if listing is None:
-                self.new_page.setEnabled(False)
-                return
-            self.new_page.setEnabled(True)
-            stale = {issue["page_id"] for issue in listing["source_issues"]}
-            for page in listing["pages"]:
-                key = page["page_id"]
-                name = page["name"] + ("（有待更新面板）" if key in stale else "")
-                self.pages.addItem(name, key)
-            if self.pages.count():
-                self.pages.setCurrentIndex(max(0, self.pages.findData(selected)))
-        self.load_page()
+        self._read_page(selected or self.pages.currentData())
 
     def load_page(self) -> None:
+        self._read_page(self.pages.currentData(), known_generation=self._page_generation)
+
+    def _read_page(self, selected: str | None, *, known_generation: str | None = None) -> None:
         self._clear_page()
-        page_id = self.pages.currentData()
-        if page_id is None:
-            self.status.setText("项目里还没有保存的版面。可新建版面并添加项目里的原图。")
+        try:
+            view = read_archive_page_workspace(self.path, expected_project_id=self.project_id, page_id=selected,
+                                               known_generation=known_generation)
+        except (OSError, ValueError, RuntimeError) as exc:
+            self.new_page.setEnabled(False)
+            self._show_failure(exc)
             return
-        page = self._request("archive-inspect", page_id=page_id)
+        self._page_generation = view["generation"]
+        page, listing = view["selected"], view["listing"]
+        if listing is not None:
+            with QtCore.QSignalBlocker(self.pages):
+                self.pages.clear()
+                stale = {issue["page_id"] for issue in listing["source_issues"]}
+                for row in listing["pages"]:
+                    key = row["page_id"]
+                    self.pages.addItem(row["name"] + ("（有待更新面板）" if key in stale else ""), key)
+                self.pages.setCurrentIndex(self.pages.findData(page["page_id"]) if page else -1)
+        self.new_page.setEnabled(True)
         if page is None:
+            self.status.setText("项目里还没有保存的版面。可新建版面并添加项目里的原图。")
             return
         self.page = page
         grid = page["layout"]
@@ -180,7 +196,6 @@ class PaperPages(QtWidgets.QDialog):
         self.add_figure.setEnabled(bool(self._cells(page)))
         self.update_sources.setEnabled(sum(bool(issue.get("current_source")) for issue in issues.values()) > 1)
         self.export_page.setEnabled(bool(page["panels"]) and not issues)
-        self.export_source.setEnabled(self.export_page.isEnabled())
         self.status.setText(f"{page['name']} · 修订 {page['revision']} · {grid['width_mm']:g} × "
                             f"{grid['height_mm']:g} mm · {len(page['panels'])} 个面板"
                             + (f"；{len(issues)} 个来源需处理，暂不可导出。" if issues else "。"))
@@ -348,23 +363,29 @@ class PaperPages(QtWidgets.QDialog):
             self._apply_bindings(page, [issue for idx, issue in enumerate(issues)
                                         if choices.item(idx).checkState() == QtCore.Qt.CheckState.Checked])
 
-    def _export(self, *, with_sources: bool) -> None:
+    def _export(self) -> None:
         page = self.page
         if not page or not self.export_page.isEnabled():
             return
+        choice = QtWidgets.QComboBox()
+        for title, formats in _EXPORT_FORMATS:
+            choice.addItem(title, ",".join(formats))
+        if not self._entry_form("选择版面导出格式", [("文件格式", choice)]):
+            return
+        formats = choice.currentData().split(",")
         proposed = self.path.with_name(f"{self.path.stem} - {page['page_id']}")
-        if with_sources:
+        fields = {"page_id": page["page_id"], "expected_revision": page["revision"], "expected_project_id": self.project_id}
+        options = QtWidgets.QFileDialog.Option.DontConfirmOverwrite
+        if formats == ["pdf"]:
             output, _ = QtWidgets.QFileDialog.getSaveFileName(
-                self, "为 PDF 和源数据指定一个新的文件夹名称", str(proposed),
-                options=QtWidgets.QFileDialog.Option.DontConfirmOverwrite)
-            action = "archive-export-source-data"
-        else:
-            output, _ = QtWidgets.QFileDialog.getSaveFileName(
-                self, "导出版面 PDF", str(proposed) + ".pdf", "PDF (*.pdf)",
-                options=QtWidgets.QFileDialog.Option.DontConfirmOverwrite)
+                self, "导出版面 PDF", str(proposed) + ".pdf", "PDF (*.pdf)", options=options)
             if output and not output.lower().endswith(".pdf"):
                 output += ".pdf"
             action = "archive-export-pdf"
-        if output and self._request(action, page_id=page["page_id"], expected_revision=page["revision"],
-                                    expected_project_id=self.project_id, out=output) is not None:
+        else:
+            output, _ = QtWidgets.QFileDialog.getSaveFileName(
+                self, f"为 {choice.currentText()} 指定新的文件夹名称", str(proposed), options=options)
+            action = "archive-export-source-data"
+            fields["formats"] = formats
+        if output and self._request(action, out=output, **fields) is not None:
             self.status.setText(f"已导出 {page['name']} 修订 {page['revision']}：{output}")

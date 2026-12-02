@@ -168,9 +168,15 @@ internal bindings. If a saved figure changes, inspect identifies the stale
 panel and its current figure token. Replacing the binding requires an explicit
 layout save; exporting never picks a newer figure or overwrites an existing
 PDF. The vector PDF is a derivative; the project keeps the native figures and
-editable placement. This entry does not support sources in other project
-files, historical-revision re-export, a GUI, or the full portable package.
+editable placement. Saved-page composition does not support sources in other
+project files, historical-revision re-export, or the full portable package.
 The directory-backed and image/PDF composition routes remain separate.
+
+In the native editor, **View paper pages** reads the list and selected layout
+from one verified archive generation. Switching to another saved page reads
+that page from the same generation, or refreshes both the list and selection
+if another client saved in the meantime. A stale panel stays visible with
+its source revision and has to be reviewed before export.
 
 Same-archive PDF export generates each scientific panel in one native job:
 it saves and reloads a private VSZ, checks exact native scientific and layout
@@ -181,6 +187,11 @@ unused PDF path; page publication still checks the saved source revisions and
 publishes the complete output without overwriting another file.
 
 ### Submit a saved page with Source Data
+
+The native editor has one **Export page** action. Choose a PDF file or a new
+delivery folder for TIFF, PDF + TIFF, PDF + Source Data, or all three. Cancel
+before choosing a destination to leave the project and files alone. A revision
+conflict leaves no output and reopens the selected page for inspection.
 
 `sciplot compose archive-export-source-data paper.sciplot --page main --expected-revision 2 --out submission`
 creates **Figure.pdf** and **Source Data.csv** together in a new folder.

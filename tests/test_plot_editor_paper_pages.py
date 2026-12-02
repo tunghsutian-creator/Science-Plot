@@ -12,8 +12,9 @@ import pytest
 def test_editor_reads_ai_pages_rebinds_only_reviewed_panel_and_exports_selected_pdf(tmp_path, monkeypatch, capfd):
     import pymupdf
     from PIL import Image
-    from PyQt6 import QtWidgets
+    from PyQt6 import QtCore, QtTest, QtWidgets
     from sciplot_core import plot_editor_pages
+    from sciplot_core.panel_assembly import archive as page_store
     from sciplot_core.cli import main
     from sciplot_core.plot_editor import PlotEditor
 
@@ -139,7 +140,45 @@ def test_editor_reads_ai_pages_rebinds_only_reviewed_panel_and_exports_selected_
             saved = archive.read_bytes()
             target = tmp_path / "release"
             monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", lambda *_a, **_kw: (str(target), ""))
-            dialog.export_source.click()
+            monkeypatch.setattr(dialog, "_entry_form", plot_editor_pages.PaperPages._entry_form.__get__(dialog))
+            renders = []
+            render = page_store._export
+
+            def count_render(*args, **kwargs):
+                result = render(*args, **kwargs)
+                renders.append(args[1]["revision"])
+                return result
+
+            monkeypatch.setattr(page_store, "_export", count_render)
+
+            def deliver(formats, *, accept=True, meanwhile=None):
+                errors = []
+
+                def choose():
+                    modal = app.activeModalWidget()
+                    try:
+                        [box] = modal.findChildren(QtWidgets.QComboBox)
+                        assert box.findData("source_data") == -1
+                        box.setCurrentIndex(box.findData(",".join(formats)))
+                        assert box.currentIndex() >= 0
+                        if meanwhile is not None:
+                            meanwhile()
+                        buttons = modal.findChild(QtWidgets.QDialogButtonBox)
+                        option = buttons.StandardButton.Save if accept else buttons.StandardButton.Cancel
+                        QtTest.QTest.mouseClick(buttons.button(option), QtCore.Qt.MouseButton.LeftButton)
+                    except Exception as exc:
+                        errors.append(exc)
+                        modal.reject()
+
+                QtCore.QTimer.singleShot(0, choose)
+                dialog.export_page.click()
+                assert not errors, errors
+
+            triple = ("pdf", "tiff_300", "source_data")
+            deliver(triple, accept=False)
+            assert not target.exists() and not renders and archive.read_bytes() == saved
+            deliver(triple)
+            assert renders == [4]
             assert archive.read_bytes() == saved
             with (target / "Source Data.csv").open(newline="", encoding="utf-8") as data:
                 rows = list(csv.DictReader(data))
@@ -152,21 +191,44 @@ def test_editor_reads_ai_pages_rebinds_only_reviewed_panel_and_exports_selected_
             with pymupdf.open(target / "Figure.pdf") as pdf:
                 assert len(pdf) == 1 and pdf[0].get_drawings() and not pdf[0].get_images()
                 assert pdf[0].rect.width == pytest.approx(235 * 72 / 25.4, abs=.01)
+                pixels = pdf[0].get_pixmap(dpi=300, alpha=False, colorspace=pymupdf.csRGB)
+                assert "Corrected temperature" in pdf[0].get_text()
+            with Image.open(target / "Figure_300dpi.tiff") as image:
+                assert image.tag_v2[282] == image.tag_v2[283] == 300 and image.tag_v2[296] == 2
+                assert image.size == (pixels.width, pixels.height) and image.tobytes() == pixels.samples
             dialog.grid.setCurrentCell(0, 1)
-            dialog.export_source.click()
+            deliver(triple)
+            assert renders == [4]
             assert dialog.page["revision"] == 4 and dialog.grid.selectedItems()[0].column() == 1
             assert archive.read_bytes() == saved and sha256((target / "Figure.pdf").read_bytes()).hexdigest() == digest
 
+            target = tmp_path / "only-tiff"
+            deliver(("tiff_300",))
+            assert [file.name for file in target.iterdir()] == ["Figure_300dpi.tiff"] and renders == [4, 4]
+            with Image.open(target / "Figure_300dpi.tiff") as image:
+                assert image.tobytes() == pixels.samples
+
+            target = tmp_path / "stale-should-not-publish"
+            def intervene():
+                operations = [{"op": "set_label", "id": left_panel, "label": "Concurrent edit"}]
+                cli("compose", "archive-apply", archive, "--page", page_id,
+                    "--expected-revision", 4, "--operations", json.dumps(operations))
+
+            deliver(triple, meanwhile=intervene)
+            assert not target.exists() and renders == [4, 4]
+            assert dialog.page["page_id"] == page_id and dialog.page["revision"] == 5
+            assert "未导出" in dialog.status.text() and dialog.export_page.isEnabled()
+            saved = archive.read_bytes()
             dialog.pages.setCurrentIndex(dialog.pages.findData("si"))
             target = tmp_path / "chosen-page.pdf"
-            dialog.export_page.click()
+            deliver(("pdf",))
             with pymupdf.open(target) as pdf:
                 assert len(pdf) == 1 and pdf[0].get_images()
                 assert pdf[0].rect.width == pytest.approx(122 * 72 / 25.4, abs=.01)
             exported = target.read_bytes()
-            dialog.export_page.click()
+            deliver(("pdf",))
             assert target.read_bytes() == exported and dialog.page["page_id"] == "si"
-            assert archive.read_bytes() == saved
+            assert archive.read_bytes() == saved and renders == [4, 4, 0]
             dialog.back.click()
 
         errors = []
@@ -192,8 +254,10 @@ def test_editor_reads_ai_pages_rebinds_only_reviewed_panel_and_exports_selected_
 
 
 def test_image_only_page_opens_without_a_plot_and_refuses_a_replaced_project(tmp_path, monkeypatch):
+    from contextlib import contextmanager
     from PIL import Image
     from PyQt6 import QtWidgets
+    from sciplot_core.panel_assembly import archive as page_store
     from sciplot_core.panel_assembly.service import compose
     from sciplot_core.plot_editor import PlotEditor
     from sciplot_core.plot_editor_pages import PaperPages
@@ -220,17 +284,46 @@ def test_image_only_page_opens_without_a_plot_and_refuses_a_replaced_project(tmp
         return target
 
     archive, replacement = make("paper"), make("other")
+    compose({"action": "archive-apply", "project_file": str(archive), "page_id": "changes",
+             "expected_revision": None, "operations": [
+                 {"op": "create_page", "name": "Second page", "rows": 1, "columns": 1,
+                  "width_mm": 95, "height_mm": 50}]})
+    opens = []
+    real_open = page_store.project_file_read_session
+
+    @contextmanager
+    def observed(path):
+        with real_open(path) as session:
+            opens.append(session.opened_generation)
+            yield session
+
+    monkeypatch.setattr(page_store, "project_file_read_session", observed)
     window = PlotEditor(archive, socket_path=None, timeout=2)
     try:
         assert window.pages_button.isEnabled() and window.viewer is None
         assert not window.review.isEnabled()
+        opens.clear()  # count page workspace, not the already-open project window
         dialog = PaperPages(window, archive, window.archive_project_id)
+        assert len(opens) == 1 and dialog.pages.count() == 2
+        dialog.pages.setCurrentIndex(dialog.pages.findData("si"))
+        assert len(opens) == 2
         assert dialog.grid.columnSpan(0, 0) == 2
         assert "image/png" in dialog.grid.item(0, 0).text()
+        compose({"action": "archive-apply", "project_file": str(archive), "page_id": "new",
+                 "expected_revision": None, "operations": [
+                     {"op": "create_page", "name": "Other client's third page", "rows": 1, "columns": 1,
+                      "width_mm": 95, "height_mm": 50}]})
+        opens.clear()
+        dialog.pages.setCurrentIndex(dialog.pages.findData("changes"))
+        assert opens == [dialog._page_generation] and dialog.pages.count() == 3
+        assert dialog.page["page_id"] == "changes" and "Other client's third page" in dialog.pages.itemText(
+            dialog.pages.findData("new"))
+        dialog.pages.setCurrentIndex(dialog.pages.findData("si"))
         newer = replacement.read_bytes()
         replacement.replace(archive)
         output = tmp_path / "wrong.pdf"
         monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", lambda *_a, **_kw: (str(output), ""))
+        monkeypatch.setattr(dialog, "_entry_form", lambda *_: True)  # PDF default
         dialog.export_page.click()
         assert not output.exists() and archive.read_bytes() == newer
         assert not dialog.export_page.isEnabled()
