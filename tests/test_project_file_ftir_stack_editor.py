@@ -32,6 +32,7 @@ def test_native_ftir_stack_workbench_review_style_history_and_publish(tmp_path, 
     from mcp import Client
     from mcp.client.stdio import stdio_client
     import pymupdf
+    from PIL import Image
     from PyQt6 import QtCore, QtTest, QtWidgets
     from socket_fixture_helpers import socket_directory
     from test_mcp_stdio import _call, _parameters
@@ -48,6 +49,7 @@ def test_native_ftir_stack_workbench_review_style_history_and_publish(tmp_path, 
     from sciplot_core.plot_protocol.paths import read_owner
     from sciplot_core.project_lifecycle.project_file_catalog import project_file_catalog
     from sciplot_core.project_lifecycle.project_file_summary import project_file_figure, project_file_summary
+    from sciplot_core.veusz_worker.document_edit import loaded_native_document
 
     original, archive = tmp_path / "Measured FTIR.csv", tmp_path / "FTIR original.sciplot"
     _original(original)
@@ -153,7 +155,7 @@ def test_native_ftir_stack_workbench_review_style_history_and_publish(tmp_path, 
         observation.curves.setCurrentIndex(observation.curves.findData(observed["layer"]))
         click(observation.read)
         result = observation.rows.toPlainText()
-        assert all(value in result for value in ("76.4", "图上 Y", "图上断点", sha)), result
+        assert all(value in result for value in ("76.4", "原始 Y范围", "图上 Y范围", "图上断点", sha)), result
         click(observation.findChild(QtWidgets.QDialogButtonBox).button(buttons.Close))
 
     def choose_history(dialog):
@@ -213,7 +215,7 @@ def test_native_ftir_stack_workbench_review_style_history_and_publish(tmp_path, 
 
     def approve_paper(modal):
         assert isinstance(modal, CataloguePublication) and modal.options.rowCount() == 1
-        for format in ("pdf", "source_data", "editable_vsz", "plotted_csv"):
+        for format in ("pdf", "tiff_300", "source_data", "editable_vsz", "plotted_csv"):
             checkbox = modal.checks[0][format]
             assert checkbox.isEnabled() and not checkbox.isChecked()
             checkbox.setFocus()
@@ -296,6 +298,18 @@ def test_native_ftir_stack_workbench_review_style_history_and_publish(tmp_path, 
     [entry] = cli["result"]["items"]
     assert entry["revision_token"] == r1
     current_rows, selected_pdf = evidence(entry["exports"])
+    [tiff] = output.glob("*.tiff")
+    with Image.open(tiff) as image, pymupdf.open(selected_pdf) as current_pdf:
+        assert image.info["dpi"] == (300, 300)
+        assert image.size == pytest.approx(tuple(value * 300 / 72 for value in current_pdf[0].rect)[2:], abs=2)
+    isolated = tmp_path / "Only native VSZ"
+    isolated.mkdir()
+    [vsz] = output.glob("*.vsz")
+    moved = isolated / vsz.name
+    moved.write_bytes(vsz.read_bytes())
+    with loaded_native_document(moved) as document:
+        assert document.resolveSettingPath(None, mark + "/PlotLine/color").get() == "#187B59"
+        assert document.resolveSettingPath(None, mark + "/PlotLine/width").get() == "2.1pt"
     historical_rows, historical_pdf = evidence(historical["exports"])
     assert [tuple(row[key] for key in ("raw_value", "mapped_value", "plotted_value")) for row in current_rows] == [
         tuple(row[key] for key in ("raw_value", "mapped_value", "plotted_value")) for row in historical_rows]
