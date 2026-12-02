@@ -35,6 +35,8 @@ VEUSZ_NATIVE_BUILD_OWNER = ChangedOwner(
 BOUND_SCALAR_TESTS = (
     "tests/test_bound_heatmap_archive.py",
     "tests/test_bound_heatmap_table.py",
+    "tests/test_bound_heatmap_xlsx_native.py",
+    "tests/test_project_file_scalar_delivery.py",
     "tests/test_scalar_field_rendering.py",
     "tests/test_scalar_figure_core.py",
 )
