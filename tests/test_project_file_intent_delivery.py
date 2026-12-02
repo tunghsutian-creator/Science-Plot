@@ -9,6 +9,7 @@ import pytest
 
 from sciplot_core._paths import REPO_ROOT
 from sciplot_core.foundation.file_hashing import file_sha256
+from sciplot_core.plot_document import DocumentError
 from sciplot_core.plot_engine.contracts import archive_intent_lookup_request
 from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.project_lifecycle.errors import EngineError
@@ -42,7 +43,7 @@ def _stamp(path):
 
 
 def _reject(code, call):
-    with pytest.raises(EngineError) as error:
+    with pytest.raises((EngineError, DocumentError)) as error:
         call()
     assert error.value.reason_code == code, error.value
     return error.value
