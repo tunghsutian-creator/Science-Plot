@@ -41,6 +41,7 @@ def test_native_peak_editor_and_official_daily_share_one_saved_anchor(tmp_path, 
     window.show()
     errors = []
     initial = archive.read_bytes()
+    original_domain = window.summary["domain_semantics"]
     buttons = QtWidgets.QDialogButtonBox.StandardButton
 
     def click(widget):
@@ -101,9 +102,13 @@ def test_native_peak_editor_and_official_daily_share_one_saved_anchor(tmp_path, 
         if not dialog.result():
             raise AssertionError(dialog.feedback.text())
 
-    try:
+    def peak_action():
         [menu] = [item.menu() for item in window.menuBar().actions() if item.text() == "实测峰"]
         [action] = menu.actions()
+        return action
+
+    try:
+        action = peak_action()
         window.label.setModified(True)
         action.trigger()
         assert "草稿" in window.status.text() and archive.read_bytes() == initial
@@ -112,10 +117,15 @@ def test_native_peak_editor_and_official_daily_share_one_saved_anchor(tmp_path, 
         action.trigger()
         assert not errors, errors
         assert window.summary["revision"] == 1 and archive.read_bytes() != initial, window.status.text()
+        window.close()
+        window = PlotEditor(archive, socket_path=None, timeout=75, figure_id=plot_id)
+        window.show()
+        assert window.summary["revision"] == 1
         schedule(edit)
-        action.trigger()
+        peak_action().trigger()
         assert not errors, errors
         assert window.summary["revision"] == 2, window.status.text()
+        assert window.summary["domain_semantics"] == original_domain
         exact = window.summary["revision_token"].to_payload()
         before_daily = archive.read_bytes()
 
