@@ -54,9 +54,9 @@ def admit_current_units(root: Path, document: dict[str, Any], *, previous: dict[
     require_inputs(document)
     science = document["scientific"]
     if science["provenance"]["managed"]["rule_id"] == "categorical_replicates":
-        from .categorical_replicates import resolve_replicates
+        from .categorical_replicates import resolve_document_replicates
 
-        resolve_replicates(science["data_sources"][0], science["provenance"]["binding"]["categorical_replicates"])
+        resolve_document_replicates(science)
         return
     if science["provenance"]["managed"]["rule_id"] == PREPARED_TTS_RULE:
         if previous is not None:

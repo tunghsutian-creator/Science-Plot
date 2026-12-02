@@ -4,7 +4,6 @@ import math
 import os
 import subprocess
 import sys
-from pathlib import Path
 
 from sciplot_core._paths import REPO_ROOT
 from sciplot_core.plot_engine.content_store import resolve_provenance_value
@@ -59,6 +58,19 @@ def test_raw_replicates_append_to_frequency_and_reopen_without_originals(tmp_pat
     assert groups[1]["observations"]==[{"row_index":2,"column_index":1,"value":20},
                                        {"row_index":5,"column_index":1,"value":24}]
     assert groups[1]["excluded"]==[{"row_index":4,"column_index":1}]
+    # A low-level managed client cannot replace 01 by 1 or relabel these values as kPa.
+    from copy import deepcopy
+    import pytest
+    from sciplot_core.plot_engine.categorical_replicates import resolve_document_replicates
+    from sciplot_core.plot_engine.content_store import resolve_document_content
+
+    with project_file_figure(moved,mech["plot_id"]) as (_,owner,doc),repository_scope(owner),owner.backend_scope(),owner.query_scope(owner.attachment.root):
+        science=resolve_document_content(owner.attachment.root,doc)["scientific"]
+        for field,wrong in [("sample","1"),("y_unit","kPa")]:
+            altered=deepcopy(science)
+            altered["mappings"]["layer:group:0"][field]=wrong
+            with pytest.raises(ValueError,match="original specimen"):
+                resolve_document_replicates(altered)
     with project_file_figure(moved,freq["plot_id"]) as (_,owner,doc):
         assert doc["scientific_hash"]==freq["scientific_hash"]
         assert doc["revision"]==0

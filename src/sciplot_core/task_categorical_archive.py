@@ -1,11 +1,10 @@
 """Lower the confirmed categorical task to a single-file save, never an intermediate CSV."""
-from pathlib import Path
 from typing import Any
 
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.plot_document.replicates import RULE
 from sciplot_core.plot_engine.categorical_replicates import resolve_replicates
-from sciplot_core.policy import CATEGORICAL_BAR_WIDTH_FRACTION, CATEGORICAL_GROUPED_BAR_WIDTH_FRACTION
+from sciplot_core.policy.categorical import CATEGORICAL_BAR_WIDTH_FRACTION, CATEGORICAL_GROUPED_BAR_WIDTH_FRACTION
 from sciplot_core.rendering_contract.registry import writer_binding
 from sciplot_core.task_errors import TaskControlError
 from sciplot_core.task_semantic_axes import ordinary_axis

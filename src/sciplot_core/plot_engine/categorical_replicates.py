@@ -7,13 +7,14 @@ from sciplot_core.studio_render.categorical_bound_series import bound_categorica
 from sciplot_core.studio_render.categorical_values import _mean_and_sample_sd
 
 
-def resolve_replicates(source: dict[str, Any], ref: dict[str, Any]) -> tuple[dict, dict, dict]:
+def resolve_replicates(source: dict[str, Any], ref: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
     literal = Path(source["path"])
     frame = read_categorical_frame(literal, ref["categorical"])
     series, info = bound_categorical_series([frame], missing_values=ref["missing_values"])
     fact, = frame.frame.attrs["categorical_value_facts"]
     unit, quantity = fact["unit"], fact["header"]
-    observations, missing = {}, {}
+    observations: dict[tuple[str, str], list[dict[str, int]]] = {}
+    missing: dict[tuple[str, str], list[dict[str, int]]] = {}
     for cells, index in [(info["categorical_source_rows"], observations), (info["categorical_missing_cells"], missing)]:
         for cell in cells:
             index.setdefault((cell["sample"], cell["condition"]), []).append({
@@ -37,3 +38,26 @@ def resolve_replicates(source: dict[str, Any], ref: dict[str, Any]) -> tuple[dic
                 rows=sorted({c["row_index"] for c in cells+excluded}))], "transforms": []}}
     return datasets, {"source_id": source["source_id"], "sha256": source["sha256"], "file_name": literal.name,
             "missing_values": ref["missing_values"], "sheet": source["table_selection"]["sheet"], "groups": groups}, info
+
+
+def resolve_document_replicates(science: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    """An exact group owns its plotted mean and units, including low-level managed calls."""
+    from sciplot_core.plot_document.errors import fail
+    from sciplot_core.plot_document.replicates import RULE
+
+    result = resolve_replicates(science["data_sources"][0], science["provenance"]["binding"][RULE])
+    groups = {group["dataset_id"]: group for group in result[1]["groups"]}
+    used = set()
+    for slot in science["mappings"].values():
+        key = slot["y"]["source_id"]
+        group = groups.get(key)
+        if (group is None or key in used or slot["sample"] != group["sample"] or slot["x_unit"] != ""
+                or slot["y_unit"] != group["unit"] or slot["x"] != {"source_id":key,"column":"x"}
+                or slot["y"] != {"source_id":key,"column":"y"}):
+            fail("replicate_mapping_mismatch","A replicate layer must identify its original specimen, mean, and unit.",
+                 "/scientific/mappings","original_replicate_group")
+        used.add(key)
+    if used != set(groups):
+        fail("replicate_mapping_mismatch","Each selected original group needs exactly one layer.",
+             "/scientific/mappings","original_replicate_group")
+    return result

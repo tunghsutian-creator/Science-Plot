@@ -11,6 +11,9 @@ def replicate_outputs(binding: dict[str, Any]) -> set[str]:
     ref = binding["provenance"].get(RULE)
     if ref is None:
         return set()
+    if not isinstance(ref,dict) or set(ref) != {"categorical","missing_values"} or ref["missing_values"] not in ("exclude", "none_present"):
+        fail("categorical_binding_invalid","Supply an original categorical binding and its explicit missing-value rule.",
+             "/provenance", "categorical_binding")
     validate_categorical_binding(ref["categorical"], complete=True)
     originals = binding["data_sources"]
     if (len(originals) != 1 or binding["transforms"] or ref["categorical"]["mode"] == "given_values"
