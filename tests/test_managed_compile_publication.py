@@ -58,7 +58,8 @@ def test_managed_compile_stages_native_until_audited_and_rendered(tmp_path, monk
     reopened = object()
     loads = []
 
-    def load(candidate):
+    def load(candidate, *, exact_scalar_grid):
+        assert exact_scalar_grid is True
         loads.append(candidate)
         assert len(loads) == 1
         return nullcontext(reopened)
