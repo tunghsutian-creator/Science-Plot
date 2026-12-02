@@ -119,6 +119,10 @@ def _publication(root: Path, out: Path, request: dict[str, Any],
             head = {**head, "binding": {**binding, "document": private_publication["native_document"]}}
         publication = (verify_publication(private_publication, head) if private_publication is not None
                        else sealed_publication(root, head)) or {}
+        if (historical is not None and private_publication is not None
+                and publication.get("ir_sha256") != historical.ir_sha256):
+            raise EngineError("figure_handoff_publication_changed",
+                              "The historical export does not match the opened archive's PlotIR bytes.")
         if publication.get("ready_to_use") is True:
             if request["formats"] == ["editable_vsz"]:
                 return token, _EditableSeal(Path(binding["document"]), publication["document_sha256"]), None
@@ -182,9 +186,11 @@ def _render_missing_formats(root: Path, backend: PlotBackend, request: dict[str,
                 raise EngineError("figure_handoff_historical_ir_unavailable",
                                   "This saved revision's PlotIR does not match its sealed evidence.") from exc
             native = Path(binding["document"])
-            if (historical.native_sha256 is None or not native.is_file()
-                    or file_sha256(native) != historical.native_sha256):
+            if historical.native_sha256 is None:
                 binding = {**binding, "document": str(output / "compiled" / "document.vsz")}
+            elif not native.is_file() or file_sha256(native) != historical.native_sha256:
+                raise EngineError("figure_handoff_publication_changed",
+                                  "The opened archive's saved native bytes changed before export.")
         try:
             exported = render(binding, output, missing, **options)
         except NativeRuntimeChanged:
