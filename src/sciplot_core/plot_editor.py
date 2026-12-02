@@ -16,6 +16,7 @@ from sciplot_core.plot_editor_dialogs import (
     confirm_native_preview, editor_ticks_value, update_archive_figure_choices,
 )
 from sciplot_core.plot_editor_native_view import open_plot_view
+from sciplot_core.plot_editor_pages import paper_pages_button
 from sciplot_core.plot_engine.service import public_plot_service
 from sciplot_core.plot_engine.typed_intent import LINE_COLOR
 from sciplot_core.plot_protocol.client import call
@@ -67,23 +68,13 @@ class PlotEditor(QtWidgets.QMainWindow):
                 if service is not None else (None, None))
             if service is not None:
                 self.destroyed.connect(service.close)
-                self.pages_button = QtWidgets.QPushButton("查看稿件版面…")
-                self.pages_button.clicked.connect(self._open_pages)
+                self.pages_button = paper_pages_button(self, plot, lambda: self.archive_project_id, self.refresh_on_reopen)
                 self.body_layout.addWidget(self.pages_button)
             self._refresh(initial=True)
         except Exception:
             if self._archive_service is not None:
                 self._archive_service.close()
             raise
-
-    def _open_pages(self) -> None:
-        from sciplot_core.plot_editor_pages import PaperPages
-
-        if self.archive_project_id is not None:
-            dialog = PaperPages(self, self.plot, self.archive_project_id)
-            dialog.exec()
-            dialog.deleteLater()
-            self.refresh_on_reopen()
 
     def _call(self, method: str, **params: Any) -> dict[str, Any]:
         return call(method, {"plot": str(self.plot), **params},

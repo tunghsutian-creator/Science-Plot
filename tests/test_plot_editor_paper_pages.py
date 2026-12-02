@@ -50,7 +50,10 @@ def test_editor_reads_ai_pages_rebinds_only_reviewed_panel_and_exports_selected_
         window.label.setText("unfinished local draft")
         window.label.setModified(True)
 
+        visited = []
+
         def visit(dialog):
+            visited.append(dialog)
             assert dialog.page["page_id"] == "paper"
             assert dialog.grid.item(0, 0).text().startswith("a · panel-1")
             assert dialog.export_page.isEnabled()
@@ -79,7 +82,8 @@ def test_editor_reads_ai_pages_rebinds_only_reviewed_panel_and_exports_selected_
             dialog.back.click()
 
         monkeypatch.setattr(plot_editor_pages.PaperPages, "exec", visit)
-        window._open_pages()
+        window.pages_button.click()
+        assert len(visited) == 1
         assert window.figure_id == other and window.viewer is native
         assert window.label.text() == "unfinished local draft"
     finally:

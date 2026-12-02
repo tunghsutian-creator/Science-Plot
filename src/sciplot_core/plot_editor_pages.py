@@ -1,13 +1,27 @@
 """Read saved paper pages in the native editor; composition owns every write and export."""
 
+from collections.abc import Callable
 from pathlib import Path
 from subprocess import SubprocessError
 from typing import Any
 
 from PyQt6 import QtCore, QtWidgets
 
-from sciplot_core.panel_assembly.service import compose
 from sciplot_core.plot_editor_dialogs import confirm
+
+def paper_pages_button(parent: QtWidgets.QWidget, path: Path, project_id: Callable[[], str | None],
+                       refresh_original: Callable[[], None]) -> QtWidgets.QPushButton:
+    def open_pages() -> None:
+        identity = project_id()
+        if identity is not None:
+            dialog = PaperPages(parent, path, identity)
+            dialog.exec()
+            dialog.deleteLater()
+            refresh_original()
+
+    button = QtWidgets.QPushButton("查看稿件版面…", parent)
+    button.clicked.connect(open_pages)
+    return button
 
 
 class PaperPages(QtWidgets.QDialog):
@@ -50,6 +64,8 @@ class PaperPages(QtWidgets.QDialog):
         self.reload()
 
     def _request(self, action: str, **fields: Any) -> dict[str, Any] | None:
+        from sciplot_core.panel_assembly.service import compose
+
         try:
             result = compose({"action": action, "project_file": str(self.path), **fields})
             if "project_id" in result and result["project_id"] != self.project_id:
