@@ -10475,7 +10475,8 @@
       "tests/test_scientific_input_separators.py::test_interval_decimal_error_applies_only_to_selected_result[mixed]",
       "tests/test_scientific_input_separators.py::test_interval_decimal_error_applies_only_to_selected_result[malformed]",
       "tests/test_tensile_workbook_directory.py::test_curated_tensile_blank_specimen_sheet_keeps_its_representative",
-      "tests/test_tensile_workbook_directory.py::test_curated_tensile_only_blank_specimen_sheets_report_no_metrics"
+      "tests/test_tensile_workbook_directory.py::test_curated_tensile_only_blank_specimen_sheets_report_no_metrics",
+      "tests/test_native_suite_protocol.py::test_native_suite_candidates_use_one_snapshot_without_reusing_source_bytes"
     ],
     "private": [
       "tests/test_delivery_recovery_native.py::test_visible_native_style_recovery_then_normal_project_delivery",
@@ -20731,7 +20732,8 @@
       "tests/test_scientific_input_separators.py::test_interval_decimal_error_applies_only_to_selected_result[mixed]",
       "tests/test_scientific_input_separators.py::test_interval_decimal_error_applies_only_to_selected_result[malformed]",
       "tests/test_tensile_workbook_directory.py::test_curated_tensile_blank_specimen_sheet_keeps_its_representative",
-      "tests/test_tensile_workbook_directory.py::test_curated_tensile_only_blank_specimen_sheets_report_no_metrics"
+      "tests/test_tensile_workbook_directory.py::test_curated_tensile_only_blank_specimen_sheets_report_no_metrics",
+      "tests/test_native_suite_protocol.py::test_native_suite_candidates_use_one_snapshot_without_reusing_source_bytes"
     ],
     "comprehensive": [
       "tests/test_annotation_operations_native.py::test_initial_crop_can_be_reviewed_and_exported_without_regeneration",

@@ -33,8 +33,7 @@ def open_store(workspace: Path, delivery: Path) -> FileProjectStore:
     return store
 
 
-def source_versions(store: FileProjectStore, sources: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    current = store.snapshot()
+def source_versions(current: dict[str, Any], sources: list[dict[str, Any]]) -> list[dict[str, Any]]:
     result = []
     for item in sources:
         identities = [identity for identity, versions in current["sources"].items()
@@ -100,7 +99,7 @@ def mutation(store: FileProjectStore, updates: Mapping[Path, bytes | Path | Prep
         writes[logical] = (PreparedFile(value, current["files"].get(logical, {}).get("mode", 0o600))
                            if isinstance(value, bytes) else value)
     return ProjectMutation(writes, result,
-        sources=source_versions(store, sources), review=review, artifacts=artifacts or {})
+        sources=source_versions(current, sources), review=review, artifacts=artifacts or {})
 
 
 def command_key(adapter: str, request: Any) -> str:

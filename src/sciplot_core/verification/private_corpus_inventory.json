@@ -7,9 +7,9 @@
   "collection_audit": {
     "version": 1,
     "static_review_complete": true,
-    "nodeid_count": 10636,
-    "nodeids_sha256": "bb553e9b35cee0301e1047402c2c1e4a72874c6079efbe54af706b4d8a0dcf30",
-    "test_sources_sha256": "f6a7df275a295396e1e196660b4c9f074947ad4a259a045776df5b7fa12a0f66",
+    "nodeid_count": 10637,
+    "nodeids_sha256": "6224f0bddcc188e8cf70a9b1278a2feff616a6b3eacaa30e105aa6bcacf257b8",
+    "test_sources_sha256": "2ae9ce43dc535f2709b711538683cdfb52d5a8dff42c833ee94c2d089bf6ec35",
     "test_source_count": 680,
     "candidate_nodeids": [
       "tests/test_plot_template_native.py::test_legacy_paired_template_reauthored_as_managed_preserves_data_and_styles",
@@ -5952,7 +5952,8 @@
       "tests/test_scientific_input_separators.py::test_interval_decimal_error_applies_only_to_selected_result[mixed]",
       "tests/test_scientific_input_separators.py::test_interval_decimal_error_applies_only_to_selected_result[malformed]",
       "tests/test_tensile_workbook_directory.py::test_curated_tensile_blank_specimen_sheet_keeps_its_representative",
-      "tests/test_tensile_workbook_directory.py::test_curated_tensile_only_blank_specimen_sheets_report_no_metrics"
+      "tests/test_tensile_workbook_directory.py::test_curated_tensile_only_blank_specimen_sheets_report_no_metrics",
+      "tests/test_native_suite_protocol.py::test_native_suite_candidates_use_one_snapshot_without_reusing_source_bytes"
     ],
     "synthetic_candidates": [
       {
@@ -29058,6 +29059,10 @@
       {
         "nodeid": "tests/test_tensile_workbook_directory.py::test_curated_tensile_only_blank_specimen_sheets_report_no_metrics",
         "reason": "Synthetic workbook or instrument-table bytes created in pytest tmp_path; no private data."
+      },
+      {
+        "nodeid": "tests/test_native_suite_protocol.py::test_native_suite_candidates_use_one_snapshot_without_reusing_source_bytes",
+        "reason": "Eight generated CSV inputs and a real project store exercise a single snapshot, exact immutable source bindings, raw-byte drift detection, and stale-generation rejection with no private input."
       }
     ],
     "review_method": "2026-11-10: actual unfiltered collect-only confirmed 10236 unique nodes, 9740 focused and 496 comprehensive, zero test reports and unchanged Python inputs. Thirty-six added storage lifecycle and changed-runner controls use generated data only and are public-focused. Eighteen unchanged registered Python fixture helpers were adopted by original SHA; no raw or golden data was copied. All 165 private cases, 210 dependencies, 23 directory roles, 111 historical duties and remaining full/scientific access obligations are retained. Static disposition is not full execution or scientific acceptance. 2026-11-10 storage closure: actual zero-body unfiltered10342-node collection,81 additive generated public-focused cases, original tiers/private dependencies/duties retained. Synthetic host providers isolate unit paths; production has no test-environment placement exemption. Static review is not full/private scientific acceptance. 2026-11-10 CI workspace correction: original10342 full collection plus complete11-node policy-module collection gives10345, three additive generated focused allocator controls. The actual unchanged12-node staged native preflight must freshly confirm full scope before any body; no historical node, tier or scientific duty removed. 2026-11-10 callback migration closure: complete50-node collection for four consumer modules remains exact (49 original focused bodies PASS,one original comprehensive deselected). Five test doubles explicitly accept their real namespace parameter and check containment; no production code,scientific assertion,node,tier,dependency or duty change. Only current test-byte binding changes; earlier c29112-node receipt remains historical under its own SHA. 2026-11-10 public capture carrier consumer: the actual guarded child now receives build_check_spec prepared environment; dropping only the workspace carrier is explicitly refused in the same original node. Thirty unchanged module node IDs, no production guard,scientific assertion,scope classification or dependency change. Previous5299705 successful bodies and one failure remain historical,not a new-SHA pass. 2026-11-11 targeted correctness remediation: actual unfiltered 10370-node collection, zero executed bodies, 25 additive generated public-focused controls. Original private cases, dependencies, tiers, and responsibilities remain unchanged. Static test-byte binding only; no new full-suite or scientific acceptance claim. 2026-11-16: unfiltered collect-only confirmed 10372 nodes, zero bodies, two new generated public-focused worksheet controls. Existing tiers, private dependencies and scientific responsibilities unchanged. 2026-12-02 E operations audit: actual unfiltered collect-only confirmed 10616 unique nodes with two generated public-focused controls for Mac dependency constraints and archive extraction cleanup. All baseline node IDs, tiers and private dependencies remain unchanged; no release or private access claim.",

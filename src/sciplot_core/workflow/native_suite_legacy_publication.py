@@ -144,16 +144,16 @@ def import_installed(context: dict[str, Any], record: dict[str, Any], path: Path
         "current-audit.json": json_bytes(audit)}
     artifacts.update({"evidence/" + item.relative_to(path.parent).as_posix(): value for item, value in frozen_evidence.items()})
     sources = []
-    current_sources = store.snapshot()["sources"]
+    current = store.snapshot()
     dependencies = [{"path": str(item), "sha256": canonical_sha(value.data)} for item, value in frozen_evidence.items()]
-    for source_binding in source_versions(store, [*record["sources"], *dependencies]):
+    for source_binding in source_versions(current, [*record["sources"], *dependencies]):
         proof = frozen_evidence.get(Path(source_binding["path"]))
         if proof is None:
             actual = store.resolve_path(source_binding["path"], expected_sha256=source_binding["version"], source_id=source_binding["source_id"])
             frozen_source = candidate_file(actual, source_binding["version"], unaliased=False)
         else:
             frozen_source = proof
-        prior = current_sources.get(source_binding["source_id"], {}).get(source_binding["version"], {})
+        prior = current["sources"].get(source_binding["source_id"], {}).get(source_binding["version"], {})
         sources.append(PreparedSource(source_binding["source_id"], source_binding["path"], source_binding["version"], frozen_source.data,
             aliases=tuple(prior.get("aliases", ())), mode=prior.get("mode", frozen_source.mode)))
     candidate_mutation = ProjectMutation({}, result, artifacts=artifacts, prepared_sources=tuple(sources),
