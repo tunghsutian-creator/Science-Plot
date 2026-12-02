@@ -56,11 +56,14 @@ def rollback_schema(*, standalone: bool = True) -> dict[str, Any]:
     from sciplot_core.plot_document.schema import DIGEST, IDENTIFIER, project_file_edit_guards_schema, project_file_revision_schema
 
     common = {"mode": {"enum": ["history", "plan", "apply"]}, "plot_id": IDENTIFIER}
+    review = native_review_schema()
+    # Missing custody remains parseable for receipt-only recovery of old saves.
+    review["properties"]["review_id"] = DIGEST
     archive = closed({**common, **original, **project_file_edit_guards_schema(),
         "expected_target_revision": project_file_revision_schema(),
         "before_revision": deepcopy(_REVISION), "limit": {"type": "integer", "minimum": 1, "maximum": 20},
         "expected_generation": {"type": "string", "pattern": "^[0-9a-f]{32}$"}, "plan_id": DIGEST,
-        "review": native_review_schema(),
+        "review": review,
     }, list(common))
     return {"oneOf": [directory, archive]}
 

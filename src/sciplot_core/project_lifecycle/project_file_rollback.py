@@ -11,12 +11,16 @@ from sciplot_core.plot_engine.managed_state import resolved_ir
 from sciplot_core.project_store.runtime import project_runtime
 
 from .admission import admitted
-from .archive_native_review import review_native_candidate
+from .archive_native_review import (
+    archive_review_scope, discard_native_review, hold_native_review, review_native_candidate,
+    reviewed_comparison, stage_native_review, store_native_review,
+)
 from .context import active, external_project_session, load_head, project_query, repository_scope
 from .contracts import RevisionToken
 from .errors import EngineError
 from .head_observation import observe_plot_head
 from .managed_rollback import presentation_restore, rollback_managed
+from .project_file import ProjectFileSession
 from .project_file_intent import _published_intent, _receipt, _require_project, publish_archive_edit
 from .project_file_summary import project_file_figure
 from .repository_router import ComposedProjectRepository
@@ -28,6 +32,13 @@ _PLAN = {"mode", "plot_id", "base_revision", "idempotency_key", "target_revision
          "expected_revision", "expected_target_revision"}
 _APPLY = _PLAN | {"expected_generation", "review", "plan_id"}
 _HISTORY = {"mode", "plot_id", "expected_project_id", "limit", "before_revision"}
+
+
+def _scope(session: ProjectFileSession, request: dict[str, Any]) -> dict[str, Any]:
+    # Apply adds generation, hashes and approval; the selected historical
+    # target and exact baseline must remain the same literal command.
+    return archive_review_scope(session, "history_restore", {key: request[key] for key in _PLAN - {"mode"}})
+
 
 
 def _history(owner: Any, root: Path, current: RevisionToken, request: dict[str, Any]) -> dict[str, Any]:
@@ -47,7 +58,8 @@ def _history(owner: Any, root: Path, current: RevisionToken, request: dict[str, 
             "next_before_revision": stop if stop > 0 else None}
 
 
-def _plan(service: "ProjectApplication", root: Path, request: dict[str, Any]) -> dict[str, Any]:
+def _plan(service: "ProjectApplication", session: ProjectFileSession, root: Path,
+          request: dict[str, Any]) -> dict[str, Any]:
     with project_query(root):
         head = load_head(root)
         pending = active(root)
@@ -60,7 +72,32 @@ def _plan(service: "ProjectApplication", root: Path, request: dict[str, Any]) ->
             return {"status": "no_change", "saved": False, "changes": []}
         require_current(service.backend, head["binding"])
         ir = resolved_ir(root, candidate)
-    return {"status": "needs_review", "saved": False, "changes": diff, **review_native_candidate(ir)}
+    with stage_native_review() as stage:
+        native = review_native_candidate(ir, directory=stage)
+        if not session.matches_path(session.path, exact=True):
+            raise EngineError("project_file_save_conflict", "The project changed during native review. Reopen its history.")
+        review_id = store_native_review(stage, {
+            "scope": _scope(session, request), "review": native["review"], "assets": native["assets"],
+            "candidate": RevisionToken.of(candidate).to_payload(),
+        })
+    return {"status": "needs_review", "saved": False, "changes": diff, "preview": native["preview"],
+            "review": {**native["review"], "review_id": review_id}}
+
+
+def _restore_approval(stage: Path, record: dict[str, Any], session: ProjectFileSession,
+                      request: dict[str, Any], current: RevisionToken) -> dict[str, Any]:
+    review_id = request["review"]["review_id"]
+    target = RevisionToken.from_payload(request["expected_target_revision"])
+    candidate = RevisionToken(current.plot_id, current.authority, current.revision + 1,
+                              current.scientific_hash, target.presentation_hash)
+    proof = {key: value for key, value in request["review"].items() if key != "review_id"}
+    if (record.get("scope") != _scope(session, request) or record.get("review") != proof
+            or record.get("candidate") != candidate.to_payload()):
+        raise EngineError("project_file_native_review_changed", "The approved history restore no longer matches its exact native review.",
+                          action="plot.rollback", mode="plan")
+    return reviewed_comparison(stage, record["assets"], baseline=current.to_payload(),
+                               review=proof, operation_id=review_id)
+
 
 
 def project_file_rollback(service: "ProjectApplication", path: Path, request: dict[str, Any]) -> dict[str, Any]:
@@ -96,19 +133,30 @@ def project_file_rollback(service: "ProjectApplication", path: Path, request: di
         repository = service.repository
         if not isinstance(repository, ComposedProjectRepository):
             raise EngineError("project_file_restore_owner_required", "Use the managed archive restore owner.")
-        with project_runtime(session.store), repository_scope(repository, capabilities=service.capabilities),                 getattr(service.backend, "native_scope", nullcontext)():
+        with (project_runtime(session.store), repository_scope(repository, capabilities=service.capabilities),
+              getattr(service.backend, "native_scope", nullcontext)()):
             if mode == "plan":
-                plan = _plan(service, root, request)
-                if not session.matches_path(path):
+                plan = _plan(service, session, root, request)
+                if plan["status"] == "no_change" and not session.matches_path(path):
                     raise EngineError("project_file_save_conflict", "The project changed during native review. Reopen its history.")
                 if plan["status"] == "needs_review":
                     apply = {**request, "mode": "apply", "expected_generation": session.opened_generation,
                              "review": plan["review"]}
                     plan["apply_request"] = {**apply, "plan_id": canonical_json_sha256(apply, allow_nan=False)}
                 return {**plan, **locator}
-            with repository.select(owner.attachment).storage_batch(root), external_project_session(root),                     admitted(root, "rollback", request):
-                result = rollback_managed(root, request, service.backend, approved_review=request["review"])
+            review_id = request["review"].get("review_id")
+            if review_id is None:
+                raise EngineError("project_file_native_review_unavailable", "Review this history restore again before saving.",
+                                  action="plot.rollback", mode="plan")
+            with (hold_native_review(review_id) as (stage, record),
+                  repository.select(owner.attachment).storage_batch(root), external_project_session(root),
+                  admitted(root, "rollback", request)):
+                approval = _restore_approval(stage, record, session, request, current)
+                result = rollback_managed(root, request, service.backend, approved_review=approval)
         if result["status"] != "complete" or not result["changed"]:
+            if (result.get("error") or {}).get("reason_code") in {"comparison_candidate_changed", "comparison_compiler_changed"}:
+                raise EngineError("project_file_native_review_changed", "The exact reviewed restore or its renderer changed. Review again.",
+                                  action="plot.rollback", mode="plan")
             raise EngineError("project_file_restore_not_saved", "The reviewed restore did not finish; no project file was replaced.")
         edited = observe_plot_head(root, owner=owner)
         target = RevisionToken.from_payload(request["expected_target_revision"])
@@ -116,4 +164,6 @@ def project_file_rollback(service: "ProjectApplication", path: Path, request: di
                 current.plot_id, current.authority, current.revision + 1, current.scientific_hash, target.presentation_hash):
             raise EngineError("project_file_restore_not_saved", "The private restore did not reproduce the reviewed presentation.")
         generation = session.store.observe_members(projection=False).head["generation"]
-        return publish_archive_edit(session, generation, edited["document"], locator, request, current)
+        saved = publish_archive_edit(session, generation, edited["document"], locator, request, current)
+        discard_native_review(review_id)
+        return saved
