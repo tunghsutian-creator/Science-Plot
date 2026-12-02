@@ -27,6 +27,9 @@ def _app(root: Path) -> Path:
         "source_file_hashes": {"src/sciplot_core/__init__.py": file_hash(source)},
         "app_version": "0.1.0",
     }))
+    command = app / "Contents/MacOS/sciplot"
+    command.parent.mkdir()
+    command.touch(mode=0o700)
     return app
 
 
@@ -287,6 +290,8 @@ def test_welcome_downloads_embed_exact_contents_for_local_file_pages(tmp_path):
                 self.commands[-1] += data
 
     command = tmp_path / '有空格 "name"/sciplot'
+    command.parent.mkdir()
+    command.touch(mode=0o700)
     page = welcome.render_page(command, {"status": "ready"}, True, tmp_path / "check.json")
     assert "在 Finder 移动已有的 <code>.sciplot</code> 文件，再从新路径打开" in page
     assert "<code>sciplot_project_file_save_as</code> 把项目中的所有当前图另存为一个新文件" in page
@@ -320,8 +325,61 @@ def test_welcome_downloads_embed_exact_contents_for_local_file_pages(tmp_path):
     assert "sciplot_project_legacy_redraw" in page and "sciplot_project_legacy_convert" in page
     assert all(tool in page for tool in ("sciplot_task_continue", "sciplot_task_edit", "sciplot_plot_intent"))
     assert "本地环境已就绪" in page and "你的 AI 客户端尚未验证" in page
+    assert "--welcome --check-connection /absolute/exported-snippets-folder" in page
     assert "sciplot_capabilities" in page and "mcp_stdio" in page
     assert "这是合成数据" in page and "可续编项目路径" in page
+
+
+def test_welcome_connection_checks_relocated_snippets_without_config_or_launch(tmp_path):
+    old = tmp_path / "Old SciPlot work.app"
+    target = tmp_path / "新位置 SciPlot.app"
+    relative = Path("Contents/MacOS/sciplot")
+    (old / relative).parent.mkdir(parents=True)
+    # A real executable fixture which must never run during a snippet check.
+    executed = tmp_path / "executed"
+    (old / relative).write_text("#!/bin/sh\ntouch " + shlex.quote(str(executed)) + "\n")
+    (old / relative).chmod(0o700)
+
+    snippets = tmp_path / "manual exports"
+    snippets.mkdir()
+
+    def write(command):
+        for name, contents in welcome.connection_files(command).items():
+            (snippets / name).write_text(contents)
+
+    def fingerprint():
+        return {path.name: path.read_bytes() for path in snippets.iterdir()}
+
+    write(old / relative)
+    old_bytes = fingerprint()
+    assert welcome.connection_diagnostic(snippets, old / relative)["status"] == "ready"
+    old.rename(target)
+    command = target / relative
+    stale = welcome.connection_diagnostic(snippets, command)
+    assert stale["status"] == "needs_fix" and stale["mcp_connection_tested"] is False
+    assert stale["reason_code"] == "connection_command_unavailable"
+    with pytest.raises(welcome.ConnectionSnippetError, match="relocated") as error:
+        read_connection(snippets, old / relative)
+    assert error.value.reason == stale["reason_code"]
+    assert fingerprint() == old_bytes
+
+    write(command)
+    good = fingerprint()
+    assert read_connection(snippets, command) == (str(command), ["mcp", "--profile", "daily"])
+    assert welcome.connection_diagnostic(snippets, command) == {
+        "kind": "sciplot_welcome_connection_check", "status": "ready", "mcp_connection_tested": False,
+    }
+    (command.parent / "wrong app").touch(mode=0o700)
+    write(command.parent / "wrong app")
+    assert welcome.connection_diagnostic(snippets, command)["reason_code"] == "connection_wrong_app"
+    (snippets / "codex-mcp.toml").write_bytes(good["codex-mcp.toml"])
+    assert welcome.connection_diagnostic(snippets, command)["reason_code"] == "connection_snippets_disagree"
+    (snippets / "mcp-server.json").write_text("[unparseable")
+    malformed = fingerprint()
+    result = welcome.connection_diagnostic(snippets, command)
+    assert result["reason_code"] == "connection_snippets_unreadable" and str(tmp_path) not in json.dumps(result)
+    assert fingerprint() == malformed
+    assert not executed.exists() and not old.exists()
 
 
 @pytest.mark.comprehensive
