@@ -10161,7 +10161,10 @@
         "tests/test_bound_heatmap_table.py::test_bound_heatmap_selects_one_literal_sheet_without_fallback",
         "tests/test_bound_heatmap_table.py::test_bound_heatmap_strict_workbook_preserves_typed_physical_xyz_and_observed_blanks",
         "tests/test_project_file_grouped_series_plan.py::test_ordered_same_source_group_has_one_patch_no_data_or_old_mark_changes[2-9]",
-        "tests/test_project_file_grouped_series_plan.py::test_ordered_same_source_group_has_one_patch_no_data_or_old_mark_changes[8-101]"
+        "tests/test_project_file_grouped_series_plan.py::test_ordered_same_source_group_has_one_patch_no_data_or_old_mark_changes[8-101]",
+        "tests/test_archive_curve_visibility.py::test_exact_standalone_visibility_reprojects_or_preserves_current_axes[scale]",
+        "tests/test_archive_curve_visibility.py::test_exact_standalone_visibility_reprojects_or_preserves_current_axes[small]",
+        "tests/test_task_common_edits.py::test_common_archive_shortcut_rejects_nonmatching_options_before_touching_any_state"
       ],
       "comprehensive": [
         "tests/test_annotation_operations_native.py::test_initial_crop_can_be_reviewed_and_exported_without_regeneration",
@@ -10880,7 +10883,13 @@
         "tests/test_reviewed_project_file_series.py::test_reviewed_append_exact_native_then_one_save_without_repaint[scale]",
         "tests/test_reviewed_project_file_series.py::test_reviewed_append_exact_native_then_one_save_without_repaint[small]",
         "tests/test_reviewed_series_workbench.py::test_workbench_reviews_ordered_local_curves_once_with_daily_resources_and_offline_receipt",
-        "tests/test_selected_paper_source_data.py::test_ordered_paper_does_not_promote_interpolated_xy_to_sparse_source_data"
+        "tests/test_selected_paper_source_data.py::test_ordered_paper_does_not_promote_interpolated_xy_to_sparse_source_data",
+        "tests/test_project_file_legend_intent.py::test_archived_ordered_guide_reflows_actual_print_without_scientific_change[3]",
+        "tests/test_project_file_legend_intent.py::test_archived_ordered_guide_reflows_actual_print_without_scientific_change[9]",
+        "tests/test_project_file_legibility_review.py::test_ordinary_alias_review_binds_one_saved_native_candidate[alias]",
+        "tests/test_project_file_legibility_review.py::test_ordinary_alias_review_binds_one_saved_native_candidate[legend-and-visibility]",
+        "tests/test_readability_editor.py::test_native_readability_editor_and_official_daily_same_saved_figure",
+        "tests/test_task_common_edits.py::test_common_archive_alias_is_the_same_exact_typed_plan_and_never_reserves_a_directory"
       ]
     },
     "private": {
