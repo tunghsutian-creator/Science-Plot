@@ -73,11 +73,14 @@ def archive_plot_view(service: PlotService, session: ProjectFileSession, figure_
     ticks = {axis["id"]: {"mode": "automatic"} if axis.get("ticks_mode") == "automatic" else axis["ticks"]
              for view in spec["views"] for axis in view["axes"]}
     choices = figure_choices(session, entries, selected=document) if include_choices else []
+    exact_scalar_grid = any(mark["type"] == "scalar_grid" for view in spec["views"] for layer in view["layers"]
+                            for mark in layer["marks"])
     return ({"project_id": session.project_id, "project_file": str(session.path), "figures": choices,
             "figure_count": len(entries),
             **{key: document[key] for key in ("plot_id", "revision", "scientific_hash", "presentation_hash")},
             "revision_token": RevisionToken.of(document), "edit_targets": _summarize(session, document)["edit_targets"],
-            "axis_ticks": ticks, "domain_semantics": spec.get("domain_semantics")}, native, build["document_sha256"])
+            "axis_ticks": ticks, "domain_semantics": spec.get("domain_semantics"),
+            **({"exact_scalar_grid": True} if exact_scalar_grid else {})}, native, build["document_sha256"])
 
 
 def export_archive_figure(service: PlotService, path: Path, output: Path, *, export_format: Literal["pdf", "tiff_300"],

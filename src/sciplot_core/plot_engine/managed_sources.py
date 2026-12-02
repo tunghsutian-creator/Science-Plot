@@ -12,6 +12,7 @@ from sciplot_core.foundation.source_locations import resolve_source_path
 from sciplot_core.semantic_sources.numeric_separators import (
     column_decimal_comma, numeric_cell_syntax, parse_numeric_cell,
 )
+from sciplot_core.plot_document.bound_heatmap import BOUND_HEATMAP_RULE
 from sciplot_core.source_tables.read_session import with_table_reads
 from sciplot_core.plot_transforms import ordered_nodes
 
@@ -80,6 +81,10 @@ def load_sources(document: dict[str, Any], rule_id: str, *,
                  column_facts: dict[str, dict[str, Any]] | None = None,
                  source_frames: dict[str, Any] | None = None,
                  read_path: Path | None = None) -> dict[str, dict[str, Any]]:
+    if rule_id == BOUND_HEATMAP_RULE:
+        from .bound_heatmap_source import load_bound_heatmap
+
+        return load_bound_heatmap(document)
     datasets: dict[str, dict[str, Any]] = {}
     samples: dict[str, dict[str, set[str]]] = {}
     for source in document["scientific"]["data_sources"]:

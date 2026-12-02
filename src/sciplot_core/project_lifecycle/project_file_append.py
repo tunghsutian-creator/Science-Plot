@@ -6,6 +6,7 @@ from typing import Any
 
 from sciplot_core.foundation.source_locations import source_location_scope
 from sciplot_core.foundation.writer_lease import WriterLeaseBusy, WriterLeaseChanged
+from sciplot_core.plot_document.bound_heatmap import BOUND_HEATMAP_RULE
 from sciplot_core.plot_document.schema import PROJECT_FILE_RULES
 from sciplot_core.plot_document.replicates import CATEGORICAL_OUTPUT_PREFIX
 from sciplot_core.plot_engine.contracts import validate_create
@@ -28,7 +29,7 @@ from .targets import ManagedCreationLocation
 
 def _admit_project_figure(request: dict[str, Any]) -> dict[str, Any]:
     request = validate_create(request)
-    rules = (*PROJECT_FILE_RULES, *CATEGORICAL_OUTPUT_PREFIX)
+    rules = (*PROJECT_FILE_RULES, *CATEGORICAL_OUTPUT_PREFIX, BOUND_HEATMAP_RULE)
     if request.get("rule_id") not in rules or request.get("storage") != "project_store_v2":
         raise EngineError("project_file_append_unsupported", "Supply a resolved archive-supported Managed creation request.",
                           supported_rules=list(rules))

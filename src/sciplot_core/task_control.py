@@ -147,14 +147,17 @@ def _start_task(
                     raise TaskControlError("path_not_found", "Choose a .sciplot filename in an existing folder.")
             if "sources" in request:
                 source_hashes = normalize_sources(request)
+            elif "heatmap" in request:
+                source_hashes = normalize_sources({"sources": [request["source"]]})
             elif digest is None:
-                raise TaskControlError("source_not_found", "Select the original categorical table.")
+                raise TaskControlError("source_not_found", "Select the original table.")
         root.mkdir(parents=True, mode=0o700)
         state = {
             "kind": "sciplot_task", "version": 1, "task_dir": str(root),
             "created_at": datetime.now(timezone.utc).isoformat(),
             "request": request, "source_sha256": digest,
-            **({"source_hashes": source_hashes, "intent_revision": 1, "initial_request": deepcopy(request)} if source_hashes is not None else {}),
+            **({"source_hashes": source_hashes} if source_hashes is not None else {}),
+            **({"intent_revision": 1, "initial_request": deepcopy(request)} if "intent" in request else {}),
             "status": "running", "phase": "starting",
             **({"entry_intent": deepcopy(entry_intent)} if entry_intent is not None else {}),
             **({"defer_creation_export": True} if defer_creation_export else {}),
@@ -201,6 +204,11 @@ def _resume(root: Path, state: dict[str, Any], response: dict[str, Any], *, _pub
         from sciplot_core.task_semantic_creation import resume
 
         resume(root, state, response)
+        return
+    if "heatmap" in state["request"]:
+        if response != {"retry": True} or response.get("retry") is not True:
+            raise TaskControlError("invalid_task_response", "Retry the exact saved request or start a new task with corrected heatmap bindings.")
+        run_creation(root, state)
         return
     if state.get("defer_creation_export") is True and "prepared_creation" in state and response == {"retry": True}:
         from sciplot_core.task_prepared_creation import complete_prepared

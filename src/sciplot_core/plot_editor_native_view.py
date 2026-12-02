@@ -10,10 +10,11 @@ from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.veusz_worker.document_edit import loaded_native_document
 
 
-def open_plot_view(parent: QtWidgets.QMainWindow, path: Path, expected_sha: str) -> Any:
+def open_plot_view(parent: QtWidgets.QMainWindow, path: Path, expected_sha: str, *,
+                   exact_scalar_grid: bool = False) -> Any:
     if file_sha256(path) != expected_sha:
         raise ValueError("原生图已改变，请读取最新版本。")
-    with loaded_native_document(path) as document:
+    with loaded_native_document(path, exact_scalar_grid=exact_scalar_grid) as document:
         if file_sha256(path) != expected_sha:
             raise ValueError("加载时原生图已改变，请读取最新版本。")
         PlotWindow = import_module("veusz.windows.plotwindow").PlotWindow

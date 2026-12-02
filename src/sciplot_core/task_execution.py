@@ -65,7 +65,13 @@ def run_creation(root: Path, state: dict[str, Any]) -> None:
     from sciplot_core.task_semantic_creation import save_archive_task
 
     target = archive_task_target(state["request"])
-    if target and "managed_request" in state:
+    if target and ("managed_request" in state or "heatmap" in state["request"]):
+        if "managed_request" not in state:
+            from sciplot_core.task_bound_heatmap import build_archive_request
+
+            _phase(root, state, "planning")
+            state["managed_request"] = build_archive_request(state)
+            _phase(root, state, "creating")
         save_archive_task(root, state, target)
         return
     if not target and not require_available_output(state):

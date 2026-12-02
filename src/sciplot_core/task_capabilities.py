@@ -107,6 +107,12 @@ def task_capabilities(*, section: str | None = None, name: str | None = None,
                         "mean_sample_sd": ["color"], "mean_sample_sd_n": ["color"]},
                     "legend_columns_and_corners": "given_values_native_key_only; summaries retain existing fixed categorical legend",
                     "missing_values": "explicit_exclude_when_missing"},
+                "bound_heatmap": {"request_field": "heatmap", "source": "one_original_long_form_csv_or_tsv",
+                                  "coordinates": "exact_original_columns_and_regular_cell_centers",
+                                  "color_range": "observed_finite_min_max_or_explicit_limits",
+                                  "missing": "blank_z_and_unobserved_cells_stay_blank",
+                                  "target": "project_file_or_append_to_with_expected_generation",
+                                  "save_only": True},
                 "limitations": ["arbitrary categorical pivot", "row- or Metric-scoped unit inference", "mechanical curve-only figure set"],
             }
         return response

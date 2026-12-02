@@ -254,11 +254,11 @@ class PlotEditor(QtWidgets.QMainWindow):
             include_choices=self._choose_archive_figure and (target is None or session is not self._archive_session))
         if native is not None:
             assert seal is not None
-            self._view(native, seal)
+            self._view(native, seal, exact_scalar_grid=summary.get("exact_scalar_grid", False))
         return summary, native is not None
 
-    def _view(self, path: Path, expected_sha: str) -> None:
-        viewer = open_plot_view(self, path, expected_sha)
+    def _view(self, path: Path, expected_sha: str, *, exact_scalar_grid: bool = False) -> None:
+        viewer = open_plot_view(self, path, expected_sha, exact_scalar_grid=exact_scalar_grid)
         self._close_viewer()
         self.viewer = viewer
         self.body_layout.insertWidget(0, viewer, 1)

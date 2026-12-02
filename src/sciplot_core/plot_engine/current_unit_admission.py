@@ -7,6 +7,7 @@ from sciplot_core.plot_ir.figure_document import figure_spec, is_figure
 from sciplot_core.plot_transforms import ordered_nodes
 from sciplot_core.plot_transforms.unit_relations import requires_unit_context
 from sciplot_core.plot_document.requests import PatchRequest, admit_patch
+from sciplot_core.plot_document.bound_heatmap import BOUND_HEATMAP_RULE
 from sciplot_core.plot_document.prepared_tts import PREPARED_TTS_RULE
 from sciplot_core.plot_document.replicates import CATEGORICAL_OUTPUT_PREFIX, VALUES_RULE
 from sciplot_core.source_tables.read_session import with_table_reads
@@ -55,6 +56,12 @@ def admit_current_units(root: Path, document: dict[str, Any], *, previous: dict[
     require_inputs(document)
     science = document["scientific"]
     rule = science["provenance"]["managed"]["rule_id"]
+    if rule == BOUND_HEATMAP_RULE:
+        if previous is not None:
+            raise EngineError("bound_heatmap_science_edit_unsupported", "Create a new heatmap to change its source or grid.")
+        # Exact source-column identities and original units are checked by the
+        # bound resolver and compiler; this route admits no unit transforms.
+        return
     if rule in CATEGORICAL_OUTPUT_PREFIX:
         from .categorical_replicates import resolve_document_replicates
         from .categorical_values import resolve_document_values

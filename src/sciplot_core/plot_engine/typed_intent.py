@@ -69,7 +69,7 @@ def point_marker_targets(document: dict[str, Any], spec: dict[str, Any], *,
 
 def display_label_targets(spec: dict[str, Any]) -> list[str]:
     return [layer["id"] for view in spec["views"] for layer in view["layers"]
-            if layer["role"] == "measurement"]
+            if layer["role"] == "measurement" and all(mark["type"] != "scalar_grid" for mark in layer["marks"])]
 
 
 def intent_schema(*, standalone: bool = True) -> dict[str, Any]:

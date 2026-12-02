@@ -4,6 +4,7 @@ from pathlib import Path
 import re
 from typing import TYPE_CHECKING, Any
 
+from sciplot_core.plot_document.bound_heatmap import BOUND_HEATMAP_RULE
 from sciplot_core.plot_document.schema import figure_handoff_schema
 from sciplot_core.plot_document.validation import validate_wire
 from sciplot_core.plot_engine.cache_identity import build_key
@@ -101,6 +102,11 @@ def project_file_handoff(service: "ProjectApplication", path: Path, request: dic
         if ((document["plot_id"], document["revision"]) != (request["plot_id"], request["revision"])
                 or (expected_revision is not None and RevisionToken.of(document) != expected_revision)):
             raise EngineError("figure_handoff_revision_conflict", "Choose the exact current plot ID and revision from project.open.",
+                              action="project.open", **locator)
+        if (request["formats"] == ["editable_vsz"]
+                and document["scientific"]["provenance"]["managed"].get("rule_id") == BOUND_HEATMAP_RULE):
+            raise EngineError("figure_handoff_vsz_unverified",
+                              "Keep the .sciplot file to edit this heatmap. Independent VSZ export is not verified for its exact cell centers.",
                               action="project.open", **locator)
         root = owner.attachment.root
 
