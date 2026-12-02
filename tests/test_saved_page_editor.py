@@ -163,7 +163,7 @@ def test_saved_page_qt_fork_then_exact_preview_and_delivery(manuscript, tmp_path
                 seen = await _call(client, "sciplot_compose", {"request": request})
                 proof = await client.read_resource(seen["preview_resource"])
                 [resource] = proof.contents
-                assert resource.mimeType == "image/png"
+                assert resource.mime_type == "image/png"
                 assert sha256(b64decode(resource.blob, validate=True)).hexdigest() == seen["preview"]["sha256"]
                 return seen
 
