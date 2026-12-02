@@ -1,4 +1,4 @@
-"""One explicit shared archive for an otherwise ordinary set of scientific tasks."""
+"""One exact shared archive for independently admitted original scientific tasks."""
 
 from pathlib import Path
 from typing import Any
@@ -6,7 +6,7 @@ from typing import Any
 from sciplot_core.foundation.canonical_paths import canonical_path
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.plot_backends.figure_plan import capability_profile
-from sciplot_core.project_lifecycle.project_file_managed_group import append_managed_group, archive_group_member
+from sciplot_core.project_lifecycle.project_file_managed_group import ARCHIVE_GROUP_RULES, append_managed_group, archive_group_member
 from sciplot_core.project_lifecycle.project_file_summary import project_file_read_session
 from sciplot_core.studio_core.project_session import external_project_session
 from sciplot_core.task_errors import TaskControlError
@@ -24,10 +24,10 @@ def batch_target(request: dict[str, Any]) -> Path | None:
     if (len(targets) != len(children) or len(set(targets)) != 1 or "sample_style_preset" in request
             or any("presentation" in item for item in request["items"])
             or any("append_to" not in child or "intent" not in child
-                   or child["intent"].get("rule_id", "ordinary_xy") != "ordinary_xy" for child in children)
+                   or child["intent"].get("rule_id", "ordinary_xy") not in ARCHIVE_GROUP_RULES for child in children)
             or len({child["expected_generation"] for child in children}) != 1):
         raise TaskControlError("group_shared_archive_incompatible",
-                               "A shared archive batch requires only original ordinary XY appends to one file, all on its same reviewed generation.")
+                               "Batch supported original XY, DSC or FTIR appends to one file at the same reviewed generation.")
     # Public archive admission keeps the original locator, not a resolved alias.
     raw = Path(children[0]["append_to"]).expanduser().absolute()
     if any(Path(child["append_to"]).expanduser().absolute() != raw for child in children):

@@ -27,6 +27,10 @@ from .project_file import ProjectFileSaveUnconfirmed, ProjectFileSession, _path,
 from .project_file_summary import project_file_read_session
 
 
+# Per-rule group admission stays narrower than all standalone figure creation.
+ARCHIVE_GROUP_RULES = ("ordinary_xy", "dsc_curve", "ftir_spectrum")
+
+
 def _member_key(key: str, figure_id: str) -> str:
     return "group-member:" + digest([key, figure_id])
 
@@ -204,8 +208,9 @@ def append_managed_group(path: Path, *, project_id: str, expected_generation: st
                          catalog_names: dict[str, str] | None = None) -> dict[str, Any]:
     """Commit all independently admitted original figures to one existing file."""
     figure_ids = tuple(requests)
-    if not 2 <= len(requests) <= 32 or any(r.get("rule_id") != "ordinary_xy" for r in requests.values()):
-        raise EngineError("project_file_group_member_invalid", "One archive batch requires 2–32 ordinary XY figures.")
+    if not 2 <= len(requests) <= 32 or any(r.get("rule_id") not in ARCHIVE_GROUP_RULES for r in requests.values()):
+        raise EngineError("project_file_group_member_invalid", "One archive batch requires 2–32 supported original figures.",
+                          supported_rules=list(ARCHIVE_GROUP_RULES))
     key = "project-file-append-group:" + digest(group_key)
     identity = digest({"project_id": project_id, "expected_generation": expected_generation, "items": list(requests.items()),
                        **({"catalog_names": catalog_names} if catalog_names is not None else {})})

@@ -406,3 +406,175 @@ def test_same_archive_group_preserves_an_intervening_save(tmp_path, monkeypatch,
     with project_file_read_session(archive) as session:
         assert session.opened_generation == external["generation"]
         assert len(saved_project_file_entries(session)) == 2
+
+
+@pytest.fixture
+def mixed_archive_batch(tmp_path, monkeypatch, capsys):
+    from sciplot_core.cli import main
+
+    monkeypatch.setattr("platformdirs.user_state_path", lambda _: tmp_path / "state")
+
+    def invoke(*args, exit_code=0):
+        code = main([*map(str, args), "--json"])
+        payload = json.loads(capsys.readouterr().out)
+        assert code == exit_code, payload
+        return payload
+
+    raw = {name: tmp_path / f"{name}.csv" for name in ("DSC", "FTIR", "XY")}
+    raw["DSC"].write_text("Temperature,Heat Flow\nC,W/g\nCooling,Cooling\n66,-0.023\n61,0.008\n61,\n53,-0.016\n")
+    raw["FTIR"].write_text(
+        "Wavenumber,Absorbance,Wavenumber,Absorbance,Wavenumber,Absorbance\n"
+        "cm^-1,a.u.,cm^-1,a.u.,cm^-1,a.u.\nE3,E3,E0,E0,E2,E2\n"
+        "3800,0.11,3800,0.22,3800,0.33\n1200,0.12,1200,0.23,1200,0.34\n2800,0.13,2800,0.24,2800,0.35\n")
+    raw["XY"].write_text("Time,Mass\ns,%\nMonitor,Monitor\n1,45\n2,43\n3,40\n")
+    archive = tmp_path / "Mixed original measurements.sciplot"
+    # Seed the archive with EXACTLY the same DSC original. The new independent
+    # live group must still check that this physical source hasn't changed.
+    seed = invoke("task", "create", raw["DSC"], "--rule", "dsc_curve", "--x", "temperature", "--y", "heat_flow",
+                  "--project-file", archive, "--task-dir", tmp_path / "old")["result"]
+    intents = {"FTIR": {"rule_id": "ftir_spectrum", "x": {"quantity": "wavenumber", "direction": "descending"},
+                        "y": {"quantity": "absorbance"}},
+               "DSC": {"rule_id": "dsc_curve", "x": {"quantity": "temperature"}, "y": {"quantity": "heat_flow"}},
+               "XY": {"x": {"quantity": "time"}, "y": {"quantity": "mass"}}}
+    items = [{"id": name, "label": f"{name} original",
+              "request": {"version": 1, "action": "create", "sources": [str(raw[name])], "append_to": str(archive),
+                          "expected_generation": seed["generation"], "intent": intent,
+                          **({"choose_columns": True, "curve_display": "raw_overlay"} if name == "FTIR" else {})}}
+             for name, intent in intents.items()]
+    group = tmp_path / "mixed-group"
+    started = invoke("task", "group", "start", "--request",
+                     write(tmp_path / "mixed.json", {"version": 1, "title": "Actual raw group", "items": items}),
+                     "--group-dir", group)
+    assert started["counts"] == {"needs_input": 1, "running": 2} and not started["ordered_figures"], started
+    assert "saved" not in started["archive_batch"]
+    [reply] = started["next_step"]["responses_template"]
+    assert reply["item_id"] == "FTIR"
+    [d] = started["items"][0]["task"]["question"]["plan"]["decisions"]
+    assert d["field"] == "blocks"
+    b0, _, b2 = d["options"]
+    reply["response"]["choices"] = {"blocks": [b0, b2]}
+    return archive, seed, group, raw, reply, invoke
+
+
+@pytest.mark.comprehensive
+def test_mixed_original_group_reviews_ftir_and_saves_dsc_ftir_xy_in_one_generation(
+        mixed_archive_batch, tmp_path, monkeypatch):
+    import pymupdf
+
+    from sciplot_core.plot_ir.figure_document import figure_spec
+    from sciplot_core.project_lifecycle.project_file import ProjectFileSaveUnconfirmed, ProjectFileSession
+    from sciplot_core.project_lifecycle.project_file_summary import project_file_figure, project_file_read_session
+    from sciplot_core.task_groups import resume_group
+
+    archive, seed, group, raw, reply, cli = mixed_archive_batch
+    before = archive.read_bytes()
+    with project_file_read_session(archive) as session:
+        opening = session.store.snapshot()
+    wrong = {**reply, "response": {**reply["response"], "expected_question_id": "f" * 64}}
+    failure = cli("task", "group", "resume", group,
+                  "--responses", write(tmp_path / "wrong.json", [wrong]), exit_code=1)
+    assert failure["reason_code"] == "stale_task_question" and archive.read_bytes() == before
+
+    saves = []
+    real_save = ProjectFileSession.save
+
+    def save_then_lose_result(session, *, expected_generation):
+        receipt = real_save(session, expected_generation=expected_generation)
+        saves.append(receipt)
+        raise ProjectFileSaveUnconfirmed(receipt)
+
+    with monkeypatch.context() as already_saved:
+        already_saved.setattr(ProjectFileSession, "save", save_then_lose_result)
+        uncertain = resume_group(group, [reply])
+    approved = archive.read_bytes()
+    assert len(saves) == 1 and approved != before
+    assert uncertain["archive_batch"]["blocker"]["reason_code"] == "project_file_save_unconfirmed"
+    digests = {name: file_sha256(path) for name, path in raw.items()}
+    for path in raw.values():
+        path.unlink()
+    saved = cli("task", "group", "resume", group)
+    assert archive.read_bytes() == approved and saved["counts"] == {"complete": 3}
+    receipt = saved["archive_batch"]["saved"]
+    assert receipt["status"] == "already_saved" and receipt["generation"] == saves[0].generation
+    assert [figure["item_id"] for figure in saved["ordered_figures"]] == ["FTIR", "DSC", "XY"]
+    with project_file_read_session(archive) as session:
+        current = session.store.snapshot()
+        assert current["sequence"] == opening["sequence"] + 1
+        commands = set(current["commands"]) - set(opening["commands"])
+        assert len(commands) == 1 and next(iter(commands)).startswith("project-file-append-group:")
+
+    moved = archive.rename(tmp_path / "Reopened mixed originals.sciplot")
+    coordinates = {"FTIR": {"E3": ([3800., 1200., 2800.], [.11, .12, .13], "a.u."),
+                            "E2": ([3800., 1200., 2800.], [.33, .34, .35], "a.u.")},
+                   "DSC": {"Cooling": ([66., 61., 61., 53.], [-.023, .008, None, -.016], "W/g")},
+                   "XY": {"Monitor": ([1., 2., 3.], [45., 43., 40.], "%")}}
+    for result in saved["ordered_figures"]:
+        name, plot = result["item_id"], result["plot_id"]
+        opened = cli("plot", "open", moved, "--figure", plot, "--direct")
+        assert opened["project_id"] == seed["project_id"] and opened["revision"] == 0
+        with project_file_figure(moved, plot) as (_, _, doc):
+            spec = figure_spec(doc)
+            assert doc["scientific"]["provenance"]["managed"]["rule_id"] == {
+                "DSC": "dsc_curve", "FTIR": "ftir_spectrum", "XY": "ordinary_xy"}[name]
+            if name == "FTIR":
+                assert next(s for s in spec["scales"] if s["dimension"] == "x")["direction"] == "descending"
+        matched = {}
+        for layer, edit in opened["edit_targets"].items():
+            if edit["kind"] != "layer":
+                continue
+            trace = cli("plot", "open", moved, "--figure", plot, "--scope", "curve_trace", "--target-id", layer,
+                        "--point-start", 0, "--point-end", 4 if name == "DSC" else 3, "--direct")
+            x, y, unit = coordinates[name][trace["sample"]]
+            assert {trace["coordinates"][axis]["original"]["sha256"] for axis in ("x", "y")} == {digests[name]}
+            assert trace["coordinates"]["y"]["original"]["unit"] == unit
+            assert [sample["original"]["x"]["value"] for sample in trace["points"]] == x
+            assert [sample["original"]["y"]["value"] for sample in trace["points"]] == y
+            matched[trace["sample"]] = (x, y, unit)
+        assert matched == coordinates[name]
+        if name == "FTIR":
+            exported = cli("plot", "export", moved, "--plot-id", plot, "--revision", 0,
+                           "--revision-token", write(tmp_path / "token.json", opened["revision_token"]),
+                           "--output-dir", tmp_path / "actual-native-export", "--direct")
+            assert exported["status"] == "exported"
+            with pymupdf.open(exported["exports"][0]["path"]) as doc:
+                assert len(doc) == 1 and doc[0].get_drawings()
+                assert "Wavenumber" in doc[0].get_text() and "Absorbance" in doc[0].get_text()
+    assert moved.read_bytes() == approved
+
+
+@pytest.mark.parametrize("failure", ["archive_generation", "live_pin"])
+def test_mixed_original_group_never_substitutes_a_changed_live_source_or_overwrites_competitor(
+        mixed_archive_batch, tmp_path, monkeypatch, failure):
+    from sciplot_core import task_archive_group
+    from sciplot_core.project_lifecycle.project_file_summary import project_file_read_session
+
+    archive, seed, group, raw, reply, cli = mixed_archive_batch
+    if failure == "archive_generation":
+        competing = cli("task", "create", raw["XY"], "--x", "time", "--y", "mass", "--append-to", archive,
+                        "--expected-generation", seed["generation"], "--task-dir", tmp_path / "competing")["result"]
+        assert competing["generation"] != seed["generation"]
+        expected = "project_file_generation_conflict"
+    else:
+        real_publish = task_archive_group.append_managed_group
+
+        def change_live_pin_before_publication(*args, **kwargs):
+            # A completed plan and existing sealed source cannot substitute
+            # the old bytes for this changed physical original.
+            original = raw["DSC"].read_bytes()
+            raw["DSC"].write_bytes(original.replace(b"-0.023", b"-0.024"))
+            return real_publish(*args, **kwargs)
+
+        monkeypatch.setattr(task_archive_group, "append_managed_group", change_live_pin_before_publication)
+        expected = "semantic_attachment_source_unavailable"
+    with project_file_read_session(archive) as session:
+        winning = session.opened_generation
+    unchanged = archive.read_bytes()
+    # Return a blocked group rather than silently adopting a changed pin.
+    rejected = cli("task", "group", "resume", group,
+                   "--responses", write(tmp_path / "answer.json", [reply]))
+    batch, items = rejected["archive_batch"], rejected["items"]
+    assert batch["blocker"]["reason_code"] == expected, (batch, items)
+    assert "saved" not in batch and not rejected["ordered_figures"]
+    assert archive.read_bytes() == unchanged
+    with project_file_read_session(archive) as session:
+        assert session.opened_generation == winning

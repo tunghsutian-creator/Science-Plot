@@ -330,7 +330,9 @@ creation. To choose only named raw-overlay spectra,
 use the semantic JSON `task start` request (also accepted by daily MCP):
 `choose_columns: true`, `curve_display: "raw_overlay"` and the same FTIR
 coordinate intent. Inspect and confirm the exact block choices in that task
-before it saves. Ordinary archive batch ingestion remains ordinary XY only.
+before it saves. For one save across several ordinary XY, DSC or raw-overlay
+FTIR originals, use the exact same-file group route in
+[Advanced workflows](advanced-workflows.md#source-revisions-edits-and-related-tasks).
 
 For example, replace the paths and choices with the user's actual intent:
 
