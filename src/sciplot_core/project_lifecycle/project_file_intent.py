@@ -235,14 +235,17 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
     # The editor may already hold a verified read for this exact file. A
     # preview is read-only; apply always opens an independent write baseline.
     selected: AbstractContextManager[ProjectFileSession]
+    logical = False
     if (request["mode"] == "plan" and preview_session is not None
             and preview_session.path == path.expanduser().absolute() and preview_session.matches_path(path)):
         selected = nullcontext(preview_session)
     else:
-        selected = project_file_read_session(path)
+        logical = (request["mode"] == "plan" and request.get("property") == "axis.label" and "target_id" in request
+                   and expected_project_id is not None and expected_revision is not None)
+        selected = project_file_read_session(path, logical=logical)
     with selected as session, ExitStack() as approved:
         _require_project(session, expected_project_id)
-        owner, before = saved_project_file_figure(session, request["plot_id"], exact_plot_id=True)
+        owner, before = saved_project_file_figure(session, request["plot_id"], exact_plot_id=True, logical=logical)
         stack_style = possible_stack_style and bool(ftir_stack_layers(before, figure_spec(before)))
         legibility = _legibility_review(before, request)
         reviewed = viewport or peak or stack_style or scalar_color or legibility
