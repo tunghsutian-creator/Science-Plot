@@ -248,3 +248,81 @@ def test_unrelated_common_edit_preserves_existing_recovery_step(tmp_path, ready)
     assert result["next_step"] == reviewed["next_step"]
     assert result["recovery"]["idempotency_key"] == "edit-1"
     assert not entry.exists() and backend.native_writes == 0
+
+
+def _portable_common_fixture(tmp_path):
+    from sciplot_core.project_lifecycle.capabilities import COMPATIBILITY_CAPABILITIES
+    from sciplot_core.project_lifecycle.project_file_append import project_file_create_xy
+    from test_project_file_append import _ordinary_request
+
+    raw = tmp_path / "original.csv"
+    raw.write_text("Temperature,Heat Flow\nC,W/g\nRun A,Run A\n50,-0.025\n51,0.013\n52,0.11\n")
+    archive = tmp_path / "Figure.sciplot"
+    saved = project_file_create_xy(archive, _ordinary_request(raw), capabilities=COMPATIBILITY_CAPABILITIES)
+    return raw, archive, saved
+
+
+@pytest.mark.focused
+def test_common_archive_alias_is_the_same_exact_typed_plan_and_never_reserves_a_directory(
+    tmp_path, monkeypatch, capsys,
+):
+    from contextlib import closing, contextmanager
+
+    from sciplot_core.cli import main
+    from sciplot_core.plot_engine.service import PlotService
+    from sciplot_core.project_lifecycle import project_file_intent
+    from sciplot_core.task_common_archive_edits import project_file_read_session
+    from sciplot_core import task_common_archive_edits
+
+    raw, archive, saved = _portable_common_fixture(tmp_path)
+    original, before = raw.read_bytes(), archive.read_bytes()
+    raw.unlink()  # The shortcut must use the same portable fixture as direct intent.
+    entry = tmp_path / "stable entry"
+    with closing(PlotService()) as service:
+        opened = service.open(archive, saved["plot_id"])
+        [layer] = [key for key, row in opened["edit_targets"].items() if row["kind"] == "layer"]
+        calls = []
+
+        @contextmanager
+        def opened_archive(path, **kwargs):
+            calls.append(path)
+            with project_file_read_session(path, **kwargs) as session:
+                yield session
+
+        monkeypatch.setattr(task_common_archive_edits, "project_file_read_session", opened_archive)
+        monkeypatch.setattr(project_file_intent, "project_file_read_session", opened_archive)
+        monkeypatch.setattr(edits, "doctor_payload", lambda: pytest.fail("portable plan ran directory doctor"))
+        monkeypatch.setattr(edits, "read_edit_entry", lambda *_: pytest.fail("portable plan read a directory journal"))
+        assert main(["task", "edit", str(archive), "--figure", saved["plot_id"], "--task-dir", str(entry),
+                     "--rename-series", layer, "Rate A", "--json"]) == 0
+        quick = json.loads(capsys.readouterr().out)
+        assert calls == [archive] and not entry.exists()
+        archive_fields = {"plot_id", "base_revision", "expected_project_id", "expected_revision",
+                          "idempotency_key", "target_id", "property", "value"}
+        sealed = quick["apply_request"]
+        direct_request = {field: sealed[field] for field in archive_fields} | {"mode": "plan"}
+        direct = service.intent(archive, direct_request)
+        assert not direct["saved"] and not quick["saved"]
+        assert {field: direct["apply_request"][field] for field in archive_fields} == {
+            field: sealed[field] for field in archive_fields}
+        assert quick["status"] == direct["status"]
+        assert quick["next_step"] == {"action": "plot.intent", "plot": str(archive),
+                                     "request_field": "apply_request", "approval_required": True}
+        assert archive.read_bytes() == before and not entry.exists() and not raw.exists()
+    assert original.startswith(b"Temperature,Heat Flow")
+
+
+@pytest.mark.focused
+def test_common_archive_shortcut_rejects_nonmatching_options_before_touching_any_state(tmp_path, monkeypatch):
+    from sciplot_core import task_common_archive_edits
+
+    path = tmp_path / "not-opened.sciplot"
+    lost = tmp_path / "do not reserve"
+    monkeypatch.setattr(task_common_archive_edits, "project_file_read_session", lambda *_: pytest.fail("opened unsupported input"))
+    monkeypatch.setattr(edits, "doctor_payload", lambda: pytest.fail("queried unsupported input"))
+    with pytest.raises(EngineError) as caught:
+        edit_task(path, task_dir=lost, legend_position=[0.8, 0.9], series_labels={"literal": "Prepared"})
+    assert caught.value.reason_code == "common_edit_unavailable"
+    assert caught.value.repair["fields"] == ["legend_position"]
+    assert caught.value.repair["request_executed"] is False
+    assert not list(tmp_path.iterdir())
