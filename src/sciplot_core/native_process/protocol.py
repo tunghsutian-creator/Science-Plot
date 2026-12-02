@@ -49,7 +49,8 @@ def validate_request(value: dict[str, Any]) -> tuple[str, list[str]]:
     if argv[0] == "portable-snapshot":
         # Snapshots use selected physical files, never an inherited project binding.
         if ("project_runtime" in value or not (
-                len(argv) == 8 and argv[1] == "save" and argv[4] == "--imports" and argv[6] == "--expected-sha256"
+                len(argv) >= 8 and argv[1] == "save" and argv[4] == "--imports" and argv[6] == "--expected-sha256"
+                and argv[8:] in ([], ["--independent"])
                 or len(argv) == 5 and argv[1] == "inspect" and argv[3] == "--expected-sha256")):
             raise ValueError("Portable snapshots require one explicit sealed native operation.")
     if argv[0] == "render-panel-pdf" and len(argv) != 3:

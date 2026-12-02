@@ -90,6 +90,8 @@ def test_request_budget_and_unsafe_commands_fail_without_starting_a_process(work
     for argv in (["migrate-unit-labels", "/canonical.vsz"], ["save-spec", "/canonical.vsz", "/spec"],
                  ["portable-snapshot", "inspect", "unsealed.vsz"],
                  ["portable-snapshot", "save", "x.vsz", "y.vsz", "--imports", "imports"],
+                 ["portable-snapshot", "save", "x.vsz", "y.vsz", "--imports", "d", "--expected-sha256", "hash", "--other"],
+                 ["portable-snapshot", "inspect", "x.vsz", "--expected-sha256", "hash", "--independent"],
                  ["audit-documents", "x" * 9000]):
         with pytest.raises(ValueError):
             worker.run([*command()[:3], *argv])
