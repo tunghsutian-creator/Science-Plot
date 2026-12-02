@@ -132,6 +132,9 @@ NATIVE_PROJECT_CONSUMERS = (
 
 NATIVE_PROJECT_COMMAND_TESTS = (
     "tests/test_project_file_add_series.py",
+    "tests/test_project_file_grouped_series_plan.py",
+    "tests/test_reviewed_project_file_series.py",
+    "tests/test_project_file_original_xy_source_data.py",
     "tests/test_project_file_save_as.py",
     "tests/test_project_file_saved_work_history.py",
     "tests/test_project_file_page_fork_plan.py",
