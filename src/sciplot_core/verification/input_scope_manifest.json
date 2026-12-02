@@ -10089,7 +10089,22 @@
         "tests/test_curated_mechanical_workbooks.py::test_bad_flexural_quantity_sheet_or_units_never_resolve[yield-mechanical_source_contract_invalid-not yield]",
         "tests/test_curated_mechanical_workbooks.py::test_curated_flexural_exact_original_cells_retain_gap_and_independent_specimens",
         "tests/test_flexural_archive_creation.py::test_flexural_review_rejects_wrong_question_cancel_and_corrupted_source",
-        "tests/test_flexural_native_archive.py::test_box_summary_includes_literal_fences_and_keeps_the_observed_extent"
+        "tests/test_flexural_native_archive.py::test_box_summary_includes_literal_fences_and_keeps_the_observed_extent",
+        "tests/test_categorical_selected_rows.py::test_legacy_planner_reuses_its_admitted_rows_for_count_disclosure",
+        "tests/test_categorical_selected_rows.py::test_one_index_projects_selected_group_values_disclosure_and_raw_cells",
+        "tests/test_segmented_summary_legend.py::test_grouped_bar_rectangles_still_refuse_hidden_zero_or_invalid_axes[x-limits3-log]",
+        "tests/test_segmented_summary_legend.py::test_grouped_bar_rectangles_still_refuse_hidden_zero_or_invalid_axes[x-limits5-linear]",
+        "tests/test_segmented_summary_legend.py::test_grouped_bar_rectangles_still_refuse_hidden_zero_or_invalid_axes[x-limits7-linear]",
+        "tests/test_segmented_summary_legend.py::test_grouped_bar_rectangles_still_refuse_hidden_zero_or_invalid_axes[y-limits0-linear]",
+        "tests/test_segmented_summary_legend.py::test_grouped_bar_rectangles_still_refuse_hidden_zero_or_invalid_axes[y-limits1-linear]",
+        "tests/test_segmented_summary_legend.py::test_grouped_bar_rectangles_still_refuse_hidden_zero_or_invalid_axes[y-limits2-log]",
+        "tests/test_segmented_summary_legend.py::test_grouped_bar_rectangles_still_refuse_hidden_zero_or_invalid_axes[y-limits4-linear]",
+        "tests/test_segmented_summary_legend.py::test_grouped_bar_rectangles_still_refuse_hidden_zero_or_invalid_axes[y-limits6-linear]",
+        "tests/test_segmented_summary_legend.py::test_grouped_bar_rectangles_use_signed_bounds_at_a_visible_zero[negative]",
+        "tests/test_segmented_summary_legend.py::test_grouped_bar_rectangles_use_signed_bounds_at_a_visible_zero[positive_whisker]",
+        "tests/test_segmented_summary_legend.py::test_grouped_bar_rectangles_use_signed_bounds_at_a_visible_zero[reversed]",
+        "tests/test_segmented_summary_legend.py::test_grouped_bar_rectangles_use_signed_bounds_at_a_visible_zero[signed]",
+        "tests/test_segmented_summary_legend.py::test_grouped_bar_rectangles_use_signed_bounds_at_a_visible_zero[zero_top]"
       ],
       "comprehensive": [
         "tests/test_annotation_operations_native.py::test_initial_crop_can_be_reviewed_and_exported_without_regeneration",
@@ -10727,7 +10742,16 @@
         "tests/test_flexural_archive_creation.py::test_reviewed_flexural_creation_saves_one_atomic_group_and_recovers_without_workbooks",
         "tests/test_flexural_native_archive.py::test_flexural_archive_native_gap_and_box_fences",
         "tests/test_project_file_flexural_editor.py::test_reviewed_flexural_archive_uses_one_native_chooser_and_exact_daily_delivery",
-        "tests/test_project_file_flexural_source_data.py::test_exact_curated_flexural_native_deliveries_share_their_sparse_sealed_witness"
+        "tests/test_project_file_flexural_source_data.py::test_exact_curated_flexural_native_deliveries_share_their_sparse_sealed_witness",
+        "tests/test_categorical_selected_rows.py::test_public_omitted_sample_does_not_block_native_but_absent_or_selected_identity_does",
+        "tests/test_project_file_grouped_editor.py::test_moved_native_group_inspection_and_daily_selected_package[10-120]",
+        "tests/test_project_file_grouped_editor.py::test_moved_native_group_inspection_and_daily_selected_package[2-4]",
+        "tests/test_project_file_grouped_replicates.py::test_grouped_replicates_query_is_projected_only_for_one_exact_group[scale]",
+        "tests/test_project_file_grouped_replicates.py::test_grouped_replicates_query_is_projected_only_for_one_exact_group[small]",
+        "tests/test_project_file_grouped_replicates.py::test_public_grouped_replicates_cli_and_daily_preserve_historical_revision",
+        "tests/test_project_file_replicate_source_data.py::test_selected_grouped_native_and_paper_share_exact_offline_replicates",
+        "tests/test_segmented_summary_legend_native.py::test_public_signed_grouped_bars_keep_native_zero_fills_and_sd[10]",
+        "tests/test_segmented_summary_legend_native.py::test_public_signed_grouped_bars_keep_native_zero_fills_and_sd[2]"
       ]
     },
     "private": {
