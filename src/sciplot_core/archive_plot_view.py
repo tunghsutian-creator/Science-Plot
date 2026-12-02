@@ -77,12 +77,6 @@ def _require_project(expected: str | None, actual: str) -> None:
         raise ValueError("这个路径上的项目已被替换。请关闭窗口，再打开要编辑的项目。")
 
 
-def _standalone_source_delivery(document: dict[str, Any]) -> bool:
-    from sciplot_core.panel_assembly.archive_source_data import supports_figure_source_data
-
-    return supports_figure_source_data(document, standalone=True)
-
-
 def archive_plot_view(service: PlotService, session: ProjectFileSession, figure_id: str | None, *,
                       expected_project_id: str | None,
                       include_choices: bool = True) -> tuple[dict[str, Any], Path | None, str | None]:
@@ -128,6 +122,7 @@ def archive_plot_view(service: PlotService, session: ProjectFileSession, figure_
                             for mark in layer["marks"])
     summary = _summarize(session, document)
     from sciplot_core.panel_assembly.archive_flexural_rows import flexural_source_role
+    from sciplot_core.panel_assembly.archive_source_data import supports_figure_source_data
 
     flexural = flexural_source_role(document, spec, [layer for view in spec["views"] for layer in view["layers"]
                                                      if layer.get("visible", True)])
@@ -138,7 +133,7 @@ def archive_plot_view(service: PlotService, session: ProjectFileSession, figure_
             **{key: summary[key] for key in ("stress_relaxation_report", "curve_trace_targets", "frequency_terminal_report", "grouped_replicate_report")
                if key in summary},
             "axis_ticks": ticks, "domain_semantics": spec.get("domain_semantics"), "native_export_view": view,
-            "supports_figure_source_data": _standalone_source_delivery(document),
+            "supports_figure_source_data": supports_figure_source_data(document),
             **({"flexural_source_role": flexural} if flexural else {}),
             **({"exact_scalar_grid": True} if exact_scalar_grid else {})}, native, build["document_sha256"])
 

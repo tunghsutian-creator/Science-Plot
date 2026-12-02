@@ -208,16 +208,16 @@ def _visible_layers(views: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [layer for view in views for layer in view["layers"] if layer.get("visible", True)]
 
 
-def supports_figure_source_data(document: dict[str, Any], *, standalone: bool = False) -> bool:
-    """Admit named curves whose selected mapped values are exactly the plotted values."""
+def supports_figure_source_data(document: dict[str, Any]) -> bool:
+    """Whether a saved figure can offer selected, PDF-bound Source Data."""
     spec = figure_spec(document)
     views = spec["views"]
     layers = _visible_layers(views)
     provenance = document["scientific"]["provenance"]
     rule = provenance["managed"].get("rule_id")
     known = rule in {"dsc_curve", "ftir_spectrum"} or rule == RELAXATION and RELAXATION_EVIDENCE in provenance
-    frequency = standalone and len(views) == 1 and frequency_source_metric(document, spec, layers) is not None
-    if standalone and (flexural_source_role(document, spec, layers) or replicate_source_targets(document, spec)):
+    frequency = len(views) == 1 and frequency_source_metric(document, spec, layers) is not None
+    if flexural_source_role(document, spec, layers) or replicate_source_targets(document, spec):
         return True
     return ((known or frequency) and bool(layers) and all("display_stack" not in view for view in views)
             and all(layer["role"] == "measurement" and layer["marks"] and all(
@@ -225,8 +225,8 @@ def supports_figure_source_data(document: dict[str, Any], *, standalone: bool = 
                     for layer in layers))
 
 
-def require_figure_source_data(document: dict[str, Any], *, standalone: bool = False) -> None:
-    if not supports_figure_source_data(document, standalone=standalone):
+def require_figure_source_data(document: dict[str, Any]) -> None:
+    if not supports_figure_source_data(document):
         raise EngineError("figure_handoff_source_data_unsupported",
                           "Selected Source Data needs a supported archived figure and retained exact evidence. "
                           "Use the existing plotted CSV or supported saved-page evidence for other figures.")
