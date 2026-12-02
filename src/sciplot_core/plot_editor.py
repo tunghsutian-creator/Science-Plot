@@ -75,7 +75,7 @@ class PlotEditor(QtWidgets.QMainWindow):
                 archive_history_action(self, plot, self.status, lambda: self.summary if self.archive_request is None else {},
                                        service=service, save=self._save_archive)
                 self.destroyed.connect(service.close)
-                self.pages_button = paper_pages_button(self, plot, self._source_project, self.refresh_on_reopen)
+                self.pages_button = paper_pages_button(self, plot, self._source_project, self.refresh_on_reopen, self.status)
                 self.body_layout.addWidget(self.pages_button)
                 self.body_layout.addWidget(source_workbench_button(
                     self, plot, self.status, self._source_project, self._archive_saved, self._show_archive_unconfirmed))

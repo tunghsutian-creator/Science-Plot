@@ -242,6 +242,7 @@ def test_qt_reviews_one_mixed_paper_page_and_publishes_approved_bytes(tmp_path, 
         before = archive.read_bytes()
         click(w.pages_button)
         assert app.activeModalWidget() is None and w.label.isModified() and archive.read_bytes() == before
+        assert "请先处理当前图的草稿" in w.status.text()
         w.label.setModified(False)
         schedule(paper_actions)
         click(w.pages_button)
@@ -261,8 +262,8 @@ def test_qt_reviews_one_mixed_paper_page_and_publishes_approved_bytes(tmp_path, 
         assert len(page.get_drawings()) > 20 and "Heat Flow" in page.get_text() and "Wavenumber" in page.get_text()
         [microscopy] = page.get_images()
         assert microscopy[2:4] == (76, 46)
-        assert set(Image.open(BytesIO(document.extract_image(microscopy[0])["image"])).getdata()) == {
-            (240, 119, 23), (14, 100, 210)}
+        with Image.open(BytesIO(document.extract_image(microscopy[0])["image"])) as decoded:
+            assert decoded.convert("RGB").tobytes() == (bytes((240, 119, 23)) * 38 + bytes((14, 100, 210)) * 38) * 46
     with Image.open(tiff_file) as raster:
         assert raster.info["dpi"] == (300, 300) and raster.size == (2457, 1867)
     with source_file.open(newline="") as stream:

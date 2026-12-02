@@ -30,7 +30,7 @@ _SOURCE_CHANGES = {"missing": "原图缺失", "scientific": "科研数据或定�
 
 
 def paper_pages_button(parent: QtWidgets.QWidget, path: Path, project_id: Callable[[], str | None],
-                       refresh_original: Callable[[], None]) -> QtWidgets.QPushButton:
+                       refresh_original: Callable[[], None], status: QtWidgets.QLabel) -> QtWidgets.QPushButton:
     def open_pages() -> None:
         identity = project_id()
         if identity is not None:
@@ -38,6 +38,8 @@ def paper_pages_button(parent: QtWidgets.QWidget, path: Path, project_id: Callab
             dialog.exec()
             dialog.deleteLater()
             refresh_original()
+        else:
+            status.setText("请先处理当前图的草稿或待确认的保存，再打开稿件版面。")
 
     button = QtWidgets.QPushButton("查看稿件版面…", parent)
     button.clicked.connect(open_pages)

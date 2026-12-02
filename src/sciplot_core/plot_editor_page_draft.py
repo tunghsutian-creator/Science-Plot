@@ -7,6 +7,7 @@ from subprocess import SubprocessError
 from typing import Any
 from uuid import uuid4
 
+from PIL.Image import DecompressionBombError
 from PyQt6 import QtCore, QtWidgets
 
 from sciplot_core.panel_assembly.archive_assets import MAX_ASSET_BYTES, image_dimensions, supports_archive_asset_crop
@@ -199,7 +200,7 @@ class PageDraft(QtWidgets.QDialog):
             source = stable_file_snapshot(target, label="panel image", max_bytes=MAX_ASSET_BYTES)
             media, width, height = image_dimensions(source["bytes"], pdf=False, max_pixels=40_000_000,
                                                      require_display=True)
-        except (OSError, ValueError, RuntimeError) as exc:
+        except (OSError, ValueError, RuntimeError, DecompressionBombError) as exc:
             self.status.setText(f"未加入照片：{exc}")
             return
         doi = QtWidgets.QLineEdit()
