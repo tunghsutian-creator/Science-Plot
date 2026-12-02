@@ -275,6 +275,19 @@ def test_catalogue_style_cohort_reviews_native_images_then_exports_exact_mixed_s
             publish.trigger()
             assert output.is_dir(), window.status.text()
             _native_output(output, saved, {sample: look[sample] for sample in actual if sample in look})
+
+            def inspect_editor(draft):
+                target = actual["E0"]["id"]
+                draft.target.setCurrentIndex(draft.target.findData(target))
+                draft.prop.setCurrentIndex(draft.prop.findData("style.point.color"))
+                assert draft.value.text().lower() == look["E0"]["point_color"].lower()
+                draft.prop.setCurrentIndex(draft.prop.findData("style.line.color"))
+                assert draft.value.text().lower() == look["E0"]["line_color"].lower()
+                click(draft.close_draft)
+
+            callback(inspect_editor)
+            click(window.presentation)
+            assert not errors, errors
         page = compose({"action": "archive-inspect", "project_file": str(archive), "page_id": "page-proof"})
         assert page["panels"][0]["source"]["binding"]["revision"] == before["dsc"]["revision"]
         assert archive.read_bytes() == after_reply_loss

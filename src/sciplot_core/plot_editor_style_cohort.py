@@ -17,7 +17,6 @@ from sciplot_core.project_lifecycle.project_file_summary import (
 )
 
 _OPERATION_ERRORS = (ValueError, OSError, RuntimeError, SubprocessError)
-_PREVIEW_ERRORS = (*_OPERATION_ERRORS, KeyError)
 _ACCEPTED = QtWidgets.QDialog.DialogCode.Accepted
 SavePending = Callable[[dict[str, Any]], None]
 
@@ -47,12 +46,12 @@ class CohortReview(QtWidgets.QDialog):
     """Native before/after panes for one frozen plan; not a writer."""
 
     def __init__(self, parent: QtWidgets.QWidget, plan: dict[str, Any], labels: dict[str, str],
-                 preview: Callable[[str], dict[str, Any]]) -> None:
+                 previews: dict[str, tuple[QtGui.QPixmap, QtGui.QPixmap]]) -> None:
         super().__init__(parent)
         self.setWindowTitle("核对所选图的样式")
         self.resize(980, 640)
-        self._plan, self._labels, self._preview = plan, labels, preview
-        self._reviewed: dict[str, list[QtGui.QPixmap]] = {}
+        self._plan, self._labels, self._previews = plan, labels, previews
+        self._reviewed: set[str] = set()
         self._changed = {row["plot_id"] for row in plan["targets"] if row["changes"]}
         layout = QtWidgets.QVBoxLayout(self)
         self.choices = QtWidgets.QComboBox()
@@ -124,19 +123,10 @@ class CohortReview(QtWidgets.QDialog):
         self.after.clear()
         self.feedback.setText("")
         if plot_id in self._changed:
-            if plot_id not in self._reviewed:
-                try:
-                    pair = self._preview(plot_id)
-                    self._reviewed[plot_id] = [archive_review_image(pair[field]).scaled(
-                        425, 330, QtCore.Qt.AspectRatioMode.KeepAspectRatio,
-                        QtCore.Qt.TransformationMode.SmoothTransformation) for field in ("before_preview", "preview")]
-                except _PREVIEW_ERRORS as error:
-                    self.save.setEnabled(False)
-                    self.feedback.setText(f"未能读取本图的核对预览，未保存：{error}")
-                    return
-            for pane, image in zip((self.before, self.after), self._reviewed[plot_id], strict=True):
+            for pane, image in zip((self.before, self.after), self._previews[plot_id], strict=True):
                 pane.setPixmap(image)
-        remaining = len(self._changed - self._reviewed.keys())
+            self._reviewed.add(plot_id)
+        remaining = len(self._changed - self._reviewed)
         self.save.setEnabled(remaining == 0)
         self.feedback.setText(f"还需核对 {remaining} 张变化的图。" if remaining else
                               "全部已核对。保存只改变所选图的这些样式，不改原始数据或版面绑定。")
@@ -148,13 +138,23 @@ def apply_catalogue_styles(parent: QtWidgets.QWidget, path: Path, record: dict[s
     from sciplot_core.project_lifecycle.project_file_style_cohort import project_file_style_cohort
 
     request = catalogue_cohort_request(path, record, donor, plots, skip_unmatched=skip_unmatched)
-    plan = project_file_style_cohort(path, request)
+    previews: dict[str, tuple[QtGui.QPixmap, QtGui.QPixmap]] = {}
+
+    def thumbnail(sealed: dict[str, Any]) -> QtGui.QPixmap:
+        return archive_review_image(sealed).scaled(425, 330, QtCore.Qt.AspectRatioMode.KeepAspectRatio,
+                                                  QtCore.Qt.TransformationMode.SmoothTransformation)
+
+    def receive_preview(plot_id: str, before: dict[str, Any], after: dict[str, Any]) -> None:
+        previews[plot_id] = thumbnail(before), thumbnail(after)
+
+    plan = project_file_style_cohort(path, request, preview_sink=receive_preview)
     if plan["status"] == "no_change":
         return False, "这组图的样式不需要更新。"
     approval = plan["apply_request"]
     labels = {row["plot_id"]: row["name"] or row["label"] for row in record["items"]}
-    review = CohortReview(parent, plan, labels, lambda plot_id: project_file_style_cohort(
-        path, {"mode": "preview", "approval": approval, "plot_id": plot_id}))
+    if set(previews) != {row["plot_id"] for row in plan["targets"] if row["changes"]}:
+        raise ValueError("核对图不完整，未保存任何图。")
+    review = CohortReview(parent, plan, labels, previews)
     review.load_preview()
     try:
         if review.exec() != _ACCEPTED:

@@ -89,6 +89,13 @@ class CatalogDialog(QtWidgets.QDialog):
             finished, self.outcome = apply_catalogue_styles(
                 self, self.path, self.record, self.donor.currentData(), self.selected_plot_ids(),
                 skip_unmatched=self.skip_styles.isChecked(), pending=self._pending)
+        except EngineError as error:
+            if error.reason_code == "style_recipe_sample_missing":
+                sample = error.repair["sample"]
+                self.feedback.setText(f"未保存样式：来源没有样品「{sample}」的匹配曲线。可明确选择保留这条曲线。")
+            else:
+                self.feedback.setText(f"未保存样式：{error}")
+            return
         except (ValueError, OSError, RuntimeError, SubprocessError) as error:
             self.feedback.setText(f"未保存样式：{error}")
             return
