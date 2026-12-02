@@ -13,7 +13,6 @@ from time import perf_counter, time_ns
 
 import pytest
 
-from sciplot_core._paths import REPO_ROOT
 from sciplot_core.delivery.package_validation import verify_delivery_package
 from sciplot_core.delivery.package_transaction import _package_snapshot, _relocate_record
 from sciplot_core.delivery_identity import DELIVERY_IDENTITY, read_delivery_binding
@@ -284,6 +283,7 @@ def test_registered_legacy_delivery_survives_real_producers_cold_reopen_and_bund
         raise
     finally:
         record.update(phases=phases, total_seconds=perf_counter() - started)
-        output = Path(os.environ.get("SCIPLOT_DELIVERY_PROOF_DIR", str(REPO_ROOT / ".tmp_verify/delivery-history-proof")))
-        output.mkdir(parents=True, exist_ok=True)
-        (output / f"native-{time_ns()}.json").write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n")
+        if proof_directory := os.environ.get("SCIPLOT_DELIVERY_PROOF_DIR"):
+            output = Path(proof_directory)
+            output.mkdir(parents=True, exist_ok=True)
+            (output / f"native-{time_ns()}.json").write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n")
