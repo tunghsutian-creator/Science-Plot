@@ -106,7 +106,7 @@ def discovery_tool(tool: Tool) -> Tool:
     if tool.name == "sciplot_plot_export":
         return tool.model_copy(update={
             "description": ("Export the selected figure without changing its project. For .sciplot use project_open's "
-                            "exact revision token; for saved history use plot_resume's receipt. Archived DSC, FTIR or stress-relaxation can "
+                            "exact revision token; for saved history use plot_resume's receipt. Eligible archived curves, including FTIR stacks, can "
                             "deliver PDF, optional 300 dpi TIFF and only the rows it uses. Directory paper bundles use plot_deliver."),
         })
     contract = _DAILY_CONTRACTS.get(tool.name)

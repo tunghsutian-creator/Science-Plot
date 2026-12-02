@@ -333,7 +333,9 @@ selected spectra, explicitly set `curve_display: "stacked_offset"`. Omit it
 for raw overlay. The stack accepts one shared measured response and unit;
 it does not normalize or change the original values. Confirm the exact
 blocks and gaps before save. A plot-open curve trace distinguishes measured
-values from the drawn stack positions; PDF-bound Source Data retains both. For DMA use
+values from the drawn stack positions; PDF-bound Source Data retains both.
+
+For DMA use
 `dma_temperature_sweep`, X `temperature` (measured absolute temperature, not
 the ramp rate or nominal schedule) and Y `storage_modulus`. Include the rule ID
 in the original-sheet source lookup to get the measured pairs. Review each
