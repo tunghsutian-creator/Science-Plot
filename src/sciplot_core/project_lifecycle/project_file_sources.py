@@ -28,6 +28,7 @@ def project_file_sources_schema() -> dict[str, Any]:
     table = {**identity, "sheet": {"type": ["string", "null"], "minLength": 1}}
     bounds = {"row_start": {"type": "integer", "minimum": 0}, "row_end": {"type": "integer", "minimum": 1}}
     return {"oneOf": [closed({}, []), closed(identity, list(identity)),
+                      closed({**identity, "usage": {"const": True}}),
                       closed(table, list(table)), closed({**table, **bounds}, [*table, *bounds])]}
 
 
@@ -66,6 +67,16 @@ def inspect_project_file_sources(path: Path, request: dict[str, Any]) -> dict[st
                        for version, entry in sorted(versions.items())]
             return {**common, "sources": sources}
         identity, version = request["source_id"], request["sha256"]
+        if request.get("usage"):
+            from .project_file_source_usage import project_source_usage
+
+            entry = _sources(session).get(identity, {}).get(version)
+            if entry is None:
+                raise EngineError("project_file_source_not_found", "Choose one exact source version listed in this project.")
+            literal = _locator(entry)
+            matched, pages = project_source_usage(session, literal, version)
+            return {**common, "source_id": identity, "sha256": version, "file_name": literal.name,
+                    "uses": [usage for _, _, usage in matched], "page_bindings": pages}
         with archived_source(session, identity, version) as (literal, read_path):
             observed = _source_table_catalog(literal, version, read_path=read_path)
             if observed is None:

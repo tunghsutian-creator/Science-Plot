@@ -33,6 +33,15 @@ from .project_file_summary import project_file_figure
 from .repository_router import ComposedProjectRepository
 
 def project_file_series_schema(*, replace: bool = False) -> dict[str, Any]:
+    single = _single_series_schema(replace=replace)
+    if not replace:
+        return single
+    from .project_file_source_correction import correction_schema
+
+    return {"oneOf": [single, correction_schema()]}
+
+
+def _single_series_schema(*, replace: bool) -> dict[str, Any]:
     string = {"type": "string", "minLength": 1}
     index = {"type": "integer", "minimum": 0}
     proof = {"type": "string", "pattern": "^[0-9a-f]{64}$"}
@@ -164,12 +173,40 @@ def _result(status: str, session: Any, document: dict[str, Any], generation: str
             **details}
 
 
+def apply_private_source_patch(owner: Any, before: dict[str, Any], patch: dict[str, Any], *,
+                               backend: PlotBackend, decide: Callable[[Path, dict[str, Any]], dict[str, Any]],
+                               sealed: dict[tuple[str, str], Path] | None = None) -> dict[str, Any]:
+    """Run the existing scientific native owner, without writing a portable file."""
+    root = owner.attachment.root
+    with scientific_sources(owner, patch, sealed=sealed):
+        with owner.lease(root), admitted(root, "patch", patch):
+            prepared = execute_patch(root, patch, backend, defer_export=True)
+        edited = (decide(root, {"decision_id": prepared["decision_id"], "base_revision": before["revision"],
+                                "accept": True}) if prepared.get("status") == "needs_review" else prepared)
+    if edited.get("status") != "complete":
+        raise EngineError("project_file_series_not_saved",
+                          "The series change did not pass native preview and commit; the file was not replaced.",
+                          native_error=(edited.get("error") or {}).get("reason_code"))
+    head = observe_plot_head(root, owner=owner)
+    if head is None or head["document"]["revision"] != before["revision"] + 1:
+        raise EngineError("project_file_series_not_saved", "The private transaction did not advance the selected figure by one revision.")
+    # This disposable derivative is evidence for the previous revision only.
+    owner.runtime_path(root / "export-cache.json").unlink(missing_ok=True)
+    result: dict[str, Any] = head["document"]
+    return result
+
+
 @with_table_reads
 def add_project_file_series(path: Path, request: dict[str, Any], *, repository: ProjectRepository,
                             capabilities: dict[str, Any] | None, backend: PlotBackend,
                             decide: Callable[[Path, dict[str, Any]], dict[str, Any]], replace: bool = False) -> dict[str, Any]:
     """Plan against exact source bytes, then save the audited scientific delta."""
     validate_wire(request, project_file_series_schema(replace=replace), code="project_file_series_invalid_request")
+    if replace and "shared_source" in request:
+        from .project_file_source_correction import correct_shared_source
+
+        return correct_shared_source(path, request, repository=repository, capabilities=capabilities,
+                                     backend=backend, decide=decide, apply_private=apply_private_source_patch)
     if "source" in request:
         request = {**request, "source": str(canonical_path(Path(request["source"])))}
     elif "source_sha256" in request and request["source_sha256"] != request["archived_source"]["sha256"]:
@@ -199,36 +236,15 @@ def add_project_file_series(path: Path, request: dict[str, Any], *, repository: 
                 with owner.lease(root), _series_source(session, owner, request) as (literal, sealed):
                     patch, plan_id, sha, selection = _patch(request, before, root, session.project_id, literal, sealed)
                 originals = {(str(literal), sha): sealed} if sealed is not None else None
-                with scientific_sources(owner, patch, sealed=originals):
-                    with owner.lease(root):
-                        if not apply:
-                            _, diff, _, _ = prepare_current_update(root, before, patch)
-                            return _result("ready", session, before, session.opened_generation, replace=replace, saved=False,
-                                           selection={**diff[0]["after"], **({"table_selection": selection,
-                                               "layer_id": request["replace_layer"], "x_column": request["x_column"],
-                                               "y_column": request["y_column"]} if replace else {})},
-                                           apply_request={**request, "mode": "apply", "plan_id": plan_id, "source_sha256": sha})
-                        # A confirmed exact source plan still requires the normal
-                        # native scientific audit before acceptance.
-                        with admitted(root, "patch", patch):
-                            prepared = execute_patch(root, patch, backend, defer_export=True)
-                    # The native owner may finish a same-locator refresh
-                    # directly after its audited preview. A full file
-                    # replacement can still require its separate decision.
-                    edited = (decide(root, {"decision_id": prepared["decision_id"],
-                                            "base_revision": before["revision"], "accept": True})
-                              if prepared.get("status") == "needs_review" else prepared)
-        if edited.get("status") != "complete":
-            raise EngineError("project_file_series_not_saved",
-                              "The series change did not pass native preview and commit; the file was not replaced.",
-                              native_error=(edited.get("error") or {}).get("reason_code"))
-        head = observe_plot_head(root, owner=owner)
-        if head is None or head["document"]["revision"] != before["revision"] + 1:
-            raise EngineError("project_file_series_not_saved", "The private transaction did not advance the selected figure by one revision.")
-        # The lease may materialize the prior archive's derivative locally.
-        # It is not evidence for this deferred revision; keep the historical
-        # Store member and remove only the disposable runtime copy.
-        owner.runtime_path(root / "export-cache.json").unlink(missing_ok=True)
+                if not apply:
+                    with scientific_sources(owner, patch, sealed=originals), owner.lease(root):
+                        _, diff, _, _ = prepare_current_update(root, before, patch)
+                    return _result("ready", session, before, session.opened_generation, replace=replace, saved=False,
+                                   selection={**diff[0]["after"], **({"table_selection": selection,
+                                       "layer_id": request["replace_layer"], "x_column": request["x_column"],
+                                       "y_column": request["y_column"]} if replace else {})},
+                                   apply_request={**request, "mode": "apply", "plan_id": plan_id, "source_sha256": sha})
+                saved = apply_private_source_patch(owner, before, patch, backend=backend, decide=decide, sealed=originals)
         generation = session.store.snapshot()["generation"]
         try:
             session.save(expected_generation=generation)
@@ -238,4 +254,4 @@ def add_project_file_series(path: Path, request: dict[str, Any], *, repository: 
         except (ProjectConflict, WriterLeaseBusy, WriterLeaseChanged) as exc:
             raise EngineError("project_file_save_conflict", "The project changed before save; this request did not replace it.",
                               action="inspect_project_file") from exc
-        return _result("saved", session, head["document"], generation, replace=replace, saved=True)
+        return _result("saved", session, saved, generation, replace=replace, saved=True)

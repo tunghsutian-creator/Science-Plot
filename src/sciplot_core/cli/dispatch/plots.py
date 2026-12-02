@@ -46,7 +46,16 @@ def dispatch_plot(args: Any, argv: list[str] | None = None) -> int | None:
         params["target"] = str(args.target.expanduser().absolute())
         if action == "append":
             params["expected_generation"] = args.expected_generation
+        elif action == "replace-series-source" and args.request is not None:
+            if args.apply or any(getattr(args, field) is not None for field in
+                                 ("plot_id", "revision", "expected_generation", "sheet", "x_column",
+                                  "y_column", "replace_layer", "plan_id", "source_sha256")):
+                raise ValueError("Use either the complete shared-source request or individual curve flags.")
+            params["request"] = _request(args.request)
         elif action in {"add-series", "replace-series-source"}:
+            if action == "replace-series-source" and any(getattr(args, field) is None for field in
+                    ("plot_id", "revision", "expected_generation", "x_column", "y_column", "replace_layer")):
+                raise ValueError("The individual source change requires the exact plot, revision, generation, layer and physical columns.")
             if args.archived_source is None:
                 source = {"source": str(args.source.expanduser().resolve())}
             else:

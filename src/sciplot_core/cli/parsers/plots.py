@@ -21,14 +21,18 @@ def register_plot_commands(subparsers: Any) -> None:
             origin.add_argument("source", type=Path, nargs="?", help="Exact original CSV, TSV or Excel file.")
             origin.add_argument("--archived-source", nargs=2, metavar=("SOURCE_ID", "SHA256"),
                                 help="Exact original version from project sources; no live source file required.")
-            action.add_argument("--plot-id", required=True, help="Exact plot ID from plot open.")
-            action.add_argument("--revision", type=int, required=True, help="Current plot revision from plot open.")
-            action.add_argument("--expected-generation", required=True, help="Current generation from plot open.")
+            manual = name == "add-series"
+            if not manual:
+                origin.add_argument("--request", type=Path, metavar="JSON_FILE",
+                                    help="Complete reviewed shared-source request; no individual curve flags.")
+            action.add_argument("--plot-id", required=manual, help="Exact plot ID from plot open.")
+            action.add_argument("--revision", type=int, required=manual, help="Current plot revision from plot open.")
+            action.add_argument("--expected-generation", required=manual, help="Current generation from plot open.")
             action.add_argument("--sheet", help="Exact worksheet title, needed when sheets are ambiguous.")
-            action.add_argument("--x-column", type=int, required=True, help="Zero-based physical X column index.")
-            action.add_argument("--y-column", type=int, required=True, help="Zero-based physical Y column index.")
+            action.add_argument("--x-column", type=int, required=manual, help="Zero-based physical X column index.")
+            action.add_argument("--y-column", type=int, required=manual, help="Zero-based physical Y column index.")
             if name == "replace-series-source":
-                action.add_argument("--layer-id", dest="replace_layer", required=True,
+                action.add_argument("--layer-id", dest="replace_layer",
                                     help="Exact current curve ID from plot open edit_targets; not a display alias.")
             else:
                 action.add_argument("--sample", required=True, help="Exact scientific sample label.")

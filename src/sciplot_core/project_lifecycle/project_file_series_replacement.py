@@ -140,12 +140,23 @@ def replacement_change(request: dict[str, Any], document: dict[str, Any], root: 
         raise EngineError("project_file_series_relayout_unsupported",
                           "Choose the same exact original worksheet, physical columns and row region. A layout remap is not a source revision.",
                           expected_selection=selection, expected_columns=columns)
+    return same_layout_source_change(document, source, list(columns.values()), facts, snapshot,
+                                     matches, literal=literal, read_path=read_path,
+                                     keep_locator="archived_source" in request), selection
+
+
+def same_layout_source_change(document: dict[str, Any], source: dict[str, Any], columns: list[int],
+                              facts: dict[str, Any], snapshot: dict[str, Any], matches: list[dict[str, Any]], *,
+                              literal: Path, read_path: Path | None, keep_locator: bool) -> dict[str, Any]:
+    """Preserve selected region, physical columns, metadata and source-revision semantics."""
+    source_id = source["source_id"]
+    selection = source["table_selection"]
     _require_same_instrument_interval(document, source, matches)
-    confirmations = _rebind_literal_test(source, matches, columns, snapshot["file_sha256"])
+    confirmations = _rebind_literal_test(source, matches, {str(i): i for i in columns}, snapshot["file_sha256"])
     replacement = select_table(snapshot, selection, confirmations, read_path=read_path)
     old_facts = facts[source_id]
     new_facts = {column["index"]: column for column in replacement["columns"]}
-    for index in columns.values():
+    for index in columns:
         observed = new_facts[index]
         if (observed["metadata_conflicts"]
                 or observed["raw_metadata"] != old_facts[f"column:{index}"]["raw_metadata"]):
@@ -155,7 +166,7 @@ def replacement_change(request: dict[str, Any], document: dict[str, Any], root: 
     target = "source:" + source_id
     value = source_value(document, target)
     version = snapshot["file_sha256"]
-    if "archived_source" in request and str(literal) == source["path"]:
+    if keep_locator and str(literal) == source["path"]:
         if version == source["sha256"]:
             raise EngineError("project_file_series_source_unchanged", "This is already the selected curve's original version.")
         # Rebind this exact original version; the source locator did not move.
@@ -165,4 +176,4 @@ def replacement_change(request: dict[str, Any], document: dict[str, Any], root: 
     value["bindings"][source_id]["metadata_confirmations"] = confirmations
     for item in value["unit_context_bindings"]:
         item.update(source_path=str(literal), source_sha256=value["sha256"])
-    return {"op": "set", "target": [target], "property": "source.sha256", "value": value}, selection
+    return {"op": "set", "target": [target], "property": "source.sha256", "value": value}

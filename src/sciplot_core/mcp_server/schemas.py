@@ -51,6 +51,10 @@ _DAILY_CONTRACTS: dict[str, tuple[str, dict[str, Any], str]] = {
         "request", {"type": "object", "required": ["version", "title", "out", "items"]},
         "Read paper_capabilities for the full closed request. From a .sciplot, copy the observed project and plot revision tokens and declare each item's label and formats in paper order.",
     ),
+    "sciplot_project_file_replace_series_source": (
+        "request", {"type": "object", "required": ["mode", "expected_generation"]},
+        "Plan one selected curve, or use shared_source with its exact source ID and SHA, expected project ID, new source and idempotency key. Review the complete cohort before applying its returned request unchanged.",
+    ),
     "sciplot_project_file_append": (
         "request",
         {"oneOf": [
@@ -175,11 +179,11 @@ def tool_definitions(profile: ToolProfile = "expert") -> list[Tool]:
     from sciplot_core.project_lifecycle.project_file_sources import project_file_sources_schema
     from sciplot_core.project_lifecycle.project_file_series import project_file_series_schema
 
-    add("project_file_sources", "Read sealed originals in a standalone .sciplot without rendering or saving. Use query {} for source IDs with hashes, source_id and sha256 for the original tables, then include sheet (null for CSV/TSV) to read physical blocks, columns and bounded original rows. If block_issue is present, original rows remain readable but no automatic append block was selected. Use returned source, table and block identifiers for project_file_append.",
+    add("project_file_sources", "Read sealed originals in a standalone .sciplot without rendering or saving. Use query {} for source IDs with hashes, source_id and sha256 for the original tables; usage true finds exact curves and page bindings. Include sheet (null for CSV/TSV) to read physical blocks, columns and bounded original rows. If block_issue is present, original rows remain readable but no automatic append block was selected. Use returned source, table and block identifiers for project_file_append.",
         {"target": semantic_path, "query": project_file_sources_schema()}, ["target", "query"], read_only=True)
     add("project_file_add_series", "Add one original XY curve within the exact saved .sciplot figure, not a second figure. Use plot ID, current revision and generation from project_open, plus either an absolute original source or an archived_source ID and SHA from project_file_sources, exact worksheet if needed, zero-based physical X/Y indices and sample. When physical blocks reuse the same columns, use a block_id from the returned block_choices or candidates on the selected sheet. First use mode plan; only send its exact apply_request when confirmed. Saves one revision and does not export.",
         {"target": semantic_path, "request": project_file_series_schema()}, ["target", "request"], idempotent=True, destructive=True)
-    add("project_file_replace_series_source", "Replace the original data file for one exact existing curve in a saved ordinary XY .sciplot. Use the curve's stable ID from project_open edit_targets as replace_layer, and the same physical sheet, column indices and row region. Use an absolute original source or an exact archived_source from project_file_sources. Shared sources, layout remaps and changed metadata are not implicit; other curves and figures are preserved. Plan first, then confirm only its exact apply_request. Does not export.",
+    add("project_file_replace_series_source", "Replace the original data file for one exact existing curve in a saved ordinary XY .sciplot. Use the curve's stable ID from project_open edit_targets as replace_layer, and the same physical sheet, column indices and row region. Use an absolute original source or an exact archived_source from project_file_sources. For all uses of one original, request shared_source and the exact current project identity/generation. Plan first and confirm only its exact apply_request. No layout remaps or implicit page changes. Does not export.",
         {"target": semantic_path, "request": project_file_series_schema(replace=True)}, ["target", "request"], idempotent=True, destructive=True)
     from sciplot_core.project_lifecycle.project_file_save_as import file_fork_selection_schema
 
