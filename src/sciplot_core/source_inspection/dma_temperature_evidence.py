@@ -24,10 +24,12 @@ def dma_temperature_candidate(frame: Any, *, source: Path, sheet: str | None,
             "action": "inspect_original_table", "source": str(source), "sheet": sheet,
             "message": "Use measured absolute temperature and exact storage-modulus columns with original units.",
         }) from exc
-    blocks, columns = [], []
+    blocks: list[dict[str, Any]] = []
+    columns: list[dict[str, Any]] = []
     for order, trace in enumerate(series):
         measured = trace.dma_temperature_measurement
         evidence = trace.diagnostics
+        assert measured is not None and evidence is not None  # established by the measured DMA reader
         header = evidence["source_header_row_index"]
         region = {"sheet": sheet, "header_rows": [header], "data_start_row": measured.start_row_index,
                   "data_end_row": measured.end_row_index}
