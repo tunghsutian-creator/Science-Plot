@@ -276,8 +276,7 @@ def confirm_archive_save(plot: Path, request: dict[str, Any], status: QtWidgets.
 
 
 def archive_export_actions(window: QtWidgets.QMainWindow, plot: Path, status: QtWidgets.QLabel,
-                           current: Callable[[], dict[str, Any]],
-                           saved: Callable[[], dict[str, Any] | None], *,
+                           current: Callable[[], dict[str, Any]], *,
                            service: PlotService) -> tuple[QtGui.QAction, QtGui.QAction, QtGui.QAction]:
     menu = window.menuBar().addMenu("文件")
 
@@ -288,8 +287,9 @@ def archive_export_actions(window: QtWidgets.QMainWindow, plot: Path, status: Qt
         action.setEnabled(False)
         if saved_revision:
             def show_when_confirmed() -> None:
-                if action.isEnabled() and action not in menu.actions():
+                if action.data() is not None and action not in menu.actions():
                     menu.addAction(action)
+                    action.setEnabled(True)
             action.changed.connect(show_when_confirmed)
         else:
             menu.addAction(action)
@@ -297,7 +297,7 @@ def archive_export_actions(window: QtWidgets.QMainWindow, plot: Path, status: Qt
         def export() -> None:
             if not action.isEnabled():
                 return
-            summary = saved() if saved_revision else current()
+            summary = action.data() if saved_revision else current()
             if summary is None:
                 return
             revision = (RevisionToken.from_payload(summary["revision_token"]) if saved_revision
@@ -324,8 +324,13 @@ def archive_export_actions(window: QtWidgets.QMainWindow, plot: Path, status: Qt
                 status.setText("未导出：目标文件已存在，请另选文件名。")
             except EngineError as exc:
                 if exc.reason_code in {"figure_handoff_revision_conflict", "project_file_identity_conflict"}:
-                    for export_action in (actions[2:] if saved_revision else actions[:2]):
-                        export_action.setEnabled(False)
+                    if saved_revision:
+                        action.setData(None)
+                        action.setEnabled(False)
+                        menu.removeAction(action)
+                    else:
+                        for export_action in actions[:2]:
+                            export_action.setEnabled(False)
                     status.setText("未导出：项目或图已更新。请读取最新版本。")
                 else:
                     status.setText(f"未导出：{exc}")

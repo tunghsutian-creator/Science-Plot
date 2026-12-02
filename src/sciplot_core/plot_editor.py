@@ -41,7 +41,6 @@ class PlotEditor(QtWidgets.QMainWindow):
         self._archive_lifetime = ExitStack()
         self.destroyed.connect(self._archive_lifetime.close)
         self.archive_request: dict[str, Any] | None = None
-        self.archive_receipt: dict[str, Any] | None = None
         self._presentation_draft: ArchivePresentationDraft | None = None
         self.socket_path = socket_path
         self.timeout = timeout
@@ -66,8 +65,7 @@ class PlotEditor(QtWidgets.QMainWindow):
         try:
             service = self._archive_service
             self.export_pdf, self.export_tiff, self.export_saved = (
-                archive_export_actions(self, plot, self.status, lambda: self.summary,
-                                       lambda: self.archive_receipt, service=service)
+                archive_export_actions(self, plot, self.status, lambda: self.summary, service=service)
                 if service is not None else (None, None, None))
             if service is not None:
                 self.destroyed.connect(service.close)
@@ -370,13 +368,10 @@ class PlotEditor(QtWidgets.QMainWindow):
         return True
 
     def _confirm_archive(self) -> None:
-        if self.archive_request is not None:
+        if self.archive_request is not None and self.export_saved is not None:
             receipt = confirm_archive_save(self.plot, self.archive_request, self.status)
             if receipt is not None:
-                self.archive_receipt = receipt
-                if self.export_saved is not None:
-                    self.export_saved.setText(f"导出已确认修订 r{receipt['revision']} PDF…")
-                    self.export_saved.setEnabled(True)
+                self.export_saved.setData(receipt)
                 self._archive_saved(receipt)
 
     def _show_archive_unconfirmed(self, pending: dict[str, Any]) -> None:
