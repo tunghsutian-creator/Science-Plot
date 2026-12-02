@@ -10643,7 +10643,10 @@
         "tests/test_project_file_source_capture.py::test_complete_workbook_and_csv_capture_is_one_generation_and_confirms_after_move",
         "tests/test_project_file_source_capture.py::test_source_identity_is_exact_same_bytes_noop_and_same_name_distinct_bytes_survive",
         "tests/test_project_file_source_editor.py::test_native_original_workbench_capture_offline_named_save_and_publication",
-        "tests/test_project_file_source_windows.py::test_archived_workbook_windows_reuse_one_parse_and_preserve_physical_cells"
+        "tests/test_project_file_source_windows.py::test_archived_workbook_windows_reuse_one_parse_and_preserve_physical_cells",
+        "tests/test_managed_delivery_data.py::test_archived_plotted_science_only_uses_exact_ir_and_never_starts_native",
+        "tests/test_project_file_catalogue_publication.py::test_catalogue_publication_uses_exact_order_and_same_native_paper_receipt",
+        "tests/test_task_papers_native.py::test_archive_paper_named_evidence_and_mixed_data_publish_once_after_aborted_stage"
       ]
     },
     "private": {
