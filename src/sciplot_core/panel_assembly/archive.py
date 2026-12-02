@@ -243,6 +243,9 @@ def compose_archive(request: dict[str, Any]) -> dict[str, Any]:
     action = request["action"]
     page_id = request.get("page_id", "default")
     with project_file_read_session(Path(request["project_file"])) as session:
+        expected_project_id = request.get("expected_project_id")
+        if expected_project_id is not None and session.project_id != expected_project_id:
+            raise AssemblyError("project_file_identity_conflict", "This path no longer contains the original project file.")
         generation = session.opened_generation
         files = session.store.observe_members(generation=generation, projection=False).selected["files"]
         members = page_members(files)

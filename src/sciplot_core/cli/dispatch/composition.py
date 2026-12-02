@@ -19,6 +19,8 @@ def _archive_request(args: Any) -> dict[str, Any]:
     request = {"action": args.compose_action, "project_file": str(args.project_file)}
     if getattr(args, "page", None) is not None:
         request["page_id"] = args.page
+    if getattr(args, "project_id", None) is not None:
+        request["expected_project_id"] = args.project_id
     if args.compose_action == "archive-save":
         spec = _json_argument(args.spec)
         if not isinstance(spec, dict) or set(spec) != {"grid", "panels"}:

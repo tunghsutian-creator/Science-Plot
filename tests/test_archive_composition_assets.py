@@ -52,6 +52,17 @@ def test_archive_asset_plans_embeds_once_moves_without_original_and_prunes(archi
         "width": 48, "height": 30, "media_type": "image/png", "sha256": source["binding"]["expected_sha256"]}}
     saved = _save(archive, [source, source])
     assert planned["panels"] == saved["panels"]
+    wrong = {"project_file": str(archive), "page_id": "default", "expected_revision": 0,
+             "expected_project_id": "unrelated-project"}
+    saved_bytes = archive.read_bytes()
+    unwanted_pdf = tmp_path / "wrong-project.pdf"
+    with pytest.raises(AssemblyError) as blocked:
+        compose({"action": "archive-apply", **wrong, "operations": [{"op": "set_label", "id": "panel:0", "label": "z"}]})
+    assert blocked.value.code == "project_file_identity_conflict"
+    with pytest.raises(AssemblyError) as blocked:
+        compose({"action": "archive-export-pdf", **wrong, "out": str(unwanted_pdf)})
+    assert blocked.value.code == "project_file_identity_conflict"
+    assert archive.read_bytes() == saved_bytes and not unwanted_pdf.exists()
     with open_project_file(archive) as session:
         observation = session.store.observe_members((ARCHIVE_LAYOUT_MEMBER, member), projection=False)
         assert str(photo).encode() not in observation.members[ARCHIVE_LAYOUT_MEMBER].data

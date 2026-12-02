@@ -75,8 +75,9 @@ def archive_requests(path: dict[str, Any]) -> list[dict[str, Any]]:
         closed({"action": {"const": "archive-list"}, **project}),
         closed({"action": {"const": "archive-inspect"}, **project, "page_id": PAGE_ID}, ["action", *project]),
         closed({"action": {"const": "archive-apply"}, **project, "page_id": PAGE_ID, "expected_revision": expected,
-                "operations": archive_operations_schema()}),
-        closed({"action": {"const": "archive-export-pdf"}, **project, "out": path, "expected_revision": REVISION, "page_id": PAGE_ID},
+                "operations": archive_operations_schema(), "expected_project_id": IDENTIFIER},
+               ["action", *project, "page_id", "expected_revision", "operations"]),
+        closed({"action": {"const": "archive-export-pdf"}, **project, "out": path, "expected_revision": REVISION, "page_id": PAGE_ID, "expected_project_id": IDENTIFIER},
                ["action", *project, "out", "expected_revision"]),
     ]
 
