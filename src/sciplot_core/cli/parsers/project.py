@@ -11,6 +11,10 @@ def register_project_commands(subparsers: Any) -> None:
         "project", help="Inspect, preview and edit saved projects for external AI."
     )
     actions = parser.add_subparsers(dest="project_action", required=True)
+    batch = actions.add_parser("batch-data", help="Review a scoped correction or bind an independent batch by scientific roles.")
+    batch.add_argument("target", type=Path, help="Existing .sciplot with the original analysis.")
+    batch.add_argument("--request", type=Path, required=True, help="Plan or confirmed apply request.")
+    batch.add_argument("--json", action="store_true")
     capabilities = actions.add_parser(
         "capabilities", help="Read the external project control contract."
     )

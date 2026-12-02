@@ -22,6 +22,12 @@ from sciplot_core.studio_core.project_capabilities import project_control_capabi
 
 def dispatch_project_control(args: Any) -> int:
     action = args.project_action
+    if action == "batch-data":
+        from sciplot_core.cli.dispatch.tasks import _object
+        from sciplot_core.project_lifecycle.batch_data import run_batch_data
+
+        _print_json(run_batch_data(args.target, _object(args.request)))
+        return 0
     if action == "create":
         from sciplot_core.cli.dispatch.project_create import dispatch_project_create
 
