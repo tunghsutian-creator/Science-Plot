@@ -10047,7 +10047,14 @@
         "tests/test_native_artifact_runtime.py::test_view_compile_admits_exact_document_but_never_an_unrequested_preview",
         "tests/test_project_file_style_recipe.py::test_style_recipe_roles_and_sample_ids_are_exact",
         "tests/test_project_file_append.py::test_sealed_named_append_expert_wire_remains_closed_and_compact_daily_guides",
-        "tests/test_project_file_figure_source_data.py::test_source_data_is_one_closed_standalone_pdf_bundle"
+        "tests/test_project_file_figure_source_data.py::test_source_data_is_one_closed_standalone_pdf_bundle",
+        "tests/test_archive_composition_assets.py::test_archived_pdf_diagram_cannot_crop_but_remains_vector",
+        "tests/test_archive_composition_assets.py::test_sealed_crop_uses_display_coordinates_and_null_restores_original[.jpg-6-oriented_size0-box0]",
+        "tests/test_archive_composition_assets.py::test_sealed_crop_uses_display_coordinates_and_null_restores_original[.tiff-None-oriented_size1-box1]",
+        "tests/test_panel_assembly_entries.py::test_full_archived_layout_save_preserves_or_explicitly_resets_weighted_axes",
+        "tests/test_panel_assembly_model.py::test_grid_count_requires_explicit_weights_or_reset_without_losing_other_dimension",
+        "tests/test_panel_assembly_model.py::test_grid_weights_refuse_wrong_length_nonpositive_nonfinite_or_no_physical_space",
+        "tests/test_panel_assembly_model.py::test_grid_weights_share_physical_span_and_equal_legacy_defaults"
       ],
       "comprehensive": [
         "tests/test_annotation_operations_native.py::test_initial_crop_can_be_reviewed_and_exported_without_regeneration",
@@ -10646,7 +10653,13 @@
         "tests/test_project_file_source_windows.py::test_archived_workbook_windows_reuse_one_parse_and_preserve_physical_cells",
         "tests/test_managed_delivery_data.py::test_archived_plotted_science_only_uses_exact_ir_and_never_starts_native",
         "tests/test_project_file_catalogue_publication.py::test_catalogue_publication_uses_exact_order_and_same_native_paper_receipt",
-        "tests/test_task_papers_native.py::test_archive_paper_named_evidence_and_mixed_data_publish_once_after_aborted_stage"
+        "tests/test_task_papers_native.py::test_archive_paper_named_evidence_and_mixed_data_publish_once_after_aborted_stage",
+        "tests/test_archive_composition_assets.py::test_native_page_crops_sealed_png_without_changing_raw_or_science",
+        "tests/test_panel_assembly_archive_review.py::test_native_review_cross_process_exact_publish_after_lost_archive_response",
+        "tests/test_panel_assembly_archive_review.py::test_review_refuses_native_unfit_and_tampering_and_concurrent_edit_without_save",
+        "tests/test_panel_assembly_archive_review.py::test_reviewed_full_default_save_and_delivery_failure_remain_distinct",
+        "tests/test_panel_assembly_entries.py::test_weighted_archived_manuscript_page_uses_one_native_physical_grid",
+        "tests/test_plot_editor_mixed_page_review.py::test_qt_reviews_one_mixed_paper_page_and_publishes_approved_bytes"
       ]
     },
     "private": {
