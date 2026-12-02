@@ -10150,7 +10150,9 @@
         "tests/test_archive_native_review.py::test_reviewed_comparison_reuses_only_exact_trusted_local_native_paths",
         "tests/test_archive_saved_page_selection.py::test_saved_page_grid_uses_one_logical_index_selected_assets_and_unique_heads[12]",
         "tests/test_archive_saved_page_selection.py::test_saved_page_grid_uses_one_logical_index_selected_assets_and_unique_heads[2]",
-        "tests/test_project_file_save_as.py::test_selected_page_save_as_checks_late_source_race_no_clobber_and_unconfirmed_receipt"
+        "tests/test_project_file_save_as.py::test_selected_page_save_as_checks_late_source_race_no_clobber_and_unconfirmed_receipt",
+        "tests/test_plot_editor_resume.py::test_resume_refuses_a_figure_changed_or_made_pending_during_selection[False]",
+        "tests/test_plot_editor_resume.py::test_resume_refuses_a_figure_changed_or_made_pending_during_selection[True]"
       ],
       "comprehensive": [
         "tests/test_annotation_operations_native.py::test_initial_crop_can_be_reviewed_and_exported_without_regeneration",
@@ -10844,7 +10846,16 @@
         "tests/test_project_file_save_as.py::test_page_fork_captures_distinct_sealed_revisions_and_reuses_exact_duplicate",
         "tests/test_project_file_selected_page_fork.py::test_approved_selected_plate_forks_offline_with_exact_native_science[12]",
         "tests/test_project_file_selected_page_fork.py::test_approved_selected_plate_forks_offline_with_exact_native_science[2]",
-        "tests/test_saved_page_save_as_editor.py::test_saved_page_editable_copy_uses_existing_qt_and_daily_save_as"
+        "tests/test_saved_page_save_as_editor.py::test_saved_page_editable_copy_uses_existing_qt_and_daily_save_as",
+        "tests/test_plot_editor_resume.py::test_welcome_resumes_exact_current_or_read_only_historical_native_view",
+        "tests/test_project_file_saved_work_history.py::test_saved_work_history_only_observes_verified_earlier_page_pin",
+        "tests/test_project_file_saved_work_history.py::test_saved_work_history_refuses_absent_archived_ir",
+        "tests/test_task_saved_portable_relocation.py::test_explicit_portable_target_beyond_101_valid_candidates_is_not_truncated",
+        "tests/test_task_saved_portable_relocation.py::test_moved_portable_saved_work_daily_opens_exact_old_source_without_substituting_head",
+        "tests/test_task_saved_work_portable_evidence.py::test_portable_continuation_refuses_a_change_after_selecting_exact_summary[archive_identity]",
+        "tests/test_task_saved_work_portable_evidence.py::test_portable_continuation_refuses_a_change_after_selecting_exact_summary[original_appeared]",
+        "tests/test_task_saved_work_portable_evidence.py::test_portable_match_reports_existing_pending_journal_without_authorizing_continuation",
+        "tests/test_task_saved_work_portable_evidence.py::test_portable_source_match_is_logical_pinned_and_never_falls_back_from_live_bytes"
       ]
     },
     "private": {
