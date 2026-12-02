@@ -7,9 +7,9 @@
   "collection_audit": {
     "version": 1,
     "static_review_complete": true,
-    "nodeid_count": 10614,
-    "nodeids_sha256": "d1594eebb8e01e49eda4e1640f77c136efa39247fcb73f454e7f2153b0d15ea6",
-    "test_sources_sha256": "0f8483ed82d36105a7c8db93432ffe0bc8956030d11f1c763d2098a803246021",
+    "nodeid_count": 10615,
+    "nodeids_sha256": "198f01a7ffdd55999b9924dcef079723129288a0665f22554903f72846b1832a",
+    "test_sources_sha256": "a99c8e20b3d10c4274d0c18b10110fa8e44b16a0bf44a70aefa03270905cc428",
     "test_source_count": 679,
     "candidate_nodeids": [
       "tests/test_plot_template_native.py::test_legacy_paired_template_reauthored_as_managed_preserves_data_and_styles",
@@ -3198,6 +3198,7 @@
       "tests/test_project_headless_export_command.py::test_check_invokes_actual_headless_query_without_changing_project",
       "tests/test_project_headless_export_command.py::test_legacy_export_and_opaque_gui_files_keep_exact_bytes_and_permissions",
       "tests/test_project_headless_export_command.py::test_new_command_has_only_readonly_check_and_exact_current_export_routes",
+      "tests/test_project_headless_export_command.py::test_launcher_identity_rejects_crlf_without_hiding_artifact_bytes",
       "tests/test_project_headless_export_command.py::test_registration_projects_only_new_command_path_and_preserves_historical_files",
       "tests/test_project_headless_export_command.py::test_source_update_does_not_recreate_or_delete_historical_gui_entries",
       "tests/test_project_headless_export_command.py::test_unknown_export_command_is_never_accepted_or_rewritten[extra-command]",
@@ -26492,6 +26493,10 @@
       {
         "nodeid": "tests/test_project_headless_export_command.py::test_new_command_has_only_readonly_check_and_exact_current_export_routes",
         "reason": "Local _project writes literal x/y CSV, saved-native stand-in and empty-series spec; _files only snapshots that tmp tree. Checks the generated exact headless shell contract and parses checked-in producer ASTs; no shell/native execution."
+      },
+      {
+        "nodeid": "tests/test_project_headless_export_command.py::test_launcher_identity_rejects_crlf_without_hiding_artifact_bytes",
+        "reason": "Generated current and historical launcher text verifies exact artifact bytes and rejected newline normalization; no retained private data."
       },
       {
         "nodeid": "tests/test_project_headless_export_command.py::test_registration_projects_only_new_command_path_and_preserves_historical_files",

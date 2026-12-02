@@ -18,7 +18,7 @@ def inspect_project_export_command(project_dir: str | Path) -> dict[str, object]
     exists = path.is_file() and not path.is_symlink()
     executable = bool(exists and path.stat().st_mode & 0o111)
     try:
-        content = path.read_text(encoding="utf-8") if exists else ""
+        content = path.read_bytes().decode("utf-8") if exists else ""
     except (OSError, UnicodeError):
         content = ""
     structure = _project_export_command_structure(content)
