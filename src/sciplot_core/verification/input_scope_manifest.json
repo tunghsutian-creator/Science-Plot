@@ -10476,7 +10476,12 @@
       "tests/test_scientific_input_separators.py::test_interval_decimal_error_applies_only_to_selected_result[malformed]",
       "tests/test_tensile_workbook_directory.py::test_curated_tensile_blank_specimen_sheet_keeps_its_representative",
       "tests/test_tensile_workbook_directory.py::test_curated_tensile_only_blank_specimen_sheets_report_no_metrics",
-      "tests/test_native_suite_protocol.py::test_native_suite_candidates_use_one_snapshot_without_reusing_source_bytes"
+      "tests/test_native_suite_protocol.py::test_native_suite_candidates_use_one_snapshot_without_reusing_source_bytes",
+      "tests/test_scientific_input_units.py::test_paired_source_keeps_pressure_and_viscosity_prefix_case",
+      "tests/test_scientific_input_units.py::test_source_preview_distinguishes_hz_from_angular_frequency[Hz-Frequency]",
+      "tests/test_scientific_input_units.py::test_source_preview_distinguishes_hz_from_angular_frequency[rad/s-\\u03c9]",
+      "tests/test_scientific_input_units.py::test_rheology_sweep_accepts_space_viscosity_product_and_converts_only_when_needed[Pa s-2500-Pa_s_to_mPa_s]",
+      "tests/test_scientific_input_units.py::test_rheology_sweep_accepts_space_viscosity_product_and_converts_only_when_needed[mPa s-2.5-identity]"
     ],
     "private": [
       "tests/test_delivery_recovery_native.py::test_visible_native_style_recovery_then_normal_project_delivery",
@@ -20733,7 +20738,12 @@
       "tests/test_scientific_input_separators.py::test_interval_decimal_error_applies_only_to_selected_result[malformed]",
       "tests/test_tensile_workbook_directory.py::test_curated_tensile_blank_specimen_sheet_keeps_its_representative",
       "tests/test_tensile_workbook_directory.py::test_curated_tensile_only_blank_specimen_sheets_report_no_metrics",
-      "tests/test_native_suite_protocol.py::test_native_suite_candidates_use_one_snapshot_without_reusing_source_bytes"
+      "tests/test_native_suite_protocol.py::test_native_suite_candidates_use_one_snapshot_without_reusing_source_bytes",
+      "tests/test_scientific_input_units.py::test_paired_source_keeps_pressure_and_viscosity_prefix_case",
+      "tests/test_scientific_input_units.py::test_source_preview_distinguishes_hz_from_angular_frequency[Hz-Frequency]",
+      "tests/test_scientific_input_units.py::test_source_preview_distinguishes_hz_from_angular_frequency[rad/s-\\u03c9]",
+      "tests/test_scientific_input_units.py::test_rheology_sweep_accepts_space_viscosity_product_and_converts_only_when_needed[Pa s-2500-Pa_s_to_mPa_s]",
+      "tests/test_scientific_input_units.py::test_rheology_sweep_accepts_space_viscosity_product_and_converts_only_when_needed[mPa s-2.5-identity]"
     ],
     "comprehensive": [
       "tests/test_annotation_operations_native.py::test_initial_crop_can_be_reviewed_and_exported_without_regeneration",

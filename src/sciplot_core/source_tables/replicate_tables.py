@@ -69,7 +69,7 @@ def load_replicate_table_from_frame(
     first_row_values = [normalize_cell(value) for value in value_row.tolist()]
     use_shared_label_layout = len([value for value in first_row_values if value]) <= 1
     if use_shared_label_layout:
-        shared_label = normalize_label(first_row_values[0])
+        shared_label = first_row_values[0]
         if not shared_label:
             raise ValueError(
                 "Replicate table is missing the shared y-axis label in cell A1."
@@ -85,7 +85,9 @@ def load_replicate_table_from_frame(
     groups: list[ReplicateGroup] = []
     for column in range(raw.shape[1]):
         group = normalize_cell(group_row.iloc[column]) or f"Group_{column + 1}"
-        value_label = shared_label or normalize_label(value_row.iloc[column]) or "Value"
+        value_label = normalize_label(
+            shared_label or value_row.iloc[column], unit=unit_row.iloc[column],
+        ) or "Value"
         value_unit = normalize_unit(unit_row.iloc[column])
         raw_values = data_rows.iloc[:, column]
         values = (

@@ -75,8 +75,8 @@ def load_curve_table_from_frame(
     data_rows = raw.iloc[start_row:].reset_index(drop=True)
     series_list: list[CurveSeries] = []
     for column in range(0, raw.shape[1], 2):
-        x_label = normalize_label(axis_row.iloc[column])
-        y_label = normalize_label(axis_row.iloc[column + 1])
+        x_label = normalize_label(axis_row.iloc[column], unit=unit_row.iloc[column])
+        y_label = normalize_label(axis_row.iloc[column + 1], unit=unit_row.iloc[column + 1])
         x_unit = normalize_unit(unit_row.iloc[column])
         y_unit = normalize_unit(unit_row.iloc[column + 1])
         sample_x = normalize_cell(sample_row.iloc[column])

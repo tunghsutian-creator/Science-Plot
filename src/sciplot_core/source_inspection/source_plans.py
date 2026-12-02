@@ -24,7 +24,7 @@ def _bundle_plan(model: str) -> RecommendationPlan:
             warnings=("This export will generate 4 PDF files.",),
             signals=(
                 "Detected a 5-column rheology export bundle.",
-                "The first x-axis field is Angular Frequency / ω.",
+                "The first x-axis field is frequency; its declared unit distinguishes Hz from rad/s.",
                 (
                     "Each bundle includes Storage/Loss Modulus, Loss Factor, "
                     "and Complex Viscosity."

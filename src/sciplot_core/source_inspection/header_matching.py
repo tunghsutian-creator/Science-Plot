@@ -79,7 +79,7 @@ def label_and_unit(raw_label: object) -> tuple[str, str]:
         if left and right:
             label = left
             unit = right
-    return normalize_label(label), normalize_unit(unit)
+    return normalize_label(label, unit=unit), normalize_unit(unit)
 
 
 def dedupe_labels(labels: list[str]) -> tuple[str, ...]:

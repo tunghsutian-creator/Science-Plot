@@ -29,6 +29,15 @@ def curve_recommendation_plan(
             if intent is not None and intent.metric_columns
             else "rheology metric columns"
         )
+        frequency_labels = {curve.x_label for curve in curves}
+        if frequency_labels == {"ω"}:
+            x_signal = "The x-axis field is Angular Frequency / ω."
+        elif frequency_labels == {"Frequency"}:
+            x_signal = ("The x-axis field is cyclic frequency (Hz)."
+                        if all(curve.x_unit == "Hz" for curve in curves)
+                        else "The x-axis field is Frequency; source units are retained.")
+        else:
+            x_signal = "The x-axis fields retain their individual source frequency units."
         return RecommendationPlan(
             template="point_line",
             score=90.0,
@@ -39,7 +48,7 @@ def curve_recommendation_plan(
             overrides={"xscale": "log", "yscale": "log", "reverse_x": False},
             signals=(
                 "Detected a Data Studio frequency-sweep metric sheet.",
-                "The x-axis field is Angular Frequency / ω.",
+                x_signal,
                 f"The y-axis compares {metrics} across samples.",
             ),
             alternatives=(("curve", 84.0, "Curve omits measured-point markers."),),

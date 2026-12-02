@@ -9,7 +9,7 @@ LABEL_ALIASES_SOURCE = {
     "σ": "σ",
     "γ": "γ",
     "angular frequency": "ω",
-    "frequency": "ω",
+    "frequency": "Frequency",
     "storage modulus": "G'",
     "g'": "G'",
     "loss modulus": 'G"',
@@ -51,7 +51,6 @@ LABEL_ALIASES_SOURCE = {
 
 
 UNIT_ALIASES_SOURCE = {
-    "mpa": "MPa",
     "pa": "Pa",
     "kpa": "kPa",
     "gpa": "GPa",
@@ -73,9 +72,6 @@ UNIT_ALIASES_SOURCE = {
     "rad s^-1": r"rad$\cdot$s$^{-1}$",
     "rad.s−1": r"rad$\cdot$s$^{-1}$",
     "rad s−1": r"rad$\cdot$s$^{-1}$",
-    "mpa.s": r"mPa$\cdot$s",
-    "mpa s": r"mPa$\cdot$s",
-    "mpa/s": r"MPa$\cdot$s$^{-1}$",
     "N m": "N·m",
     "N.m": "N·m",
     "N·m": "N·m",
@@ -110,7 +106,6 @@ UNIT_ALIASES_SOURCE = {
     "G/Go": r"$G/G_0$",
     r"$G/G_0$": r"$G/G_0$",
     "[pa]": "Pa",
-    "[mpa]": "MPa",
     "[kpa]": "kPa",
     "[gpa]": "GPa",
 }
