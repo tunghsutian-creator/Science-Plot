@@ -100,7 +100,7 @@ def test_exact_saved_page_publication_scopes_two_families_and_distinct_revisions
     assert compose("paper", main_page)["revision"] == 0
     assert compose("response", [{**grid, "name": "Response"}, *deepcopy(main_page[1:])])["revision"] == 0
     last = cli("plot", "open", archive, "--figure", dsc["plot_id"], "--direct")
-    target_layer, = last["curve_trace_targets"]
+    target_layer, = (key for key, target in last["edit_targets"].items() if target["kind"] == "layer")
     # Genuine current-mode paper before the input correction, for visual parity.
     formats = "pdf,tiff_300,source_data"
 
