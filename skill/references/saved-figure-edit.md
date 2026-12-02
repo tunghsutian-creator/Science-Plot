@@ -360,3 +360,23 @@ returned. Another unchanged inspect cannot restore missing source bindings.
 must stay explicit until its specific cause is resolved. Do not recreate a project
 or redraw/export simply to manufacture current evidence. A saved-only result is
 not a publication receipt.
+
+### Readability of a saved ordinary XY figure
+
+From the exact current `project_open`, use the advertised legend guide and
+curve layer IDs. In the existing presentation editor or one `plot.intent`
+draft, stage supported `legend.columns` (integer 1–32),
+`legend.location` (one of the four inside corners, or `inside-best`),
+`legend.order` (complete list of stable layer IDs, or an empty list for
+automatic), and `series.visible` (boolean for one exact layer).
+Hiding a curve changes current presentation, not the original observations.
+At least one measured curve must remain visible; no unrelated history or
+bound paper page is silently refreshed.
+
+For CLI pass the exact request to `plot intent PROJECT.sciplot --request
+PLAN.json --json`; Daily uses `sciplot_plot_intent`. Bind the observed
+project and full current revision. Review the actual native comparison,
+including visible membership and any derived view changes, before sending
+the unchanged returned approval. Request a new plan if the review expires
+or the selected figure has changed. Use the original key with `plot_resume`
+for read-only confirmation after a possible save.
