@@ -26,9 +26,10 @@ from .targets import ManagedCreationLocation
 
 def _admit_project_figure(request: dict[str, Any]) -> dict[str, Any]:
     request = validate_create(request)
-    if request.get("rule_id") not in PROJECT_FILE_RULES or request.get("storage") != "project_store_v2":
+    rules = (*PROJECT_FILE_RULES, "categorical_replicates")
+    if request.get("rule_id") not in rules or request.get("storage") != "project_store_v2":
         raise EngineError("project_file_append_unsupported", "Supply a resolved archive-supported Managed creation request.",
-                          supported_rules=list(PROJECT_FILE_RULES))
+                          supported_rules=list(rules))
     return request
 
 

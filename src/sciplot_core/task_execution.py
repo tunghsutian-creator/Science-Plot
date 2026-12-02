@@ -61,7 +61,14 @@ def run_creation(root: Path, state: dict[str, Any]) -> None:
     if is_prepared(state):
         complete_prepared(root, state)
         return
-    if not require_available_output(state):
+    from sciplot_core.task_semantic_contract import archive_task_target
+    from sciplot_core.task_semantic_creation import save_archive_task
+
+    target = archive_task_target(state["request"])
+    if target and "managed_request" in state:
+        save_archive_task(root, state, target)
+        return
+    if not target and not require_available_output(state):
         save_task(root, state)
         return
     # A historical child already in native creation keeps that route, even
@@ -87,6 +94,13 @@ def run_creation(root: Path, state: dict[str, Any]) -> None:
             save_profile(root, state)
     if plan is None:
         save_task(root, state)
+        return
+    if target:
+        from sciplot_core.task_categorical_archive import build_archive_request
+
+        state["managed_request"] = build_archive_request(state)
+        _phase(root, state, "creating")
+        save_archive_task(root, state, target)
         return
     if plan.get("rule_id") == "rheology_frequency_sweep":
         # Frequency retains its own Managed attachment and continuation owner.

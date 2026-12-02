@@ -29,7 +29,8 @@ def task_location(request: dict[str, Any], supplied: Path | None) -> Path:
     if archive_target is not None:
         from platformdirs import user_state_path
 
-        protected = [Path(archive_target), *(Path(value) for value in request["sources"])]
+        raw_sources = request["sources"] if "sources" in request else [request["source"]]
+        protected = [Path(archive_target), *(Path(value) for value in raw_sources)]
         # The same public request can find its frozen task even after a lost
         # response or after the input moves. A new generation is a new request.
         parent = user_state_path("SciPlot") / "tasks"

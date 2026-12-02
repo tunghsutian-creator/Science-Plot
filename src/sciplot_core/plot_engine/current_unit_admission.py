@@ -53,6 +53,11 @@ def admit_current_units(root: Path, document: dict[str, Any], *, previous: dict[
     document = resolve_document_content(root, document)
     require_inputs(document)
     science = document["scientific"]
+    if science["provenance"]["managed"]["rule_id"] == "categorical_replicates":
+        from .categorical_replicates import resolve_replicates
+
+        resolve_replicates(science["data_sources"][0], science["provenance"]["binding"]["categorical_replicates"])
+        return
     if science["provenance"]["managed"]["rule_id"] == PREPARED_TTS_RULE:
         if previous is not None:
             raise EngineError("prepared_tts_science_edit_unsupported",

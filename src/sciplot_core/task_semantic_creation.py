@@ -177,19 +177,27 @@ def run_creation(root: Path, state: dict[str, Any]) -> None:
     state.pop("blocker", None)
     save_task(root, state)
     if archive_target:
-        from sciplot_core.plot_backends.figure_plan import capability_profile
-        from sciplot_core.project_lifecycle.project_file_append import project_file_append_xy, project_file_create_xy
-
-        if "append_to" in state["request"]:
-            result = project_file_append_xy(Path(archive_target), state["managed_request"],
-                                            expected_generation=state["request"]["expected_generation"],
-                                            capabilities=capability_profile())
-        else:
-            result = project_file_create_xy(Path(archive_target), state["managed_request"],
-                                            capabilities=capability_profile())
-        state.update(status="complete", phase="finished", result=result)
-        save_task(root, state)
+        save_archive_task(root, state, archive_target)
         return
+    _finish_managed_creation(root, state)
+
+
+def save_archive_task(root: Path, state: dict[str, Any], archive_target: str) -> None:
+    from sciplot_core.plot_backends.figure_plan import capability_profile
+    from sciplot_core.project_lifecycle.project_file_append import project_file_append_xy, project_file_create_xy
+
+    if "append_to" in state["request"]:
+        result = project_file_append_xy(Path(archive_target), state["managed_request"],
+                                        expected_generation=state["request"]["expected_generation"],
+                                        capabilities=capability_profile())
+    else:
+        result = project_file_create_xy(Path(archive_target), state["managed_request"],
+                                        capabilities=capability_profile())
+    state.update(status="complete", phase="finished", result=result)
+    save_task(root, state)
+
+
+def _finish_managed_creation(root: Path, state: dict[str, Any]) -> None:
     result = execute_managed(state, state["managed_request"])
     state["result"] = result
     if isinstance(result.get("plot"), str):

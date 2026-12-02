@@ -140,7 +140,10 @@ def _start_task(
                     raise TaskControlError("project_file_destination_exists", "Choose a new .sciplot filename. The existing destination was not changed.")
                 if not target.parent.is_dir():
                     raise TaskControlError("path_not_found", "Choose a .sciplot filename in an existing folder.")
-            source_hashes = normalize_sources(request)
+            if "sources" in request:
+                source_hashes = normalize_sources(request)
+            elif digest is None:
+                raise TaskControlError("source_not_found", "Select the original categorical table.")
         root.mkdir(parents=True, mode=0o700)
         state = {
             "kind": "sciplot_task", "version": 1, "task_dir": str(root),

@@ -21,6 +21,14 @@ def resolve_science(root: Path, document: dict[str, Any]) -> tuple[dict[str, Any
     document = resolve_document_content(root, document)
     require_inputs(document)
     marker = document["scientific"]["provenance"]["managed"]
+    if marker["rule_id"] == "categorical_replicates":
+        from .categorical_replicates import resolve_replicates
+
+        science = document["scientific"]
+        datasets, evidence, _ = resolve_replicates(science["data_sources"][0], science["provenance"]["binding"]["categorical_replicates"])
+        science["provenance"].update(datasets=datasets, replicate_evidence=evidence, transform_execution=[])
+        canonical = intern_document(root, seal_document(document))
+        return canonical, {"executed": [], "reused": [], "graph": dependency_graph(canonical, datasets)}
     if marker["rule_id"] == PREPARED_TTS_RULE:
         from sciplot_core.plot_ir import validate_managed
 

@@ -15,10 +15,14 @@ def categorical_request_schema() -> dict[str, Any]:
     text = {"type": "string", "minLength": 1}
     return {"type": "object", "additionalProperties": False,
             "properties": {"version": {"type": "integer", "const": 1},
+                           "project_file": text, "append_to": text, "expected_generation": text,
                            "action": {"const": "create"}, "source": text, "out": text,
                            "categorical": categorical_binding_schema(),
                            "missing_values": {"enum": ["exclude"]},
                            "task_dir": {**text, "deprecated": True}},
+            "dependentRequired": {"append_to":["expected_generation"], "expected_generation":["append_to"]},
+            "dependentSchemas":{"project_file":{"not":{"anyOf":[{"required":["append_to"]},{"required":["out"]}]}},
+                                "append_to":{"not":{"required":["out"]}}},
             "required": ["version", "action", "source", "categorical"]}
 
 

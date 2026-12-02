@@ -1,0 +1,39 @@
+"""Resolve measured observations with the same row, missing-value and SD owner as Studio."""
+from pathlib import Path
+from typing import Any
+
+from sciplot_core.studio_render.categorical_bindings import read_categorical_frame
+from sciplot_core.studio_render.categorical_bound_series import bound_categorical_series
+from sciplot_core.studio_render.categorical_values import _mean_and_sample_sd
+
+
+def resolve_replicates(source: dict[str, Any], ref: dict[str, Any]) -> tuple[dict, dict, dict]:
+    literal = Path(source["path"])
+    frame = read_categorical_frame(literal, ref["categorical"])
+    series, info = bound_categorical_series([frame], missing_values=ref["missing_values"])
+    fact, = frame.frame.attrs["categorical_value_facts"]
+    unit, quantity = fact["unit"], fact["header"]
+    observations, missing = {}, {}
+    for cells, index in [(info["categorical_source_rows"], observations), (info["categorical_missing_cells"], missing)]:
+        for cell in cells:
+            index.setdefault((cell["sample"], cell["condition"]), []).append({
+                key: cell[key] for key in ("row_index", "column_index")})
+    keys = [(sample, condition) for sample in info["source_category_ids"] for condition in info["condition_labels"] or [""]]
+    datasets, groups = {}, []
+    for i, ((sample, condition), item) in enumerate(zip(keys, series, strict=True)):
+        cells = [dict(cell, value=value) for cell, value in zip(observations[sample, condition], item.y_values, strict=True)]
+        mean, sd = _mean_and_sample_sd(item.y_values)
+        assert sd is not None  # categorical owner requires >=2 valid replicates per group
+        dataset = "replicate:" + str(i)
+        excluded = missing.get((sample, condition), [])
+        groups.append({"dataset_id": dataset, "sample": sample, "condition": condition, "quantity": quantity,
+                       "unit": unit, "n": len(cells), "mean": mean, "sample_sd": sd,
+                       "observations": cells, "excluded": excluded})
+        datasets[dataset] = {"id": dataset, "columns": {k: {"label": label, "unit": u, "values": [v]}
+            for k, label, u, v in (("x", "Sample", "", item.category_position), ("y", quantity, unit, mean),
+                                   ("low", "Mean − SD", unit, mean-sd), ("high", "Mean + SD", unit, mean+sd))},
+            "provenance": {"sources": [dict(source_id=source["source_id"], sha256=source["sha256"],
+                table_selection=source["table_selection"], column_indices={"observation": fact["index"]},
+                rows=sorted({c["row_index"] for c in cells+excluded}))], "transforms": []}}
+    return datasets, {"source_id": source["source_id"], "sha256": source["sha256"], "file_name": literal.name,
+            "missing_values": ref["missing_values"], "sheet": source["table_selection"]["sheet"], "groups": groups}, info
