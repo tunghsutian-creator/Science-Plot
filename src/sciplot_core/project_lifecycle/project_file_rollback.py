@@ -94,7 +94,7 @@ def _restore_approval(stage: Path, record: dict[str, Any], session: ProjectFileS
     if (record.get("scope") != _scope(session, request) or record.get("review") != proof
             or record.get("candidate") != candidate.to_payload()):
         raise EngineError("project_file_native_review_changed", "The approved history restore no longer matches its exact native review.",
-                          action="plot.rollback", mode="plan")
+                          action="review_again", mode="plan")
     selection = reviewed_comparison(stage, record["assets"], baseline=current.to_payload(),
                                     review=proof, operation_id=review_id)
     return {**selection, "archive_restore_candidate": True}
@@ -148,7 +148,7 @@ def project_file_rollback(service: "ProjectApplication", path: Path, request: di
             review_id = request["review"].get("review_id")
             if review_id is None:
                 raise EngineError("project_file_native_review_unavailable", "Review this history restore again before saving.",
-                                  action="plot.rollback", mode="plan")
+                                  action="review_again", mode="plan")
             with (hold_native_review(review_id) as (stage, record),
                   repository.select(owner.attachment).storage_batch(root), external_project_session(root),
                   admitted(root, "rollback", request)):
@@ -160,7 +160,7 @@ def project_file_rollback(service: "ProjectApplication", path: Path, request: di
         if result["status"] != "complete" or not result["changed"]:
             if (result.get("error") or {}).get("reason_code") in {"comparison_candidate_changed", "comparison_compiler_changed"}:
                 raise EngineError("project_file_native_review_changed", "The exact reviewed restore or its renderer changed. Review again.",
-                                  action="plot.rollback", mode="plan")
+                                  action="review_again", mode="plan")
             raise EngineError("project_file_restore_not_saved", "The reviewed restore did not finish; no project file was replaced.")
         edited = observe_plot_head(root, owner=owner)
         target = RevisionToken.from_payload(request["expected_target_revision"])

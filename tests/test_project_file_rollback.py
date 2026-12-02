@@ -290,7 +290,9 @@ def test_restore_adopts_one_reviewed_native_candidate_and_receipt_outlives_it(tm
 
     if curves == 2:
         legacy_proof = {k: v for k, v in review.items() if k != "review_id"}
-        assert command("rollback", authenticated({"review": legacy_proof}), 1)["reason_code"] == "project_file_native_review_unavailable"
+        unavailable = command("rollback", authenticated({"review": legacy_proof}), 1)
+        assert unavailable["reason_code"] == "project_file_native_review_unavailable"
+        assert unavailable["repair"]["action"] == "review_again"
         assert command("rollback", {**approval, "review": {**review, "native_state_hash": "0"*64}}, 1)[
             "reason_code"] == "project_file_restore_plan_changed"
         assert command("rollback", authenticated({"idempotency_key": "copied-approval"}), 1)[
@@ -306,7 +308,9 @@ def test_restore_adopts_one_reviewed_native_candidate_and_receipt_outlives_it(tm
         for file in (staged, img):
             payload = file.read_bytes()
             file.write_bytes(payload + b"corrupted")
-            assert command("rollback", approval, 1)["reason_code"] == "project_file_native_review_changed"
+            changed = command("rollback", approval, 1)
+            assert changed["reason_code"] == "project_file_native_review_changed"
+            assert changed["repair"]["action"] == "review_again"
             file.write_bytes(payload)
         assert (file_sha256(archive), archive.stat().st_ino) == frozen and counts["compile"] == 1
         assert counts["inspect"] == 0
