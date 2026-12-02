@@ -125,3 +125,29 @@ def test_native_uncertainty_legend_right_axis_and_text_use_drawn_shapes(tmp_path
             assert max(stems, key=lambda limits: limits[1] - limits[0]) == pytest.approx([plot[1], plot[3]], abs=.1)
     finally:
         compiler.close()
+
+
+@pytest.mark.comprehensive
+def test_native_line_only_key_avoids_visible_band_omitted_from_legend(tmp_path):
+    spec, datasets = _fixture()
+    spec["annotations"] = []
+    spec["views"][0]["layers"][1]["legend"]["visible"] = False
+    spec["views"][0]["layers"][2]["legend"]["visible"] = False
+    low = datasets["raw:Bounds"]["columns"]["low"]
+    low["values"] = [1.05 if value is not None else None for value in low["values"]]
+    auto = resolve(resolve_current_view(spec, datasets), datasets)
+    guide = auto["guides"][0]
+    assert guide["text_layout"] == "legend-metric-flow" and guide["location"] == "bottom-right"
+    assert [entry["layer_id"] for entry in guide["entries"]] == ["layer:modulus"]
+    spec["guides"][0]["location"] = "top-right"
+    fixed = resolve(resolve_current_view(spec, datasets), datasets)
+    compiler = ManagedVeuszCompiler()
+    try:
+        def collisions(ir, name):
+            qa = compiler.compile_ir(ir, tmp_path / name)["publication_qa"]
+            return [mark for issue in qa["soft"] if issue.get("semantic_id") == "guide:legend"
+                    for mark in issue.get("overlapping_mark_ids", [])]
+        assert collisions(auto, "auto") == []
+        assert collisions(fixed, "fixed") == ["mark:Bounds"]
+    finally:
+        compiler.close()

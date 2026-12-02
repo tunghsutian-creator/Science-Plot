@@ -24,6 +24,12 @@ def resolve_house_legends(spec: dict[str, Any], guides: list[dict[str, Any]], da
     for guide in guides:
         if guide["scope"] != "view":
             continue
+        if (guide["entries"] or guide["location"] != "inside-best") and all(
+            all(mark["type"] in {"line", "point"} for mark in entry["marks"])
+            and len({mark["type"] for mark in entry["marks"]}) == len(entry["marks"])
+            for entry in guide["entries"]
+        ):
+            guide["text_layout"] = "legend-metric-flow"
         if guide["location"] == "inside-best":
             view = views[guide["view_id"]]
             layers = {layer["id"]: layer for layer in view["layers"]}
@@ -32,10 +38,10 @@ def resolve_house_legends(spec: dict[str, Any], guides: list[dict[str, Any]], da
                 guide["location"] = "bottom-right"
                 continue
             current = resolver.current and spec.get("domain_semantics") == CURRENT_VIEW_V2
-            if current and any(mark["type"] in {"band", "errorbar"} for entry in guide["entries"] for mark in entry["marks"]):
-                # Non-metric-flow uncertainty legends have exact solved
-                # rectangles. Compare those bounds with the drawing, not a
-                # collapsed left-axis centerline or an estimated second box.
+            if current and any(mark["type"] in {"band", "errorbar"} and visible_mark(mark["type"], mark["style"])
+                    for layer in view["layers"] if layer.get("visible", True) for mark in layer["marks"]):
+                # An uncertainty overlay stays an obstacle even when omitted
+                # from the key. Use the active guide's own corner budget.
                 guide["location"] = _uncertainty_corner(guide, view, scales, layout, geometry)
                 resolver.trace[f"{guide['id']}:inside_best"] = {"geometry_policy": "uncertainty_paths_v1",
                     "rendering_contract": resolver.binding}
@@ -71,10 +77,6 @@ def resolve_house_legends(spec: dict[str, Any], guides: list[dict[str, Any]], da
             guide["position_fraction"] = anchor
             guide["location"] = {"upper_right": "top-right", "upper_left": "top-left",
                                  "lower_right": "bottom-right", "lower_left": "bottom-left"}[placement["position"]]
-        if all(all(mark["type"] in {"line", "point"} for mark in entry["marks"])
-               and len({mark["type"] for mark in entry["marks"]}) == len(entry["marks"])
-               for entry in guide["entries"]):
-            guide["text_layout"] = "legend-metric-flow"
 
 
 def _uncertainty_corner(guide: dict[str, Any], view: dict[str, Any], scales: dict[str, Any],
