@@ -23,7 +23,7 @@ from sciplot_core.project_store.errors import ProjectConflict
 
 from .archive_assets import asset_issues, prepare_assets, stored_asset_names
 from .archive_render import render_archive_page as _export
-from .archive_selection import CURRENT, EXACT_SAVED, PageFigureReader, SelectedPage
+from .archive_selection import CURRENT, EXACT_SAVED, PageFigureReader, SelectedPage, stale_figure_issue
 from .document import archive_figure_binding, new_document, validate_and_resolve
 from .errors import AssemblyError
 from .archive_pages import decode_page, encode_page, page_member, page_members
@@ -57,11 +57,7 @@ def _selections(session: ProjectFileSession, panels: list[dict[str, Any]], *,
             else:
                 current = archive_figure_binding(session.project_id, document)
         if current != bound:
-            mismatches.append({"code": "assembly_archive_source_stale", "panel_id": panel["id"],
-                               "plot_id": plot_id, "bound_revision": bound["revision"], "current_source": current,
-                               "change": ("missing" if current is None else "scientific"
-                                          if current["scientific_hash"] != bound["scientific_hash"] else "presentation"
-                                          if current["presentation_hash"] != bound["presentation_hash"] else "revision")})
+            mismatches.append(stale_figure_issue(panel["id"], bound, current))
     return selected, mismatches
 
 

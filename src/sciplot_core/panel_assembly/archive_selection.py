@@ -37,6 +37,14 @@ class SelectedPage(NamedTuple):
     source_policy: str
 
 
+def stale_figure_issue(panel_id: str, bound: dict[str, Any], current: dict[str, Any] | None) -> dict[str, Any]:
+    return {"code": "assembly_archive_source_stale", "panel_id": panel_id,
+            "plot_id": bound["plot_id"], "bound_revision": bound["revision"], "current_source": current,
+            "change": ("missing" if current is None else "scientific"
+                       if current["scientific_hash"] != bound["scientific_hash"] else "presentation"
+                       if current["presentation_hash"] != bound["presentation_hash"] else "revision")}
+
+
 class PageFigureReader:
     """Deduplicate selected physical figure members only within this held session."""
 
@@ -105,9 +113,5 @@ class PageFigureReader:
                         issues=[{"code": getattr(exc, "reason_code", "assembly_archive_saved_source_unavailable"),
                                  "panel_id": panel["id"], "plot_id": plot, "bound_revision": bound["revision"]}]) from exc
             else:
-                mismatches.append({"code": "assembly_archive_source_stale", "panel_id": panel["id"],
-                    "plot_id": plot, "bound_revision": bound["revision"], "current_source": actual,
-                    "change": ("missing" if actual is None else "scientific"
-                               if actual["scientific_hash"] != bound["scientific_hash"] else "presentation"
-                               if actual["presentation_hash"] != bound["presentation_hash"] else "revision")})
+                mismatches.append(stale_figure_issue(panel["id"], bound, actual))
         return selected, mismatches
