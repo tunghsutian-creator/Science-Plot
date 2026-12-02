@@ -11,7 +11,10 @@ from sciplot_core.foundation.text_values import clean_text as _clean_text
 from sciplot_core.foundation.text_values import token as _token
 from sciplot_core.materials_rules.unit_formatting import format_unit_label
 from sciplot_core.semantic_sources.models import CurveSeriesPayload
-from sciplot_core.semantic_sources.numeric_separators import selected_rows_use_decimal_comma
+from sciplot_core.semantic_sources.numeric_separators import (
+    numeric_cell_syntax,
+    selected_rows_use_decimal_comma,
+)
 from sciplot_core.semantic_sources.paired_curve_table_metadata import (
     explicit_header_unit as _explicit_header_unit,
     looks_like_unit as _looks_like_unit,
@@ -144,6 +147,7 @@ def _read_rheology_interval_series(
         spans.append((-1, raw.shape[0], ""))
 
     result_candidates: list[dict[str, Any]] = []
+    first_separator_error: ValueError | None = None
     for result_index, (start, stop, result_label) in enumerate(spans, start=1):
         result_headers = [
             header_index
@@ -151,6 +155,7 @@ def _read_rheology_interval_series(
             if start < header_index < stop
         ]
         intervals: list[dict[str, Any]] = []
+        separator_error: ValueError | None = None
         for interval_index, header_index in enumerate(result_headers, start=1):
             headers = [_clean_text(value) for value in raw.iloc[header_index].tolist()]
             x_index = _find_column(headers, ("time", "时间"))
@@ -188,25 +193,34 @@ def _read_rheology_interval_series(
                 source=source,
             )
             points: list[tuple[float, float]] = []
-            numeric_x_rows = 0
-            candidate_rows = 0
+            numeric_x_rows = candidate_rows = pair_count = 0
             selected_rows = range(header_index + 1, interval_stop)
-            decimal_comma = selected_rows_use_decimal_comma(raw, rows=selected_rows, columns=(x_index, y_index))
-            for row_index in selected_rows:
-                x_value = _float(raw.iat[row_index, x_index], decimal_comma=decimal_comma)
-                y_value = _float(raw.iat[row_index, y_index], decimal_comma=decimal_comma)
-                if x_value is not None or y_value is not None:
-                    candidate_rows += 1
-                if x_value is not None and math.isfinite(x_value):
-                    numeric_x_rows += 1
-                if (
-                    x_value is not None
-                    and y_value is not None
-                    and math.isfinite(x_value)
-                    and math.isfinite(y_value)
-                ):
-                    points.append((x_value, y_value))
-            if points:
+            try:
+                decimal_comma = selected_rows_use_decimal_comma(
+                    raw, rows=selected_rows, columns=(x_index, y_index),
+                )
+            except ValueError as exc:
+                # Keep this result in the existing selection ranking without
+                # interpreting conflicting values or blocking another result.
+                separator_error = separator_error or exc
+                first_separator_error = first_separator_error or exc
+                for row_index in selected_rows:
+                    x_numeric = numeric_cell_syntax(raw.iat[row_index, x_index]) == "numeric_candidate"
+                    y_numeric = numeric_cell_syntax(raw.iat[row_index, y_index]) == "numeric_candidate"
+                    numeric_x_rows += x_numeric
+                    pair_count += x_numeric and y_numeric
+            else:
+                for row_index in selected_rows:
+                    x_value = _float(raw.iat[row_index, x_index], decimal_comma=decimal_comma)
+                    y_value = _float(raw.iat[row_index, y_index], decimal_comma=decimal_comma)
+                    if x_value is not None or y_value is not None:
+                        candidate_rows += 1
+                    if x_value is not None and math.isfinite(x_value):
+                        numeric_x_rows += 1
+                        if y_value is not None and math.isfinite(y_value):
+                            points.append((x_value, y_value))
+                pair_count = len(points)
+            if pair_count:
                 intervals.append(
                     {
                         "interval_index": interval_index,
@@ -221,14 +235,13 @@ def _read_rheology_interval_series(
                         "x_unit": x_unit,
                         "y_unit": selected_y_unit,
                         "points": tuple(points),
+                        "pair_count": pair_count,
                         "numeric_x_rows": numeric_x_rows,
                         "candidate_rows": candidate_rows,
                     }
                 )
-        combined_points = tuple(
-            point for interval in intervals for point in interval["points"]
-        )
-        if not combined_points:
+        pair_count = sum(interval["pair_count"] for interval in intervals)
+        if not pair_count:
             continue
         normalized_label = _token(result_label)
         preferred = any(
@@ -243,11 +256,14 @@ def _read_rheology_interval_series(
                 "result_label": result_label,
                 "preferred": preferred,
                 "intervals": intervals,
-                "points": combined_points,
-                "coverage": len(combined_points) / max(numeric_x_rows, 1),
+                "pair_count": pair_count,
+                "separator_error": separator_error,
+                "coverage": pair_count / max(numeric_x_rows, 1),
             }
         )
     if not result_candidates:
+        if first_separator_error is not None:
+            raise first_separator_error
         raise ValueError(f"No numeric rheology interval points found in {source}.")
 
     selected = max(
@@ -255,12 +271,17 @@ def _read_rheology_interval_series(
         key=lambda item: (
             int(item["preferred"]),
             float(item["coverage"]),
-            len(item["points"]),
+            item["pair_count"],
             len(item["intervals"]),
             int(item["result_index"]),
         ),
     )
-    selected_points = tuple(selected["points"])
+    if selected["separator_error"] is not None:
+        raise selected["separator_error"]
+    selected_intervals = selected["intervals"]
+    selected_points = tuple(
+        point for interval in selected_intervals for point in interval["points"]
+    )
     x_deltas = [
         right[0] - left[0]
         for left, right in zip(selected_points, selected_points[1:], strict=False)
@@ -271,7 +292,6 @@ def _read_rheology_interval_series(
         x_direction = "decreasing"
     else:
         x_direction = "mixed"
-    selected_intervals = selected["intervals"]
     diagnostics = {
         "result_selection_policy": (
             "preferred_result_label_then_completeness"
@@ -339,7 +359,7 @@ def _read_rheology_interval_series(
                 "result_label": item["result_label"],
                 "preferred_label_match": bool(item["preferred"]),
                 "interval_count": len(item["intervals"]),
-                "valid_point_count": len(item["points"]),
+                "valid_point_count": item["pair_count"],
                 "y_coverage_fraction": round(float(item["coverage"]), 6),
             }
             for item in result_candidates

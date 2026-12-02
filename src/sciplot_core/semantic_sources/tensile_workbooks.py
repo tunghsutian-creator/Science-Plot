@@ -173,6 +173,8 @@ def _read_tensile_workbook_directory(
             )
 
             specimens = pd.read_excel(workbook_path, sheet_name="All_Specimens", header=None)
+            if specimens.empty:
+                continue
             headers = specimens.iloc[0].tolist()
             metric_columns = _summary_columns(headers)
             for row_index, row in enumerate(specimens.iloc[1:].itertuples(index=False, name=None)):

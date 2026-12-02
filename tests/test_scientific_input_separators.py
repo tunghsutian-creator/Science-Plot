@@ -55,3 +55,37 @@ def test_tts_measured_temperature_and_torque_share_frequency_interval_locale(tmp
     assert comma["points"][0]["torque_mNm"] == 0.01
     with pytest.raises(ValueError, match="mix point-decimal and comma-decimal"):
         read("mixed", comma_text.replace("\t0,01\t", "\t0.01\t", 1))
+
+
+@pytest.mark.parametrize(
+    "bad_rows, message",
+    [
+        ("\t0.5\t3,5\n\t1.5\t7.125\n", "mix point-decimal and comma-decimal"),
+        ("\t0,5\t1.2,5\n\t1,5\t7,125\n", "malformed separator grouping"),
+    ],
+    ids=("mixed", "malformed"),
+)
+def test_interval_decimal_error_applies_only_to_selected_result(tmp_path, bad_rows, message):
+    source = tmp_path / "relaxation.tsv"
+    header = "Interval data:\tTime (s)\tShear stress (Pa)\n"
+    good_rows = "\t0,5\t3,5\n\t1,5\t7,125\n"
+
+    def read(preconditioning, relaxation, *, preferred=("stress relaxation",)):
+        source.write_text(
+            f"Result:\tPreconditioning\t\n{header}{preconditioning}"
+            f"Result:\tStress relaxation\t\n{header}{relaxation}"
+        )
+        return _read_rheology_interval_series(
+            source,
+            y_candidates=("shearstress",), y_label="Shear stress", y_unit="Pa",
+            preferred_result_tokens=preferred,
+        )
+
+    longer_bad_result = bad_rows + "\t2,5\t3,5\n"
+    curve = read(longer_bad_result, good_rows)
+    assert curve.points == ((0.5, 3.5), (1.5, 7.125))
+    assert curve.diagnostics["selected_result_label"] == "Stress relaxation"
+    with pytest.raises(ValueError, match=message):
+        read(good_rows, bad_rows)
+    with pytest.raises(ValueError, match=message):
+        read(longer_bad_result, good_rows, preferred=())

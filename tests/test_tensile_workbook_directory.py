@@ -54,15 +54,44 @@ def test_tensile_workbook_directory_uses_representative_and_specimen_sheets(
     assert all("strain_at_break_percent" not in row for row in summary_rows)
 
 
-def _curated_workbook(path, *, labels=("Strain", "Stress"), units=("%", "MPa")):
+def _curated_workbook(path, *, labels=("Strain", "Stress"), units=("%", "MPa"), include_metrics=True):
     with pd.ExcelWriter(path) as writer:
         pd.DataFrame([labels, units, (path.stem, path.stem), (0.0, 0.0), (1.0, 10.0)]).to_excel(
             writer, sheet_name="Representative_Curve", header=False, index=False
         )
-        pd.DataFrame(
+        specimens = pd.DataFrame(
             [["specimen", 10.0, 100.0, 20.0]],
             columns=["Filename", "Strength (MPa)", "Modulus (MPa)", "Elongation (%)"],
-        ).to_excel(writer, sheet_name="All_Specimens", index=False)
+        ) if include_metrics else pd.DataFrame()
+        specimens.to_excel(writer, sheet_name="All_Specimens", index=False)
+
+
+def test_curated_tensile_blank_specimen_sheet_keeps_its_representative(tmp_path):
+    from sciplot_core.semantic_sources.mechanical_facts import (
+        MechanicalSourceFactsError, load_mechanical_source_facts,
+    )
+
+    _curated_workbook(tmp_path / "A.xlsx")
+    _curated_workbook(tmp_path / "B.xlsx", include_metrics=False)
+    curves, rows = _read_tensile_workbook_directory(tmp_path)
+
+    assert [curve.sample for curve in curves] == ["A", "B"]
+    assert curves[1].points == ((0.0, 0.0), (1.0, 10.0))
+    assert [row["sample"] for row in rows] == ["A"]
+    with pytest.raises(MechanicalSourceFactsError, match="Every sample needs a raw specimen observation"):
+        load_mechanical_source_facts(tmp_path, rule_id="tensile_curve")
+
+
+def test_curated_tensile_only_blank_specimen_sheets_report_no_metrics(tmp_path):
+    from sciplot_core.semantic_sources.mechanical_facts import (
+        MechanicalSourceFactsError, load_mechanical_source_facts,
+    )
+
+    _curated_workbook(tmp_path / "A.xlsx", include_metrics=False)
+    _curated_workbook(tmp_path / "B.xlsx", include_metrics=False)
+    with pytest.raises(MechanicalSourceFactsError, match="No tensile specimen metrics") as exc:
+        load_mechanical_source_facts(tmp_path, rule_id="tensile_curve")
+    assert exc.value.reason_code == "mechanical_source_contract_invalid"
 
 
 def test_curated_tensile_summary_does_not_substitute_yield_or_choose_duplicates(tmp_path):
