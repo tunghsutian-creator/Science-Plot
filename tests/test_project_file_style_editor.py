@@ -217,7 +217,7 @@ def test_catalogue_style_cohort_reviews_native_images_then_exports_exact_mixed_s
             dialog.choices.setCurrentIndex(index)
             if index == 0:
                 def forbid_repeat(*_args, **_kwargs):
-                    pytest.fail("The existing selected native review must not render twice.")
+                    raise AssertionError("The existing selected native review must not render twice.")
 
                 with monkeypatch.context() as gate:
                     gate.setattr(ManagedVeuszCompiler, "compile_ir", forbid_repeat)
