@@ -20,6 +20,7 @@ from .project_file_summary import saved_project_file_figure
 from .style_cohort_contract import STYLES
 
 if TYPE_CHECKING:
+    from sciplot_core.plot_backends.managed import ManagedVeuszCompiler
     from sciplot_core.plot_engine.service import PlotService
 
 
@@ -68,10 +69,11 @@ def admit_member(session: ProjectFileSession, service: "PlotService", entries: l
                   intent, before_ir, after_ir)
 
 
-def native_images(member: Member) -> tuple[dict[str, Any], dict[str, Any]]:
+def native_images(member: Member, compiler: "ManagedVeuszCompiler") -> tuple[dict[str, Any], dict[str, Any]]:
     if member.before_ir is None or member.after_ir is None:
         raise EngineError("project_file_style_cohort_no_change", "This target has no changed presentation to review.")
-    return review_native_candidate(member.before_ir), review_native_candidate(member.after_ir)
+    return (review_native_candidate(member.before_ir, compiler=compiler),
+            review_native_candidate(member.after_ir, compiler=compiler))
 
 
 def review_identity(member: Member, images: tuple[dict[str, Any], dict[str, Any]]) -> dict[str, Any]:

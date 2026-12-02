@@ -1,7 +1,7 @@
 """Detached verified native candidate shared by archive edits and restore."""
 
 from base64 import b64encode
-from contextlib import closing
+from contextlib import closing, nullcontext
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -12,10 +12,11 @@ from sciplot_core.plot_backends.managed import ManagedVeuszCompiler
 from .errors import EngineError
 
 
-def review_native_candidate(ir: dict[str, Any]) -> dict[str, Any]:
+def review_native_candidate(ir: dict[str, Any], *, compiler: ManagedVeuszCompiler | None = None) -> dict[str, Any]:
     """Compile and verify preview bytes without retaining a journal or native candidate."""
-    with TemporaryDirectory(prefix="sciplot-native-review-") as scratch, closing(ManagedVeuszCompiler()) as compiler:
-        reviewed = compiler.compile_ir(ir, Path(scratch))
+    lifetime = closing(ManagedVeuszCompiler()) if compiler is None else nullcontext(compiler)
+    with TemporaryDirectory(prefix="sciplot-native-review-") as scratch, lifetime as renderer:
+        reviewed = renderer.compile_ir(ir, Path(scratch))
         if (reviewed.get("scientific_audit") or {}).get("status") != "passed":
             raise EngineError("document_scientific_audit_failed", "The candidate did not pass native scientific review.")
         preview = reviewed["preview"]

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 from sciplot_core.foundation.writer_lease import WriterLeaseBusy, WriterLeaseChanged
 from sciplot_core.native_process import runtime_proof_scope
 from sciplot_core.panel_assembly.archive_pages import decode_page, page_members
+from sciplot_core.plot_backends.managed import ManagedVeuszCompiler
 from sciplot_core.project_commands import MembershipRead, PreparedMutation, ProjectCommand, ProjectCommands
 from sciplot_core.project_store.errors import ProjectConflict
 
@@ -147,7 +148,8 @@ def _work(session: ProjectFileSession, service: "PlotService", operation: dict[s
         if len(selected) != 1 or len(pins) != 1:
             raise EngineError("project_file_style_cohort_no_change", "Choose one changed target from this reviewed cohort.")
         member = admit_member(session, service, entries, selected[0], recipe, key)
-        before, after = native_images(member)
+        with closing(ManagedVeuszCompiler()) as compiler:
+            before, after = native_images(member, compiler)
         if review_identity(member, (before, after)) != pins[0]:
             raise EngineError("project_file_style_cohort_approval_changed", "The native images no longer match the exact approved candidate.")
         _guard(session)
@@ -164,11 +166,12 @@ def _work(session: ProjectFileSession, service: "PlotService", operation: dict[s
         _guard(session)
         return _receipt(session, "no_change", session.opened_generation, **data)
     review = []
-    for member in changed:
-        images = native_images(member)
-        review.append(review_identity(member, images))
-        if preview_sink is not None:
-            preview_sink(member.proposal["plot_id"], images[0]["preview"], images[1]["preview"])
+    with closing(ManagedVeuszCompiler()) as compiler:
+        for member in changed:
+            images = native_images(member, compiler)
+            review.append(review_identity(member, images))
+            if preview_sink is not None:
+                preview_sink(member.proposal["plot_id"], images[0]["preview"], images[1]["preview"])
     apply = {**request, "mode": "apply", "review": review}
     apply["plan_id"] = approval_digest(apply)
     _guard(session)
