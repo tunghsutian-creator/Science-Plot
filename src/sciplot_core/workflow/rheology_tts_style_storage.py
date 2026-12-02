@@ -1,4 +1,4 @@
-"""Bound file snapshots and reversible publication for rheology presentation edits."""
+"""Bind and check file snapshots for rheology presentation edits."""
 
 from __future__ import annotations
 
@@ -22,11 +22,3 @@ def check_snapshot(files: dict[str, str], *, label: str) -> None:
         reject_symlink_path(path)
         if not path.is_file() or file_sha256(path) != digest:
             raise ValueError(f"Stale {label}: {path}; inspect a new style preview.")
-
-
-
-def publish_files(updates: list[tuple[Path, Path]], backup: Path, *,
-                  expected: dict[str, str], candidates: dict[str, str],
-                  allowed_roots: tuple[Path, ...]) -> dict[str, str]:
-    """Retired compatibility symbol; active writes belong to ProjectCommands."""
-    raise RuntimeError("Direct suite publication is retired; submit a complete ProjectMutation through ProjectCommands.")

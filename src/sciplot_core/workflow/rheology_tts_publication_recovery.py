@@ -1,4 +1,4 @@
-"""Seal a suite publication intent before install; recover exact installed bytes."""
+"""Read exact installed publication evidence from legacy rheology suites."""
 
 from __future__ import annotations
 
@@ -10,11 +10,6 @@ from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.workflow.rheology_tts_style_storage import check_snapshot
 
 
-def seal_publication(directory: Path, preview: dict[str, Any], updates: list[tuple[Path, Path]],
-                     candidates: dict[str, str], result: dict[str, Any]) -> None:
-    raise RuntimeError("Independent publication intents are retired; freeze the candidate in ProjectCommands.")
-
-
 def _require_files(value: Any, expected: set[str] | None) -> None:
     if (not isinstance(value, dict) or not isinstance(value.get("result"), dict)
             or not isinstance(value.get("published_files"), dict)
@@ -24,14 +19,6 @@ def _require_files(value: Any, expected: set[str] | None) -> None:
         raise ValueError("Legacy installed publication lacks an exact typed file witness.")
     if expected is not None and set(value["published_files"]) != expected:
         raise ValueError("Legacy publication does not prove its exact installed resource set.")
-
-
-def recover_publication(directory: Path, preview: dict[str, Any]) -> dict[str, Any] | None:
-    installed = read_publication(directory, preview)
-    if installed is None:
-        return None
-    evidence, _paths = installed
-    return {**evidence["result"], "already_applied": True, "recovered_publication": True}
 
 
 def read_publication(directory: Path, preview: dict[str, Any], *,

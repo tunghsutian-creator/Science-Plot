@@ -105,6 +105,8 @@ def test_cold_decision_and_reply_loss_never_repeat_native(bound):
     assert native.patch_native(path, req)['replayed']
     assert calls == ['patch', 'export']
     assert source.read_bytes() == raw
+    assert not list(workspace.rglob('publication_intents'))
+    assert not list(workspace.rglob('applied.json'))
     store = FileProjectStore(workspace, locations={'delivery': delivery})
     records = store.commands()
     assert len(records) == 2 and all(item['phase'] == 'complete' for item in records)
@@ -247,16 +249,6 @@ def test_explicit_saved_native_import_audits_exact_bytes_without_render_or_edit(
     adopt_saved_native(store, manifest, ('A',))
     assert len(audit_calls) == 1 and len(store.commands()) == 2
     assert file_sha256(source) == manifest['sources'][0]['sha256']
-
-
-def test_retired_direct_writers_cannot_create_new_journals(tmp_path):
-    from sciplot_core.workflow.rheology_tts_style_storage import publish_files
-    from sciplot_core.workflow.rheology_tts_publication_recovery import seal_publication
-    with pytest.raises(RuntimeError, match='retired'):
-        publish_files([], tmp_path / 'backup', expected={}, candidates={}, allowed_roots=(tmp_path,))
-    with pytest.raises(RuntimeError, match='retired'):
-        seal_publication(tmp_path, {}, [], {}, {})
-    assert not list(tmp_path.iterdir())
 
 
 def test_truthful_foundation_busy_owner_keeps_closed_worker_marker(monkeypatch, capsys):

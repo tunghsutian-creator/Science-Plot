@@ -3828,7 +3828,6 @@
       "tests/test_native_suite_project_commands.py::test_invalid_request_cannot_repair_another_pending_native_command[wrong_patch]",
       "tests/test_native_suite_project_commands.py::test_patch_inspects_native_only_after_exact_parent_admission",
       "tests/test_native_suite_project_commands.py::test_public_exact_export_adopts_saved_native_then_exports_without_native_edit",
-      "tests/test_native_suite_project_commands.py::test_retired_direct_writers_cannot_create_new_journals",
       "tests/test_native_suite_project_commands.py::test_rheology_worker_entry_resets_runtime_on_native_failure",
       "tests/test_native_suite_project_commands.py::test_rheology_worker_receives_closed_host_runtime_descriptor",
       "tests/test_native_suite_project_commands.py::test_sealed_legacy_preview_migrates_without_reapplying_native_and_keeps_decision[False]",
@@ -10557,7 +10556,9 @@
       "tests/test_bound_heatmap_table.py::test_bound_heatmap_refuses_changed_original_bytes",
       "tests/test_bound_heatmap_table.py::test_bound_heatmap_rejects_a_header_row_also_declared_as_units",
       "tests/test_bound_heatmap_table.py::test_bound_heatmap_rejects_workbook_error_and_uncached_formula_before_reading",
-      "tests/test_bound_heatmap_table.py::test_bound_heatmap_uses_physical_rows_for_unsorted_zero_missing_and_explicit_null"
+      "tests/test_bound_heatmap_table.py::test_bound_heatmap_uses_physical_rows_for_unsorted_zero_missing_and_explicit_null",
+      "tests/test_scalar_figure_core.py::test_managed_scalar_grid_produces_native_vsz_and_pdf_from_same_sealed_projection",
+      "tests/test_scalar_figure_core.py::test_scalar_projection_seals_only_one_labeled_grid_without_changing_measurements"
     ],
     "private": [
       "tests/test_delivery_recovery_native.py::test_visible_native_style_recovery_then_normal_project_delivery",
@@ -14424,7 +14425,6 @@
       "tests/test_native_suite_project_commands.py::test_invalid_request_cannot_repair_another_pending_native_command[wrong_patch]",
       "tests/test_native_suite_project_commands.py::test_patch_inspects_native_only_after_exact_parent_admission",
       "tests/test_native_suite_project_commands.py::test_public_exact_export_adopts_saved_native_then_exports_without_native_edit",
-      "tests/test_native_suite_project_commands.py::test_retired_direct_writers_cannot_create_new_journals",
       "tests/test_native_suite_project_commands.py::test_rheology_worker_entry_resets_runtime_on_native_failure",
       "tests/test_native_suite_project_commands.py::test_rheology_worker_receives_closed_host_runtime_descriptor",
       "tests/test_native_suite_project_commands.py::test_sealed_legacy_preview_migrates_without_reapplying_native_and_keeps_decision[False]",
@@ -20873,7 +20873,8 @@
       "tests/test_bound_heatmap_table.py::test_bound_heatmap_refuses_changed_original_bytes",
       "tests/test_bound_heatmap_table.py::test_bound_heatmap_rejects_a_header_row_also_declared_as_units",
       "tests/test_bound_heatmap_table.py::test_bound_heatmap_rejects_workbook_error_and_uncached_formula_before_reading",
-      "tests/test_bound_heatmap_table.py::test_bound_heatmap_uses_physical_rows_for_unsorted_zero_missing_and_explicit_null"
+      "tests/test_bound_heatmap_table.py::test_bound_heatmap_uses_physical_rows_for_unsorted_zero_missing_and_explicit_null",
+      "tests/test_scalar_figure_core.py::test_scalar_projection_seals_only_one_labeled_grid_without_changing_measurements"
     ],
     "comprehensive": [
       "tests/test_annotation_operations_native.py::test_initial_crop_can_be_reviewed_and_exported_without_regeneration",
@@ -21448,7 +21449,8 @@
       "tests/test_explicit_ordinary_creation.py::test_ordinary_cli_and_daily_mcp_share_explicit_archive_separate_from_delivery",
       "tests/test_categorical_values_archive.py::test_given_archive_cli_mcp_and_legacy_agree_on_exact_original_values",
       "tests/test_categorical_values_archive.py::test_given_archive_only_breaks_explicit_physical_missing_cells",
-      "tests/test_scalar_field_rendering.py::test_managed_scalar_native_round_trip_preserves_centres_values_and_mask"
+      "tests/test_scalar_field_rendering.py::test_managed_scalar_native_round_trip_preserves_centres_values_and_mask",
+      "tests/test_scalar_figure_core.py::test_managed_scalar_grid_produces_native_vsz_and_pdf_from_same_sealed_projection"
     ]
   },
   "private_failure_responsibilities": [
