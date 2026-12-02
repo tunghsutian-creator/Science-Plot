@@ -10147,7 +10147,9 @@
         "tests/test_archive_native_review.py::test_failed_native_preparation_never_seals_a_review",
         "tests/test_archive_native_review.py::test_only_completed_review_transient_locations_are_removed_from_the_receipt",
         "tests/test_archive_native_review.py::test_preexisting_peak_receipt_layout_remains_readable",
-        "tests/test_archive_native_review.py::test_reviewed_comparison_reuses_only_exact_trusted_local_native_paths"
+        "tests/test_archive_native_review.py::test_reviewed_comparison_reuses_only_exact_trusted_local_native_paths",
+        "tests/test_archive_saved_page_selection.py::test_saved_page_grid_uses_one_logical_index_selected_assets_and_unique_heads[12]",
+        "tests/test_archive_saved_page_selection.py::test_saved_page_grid_uses_one_logical_index_selected_assets_and_unique_heads[2]"
       ],
       "comprehensive": [
         "tests/test_annotation_operations_native.py::test_initial_crop_can_be_reviewed_and_exported_without_regeneration",
@@ -10828,7 +10830,13 @@
         "tests/test_project_file_cohort_custody.py::test_cohort_reuses_selected_inspected_review_and_one_archive_save[8-601]",
         "tests/test_project_file_native_review_editor.py::test_native_typed_review_dismiss_expiry_and_restore_with_official_lookup",
         "tests/test_project_file_rollback.py::test_restore_adopts_one_reviewed_native_candidate_and_receipt_outlives_it[2-31]",
-        "tests/test_project_file_rollback.py::test_restore_adopts_one_reviewed_native_candidate_and_receipt_outlives_it[8-601]"
+        "tests/test_project_file_rollback.py::test_restore_adopts_one_reviewed_native_candidate_and_receipt_outlives_it[8-601]",
+        "tests/test_archive_historical_page_publication.py::test_exact_saved_page_publication_scopes_two_families_and_distinct_revisions",
+        "tests/test_archive_saved_page_selection.py::test_mixed_later_and_older_panel_bindings_use_exact_retained_envelopes_without_fallback",
+        "tests/test_panel_assembly_archive_review.py::test_named_fork_preserves_exact_native_pins_layout_crop_and_shared_assets[12]",
+        "tests/test_panel_assembly_archive_review.py::test_named_fork_preserves_exact_native_pins_layout_crop_and_shared_assets[2]",
+        "tests/test_panel_assembly_archive_review.py::test_saved_preview_is_current_native_pdf_and_immutable_daily_image",
+        "tests/test_saved_page_editor.py::test_saved_page_qt_fork_then_exact_preview_and_delivery"
       ]
     },
     "private": {
