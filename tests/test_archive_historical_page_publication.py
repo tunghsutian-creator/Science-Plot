@@ -45,7 +45,7 @@ def test_exact_saved_page_publication_scopes_two_families_and_distinct_revisions
     def cli(*args, code=0):
         status = main([*map(str, args), "--json"])
         reply = json.loads(capfd.readouterr().out)
-        assert status == code, reply
+        assert status == code, json.dumps(reply, ensure_ascii=False)
         return reply
 
     def wire(name, payload):
@@ -55,7 +55,8 @@ def test_exact_saved_page_publication_scopes_two_families_and_distinct_revisions
 
     def save_task(name, source, rule, *args):
         task = tmp_path / name
-        result = cli("task", "create", source, "--rule", rule, "--task-dir", task, "--full", *args)
+        coordinates = ("--x", "temperature", "--y", "heat_flow") if rule == "dsc_curve" else ()
+        result = cli("task", "create", source, "--rule", rule, "--task-dir", task, "--full", *coordinates, *args)
         if result["status"] == "needs_input":
             assert result["question"]["field"] == "semantic_plan", result
             confirmed = {"expected_question_id": result["question"]["question_id"], "confirm_plan": True}
