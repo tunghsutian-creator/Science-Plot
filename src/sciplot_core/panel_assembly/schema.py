@@ -153,6 +153,8 @@ def archive_operations_schema() -> dict[str, Any]:
     branches.extend((
         closed({"op": {"const": "create_page"}, "name": PAGE_NAME, **grid},
                ["op", "name", "rows", "columns", "width_mm", "height_mm"]),
+        closed({"op": {"const": "duplicate_page"}, "name": PAGE_NAME,
+                "source_page_id": PAGE_ID, "source_revision": REVISION}),
         closed({"op": {"const": "add_figure"}, **panels, "plot_id": IDENTIFIER,
                 "expected_plot_revision": REVISION, "expected_figure_binding": archive_figure_binding_schema()},
                ["op", "id", "row", "column", "plot_id"]),
@@ -163,4 +165,6 @@ def archive_operations_schema() -> dict[str, Any]:
                 "expected_figure_binding": archive_figure_binding_schema()}, ["op", "id", "expected_plot_revision"]),
     ))
     schema["items"]["oneOf"] = branches
+    schema["allOf"] = [{"if": {"contains": {"properties": {"op": {"const": "duplicate_page"}}}},
+                        "then": {"maxItems": 1}}]
     return schema

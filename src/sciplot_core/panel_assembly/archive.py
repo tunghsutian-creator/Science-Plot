@@ -80,12 +80,16 @@ def stage_page(session: ProjectFileSession, document: dict[str, Any], files: dic
     writes.update({name: None for name in removed if name in files})
     result = {"layout_revision": document["revision"], **({"review": approval} if approval is not None else {})}
     mutation = PreparedMutation.from_values(writes, result)
+    read_set = {name: files.get(name, {}).get("sha256") for name in writes}
+    if approval and (fork := approval.get("forked_from")) is not None:
+        read_set[page_member(fork["page_id"])] = fork["page_sha256"]
+        read_set.update({member: files[member]["sha256"] for member in stored_asset_names(document["panels"])})
     key = (review_key(approval["review_id"]) if approval is not None else
            f"archive-assembly:{page_id}:{document['revision']}:{mutation.prepared_digest}")
     command = ProjectCommand.create(
         "semantic_record", key,
         project_id=session.project_id, expected_generation=generation,
-        read_set={name: files.get(name, {}).get("sha256") for name in writes}, write_set=sorted(writes),
+        read_set=read_set, write_set=sorted(writes),
         request={"prepared_digest": mutation.prepared_digest, "layout_revision": document["revision"]},
     )
     result = ProjectCommands(session.store).publish_prepared(command, mutation)
@@ -288,6 +292,27 @@ class PreparedPage:
     verified_assets: dict[str, bytes]
     removed: set[str]
     mismatches: list[dict[str, Any]]
+    forked_from: dict[str, Any] | None = None
+
+
+def _fork_saved_page(session: ProjectFileSession, page_id: str, operation: dict[str, Any],
+                     files: dict[str, Any], members: dict[str, str]) -> tuple[str, dict[str, Any], dict[str, Any]]:
+    source = operation["source_page_id"]
+    if source not in members:
+        raise AssemblyError("assembly_archive_layout_not_found", "Choose an existing saved page to duplicate.")
+    if page_id == "default" or source == page_id or page_id in members:
+        raise AssemblyError("assembly_revision_conflict", "Choose a distinct, unused named page ID for the duplicate.")
+    name = operation["name"].strip()
+    if not name:
+        raise AssemblyError("assembly_request_invalid", "A duplicate page needs a visible name.")
+    _, saved, _ = _load_pages(session, {source: members[source]})[source]
+    revision = saved["revision"]
+    if revision != operation["source_revision"]:
+        raise AssemblyError("assembly_revision_conflict", "The original page changed. Reselect its exact saved revision.")
+    if not saved["panels"]:
+        raise AssemblyError("assembly_empty", "Only a nonempty saved page can be duplicated.")
+    return name, {**saved, "revision": 0}, {"page_id": source, "revision": revision,
+                                            "page_sha256": files[members[source]]["sha256"]}
 
 
 def prepare_archive_page(session: ProjectFileSession, request: dict[str, Any], files: dict[str, Any],
@@ -300,7 +325,12 @@ def prepare_archive_page(session: ProjectFileSession, request: dict[str, Any], f
     page_id = request.get("page_id", "default")
     entries = saved_project_file_entries(session)
     selected: dict[str, tuple[AttachedProjectRepository, dict[str, Any]]] = {}
-    if full:
+    forked_from = None
+    if not full and request["operations"][0]["op"] == "duplicate_page":
+        if not review:
+            raise AssemblyError("assembly_fork_review_required", "Review the exact duplicate page, then approve it to save.")
+        name, document, forked_from = _fork_saved_page(session, page_id, request["operations"][0], files, members)
+    elif full:
         document = _new_layout(request["grid"], current=before["layout"] if before is not None else None)
         document["revision"] = 0 if revision is None else revision + 1
         document["panels"] = [{**_PANEL_DEFAULTS, **panel} for panel in request["panels"]]
@@ -322,7 +352,7 @@ def prepare_archive_page(session: ProjectFileSession, request: dict[str, Any], f
         others = _load_pages(session, {key: value for key, value in members.items() if key != page_id})
         for _, other, _ in others.values():
             removed.difference_update(stored_asset_names(other["panels"]))
-    return PreparedPage(name, document, solved, selected, assets, verified, removed, mismatches)
+    return PreparedPage(name, document, solved, selected, assets, verified, removed, mismatches, forked_from)
 
 
 def compose_archive(request: dict[str, Any]) -> dict[str, Any]:

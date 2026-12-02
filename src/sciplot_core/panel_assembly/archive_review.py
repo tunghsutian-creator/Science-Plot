@@ -35,7 +35,10 @@ def _archive_unchanged(session: Any) -> None:
 
 
 def _proof_receipt(record: dict[str, Any], review_id: str) -> dict[str, Any]:
-    return {**{key: record[key] for key in _RECEIPT_FIELDS}, "review_id": review_id, "page_sha256": record["page_sha256"]}
+    proof = {key: record[key] for key in _RECEIPT_FIELDS}
+    if "forked_from" in record:
+        proof["forked_from"] = record["forked_from"]
+    return {**proof, "review_id": review_id, "page_sha256": record["page_sha256"]}
 
 
 def review_archive_page(request: dict[str, Any]) -> dict[str, Any]:
@@ -80,6 +83,8 @@ def review_archive_page(request: dict[str, Any]) -> dict[str, Any]:
                       "page_sha256": sha256(encode_page(page_id, candidate.name, document)).hexdigest(),
                       "removed": sorted(candidate.removed), "asset_members": imports, "runtime": runtime,
                       "native_review": native, "formats": formats, "pdf_sha256": digest, "source_data": evidence}
+            if candidate.forked_from is not None:
+                record["forked_from"] = candidate.forked_from
             review_id = review_digest(record)
             atomic_write_json(stage / "review.json", record)
             target = owner / review_id
@@ -87,6 +92,7 @@ def review_archive_page(request: dict[str, Any]) -> dict[str, Any]:
         summary = archive._summary(session, candidate.document, candidate.solved, status="reviewed", mismatches=[],
                                    page_id=page_id, name=candidate.name)
         return {**summary, "generation": session.opened_generation, "review_id": review_id,
+                **({"forked_from": candidate.forked_from} if candidate.forked_from is not None else {}),
                 "preview_pdf": str(target / pdf.name), "pdf_sha256": digest, "native_review": native,
                 "formats": formats, "files": [PAGE_ARTIFACTS[fmt] for fmt in formats]}
 
@@ -130,6 +136,10 @@ def _save_page(session: Any, stage: Path, record: dict[str, Any], review_id: str
     before = current.get(page_id, (None, None, None))[1]
     if (before["revision"] if before is not None else None) != record["base_revision"]:
         raise AssemblyError("assembly_revision_conflict", "The selected page changed after review.")
+    if (fork := record.get("forked_from")) is not None:
+        original = files.get(members.get(fork["page_id"], ""), {})
+        if original.get("sha256") != fork["page_sha256"]:
+            raise AssemblyError("assembly_revision_conflict", "The original page changed after review. Nothing was saved.")
     if sha256(encode_page(page_id, name, document)).hexdigest() != record["page_sha256"]:
         raise AssemblyError("assembly_review_changed", "The prepared page differs from the reviewed document.")
     assets = {}
