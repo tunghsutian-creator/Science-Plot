@@ -307,4 +307,12 @@ def verify_mcp(command: Path, environment: dict[str, str], connection_directory:
     if first_figure_directory is None:
         return anyio.run(scenario, None)
     with TemporaryDirectory(prefix="sp-mcp-gate-", dir="/tmp") as scope:
-        return anyio.run(scenario, Path(scope) / "engine.sock")
+        socket = Path(scope) / "engine.sock"
+        try:
+            return anyio.run(scenario, socket)
+        except Exception:
+            log = socket.with_name(socket.name + ".log")
+            if log.is_file() and first_figure_directory.is_dir():
+                with log.open("rb") as stream:
+                    (first_figure_directory / "engine-diagnostics.log").write_bytes(stream.read(64 * 1024))
+            raise
