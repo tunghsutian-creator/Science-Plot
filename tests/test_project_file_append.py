@@ -109,7 +109,7 @@ def test_append_keeps_original_points_and_history_and_reopens_each_exact_plot(or
         assert all(plot.removeprefix("plot:")[:8] not in label for plot, label in choices.items())
         arguments = result["next_step"]["arguments"]
         opened = service.open(**{**arguments, "target": Path(arguments["target"])})
-        assert all(opened[key] == result[key] for key in ("plot_id", "revision", "scientific_hash", "presentation_hash"))
+        assert all(opened[key] == result[key] for key in ("plot_id", "revision", "scientific_hash", "presentation_hash", "revision_token"))
         assert service.open(archive, first_id)["scientific_hash"] == current["scientific_hash"]
 
         incoming_bytes = incoming.read_bytes()

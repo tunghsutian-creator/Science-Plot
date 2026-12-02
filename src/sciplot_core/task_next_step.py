@@ -49,7 +49,7 @@ def task_next_step(state: dict[str, Any]) -> dict[str, Any]:
     if archive_task_target(state["request"]):
         if status == "complete":
             return {**state["result"]["next_step"],
-                    "message": "Open the saved figure by this ID. This task saved the project file; it did not export."}
+                    "message": "Saved, not exported. To export this exact revision, use the save receipt's revision_token if present. Open by ID to inspect the figure or obtain a missing token."}
         if status == "running":
             return {"action": "retry_same_task", "task": task, "response_template": {"retry": True},
                     "cli_argv": ["sciplot", "task", "resume", task, "--retry", "--json"],

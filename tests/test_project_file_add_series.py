@@ -332,6 +332,7 @@ def test_native_replace_series_preserves_other_layers_and_sealed_originals(tmp_p
         # The already sealed old source must not be reread from the filesystem.
         source_a.unlink()
         plan = invoke(service, method, {"target": str(archive), "request": request})
+        assert "revision_token" not in plan
         assert plan["selection"]["table_selection"]["sheet"] == "Measured"
         assert plan["selection"]["layer_id"] == request["replace_layer"]
         apply = {"target": str(archive), "request": plan["apply_request"]}
@@ -341,6 +342,7 @@ def test_native_replace_series_preserves_other_layers_and_sealed_originals(tmp_p
             pytest.fail(str(exc) + " " + repr(exc.repair))
         assert done["plot_id"] == opened["plot_id"] and done["revision"] == opened["revision"] + 1
         assert done["scientific_hash"] != opened["scientific_hash"]
+        assert done["revision_token"] == service.open(archive, first["plot_id"])["revision_token"]
         source_b.unlink()
         revised.unlink()
         after = archive.read_bytes()

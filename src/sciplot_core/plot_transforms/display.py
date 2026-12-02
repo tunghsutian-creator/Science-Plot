@@ -2,9 +2,6 @@
 import math
 from typing import Any
 
-import scipy  # type: ignore[import-untyped]
-from scipy.interpolate import PchipInterpolator  # type: ignore[import-untyped]
-
 from sciplot_core.plot_document.errors import fail
 
 MAX_DISPLAY_POINTS = 100_000
@@ -45,6 +42,9 @@ def interpolate_display(x: list[float | None], y: list[float | None], *, method:
         current.append(index)
     if current:
         runs.append(current)
+    import scipy  # type: ignore[import-untyped]
+    from scipy.interpolate import PchipInterpolator  # type: ignore[import-untyped]
+
     interpolators = {indices[0]: (indices, PchipInterpolator([x[i] for i in indices], [y[i] for i in indices], extrapolate=False))
                      for indices in runs if len(indices) >= 2}
     sampled_x: list[float | None] = []

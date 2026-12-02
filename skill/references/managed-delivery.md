@@ -25,8 +25,11 @@ copies a VSZ or data file. On a stale revision, read the current summary again
 before selecting new files.
 
 For a standalone `.sciplot` file, pass its path as `PLOT` and use the exact
-`plot_id` and current `revision` from `plot open FILE.sciplot` or
-`sciplot_project_open`. Save the returned `revision_token` object as JSON for
+`plot_id` and `revision` from the save receipt when creating/appending a figure,
+applying a style intent, or adding/replacing a source series. The token pins
+the saved revision: if the head has changed since then, the export will reject
+it. If you did not just save, select the figure with `plot open FILE.sciplot`
+or `sciplot_project_open`. Save the returned `revision_token` as JSON for
 `--revision-token JSON_FILE`, or copy it into MCP `handoff.expected_revision`.
 This prevents exporting a different copy with the same revision number. Older
 handoffs without it check only plot ID and revision number. SciPlot leaves the

@@ -18,6 +18,7 @@ from .attachment_import import entry_for
 from .attachment_sources import AttachmentSourceResolver
 from .attachment_index import Attachment, attachment_id, read_index
 from .context import digest, repository_scope
+from .contracts import RevisionToken
 from .errors import EngineError
 from .managed_creation import committed_managed_creation
 from .project_file import ProjectFileSaveUnconfirmed, create_project_file, open_project_file
@@ -83,6 +84,7 @@ def _result(kind: str, status: str, path: Path, project_id: str, generation: str
     target = str(path)
     return {"kind": kind, "version": 1, "status": status, "project_file": target,
             "project_id": project_id, "generation": generation,
+            "revision_token": RevisionToken.of(document).to_payload(),
             **{name: document[name] for name in ("plot_id", "revision", "scientific_hash", "presentation_hash")},
             "next_step": {"action": "project.open", "arguments": {"target": target, "figure_id": document["plot_id"],
                                                                   "description": {"scope": "summary"}}}}

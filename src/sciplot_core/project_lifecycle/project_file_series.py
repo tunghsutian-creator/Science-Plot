@@ -20,6 +20,7 @@ from sciplot_core.source_tables.read_session import with_table_reads
 from .admission import admitted
 from .attachment_admission import incoming_table_observation, scientific_sources
 from .context import repository_scope, transaction_path
+from .contracts import RevisionToken
 from .errors import EngineError
 from .head_observation import observe_plot_head
 from .journal_identity import saved_command
@@ -134,6 +135,7 @@ def _result(status: str, session: Any, document: dict[str, Any], generation: str
     kind = "sciplot_project_file_replace_series_source" if replace else "sciplot_project_file_add_series"
     return {"kind": kind, "version": 1, "status": status,
             "project_file": target, "project_id": session.project_id, "generation": generation,
+            **({"revision_token": RevisionToken.of(document).to_payload()} if details.get("saved") else {}),
             **{key: document[key] for key in ("plot_id", "revision", "scientific_hash", "presentation_hash")},
             "next_step": {"action": "project.open", "arguments": {"target": target, "figure_id": plot,
                                                                    "description": {"scope": "summary"}}},

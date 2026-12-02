@@ -115,7 +115,8 @@ def test_relocated_project_file_axis_edit_is_saved_once_through_cli_and_daily_mc
             if socket.exists():
                 os.kill(read_owner(socket)["pid"], signal.SIGTERM)
 
-    assert result == {"kind": "sciplot_project_file_intent", "version": 1, "status": "saved", "saved": True,
+    opened = cli("open", moved, "--figure", saved["plot_id"])
+    assert result == {"revision_token": opened["revision_token"], "kind": "sciplot_project_file_intent", "version": 1, "status": "saved", "saved": True,
                       "project_file": str(moved), "project_id": initial.project_id, "plot_id": saved["plot_id"],
                       "idempotency_key": "test-axis", "revision": 1, "current_revision": 1,
                       "scientific_hash": saved["scientific_hash"], "presentation_hash": result["presentation_hash"]}
@@ -129,7 +130,6 @@ def test_relocated_project_file_axis_edit_is_saved_once_through_cli_and_daily_mc
     assert cli("intent", moved, "--request", request_json, code=1)["reason_code"] == "document_idempotency_conflict"
     request_json.write_text(json.dumps({**intent, "idempotency_key": "new-stale-key"}))
     assert cli("intent", moved, "--request", request_json, code=1)["reason_code"] == "document_revision_conflict"
-    opened = cli("open", moved, "--figure", saved["plot_id"])
     assert opened["revision"] == 1 and opened["scientific_hash"] == saved["scientific_hash"]
     assert opened["presentation_hash"] == result["presentation_hash"]
 

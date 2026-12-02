@@ -83,6 +83,7 @@ def _receipt(status: str, locator: dict[str, Any], document: dict[str, Any], *,
              current_revision: int, **details: Any) -> dict[str, Any]:
     return {"kind": "sciplot_project_file_intent", "version": 1, "status": status,
             **locator, "current_revision": current_revision,
+            "revision_token": RevisionToken.of(document).to_payload(),
             **{key: document[key] for key in ("revision", "scientific_hash", "presentation_hash")}, **details}
 
 
