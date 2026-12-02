@@ -38,7 +38,7 @@ SCIENTIFIC_TEXT_OWNER = ChangedOwner(
         "src/sciplot_core/studio_core/qt_compat.py",
         "src/sciplot_core/studio_core/veusz_scientific_text.py",
     }),
-    owned_test_paths=frozenset({"tests/test_veusz_scientific_text.py"}),
+    owned_test_paths=frozenset({"tests/test_veusz_scientific_text.py", "tests/test_scientific_unit_expression_contract.py"}),
     pytest_targets=(
         "tests/test_veusz_scientific_text.py",
         "tests/test_scientific_unit_expression_contract.py",
