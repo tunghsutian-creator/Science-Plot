@@ -107,6 +107,7 @@ PROJECT_INTEGRITY_OWNERS = (
                 "src/sciplot_core/semantic_sources/curated_mechanical_workbooks.py",
                 "src/sciplot_core/semantic_sources/mechanical_sources.py",
                 "src/sciplot_core/workflow/flexural_archive_figures.py",
+                "src/sciplot_core/workflow/mechanical_summary_validation.py",
                 "src/sciplot_core/task_flexural_archive.py",
             }
         ),

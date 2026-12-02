@@ -41,6 +41,7 @@ GENERIC_AXIS_OWNERS = (
                 "src/sciplot_core/studio_render/categorical_series.py",
                 "src/sciplot_core/veusz_worker/axis_matchers.py",
                 "src/sciplot_core/studio_render/readability_defaults.py",
+                "src/sciplot_core/policy/axis_defaults.py",
                 "src/sciplot_core/studio_render/legend_placement.py",
             }
         ),
