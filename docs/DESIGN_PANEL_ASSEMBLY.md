@@ -290,3 +290,35 @@ The same actions are available on `sciplot_compose`. Do not pass a PDF path
 or a user-computed render hash into confirmation, only the returned review ID.
 `archive-save --plan` is still metadata-only, and direct unreviewed writing
 does not certify native print readiness.
+
+### Inspect or reuse a saved manuscript plate
+
+`archive-preview` is an inspection, not a draft or export. For a named
+saved page, give its exact page revision and the project ID and generation. In
+the editor, **查看已存印刷版面** toggles between the actual native page and the
+panel positions. It does not save or refresh any figure binding.
+
+```bash
+sciplot compose archive-preview PROJECT.sciplot --page main --project-id PROJECT_ID \
+  --expected-generation GENERATION --expected-revision 2 --json
+```
+
+Current matching sources remain the default. To reproduce a saved plate
+with an older retained plot revision, explicitly add
+`--source-policy exact_saved_bindings`, including on a named page export with
+the same project, generation and page guards. This uses what that saved page
+actually binds, not the latest figure or a previous revision of the page
+itself. The editor exposes the equivalent opt-in before viewing or exporting.
+
+To keep the first plate while preparing a revision, start a normal
+`archive-review` with this `edit` and the observed project generation:
+
+```json
+{"action":"archive-apply","page_id":"response","expected_revision":null,
+ "operations":[{"op":"duplicate_page","source_page_id":"main","source_revision":2,
+                "name":"Response to reviewers"}]}
+```
+
+Review and confirm the copy as usual; no source is refreshed implicitly.
+Fork from a page with current valid bindings. Later deliberate rebinds on
+one page do not update the other page or its selected output.

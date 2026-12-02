@@ -26,6 +26,10 @@ def _archive_request(args: Any) -> dict[str, Any]:
         if not isinstance(payload, dict) or set(payload) != {"expected_project_id", "expected_generation", "edit", "formats"}:
             raise AssemblyError("assembly_request_invalid", "Use the exact fields for a local archive review request.")
         request.update(payload)
+    elif args.compose_action == "archive-preview":
+        request.update(expected_revision=args.expected_revision, expected_generation=args.expected_generation)
+        if args.source_policy is not None:
+            request["source_policy"] = args.source_policy
     elif args.compose_action == "archive-confirm":
         request.update(review_id=args.review_id, mode=args.mode)
         if args.out is not None:
