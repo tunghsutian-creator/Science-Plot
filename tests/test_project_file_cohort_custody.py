@@ -180,7 +180,9 @@ def test_cohort_reuses_selected_inspected_review_and_one_archive_save(tmp_path, 
         admitted = options["prepared"].to_payload()
         assert admitted["idempotency_key"] == request["idempotency_key"]
         assert admitted["base_revision"] == request["base_revision"]
-        assert [item["property"] for item in admitted["changes"]] == [item["property"] for item in request["edits"]]
+        assert admitted["plot_id"] == request["plot_id"] and admitted["intent_class"] == "presentation"
+        assert all(item["property"] == "style" for item in admitted["changes"])
+        assert [item["value"]["line_color"] for item in admitted["changes"]] == [item["value"] for item in request["edits"]]
         typed_patches.append(request["plot_id"])
         return apply_intent(service, root, request, **options)
 
