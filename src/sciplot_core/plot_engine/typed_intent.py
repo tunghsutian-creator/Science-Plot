@@ -36,9 +36,10 @@ EDIT_KINDS = {"axis.label": "axis", "axis.ticks": "axis", "annotation.text": "an
               **dict.fromkeys(POINT_STYLE_PROPERTIES, "layer")}
 
 
-def _curve_mark_targets(document: dict[str, Any], spec: dict[str, Any], kind: str) -> dict[
+def _curve_mark_targets(document: dict[str, Any], spec: dict[str, Any], kind: str,
+                        rule_ids: tuple[str, ...]) -> dict[
         str, tuple[dict[str, Any], dict[str, Any], dict[str, Any]]]:
-    if document["scientific"]["provenance"]["managed"].get("rule_id") != "ordinary_xy":
+    if document["scientific"]["provenance"]["managed"].get("rule_id") not in rule_ids:
         return {}
     # Only a bound point style guarantees the existing native thinning control.
     if kind == "point" and "rendering_contract" not in spec:
@@ -54,14 +55,16 @@ def _curve_mark_targets(document: dict[str, Any], spec: dict[str, Any], kind: st
     return targets
 
 
-def line_style_targets(document: dict[str, Any], spec: dict[str, Any]) -> dict[
+def line_style_targets(document: dict[str, Any], spec: dict[str, Any], *,
+                       rule_ids: tuple[str, ...] = ("ordinary_xy",)) -> dict[
         str, tuple[dict[str, Any], dict[str, Any], dict[str, Any]]]:
-    return _curve_mark_targets(document, spec, "line")
+    return _curve_mark_targets(document, spec, "line", rule_ids)
 
 
-def point_marker_targets(document: dict[str, Any], spec: dict[str, Any]) -> dict[
+def point_marker_targets(document: dict[str, Any], spec: dict[str, Any], *,
+                       rule_ids: tuple[str, ...] = ("ordinary_xy",)) -> dict[
         str, tuple[dict[str, Any], dict[str, Any], dict[str, Any]]]:
-    return _curve_mark_targets(document, spec, "point")
+    return _curve_mark_targets(document, spec, "point", rule_ids)
 
 
 def display_label_targets(spec: dict[str, Any]) -> list[str]:
@@ -129,7 +132,7 @@ def compile_intent(document: dict[str, Any], request: dict[str, Any]) -> tuple[P
     spec = figure_spec(document)
     if prop in _CURVE_STYLE_FIELDS:
         mark_type, style_field = _CURVE_STYLE_FIELDS[prop]
-        curve_targets = _curve_mark_targets(document, spec, mark_type)
+        curve_targets = _curve_mark_targets(document, spec, mark_type, ("ordinary_xy",))
         candidates = list(curve_targets)
         contexts = {target: {"view_id": view["id"], "mark_id": mark["id"]}
                     for target, (view, _, mark) in curve_targets.items()}

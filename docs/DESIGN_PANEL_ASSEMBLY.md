@@ -193,7 +193,10 @@ original coordinates and declared reason. Gaps in selected rows alone are not ex
 ### Reuse a sample style across a paper
 
 Use `sciplot project publication-style paper.sciplot --request style.json --json`.
-The request selects saved **plot IDs**, not page positions or legend labels:
+Use this on saved Managed ordinary XY and native rheology frequency-sweep figures. The request selects
+**plot IDs**, not page positions or legend labels. Use the full saved sample identity: if a frequency
+sweep stores `E2 · 210 °C`, do not use `E2` to match every temperature. Missing results list the exact
+available identities.
 
 ```json
 {"plot_ids":["plot:one","plot:two"],"sample":"E2",

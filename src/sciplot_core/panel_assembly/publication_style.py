@@ -2,6 +2,7 @@
 from contextlib import closing
 from copy import deepcopy
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
@@ -11,7 +12,7 @@ from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.plot_engine.typed_intent import line_style_targets, point_marker_targets
 from sciplot_core.plot_grammar.house import StyleResolver
 from sciplot_core.plot_grammar.styles import COLOR, style_schema
-from sciplot_core.plot_ir.figure_document import figure_spec
+from sciplot_core.plot_ir.figure_document import figure_spec, is_figure
 from sciplot_core.project_store.runtime import project_runtime
 
 from sciplot_core.project_lifecycle.admission import admitted
@@ -24,10 +25,15 @@ from sciplot_core.project_lifecycle.project_file_summary import (
 )
 from sciplot_core.project_lifecycle.repository_router import ComposedProjectRepository
 
-from .archive import _apply_layout, _load_pages, _require_current, _selections, stage_page
+from .archive import _apply_layout, _export, _load_pages, _require_current, _selections, stage_page
+from .archive_assets import asset_issues
+from .errors import AssemblyError
 from .archive_pages import page_member
 from .document import validate_and_resolve
 from .schema import PAGE_ID, POSITIVE
+
+
+PUBLICATION_STYLE_RULES = ("ordinary_xy", "rheology_frequency_sweep")
 
 
 def _changes(document: dict[str, Any], request: dict[str, Any]) -> tuple[str | None, list[dict[str, Any]]]:
@@ -42,6 +48,7 @@ def _changes(document: dict[str, Any], request: dict[str, Any]) -> tuple[str | N
     spec = figure_spec(document)
     resolver = StyleResolver(spec)
     changes = []
+    matched_marks = False
     for kind, targets, fields in (
         ("line", line_style_targets, {"color": "line_color", "width_pt": "line_width_pt"}),
         ("point", point_marker_targets, {"color": "marker_color", "marker": "marker",
@@ -50,10 +57,13 @@ def _changes(document: dict[str, Any], request: dict[str, Any]) -> tuple[str | N
         updates = {field: request["style"][key] for key, field in fields.items() if key in request["style"]}
         if not updates:
             continue
-        match = targets(document, spec).get(layer_id)
+        match = targets(document, spec, rule_ids=PUBLICATION_STYLE_RULES).get(layer_id)
         if match is None:
-            raise EngineError("publication_style_unsupported", "The selected sample lacks an editable ordinary XY mark.",
+            if set(updates) == {fields["color"]}:
+                continue  # A color applies to existing lines/points, never inventing a mark.
+            raise EngineError("publication_style_unsupported", "The selected sample lacks an editable native line or point mark.",
                               plot_id=document["plot_id"], series_id=layer_id, mark_type=kind)
+        matched_marks = True
         view, layer, mark = match
         current = resolver.resolve(mark["id"], kind,
             [spec["theme"]["project"], spec["theme"]["figure"], view["style"], layer["style"]], mark["style"],
@@ -64,6 +74,9 @@ def _changes(document: dict[str, Any], request: dict[str, Any]) -> tuple[str | N
         changed = {key: value for key, value in updates.items() if current[key] != value}
         if changed:
             changes.append({"op": "set", "target": [mark["id"]], "property": "style", "value": {**mark["style"], **changed}})
+    if not matched_marks:
+        raise EngineError("publication_style_unsupported", "The selected sample has no editable native line or point mark.",
+                          plot_id=document["plot_id"], series_id=layer_id)
     if "font_size_pt" in request:
         # This is a figure-level default, not a rewrite of explicit axis/legend overrides.
         theme = deepcopy(spec["theme"])
@@ -96,10 +109,17 @@ def publication_style(path: Path, request: dict[str, Any]) -> dict[str, Any]:
         choices = []
         for pid in request["plot_ids"]:
             owner, document = saved_project_file_figure(session, pid, exact_plot_id=True, entries=entries)
+            rule = document["scientific"]["provenance"].get("managed", {}).get("rule_id")
+            if not is_figure(document) or rule not in PUBLICATION_STYLE_RULES:
+                raise EngineError("publication_style_family_unsupported",
+                                  "Choose a Managed ordinary XY or native rheology frequency-sweep figure.",
+                                  plot_id=pid, rule_id=rule, supported_rules=list(PUBLICATION_STYLE_RULES))
             series, changes = _changes(document, request)
             status = "change" if changes else "missing" if series is None else "unchanged"
-            choices.append({"plot_id": pid, "revision": document["revision"], "status": status,
-                            **({"series_id": series} if status != "missing" else {})})
+            choices.append({"plot_id": pid, "revision": document["revision"], "rule_id": rule,
+                            "status": status, **({"series_id": series} if series is not None else
+                            {"available_samples": sorted({m["sample"] for m in document["scientific"]["mappings"].values()
+                                                         if "sample" in m})})})
             if changes:
                 pending.append((owner, document, changes))
         files = session.store.observe_members(generation=session.opened_generation, projection=False).selected["files"]
@@ -125,7 +145,7 @@ def publication_style(path: Path, request: dict[str, Any]) -> dict[str, Any]:
                 page_changes[key] = (name, layout, ops)
             page_summary.append({"page_id": key, "revision": layout["revision"], "rebind_panels": rebind,
                                  "size_changes": size})
-        receipt = {"pages": page_summary, "figures": choices, "project_id": session.project_id, "generation": session.opened_generation}
+        receipt = {"pages": page_summary, "figures": choices, "sample": request["sample"], "project_id": session.project_id, "generation": session.opened_generation}
         if "plan_id" not in request:
             return {**receipt, "status": "planned", "apply_request": {**request, "plan_id": proof}}
         if not pending and not page_changes:
@@ -149,9 +169,24 @@ def publication_style(path: Path, request: dict[str, Any]) -> dict[str, Any]:
                                       native_message=(result.get("error") or {}).get("message"))
                 private.runtime_path(root / "export-cache.json").unlink(missing_ok=True)
         generation = session.store.observe_members(projection=False).head["generation"]
-        for key, (name, layout, ops) in page_changes.items():
-            _, draft = _apply_layout(session, layout, name, ops)
-            updated, _ = validate_and_resolve(draft, archive=True)
-            generation = stage_page(session, updated, files, {}, set(), page_id=key, name=name, generation=generation)
+        if page_changes:
+            with TemporaryDirectory(prefix="sciplot-style-qa-") as scratch:
+                for key, (name, layout, ops) in page_changes.items():
+                    _, draft = _apply_layout(session, layout, name, ops)
+                    updated, solved = validate_and_resolve(draft, archive=True)
+                    if updated["panels"]:
+                        selected, mismatches = _selections(session, updated["panels"], entries=entries)
+                        assets: dict[str, bytes] = {}
+                        _require_current(mismatches + asset_issues(session.store, updated["panels"], files, {},
+                                                                   verified=assets, generation=generation))
+                        try:
+                            _export(session, updated, solved, selected, str(Path(scratch) / (key + ".pdf")), assets=assets)
+                        except AssemblyError as exc:
+                            raise EngineError("publication_style_page_qa_failed", str(exc), action="correct_layout",
+                                              page_id=key, native_reason=exc.code, issues=exc.issues) from exc
+                    generation = stage_page(session, updated, files, {}, set(), page_id=key, name=name, generation=generation)
         session.save(expected_generation=generation)
-        return {**receipt, "status": "saved", "generation": generation}
+        return {**receipt, "status": "saved", "generation": generation,
+                "figures": [{**item, "revision": item["revision"] + (item["status"] == "change")} for item in choices],
+                "pages": [{**item, "revision": item["revision"] + (item["page_id"] in page_changes)}
+                          for item in page_summary]}
