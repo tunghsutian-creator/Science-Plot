@@ -16,9 +16,9 @@ from sciplot_core.semantic_sources import stress_relaxation_sources
 
 
 def _paired(path, *, count):
-    names = ("Alpha", "Beta", "Exact", "Right-censored", "Delta", "Unselected")
+    names = ("Alpha", "Beta", "Exact", "Right-censored", "Delta", "Flex", "Unselected")
     samples = [[1, .51, .4, .3, .2], [1, .31, .2, .15, .1], [1, exp(-1), .3, .2, .17],
-               [1, .93, .81, .71, .69], [1, .8, .55, .42, .37], [1, .7, .6, .5, .4]]
+               [1, .93, .81, .71, .69], [1, .8, .55, .42, .37], [1, .82, .7, .6, .42], [1, .7, .6, .5, .4]]
     with path.open("w", newline="") as stream:
         writer = csv.writer(stream)
         writer.writerow([f"{name}|{quantity}" for name in names for quantity in ("t_s", "sigma_over_sigma0")])
@@ -83,7 +83,7 @@ def test_portable_relaxation_offline_native_and_selected_workbench(tmp_path, mon
     cli, wire, task = run
     source, archive = tmp_path / "Paired original.csv", tmp_path / "Review.sciplot"
     names = _paired(source, count=4097)
-    ordered = (3, 2, 1, 0, 4)
+    ordered = (3, 2, 1, 0, 4, 5)
     host_reads, parses = [], []
     capture, read = project_file_append.capture_source, stress_relaxation_sources._read_raw_table_normalized
 
@@ -104,7 +104,7 @@ def test_portable_relaxation_offline_native_and_selected_workbench(tmp_path, mon
     assert len(parses) == 2 and all(path != source.resolve() for path in parses)
     assert [(entry["sample"], entry["tau_1e"]["status"]) for entry in linear["stress_relaxation"]["series"]] == [
         ("Right-censored", "right_censored"), ("Exact", "exact"), ("Beta", "interpolated"),
-        ("Alpha", "interpolated"), ("Delta", "right_censored")]
+        ("Alpha", "interpolated"), ("Delta", "right_censored"), ("Flex", "right_censored")]
     assert linear["stress_relaxation"]["series"][1:4] == log["stress_relaxation"]["series"]
     assert log["stress_relaxation"]["series"][1]["legacy_metrics"][1]["value"] == pytest.approx(.5 / .69)
     original = file_sha256(source)
@@ -122,7 +122,7 @@ def test_portable_relaxation_offline_native_and_selected_workbench(tmp_path, mon
     selector = wire("workbench", {"source_id": workbench["source_id"], "sha256": original, "sheet": None,
                                 "row_start": 1, "row_end": 2})
     raw = cli("project", "sources", relocated, "--query", selector)
-    assert raw["table"]["rows"][0] == {"row_index": 1, "cells": ["0", "1", "0", "1", "0", "1", "0", "1", "0", "1", "0", "1"]}
+    assert raw["table"]["rows"][0] == {"row_index": 1, "cells": ["0", "1"] * len(names)}
     trace = cli("plot", "open", relocated, "--figure", log["plot_id"], "--scope", "curve_trace", "--target-id",
                 "layer:relaxation:1", "--point-start", 0, "--point-end", 2, "--direct")
     assert [item["displayed"] for item in trace["points"]] == [False, True]

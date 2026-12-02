@@ -84,9 +84,9 @@ def create_task(
             request["project_file"] = str(project_file)
         if append_to is not None:
             request["append_to"] = str(append_to)
-        for field, value in (("expected_project_id", expected_project_id), ("expected_generation", expected_generation)):
-            if value is not None:
-                request[field] = value
+        for field, guard in (("expected_project_id", expected_project_id), ("expected_generation", expected_generation)):
+            if guard is not None:
+                request[field] = guard
         return start_task(request, task_dir=task_dir)
     if expected_project_id is not None:
         raise TaskControlError("invalid_project_file_target", "This project ID guard is available with an exact stress-relaxation selection.")

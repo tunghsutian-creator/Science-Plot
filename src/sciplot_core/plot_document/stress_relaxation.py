@@ -60,6 +60,7 @@ def validate_relaxation_binding(binding: dict[str, Any]) -> dict[str, Any] | Non
         return None
     spec = binding["provenance"][RULE]
     validate_wire(spec, relaxation_spec_schema(), code="stress_relaxation_selection_invalid")
+    assert isinstance(spec, dict)
     check_selection(spec)
     sources = binding["data_sources"]
     if (binding["template_id"] != RULE or len(sources) != 1 or binding["transforms"]
