@@ -7,10 +7,10 @@
   "collection_audit": {
     "version": 1,
     "static_review_complete": true,
-    "nodeid_count": 10909,
-    "nodeids_sha256": "d34ce7e82c9537cc5ccf1ded30c61b9f48fef2ac078f3562578928a5e4197603",
-    "test_sources_sha256": "f95ea629fc63a7e4cf836d925f5f952ba657a0340e59c30c4c677f3ad67330ad",
-    "test_source_count": 735,
+    "nodeid_count": 10919,
+    "nodeids_sha256": "87bcc11193633b360e05bb229f23974e030af06a9344968e628c687ed14a1d9d",
+    "test_sources_sha256": "1e732b75ddc5d49f3701d3dc278b31f037be0393e33fc5084e80ad1f3c34ee29",
+    "test_source_count": 737,
     "candidate_nodeids": [
       "tests/test_evidence_reports.py::test_directory_fixture_requires_all_declared_fixture_members",
       "tests/test_intake_review_recovery.py::test_preview_does_not_turn_numeric_measurements_into_column_names",
@@ -6230,7 +6230,17 @@
       "tests/test_segmented_summary_legend.py::test_grouped_bar_rectangles_use_signed_bounds_at_a_visible_zero[signed]",
       "tests/test_segmented_summary_legend.py::test_grouped_bar_rectangles_use_signed_bounds_at_a_visible_zero[zero_top]",
       "tests/test_segmented_summary_legend_native.py::test_public_signed_grouped_bars_keep_native_zero_fills_and_sd[10]",
-      "tests/test_segmented_summary_legend_native.py::test_public_signed_grouped_bars_keep_native_zero_fills_and_sd[2]"
+      "tests/test_segmented_summary_legend_native.py::test_public_signed_grouped_bars_keep_native_zero_fills_and_sd[2]",
+      "tests/test_fresh_selected_native.py::test_fresh_selected_native_reuses_real_audit_and_fails_closed",
+      "tests/test_managed_delivery_data.py::test_curated_flexural_plotted_csv_matches_native_fallback_and_paper",
+      "tests/test_project_file_catalogue_publication.py::test_catalogue_flexural_review_lists_sealed_plotted_and_opt_in_original_files",
+      "tests/test_selected_paper_source_data.py::test_ordered_exact_contributors_match_direct_without_unselected_source_rows[frequency]",
+      "tests/test_selected_paper_source_data.py::test_ordered_exact_contributors_match_direct_without_unselected_source_rows[grouped]",
+      "tests/test_selected_paper_source_data.py::test_ordered_flexural_evidence_matches_direct_after_originals_move[12]",
+      "tests/test_selected_paper_source_data.py::test_ordered_flexural_evidence_matches_direct_after_originals_move[2]",
+      "tests/test_selected_paper_source_data.py::test_ordered_paper_does_not_promote_ordinary_xy_to_sparse_source_data",
+      "tests/test_task_papers_native.py::test_archive_paper_mixed_editable_snapshot_recovers_after_install_and_reopens_after_move",
+      "tests/test_task_papers_native.py::test_archive_paper_refuses_mixed_editable_heatmap_without_a_partial_delivery"
     ],
     "synthetic_candidates": [
       {
@@ -30448,6 +30458,46 @@
       {
         "nodeid": "tests/test_segmented_summary_legend_native.py::test_public_signed_grouped_bars_keep_native_zero_fills_and_sd[2]",
         "reason": "Generated small/large actual native signed bars and SD verify physical geometry."
+      },
+      {
+        "nodeid": "tests/test_fresh_selected_native.py::test_fresh_selected_native_reuses_real_audit_and_fails_closed",
+        "reason": "Generated true native outputs test same-operation fresh audit and exact runtime mutation refusals."
+      },
+      {
+        "nodeid": "tests/test_managed_delivery_data.py::test_curated_flexural_plotted_csv_matches_native_fallback_and_paper",
+        "reason": "Generated exact flexural source uses archived data without rendering, identical to real older native fallback."
+      },
+      {
+        "nodeid": "tests/test_project_file_catalogue_publication.py::test_catalogue_flexural_review_lists_sealed_plotted_and_opt_in_original_files",
+        "reason": "Generated curated workbook archive validates actual Qt review listing optional exact native formats."
+      },
+      {
+        "nodeid": "tests/test_selected_paper_source_data.py::test_ordered_exact_contributors_match_direct_without_unselected_source_rows[frequency]",
+        "reason": "Generated exact archives exercise real sparse original selection and fail-closed unchanged unsupported evidence."
+      },
+      {
+        "nodeid": "tests/test_selected_paper_source_data.py::test_ordered_exact_contributors_match_direct_without_unselected_source_rows[grouped]",
+        "reason": "Generated exact archives exercise real sparse original selection and fail-closed unchanged unsupported evidence."
+      },
+      {
+        "nodeid": "tests/test_selected_paper_source_data.py::test_ordered_flexural_evidence_matches_direct_after_originals_move[12]",
+        "reason": "Generated exact archives exercise real sparse original selection and fail-closed unchanged unsupported evidence."
+      },
+      {
+        "nodeid": "tests/test_selected_paper_source_data.py::test_ordered_flexural_evidence_matches_direct_after_originals_move[2]",
+        "reason": "Generated exact archives exercise real sparse original selection and fail-closed unchanged unsupported evidence."
+      },
+      {
+        "nodeid": "tests/test_selected_paper_source_data.py::test_ordered_paper_does_not_promote_ordinary_xy_to_sparse_source_data",
+        "reason": "Generated exact archives exercise real sparse original selection and fail-closed unchanged unsupported evidence."
+      },
+      {
+        "nodeid": "tests/test_task_papers_native.py::test_archive_paper_mixed_editable_snapshot_recovers_after_install_and_reopens_after_move",
+        "reason": "Generated verified reusable archived figures exercise real mixed format install/recovery and deliberate refusal."
+      },
+      {
+        "nodeid": "tests/test_task_papers_native.py::test_archive_paper_refuses_mixed_editable_heatmap_without_a_partial_delivery",
+        "reason": "Generated verified reusable archived figures exercise real mixed format install/recovery and deliberate refusal."
       }
     ],
     "review_method": "2026-11-10: actual unfiltered collect-only confirmed 10236 unique nodes, 9740 focused and 496 comprehensive, zero test reports and unchanged Python inputs. Thirty-six added storage lifecycle and changed-runner controls use generated data only and are public-focused. Eighteen unchanged registered Python fixture helpers were adopted by original SHA; no raw or golden data was copied. All 165 private cases, 210 dependencies, 23 directory roles, 111 historical duties and remaining full/scientific access obligations are retained. Static disposition is not full execution or scientific acceptance. 2026-11-10 storage closure: actual zero-body unfiltered10342-node collection,81 additive generated public-focused cases, original tiers/private dependencies/duties retained. Synthetic host providers isolate unit paths; production has no test-environment placement exemption. Static review is not full/private scientific acceptance. 2026-11-10 CI workspace correction: original10342 full collection plus complete11-node policy-module collection gives10345, three additive generated focused allocator controls. The actual unchanged12-node staged native preflight must freshly confirm full scope before any body; no historical node, tier or scientific duty removed. 2026-11-10 callback migration closure: complete50-node collection for four consumer modules remains exact (49 original focused bodies PASS,one original comprehensive deselected). Five test doubles explicitly accept their real namespace parameter and check containment; no production code,scientific assertion,node,tier,dependency or duty change. Only current test-byte binding changes; earlier c29112-node receipt remains historical under its own SHA. 2026-11-10 public capture carrier consumer: the actual guarded child now receives build_check_spec prepared environment; dropping only the workspace carrier is explicitly refused in the same original node. Thirty unchanged module node IDs, no production guard,scientific assertion,scope classification or dependency change. Previous5299705 successful bodies and one failure remain historical,not a new-SHA pass. 2026-11-11 targeted correctness remediation: actual unfiltered 10370-node collection, zero executed bodies, 25 additive generated public-focused controls. Original private cases, dependencies, tiers, and responsibilities remain unchanged. Static test-byte binding only; no new full-suite or scientific acceptance claim. 2026-11-16: unfiltered collect-only confirmed 10372 nodes, zero bodies, two new generated public-focused worksheet controls. Existing tiers, private dependencies and scientific responsibilities unchanged. 2026-12-02 E operations audit: actual unfiltered collect-only confirmed 10616 unique nodes with two generated public-focused controls for Mac dependency constraints and archive extraction cleanup. All baseline node IDs, tiers and private dependencies remain unchanged; no release or private access claim. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 3 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 0 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 17 fixture-scoped public cases; old declarations and private data duties retained. Core plotting 2026-12-02 unfiltered collect-only: 9 synthetic public tests added; 10 nodes exclusive to retired preview removed, private declarations unchanged. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 1 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 2 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 3 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 15 fixture-scoped public cases; old declarations and private data duties retained. Retired the disconnected direct-writer stub test; equivalent no-legacy-write invariant is covered in test_cold_decision_and_reply_loss_never_repeat_native alongside the active publication path. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 2 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 5 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 2 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 0 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 0 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 5 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 2 fixture-scoped public cases; old declarations and private data duties retained.",

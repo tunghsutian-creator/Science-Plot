@@ -10751,7 +10751,17 @@
         "tests/test_project_file_grouped_replicates.py::test_public_grouped_replicates_cli_and_daily_preserve_historical_revision",
         "tests/test_project_file_replicate_source_data.py::test_selected_grouped_native_and_paper_share_exact_offline_replicates",
         "tests/test_segmented_summary_legend_native.py::test_public_signed_grouped_bars_keep_native_zero_fills_and_sd[10]",
-        "tests/test_segmented_summary_legend_native.py::test_public_signed_grouped_bars_keep_native_zero_fills_and_sd[2]"
+        "tests/test_segmented_summary_legend_native.py::test_public_signed_grouped_bars_keep_native_zero_fills_and_sd[2]",
+        "tests/test_fresh_selected_native.py::test_fresh_selected_native_reuses_real_audit_and_fails_closed",
+        "tests/test_managed_delivery_data.py::test_curated_flexural_plotted_csv_matches_native_fallback_and_paper",
+        "tests/test_project_file_catalogue_publication.py::test_catalogue_flexural_review_lists_sealed_plotted_and_opt_in_original_files",
+        "tests/test_selected_paper_source_data.py::test_ordered_exact_contributors_match_direct_without_unselected_source_rows[frequency]",
+        "tests/test_selected_paper_source_data.py::test_ordered_exact_contributors_match_direct_without_unselected_source_rows[grouped]",
+        "tests/test_selected_paper_source_data.py::test_ordered_flexural_evidence_matches_direct_after_originals_move[12]",
+        "tests/test_selected_paper_source_data.py::test_ordered_flexural_evidence_matches_direct_after_originals_move[2]",
+        "tests/test_selected_paper_source_data.py::test_ordered_paper_does_not_promote_ordinary_xy_to_sparse_source_data",
+        "tests/test_task_papers_native.py::test_archive_paper_mixed_editable_snapshot_recovers_after_install_and_reopens_after_move",
+        "tests/test_task_papers_native.py::test_archive_paper_refuses_mixed_editable_heatmap_without_a_partial_delivery"
       ]
     },
     "private": {
