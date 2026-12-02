@@ -235,6 +235,7 @@ def handoff_figure(root: Path, request: dict[str, Any], backend: PlotBackend, *,
                    installed: FigureInstall | None = None,
                    rebuild_missing: Callable[[str], bool] | None = None,
                    render_missing_formats: bool = False,
+                   pending_edit: bool = False,
                    historical: HistoricalFigure | None = None,
                    source_data: Callable[[Path, str], int] | None = None,
                    plotted_data: Callable[[], PlotData | None] | None = None,
@@ -252,7 +253,7 @@ def handoff_figure(root: Path, request: dict[str, Any], backend: PlotBackend, *,
                 work = Path(cleanup.enter_context(TemporaryDirectory(prefix=".sciplot-figure-", dir=out.parent)))
                 stage = work / "figure"
                 stage.mkdir()
-            stage_root = work if work is not None else out.parent
+            stage_root = stage.parent if stage is not None else out.parent
             data = plotted_data() if plotted_data is not None else None
             render_missing_formats = (render_missing_formats and installed is None
                                       and set(request["formats"]) <= {"pdf", "tiff_300"})
@@ -268,7 +269,8 @@ def handoff_figure(root: Path, request: dict[str, Any], backend: PlotBackend, *,
             try:
                 evidence = selected(cold_export=rebuild_missing is not None or render_missing_formats)
             except EngineError as exc:
-                if render_missing_formats and exc.reason_code in {"figure_handoff_cache_missing", "figure_handoff_format_missing"}:
+                if render_missing_formats and (exc.reason_code in {"figure_handoff_cache_missing", "figure_handoff_format_missing"}
+                                               or pending_edit and exc.reason_code == "figure_handoff_publication_unready"):
                     temporary = Path(cleanup.enter_context(TemporaryDirectory(prefix=".sciplot-render-", dir=stage_root)))
                     publication = _render_missing_formats(root, backend, request, temporary,
                         extend=exc.reason_code == "figure_handoff_format_missing", historical=historical)

@@ -5,16 +5,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
-from sciplot_core.foundation.writer_lease import WriterLeaseBusy, WriterLeaseChanged
 from sciplot_core.plot_document import DocumentError
 from sciplot_core.plot_document.ftir_stack import ftir_stack_layers
-from sciplot_core.plot_engine.contracts import archive_intent_lookup_request, validate_resume
 from sciplot_core.plot_engine.legend_intent import line_appearance, ordinary_line_review
 from sciplot_core.plot_engine.peak_intent import PEAK_EDIT
 from sciplot_core.plot_engine.scalar_color import SCALAR_COLOR_RANGE
 from sciplot_core.plot_engine.typed_intent import LINE_STYLE_PROPERTIES, SCALE_DOMAIN, compile_intent, intent_edits, validate_intent
 from sciplot_core.plot_ir.figure_document import figure_spec
-from sciplot_core.project_store.errors import ProjectConflict
 from sciplot_core.project_store.runtime import project_runtime
 
 from .archive_native_review import (
@@ -26,8 +23,14 @@ from .context import load_head, project_query, repository_scope, transaction_pat
 from .contracts import RevisionToken
 from .errors import EngineError
 from .head_observation import observe_plot_head
-from .journal_identity import saved_command
-from .project_file import ProjectFileSaveUnconfirmed, ProjectFileSession
+from .project_file import ProjectFileSession
+from .project_file_intent_delivery import (
+    inspect_intent_delivery, publish_intent_delivery, require_intent_delivery, stage_intent_delivery,
+)
+from .project_file_intent_receipt import (
+    _edit_guards, _published_intent, _receipt, _require_project, publish_archive_edit,
+    resume_project_file_intent as resume_project_file_intent,
+)
 from .project_file_peak_intent import peak_patch, peak_preview, peak_selection
 from .project_file_summary import (
     PROJECT_FILE_EDIT_PROPERTIES,
@@ -38,88 +41,6 @@ from .repository_router import ComposedProjectRepository
 
 if TYPE_CHECKING:
     from .application import ProjectApplication
-
-
-def _published_intent(
-    owner: AttachedProjectRepository, request: dict[str, Any], *, lookup_only: bool = False,
-    expected_revision: RevisionToken | None = None, kind: str = "intent",
-) -> dict[str, Any] | None:
-    """Validate the original command against the archive journal without re-running it."""
-    root = owner.attachment.root
-    journal = transaction_path(root, request["idempotency_key"])
-    with repository_scope(owner), owner.query_scope(root):
-        if not owner.exists(journal):
-            return None
-        tx = owner.read(journal)
-        command = saved_command(tx)
-        owned_kinds = {"intent", "rollback"} if lookup_only else {kind}
-        original = command.original_payload if command is not None and command.kind in owned_kinds else {}
-        if not original or (not lookup_only and original != request):
-            raise EngineError("document_idempotency_conflict", "This key identifies another original command.",
-                              action="use_original_request")
-        revision_mismatch = expected_revision is not None and (
-            command is None or command.expected_revision != expected_revision)
-        if revision_mismatch or (lookup_only and any(original.get(key) != value for key, value in request.items())):
-            raise EngineError("document_revision_conflict",
-                              "Use the original plot ID and base revision for this saved key.",
-                              action="use_original_request")
-        if tx["phase"] != "complete":
-            raise EngineError("project_file_intent_unconfirmed",
-                              "This key has no matching completed edit in the project file.",
-                              action="inspect_project_file")
-        document: dict[str, Any] = tx["document"]
-        accepted = owner.load_revision(root, document["revision"])["document"]
-        if RevisionToken.of(document) != RevisionToken.of(accepted):
-            raise EngineError("project_file_intent_unconfirmed",
-                              "The recorded edit is not a saved revision of this project file.",
-                              action="inspect_project_file")
-        return document
-
-
-def _receipt(status: str, locator: dict[str, Any], document: dict[str, Any], *,
-             current_revision: int, **details: Any) -> dict[str, Any]:
-    return {"kind": "sciplot_project_file_intent", "version": 1, "status": status,
-            **locator, "current_revision": current_revision,
-            "revision_token": RevisionToken.of(document).to_payload(),
-            **{key: document[key] for key in ("revision", "scientific_hash", "presentation_hash")}, **details}
-
-
-def _edit_guards(request: dict[str, Any]) -> tuple[str | None, RevisionToken | None]:
-    project = request.pop("expected_project_id", None)
-    revision = request.pop("expected_revision", None)
-    return project, None if revision is None else RevisionToken.from_payload(revision)
-
-
-def _require_project(session: ProjectFileSession, expected_project_id: str | None) -> None:
-    if expected_project_id is not None and session.project_id != expected_project_id:
-        raise EngineError("project_file_identity_conflict", "This path no longer contains the original project file.",
-                          action="inspect_project_file")
-
-
-def resume_project_file_intent(path: Path, request: dict[str, Any]) -> dict[str, Any]:
-    """Confirm an original edit using the archive as the sole publication witness."""
-    request = validate_resume(request, standalone=True)
-    expected_project_id, expected_revision = _edit_guards(request)
-    with project_file_read_session(path) as session:
-        _require_project(session, expected_project_id)
-        owner, before = saved_project_file_figure(session, request["plot_id"], exact_plot_id=True)
-        locator = {"project_file": str(session.path), "project_id": session.project_id,
-                   "plot_id": before["plot_id"], "idempotency_key": request["idempotency_key"]}
-        try:
-            published = _published_intent(owner, request, lookup_only=True, expected_revision=expected_revision)
-        except EngineError:
-            raise
-        except (OSError, ValueError, KeyError, TypeError) as exc:
-            raise EngineError("project_file_intent_unconfirmed",
-                              "The existing key cannot be confirmed as a saved edit.",
-                              action="inspect_project_file", **locator) from exc
-        if published is None:
-            raise EngineError(
-                "project_file_intent_unconfirmed",
-                "This project file does not record the key as saved. This lookup did not repeat the edit.",
-                action="retry_same_request", automatic_retry=False, **locator,
-            )
-        return _receipt("already_saved", locator, published, current_revision=before["revision"], saved=True)
 
 
 def _typed_review_scope(session: ProjectFileSession, request: dict[str, Any]) -> dict[str, Any]:
@@ -179,12 +100,16 @@ def _require_review_request(request: dict[str, Any], *, peak: bool, reviewed: bo
         review_fields.add("peak_review_id")
     elif "peak_review_id" in request:
         raise EngineError("plot_intent_invalid", "This token belongs to an observed peak review.")
+    delivery = "delivery" in request
     supplied_review = review_fields & request.keys()
     if supplied_review and not (reviewed and request["mode"] == "apply" or
-                                peak and supplied_review == {"expected_generation"}):
+                                (peak or delivery and request["mode"] == "apply")
+                                and supplied_review == {"expected_generation"}):
         raise EngineError("plot_intent_invalid", "Use native review evidence only as returned in the approved request.")
-    if request["mode"] == "apply" and ("edits" in request or reviewed):
+    if request["mode"] == "apply" and ("edits" in request or reviewed or delivery):
         required = {"expected_project_id", "expected_revision", "plan_id"} | (review_fields if reviewed else set())
+        if delivery:
+            required.add("expected_generation")
         if not required <= request.keys():
             raise EngineError("plot_intent_plan_required", "Use the plan's complete reviewed apply_request.",
                               action="plot.intent", mode="plan")
@@ -193,7 +118,17 @@ def _require_review_request(request: dict[str, Any], *, peak: bool, reviewed: bo
             raise EngineError("plot_intent_plan_changed", "The edit no longer matches that plan.",
                               action="plot.intent", mode="plan")
     elif "plan_id" in request:
-        raise EngineError("plot_intent_invalid", "Only a reviewed native edit or edit batch uses a plan ID.")
+        raise EngineError("plot_intent_invalid", "Use the plan ID only for its returned apply_request.")
+
+
+def _accepted_private_document(owner: AttachedProjectRepository, before: dict[str, Any], *,
+                               changed: bool, scientific_hash: str, locator: dict[str, Any]) -> dict[str, Any]:
+    edited = observe_plot_head(owner.attachment.root, owner=owner)
+    if (edited is None or edited["document"]["scientific_hash"] != scientific_hash
+            or edited["document"]["revision"] != before["revision"] + changed):
+        raise EngineError("project_file_edit_not_saved", "The private edit did not produce the expected revision.",
+                          action="inspect_project_file", **locator)
+    return edited["document"]
 
 
 def project_file_intent(service: "ProjectApplication", path: Path, request: dict[str, Any], *,
@@ -205,6 +140,7 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
     scalar_color = request.get("property") == SCALAR_COLOR_RANGE
     possible_stack_style = any(edit["property"] in LINE_STYLE_PROPERTIES for edit in intent_edits(request))
     addressed_request = request.copy()
+    delivery = request.get("delivery")
     expected_project_id, expected_revision = _edit_guards(request)
     if scalar_color and (expected_project_id is None or expected_revision is None):
         raise EngineError("plot_intent_scalar_color_project_required", "Choose the exact current project and full figure revision token.")
@@ -251,7 +187,8 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
                                   "The existing key cannot be confirmed as a saved edit.",
                                   action="inspect_project_file") from exc
             if published is not None:
-                return _receipt("already_saved", locator, published, current_revision=before["revision"], saved=True)
+                return _receipt("already_saved", locator, published["document"], current_revision=before["revision"],
+                                saved=True, **inspect_intent_delivery(session, published))
 
         if legibility:
             _require_review_request(addressed_request, peak=peak, reviewed=reviewed)
@@ -261,8 +198,14 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
             raise EngineError("document_revision_conflict", "Read the current revision before changing this plot.",
                               action="inspect_project_file", current_revision=before["revision"])
 
-        if (peak or reviewed and request["mode"] == "apply") and request.get("expected_generation", session.opened_generation) != session.opened_generation:
+        if (peak or (reviewed or delivery is not None) and request["mode"] == "apply") and (
+                request.get("expected_generation", session.opened_generation) != session.opened_generation):
             raise EngineError("project_file_save_conflict", "The project changed since the requested selection. Reopen it.")
+        if delivery is not None:
+            selected_output = require_intent_delivery(session, before, delivery)
+            if request["mode"] == "apply" and selected_output != delivery:
+                raise EngineError("plot_intent_plan_changed", "Use the exact selected folder from the approved plan.")
+            delivery = selected_output
         if request["mode"] == "plan":
             if peak:
                 patch = peak_patch(session, owner, before, request)
@@ -271,6 +214,10 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
                 patch, plan = compile_intent(before, request, **intent_options)
             apply = {**request, "mode": "apply", "expected_project_id": session.project_id,
                      "expected_revision": current_revision.to_payload()}
+            if delivery is not None:
+                if plan["status"] == "no_change":
+                    return {**plan, **locator, "saved": False}
+                apply.update(delivery=delivery, expected_generation=session.opened_generation)
             if reviewed:
                 apply["expected_generation"] = session.opened_generation
                 review = (peak_preview(service, session, owner, before, request, patch)
@@ -284,7 +231,7 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
                 apply["review"] = review["review"]
                 if peak:
                     apply["peak_review_id"] = review["peak_review_id"]
-            if "edits" in request or reviewed:
+            if "edits" in request or reviewed or delivery is not None:
                 apply["plan_id"] = canonical_json_sha256(apply, allow_nan=False)
             return {**plan, **locator, "saved": False, "apply_request": apply}
 
@@ -306,6 +253,7 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
                                   "The exact reviewed project or edit no longer matches. Review it again.", action="review_again")
             comparison = reviewed_comparison(stage, record["assets"], baseline=current_revision.to_payload(),
                                              review=proof, operation_id=ticket)
+        staged = None
         cache = owner.runtime_path(owner.attachment.root / "export-cache.json")
         had_cache = cache.exists()
         try:
@@ -324,6 +272,8 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
                     # Only the complete result needs one Store publication;
                     # archive save still verifies and atomically replaces the file.
                     work.enter_context(private.storage_batch(root))
+                if delivery is not None:
+                    work.enter_context(getattr(service.backend, "edit_inspection_scope", nullcontext)())
                 result = service._apply_intent(root, request, defer_export=True,
                                                comparison=comparison, prepared=prepared)
                 if result.get("status") != "complete":
@@ -340,21 +290,30 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
                     raise EngineError("project_file_edit_not_saved", "The edit could not complete; no file was replaced.",
                                       action=action, **locator, **({"native_error": error["reason_code"],
                                                                   "stage": error["stage"]} if error else {}))
-                if ticket is not None:
-                    journal_owner = private if private is not None else owner
+                journal_owner = private if private is not None else owner
+                if delivery is not None:
+                    if not result["changed"]:
+                        raise EngineError("plot_intent_delivery_unchanged", "An unchanged edit has no combined approval.")
+                    document = _accepted_private_document(journal_owner, before, changed=True,
+                                                          scientific_hash=before["scientific_hash"], locator=locator)
+                    cache.unlink(missing_ok=True)
+                    staged = stage_intent_delivery(service, session, journal_owner, document, delivery, approved)
+                if ticket is not None or staged is not None:
                     journal = transaction_path(root, request["idempotency_key"])
                     completed = journal_owner.read(journal)
-                    journal_owner.write(journal, without_review_locations(completed))
-            edited = observe_plot_head(owner.attachment.root, owner=owner)
-            expected_science = comparison["candidate_scientific_hash"] if peak and comparison is not None else before["scientific_hash"]
-            if (edited is None or edited["document"]["scientific_hash"] != expected_science
-                    or edited["document"]["revision"] != before["revision"] + bool(result.get("changed"))):
-                raise EngineError("project_file_edit_not_saved", "The private edit did not produce the expected revision.",
-                                  action="inspect_project_file", **locator)
-            if result["changed"] or not had_cache:
-                # Keep a no-op's existing cache. A lease can materialize an older
-                # archived cache, which must not become the current derivative.
-                cache.unlink(missing_ok=True)
+                    if ticket is not None:
+                        completed = without_review_locations(completed)
+                    if staged is not None:
+                        completed["selected_intent_delivery"] = staged.expected
+                    journal_owner.write(journal, completed)
+            if staged is None:
+                science = comparison["candidate_scientific_hash"] if peak and comparison is not None else before["scientific_hash"]
+                document = _accepted_private_document(owner, before, changed=bool(result["changed"]),
+                                                      scientific_hash=science, locator=locator)
+                if result["changed"] or not had_cache:
+                    # Preserve an existing cache on no-op, not an older
+                    # derivative materialized by the disposable lease.
+                    cache.unlink(missing_ok=True)
             generation = session.store.observe_members(projection=False).head["generation"]
         except (OSError, ValueError, KeyError, TypeError) as exc:
             if isinstance(exc, (DocumentError, EngineError)) and (
@@ -367,31 +326,10 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
             raise EngineError("project_file_edit_not_saved", "The edit could not complete; no file was replaced.",
                               action="inspect_project_file", **locator) from exc
 
-        receipt = publish_archive_edit(session, generation, edited["document"], locator, request, current_revision)
+        receipt = publish_archive_edit(session, generation, document, locator, request, current_revision)
+        if staged is not None and delivery is not None:
+            receipt["delivery"] = publish_intent_delivery(session, staged, delivery, document)
         if ticket is not None:
             approved.close()
             discard_native_review(ticket)
         return receipt
-
-
-def publish_archive_edit(session: ProjectFileSession, generation: str, document: dict[str, Any],
-                         locator: dict[str, Any], request: dict[str, Any], current_revision: RevisionToken) -> dict[str, Any]:
-    """Publish a completed private edit once and describe safe recovery on failure."""
-    try:
-        session.save(expected_generation=generation)
-    except ProjectFileSaveUnconfirmed as exc:
-        raise EngineError("project_file_save_unconfirmed",
-                          "The project file may contain this edit. Check the saved key before repeating it.",
-                          action="plot.resume", revision=document["revision"], **locator,
-                          next_step={"action": "plot.resume", "plot": locator["project_file"],
-                                     "request": archive_intent_lookup_request({
-                                         **request, "expected_project_id": session.project_id,
-                                         "expected_revision": current_revision.to_payload(),
-                                     })}) from exc
-    except (ProjectConflict, WriterLeaseBusy, WriterLeaseChanged) as exc:
-        raise EngineError("project_file_save_conflict", "The current project file was not replaced by this edit.",
-                          action="inspect_project_file", **locator) from exc
-    except (OSError, ValueError) as exc:
-        raise EngineError("project_file_save_failed", "The edit was not saved; no file was replaced.",
-                          action="retry_same_request", **locator) from exc
-    return _receipt("saved", locator, document, current_revision=document["revision"], saved=True)

@@ -112,10 +112,19 @@ def intent_schema(*, standalone: bool = True) -> dict[str, Any]:
         review["properties"]["review_id"] = DIGEST
         request["properties"].update(plan_id=DIGEST, peak_review_id=DIGEST, review=review,
                                      expected_generation={"type": "string", "pattern": "^[0-9a-f]{32}$"})
+        request["properties"]["delivery"] = closed({
+            "output_dir": {"type": "string", "pattern": "^/"},
+            "formats": {"enum": [["pdf"], ["pdf", "tiff_300"], ["pdf", "source_data"],
+                                  ["pdf", "tiff_300", "source_data"]]},
+        }, ["output_dir", "formats"])
         request["allOf"] = [*field_values, {"oneOf": [
             {"required": ["property", "value"], "not": {"required": ["edits"]}},
             {"required": ["edits"], "not": {"anyOf": [{"required": [key]} for key in fields]}},
-        ]}, {"if": {"required": ["plan_id"]}, "then": {"properties": {"mode": {"const": "apply"}}}}]
+        ]}, {"if": {"required": ["plan_id"]}, "then": {"properties": {"mode": {"const": "apply"}}}},
+            {"if": {"required": ["delivery"]}, "then": {
+                "required": ["property", "target_id", "expected_project_id", "expected_revision"],
+                "properties": {"property": {"const": "axis.label"}},
+            }}]
     else:
         request["allOf"] = field_values
     return request

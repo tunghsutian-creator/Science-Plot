@@ -21,7 +21,7 @@ from .errors import EngineError
 from .head_observation import observe_plot_head
 from .managed_rollback import presentation_restore, rollback_managed
 from .project_file import ProjectFileSession
-from .project_file_intent import _published_intent, _receipt, _require_project, publish_archive_edit
+from .project_file_intent_receipt import _published_intent, _receipt, _require_project, publish_archive_edit
 from .project_file_summary import project_file_figure
 from .repository_router import ComposedProjectRepository
 
@@ -124,7 +124,7 @@ def project_file_rollback(service: "ProjectApplication", path: Path, request: di
         if mode == "apply":
             saved = _published_intent(owner, request, expected_revision=baseline, kind="rollback")
             if saved is not None:
-                return _receipt("already_saved", locator, saved, current_revision=current.revision, saved=True)
+                return _receipt("already_saved", locator, saved["document"], current_revision=current.revision, saved=True)
         if baseline != current or request["base_revision"] != current.revision:
             raise EngineError("document_revision_conflict", "The viewed figure changed; reopen history before restoring.")
         if request["target_revision"] > current.revision:
