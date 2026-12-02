@@ -10136,7 +10136,18 @@
         "tests/test_ftir_stack_source_plan.py::test_ftir_stack_refuses_hiding_invalid_physical_science[unknown-response]",
         "tests/test_ftir_stack_source_plan.py::test_ftir_stack_refuses_hiding_invalid_physical_science[wrong-unit]",
         "tests/test_ftir_stack_source_plan.py::test_one_ftir_stack_table_parse_preserves_exact_measured_rows_and_selected_order[.csv-transmittance-2-31-selection0]",
-        "tests/test_ftir_stack_source_plan.py::test_one_ftir_stack_table_parse_preserves_exact_measured_rows_and_selected_order[.tsv-absorbance-8-601-selection1]"
+        "tests/test_ftir_stack_source_plan.py::test_one_ftir_stack_table_parse_preserves_exact_measured_rows_and_selected_order[.tsv-absorbance-8-601-selection1]",
+        "tests/test_archive_native_review.py::test_exact_figure_review_fails_closed_on_missing_or_replaced_evidence[edited_receipt]",
+        "tests/test_archive_native_review.py::test_exact_figure_review_fails_closed_on_missing_or_replaced_evidence[expired]",
+        "tests/test_archive_native_review.py::test_exact_figure_review_fails_closed_on_missing_or_replaced_evidence[image_changed]",
+        "tests/test_archive_native_review.py::test_exact_figure_review_fails_closed_on_missing_or_replaced_evidence[image_symlink]",
+        "tests/test_archive_native_review.py::test_exact_figure_review_fails_closed_on_missing_or_replaced_evidence[member_mode]",
+        "tests/test_archive_native_review.py::test_exact_figure_review_fails_closed_on_missing_or_replaced_evidence[member_symlink]",
+        "tests/test_archive_native_review.py::test_exact_figure_review_is_held_locally_and_cancel_is_readonly",
+        "tests/test_archive_native_review.py::test_failed_native_preparation_never_seals_a_review",
+        "tests/test_archive_native_review.py::test_only_completed_review_transient_locations_are_removed_from_the_receipt",
+        "tests/test_archive_native_review.py::test_preexisting_peak_receipt_layout_remains_readable",
+        "tests/test_archive_native_review.py::test_reviewed_comparison_reuses_only_exact_trusted_local_native_paths"
       ],
       "comprehensive": [
         "tests/test_annotation_operations_native.py::test_initial_crop_can_be_reviewed_and_exported_without_regeneration",
@@ -10812,7 +10823,12 @@
         "tests/test_ftir_stack_style_native.py::test_reviewed_stack_line_color_width_and_inline_native_label[8-601]",
         "tests/test_project_file_ftir_stack_delivery.py::test_exact_moved_ftir_stack_trace_and_native_publication_share_every_observation[2-31]",
         "tests/test_project_file_ftir_stack_delivery.py::test_exact_moved_ftir_stack_trace_and_native_publication_share_every_observation[8-601]",
-        "tests/test_project_file_ftir_stack_editor.py::test_native_ftir_stack_workbench_review_style_history_and_publish"
+        "tests/test_project_file_ftir_stack_editor.py::test_native_ftir_stack_workbench_review_style_history_and_publish",
+        "tests/test_project_file_cohort_custody.py::test_cohort_reuses_selected_inspected_review_and_one_archive_save[2-31]",
+        "tests/test_project_file_cohort_custody.py::test_cohort_reuses_selected_inspected_review_and_one_archive_save[8-601]",
+        "tests/test_project_file_native_review_editor.py::test_native_typed_review_dismiss_expiry_and_restore_with_official_lookup",
+        "tests/test_project_file_rollback.py::test_restore_adopts_one_reviewed_native_candidate_and_receipt_outlives_it[2-31]",
+        "tests/test_project_file_rollback.py::test_restore_adopts_one_reviewed_native_candidate_and_receipt_outlives_it[8-601]"
       ]
     },
     "private": {
