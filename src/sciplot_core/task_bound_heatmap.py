@@ -26,7 +26,7 @@ def heatmap_request_schema() -> dict[str, Any]:
                       "color_range": {**PAIR, "description": "Finite increasing linear display range, in the original Z unit. When omitted, use the observed finite Z minimum and maximum."}},
                      ["table_selection", "column_indices", "grid"])
     schema = closed({"version": {"type": "integer", "const": 1}, "action": {"const": "create"},
-                     "source": {**target, "description": "One original long-form CSV or TSV."}, "heatmap": heatmap,
+                     "source": {**target, "description": "One original long-form CSV, TSV, or XLSX with a literal worksheet name."}, "heatmap": heatmap,
                      "project_file": target, "append_to": target, "expected_generation": target,
                      "task_dir": {**target, "deprecated": True}}, ["version", "action", "source", "heatmap"])
     schema["oneOf"] = [{"required": ["project_file"], "not": {"anyOf": [{"required": [field]}

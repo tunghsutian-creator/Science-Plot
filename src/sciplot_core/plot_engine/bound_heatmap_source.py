@@ -14,7 +14,7 @@ def load_heatmap_source(
     path: str | Path, *, source_id: str, sha256: str, table_selection: dict[str, Any],
     column_indices: dict[str, int], read_path: Path | None = None,
 ) -> dict[str, Any]:
-    """Bind physical XYZ columns from CSV/TSV without inferring roles or projecting a grid.
+    """Bind physical XYZ columns without inferring roles or projecting a grid.
 
     Unit and header rows use the existing zero-based source selection. Every
     selected record survives in the ordinary source dataset.
@@ -36,37 +36,59 @@ def load_heatmap_source(
         raise ValueError("Bind X, Y and Z to three different zero-based original columns.")
     original = Path(path).expanduser()
     sheet = table_selection["sheet"]
-    if original.suffix.casefold() not in {".csv", ".tsv"}:
-        raise ValueError("Strict heatmap binding requires CSV/TSV. Check workbook errors and formulas, then export its measured values to CSV/TSV.")
-    if sheet is not None:
+    suffix = original.suffix.casefold()
+    if suffix not in {".csv", ".tsv", ".xlsx"}:
+        raise ValueError("Select an original long-form CSV, TSV or XLSX heatmap table.")
+    workbook = suffix == ".xlsx"
+    if workbook and (not isinstance(sheet, str) or not sheet.strip()):
+        raise ValueError("An XLSX heatmap requires one exact original worksheet name.")
+    if not workbook and sheet is not None:
         raise ValueError("A CSV/TSV heatmap has no worksheet; select sheet=null.")
     actual = read_path if read_path is not None else resolve_source_path(original, expected_sha256=sha256, source_id=source_id)
-    frame = read_original_table(original, sheet, sha256, read_path=actual)
     start, end = table_selection["data_start_row"], table_selection["data_end_row"]
     header_rows, unit_row = table_selection["header_rows"], table_selection["unit_row"]
-    if (not max(*header_rows, unit_row) < start < end <= len(frame)
-            or max(column_indices.values()) >= frame.shape[1]):
-        raise ValueError("Heatmap metadata must precede the nonempty data rows; select bounds within the original table.")
+    bounds_error = "Heatmap metadata must precede the nonempty data rows; select bounds within the original table."
+    if workbook:
+        from sciplot_core.source_tables.raw_readers import read_selected_xlsx_cells
+
+        if not max(*header_rows, unit_row) < start < end:
+            raise ValueError(bounds_error)
+        frame = read_selected_xlsx_cells(original, sheet, digest=sha256, read_path=actual,
+                                         metadata_rows=(*header_rows, unit_row), start=start, end=end,
+                                         columns=tuple(column_indices[role] for role in roles))
+    else:
+        frame = read_original_table(original, sheet, sha256, read_path=actual)
+        if (not max(*header_rows, unit_row) < start < end <= len(frame)
+                or max(column_indices.values()) >= frame.shape[1]):
+            raise ValueError(bounds_error)
 
     columns: dict[str, dict[str, Any]] = {}
     for role in roles:
         index = column_indices[role]
-        cells = frame.iloc[start:end, index]
+        cells = frame.loc[start:end - 1, index]
+        numbers = cells if workbook else coerce_numeric_series(cells)
         values: list[float | None] = []
-        for row, raw, number in zip(range(start, end), cells, coerce_numeric_series(cells), strict=True):
-            if role == "z" and not has_content(raw):
+        for row, raw, number in zip(range(start, end), cells, numbers, strict=True):
+            if role == "z" and (raw is None if workbook else not has_content(raw)):
                 values.append(None)
-            elif isinstance(raw, bool) or not math.isfinite(number):
+            elif number is None or isinstance(raw, bool) or not _finite(number):
                 raise ValueError(f"Expected a finite {role.upper()} value at original row {row}, column {index}.")
             else:
                 values.append(float(number))
-        columns[role] = {"label": " ".join(normalize_cell(frame.iat[row, index]) for row in header_rows).strip(),
-                         "unit": normalize_cell(frame.iat[unit_row, index]), "values": values}
+        columns[role] = {"label": " ".join(normalize_cell(frame.at[row, index]) for row in header_rows).strip(),
+                         "unit": normalize_cell(frame.at[unit_row, index]), "values": values}
 
     return {"id": source_id, "columns": columns, "provenance": {"sources": [{
         "source_id": source_id, "sha256": sha256, "table_selection": dict(table_selection),
         "column_indices": dict(column_indices), "rows": list(range(start, end)),
     }], "transforms": []}}
+
+
+def _finite(value: int | float) -> bool:
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
 
 
 def resolve_bound_heatmap_source(source: dict[str, Any], indices: dict[str, int]) -> dict[str, Any]:

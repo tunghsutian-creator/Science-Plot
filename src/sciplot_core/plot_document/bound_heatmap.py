@@ -21,6 +21,6 @@ def heatmap_table_selection_schema() -> dict[str, Any]:
     from sciplot_core.mapping_contract.table_selection import table_selection_schema
 
     properties = table_selection_schema()["properties"]
-    return closed({"sheet": {"const": None}, "header_rows": properties["header_rows"],
+    return closed({"sheet": {**properties["sheet"], "minLength": 1}, "header_rows": properties["header_rows"],
                    "unit_row": {"type": "integer", "minimum": 0},
                    **{name: properties[name] for name in ("data_start_row", "data_end_row")}})
