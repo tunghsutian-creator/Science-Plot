@@ -63,6 +63,7 @@ def register_plot_commands(subparsers: Any) -> None:
             action.add_argument("--output-dir", type=Path, help="Put only selected files in a fresh directory (requires exact plot ID and revision).")
             action.add_argument("--plot-id", help="Exact current Managed v2 identity for --output-dir.")
             action.add_argument("--revision", type=int, help="Exact current Managed v2 revision for --output-dir.")
+            action.add_argument("--project-id", help="Exact archive project ID from plot open, required for current Source Data.")
             action.add_argument("--revision-token", type=Path, metavar="JSON_FILE",
                                 help="For a .sciplot export, the exact revision_token object from plot open.")
             action.add_argument("--saved-receipt", type=Path, metavar="JSON_FILE",
@@ -70,6 +71,8 @@ def register_plot_commands(subparsers: Any) -> None:
             formats = action.add_mutually_exclusive_group()
             formats.add_argument("--tiff", action="store_true", help="Export the audited PDF and 300 dpi TIFF.")
             formats.add_argument("--tiff-only", action="store_true", help="Export only the audited 300 dpi TIFF.")
+            formats.add_argument("--source-data", action="store_true",
+                                 help="Export one archived DSC/FTIR PDF and only its traced Source Data.csv.")
             formats.add_argument("--plotted-csv", action="store_true", help="Export only the current plot's bound data columns as CSVs.")
             formats.add_argument("--editable-vsz", action="store_true", help="Export only one independent editable Veusz file.")
         if name == "create":

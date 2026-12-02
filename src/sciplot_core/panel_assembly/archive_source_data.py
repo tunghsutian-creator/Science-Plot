@@ -165,32 +165,78 @@ def _figure_rows(session: Any, owner: Any, document: dict[str, Any], display_cur
                 yield from _interpolated_rows({**context, "sample": sample}, projection)
 
 
+def _write_evidence(path: Path, fields: Sequence[str], rows: Iterable[dict[str, Any]]) -> int:
+    with path.open("x", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields)
+        writer.writeheader()
+        count = 0
+        for row in rows:
+            writer.writerow(row)
+            count += 1
+    return count
+
+
+def _page_rows(session: Any, document: dict[str, Any], page_id: str, selected: dict[str, Any], digest: str,
+               panel_labels: dict[str, str], display_curves: dict[str, Any]) -> Iterator[dict[str, Any]]:
+    for panel in document["panels"]:
+        source = panel["source"]
+        binding = source["binding"]
+        base = {"project_id": session.project_id, "page_revision": document["revision"], "page_id": page_id,
+                "pdf_sha256": digest, "panel_id": panel["id"], "panel_label": panel_labels[panel["id"]]}
+        rows: Iterable[dict[str, Any]]
+        if source["kind"] == "archive_asset":
+            doi = binding.get("citation_doi", "")
+            rows = ({"record": "external_asset", "source_sha256": binding["sha256"],
+                     "quantity": binding["media_type"], "citation_doi": doi,
+                     "notes": "Original measurements not recorded. " +
+                     ("Citation supplied by user." if doi else "Citation not recorded.")},)
+        else:
+            base.update(plot_id=binding["plot_id"], plot_revision=binding["revision"],
+                        scientific_hash=binding["scientific_hash"])
+            owner, figure = selected[binding["plot_id"]]
+            rows = _figure_rows(session, owner, figure, display_curves.get(panel["id"], {}))
+        yield from ({**base, **row} for row in rows)
+
+
 def _write_csv(path: Path, session: Any, document: dict[str, Any], page_id: str, selected: dict[str, Any], digest: str,
                panel_labels: dict[str, str], display_curves: dict[str, Any]) -> int:
-    count = 0
-    with path.open("x", encoding="utf-8", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=FIELDS)
-        writer.writeheader()
-        for panel in document["panels"]:
-            source = panel["source"]
-            binding = source["binding"]
-            base = {"project_id": session.project_id, "page_revision": document["revision"], "page_id": page_id,
-                    "pdf_sha256": digest, "panel_id": panel["id"], "panel_label": panel_labels[panel["id"]]}
-            rows: Iterable[dict[str, Any]]
-            if source["kind"] == "archive_asset":
-                doi = binding.get("citation_doi", "")
-                rows = ({"record": "external_asset", "source_sha256": binding["sha256"],
-                         "quantity": binding["media_type"], "citation_doi": doi,
-                         "notes": "Original measurements not recorded. " +
-                         ("Citation supplied by user." if doi else "Citation not recorded.")},)
-            else:
-                base.update(plot_id=binding["plot_id"], plot_revision=binding["revision"],
-                            scientific_hash=binding["scientific_hash"])
-                owner, figure = selected[binding["plot_id"]]
-                rows = _figure_rows(session, owner, figure, display_curves.get(panel["id"], {}))
-            for row in rows:
-                writer.writerow({**base, **row})
-                count += 1
+    return _write_evidence(path, FIELDS, _page_rows(session, document, page_id, selected, digest, panel_labels, display_curves))
+
+
+def supports_figure_source_data(document: dict[str, Any]) -> bool:
+    """Admit raw named curves for which mapped and native plotted values coincide."""
+    views = figure_spec(document)["views"]
+    layers = [layer for view in views for layer in view["layers"] if layer.get("visible", True)]
+    return (document["scientific"]["provenance"]["managed"].get("rule_id") in {"dsc_curve", "ftir_spectrum"}
+            and bool(layers) and all("display_stack" not in view for view in views)
+            and all(layer["role"] == "measurement" and layer["marks"] and all(
+                mark["type"] in {"line", "point"} and "interpolation" not in mark for mark in layer["marks"])
+                    for layer in layers))
+
+
+def require_figure_source_data(document: dict[str, Any]) -> None:
+    if not supports_figure_source_data(document):
+        raise EngineError("figure_handoff_source_data_unsupported",
+                          "Selected Source Data currently supports plain archived DSC and FTIR measurement curves. "
+                          "Use the existing plotted CSV or supported saved-page evidence for other figures.")
+
+
+def write_figure_source_data(path: Path, digest: str, *, session: Any, owner: Any, document: dict[str, Any]) -> int:
+    """Use the same row evidence as a saved page, without claiming page membership."""
+    base = {"project_id": session.project_id, "pdf_sha256": digest, "plot_id": document["plot_id"],
+            "plot_revision": document["revision"], "scientific_hash": document["scientific_hash"]}
+    fields = [key for key in FIELDS if key not in {"page_id", "page_revision", "panel_id", "panel_label"}]
+
+    def rows() -> Iterator[dict[str, Any]]:
+        for row in _figure_rows(session, owner, document, {}):
+            if row["record"] != "coordinate":
+                raise EngineError("figure_handoff_source_data_unready",
+                                  "The selected figure does not have complete original X/Y observation evidence.")
+            yield {**base, **row}
+
+    count = _write_evidence(path, fields, rows())
+    if count == 0:
+        raise EngineError("figure_handoff_source_data_unready", "The selected figure has no traceable observations.")
     return count
 
 

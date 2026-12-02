@@ -21,7 +21,7 @@ from .recovery import project_recovery
 from .targets import ManagedCreationLocation
 
 if TYPE_CHECKING:
-    from .figure_handoff import FigureInstall
+    from .figure_handoff import FigureInstall, FigureSourceData
 
 
 class ManagedPlotApplication:
@@ -57,13 +57,15 @@ class ManagedPlotApplication:
                        installed: "FigureInstall | None" = None,
                        rebuild_missing: Callable[[str], bool] | None = None,
                        render_missing_formats: bool = False,
-                       selected_revision: RevisionToken | None = None) -> dict[str, Any]:
+                       selected_revision: RevisionToken | None = None,
+                       source_data: "FigureSourceData | None" = None) -> dict[str, Any]:
         from .figure_handoff import handoff_figure
 
         with getattr(self.backend, "native_scope", nullcontext)():
             return handoff_figure(canonical_path(plot), request, self.backend,
                                   before_install=before_install, installed=installed, rebuild_missing=rebuild_missing,
-                                  render_missing_formats=render_missing_formats, selected_revision=selected_revision)
+                                  render_missing_formats=render_missing_formats, selected_revision=selected_revision,
+                                  source_data=source_data)
 
     @usecase
     def describe(self, plot: Path, *, description: dict[str, Any] | None = None) -> dict[str, Any]:

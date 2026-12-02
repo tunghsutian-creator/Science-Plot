@@ -38,6 +38,27 @@ verified exports when available and renders only the requested PDF or TIFF
 formats that are missing. An unverified publication is refused, not replaced. For a directory-backed plot,
 finish `plot export PLOT` before handoff if its publication is missing.
 
+## Export an archived DSC or FTIR figure with its traced Source Data
+
+For plain archived DSC/FTIR measurement curves, select the exact plot with
+`plot open FILE.sciplot --figure ID --json`. Use its project ID and revision
+token, a new directory, and `--source-data`:
+
+```bash
+skill/scripts/sciplot plot export FILE.sciplot --plot-id PLOT_ID --revision REVISION --project-id PROJECT_ID --revision-token TOKEN_JSON --output-dir NEW_DIR --source-data --json
+```
+
+In Daily MCP use the same `sciplot_plot_export` handoff and set
+`formats: ["pdf","source_data"]`, `expected_project_id` and `expected_revision`.
+For a previously confirmed DSC/FTIR revision, use `--saved-receipt RECEIPT_JSON`
+instead of the current project/plot/revision flags. The PDF and `Source Data.csv`
+are installed together or not at all. The CSV records only the selected visible
+curves' original row, column, unit, source SHA and raw/mapped/plotted values,
+plus the delivered PDF SHA. It contains no workbook or unrelated sheets, and
+the export does not write the archive or create a manuscript page. Stacked,
+interpolated, categorical and other unsupported figures keep the existing
+plotted-CSV or separately supported page evidence route.
+
 ## Export only the plotted data columns
 
 Use the same exact plot, revision and fresh directory with `--plotted-csv`

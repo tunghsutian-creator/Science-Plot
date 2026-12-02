@@ -1,6 +1,7 @@
 """Install a selected publication from one committed, read-only project file."""
 
 from contextlib import nullcontext
+from functools import partial
 from pathlib import Path
 import re
 from typing import TYPE_CHECKING, Any
@@ -17,7 +18,7 @@ from .attached_repository import AttachedProjectRepository
 from .context import repository_scope, transaction_path
 from .contracts import RevisionToken
 from .errors import EngineError
-from .figure_handoff import _missing_formats, _supplement_publication
+from .figure_handoff import FigureSourceData, _missing_formats, _supplement_publication
 from .journal_identity import is_archive_series_command, saved_command
 from .project_file import ProjectFileSession
 from .project_file_summary import project_file_figure
@@ -103,6 +104,13 @@ def project_file_handoff(service: "ManagedPlotApplication", path: Path, request:
             raise EngineError("figure_handoff_revision_conflict", "The request belongs to a different selected revision.",
                               action="project.open")
         expected_revision = supplied
+    source_data_requested = request["formats"] == ["pdf", "source_data"]
+    if source_data_requested and (expected_project_id is None or expected_revision is None):
+        raise EngineError("figure_handoff_source_data_selection_required",
+                          "Use the exact project ID and figure revision token for the PDF and Source Data delivery.",
+                          action="project.open")
+    if source_data_requested:
+        request["formats"] = ["pdf"]
     if archived and (expected_project_id is None or expected_revision is None):
         raise EngineError("figure_handoff_saved_receipt_required",
                           "Read the saved edit receipt; use its exact project ID and revision token.", action="plot.resume")
@@ -134,6 +142,20 @@ def project_file_handoff(service: "ManagedPlotApplication", path: Path, request:
             raise EngineError("figure_handoff_vsz_unverified",
                               "Keep the .sciplot file to edit this heatmap. Independent VSZ export is not verified for its exact cell centers.",
                               action="project.open", **locator)
+        source_data = None
+        if source_data_requested:
+            from sciplot_core.panel_assembly.archive_source_data import require_figure_source_data, write_figure_source_data
+
+            require_figure_source_data(document)
+
+            def confirm_archive() -> None:
+                if not session.matches_path(session.path, exact=True):
+                    raise EngineError("figure_handoff_archive_changed",
+                                      "The saved project changed while preparing this delivery; nothing was published.")
+
+            source_data = FigureSourceData(partial(write_figure_source_data,
+                session=session, owner=owner, document=document), confirm_archive)
+
         def rebuild_missing(reason: str) -> bool:
             try:
                 if reason not in {"figure_handoff_cache_missing", "figure_handoff_format_missing"} and not _has_deferred_export(owner, root):
@@ -154,7 +176,8 @@ def project_file_handoff(service: "ManagedPlotApplication", path: Path, request:
             with project_runtime(session.store):
                 result = service.handoff_figure(root, request, rebuild_missing=None if archived else rebuild_missing,
                                                 render_missing_formats=archived,
-                                                selected_revision=expected_revision if archived else None)
+                                                selected_revision=expected_revision if archived else None,
+                                                **({"source_data": source_data} if source_data is not None else {}))
         except EngineError as exc:
             raise EngineError(exc.reason_code, str(exc), action="inspect_project_file_handoff", **locator) from exc
         except NativeRuntimeChanged:

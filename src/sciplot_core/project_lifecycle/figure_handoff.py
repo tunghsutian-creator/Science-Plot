@@ -39,6 +39,14 @@ class FigureInstall(TypedDict):
 
 
 @dataclass(frozen=True)
+class FigureSourceData:
+    """Standalone source evidence that must accompany the selected PDF installation."""
+
+    write: Callable[[Path, str], int]
+    confirm_archive: Callable[[], None]
+
+
+@dataclass(frozen=True)
 class _PlottedSeal:
     ir_path: Path
     ir_hash: str
@@ -170,19 +178,23 @@ def handoff_figure(root: Path, request: dict[str, Any], backend: PlotBackend, *,
                    installed: FigureInstall | None = None,
                    rebuild_missing: Callable[[str], bool] | None = None,
                    render_missing_formats: bool = False,
-                   selected_revision: RevisionToken | None = None) -> dict[str, Any]:
+                   selected_revision: RevisionToken | None = None,
+                   source_data: FigureSourceData | None = None) -> dict[str, Any]:
     """Install a new visible delivery, or only verify one task's frozen installation."""
     with ExitStack() as cleanup:
         return _handoff_figure(root, request, backend, before_install=before_install, installed=installed,
                                rebuild_missing=rebuild_missing, render_missing_formats=render_missing_formats,
-                               selected_revision=selected_revision, cleanup=cleanup)
+                               selected_revision=selected_revision, cleanup=cleanup, source_data=source_data)
 
 
 def _handoff_figure(root: Path, request: dict[str, Any], backend: PlotBackend, *,
                     before_install: Callable[[FigureInstall], None] | None, installed: FigureInstall | None,
                     rebuild_missing: Callable[[str], bool] | None, render_missing_formats: bool,
-                    selected_revision: RevisionToken | None, cleanup: ExitStack) -> dict[str, Any]:
+                    selected_revision: RevisionToken | None, cleanup: ExitStack,
+                    source_data: FigureSourceData | None) -> dict[str, Any]:
     validate_wire(request, figure_handoff_schema(standalone=False), code="figure_handoff_invalid_request")
+    if source_data is not None and (request["formats"] != ["pdf"] or installed is not None):
+        raise EngineError("figure_handoff_invalid_request", "Selected Source Data requires a new paired PDF delivery.")
     if type(request["revision"]) is not int:
         raise EngineError("figure_handoff_invalid_request", "Use the integer revision from plot describe.")
     try:
@@ -247,6 +259,13 @@ def _handoff_figure(root: Path, request: dict[str, Any], backend: PlotBackend, *
                 for record in evidence:
                     source = Path(record["path"])
                     native_snapshot.copy_sealed_file(source, staged / source.name, record["sha256"])
+            if source_data is not None:
+                [pdf] = result["exports"]
+                companion = staged / "Source Data.csv"
+                rows = source_data.write(companion, pdf["sha256"])
+                result["exports"].append({"format": "source_data", "path": str(out / companion.name),
+                                          "sha256": file_sha256(companion)})
+                result.update(data_rows=rows, pdf_sha256=pdf["sha256"])
             if before_install is not None:
                 before_install({"directory_identity": _directory_identity(staged),
                                 "revision_token": token.to_payload(), "result": result})
@@ -254,6 +273,8 @@ def _handoff_figure(root: Path, request: dict[str, Any], backend: PlotBackend, *
                             private_publication=private_publication,
                             selected_revision=selected_revision) != (token, evidence):
                 raise EngineError("figure_handoff_publication_changed", "The selected publication changed during handoff.")
+            if source_data is not None:
+                source_data.confirm_archive()
             install_new_delivery(staged, out)
     except FileExistsError as exc:
         raise EngineError("figure_handoff_destination_exists", "Choose a new output directory; nothing was replaced.") from exc

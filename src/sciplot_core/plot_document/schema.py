@@ -93,6 +93,7 @@ def figure_handoff_schema(*, standalone: bool = True) -> dict[str, Any]:
         "output_dir": {"type": "string", "pattern": "^/"},
         "plot_id": IDENTIFIER,
         "revision": {"type": "integer", "minimum": 0},
-        "formats": {"oneOf": [figure_formats_schema(), {"const": ["plotted_csv"]}, {"const": ["editable_vsz"]}]},
+        "formats": {"oneOf": [figure_formats_schema(), {"const": ["plotted_csv"]}, {"const": ["editable_vsz"]},
+                              *([{"const": ["pdf", "source_data"]}] if standalone else [])]},
         **({**project_file_edit_guards_schema(), "saved_revision": {"const": True}} if standalone else {}),
     }, ["output_dir", "plot_id", "revision", "formats"])

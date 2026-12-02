@@ -39,8 +39,9 @@ def dispatch_plot(args: Any, argv: list[str] | None = None) -> int | None:
 
         serve(args.socket, idle_timeout=args.idle_timeout, request_timeout=args.request_timeout)
         return 0
-    selected_export = action == "export" and (args.tiff or args.tiff_only or args.plotted_csv or args.editable_vsz
-        or any(value is not None for value in (args.output_dir, args.plot_id, args.revision, args.revision_token, args.saved_receipt)))
+    selected_export = action == "export" and (args.tiff or args.tiff_only or args.plotted_csv
+        or args.editable_vsz or args.source_data or any(value is not None for value in (
+            args.output_dir, args.plot_id, args.revision, args.project_id, args.revision_token, args.saved_receipt)))
     params: dict[str, Any] = {}
     if action in {"open", "append", "add-series", "replace-series-source"}:
         params["target"] = str(args.target.expanduser().absolute())
@@ -91,7 +92,9 @@ def dispatch_plot(args: Any, argv: list[str] | None = None) -> int | None:
                         source["path"] = str(Path(source["path"]).expanduser().resolve())
     if selected_export:
         destination = str(args.output_dir.expanduser().absolute()) if args.output_dir is not None else None
-        if args.plotted_csv:
+        if args.source_data:
+            formats = ["pdf", "source_data"]
+        elif args.plotted_csv:
             formats = ["plotted_csv"]
         elif args.tiff_only:
             formats = ["tiff_300"]
@@ -101,7 +104,7 @@ def dispatch_plot(args: Any, argv: list[str] | None = None) -> int | None:
             formats = ["pdf", "tiff_300"] if args.tiff else ["pdf"]
         params["handoff"] = {"output_dir": destination, "plot_id": args.plot_id, "revision": args.revision, "formats": formats}
         if args.saved_receipt is not None:
-            if any(value is not None for value in (args.revision_token, args.plot_id, args.revision)):
+            if any(value is not None for value in (args.revision_token, args.plot_id, args.revision, args.project_id)):
                 raise ProtocolError(-32602, "figure_handoff_conflicting_selection",
                                     "Use --saved-receipt without a second plot or revision selection.")
             receipt = _request(args.saved_receipt)
@@ -112,8 +115,11 @@ def dispatch_plot(args: Any, argv: list[str] | None = None) -> int | None:
             params["handoff"].update(saved_revision=True, expected_project_id=receipt["project_id"],
                                      expected_revision=receipt["revision_token"],
                                      plot_id=receipt["plot_id"], revision=receipt["revision"])
-        elif args.revision_token is not None:
-            params["handoff"]["expected_revision"] = _request(args.revision_token)
+        else:
+            if args.project_id is not None:
+                params["handoff"]["expected_project_id"] = args.project_id
+            if args.revision_token is not None:
+                params["handoff"]["expected_revision"] = _request(args.revision_token)
     method = {"open": "project.open", "append": "project.file-append", "add-series": "project.file-add-series",
               "replace-series-source": "project.file-replace-series-source"}.get(action, f"plot.{action}")
     try:
