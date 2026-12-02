@@ -42,6 +42,7 @@ SEMANTIC_TASK_TESTS = (
     "tests/test_task_semantic_resolution.py",
     "tests/test_task_semantic_resolution_native.py",
     "tests/test_task_semantic_creation.py",
+    "tests/test_dma_archive_review.py",
     "tests/test_task_stage_domains.py",
     "tests/test_task_semantic_cli.py",
     "tests/test_task_selection_cli.py",
