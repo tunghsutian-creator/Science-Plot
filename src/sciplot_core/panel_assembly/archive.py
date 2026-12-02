@@ -67,20 +67,28 @@ def _require_current(mismatches: list[dict[str, Any]]) -> None:
                             issues=mismatches)
 
 
+def stage_page(session: ProjectFileSession, document: dict[str, Any], files: dict[str, Any],
+               assets: dict[str, bytes], removed: set[str], *, page_id: str, name: str, generation: str) -> str:
+    """Stage a validated layout in the private session, without publishing the archive."""
+    writes: dict[str, bytes | None] = {page_member(page_id): encode_page(page_id, name, document), **assets}
+    writes.update({name: None for name in removed if name in files})
+    mutation = PreparedMutation.from_values(writes, {"layout_revision": document["revision"]})
+    command = ProjectCommand.create(
+        "semantic_record", f"archive-assembly:{page_id}:{document['revision']}:{mutation.prepared_digest}",
+        project_id=session.project_id, expected_generation=generation,
+        read_set={name: files.get(name, {}).get("sha256") for name in writes}, write_set=sorted(writes),
+        request={"prepared_digest": mutation.prepared_digest, "layout_revision": document["revision"]},
+    )
+    result = ProjectCommands(session.store).publish_prepared(command, mutation)
+    return str(result["generation"])
+
+
 def _write_layout(session: ProjectFileSession, document: dict[str, Any], files: dict[str, Any],
                   assets: dict[str, bytes], removed: set[str], *, page_id: str, name: str) -> None:
     try:
-        writes: dict[str, bytes | None] = {page_member(page_id): encode_page(page_id, name, document), **assets}
-        writes.update({name: None for name in removed if name in files})
-        mutation = PreparedMutation.from_values(writes, {"layout_revision": document["revision"]})
-        command = ProjectCommand.create(
-            "semantic_record", f"archive-assembly:{page_id}:{document['revision']}:{mutation.prepared_digest}",
-            project_id=session.project_id, expected_generation=session.opened_generation,
-            read_set={name: files.get(name, {}).get("sha256") for name in writes}, write_set=sorted(writes),
-            request={"prepared_digest": mutation.prepared_digest, "layout_revision": document["revision"]},
-        )
-        result = ProjectCommands(session.store).publish_prepared(command, mutation)
-        session.save(expected_generation=result["generation"])
+        generation = stage_page(session, document, files, assets, removed, page_id=page_id, name=name,
+                                generation=session.opened_generation)
+        session.save(expected_generation=generation)
     except ProjectFileSaveUnconfirmed as exc:
         raise AssemblyError("assembly_archive_save_unconfirmed",
                             "The layout save could not be confirmed. Inspect the saved layout before trying again.") from exc

@@ -189,3 +189,22 @@ For prepared TTS, an optional per-series `transform_ledger.series[figure][series
 holds `{"row_index": 5, "reason": "Outside the declared fit window"}` entries. These must identify
 distinct unplotted measurements from that very series' source interval. The export records their
 original coordinates and declared reason. Gaps in selected rows alone are not exclusions.
+
+### Reuse a sample style across a paper
+
+Use `sciplot project publication-style paper.sciplot --request style.json --json`.
+The request selects saved **plot IDs**, not page positions or legend labels:
+
+```json
+{"plot_ids":["plot:one","plot:two"],"sample":"E2",
+ "style":{"color":"#4433aa","width_pt":1.25,"marker":"diamond","marker_thin_factor":4},
+ "font_size_pt":6,"pages":{"main":{"width_mm":95},"supplement":{"width_mm":172,"height_mm":98}}}
+```
+
+Preview is read-only. Inspect each matching series, missing sample and selected panel, then pass the returned
+`apply_request` to the same command. The current generation and exact choices must still match. Line/marker
+fields override that sample only; the optional whole-point font size is a figure default on matching figures, so explicit
+axis/legend font overrides survive. Marker thinning never removes data rows. Pages are optional: only named
+pages are rebound and resized. An unselected page pinned to an older revision remains untouched, and is
+reported as stale if you subsequently try to export it. Use archive-export-pdf with a **new PDF path**.
+An ambiguous sample, stale selected panel or native layout QA failure leaves the original archive unchanged.

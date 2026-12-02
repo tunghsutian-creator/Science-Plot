@@ -26,6 +26,12 @@ def dispatch_project_control(args: Any) -> int:
         from sciplot_core.cli.dispatch.project_create import dispatch_project_create
 
         return dispatch_project_create(args)
+    if action == "publication-style":
+        from sciplot_core.cli.dispatch.tasks import _object
+        from sciplot_core.panel_assembly.publication_style import publication_style
+
+        _print_json(publication_style(args.target, _object(args.request)))
+        return 0
     if action == "sources":
         from sciplot_core.cli.dispatch.tasks import _object
         from sciplot_core.project_lifecycle.project_file_sources import inspect_project_file_sources

@@ -15,6 +15,11 @@ def register_project_commands(subparsers: Any) -> None:
         "capabilities", help="Read the external project control contract."
     )
     capabilities.add_argument("--json", action="store_true")
+    style = actions.add_parser("publication-style", help="Preview or apply a sample style to exact selected .sciplot figures.")
+    style.add_argument("target", type=Path)
+    style.add_argument("--request", type=Path, required=True,
+                       help="JSON: plot_ids, exact sample, style (color, width_pt, marker, marker_thin_factor). Optional pages (width_mm/height_mm) and integer font_size_pt. Apply the returned apply_request.")
+    style.add_argument("--json", action="store_true")
     sources = actions.add_parser("sources", help="Read sealed original sources, worksheets, blocks and cells from a .sciplot file.")
     sources.add_argument("target", type=Path, help="Exact existing .sciplot file.")
     sources.add_argument("--query", type=Path, help="JSON file with source_id, sha256 and optional exact sheet and row bounds. Omit to list sealed sources.")
