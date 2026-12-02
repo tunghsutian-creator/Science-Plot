@@ -1,15 +1,19 @@
 """One existing Workbench plot, real native review, and Daily/CLI approval identity."""
 
 import base64
+from contextlib import suppress
 import json
+import os
 from pathlib import Path
 import sys
+import signal
 
 import pytest
+from socket_fixture_helpers import audited_socket_directory  # noqa: F401,F811
 
 
 @pytest.mark.comprehensive
-def test_workbench_reviews_ordered_local_curves_once_with_daily_resources_and_offline_receipt(tmp_path, monkeypatch):
+def test_workbench_reviews_ordered_local_curves_once_with_daily_resources_and_offline_receipt(tmp_path, monkeypatch, audited_socket_directory):  # noqa: F811
     import anyio
     from mcp import Client
     from mcp.client.stdio import stdio_client
@@ -23,9 +27,12 @@ def test_workbench_reviews_ordered_local_curves_once_with_daily_resources_and_of
     from sciplot_core.plot_editor_source_review import verified_source_preview
     from sciplot_core.plot_editor_sources import SourceWorkbench
     from sciplot_core.plot_engine.service import PlotService
+    from sciplot_core.plot_protocol.paths import read_owner
     from test_mcp_stdio import _call, _parameters
     from test_project_file_source_editor import _run
 
+    socket = audited_socket_directory / "engine.sock"
+    monkeypatch.setenv("SCIPLOT_ENGINE_SOCKET", str(socket))
     monkeypatch.setenv("HOME", str(tmp_path / "h"))
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "c"))
     raw = tmp_path / "base.csv"
@@ -197,6 +204,8 @@ def test_workbench_reviews_ordered_local_curves_once_with_daily_resources_and_of
         assert {item["format"] for item in handoff["exports"]} == {"pdf", "source_data"}
         assert (archived.read_bytes(), archived.stat().st_ino) == saved_bytes
     finally:
+        with suppress(OSError, TypeError, KeyError):
+            os.kill(read_owner(socket)["pid"], signal.SIGTERM)
         editor.close()
         editor.deleteLater()
         QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
