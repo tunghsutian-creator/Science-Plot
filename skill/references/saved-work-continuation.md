@@ -757,3 +757,31 @@ continue a separately reviewed draw. If the capture reply was lost, use
 the same project. This is read-only and works after the original source
 paths have disappeared. Capture approval is not approval to export an
 original workbook.
+
+### Append reviewed measurements to the same saved ordinary XY figure
+
+In **项目原始数据**, choose a sealed original's exact sheet and one physical
+block, or pick a local original directly. Choose each X/Y pair, scientific
+sample, and optional display alias in the order the curves should appear.
+An optional line-only or point-stride choice applies only to that new curve.
+Inspect the actual before/after before choosing to save; cancel leaves the
+archive unchanged. The edit creates one revision and leaves older paper
+bindings unchanged.
+
+For CLI use `plot add-series PROJECT.sciplot --request REQUEST.json --json`
+(the same request is accepted by Daily `sciplot_project_file_add_series`).
+Request `mode: "plan"` with exact `plot_id`, `base_revision`, full
+`expected_revision`, `expected_project_id`, and `expected_generation`.
+Provide one absolute `source` or exact `archived_source` ID and SHA, the
+literal `sheet` when needed, and `block_id` where row blocks are ambiguous.
+Supply an ordered `curves` list of up to 32 pairs with physical zero-based
+`x_column`/`y_column`, real `sample`, optional `label` and optional
+`display: {"line_only":true}` or `display: {"marker_every":2}`. With a
+previously observed local original, pin its exact `source_sha256`.
+
+Send the returned `apply_request` only after seeing its actual pair of
+native previews. Use the same address with `mode: "review_preview"` to read
+the retained pair without a new review, `"cancel"` to discard an unsaved
+review, or `"lookup"` to recover a committed receipt without writing again.
+An expired or stale review requires a fresh plan before approval. The
+legacy original single-curve CLI flags and plan/apply requests still work.
