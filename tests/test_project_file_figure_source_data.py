@@ -108,20 +108,25 @@ def test_exact_native_pdf_and_selected_hidden_workbook_rows_through_cli_and_mcp(
     before_pages = cli("compose", "archive-list", moved)
     assert before_pages["pages"] == []
     selected = cli(*args(ftir, tmp_path / "FTIR evidence"), "--source-data")
-    run = ManagedVeuszCompiler._run
     events = []
 
-    def observe(self, arguments):
-        events.append(arguments[0])
-        return run(self, arguments)
+    def observe(method):
+        owner = getattr(ManagedVeuszCompiler, method)
+
+        def recorded(self, *args, **kwargs):
+            events.append(method)
+            return owner(self, *args, **kwargs)
+
+        return recorded
 
     with monkeypatch.context() as record:
-        record.setattr(ManagedVeuszCompiler, "_run", observe)
+        for method in ("compile_ir", "inspect_ir", "export_ir"):
+            record.setattr(ManagedVeuszCompiler, method, observe(method))
         legacy = cli(*args(ftir, tmp_path / "native-only"), "--tiff")
         original_calls = tuple(events)
         events.clear()
         grouped = cli(*args(ftir, tmp_path / "three verified formats"), "--source-data", "--tiff")
-        assert tuple(events) == original_calls == ("compile-plot-ir", "inspect-plot-ir", "export-document")
+        assert tuple(events) == original_calls == ("compile_ir", "export_ir", "inspect_ir")
         events.clear()
         plotted = cli(*args(ftir, tmp_path / "plotted columns"), "--plotted-csv")
         assert events == [] and plotted["data_authority"] == "sealed_plot_ir"
@@ -337,17 +342,15 @@ def test_historical_source_data_receipt_and_no_partial_publish_on_drift_or_outpu
         assert changed_evidence.value.reason_code == "figure_handoff_publication_changed" and not changed_csv.exists()
 
         expired_native = tmp_path / "invalid runtime proof"
-        run = ManagedVeuszCompiler._run
+        original_export = ManagedVeuszCompiler.export_ir
 
-        def expires_after_physical_render(compiler, arguments):
-            value = run(compiler, arguments)
-            if arguments[0] == "export-document":
-                assert {record["format"] for record in value["exports"]} == {"pdf", "tiff_300"}
-                raise NativeRuntimeChanged("The native runtime changed before accepting its response.")
-            return value
+        def expires_after_physical_render(compiler, *args, **kwargs):
+            value = original_export(compiler, *args, **kwargs)
+            assert {record["format"] for record in value["exports"]} == {"pdf", "tiff_300"}
+            raise NativeRuntimeChanged("The native runtime changed before accepting its response.")
 
         with monkeypatch.context() as inject:
-            inject.setattr(ManagedVeuszCompiler, "_run", expires_after_physical_render)
+            inject.setattr(ManagedVeuszCompiler, "export_ir", expires_after_physical_render)
             with pytest.raises(NativeRuntimeChanged):
                 export(expired_native)
         assert not expired_native.exists()
