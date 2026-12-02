@@ -51,7 +51,7 @@ def test_actual_reviewed_peak_lifecycle_preserves_native_axes_and_existing_write
     def cli(*args, success=True):
         code = main([*map(str, args), "--json"])
         payload = json.loads(capsys.readouterr().out)
-        assert (code == 0) is success, payload
+        assert (code == 0) is success, json.dumps(payload, ensure_ascii=False)
         return payload
 
     def wire(verb, request, success=True):
@@ -145,7 +145,11 @@ def test_actual_reviewed_peak_lifecycle_preserves_native_axes_and_existing_write
         assert "Peak A" in page.get_text() and page.get_drawings() and not page.get_images()
     with Image.open(next(output.glob("*.tiff"))) as image:
         assert image.info["dpi"] == (300.0, 300.0)
-    edit = named_edit(after, "move and edit wording", {"op": "edit", "text": "Peak revised", "offset_mm": [-8, 7]})
+    cannot_fit = named_edit(after, "request label outside plot", {"op": "edit", "text": "Outside", "offset_mm": [-20, 7]})
+    unchanged = archive.read_bytes()
+    assert wire("intent", cannot_fit, success=False)["reason_code"] == "publication_qa_failed"
+    assert archive.read_bytes() == unchanged
+    edit = named_edit(after, "move and edit wording", {"op": "edit", "text": "Peak revised", "offset_mm": [0, 10]})
     moved = wire("intent", wire("intent", edit)["apply_request"])
     assert moved["scientific_hash"] == after["scientific_hash"]
     latest = current()

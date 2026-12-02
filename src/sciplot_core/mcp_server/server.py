@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+from hashlib import sha256
 import json
 import sys
 from contextlib import redirect_stdout
@@ -184,9 +185,25 @@ class Adapter:
         # from domain owners must never corrupt the outer MCP stdio stream.
         with redirect_stdout(sys.stderr):
             payload = invoke_owner(name, arguments)
-        compact = payload if arguments.get("full") else compact_result(payload)
         links: list[ResourceSnapshot] = []
         warnings: list[str] = []
+        if payload.get("property") == "annotation.peak" and payload.get("status") == "needs_review":
+            resources = {}
+            for key, name in (("before_preview", "before"), ("preview", "after")):
+                preview = payload[key]
+                raw = base64.b64decode(preview["base64"], validate=True)
+                if not raw.startswith(b"\x89PNG\r\n\x1a\n") or sha256(raw).hexdigest() != preview["sha256"]:
+                    warnings.append("The exact native peak preview changed; review the figure again.")
+                    continue
+                try:
+                    snapshot = self.resources.add(f"SciPlot observed peak {name}", "image/png", raw)
+                    payload[key] = {k: v for k, v in preview.items() if k != "base64"}
+                    resources[name] = snapshot.uri
+                    links.append(snapshot)
+                except AdapterError as exc:
+                    warnings.append(str(exc))
+            payload["preview_resources"] = resources
+        compact = payload if arguments.get("full") else compact_result(payload)
         if compact != payload:
             try:
                 snapshot = self.resources.add_json(payload)

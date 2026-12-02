@@ -170,7 +170,7 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
         raise EngineError("plot_intent_peak_project_required", "Choose the exact current project and full figure revision token.")
     if not peak and any(edit["property"] not in PROJECT_FILE_EDIT_PROPERTIES for edit in intent_edits(request)):
         raise EngineError("project_file_intent_unsupported",
-                          "Choose an advertised axis title, tick list, scale domain, display name, or ordinary XY line/point style.",
+                          "Choose an advertised axis/annotation label, scale, tick list, display name or curve style.",
                           action="inspect_project_file")
     # The editor may already hold a verified read for this exact file. A
     # preview is read-only; apply always opens an independent write baseline.
