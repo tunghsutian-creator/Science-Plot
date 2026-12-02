@@ -39,7 +39,7 @@ def test_worker_export_set_must_match_request(tmp_path: Path, monkeypatch: pytes
         (["pdf"], [pdf_record, pdf_record], r"unexpected=\['pdf'\]"),
         (["pdf", "tiff_300"], [pdf_record, {**tiff_record, "path": str(empty)}], "missing or empty"),
     ]):
-        monkeypatch.setattr(panel_render, "_render_studio_exports", lambda *a, **k: {"exports": exports})
+        monkeypatch.setattr(panel_render, "_render_studio_exports", lambda *a, exports=exports, **k: {"exports": exports})
         output = tmp_path / f"rejected_{index}"
         with pytest.raises(RuntimeError, match=error):
             render.render_to_dir(source, template="curve", output_dir=output, export_formats=requested)
