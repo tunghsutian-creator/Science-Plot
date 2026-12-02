@@ -22,6 +22,11 @@ if [[ "$(uname -s 2>/dev/null || true)" == "Darwin" && -n "${SCIPLOT_BUNDLED_QT_
     exit 1
   fi
   export DYLD_FRAMEWORK_PATH="$SCIPLOT_BUNDLED_QT_LIB"
+  # A protected shell may clear inherited DYLD variables. Restore the second
+  # app loader path only for Qt shipped inside the very same Python runtime.
+  if [[ -n "${PYTHONHOME:-}" && "$SCIPLOT_BUNDLED_QT_LIB" == "${PYTHONHOME%/}"/lib/python*/site-packages/PyQt6/Qt6/lib ]]; then
+    export DYLD_LIBRARY_PATH="$SCIPLOT_BUNDLED_QT_LIB"
+  fi
 elif [[ "$(uname -s 2>/dev/null || true)" == "Darwin" ]] && command -v otool >/dev/null 2>&1; then
   VEUSZ_RUNTIME_ROOT="${SCIPLOT_VEUSZ_ROOT:-$RUNTIME_REPO/third_party/veusz}"
   QTLOOPS_EXTENSION=""
