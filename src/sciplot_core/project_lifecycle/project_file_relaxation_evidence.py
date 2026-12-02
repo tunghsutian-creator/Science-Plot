@@ -10,6 +10,7 @@ from .attached_repository import AttachedProjectRepository
 from .context import repository_scope
 from .errors import EngineError
 from .project_file import ProjectFileSession
+from .project_file_sources import _sources
 
 
 def read_stress_relaxation_report(session: ProjectFileSession, owner: AttachedProjectRepository,
@@ -26,9 +27,14 @@ def read_stress_relaxation_report(session: ProjectFileSession, owner: AttachedPr
     if not layers or not set(layers) <= curves.keys() or len(set(layers)) != len(layers):
         raise EngineError("stress_relaxation_report_target_invalid", "Select exact saved relaxation layer IDs.",
                           layer_ids=list(curves))
-    selected = [curves[layer] for layer in layers]
-    if not include_observations:
-        selected = [{key: value for key, value in row.items() if key != "observations"} for row in selected]
+    raw, = document["scientific"]["data_sources"]
+    matches = [identity for identity, versions in _sources(session).items()
+               if (entry := versions.get(raw["sha256"])) is not None and entry.get("locator") == raw["path"]
+               and raw["source_id"] in {identity, *entry.get("aliases", ())}]
+    if len(matches) != 1:
+        raise EngineError("stress_relaxation_original_unavailable", "The selected proof does not identify one sealed original.")
+    selected = [{**{key: value for key, value in curves[layer].items() if include_observations or key != "observations"},
+                 "source": {**curves[layer]["source"], "source_id": matches[0]}} for layer in layers]
     return {**evidence["analysis"], "series": [reports[layer] for layer in layers], "curves": selected}
 
 
@@ -36,8 +42,13 @@ def relaxation_curve_trace(session: ProjectFileSession, owner: AttachedProjectRe
                            document: dict[str, Any], selector: dict[str, Any], *, all_points: bool) -> dict[str, Any]:
     layer = selector["target"]
     stored = read_stress_relaxation_report(session, owner, document, layers=(layer,), include_observations=True)
-    curve, = stored["curves"]
-    metric, = stored["series"]
+    return project_relaxation_curve_trace(session, document, selector, stored["curves"][0], stored["series"][0],
+                                          all_points=all_points)
+
+
+def project_relaxation_curve_trace(session: ProjectFileSession, document: dict[str, Any], selector: dict[str, Any],
+                                   curve: dict[str, Any], metric: dict[str, Any], *, all_points: bool) -> dict[str, Any]:
+    layer = selector["target"]
     observations = curve["observations"]
     source = curve["source"]
     selection = source["table_selection"]

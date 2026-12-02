@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import Any
 
-from sciplot_core.foundation.source_locations import resolve_source_path
+from sciplot_core.foundation.source_locations import resolve_source_path, source_location_scope
 from sciplot_core.plot_document.stress_relaxation import RULE, dataset_id, layer_id
 from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.semantic_sources.models import CurveSeriesPayload
@@ -70,8 +70,11 @@ def resolve_stress_relaxation(document: dict[str, Any]) -> tuple[dict[str, Any],
         raise EngineError("invalid_relaxation_source", "Choose a confirmed original stress-relaxation CSV or TSV.")
     selected = spec["series"]
     try:
-        observed = resolve_stress_relaxation_transform(path, xscale=spec["xscale"],
-            normalization=spec.get("normalization"), sample_indices=[item["index"] for item in selected])
+        # The transform reads the already authenticated private file, not a second
+        # logical lookup (which could otherwise interpret its private path anew).
+        with source_location_scope(None):
+            observed = resolve_stress_relaxation_transform(path, xscale=spec["xscale"],
+                normalization=spec.get("normalization"), sample_indices=[item["index"] for item in selected])
     except (OSError, ValueError) as exc:
         raise EngineError(getattr(exc, "reason_code", "stress_relaxation_source_invalid"), str(exc),
                           action="inspect_original_source") from exc

@@ -116,6 +116,18 @@ def _figure_rows(session: Any, owner: Any, document: dict[str, Any], display_cur
     if not layers:
         yield {"record": "no_visible_layers"}
         return
+    if document["scientific"]["provenance"]["managed"].get("rule_id") == RELAXATION:
+        from sciplot_core.project_lifecycle.project_file_relaxation_evidence import (
+            project_relaxation_curve_trace, read_stress_relaxation_report,
+        )
+
+        stored = read_stress_relaxation_report(session, owner, document,
+            layers=[layer["id"] for layer in layers], include_observations=True)
+        for layer, curve, metric in zip(layers, stored["curves"], stored["series"], strict=True):
+            trace = project_relaxation_curve_trace(session, document, {"target": layer["id"]}, curve, metric, all_points=True)
+            for row in _curve_rows(trace, None, False):
+                yield {"layer_id": layer["id"], "series_label": layer["label"], **row}
+        return
     if document["scientific"]["provenance"]["managed"].get("rule_id") == VALUES_RULE:
         root = owner.attachment.root
         with repository_scope(owner), owner.query_scope(root):
