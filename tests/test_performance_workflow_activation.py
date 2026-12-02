@@ -158,6 +158,30 @@ def test_performance_workflow_uses_its_bound_snapshot_after_render(
     assert (output / "manifest.json").is_file()
 
 
+def test_performance_publication_rejects_pdf_only_before_rendering(tmp_path, monkeypatch):
+    from test_performance_metric_selection import generated_table, selection_for
+
+    source = generated_table(tmp_path)
+    original = source.read_bytes()
+    request_path, output = tmp_path / "plot_request.json", tmp_path / "output"
+    request_path.write_text(json.dumps({
+        "recipe": "auto", "rule_id": RULE_ID, "input": str(source), "output": str(output),
+        "template": "scatter", "explicit_template_selection": True,
+        "performance_selection": selection_for(source), "exports": ["pdf"],
+    }))
+
+    def no_render(*_args, **_kwargs):
+        pytest.fail("A PDF-only selected publication cannot satisfy its FigurePlan.")
+
+    monkeypatch.setattr(performance_bundle, "render_to_dir", no_render)
+    with pytest.raises(ValueError, match="performance_task_artifacts_incomplete.*PDF and 300-dpi TIFF"):
+        workflow.run_request(request_path)
+
+    assert source.read_bytes() == original
+    assert not (output / "figures").exists()
+    assert not (output / "manifest.json").exists()
+
+
 @pytest.mark.comprehensive
 def test_second_performance_task_failure_restores_existing_managed_output(
     tmp_path: Path,

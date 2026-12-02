@@ -10516,7 +10516,8 @@
       "tests/test_artifact_raster_visibility.py::test_bound_native_semantic_inventory_distinguishes_scientific_unit_case",
       "tests/test_publication_visual_artifact_ownership.py::test_series_color_must_be_seen_in_its_exact_pdf_pair",
       "tests/test_publication_visual_artifact_ownership.py::test_scalar_raster_requires_the_bound_figure_and_field_geometry",
-      "tests/test_analysis_contract_probe_coverage.py::test_fixture_free_analysis_probe_distinguishes_checks_that_did_not_run"
+      "tests/test_analysis_contract_probe_coverage.py::test_fixture_free_analysis_probe_distinguishes_checks_that_did_not_run",
+      "tests/test_performance_workflow_activation.py::test_performance_publication_rejects_pdf_only_before_rendering"
     ],
     "private": [
       "tests/test_delivery_recovery_native.py::test_visible_native_style_recovery_then_normal_project_delivery",
@@ -20813,7 +20814,8 @@
       "tests/test_artifact_raster_visibility.py::test_bound_native_semantic_inventory_distinguishes_scientific_unit_case",
       "tests/test_publication_visual_artifact_ownership.py::test_series_color_must_be_seen_in_its_exact_pdf_pair",
       "tests/test_publication_visual_artifact_ownership.py::test_scalar_raster_requires_the_bound_figure_and_field_geometry",
-      "tests/test_analysis_contract_probe_coverage.py::test_fixture_free_analysis_probe_distinguishes_checks_that_did_not_run"
+      "tests/test_analysis_contract_probe_coverage.py::test_fixture_free_analysis_probe_distinguishes_checks_that_did_not_run",
+      "tests/test_performance_workflow_activation.py::test_performance_publication_rejects_pdf_only_before_rendering"
     ],
     "comprehensive": [
       "tests/test_annotation_operations_native.py::test_initial_crop_can_be_reviewed_and_exported_without_regeneration",

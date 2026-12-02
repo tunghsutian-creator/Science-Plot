@@ -55,6 +55,12 @@ def _render_veusz_performance_bundle(
             "the selected FigurePlan."
         )
 
+    if not {"pdf", "tiff_300"}.issubset(export_formats):
+        raise ValueError(
+            "performance_task_artifacts_incomplete: selected performance "
+            "publication requires both PDF and 300-dpi TIFF exports."
+        )
+
     transaction_dir = output_dir / (f".performance-bundle-transaction-{uuid4().hex}")
     rendered: list[tuple[FigureTask, dict[str, Any]]] = []
     try:
