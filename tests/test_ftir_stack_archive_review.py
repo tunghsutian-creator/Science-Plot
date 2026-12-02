@@ -2,7 +2,6 @@
 
 import csv
 import json
-from pathlib import Path
 
 import pytest
 
@@ -11,7 +10,7 @@ from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.project_lifecycle import project_file_append
 from sciplot_core.project_lifecycle.capabilities import COMPATIBILITY_CAPABILITIES
 from sciplot_core.project_lifecycle.errors import EngineError
-from sciplot_core.project_lifecycle.project_file import ProjectFileSaveUnconfirmed
+from sciplot_core.project_lifecycle.project_file import ProjectFileSaveUnconfirmed, ProjectFileSession
 from sciplot_core.project_lifecycle.project_file_sources import inspect_project_file_sources
 from sciplot_core.project_lifecycle.project_file_summary import project_file_summary
 from sciplot_core.task_control import resume_task, start_task
@@ -19,7 +18,7 @@ from sciplot_core.task_errors import TaskControlError
 from sciplot_core.task_storage import load_task
 
 
-def _source(path, samples=2, size=31, *, mode="Transmittance", mixed=False):
+def _source(path, samples=2, size=31, *, mode="Transmittance", mixed=False, dense_labels=False):
     with path.open("w", newline="") as stream:
         writer = csv.writer(stream)
         writer.writerow([name for i in range(samples) for name in
@@ -28,8 +27,13 @@ def _source(path, samples=2, size=31, *, mode="Transmittance", mixed=False):
                          ("cm^-1", "%" if mode == "Transmittance" and not (mixed and i) else "a.u.")])
         writer.writerow([f"E{i:02}" for i in range(samples) for _ in range(2)])
         for j in range(size):
-            writer.writerow([value for i in range(samples) for value in
-                             ((None, None) if i == 0 and j == 11 else (400 + j * 4 + i, 80 - i + (j % 13)/20))])
+            row = []
+            for i in range(samples):
+                x = 400 + j*3000/(size-1) + i*.25
+                y = (80 - i + (j % 13)/20 if dense_labels
+                     else 62 + 2*i + 15*abs((j/size-.48)*2) - 6*((j % (7+i))/(7+i)))
+                row.extend((None, None) if i == 0 and j == size//2 and not dense_labels else (x, y))
+            writer.writerow(row)
     return path
 
 
@@ -65,7 +69,7 @@ def test_exact_named_stack_review_save_and_lost_ack_offline(tmp_path, capsys, mo
     assert proof["response_mode"] == "transmittance"
     assert [row["sample"] for row in proof["selected"]] == [f"E{i:02}" for i in range(samples)]
     assert [row["point_count"] for row in proof["selected"]] == [size] * samples
-    assert proof["selected"][0]["missing_row_indices"] == [14] and proof["selected"][0]["finite_point_count"] == size - 1
+    assert proof["selected"][0]["missing_row_indices"] == [3 + size//2] and proof["selected"][0]["finite_point_count"] == size - 1
     assert [(row["x_column_index"], row["y_column_index"], row["x_unit"], row["y_unit"])
             for row in proof["selected"]] == [(2*i, 2*i+1, "cm^-1", "%") for i in range(samples)]
     with pytest.raises(TaskControlError, match="requires confirmation"):
@@ -127,7 +131,7 @@ def test_stack_wrong_response_source_mutation_cancel_and_occupied_destination_do
     occupied = resume_task(tasks[0], _approve(pending[0]))
     assert occupied["blocker"]["reason_code"] == "project_file_destination_exists"
     assert paths[0].read_bytes() == b"independent owner"
-    original.write_text(original.read_text().replace("400,80", "400,81", 1))
+    original.write_text(original.read_text().replace("400.0,", "399.0,", 1))
     assert resume_task(tasks[2], _approve(pending[2]))["blocker"]["reason_code"] == "source_changed"
     original.unlink()
     assert resume_task(tasks[1], {**_approve(pending[1]), "confirm_plan": False})["status"] == "cancelled"
@@ -136,7 +140,7 @@ def test_stack_wrong_response_source_mutation_cancel_and_occupied_destination_do
 
 
 @pytest.mark.comprehensive
-def test_selected_sealed_stack_and_unchanged_raw_ftir_share_archive_writer(tmp_path):
+def test_selected_sealed_stack_and_unchanged_raw_ftir_share_archive_writer(tmp_path, monkeypatch):
     original = _source(tmp_path / "FTIR.csv", 3)
     target, task = tmp_path / "Current.sciplot", tmp_path / "task"
     raw_request = _request(original, target, mode="raw_overlay")
@@ -145,7 +149,7 @@ def test_selected_sealed_stack_and_unchanged_raw_ftir_share_archive_writer(tmp_p
     initial = start_task(_request(original, target), task_dir=task)
     first = resume_task(task, _approve(initial))["result"]
     default_task = tmp_path / "raw"
-    raw_path, raw_target = _source(tmp_path / "only-two.csv", size=7), tmp_path / "Raw.sciplot"
+    raw_path, raw_target = _source(tmp_path / "only-two.csv", size=7, dense_labels=True), tmp_path / "Raw.sciplot"
     ordinary = start_task({**raw_request, "sources": [str(raw_path)], "project_file": str(raw_target)},
                           task_dir=default_task)
     assert ordinary["status"] == "complete"
@@ -169,7 +173,7 @@ def test_selected_sealed_stack_and_unchanged_raw_ftir_share_archive_writer(tmp_p
     assert (file_sha256(target), target.stat().st_ino) == witness
     assert planned["status"] == "needs_review" and planned["curve_display"] == "stacked_offset"
     assert [row["sample"] for row in planned["blocks"]] == ["E00", "E02"]
-    assert planned["blocks"][0]["missing_row_indices"] == [14] and planned["blocks"][0]["finite_pair_count"] == 30
+    assert planned["blocks"][0]["missing_row_indices"] == [18] and planned["blocks"][0]["finite_pair_count"] == 30
     apply = planned["apply_request"]
     assert append({**apply, "mode": "lookup"})["status"] == "not_found"
     for invalid, gen in (
@@ -181,9 +185,33 @@ def test_selected_sealed_stack_and_unchanged_raw_ftir_share_archive_writer(tmp_p
         with pytest.raises(EngineError):
             append(invalid, gen)
         assert (file_sha256(target), target.stat().st_ino) == witness
-    result = append(apply)
-    assert result["status"] == "saved" and result["plot_id"] != first["plot_id"]
+    real_save = ProjectFileSession.save
+    saves = []
+
+    def lose_ack(self, *, expected_generation):
+        receipt = real_save(self, expected_generation=expected_generation)
+        saves.append(receipt)
+        raise ProjectFileSaveUnconfirmed(receipt)
+
+    with monkeypatch.context() as fault:
+        fault.setattr(ProjectFileSession, "save", lose_ack)
+        with pytest.raises(EngineError) as unconfirmed:
+            append(apply)
+    assert unconfirmed.value.reason_code == "project_file_save_unconfirmed" and len(saves) == 1
     after = (file_sha256(target), target.stat().st_ino)
-    assert after != witness and append({**apply, "mode": "lookup"})["revision_token"] == result["revision_token"]
-    assert append(apply)["status"] == "already_saved" and (file_sha256(target), target.stat().st_ino) == after
+    assert after != witness and after[0] == saves[0].sha256
+    result = append({**apply, "mode": "lookup"})
+    assert result["status"] == "already_saved" and result["plot_id"] != first["plot_id"]
+    assert result["generation"] == saves[0].generation
+    assert append(apply)["revision_token"] == result["revision_token"]
+    assert (file_sha256(target), target.stat().st_ino) == after
     assert project_file_summary(target, first["plot_id"])["revision_token"] == first["revision_token"]
+
+    # Absence of a stack opt-in retains the established named raw route.
+    plain = {key: val for key, val in request.items() if key != "curve_display"}
+    plain["idempotency_key"] = "raw-only"
+    plain["blocks"] = [request["blocks"][0]]
+    raw_review = append(plain, generation=result["generation"])
+    assert raw_review["status"] == "needs_review" and "curve_display" not in raw_review
+    raw_receipt = append(raw_review["apply_request"], generation=result["generation"])
+    assert raw_receipt["status"] == "saved" and len({first["plot_id"], result["plot_id"], raw_receipt["plot_id"]}) == 3
