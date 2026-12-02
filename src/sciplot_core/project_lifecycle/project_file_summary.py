@@ -338,9 +338,10 @@ def _summarize(session: ProjectFileSession, document: dict[str, Any], *, observa
     peak_annotations = [item for item in spec["annotations"] if "observed_peak" in item]
     if peak_annotations:
         identity["peak_annotations"] = peak_annotations
-    if observation_only:
-        from .project_file_curve_trace import curve_trace_targets
+    from .project_file_curve_trace import curve_trace_targets
+    from .project_file_frequency_trace import frequency_trace_targets
 
+    if observation_only:
         return {**identity, "curve_trace_targets": curve_trace_targets(document)}
 
     objects = document["presentation"]["objects"]
@@ -361,6 +362,8 @@ def _summarize(session: ProjectFileSession, document: dict[str, Any], *, observa
     trace = ({"curve_trace_targets": {layer["id"]: {"role": layer["role"], "label": layer["label"]}
                                       for view in spec["views"] for layer in view["layers"]}}
              if document["scientific"]["provenance"]["managed"].get("rule_id") == PREPARED_TTS_RULE else {})
+    if frequency := frequency_trace_targets(document, spec):
+        trace["curve_trace_targets"] = frequency
     science = document["scientific"]
     analysis = {}
     if (science["provenance"]["managed"].get("rule_id") == RELAXATION_SCOPE

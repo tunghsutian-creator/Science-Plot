@@ -15,6 +15,7 @@ from .attached_repository import AttachedProjectRepository
 from .context import repository_scope
 from .errors import EngineError
 from .project_file import ProjectFileSession
+from .project_file_frequency_trace import frequency_trace_targets, read_frequency_trace
 from .project_file_relaxation_evidence import (
     read_stress_relaxation_report as read_stress_relaxation_report, relaxation_curve_trace,
 )
@@ -128,9 +129,11 @@ def curve_trace_targets(document: dict[str, Any]) -> dict[str, Any]:
     rule = document["scientific"]["provenance"]["managed"].get("rule_id")
     if rule not in (*PROJECT_FILE_RULES, PREPARED_TTS_RULE, RELAXATION):
         return {}
-    return {layer["id"]: {"role": layer["role"], "label": layer["label"]}
-            for view in figure_spec(document)["views"] for layer in view["layers"]
-            if {"x", "y"} <= layer["mappings"].keys()}
+    spec = figure_spec(document)
+    targets = {layer["id"]: {"role": layer["role"], "label": layer["label"]}
+               for view in spec["views"] for layer in view["layers"]
+               if {"x", "y"} <= layer["mappings"].keys()}
+    return {**targets, **frequency_trace_targets(document, spec)}
 
 
 def read_curve_trace(session: ProjectFileSession, owner: AttachedProjectRepository,
@@ -149,6 +152,8 @@ def read_curve_trace(session: ProjectFileSession, owner: AttachedProjectReposito
     layer = layers[layer_id]
     if not {"x", "y"} <= layer["mappings"].keys():
         _unavailable()
+    if layer_id in frequency_trace_targets(document):
+        return read_frequency_trace(session, owner, document, selector, all_points=all_points)
     mapping = document["scientific"]["mappings"][layer_id]
     if rule == PREPARED_TTS_RULE:
         root = owner.attachment.root
