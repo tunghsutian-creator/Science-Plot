@@ -51,7 +51,12 @@ def test_qt_reviews_one_mixed_paper_page_and_publishes_approved_bytes(tmp_path, 
     monkeypatch.setattr("platformdirs.user_state_path", lambda _app: tmp_path / "state")
     monkeypatch.setattr(QtWidgets.QFileDialog, "getOpenFileName", lambda *_a, **_k: (str(source), ""))
     out = tmp_path / "Approved paper"
-    monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", lambda *_a, **_k: (str(out), ""))
+    occupied = tmp_path / "Existing delivery"
+    occupied.mkdir()
+    prior = occupied / "do not overwrite.txt"
+    prior.write_text("untouched")
+    destination = [out]
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", lambda *_a, **_k: (str(destination[0]), ""))
 
     common = {"project_file": str(archive)}
     original = compose({"action": "archive-apply", **common, "page_id": "paper", "expected_revision": None,
@@ -178,8 +183,14 @@ def test_qt_reviews_one_mixed_paper_page_and_publishes_approved_bytes(tmp_path, 
                 return
             accepted.update(approval)
             source.unlink()  # An accepted preview already binds the actual original bytes.
+            destination[0] = occupied
             click(dialog.deliver)
-            assert len(rendered) == count + 2
+            assert "已保存，尚未交付" in dialog.status.text()
+            assert prior.read_text() == "untouched" and list(occupied.iterdir()) == [prior] and not out.exists()
+            assert len(recorded) == 2 and len(rendered) == count + 2
+            destination[0] = out
+            click(dialog.deliver)  # Only retry delivery, not the archive write or the scientific render.
+            assert len(recorded) == 2 and len(rendered) == count + 2
             assert out.is_dir(), dialog.status.text()
 
         schedule(dialog_action)
