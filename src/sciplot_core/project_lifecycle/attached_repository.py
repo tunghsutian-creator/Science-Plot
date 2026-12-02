@@ -1,6 +1,6 @@
 """The semantic logical repository on the existing complete-generation byte owner."""
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager, nullcontext
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from fnmatch import fnmatch
@@ -160,16 +160,27 @@ class AttachedProjectRepository(FileProjectRepository):
                 self._batch.reset(token)
 
     @contextmanager
-    def prepare_new_member(self, snapshot: dict[str, Any]) -> Iterator[dict[str, bytes | None]]:
-        """Collect this new head's normal canonical writes for the group owner."""
-        if self._batch.get() is not None or self.attachment.logical(self.attachment.root / "head.json") in snapshot["files"]:
-            raise EngineError("semantic_attachment_group_not_new", "A new attachment group cannot replace an existing head.")
+    def _prepare_member(self, snapshot: dict[str, Any], *, existing: bool) -> Iterator[_Batch]:
+        head = self.attachment.logical(self.attachment.root / "head.json")
+        if self._batch.get() is not None or (head in snapshot["files"]) != existing:
+            code = "semantic_attachment_group_not_existing" if existing else "semantic_attachment_group_not_new"
+            raise EngineError(code, "A grouped attachment must match its expected committed baseline.")
         batch = _Batch(snapshot)
         token = self._batch.set(batch)
         try:
-            yield batch.writes
+            yield batch
         finally:
             self._batch.reset(token)
+
+    @contextmanager
+    def prepare_new_member(self, snapshot: dict[str, Any]) -> Iterator[dict[str, bytes | None]]:
+        """Collect the new head's normal canonical writes for the group owner."""
+        with self._prepare_member(snapshot, existing=False) as batch:
+            yield batch.writes
+
+    def prepare_existing_member(self, snapshot: dict[str, Any]) -> AbstractContextManager[_Batch]:
+        """Capture existing canonical writes and reads without publishing a partial group."""
+        return self._prepare_member(snapshot, existing=True)
 
     def _flush(self, batch: _Batch) -> None:
         if not batch.writes:

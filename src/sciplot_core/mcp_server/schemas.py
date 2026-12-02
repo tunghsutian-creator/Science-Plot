@@ -24,7 +24,7 @@ _DAILY_TOOLS = frozenset({
     "project_bundle_export", "project_bundle_import", "project_save_as", "project_file_save_as", "project_file_sources", "project_file_append", "project_file_add_series", "project_file_replace_series_source", "plot_describe", "plot_patch", "plot_intent",
     "plot_decide", "plot_resume", "plot_export", "plot_deliver", "preview", "annotation_inspect", "export",
     "compose_capabilities", "compose", "paper_capabilities", "paper_start", "paper_inspect", "paper_resume",
-    "pdf_review_create", "pdf_review_read", "read_result", "project_file_catalog", "sample_style_capture",
+    "pdf_review_create", "pdf_review_read", "read_result", "project_file_catalog", "sample_style_capture", "project_file_style_cohort",
 })
 
 # Exact nested variants are available on demand or in owner-returned templates.
@@ -50,6 +50,10 @@ _DAILY_CONTRACTS: dict[str, tuple[str, dict[str, Any], str]] = {
     "sciplot_project_file_catalog": (
         "request", {"type": "object"},
         "Read without request. To save names/order, use observed project/generation, a unique key and every plot ID once.",
+    ),
+    "sciplot_project_file_style_cohort": (
+        "request", {"type": "object", "required": ["mode"]},
+        "Plan with exact project generation, donor revision and recipe fingerprint, then selected target revision tokens with unmatched reject/skip. Use preview with one changed plot ID and the exact apply_request as approval; apply unchanged only after approval. Lookup takes that same approval and never writes.",
     ),
     "sciplot_paper_start": (
         "request", {"type": "object", "required": ["version", "title", "out", "items"]},
@@ -181,6 +185,9 @@ def tool_definitions(profile: ToolProfile = "expert") -> list[Tool]:
     from sciplot_core.project_lifecycle.project_file_catalog import request_schema as catalog_request_schema
     add("project_file_catalog", "Read .sciplot figure names and order, or update them without modifying figures.",
         {"target": semantic_path, "request": catalog_request_schema()}, ["target"], idempotent=True, destructive=True)
+    from sciplot_core.project_lifecycle.style_cohort_contract import request_schema as style_cohort_schema
+    add("project_file_style_cohort", "Review exact selected archive figures under one named donor recipe, then save all approved style-only edits once. Request individual native before/after previews or look up the exact apply receipt without writing. Never changes data or rebinds pages.",
+        {"target": semantic_path, "request": style_cohort_schema()}, ["target", "request"], idempotent=True, destructive=True)
     from sciplot_core.project_lifecycle.project_file_sources import project_file_sources_schema
     from sciplot_core.project_lifecycle.project_file_series import project_file_series_schema
 
