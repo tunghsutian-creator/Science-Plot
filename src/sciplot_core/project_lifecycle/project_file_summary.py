@@ -9,7 +9,7 @@ from typing import Any
 
 from sciplot_core.materials_rules.unit_formatting import format_unit_label
 from sciplot_core.plot_document.prepared_tts import PREPARED_TTS_RULE
-from sciplot_core.plot_engine.description_scope import OBSERVED_PEAKS_SCOPE, RELAXATION_SCOPE, edit_target_summary
+from sciplot_core.plot_engine.description_scope import FREQUENCY_TERMINAL_SCOPE, OBSERVED_PEAKS_SCOPE, RELAXATION_SCOPE, edit_target_summary
 from sciplot_core.plot_engine.figure_updates import figure_property_names
 from sciplot_core.plot_engine.typed_intent import (
     DISPLAY_LABEL, LINE_STYLE_PROPERTIES, POINT_STYLE_PROPERTIES, SCALE_DOMAIN,
@@ -277,6 +277,11 @@ def project_file_summary(path: Path, figure_id: str | None,
 
                 return {**read_observed_peaks(session, owner, document, description),
                         "current_revision": revision_observation["current_revision"]}
+            if description is not None and description["scope"] == FREQUENCY_TERMINAL_SCOPE:
+                from .project_file_frequency_terminal import read_frequency_terminal
+
+                return {**read_frequency_terminal(session, owner, document, description),
+                        "current_revision": revision_observation["current_revision"]}
             return {**_summarize(session, document, observation_only=pinned), **revision_observation}
     except EngineError as exc:
         if exc.repair["action"] == "select_figure":
@@ -332,6 +337,15 @@ def _summarize(session: ProjectFileSession, document: dict[str, Any], *, observa
     from .project_file_observed_peaks import observed_peak_targets
 
     spec = figure_spec(document)
+    from .project_file_frequency_terminal import frequency_terminal_targets
+
+    terminal = frequency_terminal_targets(document, spec)
+    if terminal:
+        identity["frequency_terminal_report"] = {
+            "selector": {"scope": FREQUENCY_TERMINAL_SCOPE, "expected_project_id": session.project_id,
+                         "expected_revision": identity["revision_token"]},
+            "targets": terminal,
+        }
     peaks = observed_peak_targets(document, spec)
     if peaks:
         identity["observed_peak_targets"] = peaks

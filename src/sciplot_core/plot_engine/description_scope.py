@@ -11,6 +11,8 @@ _IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")
 CURVE_TRACE_MAX_POINTS = 100
 RELAXATION_SCOPE = "stress_relaxation"
 OBSERVED_PEAKS_SCOPE = "observed_peaks"
+FREQUENCY_TERMINAL_SCOPE = "frequency_terminal"
+ARCHIVE_OPEN_SCOPES = ("summary", "curve_trace", RELAXATION_SCOPE, OBSERVED_PEAKS_SCOPE, FREQUENCY_TERMINAL_SCOPE)
 RELAXATION_OBSERVATION_FIELDS = ("expected_project_id", "expected_generation")
 REVISION_OBSERVATION_FIELDS = ("expected_project_id", "expected_revision")
 
@@ -29,7 +31,7 @@ def selector_issues(value: Any, *, path: str = "/description",
     if not isinstance(value, dict):
         return [{"path": path, "constraint": "object"}]
     scope = value.get("scope")
-    scopes = ["summary", "edit", "curve_trace", RELAXATION_SCOPE, OBSERVED_PEAKS_SCOPE] if allow_curve_trace else ["summary", "edit"]
+    scopes = [*ARCHIVE_OPEN_SCOPES, "edit"] if allow_curve_trace else ["summary", "edit"]
     if scope not in scopes:
         return [{"path": path + "/scope", "constraint": "enum", "allowed": scopes}]
     required = {"scope"} if scope == "summary" else {"scope", "target"}
@@ -40,7 +42,7 @@ def selector_issues(value: Any, *, path: str = "/description",
     peaks = scope == OBSERVED_PEAKS_SCOPE
     if peaks:
         required.update(("window", "polarity"))
-    pinned = peaks or (allow_curve_trace and scope in {"summary", "curve_trace"} and any(
+    pinned = scope in {OBSERVED_PEAKS_SCOPE, FREQUENCY_TERMINAL_SCOPE} or (allow_curve_trace and scope in {"summary", "curve_trace"} and any(
         field in value for field in REVISION_OBSERVATION_FIELDS
     ))
     if pinned:
@@ -93,7 +95,8 @@ def require_selector(value: dict[str, Any] | None, *, allow_curve_trace: bool = 
             message += (" For .sciplot: curve_trace reads original observations; stress_relaxation reads one "
                         "exact layer with its observed project ID and generation. Summary and curve_trace accept "
                         "the project ID paired with an exact Managed revision token. Observed peaks require "
-                        "both pins, an exact layer, a finite window with unit, and maximum or minimum.")
+                        "both pins, an exact layer, a finite window with unit, and maximum or minimum. Frequency "
+                        "terminal requires both pins and an exact storage-modulus layer.")
         error = EngineError("invalid_description_selector", message,
                             action="correct_description_selector")
         error.issues = issues

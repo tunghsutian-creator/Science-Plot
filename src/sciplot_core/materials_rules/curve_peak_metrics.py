@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+from math import isfinite
 from pathlib import Path
 from typing import Any
 import numpy as np
@@ -174,48 +176,41 @@ def _terminal_y_metrics(
         x_tokens=x_tokens,
         y_tokens=y_tokens,
     )
-    return terminal_y_metrics_from_series(series, metric_name=metric_name, y_unit=y_unit, x_boundary=x_boundary)
+    return terminal_y_metrics_from_series(
+        [(name, data["x"].to_numpy(), data["y"].to_numpy()) for name, data in series],
+        metric_name=metric_name, y_unit=y_unit, x_boundary=x_boundary,
+    )
+
+
+def terminal_observation_index(
+    x: Iterable[float | None], y: Iterable[float | None], *, x_boundary: str = "lowest",
+) -> int | None:
+    """Return the original index of the finite paired observation at one boundary."""
+    if x_boundary not in {"lowest", "highest"}:
+        raise ValueError(f"Unsupported frequency boundary mode: {x_boundary}")
+    selected, bound = None, None
+    for index, (frequency, value) in enumerate(zip(x, y, strict=True)):
+        if frequency is None or value is None or not (isfinite(frequency) and isfinite(value)):
+            continue
+        # Match the stable legacy sort: first lowest, last highest among ties.
+        if bound is None or (frequency < bound if x_boundary == "lowest" else frequency >= bound):
+            selected, bound = index, frequency
+    return selected
 
 
 def terminal_y_metrics_from_series(
-    series: list[tuple[str, pd.DataFrame]], *, metric_name: str, y_unit: str, x_boundary: str,
+    series: list[tuple[str, Any, Any]], *, metric_name: str, y_unit: str, x_boundary: str,
 ) -> list[dict[str, Any]]:
     """Measure the same boundary from canonical paired arrays or legacy tables."""
     rows: list[dict[str, Any]] = []
-    for sample, data in series:
-        finite = (
-            data.replace([np.inf, -np.inf], np.nan)
-            .dropna()
-            .sort_values("x", kind="stable")
-        )
+    for sample, x, y in series:
+        index = terminal_observation_index(x, y, x_boundary=x_boundary)
         suffix = "" if len(series) == 1 else f"[{sample}]"
-        if finite.empty:
-            rows.append(
-                _metric(
-                    f"{metric_name}{suffix}",
-                    None,
-                    y_unit,
-                    "skipped",
-                    "No finite curve found.",
-                )
-            )
-            continue
-        if x_boundary == "lowest":
-            value = float(finite["y"].iloc[0])
-            reason = "Storage modulus at the lowest finite frequency."
-        elif x_boundary == "highest":
-            value = float(finite["y"].iloc[-1])
-            reason = "Storage modulus at the highest finite frequency."
+        if index is None:
+            rows.append(_metric(f"{metric_name}{suffix}", None, y_unit, "skipped", "No finite curve found."))
         else:
-            raise ValueError(f"Unsupported frequency boundary mode: {x_boundary}")
-        rows.append(
-            _metric(
-                f"{metric_name}{suffix}",
-                value,
-                y_unit,
-                reason=reason,
-            )
-        )
+            rows.append(_metric(f"{metric_name}{suffix}", float(y[index]), y_unit,
+                                reason=f"Storage modulus at the {x_boundary} finite frequency."))
     return rows or [
         _metric(metric_name, None, y_unit, "skipped", "No finite curve found.")
     ]

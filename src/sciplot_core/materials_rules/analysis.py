@@ -67,10 +67,8 @@ def frequency_terminal_analysis(
     *, semantic: dict[str, Any], output: Path,
 ) -> list[dict[str, Any]]:
     """Write frequency analysis from the ordered canonical storage-modulus pairs."""
-    import pandas as pd
-
     rows = terminal_y_metrics_from_series(
-        [(name, pd.DataFrame({"x": x, "y": y}, dtype=float)) for name, x, y in series],
+        series,
         metric_name=_analysis_metric_name(semantic, "terminal_modulus"),
         y_unit=semantic["axis_plan"]["y"]["canonical_unit"], x_boundary="lowest")
     _write_metrics_csv(rows, output)

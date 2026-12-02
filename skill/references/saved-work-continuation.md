@@ -336,6 +336,26 @@ writing, change only its mode to `lookup`; it returns `already_saved` or
 `not_found`. A new plan uses the latest generation. Use the saved revision
 token to open and export the actual named figure.
 
+### Read the lowest measured frequency storage modulus
+
+On the storage-modulus figure of a saved standard mean frequency sweep,
+`plot open --scope summary` lists `frequency_terminal_report` with exact
+layer IDs and revision pins. Select one condition:
+
+```bash
+sciplot plot open FILE.sciplot --figure PLOT_ID --scope frequency_terminal \
+  --target-id LAYER_ID --project-id PROJECT_ID --revision-token TOKEN.json --json
+```
+
+For MCP, use the same figure and the report selector plus `target: LAYER_ID`
+in `sciplot_project_open`. The report gives the first finite paired G′ point
+at the lowest observed angular frequency. It includes ω (rad/s), G′ (Pa),
+the contributing count and original member rows. This is neither a zero-
+frequency limit nor an estimate from the visible axis. The full token may
+select historical science or current science, even with external files missing.
+The report does not render or write; if exact evidence is unavailable it will
+not substitute a precomputed scalar or another metric.
+
 ### Check one saved curve against its original observations
 
 Use the exact layer ID from `plot open`'s `edit_targets` in a `.sciplot`.

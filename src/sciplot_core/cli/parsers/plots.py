@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import Any
 
-from sciplot_core.plot_engine.description_scope import OBSERVED_PEAKS_SCOPE, RELAXATION_SCOPE
+from sciplot_core.plot_engine.description_scope import ARCHIVE_OPEN_SCOPES
 
 
 def register_plot_commands(subparsers: Any) -> None:
@@ -48,10 +48,10 @@ def register_plot_commands(subparsers: Any) -> None:
         elif name not in {"create", "deliver"}:
             action.add_argument("plot", type=Path)
         if name in {"open", "describe"}:
-            action.add_argument("--scope", choices=("summary", "edit", "curve_trace", RELAXATION_SCOPE, OBSERVED_PEAKS_SCOPE) if name == "open" else ("summary", "edit"),
-                                help="For .sciplot, read summary, curve_trace, stress_relaxation or observed_peaks; use plot intent for edits." if name == "open"
+            action.add_argument("--scope", choices=(*ARCHIVE_OPEN_SCOPES, "edit") if name == "open" else ("summary", "edit"),
+                                help="Read a saved figure or its exact observations; use plot intent for .sciplot edits." if name == "open"
                                 else "Describe an attached figure or its edit targets.")
-            action.add_argument("--target-id", help="Stable semantic target ID for an edit, curve trace or relaxation report.")
+            action.add_argument("--target-id", help="Stable semantic target ID for an edit or saved observation.")
             action.add_argument("--property", help="Property name for --scope edit.")
         if name == "open":
             action.add_argument("--project-id", help="Project ID for a sealed relaxation report or exact revision observation.")
