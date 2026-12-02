@@ -166,12 +166,12 @@ def test_ordered_exact_contributors_match_direct_without_unselected_source_rows(
 
 
 @pytest.mark.comprehensive
-def test_ordered_paper_does_not_promote_ordinary_xy_to_sparse_source_data(tmp_path, capfd, monkeypatch):
+def test_ordered_paper_does_not_promote_interpolated_xy_to_sparse_source_data(tmp_path, capfd, monkeypatch):
     raw = tmp_path / "XY.csv"
     raw.write_text("Time,Force\ns,N\nSample,Sample\n0,1\n1,4\n2,2\n", encoding="utf-8")
     archive = tmp_path / "Archive.sciplot"
     saved = _cli(capfd, "task", "create", raw, "--rule", "ordinary_xy", "--x", "time", "--y", "force",
-                 "--project-file", archive, "--task-dir", tmp_path / "Intake", "--full")["result"]
+                 "--interpolation", "pchip", "--project-file", archive, "--task-dir", tmp_path / "Intake", "--full")["result"]
     raw.unlink()
     before = file_sha256(archive), archive.stat().st_ino
 

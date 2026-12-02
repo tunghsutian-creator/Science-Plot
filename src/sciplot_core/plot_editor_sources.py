@@ -4,11 +4,10 @@ from collections.abc import Callable
 from pathlib import Path
 from subprocess import SubprocessError
 from typing import Any
-
 from PyQt6 import QtCore, QtWidgets
 
 from sciplot_core.dma_temperature_contract import DMA_TEMPERATURE_RULE_ID
-from sciplot_core.plot_editor_source_cells import block_label, original_window_ranges, show_original_window
+from sciplot_core.plot_editor_source_cells import block_label, original_window_ranges, rebuild_original_axes, show_original_window
 from sciplot_core.plot_editor_source_review import (
     SavePending, _FTIR_CHOICES, _RULES, append_original_figure, capture_originals, review_shared_source,
 )
@@ -42,12 +41,13 @@ def _button(text: str, click: Callable[[], None]) -> QtWidgets.QPushButton:
 class SourceWorkbench(QtWidgets.QDialog):
     """Each scientific or physical selection is scoped to one verified version."""
 
-    def __init__(self, parent: QtWidgets.QWidget, path: Path, project_id: str, pending: SavePending, service: PlotService) -> None:
+    def __init__(self, parent: QtWidgets.QWidget, path: Path, project_id: str, pending: SavePending, service: PlotService,
+                 current_figure: dict[str, Any] | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("项目原始数据")
         self.resize(865, 765)
         self._path, self._project_id, self._pending = path, project_id, pending
-        self._service = service
+        self._service, self._current_figure = service, current_figure
         self.receipt: dict[str, Any] | None = None
         self.capture_receipt: dict[str, Any] | None = None
         self.catalog: dict[str, Any] = {}
@@ -110,6 +110,9 @@ class SourceWorkbench(QtWidgets.QDialog):
         layout.addWidget(self.feedback)
         footer = QtWidgets.QHBoxLayout()
         footer.addWidget(_button("返回当前图", self.reject))
+        self.add_curves = _button("核对曲线并追加到当前图…", self._append_curves)
+        self.add_curves.setVisible(current_figure is not None)
+        footer.addWidget(self.add_curves)
         footer.addWidget(self.add)
         layout.addLayout(footer)
         self.sources.currentIndexChanged.connect(self._source)
@@ -261,30 +264,13 @@ class SourceWorkbench(QtWidgets.QDialog):
         show_original_window(self.cells, None if index is None else self._windows[index])
 
     def _build_axes(self) -> None:
-        existing = {r["block_id"]: (x.currentData(), y.currentData()) for r, x, y in self._selection_rows}
-        self.axes.setRowCount(0)
-        self._selection_rows = []
-        for row, item in enumerate(sorted(self.blocks.selectedItems(), key=self.blocks.row)):
-            block = item.data(_ROLE)
-            values = existing.get(block["block_id"], (None, None))
-            self.axes.insertRow(row)
-            self.axes.setItem(row, 0, QtWidgets.QTableWidgetItem(block_label(block)))
-            choices = []
-            for number, (axis, value) in enumerate(zip(("X", "Y"), values, strict=True), start=1):
-                box = QtWidgets.QComboBox()
-                box.setAccessibleName(f"{block['block_id']} {axis} 原始列")
-                box.addItem("明确选择原始列", None)
-                for col in block["columns"]:
-                    box.addItem(f'{col["index"]} · {col["header"]} ({col["unit"] or "未注明单位"})', col["index"])
-                box.setCurrentIndex(max(0, box.findData(value)))
-                box.currentIndexChanged.connect(self._enable_selection)
-                choices.append(box)
-                self.axes.setCellWidget(row, number, box)
-            self._selection_rows.append((block, *choices))
+        self._selection_rows = rebuild_original_axes(self.axes, self.blocks, self._selection_rows, self._enable_selection)
         self._enable_selection()
 
     def _enable_selection(self) -> None:
         rule = self.rule.currentData()
+        self.add_curves.setEnabled(self._current_figure is not None and len(self._selection_rows) <= 1)
+        self.add_curves.setText("核对所选原件曲线并追加…" if self._selection_rows else "从本地原件追加曲线…")
         self.spectrum.setEnabled(rule in _FTIR_CHOICES)
         self.add.setEnabled(bool(self._selection_rows and rule
             and (rule not in _FTIR_CHOICES or self.spectrum.currentData())
@@ -369,6 +355,18 @@ class SourceWorkbench(QtWidgets.QDialog):
             return
         self._finish_review(message)
 
+    def _append_curves(self) -> None:
+        from sciplot_core.plot_editor_append_curves import review_appended_curves
+        assert self._current_figure is not None
+        block = self._selection_rows[0][0] if self._selection_rows else None
+        try:
+            self.receipt, message = review_appended_curves(self, self._service, self._path, self._current_figure,
+                self.catalog, self._selection if block else None, block, self._pending)
+        except _ERRORS as error:
+            self.feedback.setText(f"未追加曲线：{error}")
+            return
+        self._finish_review(message)
+
     def _finish_review(self, message: str) -> None:
         if self.receipt is not None:
             self.accept()
@@ -381,13 +379,15 @@ class SourceWorkbench(QtWidgets.QDialog):
 
 def source_workbench_button(parent: QtWidgets.QWidget, path: Path, status: QtWidgets.QLabel,
                             available: Callable[[], str | None], saved: Callable[[dict[str, Any]], None],
-                            pending: SavePending, service: PlotService, refresh: Callable[[], None]) -> QtWidgets.QPushButton:
+                            pending: SavePending, service: PlotService, refresh: Callable[[], None],
+                            current: Callable[[], dict[str, Any]] = dict) -> QtWidgets.QPushButton:
     def start() -> None:
         project = available()
         if project is None:
             status.setText("请先处理当前草稿或待确认的保存，再打开原始数据。")
             return
-        dialog = SourceWorkbench(parent, path, project, pending, service)
+        from sciplot_core.plot_editor_append_curves import append_curve_address
+        dialog = SourceWorkbench(parent, path, project, pending, service, append_curve_address(current()))
         try:
             dialog.exec()
             receipt = dialog.receipt or dialog.capture_receipt

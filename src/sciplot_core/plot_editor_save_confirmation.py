@@ -13,11 +13,13 @@ from sciplot_core.project_lifecycle.project_file_intent import resume_project_fi
 
 
 def _lookup(archive: Path, request: dict[str, Any]) -> dict[str, Any]:
-    if "source_correction" in request:
+    if "source_correction" in request or "source_append" in request:
         from sciplot_core.plot_engine.service import public_plot_service
 
+        replace = "source_correction" in request
+        approval = request["source_correction" if replace else "source_append"]
         with closing(public_plot_service()) as service:
-            return service.add_series_project_file(archive, {**request["source_correction"], "mode": "lookup"}, replace=True)
+            return service.add_series_project_file(archive, {**approval, "mode": "lookup"}, replace=replace)
     if "source_capture" in request:
         from sciplot_core.project_lifecycle.project_file_source_capture import project_file_source_capture
 

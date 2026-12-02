@@ -1,8 +1,9 @@
 """Physical row/column selection and display for sealed original tables."""
 
+from collections.abc import Callable
 from typing import Any
 
-from PyQt6 import QtWidgets
+from PyQt6 import QtCore, QtWidgets
 
 
 def original_window_ranges(text: str, columns: str) -> list[dict[str, int]]:
@@ -43,3 +44,34 @@ def block_label(block: dict[str, Any]) -> str:
     names = "、".join(dict.fromkeys(str(c["sample"]) for c in block["columns"] if c.get("sample")))
     return (f"{names or '未命名区块'} · {block['block_id']} · 原始行 "
             f"[{interval['data_start_row']},{interval['data_end_row']})")
+
+
+def original_column_choice(parent: QtWidgets.QWidget, block: dict[str, Any], axis: str,
+                           value: int | None = None) -> QtWidgets.QComboBox:
+    box = QtWidgets.QComboBox(parent)
+    box.setAccessibleName(f"{block['block_id']} {axis} 原始列")
+    box.addItem("明确选择原始列", None)
+    for col in block["columns"]:
+        box.addItem(f'{col["index"]} · {col["header"]} ({col["unit"] or "未注明单位"})', col["index"])
+    box.setCurrentIndex(max(0, box.findData(value)))
+    return box
+
+
+
+def rebuild_original_axes(table: QtWidgets.QTableWidget, blocks: QtWidgets.QListWidget,
+                          previous: list[tuple[dict[str, Any], QtWidgets.QComboBox, QtWidgets.QComboBox]],
+                          changed: Callable[[], None]) -> list[tuple[dict[str, Any], QtWidgets.QComboBox, QtWidgets.QComboBox]]:
+    existing = {block["block_id"]: (x.currentData(), y.currentData()) for block, x, y in previous}
+    table.setRowCount(0)
+    selected = []
+    for row, item in enumerate(sorted(blocks.selectedItems(), key=blocks.row)):
+        block = item.data(QtCore.Qt.ItemDataRole.UserRole)
+        values = existing.get(block["block_id"], (None, None))
+        table.insertRow(row)
+        table.setItem(row, 0, QtWidgets.QTableWidgetItem(block_label(block)))
+        x, y = (original_column_choice(table, block, axis, value) for axis, value in zip(("X", "Y"), values, strict=True))
+        for column, box in enumerate((x, y), start=1):
+            box.currentIndexChanged.connect(changed)
+            table.setCellWidget(row, column, box)
+        selected.append((block, x, y))
+    return selected

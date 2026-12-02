@@ -129,7 +129,7 @@ def review_shared_source(parent: QtWidgets.QWidget, service: PlotService, archiv
     handoff = 0x52
     try:
         rows = ticket["uses"]
-        previews = {row["plot_id"]: (_correction_picture(row["before_preview"]), _correction_picture(row["preview"]))
+        previews = {row["plot_id"]: (verified_source_preview(row["before_preview"]), verified_source_preview(row["preview"]))
                     for row in ticket["images"]}
         labels = {row["plot_id"]: "、".join(curve["label"] or curve["layer_id"] for curve in row["curves"])
                   + f" · {row['figure_id'][:12]}" for row in rows}
@@ -173,12 +173,12 @@ def review_shared_source(parent: QtWidgets.QWidget, service: PlotService, archiv
             dialog.deleteLater()
 
 
-def _correction_picture(item: dict[str, Any]) -> QtGui.QPixmap:
-    data = stable_file_snapshot(Path(item["path"]), label="correction preview",
+def verified_source_preview(item: dict[str, Any]) -> QtGui.QPixmap:
+    data = stable_file_snapshot(Path(item["path"]), label="scientific review preview",
                                 expected_sha256=item["sha256"])["bytes"]
     image = QtGui.QPixmap()
     if not image.loadFromData(data, "PNG"):
-        raise ValueError("无法显示实际审核预览，未保存更正。")
+        raise ValueError("无法显示实际审核预览，未保存。")
     return image.scaled(425, 330, QtCore.Qt.AspectRatioMode.KeepAspectRatio,
                         QtCore.Qt.TransformationMode.SmoothTransformation)
 
