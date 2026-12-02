@@ -87,6 +87,12 @@ def discovery_tool(tool: Tool) -> Tool:
         return tool.model_copy(update={
             "description": "Arrange or export panels in a layout or .sciplot. Use compose_capabilities for actions and exact source bindings.",
         })
+    if tool.name == "sciplot_plot_export":
+        return tool.model_copy(update={
+            "description": ("Export the selected figure without changing its project. For .sciplot use project_open's "
+                            "exact revision token; for saved history use plot_resume's receipt. Archived DSC/FTIR can "
+                            "deliver PDF plus only the rows it uses. Directory paper bundles use plot_deliver."),
+        })
     contract = _DAILY_CONTRACTS.get(tool.name)
     if contract is None:
         return tool
