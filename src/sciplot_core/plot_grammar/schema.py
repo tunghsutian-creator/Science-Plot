@@ -6,6 +6,7 @@ from sciplot_core.plot_document.schema import IDENTIFIER, closed
 from sciplot_core.rendering_contract import HOUSE_CONTRACT_ID, binding_schema
 from sciplot_core.rendering_contract.registry import CURRENT_HOUSE_CONTRACT_ID
 from sciplot_core.plot_layout.schema import grid_schema
+from .domain_values import CURRENT_VIEW_VERSIONS
 from .styles import COLOR, MARK_TYPES, NUMBER, POSITIVE, scope_schema, style_schema
 
 def rendering_binding_schema(contract_id: str, *other_ids: str) -> dict[str, Any]:
@@ -169,5 +170,5 @@ def figure_spec_schema() -> dict[str, Any]:
         "rendering_contract": rendering_binding_schema(HOUSE_CONTRACT_ID, CURRENT_HOUSE_CONTRACT_ID),
         "composition_policy": rendering_binding_schema("sciplot-figure-composition-v1")}
     fields["axis_layout_policy"] = {"const": "decorated_secondary_sides_v1"}
-    fields["domain_semantics"] = {"const": "current_view_v1"}
+    fields["domain_semantics"] = {"enum": list(CURRENT_VIEW_VERSIONS)}
     return closed(fields, [key for key in fields if key not in {"domain_semantics", "rendering_contract", "composition_policy", "axis_layout_policy"}])

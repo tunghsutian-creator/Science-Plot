@@ -63,6 +63,8 @@ def register_task_commands(subparsers: Any) -> None:
     create.add_argument("--x-unit", help="Requested X unit, such as min; program records a registered conversion from the original unit.")
     create.add_argument("--y", help="Requested left-axis scientific quantity, such as mass; a percentage unit alone does not declare mass.")
     create.add_argument("--y-unit", help="Requested left-axis unit; otherwise preserve the canonical original unit.")
+    create.add_argument("--x-min", type=float, help="Explicit horizontal view minimum in displayed units. Does not filter or change original points.")
+    create.add_argument("--x-max", type=float, help="Explicit horizontal view maximum in displayed units. Does not filter or change original points.")
     create.add_argument("--y-min", type=float, help="Explicit left-axis minimum in its displayed unit (for example 95 percent); does not clip or alter source data.")
     create.add_argument("--y-max", type=float, help="Explicit left-axis maximum in its displayed unit; omission fits actual observations with margin.")
     create.add_argument("--secondary-y", help="Requested right-axis scientific quantity, such as temperature.")

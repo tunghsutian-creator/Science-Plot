@@ -8,7 +8,9 @@ from typing import Any
 
 def register_rendering_commands(subparsers: Any) -> None:
     render_parser = subparsers.add_parser(
-        "render", help="Low-level primitive: render an already plot-ready source."
+        "render", help="Low-level primitive: explicit templates render already plot-ready files.",
+        description="Use task create --project-file for new ordinary XY projects from original data. "
+                    "Explicit render --template keeps compatibility output for plot-ready data."
     )
 
     render_parser.add_argument("input", type=Path)

@@ -56,7 +56,7 @@ def test_actual_initial_all_append_and_saved_append_have_equivalent_current_boun
     all_at_once = _create([a, b], tmp_path / "all")
     initial = _create([a], tmp_path / "first")
     other = _create([b], tmp_path / "other")
-    assert figure_spec(initial)["domain_semantics"] == "current_view_v1"
+    assert figure_spec(initial)["domain_semantics"] == "current_view_v2"
     candidate, diff, _, execute = prepare_current_update(tmp_path / "first", initial, _append(initial, other))
     assert diff and execute
     assert diff[0]["after"]["preserved_domain_rules"] == {
@@ -139,11 +139,11 @@ def test_scoped_current_view_reads_expose_rules_and_their_actual_numeric_project
     before = deepcopy(document)
     spec = figure_spec(document)
     summary = owner.describe(root, description={"scope": "summary"})
-    assert summary["domain_semantics"] == "current_view_v1"
+    assert summary["domain_semantics"] == "current_view_v2"
     for target, prop in (("scale:x", "scale.domain"), ("axis:x", "axis.ticks")):
         edit = owner.describe(root, description={"scope": "edit", "target": target, "property": prop})
         Draft202012Validator(edit["figure_edit_contract"][target][prop]["value_schema"]).validate(edit["current_value"])
-        assert edit["domain_semantics"] == "current_view_v1"
+        assert edit["domain_semantics"] == "current_view_v2"
         assert edit["target_context"]["domain"] == [1., 12.55]
         if prop == "scale.domain":
             assert edit["current_value"] == {"minimum": {"mode": "auto"}, "maximum": {"mode": "auto"}}

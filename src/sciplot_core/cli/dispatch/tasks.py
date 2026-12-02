@@ -37,7 +37,7 @@ def _object(path: Path) -> dict[str, Any]:
 
 
 def _semantic_intent(args: Any) -> dict[str, Any] | None:
-    flags = ("x", "x_header", "y_header", "x_unit", "x_direction", "x_scale", "y", "y_unit", "y_direction", "y_scale", "y_min", "y_max", "secondary_y", "secondary_y_unit",
+    flags = ("x", "x_header", "y_header", "x_unit", "x_direction", "x_scale", "x_min", "x_max", "y", "y_unit", "y_direction", "y_scale", "y_min", "y_max", "secondary_y", "secondary_y_unit",
              "stages", "stage_order", "time_boundary", "temperature_header", "temperature_source", "labels", "marker_every", "interpolation", "interpolation_subdivisions", "test_names", "source_blocks")
     has_flags = getattr(args, "line_only", False) or any(getattr(args, key, None) is not None for key in flags)
     if args.intent is not None:
@@ -76,10 +76,11 @@ def _semantic_intent(args: Any) -> dict[str, Any] | None:
     for key, coordinate in (("x_unit", "x"), ("y_unit", "y")):
         if getattr(args, key) is not None:
             intent[coordinate]["unit"] = getattr(args, key)
-    for name in ("minimum", "maximum"):
-        value = getattr(args, "y_min" if name == "minimum" else "y_max")
-        if value is not None:
-            intent["y"][name] = value
+    for coordinate in ("x", "y"):
+        for short, name in (("min", "minimum"), ("max", "maximum")):
+            value = getattr(args, f"{coordinate}_{short}", None)
+            if value is not None:
+                intent[coordinate][name] = value
     if args.secondary_y_unit is not None and not args.secondary_y:
         raise TaskControlError("invalid_semantic_intent", "--secondary-y-unit requires --secondary-y.")
     if args.interpolation_subdivisions is not None and not args.interpolation:

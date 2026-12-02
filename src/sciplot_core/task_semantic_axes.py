@@ -14,7 +14,8 @@ def _error(code: str, message: str, **facts: Any) -> NoReturn:
     raise error
 
 
-def ordinary_axis(role: str, coordinate: dict[str, Any], unit: str, values: list[float]) -> tuple[list[float], list[float], str, str]:
+def ordinary_axis(role: str, coordinate: dict[str, Any], unit: str, values: list[float], *,
+                  relative_constant_span: bool = False) -> tuple[list[float], list[float], str, str]:
     label_unit = "°C" if unit == "C" and coordinate["quantity"] == "temperature" else unit
     label = coordinate.get("label") or coordinate["quantity"].replace("_", " ").title() + (f" ({label_unit})" if unit else "")
     transform = coordinate.get("scale", "linear")
@@ -25,21 +26,22 @@ def ordinary_axis(role: str, coordinate: dict[str, Any], unit: str, values: list
         _error("semantic_log_domain", "Logarithmic axes require every original mapped observation to be positive and finite; no point is dropped or shifted.", role=role)
     try:
         domain, ticks = numeric_axis(finite, quantity=coordinate["quantity"], transform=transform,
-            dimension="x" if role == "x" else "y", minimum=coordinate.get("minimum"), maximum=coordinate.get("maximum"))
+            dimension="x" if role == "x" else "y", minimum=coordinate.get("minimum"), maximum=coordinate.get("maximum"),
+            relative_constant_span=relative_constant_span)
     except (ValueError, OverflowError) as exc:
         _error("semantic_log_domain" if transform == "log" else "semantic_invalid_domain", str(exc), role=role)
     return domain, ticks, label, transform
 
 
 def axis_spec(role: str, coordinate: dict[str, Any], side: str, unit: str, values: list[float],
-              raw_plan: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+              raw_plan: dict[str, Any], *, relative_constant_span: bool = False) -> tuple[dict[str, Any], dict[str, Any]]:
     effective = coordinate
     automatic_zero = raw_plan.get("rule_id") == "xrd_pattern" and "minimum" not in coordinate
     if automatic_zero:
         minimum = nonnegative_minimum(values)
         if minimum is not None:
             effective = {**coordinate, "minimum": minimum}
-    domain, ticks, label, scale_transform = ordinary_axis(role, effective, unit, values)
+    domain, ticks, label, scale_transform = ordinary_axis(role, effective, unit, values, relative_constant_span=relative_constant_span)
     scale = {"id": "scale:" + role, "dimension": "x" if role == "x" else "y", "transform": scale_transform,
                    "domain": domain, "unit": unit, "quantity": coordinate["quantity"], "direction": coordinate.get("direction", "ascending"),
                    "domain_rule": {name: ({"mode": "fixed", "value": coordinate[name]} if name in coordinate

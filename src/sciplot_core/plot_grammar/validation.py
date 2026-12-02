@@ -7,6 +7,7 @@ from sciplot_core.plot_document.validation import validate_wire
 from sciplot_core.plot_transforms.datasets import validate_dataset
 from sciplot_core.plot_layout.grid import validate_grid_cells
 
+from .domain_values import CURRENT_VIEW_VERSIONS
 from .schema import figure_spec_schema, figure_layout_schema
 from .styles import STYLE_FIELDS
 
@@ -144,7 +145,7 @@ def validate_axis_presentation(axis: dict[str, Any], scale: dict[str, Any], *, b
 
 
 def _domain_rules(spec: dict[str, Any], *, pending_domains: bool) -> None:
-    current = spec.get("domain_semantics") == "current_view_v1"
+    current = spec.get("domain_semantics") in CURRENT_VIEW_VERSIONS
     for scale in spec["scales"]:
         _check(("domain_rule" in scale) == current, "figure_domain_rule_scope",
                "Current-view rules require the explicit figure marker and one complete rule per scale.", "/scales/domain_rule")

@@ -2,6 +2,11 @@
 import math
 
 
+CURRENT_VIEW_V1 = "current_view_v1"
+CURRENT_VIEW_V2 = "current_view_v2"
+CURRENT_VIEW_VERSIONS = (CURRENT_VIEW_V1, CURRENT_VIEW_V2)
+
+
 def nonnegative_minimum(values: list[float]) -> float | None:
     """An automatic zero baseline is applicable only to observed nonnegative coordinates."""
     return 0.0 if values and min(values) >= 0.0 else None
@@ -17,14 +22,20 @@ def linear_ticks(domain: list[float]) -> list[float]:
 
 def numeric_axis(values: list[float], *, quantity: str, transform: str, dimension: str,
                  minimum: float | None = None, maximum: float | None = None,
-                 extend_empty_log_ticks: bool = False) -> tuple[list[float], list[float]]:
+                 extend_empty_log_ticks: bool = False, relative_constant_span: bool = False) -> tuple[list[float], list[float]]:
     """Project explicit endpoints or ordinary defaults; never remove an observation."""
     if not values or any(not math.isfinite(value) for value in values):
         raise ValueError("An axis requires finite drawable coordinates.")
     if transform == "linear":
         low, high = min(values), max(values)
-        span = high - low or max(abs(high) * .05, 1)
-        automatic = [low if quantity == "time" else low - span * .05, high + span * .05]
+        if low == high and relative_constant_span:
+            # Constant data lacks a span. Use the observed magnitude (not an
+            # absolute one-unit floor), with a neutral extent only at zero.
+            margin = abs(high) * .05 if high else .05
+            automatic = [0.0 if not high and quantity == "time" else low - margin, high + margin]
+        else:
+            span = high - low or max(abs(high) * .05, 1)
+            automatic = [low if quantity == "time" else low - span * .05, high + span * .05]
     elif transform == "log":
         if any(value <= 0 for value in values):
             raise ValueError("Logarithmic drawable coordinates must be positive.")

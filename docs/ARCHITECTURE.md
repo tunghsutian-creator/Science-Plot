@@ -177,7 +177,11 @@ new scientific admission. Historical executors remain sealed; unsupported
 compound context and unknown derived/external unit lineage remain explicit
 refusals.
 
-New semantic creation records `domain_semantics: current_view_v1`. Each endpoint
+New ordinary XY creation records `domain_semantics: current_view_v2`. An automatic
+linear extent around an exactly constant nonzero measurement uses 5% on each side,
+in the displayed unit; zero alone uses a neutral 0.05 margin (elapsed time starts at
+zero). Older `current_view_v1` figures and explicit compatibility rendering retain
+their original scale policy. Each endpoint
 has a current auto/fixed rule; numeric domains and ticks are their presentation
 projection. Auto uses visible drawable members, while fixed endpoints preserve
 comparison windows. New raw XRD plots use `auto_zero_if_nonnegative` for the

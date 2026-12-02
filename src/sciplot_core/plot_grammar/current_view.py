@@ -8,14 +8,12 @@ from typing import Any
 from sciplot_core.plot_document.errors import fail
 
 from .mark_geometry import extent_values, layer_geometry, mark_data_geometry, window_intersects
-from .domain_values import nonnegative_minimum, numeric_axis
+from .domain_values import CURRENT_VIEW_V2, CURRENT_VIEW_VERSIONS, nonnegative_minimum, numeric_axis
 from .validation import validate_bound_data, validate_figure_spec
-
-DOMAIN_SEMANTICS = "current_view_v1"
 
 
 def is_current_view(spec: dict[str, Any]) -> bool:
-    return spec.get("domain_semantics") == DOMAIN_SEMANTICS
+    return spec.get("domain_semantics") in CURRENT_VIEW_VERSIONS
 
 
 def _geometries(spec: dict[str, Any], datasets: dict[str, dict[str, Any]]) -> dict[str, Any]:
@@ -83,6 +81,7 @@ def resolve_current_view(value: Any, datasets: dict[str, dict[str, Any]]) -> dic
             else:
                 domain, ticks = numeric_axis(values or [endpoints["minimum"], endpoints["maximum"]],
                     quantity=scale["quantity"], transform=scale["transform"], dimension=dimension,
+                    relative_constant_span=spec["domain_semantics"] == CURRENT_VIEW_V2,
                     extend_empty_log_ticks=(rule.get("empty_log_ticks") == "extend_to_anchors_v1" and scale["id"] in auto_ticks),
                     **endpoints)
         except (ValueError, OverflowError) as exc:

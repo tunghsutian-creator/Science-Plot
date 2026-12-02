@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any
 
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
+from sciplot_core.plot_grammar.domain_values import CURRENT_VIEW_V1, CURRENT_VIEW_V2
 from sciplot_core.plot_transforms import builtin_executor, execute_node
 from sciplot_core.task_semantic_axes import axis_spec
 from sciplot_core.task_semantic_coordinates import resolved_binding, unit_path
@@ -229,6 +230,7 @@ def _compose(state: dict[str, Any], records: list[dict[str, Any]], sources: list
     raw_curve = raw_plan.get("mode") in {"verified_raw_curve", "verified_raw_uvvis_curve"}
     scales, axes, layers, slots = [], [], [], {}
     resolved_axes = state["semantic_plan"]["resolved_axes"]
+    relative_constant_span = state["semantic_plan"]["resolved_rule_id"] == "ordinary_xy"
     coordinates = [("x", resolved_axes["x"], "bottom"), ("y", resolved_axes["y"], "left")]
     if "secondary_y" in intent:
         coordinates.append(("temperature", resolved_axes["temperature"], "right"))
@@ -241,7 +243,7 @@ def _compose(state: dict[str, Any], records: list[dict[str, Any]], sources: list
         if coordinate["unit"] != unit:
             _error("semantic_resolved_binding_changed", "The compiled coordinate unit differs from its resolved axis.", role=role)
         values = [value for record in selected for value in datasets[record["dataset_id"]]["columns"][role]["values"] if value is not None]
-        scale, axis = axis_spec(role, coordinate, side, unit, values, raw_plan)
+        scale, axis = axis_spec(role, coordinate, side, unit, values, raw_plan, relative_constant_span=relative_constant_span)
         scales.append(scale)
         axes.append(axis)
     def layer(record: dict[str, Any], index: int, *, temperature: bool = False) -> None:
@@ -269,7 +271,7 @@ def _compose(state: dict[str, Any], records: list[dict[str, Any]], sources: list
         layer(record, index)
     if "secondary_y" in intent:
         layer(next(record for record in records if record["source_id"] == temperature_source), len(records), temperature=True)
-    figure: dict[str, Any] = {"domain_semantics": "current_view_v1", "axis_layout_policy": "decorated_secondary_sides_v1", "kind": "sciplot_figure_spec", "schema_version": 2, "id": "figure:main", "scales": scales,
+    figure: dict[str, Any] = {"domain_semantics": CURRENT_VIEW_V2 if relative_constant_span else CURRENT_VIEW_V1, "axis_layout_policy": "decorated_secondary_sides_v1", "kind": "sciplot_figure_spec", "schema_version": 2, "id": "figure:main", "scales": scales,
               "views": [{"id": "view:main", "panel_label": None, "style": {}, "axes": axes, "layers": layers, **({"display_stack": raw_plan["display_stack"]} if "display_stack" in raw_plan else {})}],
               "composition": {"kind": "single", "rows": 1, "columns": 1,
                   "cells": [{"view_id": "view:main", "row": 0, "column": 0, "row_span": 1, "column_span": 1}],
