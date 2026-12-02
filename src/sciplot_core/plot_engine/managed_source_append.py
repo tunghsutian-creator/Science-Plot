@@ -12,6 +12,7 @@ from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.plot_document.schema import IDENTIFIER, closed
 from sciplot_core.plot_document.templates import binding_schema
 from sciplot_core.plot_document.validation import validate_wire
+from sciplot_core.plot_grammar.styles import line_marker_fields
 from sciplot_core.plot_ir.figure_document import figure_spec, is_figure, store_spec
 from sciplot_core.plot_transforms import builtin_executor
 from sciplot_core.plot_transforms.unit_relations import requires_unit_context, resolve_unit_relation
@@ -22,6 +23,13 @@ from .append_source_regions import append_source_candidates, confirm_append_regi
 from sciplot_core.project_lifecycle.errors import EngineError
 from .content_store import resolve_provenance_value
 from .managed_sources import load_source_facts
+
+
+def append_curve_display_schema(*, alias: bool = False) -> dict[str, Any]:
+    fields = line_marker_fields()
+    if alias:
+        fields["label"] = {"type": "string", "minLength": 1, "maxLength": 4096, "pattern": r"\S"}
+    return {**closed(fields, []), "minProperties": 1, "not": {"required": ["line_only", "marker_every"]}}
 
 
 def append_schema() -> dict[str, Any]:
@@ -36,6 +44,7 @@ def append_schema() -> dict[str, Any]:
         "x_unit": {"type": "string", "minLength": 1, "maxLength": 128},
         "y_unit": {"type": "string", "minLength": 1, "maxLength": 128},
         "label": {"type": "string", "minLength": 1, "maxLength": 4096, "pattern": r"\S"},
+        "display": append_curve_display_schema(alias=True),
         "color": {"type": "string", "pattern": "^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{12})$"},
         "line_width_pt": {"type": "number", "exclusiveMinimum": 0}},
         ["sample", "x_column_index", "y_column_index"])
@@ -195,6 +204,8 @@ def prepare_append(document: dict[str, Any], request: dict[str, Any]) -> tuple[d
     assert snapshot is not None
     if "curves" not in value:
         _source_facts(snapshot, source, request)
+    if rule_id != "ordinary_xy" and any("display" in curve for curve in value["curves"]):
+        _clarify("managed_append_display_unsupported", "Choose an ordinary XY curve for exact appended point presentation.")
     if snapshot["file_sha256"] != source["sha256"]:
         _clarify("managed_append_source_changed", "Supply the exact current original file path and SHA-256.")
     region_proof = confirm_append_region(snapshot, source, value["curves"])
@@ -250,15 +261,20 @@ def prepare_append(document: dict[str, Any], request: dict[str, Any]) -> tuple[d
         identifier = f"layer:append:{identity}:{index}"
         if identifier in document["presentation"]["objects"]:
             raise EngineError("managed_append_identity_collision", "The generated layer identity already exists.")
-        label = curve.get("label", curve["sample"])
+        display = curve.get("display", {})
+        label = display.get("label", curve.get("label", curve["sample"]))
         line_style = {field: curve[key] for key, field in (("color", "line_color"), ("line_width_pt", "line_width_pt")) if key in curve}
-        points = {"marker_color": curve["color"]} if "color" in curve else {}
+        marks = [{"id": identifier + ":line", "type": "line", "style": line_style}]
+        if not display.get("line_only"):
+            points = {"marker_color": curve["color"]} if "color" in curve else {}
+            if "marker_every" in display:
+                points["marker_thin_factor"] = display["marker_every"]
+            marks.append({"id": identifier + ":point", "type": "point", "style": points})
         layer = {"id": identifier, "dataset_id": output,
             "mappings": {axis: f"column:{pair[axis]['index']}" for axis in ("x", "y")},
             "mapping_semantics": {axis: curve.get(axis + "_quantity", context["scales"][axis]["quantity"]) for axis in ("x", "y")},
             "x_scale": context["scales"]["x"]["id"], "y_scale": context["scales"]["y"]["id"],
-            "marks": [{"id": identifier + ":line", "type": "line", "style": line_style},
-                      {"id": identifier + ":point", "type": "point", "style": points}],
+            "marks": marks,
             "role": "measurement", "label": label, "legend": {"visible": True, "label": label},
             "z_order": first_z + index, "style": {}}
         view["layers"].append(layer)
@@ -274,7 +290,9 @@ def prepare_append(document: dict[str, Any], request: dict[str, Any]) -> tuple[d
                 guide[field].extend(new_layers)
     science["provenance"].setdefault("source_appends", []).append({"source_id": source["source_id"],
         "sha256": source["sha256"], "table_selection": deepcopy(source["table_selection"]), "view_id": target,
-        "layer_ids": new_layers, "curves": deepcopy(value["curves"]), "unit_relations": unit_relations,
+        "layer_ids": new_layers,
+        "curves": [{key: deepcopy(item) for key, item in curve.items() if key != "display"}
+                   for curve in value["curves"]], "unit_relations": unit_relations,
         **({"physical_region": region_proof} if region_proof is not None else {}),
         **({"source_context": value["source_context"]} if "source_context" in value else {})})
     result = store_spec(result, spec)
