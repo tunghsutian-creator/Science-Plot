@@ -9,19 +9,19 @@ from typing import Any, TYPE_CHECKING
 
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.mechanical_figure_contract import mechanical_figure_contract, mechanical_statistics_method
-from sciplot_core.plot_document.flexural import EVIDENCE, FIGURE_IDS, RULE, layer_id, source_id
+from sciplot_core.plot_document.flexural import FIGURE_IDS, RULE, layer_id, source_id
 from sciplot_core.plot_grammar.boxplots import box_summary
 from sciplot_core.policy import (
     CATEGORICAL_BOX_FILL_FRACTION, CATEGORICAL_BOX_LINE_WIDTH_PT, UNIFIED_FOREGROUND_COLOR,
     TENSILE_AXIS_PADDING_FRACTION, UNIFIED_MARKER_SIZE_PT, categorical_fill_color, categorical_keyline_color,
     categorical_raw_point_half_spread, categorical_slot_width_mm,
 )
-from sciplot_core.policy.axis_defaults import compact_mechanical_axis
 from sciplot_core.studio_render.axis_limits import compute_axis_limits
 from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.rendering_contract.registry import writer_binding
 from sciplot_core.studio_render.categorical_values import _deterministic_category_positions
 from sciplot_core.studio_render.models import DEFAULT_PALETTE
+from sciplot_core.studio_render.readability_defaults import compact_mechanical_axis
 
 if TYPE_CHECKING:
     from sciplot_core.semantic_sources.curated_mechanical_workbooks import CuratedMechanicalWorkbook
