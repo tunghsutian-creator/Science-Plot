@@ -8,6 +8,29 @@ implementation narratives belong to `DEVELOPMENT_LOG.md` and Git, not here.
 
 ## Authority chain
 
+For new editable figures, the selected original source bytes and their column
+bindings live in the same `.sciplot` file as the scientific and presentation
+specifications. The shared project commands own save, edit and export; the
+desktop editor, CLI and MCP only adapt those operations.
+
+```text
+original table + explicitly bound columns
+  -> sealed dataset and scientific transforms
+  -> FigureSpec (scientific + presentation revisions)
+  -> PlotIR (scientific values and display geometry kept distinct)
+  -> native Veusz document
+  -> selected output with native QA
+```
+
+Ordinary XY, explicit given-value categorical figures, and regular scalar grids
+have standalone creation paths. A scalar grid keeps observed zero, an explicitly
+blank cell and an unobserved cell distinct in the projection; blank cells do not
+acquire fabricated observations. The sealed selected-figure CSV exposes the
+bound columns, not the rendered pixels. The task-level [raw heatmap contract](../skill/references/ordinary-heatmap.md) states the supported inputs and outputs.
+
+Legacy workflows can still deliver source-adjacent files and evidence; their
+published VSZ remains the visual baseline:
+
 ```text
 raw files + hashes
   -> confirmed scientific mapping
