@@ -14,7 +14,7 @@ from PyQt6 import QtCore, QtGui, QtWidgets
 from sciplot_core.archive_plot_view import export_archive_figure
 from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.plot_editor_evidence import archive_evidence_actions
-from sciplot_core.plot_editor_presentation import EDIT_LABELS, edit_value_text, parse_major_ticks
+from sciplot_core.plot_editor_presentation import EDIT_LABELS, edit_value_text, parse_major_ticks, presentation_review_notes
 from sciplot_core.plot_engine.typed_intent import LINE_COLOR, SCALE_DOMAIN
 from sciplot_core.project_lifecycle.contracts import RevisionToken
 from sciplot_core.project_lifecycle.errors import EngineError
@@ -135,20 +135,21 @@ def approve_edit(parent: QtWidgets.QWidget, status: QtWidgets.QLabel, plan: dict
         if plan["status"] == "no_change":
             status.setText("所有值均未改变。")
             return False
-        summaries = []
-        for edit in plan.get("edits", [plan]):
-            target = edit["target"]
-            unit = edit["target_context"].get("unit")
-            summaries.append(f"{target['label']} ({target['id']}) · {EDIT_LABELS[edit['property']]}\n"
-                             f"{edit_value_text(edit['before'])} → {edit_value_text(edit['after'])}"
-                             + (f" · 单位不变：{unit}" if unit else "")
-                             + ("（未改变）" if edit["status"] == "no_change" else ""))
+        summaries = presentation_review_notes(plan)
         preview = archive_review_image(plan["preview"]) if "preview" in plan else None
-        for change in plan.get("changes", ()):
-            if change.get("derived"):
-                summaries.append(f"{change['target']} 实际范围：{edit_value_text(change['before'])} → {edit_value_text(change['after'])}")
-        if plan.get("clipped_geometry"):
-            summaries.append("视窗之外的图形元素不会显示；原始观测仍保留。")
+        if "before_preview" in plan and preview is not None:
+            plot = plan["plot_id"]
+            before = archive_review_image(plan["before_preview"])
+            images = {plot: tuple(image.scaled(440, 325, QtCore.Qt.AspectRatioMode.KeepAspectRatio)
+                                 for image in (before, preview))}
+            dialog = NativePairReview(parent, "核对当前图的修改", [{"plot_id": plot}], {plot: plot}, images,
+                                      lambda _: "\n\n".join(summaries), after_caption="保存后",
+                                      detail_name="即将改变的图例、曲线与坐标范围",
+                                      ready="已显示确切原生对比。确认后才会保存，原始观测仍保留。")
+            try:
+                return dialog.exec() == QtWidgets.QDialog.DialogCode.Accepted
+            finally:
+                dialog.deleteLater()
         return confirm(parent, "核对当前图的修改", "\n\n".join(summaries), preview=preview, scroll=True)
     prop = plan["property"]
     label = EDIT_LABELS[prop]

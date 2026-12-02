@@ -17,12 +17,14 @@ from sciplot_core.plot_document.patch import validate_patch
 from sciplot_core.plot_document.schema import closed
 from sciplot_core.plot_engine.edit_entry import admit_edit_entry, bind_edit_entry, edit_entry_session, edit_service_owner, read_edit_entry
 from sciplot_core.project_lifecycle.errors import EngineError
+from sciplot_core.project_lifecycle.paths import is_standalone_project
 from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.plot_engine.storage import active, digest, load_head
 from sciplot_core.plot_ir.figure_document import figure_spec, is_figure
 from sciplot_core.policy.contract_loader import load_plot_contract
 from sciplot_core.foundation.canonical_paths import canonical_path
 from sciplot_core.style_values import normalize_physical_size
+from sciplot_core.task_common_archive_edits import ARCHIVE_COMMON_FIELDS, plan_archive_common_edit
 from sciplot_core.task_series_edits import compile_series_edits
 
 _FIELDS = ("palette", "font_size", "font_family", "legend_font_size", "legend_visible", "legend_position", "legend_columns", "series_labels", "series_visibility")
@@ -39,6 +41,7 @@ def common_edit_capabilities() -> dict[str, Any]:
             "intent_syntax": "Exact clauses separated by ; or ；. No free-form interpretation or inferred units.",
             "fields": list(_FIELDS),
             "availability": {
+                "standalone_saved_figure": list(ARCHIVE_COMMON_FIELDS),
                 "ManagedPlot_FigureSpec_v2": ["palette", "font_size", "font_family", "legend_font_size", "legend_columns", "series_labels", "series_visibility"],
                 "other_represented_documents": ["palette", "font_size", "legend_font_size", "legend_visible", "legend_position", "legend_columns", "series_labels", "series_visibility"]},
             "scope": {"palette": "All ordinary measurement line/point layers, or all advertised ordinary series, in current order; palette never cycles.",
@@ -50,7 +53,7 @@ def common_edit_capabilities() -> dict[str, Any]:
                       "legend_columns": "Explicit integer 1–32; preserves the existing legend location and other presentation fields.",
                       "series_labels": "Explicit display aliases by stable semantic ID or unique current/source label; raw identity and data remain intact. CLI: --rename-series SOURCE ALIAS.",
                       "series_visibility": "Explicit show/hide of existing source members only; at least one remains visible. Retains all bound arrays and sources. CLI: --hide-series SOURCE / --show-series SOURCE."},
-            "recovery": "For recovery after a lost first reply, supply a stable --task-dir on the first call. Reuse --task-dir with the identical normalized intent. Follow returned engine next_step for review/export/recovery; plot rollback restores the prior revision."}
+            "recovery": "For .sciplot, review the selected plan and submit its exact apply_request through plot intent. Retry that request for the saved receipt; no directory task is created. For other targets, reuse a stable --task-dir with the identical normalized intent. Follow returned review/export/recovery; plot rollback restores the prior revision."}
 
 
 def common_edit_schema() -> dict[str, Any]:
@@ -310,6 +313,9 @@ def edit_task(target: Path, *, intent: str | None = None, figure_id: str | None 
     entry = canonical_path(task_dir) if task_dir is not None else None
     owner = service or PlotService(read_only_legacy=True)
     with edit_service_owner(owner, owned=service is None):
+        if is_standalone_project(target):
+            return plan_archive_common_edit(owner, target, selected, figure_id=figure_id, task_dir=entry,
+                                            compile_common=compile_common_edit)
         # Replay reads the original bound request before today's revision/currentness
         # discovery, preserving uncertain-apply and export-pending continuation.
         if entry is not None and read_edit_entry(entry, "semantic-edit.json") is not None:
@@ -342,6 +348,9 @@ def edit_task(target: Path, *, intent: str | None = None, figure_id: str | None 
                 raise _invalid("The selected task has no saved project.", code="common_edit_unknown_target")
             resolved_target = Path(state["project"])
             figure_id = figure_id or state["request"].get("figure_id")
+        if is_standalone_project(resolved_target):
+            return plan_archive_common_edit(owner, resolved_target, selected, figure_id=figure_id, task_dir=entry,
+                                            compile_common=compile_common_edit)
         scope = ({"scope": "summary"} if (resolved_target / "head.json").is_file() and
                  load_head(resolved_target)["document"].get("plot_type") == "ManagedPlot" else None)
         description = owner.open(resolved_target, figure_id=figure_id, description=scope)

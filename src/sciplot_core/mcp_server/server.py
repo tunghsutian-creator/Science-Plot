@@ -187,16 +187,18 @@ class Adapter:
             payload = invoke_owner(name, arguments)
         links: list[ResourceSnapshot] = []
         warnings: list[str] = []
-        if payload.get("property") == "annotation.peak" and payload.get("status") == "needs_review":
+        if (name == "sciplot_plot_intent" and payload.get("status") == "needs_review"
+                and all(key in payload for key in ("before_preview", "preview"))):
+            kind = "observed peak" if payload.get("property") == "annotation.peak" else "figure comparison"
             resources = {}
             for key, name in (("before_preview", "before"), ("preview", "after")):
                 preview = payload[key]
                 raw = base64.b64decode(preview["base64"], validate=True)
                 if not raw.startswith(b"\x89PNG\r\n\x1a\n") or sha256(raw).hexdigest() != preview["sha256"]:
-                    warnings.append("The exact native peak preview changed; review the figure again.")
+                    warnings.append("The exact native review preview changed; review the figure again.")
                     continue
                 try:
-                    snapshot = self.resources.add(f"SciPlot observed peak {name}", "image/png", raw)
+                    snapshot = self.resources.add(f"SciPlot {kind} {name}", "image/png", raw)
                     payload[key] = {k: v for k, v in preview.items() if k != "base64"}
                     resources[name] = snapshot.uri
                     links.append(snapshot)
