@@ -157,3 +157,21 @@ def test_preexisting_peak_receipt_layout_remains_readable(tmp_path, monkeypatch)
         assert selected["candidate_scientific_hash"] == "new-science"
         assert selected["assets"]["directory"] == str(root)
     assert not root.exists()
+
+
+def test_only_completed_review_transient_locations_are_removed_from_the_receipt():
+    from sciplot_core.project_lifecycle.archive_native_review import without_review_locations
+
+    data = {"phase": "complete", "request": {"exact": "old approval"},
+            "comparison_selection": {"operation_id": "proof", "ir_hash": "native-ir",
+                                     "assets": {"directory": "/tmp/private/stage",
+                                                "files": {"plot.vsz": "sha"}, "scientific_audit": {"status": "passed"},
+                                                "preview": {"path": "/tmp/private/stage/preview.png", "sha256": "png"}}}}
+    assert without_review_locations({**data, "phase": "reviewing"})["comparison_selection"] == data["comparison_selection"]
+    done = without_review_locations(data)
+    assert done["request"] is data["request"]
+    assert done["comparison_selection"] == {
+        "operation_id": "proof", "ir_hash": "native-ir",
+        "assets": {"files": {"plot.vsz": "sha"}, "scientific_audit": {"status": "passed"},
+                   "preview": {"sha256": "png"}}}
+    assert data["comparison_selection"]["assets"]["directory"] == "/tmp/private/stage"

@@ -184,3 +184,16 @@ def reviewed_comparison(stage: Path, assets: dict[str, Any], *, baseline: dict[s
             "operation_id": operation_id,
             "assets": {**assets, "directory": str(stage),
                        "preview": {"path": str(preview_path), "sha256": preview["sha256"]}}}
+
+
+def without_review_locations(transaction: dict[str, Any]) -> dict[str, Any]:
+    """Keep approved receipt proofs, not transient pre-save custody paths."""
+    if transaction.get("phase") != "complete":
+        return transaction
+    selection = transaction.get("comparison_selection", {})
+    assets = selection.get("assets")
+    if assets is None:
+        return transaction
+    retained = {key: value for key, value in assets.items() if key != "directory"}
+    retained["preview"] = {key: value for key, value in assets["preview"].items() if key != "path"}
+    return {**transaction, "comparison_selection": {**selection, "assets": retained}}
