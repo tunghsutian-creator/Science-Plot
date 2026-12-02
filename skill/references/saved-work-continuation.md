@@ -213,7 +213,10 @@ when resuming a confirmed task.
 ### Append an independent ordinary XY figure
 
 Add a figure from the original data directly. No intermediate plotting project
-or request file is needed. First read the current project generation:
+or request file is needed. Reuse the last successful save receipt’s
+`result.generation` if you just created or appended to this project. Read the
+current project first only if you do not have its generation or if a save reported
+a generation conflict:
 
 ```bash
 sciplot plot open FILE.sciplot --scope summary --json
@@ -227,7 +230,10 @@ saved figure to select. Read `repair.figures` labels to distinguish saved charts
 and use the selected row's `open_arguments` or exact `plot_id` to open it; the label
 is not an ID. Use `result.plot_id` from the append receipt. Resolve any
 ambiguity with the same task's returned response template; selection follows
-ordinary XY, including explicit original headers or source blocks.
+ordinary XY, including explicit original headers or source blocks. If two
+coordinates are ambiguous, read each listed choice and correct both together in
+one `task resume` using the returned draft revision template. A blocked science
+choice has not changed the project.
 
 In daily or expert MCP, call `sciplot_project_open`, then `sciplot_task_start` with
 a version 1 create request containing your `sources` and `intent`, and the fields

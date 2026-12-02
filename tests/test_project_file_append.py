@@ -212,6 +212,39 @@ def test_task_create_saves_first_figure_directly_from_selected_workbook_sheet(tm
         assert _coordinates(owner, document) == {"x": [66., 61., 61., 53.], "y": [-.023, .008, None, -.016]}
 
 
+def test_save_request_reports_both_ambiguous_coordinates_before_one_choice(tmp_path, monkeypatch, capsys):
+    from sciplot_core.cli import main
+
+    source = tmp_path / "ambiguous.csv"
+    raw = b"Wavelength (nm),Wavelength (nm),Absorbance (a.u.),Absorbance (a.u.)\n400,401,1,2\n450,451,3,4\n500,501,2,5\n"
+    source.write_bytes(raw)
+    target = tmp_path / "first.sciplot"
+    task = tmp_path / "task"
+    monkeypatch.setattr(managed_creation, "export_head", lambda *_: pytest.fail("save must not export"))
+
+    args = ["task", "create", str(source), "--x", "wavelength", "--y", "absorbance",
+            "--project-file", str(target), "--task-dir", str(task), "--json"]
+    assert main(args) == 1
+    draft = json.loads(capsys.readouterr().out)
+    assert not target.exists() and draft["blocker"]["reason_code"] == "semantic_coordinate_mapping_required"
+    issues = {row["path"]: row["source_blocks"][0]["columns"] for row in draft["blocker"]["issues"]}
+    assert set(issues) == {"/intent/x", "/intent/y"}
+    assert [[item["column_id"] for item in issues[role]] for role in ("/intent/x", "/intent/y")] == [
+        ["column:0", "column:1"], ["column:2", "column:3"]]
+
+    revision = draft["next_step"]["draft_revision_template"]
+    revision["revise_intent"]["x"]["column_id"] = "column:1"
+    revision["revise_intent"]["y"]["column_id"] = "column:3"
+    response = tmp_path / "response.json"
+    response.write_text(json.dumps(revision))
+    assert main(["task", "resume", str(task), "--response", str(response), "--json"]) == 0
+    saved = json.loads(capsys.readouterr().out)
+    assert saved["status"] == "complete" and saved["result"]["revision"] == 0
+    assert source.read_bytes() == raw
+    with project_file_figure(target, saved["result"]["plot_id"]) as (_, owner, document):
+        assert _coordinates(owner, document) == {"x": [401., 451., 501.], "y": [2., 4., 5.]}
+
+
 def test_ordinary_csv_missing_coordinates_keep_literal_sample_and_original_rows(tmp_path, monkeypatch, capsys):
     from sciplot_core.cli import main
 

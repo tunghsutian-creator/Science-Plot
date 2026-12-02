@@ -82,6 +82,7 @@ def _coordinate_decisions(sources: list[dict[str, Any]], intent: dict[str, Any],
                              "condition": frequency_condition(block) if adapter == "rheology_frequency" else {},
                              "coordinates": {}})
     decisions: list[dict[str, Any]] = []
+    unresolved: list[TaskControlError] = []
     for role in ("x", "y"):
         groups = []
         index = 0
@@ -147,7 +148,22 @@ def _coordinate_decisions(sources: list[dict[str, Any]], intent: dict[str, Any],
             error.repair["draft_correction"] = {
                 "action": "revise_intent", "omit_fields": ["intent." + role + ".header", "intent." + role + ".headers", "intent." + role + ".column_id"],
                 "message": "To request the advertised source-derived quantity, retain its quantity/unit and omit a selector naming a different measured component. Revise this same task with its current expected_intent_revision; never relabel a real or imaginary component as magnitude."}
-        raise error
+        unresolved.append(error)
+    if unresolved:
+        first = unresolved[0]
+        if len(unresolved) == 1 and not decisions:
+            raise first
+        repairs = {error.issues[0]["path"].rsplit("/", 1)[-1]: error.repair for error in unresolved}
+        first.issues = [issue for error in unresolved for issue in error.issues]
+        first.repair = {
+            "action": "choose_original_coordinate",
+            "supported_selectors": [selector for error in unresolved for selector in error.repair["supported_selectors"]],
+            "coordinate_repairs": repairs,
+            "coordinate_choices": decisions,
+            "draft_correction": {"action": "revise_intent",
+                                 "message": "Resolve the listed coordinates together in this same task."},
+        }
+        raise first
     return decisions, bindings, views
 
 
