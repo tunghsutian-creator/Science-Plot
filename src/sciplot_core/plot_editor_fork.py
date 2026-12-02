@@ -65,8 +65,10 @@ def _confirm_selected(parent: QtWidgets.QWidget, source: Path, target: Path,
     if page := plan.get("page"):
         scope = "版面保存的原图修订" if page["source_policy"] == "exact_saved_bindings" else "当前匹配的原图"
         label = f"将已存版面 {page['name']} · 修订 {page['revision']} 另存到 {target.name}（{scope}）："
-        media = "\n".join(f"• {row['media_type']} · {row['size_bytes']} 字节 · {row['sha256']}"
-                          for row in plan["complete_assets"]) or "无"
+        media = "\n".join(
+            f"• 面板 {'、'.join(use['panel_id'] for use in row['selected_uses'])} · "
+            f"{row['media_type']} · {row['size_bytes']} 字节 · {row['sha256']}"
+            for row in plan["complete_assets"]) or "无"
         extra = f"\n\n以下嵌入素材也会完整复制；裁切只影响显示，不会删除画面外内容：\n{media}"
     message = (f"{label}\n{figures}\n\n"
                "以下原始文件会按原字节完整写入新项目，包括未选中的工作表（也包括隐藏工作表）、列和行，不做脱敏：\n"
