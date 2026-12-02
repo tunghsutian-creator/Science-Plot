@@ -2,16 +2,13 @@
 
 from pathlib import Path
 from subprocess import SubprocessError
-from typing import TYPE_CHECKING, Any
+from typing import Any
 from uuid import uuid4
 
 from PyQt6 import QtCore, QtGui, QtWidgets
 
 from sciplot_core.plot_editor_page_review import review_error, review_page
 from sciplot_core.source_coverage.file_snapshots import stable_file_snapshot
-
-if TYPE_CHECKING:
-    from sciplot_core.plot_editor_pages import PaperPages
 
 EXPORT_FORMATS = (
     ("PDF", ("pdf",)),
@@ -23,7 +20,7 @@ EXPORT_FORMATS = (
 
 
 class SavedPageActions:
-    def __init__(self, dialog: "PaperPages") -> None:
+    def __init__(self, dialog: Any) -> None:
         self.dialog = dialog
         self.view = QtWidgets.QStackedWidget(dialog)
         self.view.addWidget(dialog.grid)

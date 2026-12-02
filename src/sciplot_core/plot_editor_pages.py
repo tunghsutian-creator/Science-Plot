@@ -202,7 +202,7 @@ class PaperPages(QtWidgets.QDialog):
         self.saved_actions.update(page)
         self.status.setText(f"{page['name']} · 修订 {page['revision']} · {grid['width_mm']:g} × "
                             f"{grid['height_mm']:g} mm · {len(page['panels'])} 个面板"
-                            + (f"；{len(issues)} 个来源需处理，暂不可导出。" if issues else "。"))
+                            + (f"；{len(issues)} 个来源已变化；默认不导出。" if issues else "。"))
 
     def _selected(self) -> tuple[str | None, dict[str, Any] | None]:
         items = self.grid.selectedItems()
