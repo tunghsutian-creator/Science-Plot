@@ -244,12 +244,20 @@ def test_native_original_workbench_capture_offline_named_save_and_publication(tm
             click(work.reload)
             make_selection(work)
             schedule(lambda dialog: do_confirm(dialog, True, *facts))
-            click(work.add)
+            with monkeypatch.context() as fault:
+                fault.setattr(ProjectFileSession, "save", lose_once)
+                click(work.add)
 
         started = monotonic()
         schedule(draw_flow)
         click(workbench())
         assert not errors, errors
+        assert w.archive_request is not None and len(saved_writes) == 2
+        parked = archive.read_bytes()
+        click(workbench())
+        assert w.archive_request is not None and archive.read_bytes() == parked
+        click(w.retry)
+        assert w.archive_request is None and archive.read_bytes() == parked
         assert w.viewer is not None and w.figure_id != initial["plot_id"] and w.figure_id is not None, w.status.text()
         assert _state(archive)[0] == start_state[0] + 2  # Competing rename plus one new figure.
         append_seconds = monotonic() - started
