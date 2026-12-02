@@ -24,12 +24,16 @@ _DAILY_TOOLS = frozenset({
     "project_bundle_export", "project_bundle_import", "project_save_as", "project_file_save_as", "project_file_sources", "project_file_append", "project_file_add_series", "project_file_replace_series_source", "plot_describe", "plot_patch", "plot_intent",
     "plot_decide", "plot_resume", "plot_export", "plot_deliver", "preview", "annotation_inspect", "export",
     "compose_capabilities", "compose", "paper_capabilities", "paper_start", "paper_inspect", "paper_resume",
-    "pdf_review_create", "pdf_review_read", "read_result", "project_file_catalog",
+    "pdf_review_create", "pdf_review_read", "read_result", "project_file_catalog", "sample_style_capture",
 })
 
 # Exact nested variants are available on demand or in owner-returned templates.
 # These are discovery schemas only; the server always validates the full input.
 _DAILY_CONTRACTS: dict[str, tuple[str, dict[str, Any], str]] = {
+    "sciplot_sample_style_capture": (
+        "archive", {"type": "object", "required": ["expected_project_id", "expected_revision"]},
+        "Use project_open's project_id and exact revision_token.",
+    ),
     "sciplot_task_start": (
         "request",
         {"type": "object", "required": ["version", "action"]},
@@ -101,6 +105,7 @@ def tool_definitions(profile: ToolProfile = "expert") -> list[Tool]:
         rollback_schema,
     )
     from sciplot_core.plot_engine.typed_intent import intent_schema
+    from sciplot_core.project_lifecycle.project_file_style_recipe import style_recipe_capture_schema
     from sciplot_core.plot_engine.managed_delivery_contract import managed_delivery_schema
     from sciplot_core.task_choice_schema import table_region_schema
     from sciplot_core.task_comparison_contract import (
@@ -279,9 +284,14 @@ def tool_definitions(profile: ToolProfile = "expert") -> list[Tool]:
         {**figure, **output}, ["project"])
     add("annotation_inspect", "Read current annotation IDs, coordinate units and graph bounds before creating or replacing annotations.",
         figure, ["project"], read_only=True)
-    add("sample_style_capture", "Save reusable ordinary sample colors and line widths from the current audited figure. Returns a preset path and fingerprint for apply_sample_style_preset in edit_preview or task edit. No data, axes or annotations are copied.",
-        {**figure, **output, "samples": {"type": "array", "minItems": 1, "maxItems": 100,
-                                        "uniqueItems": True, "items": string}}, ["project"])
+    archive_style = {"archive": style_recipe_capture_schema()}
+    if profile == "daily":
+        add("sample_style_capture", "Read archived donor style. No file is written.",
+            {"project": string, **archive_style}, ["project", "archive"], read_only=True)
+    else:
+        add("sample_style_capture", "Read an exact archived donor recipe, or save an ordinary directory preset. No data, axes or annotations are copied.",
+            {**figure, **output, **archive_style, "samples": {"type": "array", "minItems": 1, "maxItems": 100,
+                                                              "uniqueItems": True, "items": string}}, ["project"])
     add("edit_preview", "Preview a batch of advertised native style/annotation operations against the saved SHA. Read the returned image and scientific audit before apply; no raw data is changed.",
         {**revision, **output, "operations": annotation_operation_capabilities()["operations_schema"]},
         ["project", "expected_document_sha256", "operations"])

@@ -29,6 +29,7 @@ def project_control_capabilities() -> dict[str, Any]:
             "export": "studio PROJECT --export pdf,tiff_300 --json",
             "annotations": "project annotations PROJECT [--figure FIGURE_ID] --json",
             "style_capture": "project style-capture PROJECT [--figure FIGURE_ID] [--sample LABEL] --out NEW_PRESET_DIRECTORY --json",
+            "archive_style_capture": "project style-capture ARCHIVE --project-id PROJECT_ID --revision-token TOKEN_JSON [--selection LAYER_ROLE_JSON] [--saved-revision] --json",
             "operations_preview": "project operations-preview PROJECT --figure FIGURE_ID --expected-document SHA256 --operations OPERATIONS_JSON --out NEW_DIRECTORY --json",
             "peaks": "project peaks PROJECT --figure FIGURE_ID --object WIDGET_PATH --expected-document SHA256 --window WINDOW_JSON --polarity maximum|minimum --json",
             "task_start": "task start --request REQUEST_JSON [--task-dir NEW_DIRECTORY] --json",

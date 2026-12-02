@@ -90,10 +90,7 @@ def dispatch_project_control(args: Any) -> int:
 
         payload = save_managed_as(args.target, args.out, plot_id=args.plot_id, revision=args.revision)
     elif action == "style-capture":
-        from sciplot_core.studio_core.sample_style_presets import capture_sample_style_preset
-
-        payload = capture_sample_style_preset(args.target, figure_id=args.figure,
-                                              samples=args.sample, output_dir=args.out)
+        payload = _capture_style(args)
     elif action == "annotations":
         from sciplot_core.studio_core.annotation_operations import inspect_annotation_state
 
@@ -155,3 +152,30 @@ def dispatch_project_control(args: Any) -> int:
         )
     _print_json(payload if getattr(args, "full", False) else compact_result(payload))
     return 1 if payload.get("status") == "blocked" else 0
+
+
+def _capture_style(args: Any) -> dict[str, Any]:
+    from sciplot_core.cli.dispatch.tasks import _object
+    from sciplot_core.project_lifecycle.errors import EngineError
+    from sciplot_core.project_lifecycle.paths import is_standalone_project
+
+    if is_standalone_project(args.target) or args.project_id or args.revision_token or args.selection or args.saved_revision:
+        from sciplot_core.project_lifecycle.project_file_style_recipe import capture_archive_style_request
+
+        if (args.project_id is None or args.revision_token is None or args.out is not None
+                or args.figure is not None or args.sample is not None):
+            raise EngineError("style_recipe_invalid_request", "For an archive, use --project-id and --revision-token without --out, --figure or --sample.",
+                              action="project.open")
+        selection = _object(args.selection) if args.selection is not None else None
+        if selection is not None and set(selection) != {"selection"}:
+            raise EngineError("style_recipe_invalid_selection", "Use a JSON object with only a selection array of layer IDs and roles.",
+                              action="capture_style_recipe")
+        request = {**(selection or {}), "expected_project_id": args.project_id, "expected_revision": _object(args.revision_token),
+                   "saved_revision": args.saved_revision}
+        return capture_archive_style_request(args.target, request)
+    from sciplot_core.studio_core.sample_style_presets import capture_sample_style_preset
+
+    if args.out is None:
+        raise EngineError("style_recipe_invalid_request", "Directory preset capture needs --out with a new preset directory.",
+                          action="capture_style_recipe")
+    return capture_sample_style_preset(args.target, figure_id=args.figure, samples=args.sample, output_dir=args.out)

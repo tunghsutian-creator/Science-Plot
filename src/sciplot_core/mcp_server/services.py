@@ -203,9 +203,17 @@ def invoke_owner(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
 
         return inspect_annotation_state(project, figure_id=figure_id)
     if name == "sciplot_sample_style_capture":
-        from sciplot_core.studio_core.sample_style_presets import (
-            capture_sample_style_preset,
-        )
+        from sciplot_core.project_lifecycle.paths import is_standalone_project
+
+        if "archive" in arguments:
+            from sciplot_core.project_lifecycle.project_file_style_recipe import capture_archive_style_request
+
+            if set(arguments) != {"project", "archive"}:
+                raise AdapterError("style_recipe_invalid_request", "An archive recipe does not use directory capture fields.")
+            return capture_archive_style_request(project, arguments["archive"])
+        if is_standalone_project(project):
+            raise AdapterError("style_recipe_invalid_request", "Supply the exact project and donor revision in archive.")
+        from sciplot_core.studio_core.sample_style_presets import capture_sample_style_preset
 
         return capture_sample_style_preset(project, figure_id=figure_id,
             samples=arguments.get("samples"), output_dir=_preview_output(arguments))

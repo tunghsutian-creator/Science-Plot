@@ -94,6 +94,19 @@ edits do not require new analysis, inventory scripts or development tests.
    Sample color includes visible markers and bound generated sample labels;
    free annotations keep their styles.
 
+For a standalone `.sciplot`, use `project open` to get the project ID and
+the exact donor revision token. Pass them to `project style-capture ARCHIVE
+--project-id ID --revision-token TOKEN_JSON --json`, without `--out`. The
+Daily MCP form of `sciplot_sample_style_capture` takes `project` and
+`archive: {expected_project_id, expected_revision}`. Both return the same
+path-independent fingerprint and ordered supported line/marker styles; neither
+writes a preset file. Select an older saved token only with `--saved-revision`
+(MCP: `archive.saved_revision: true`). For a subset or repeated scientific
+sample, use an ordered `selection` of exact `{layer_id, role}` pairs
+(CLI: a JSON file with a single `selection` field). Read bindings to choose
+layer IDs, never infer them from a displayed legend name. A v1 directory
+preset remains a distinct workflow.
+
    For several experiments, use `task group start --request EXPERIMENTS_JSON
    --group-dir NEW_DIRECTORY --json` and its MCP group tools. The explicit list
    contains ordinary task requests; do not scan a mixed folder and silently pick
