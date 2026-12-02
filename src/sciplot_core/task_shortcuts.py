@@ -3,6 +3,7 @@
 from pathlib import Path
 from typing import Any
 
+from sciplot_core.dma_temperature_contract import DMA_TEMPERATURE_RULE_ID
 from sciplot_core.doctor import doctor_payload
 from sciplot_core.studio_core.annotation_schema import validate_operation_batch
 from sciplot_core.foundation.canonical_paths import canonical_path
@@ -88,8 +89,10 @@ def create_task(
             if guard is not None:
                 request[field] = guard
         return start_task(request, task_dir=task_dir)
-    if expected_project_id is not None:
-        raise TaskControlError("invalid_project_file_target", "This project ID guard is available with an exact stress-relaxation selection.")
+    if intent is None and rule_id == DMA_TEMPERATURE_RULE_ID and (project_file is not None or append_to is not None):
+        intent = {"rule_id": rule_id, "x": {"quantity": "temperature"}, "y": {"quantity": "storage_modulus"}}
+    if expected_project_id is not None and (append_to is None or (intent or {}).get("rule_id") != DMA_TEMPERATURE_RULE_ID):
+        raise TaskControlError("invalid_project_file_target", "This project ID guard requires an exact measured DMA or stress-relaxation append.")
     if project_file is not None or append_to is not None or expected_generation is not None:
         if ((intent is None and append_to is not None) or out is not None or (project_file is not None and append_to is not None)
                 or (append_to is None) != (expected_generation is None)
@@ -121,6 +124,8 @@ def create_task(
             request["project_file"] = str(project_file)
         else:
             request.update(append_to=str(append_to), expected_generation=expected_generation)
+            if expected_project_id is not None:
+                request["expected_project_id"] = expected_project_id
         return start_task(request, task_dir=task_dir)
     request = validate_task_request(request)
     runtime = doctor_payload()

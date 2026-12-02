@@ -7,6 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
+from sciplot_core.dma_temperature_contract import DMA_TEMPERATURE_RULE_ID
 from sciplot_core.foundation.source_locations import source_location_scope
 from sciplot_core.foundation.writer_lease import WriterLeaseBusy, WriterLeaseChanged
 from sciplot_core.plot_document.bound_heatmap import BOUND_HEATMAP_RULE
@@ -32,12 +33,13 @@ from .project_file import ProjectFileSaveUnconfirmed, create_project_file, open_
 from .targets import ManagedCreationLocation
 
 
-def _admit_project_figure(request: dict[str, Any]) -> dict[str, Any]:
+def _admit_project_figure(request: dict[str, Any], *, reviewed_dma: bool = False) -> dict[str, Any]:
     request = validate_create(request)
     rules = (*PROJECT_FILE_RULES, *CATEGORICAL_OUTPUT_PREFIX, BOUND_HEATMAP_RULE)
     rule = request.get("rule_id")
     relaxation = rule == RELAXATION and validate_relaxation_binding(request["data_binding"]) is not None
-    if (rule not in rules and not relaxation) or request.get("storage") != "project_store_v2":
+    measured_dma = reviewed_dma and rule == DMA_TEMPERATURE_RULE_ID
+    if (rule not in rules and not (relaxation or measured_dma)) or request.get("storage") != "project_store_v2":
         raise EngineError("project_file_append_unsupported", "Supply a resolved archive-supported Managed creation request.",
                           supported_rules=list(rules))
     return request
@@ -123,9 +125,9 @@ def _result(kind: str, status: str, path: Path, project_id: str, generation: str
 
 
 def project_file_create_xy(path: Path, request: dict[str, Any], *,
-                           capabilities: dict[str, Any] | None) -> dict[str, Any]:
+                           capabilities: dict[str, Any] | None, reviewed_dma: bool = False) -> dict[str, Any]:
     """Build the first figure in private storage and publish one new file."""
-    request = _admit_project_figure(request)
+    request = _admit_project_figure(request, reviewed_dma=reviewed_dma)
     key = "project-file-create:" + request["idempotency_key"]
     kind = "sciplot_project_file_create"
     if path.exists():
@@ -162,7 +164,8 @@ def project_file_create_xy(path: Path, request: dict[str, Any], *,
 
 
 def project_file_append_xy(path: Path, request: dict[str, Any], *, expected_generation: str,
-                           capabilities: dict[str, Any] | None, expected_project_id: str | None = None) -> dict[str, Any]:
+                           capabilities: dict[str, Any] | None, expected_project_id: str | None = None,
+                           reviewed_dma: bool = False) -> dict[str, Any]:
     """Seal one new figure in a private Store batch and publish the accepted generation."""
     from sciplot_core.plot_document.validation import validate_wire
 
@@ -173,9 +176,9 @@ def project_file_append_xy(path: Path, request: dict[str, Any], *, expected_gene
 
         validate_wire(request, archived_append_schema(), code="project_file_archived_append_invalid")
     else:
-        request = _admit_project_figure(request)
-        if request["rule_id"] == RELAXATION and expected_project_id is None:
-            raise EngineError("project_file_identity_conflict", "Measured relaxation append needs the exact project ID and generation.")
+        request = _admit_project_figure(request, reviewed_dma=reviewed_dma)
+        if request["rule_id"] in {RELAXATION, DMA_TEMPERATURE_RULE_ID} and expected_project_id is None:
+            raise EngineError("project_file_identity_conflict", "This measured-science append needs the exact project ID and generation.")
 
     with open_project_file(path) as session:
         store = session.store
@@ -222,7 +225,8 @@ def project_file_append_xy(path: Path, request: dict[str, Any], *, expected_gene
                             raise EngineError("project_file_generation_conflict", "The project changed while reviewing the original.")
                         return {"kind": "sciplot_project_file_append", "version": 1, "project_id": session.project_id,
                                 "generation": generation, **prepared}
-                    document = _seal(store, snapshot, key, _admit_project_figure(prepared), capabilities, read_path=read_path)
+                    admitted = _admit_project_figure(prepared, reviewed_dma=named and request["rule_id"] == DMA_TEMPERATURE_RULE_ID)
+                    document = _seal(store, snapshot, key, admitted, capabilities, read_path=read_path)
             else:
                 document = _seal(store, snapshot, key, request, capabilities)
             generation = store.snapshot()["generation"]

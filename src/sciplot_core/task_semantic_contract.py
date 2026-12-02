@@ -1,6 +1,7 @@
 """Small semantic creation intents; scientific documents retain their existing authority."""
 from typing import Any
 
+from sciplot_core.dma_temperature_contract import DMA_TEMPERATURE_RULE_ID
 from sciplot_core.plot_document.schema import PROJECT_FILE_RULES, closed, figure_formats_schema
 
 
@@ -71,6 +72,10 @@ def archive_task_target(request: dict[str, Any]) -> str | None:
     return request.get("project_file") or request.get("append_to")
 
 
+def is_dma_archive_request(request: dict[str, Any]) -> bool:
+    return bool(archive_task_target(request) and request.get("intent", {}).get("rule_id") == DMA_TEMPERATURE_RULE_ID)
+
+
 def semantic_request_schema() -> dict[str, Any]:
     from sciplot_core.task_scientific_presentation import presentation_requirement_properties
 
@@ -86,18 +91,33 @@ def semantic_request_schema() -> dict[str, Any]:
                                  "description": "Append an independent supported scientific curve to an existing .sciplot. Save only; does not export."},
                    "expected_generation": {"type": "string", "minLength": 1,
                                             "description": "Generation read from project_open for the existing .sciplot file."},
+                   "expected_project_id": {"type": "string", "minLength": 1},
                    "choose_columns": {"const": True, "description": "Ask which exact observed FTIR blocks to overlay before creating a plot."},
                    "task_dir": {"type": "string", "minLength": 1, "deprecated": True}},
                   ["version", "action", "sources", "intent"])
     schema["dependentRequired"] = {"append_to": ["expected_generation"], "expected_generation": ["append_to"]}
     incompatible = [{"required": [key]} for key in ("out", "formats")]
+    dma_intent = {"required": ["rule_id"], "properties": {"rule_id": {"const": DMA_TEMPERATURE_RULE_ID}}}
+    dma_scope = {"if": {"properties": {"intent": dma_intent}}, "then": {
+        "properties": {"sources": {"maxItems": 1}, "intent": {
+            "properties": {
+                "x": {"properties": {"quantity": {"const": "temperature"}, "unit": {"enum": ["C", "°C"]},
+                                      "scale": {"const": "linear"}, "source_unit": False}},
+                "y": {"properties": {"quantity": {"const": "storage_modulus"}, "unit": {"const": "MPa"},
+                                      "scale": {"const": "linear"}, "source_unit": False, "quantity_members": False}},
+                "secondary_y": False, "curve_bindings": False, "stages": False,
+                "display": {"properties": {"interpolation": False}},
+            }}},
+        "dependentRequired": {"append_to": ["expected_project_id"]},
+    }}
     save_only = {
         "not": {"anyOf": incompatible},
-        "properties": {"intent": {"properties": {"rule_id": {"enum": list(PROJECT_FILE_RULES)}}}},
+        "properties": {"intent": {"properties": {"rule_id": {"enum": [*PROJECT_FILE_RULES, DMA_TEMPERATURE_RULE_ID]}}}},
+        "allOf": [dma_scope],
     }
     schema["dependentSchemas"] = {"append_to": save_only, "project_file": {
         **save_only, "not": {"anyOf": [*incompatible, {"required": ["append_to"]}]},
-    }, "choose_columns": {
+    }, "expected_project_id": {"required": ["append_to"], "properties": {"intent": dma_intent}}, "choose_columns": {
         "required": ["curve_display"],
         "properties": {"sources": {"maxItems": 1}, "curve_display": {"const": "raw_overlay"}, "intent": {
             "required": ["rule_id"],

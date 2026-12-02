@@ -8,6 +8,7 @@ from typing import Any
 from sciplot_core.data_mapping.original_tables import (
     _source_table_catalog, observed_table_snapshot, original_rows, read_original_table,
 )
+from sciplot_core.dma_temperature_contract import DMA_TEMPERATURE_RULE_ID
 from sciplot_core.plot_document.schema import IDENTIFIER, closed
 from sciplot_core.plot_document.validation import validate_wire
 from sciplot_core.plot_engine.append_source_regions import append_source_candidates
@@ -31,11 +32,14 @@ def project_file_sources_schema() -> dict[str, Any]:
     window = closed({**bounds, "column_start": lower, "column_end": upper}, list(bounds))
     window["dependentRequired"] = {"column_start": ["column_end"], "column_end": ["column_start"]}
     generation = {"type": "string", "pattern": "^(?:[0-9a-f]{32}|[0-9a-f]{64})$"}
-    group = closed({**table, "expected_project_id": IDENTIFIER, "expected_generation": generation,
-                    "windows": {"type": "array", "minItems": 1, "maxItems": 3, "items": window}})
+    dma = {"rule_id": {"const": DMA_TEMPERATURE_RULE_ID}}
+    guarded = {**table, "expected_project_id": IDENTIFIER, "expected_generation": generation,
+               "windows": {"type": "array", "minItems": 1, "maxItems": 3, "items": window}}
+    group = closed({**guarded, **dma}, list(guarded))
     return {"oneOf": [closed({}, []), closed(identity, list(identity)),
                       closed({**identity, "usage": {"const": True}}),
-                      closed(table, list(table)), closed({**table, **bounds}, [*table, *bounds]), group]}
+                      closed(table, list(table)), closed({**table, **dma}),
+                      closed({**table, **bounds}, [*table, *bounds]), group]}
 
 
 def _sources(session: ProjectFileSession) -> dict[str, Any]:
@@ -89,6 +93,22 @@ def _project_windows(literal: Path, version: str, read_path: Path, table: dict[s
              "rows": original_rows(frame.iloc[:, first:last], list(range(start, end))),
              "preview_truncated": end - start != len(frame) or last - first != frame.shape[1]}
             for start, end, first, last in ranges]
+
+
+def _dma_append_blocks(literal: Path, read_path: Path, version: str, sheet: str | None) -> list[dict[str, Any]]:
+    from sciplot_core.source_inspection.semantic_evidence import inspect_semantic_tables
+
+    observed = inspect_semantic_tables(literal, rule_id=DMA_TEMPERATURE_RULE_ID, sheets=[sheet], read_path=read_path)
+    if observed["sha256"] != version:
+        raise EngineError("project_file_source_changed", "The sealed original changed during DMA source observation.")
+    return [{"candidate_id": table["candidate_id"], "block_id": block["block_id"],
+             "table_selection": block["table_selection"], "sample": block.get("sample"),
+             "measurement": block["dma_temperature_measurement"],
+             "columns": [{"index": column["column_index"], "header": column["header"],
+                          "unit": column["unit"], "quantity": column["quantity"],
+                          "sample": block.get("sample"), "metadata_conflicts": []}
+                         for column in block["columns"]]}
+            for table in observed["candidates"] for block in table["blocks"]]
 
 
 @with_table_reads
@@ -146,6 +166,9 @@ def inspect_project_file_sources(path: Path, request: dict[str, Any]) -> dict[st
                 frame = read_original_table(literal, sheet, version, read_path=read_path)
                 table = {**table, "rows": original_rows(frame.iloc[:, :_MAX_COLUMNS], list(range(start, end))),
                          "preview_truncated": (end - start != len(frame) or frame.shape[1] > _MAX_COLUMNS)}
+            if "rule_id" in request:
+                return {**result, "table": table, "rule_id": DMA_TEMPERATURE_RULE_ID,
+                        "blocks": _dma_append_blocks(literal, read_path, version, sheet)}
             try:
                 blocks = append_source_candidates(snapshot, read_path=read_path)
             except SourceInputError as exc:

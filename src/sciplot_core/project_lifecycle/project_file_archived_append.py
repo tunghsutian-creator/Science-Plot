@@ -2,6 +2,7 @@
 from pathlib import Path
 from typing import Any
 
+from sciplot_core.dma_temperature_contract import DMA_TEMPERATURE_RULE_ID
 from sciplot_core.plot_document.schema import DIGEST, IDENTIFIER, closed
 from sciplot_core.task_semantic_contract import validate_intent
 from sciplot_core.source_tables.read_session import table_read_session
@@ -29,12 +30,12 @@ def legacy_archived_append_schema() -> dict[str, Any]:
 def named_archived_append_schema() -> dict[str, Any]:
     fields = {"idempotency_key": _KEY, "archived_source": closed(_SOURCE), "expected_project_id": IDENTIFIER,
               "mode": {"enum": ["plan", "apply", "lookup"]}, "approval_id": DIGEST,
-              "rule_id": {"enum": ["dsc_curve", "ftir_spectrum"]},
+              "rule_id": {"enum": ["dsc_curve", "ftir_spectrum", DMA_TEMPERATURE_RULE_ID]},
               "blocks": {"type": "array", "minItems": 1, "maxItems": 32, "uniqueItems": True,
                          "items": closed({**_BLOCK, "x_column_index": _COLUMN, "y_column_index": _COLUMN})},
               "x": closed({"quantity": {"enum": ["temperature", "wavenumber"]}, "unit": _UNIT,
                            "direction": {"enum": ["ascending", "descending"]}}, ["quantity"]),
-              "y": closed({"quantity": {"enum": ["heat_flow", "absorbance", "transmittance"]},
+              "y": closed({"quantity": {"enum": ["heat_flow", "absorbance", "transmittance", "storage_modulus"]},
                            "unit": _UNIT}, ["quantity"])}
     return {**closed(fields, [key for key in fields if key != "approval_id"]), "allOf": [
         {"if": {"properties": {"mode": {"const": "plan"}}},
@@ -44,7 +45,12 @@ def named_archived_append_schema() -> dict[str, Any]:
                   "required": ["direction"]},
             "y": {"properties": {"quantity": {"enum": ["absorbance", "transmittance"]}}}}},
          "else": {"properties": {"x": {"properties": {"quantity": {"const": "temperature"}}},
-                                 "y": {"properties": {"quantity": {"const": "heat_flow"}}}}}},
+                                 "y": {"properties": {"quantity": {"enum": ["heat_flow", "storage_modulus"]}}}}}},
+        {"if": {"properties": {"rule_id": {"const": "dsc_curve"}}},
+         "then": {"properties": {"y": {"properties": {"quantity": {"const": "heat_flow"}}}}}},
+        {"if": {"properties": {"rule_id": {"const": DMA_TEMPERATURE_RULE_ID}}},
+         "then": {"properties": {"x": {"properties": {"unit": {"enum": ["C", "°C"]}}},
+                                 "y": {"properties": {"quantity": {"const": "storage_modulus"}, "unit": {"const": "MPa"}}}}}},
     ]}
 
 
@@ -124,6 +130,10 @@ def named_archived_selection(request: dict[str, Any], *, literal: Path, read_pat
                            "coordinates": {role: {field: values[field] for field in
                                ("column_index", "header", "quantity", "source_unit", "unit")}
                                for role, values in coords.items()}})
+        if intent["rule_id"] == DMA_TEMPERATURE_RULE_ID:
+            from sciplot_core.task_dma_archive_review import dma_block_records
+
+            blocks = dma_block_records(plan)
         base = {key: value for key, value in request.items() if key not in {"mode", "approval_id"}}
         apply = {**base, "mode": "apply", "approval_id": digest([generation, base, blocks])}
         if request["mode"] == "plan":
