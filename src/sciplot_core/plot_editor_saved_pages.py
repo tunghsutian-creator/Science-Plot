@@ -81,6 +81,7 @@ class SavedPageActions:
             if not picture.loadFromData(raw, "PNG"):
                 raise ValueError("无法显示实际保存版面。")
             self.image.setPixmap(picture)
+            self.image.resize(picture.size())
         except (OSError, ValueError, RuntimeError, SubprocessError) as exc:
             dialog._show_failure(exc)
             return

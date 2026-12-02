@@ -88,6 +88,7 @@ def test_saved_page_qt_fork_then_exact_preview_and_delivery(manuscript, tmp_path
         click(actions.preview)
         assert actions.view.currentIndex() == 1 and not actions.image.pixmap().isNull(), editor.status.text()
         assert "使用当前匹配来源" in editor.status.text()
+        first_image = actions.image.pixmap().toImage()
         assert (archive.read_bytes(), archive.stat().st_ino) == before and not commits
         click(actions.preview)
         assert actions.view.currentIndex() == 0
@@ -119,6 +120,7 @@ def test_saved_page_qt_fork_then_exact_preview_and_delivery(manuscript, tmp_path
         click(actions.preview)
         assert actions.view.currentIndex() == 1 and not actions.image.pixmap().isNull(), editor.status.text()
         assert "按版面保存的原图修订" in editor.status.text() and "未修改项目" in editor.status.text()
+        assert first_image == actions.image.pixmap().toImage()
         assert (archive.read_bytes(), archive.stat().st_ino) == stale and len(commits) == 2
 
         def choose_source_data(_title, fields):
@@ -169,6 +171,16 @@ def test_saved_page_qt_fork_then_exact_preview_and_delivery(manuscript, tmp_path
         assert not actual.isNull() and actions.image.pixmap().toImage() == actual.toImage()
         assert not {"review_id", "apply_request"}.intersection(cli)
         assert (archive.read_bytes(), archive.stat().st_ino) == stale and len(commits) == 2
+
+        # A real competing write after the Qt selection must not publish old authority implicitly.
+        compose(common | {"action": "archive-apply", "page_id": copy["page_id"], "expected_revision": 0,
+                          "operations": [{"op": "set_label", "id": copy["panels"][0]["id"], "label": "Other page edit"}]})
+        after_competitor = archive.read_bytes(), archive.stat().st_ino
+        blocked = tmp_path / "Do not install a stale selection"
+        monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", lambda *_args, **_kw: (str(blocked), ""))
+        click(actions.export)
+        assert not blocked.exists() and "未导出" in editor.status.text()
+        assert (archive.read_bytes(), archive.stat().st_ino) == after_competitor and len(commits) == 3
     finally:
         editor.close()
         parent.close()
