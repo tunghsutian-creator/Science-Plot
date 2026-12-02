@@ -1,6 +1,7 @@
 """Reuse only the exact audit already performed within one managed preview."""
 
 from collections import Counter
+from contextlib import contextmanager, nullcontext
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -33,12 +34,20 @@ def test_render_returns_the_actual_passed_scientific_audit(tmp_path, monkeypatch
     compiler = ManagedVeuszCompiler(warm=False)
     inspected = _inspection(document)
     original = deepcopy(inspected)
-    monkeypatch.setattr(compiler, "inspect_ir", lambda *_: inspected)
-    monkeypatch.setattr(compiler, "_run", lambda _: {
-        "document": {"sha256": file_sha256(document)}, "preview": {"path": "preview.png"}})
+    ir = managed_ir()
+    preview = tmp_path / "preview.png"
+    calls = []
 
-    rendered = compiler.render_ir(managed_ir(), document, tmp_path / "preview.png")
+    def inspect_then_render(arguments):
+        calls.append(arguments)
+        preview.write_bytes(b"same native preview")
+        return {**inspected, "ir_hash": ir["ir_hash"], "preview": {"path": str(preview)}}
 
+    monkeypatch.setattr(compiler, "_run", inspect_then_render)
+    rendered = compiler.render_ir(ir, document, preview)
+    assert len(calls) == 1 and calls[0][0] == "inspect-plot-ir"
+    assert calls[0][2:] == [str(document), "--preview", str(preview)]
+    assert rendered["document"] == {"path": str(document), "sha256": file_sha256(document)}
     assert rendered["scientific_audit"] == inspected["scientific_audit"]
     assert rendered["publication_qa"] == inspected["publication_qa"]
     assert inspected == original
@@ -150,11 +159,28 @@ def test_failed_exact_science_or_publication_audit_never_renders(tmp_path, monke
         inspected["scientific_audit"]["status"] = "failed"
     else:
         inspected["publication_qa"] = {"status": "failed", "hard": [{"code": "text_outside_frame"}]}
-    monkeypatch.setattr(compiler, "inspect_ir", lambda *_: inspected)
-    monkeypatch.setattr(compiler, "_run", lambda _: pytest.fail("A failed audit must not render a preview"))
+    from sciplot_core.veusz_worker import managed
 
+    ir = managed_ir()
+    observed = {"opens": 0}
+    monkeypatch.setattr(managed, "fresh_document", lambda _: nullcontext(object()))
+
+    @contextmanager
+    def reopen(path):
+        assert path == document
+        observed["opens"] += 1
+        yield object()
+
+    monkeypatch.setattr(managed, "loaded_native_document", reopen)
+    monkeypatch.setattr(managed, "native_state", lambda _: {})
+    monkeypatch.setattr(managed, "_inspect_loaded", lambda *_: {**inspected, "ir_hash": ir["ir_hash"]})
+    monkeypatch.setattr(managed, "_preview", lambda *_: pytest.fail("A failed audit must not paint"))
+    monkeypatch.setattr(compiler, "_run", lambda argv: managed.inspect_plot_ir(
+        Path(argv[1]), Path(argv[2]), preview=Path(argv[4])))
+    output = tmp_path / "preview.png"
     with pytest.raises(DocumentError) as error:
-        compiler.render_ir(managed_ir(), document, tmp_path / "preview.png")
+        compiler.render_ir(ir, document, output)
+    assert not output.exists() and observed["opens"] == 1
     assert error.value.reason_code == code
 
 
@@ -164,17 +190,19 @@ def test_reused_audit_cannot_bless_native_or_preview_identity_drift(tmp_path, mo
     document.write_bytes(b"audited candidate")
     compiler = ManagedVeuszCompiler(warm=False)
     inspected = _inspection(document)
-    monkeypatch.setattr(compiler, "inspect_ir", lambda *_: inspected)
+    ir = managed_ir()
 
     def raced_preview(_):
         if mutation == "native_bytes":
             document.write_bytes(b"independently changed candidate")
-        return {"document": {"sha256": inspected["document_sha256"] if mutation == "native_bytes" else "0" * 64},
+        return {**inspected, "ir_hash": ir["ir_hash"],
+                "document_sha256": inspected["document_sha256"] if mutation == "native_bytes" else "0" * 64,
                 "preview": {"path": "preview.png"}}
 
     monkeypatch.setattr(compiler, "_run", raced_preview)
-    with pytest.raises(ValueError, match="changed between audit and preview"):
-        compiler.render_ir(managed_ir(), document, tmp_path / "preview.png")
+    with pytest.raises(ValueError, match="changed during audited preview"):
+        compiler.render_ir(ir, document, tmp_path / "preview.png")
+
 
 
 @pytest.mark.comprehensive

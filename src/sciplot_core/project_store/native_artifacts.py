@@ -71,7 +71,8 @@ def _argument(argv: list[str], role: str, output: bool) -> Path:
         ("audit-spec-data", "document", False): 1,
         ("inspect-document-state", "document", False): 1,
         ("validate-document-settings", "document", False): 1}
-    options = {("compile-plot-ir", "preview", True): "--preview", ("preview-document", "out", True): "--out",
+    options = {("compile-plot-ir", "preview", True): "--preview", ("inspect-plot-ir", "preview", True): "--preview",
+        ("preview-document", "out", True): "--out",
         ("validate-document-settings", "changes", False): "--changes"}
     key = (command, role, output)
     if key in positional:
@@ -177,8 +178,12 @@ def bound_native_artifacts(value: Any, argv: list[str], resolver: ProjectSourceR
             if resolver is None:
                 raise ProjectStoreError("Native metadata witnesses require their explicit project generation.")
             inputs, outputs = artifact_payload(value)
+            inspect_preview = len(argv) == 5 and argv[3] == "--preview"
+            if argv[:1] == ["inspect-plot-ir"] and len(argv) != 3 and not inspect_preview:
+                raise ProjectStoreError("A native inspection requires exact IR and document arguments, plus one optional preview.")
             required = {"compile-plot-ir": ({"ir"}, {"document", "preview"}),
-                "inspect-plot-ir": ({"ir", "document"}, set()), "preview-document": ({"document"}, {"out"}),
+                "inspect-plot-ir": ({"ir", "document"}, {"preview"} if inspect_preview else set()),
+                "preview-document": ({"document"}, {"out"}),
                 "export-document": ({"document"}, set()), "inspect-document-state": ({"document"}, set())}
             required["audit-spec-data"] = ({"document"}, set())
             required["validate-document-settings"] = ({"document", "changes"}, set())

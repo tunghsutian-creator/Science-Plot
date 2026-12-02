@@ -20,6 +20,11 @@ def test_native_figure_rebuild_and_qa(tmp_path):
         exported = compiler.export_ir(ir, Path(result["document"]), tmp_path / "artifacts/exports")
         assert exported["ready_to_use"]
         pixels = Path(result["preview"]["path"]).read_bytes()
+        warm = compiler.render_ir(ir, Path(result["document"]), tmp_path / "warm/preview.png")
+        assert warm["publication_qa"] == result["publication_qa"]
+        assert warm["scientific_audit"] == result["scientific_audit"]
+        assert warm["native_state_hash"] == result["native_state_hash"]
+        assert Path(warm["preview"]["path"]).read_bytes() == pixels
         shutil.rmtree(tmp_path / "artifacts")
         rebuilt = compiler.compile_ir(ir, tmp_path / "artifacts")
         assert rebuilt["scientific_audit"] == result["scientific_audit"]

@@ -7,6 +7,7 @@ import sys
 
 import pytest
 
+from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.foundation.source_locations import resolve_source_path, selected_source_resolver, source_location_scope
 from sciplot_core.project_store import ProjectConflict, ProjectStoreError
 from sciplot_core.project_store.io import sha
@@ -57,6 +58,30 @@ def test_cli_resolves_only_exact_metadata_roles_preserving_sources_and_project_h
     with project_runtime(store), native_artifact_runtime(argv, inputs=inputs, outputs=outputs):
         assert cli._execute(argv) == 0
     assert calls == [(ir, document, preview)] and store.snapshot() == before
+
+    output = preview.with_name("warm.png")
+    warm_argv = ["inspect-plot-ir", str(ir), str(document), "--preview", str(output)]
+    document_input = NativeArtifactInput(
+        "document", document, file_sha256(document), document.stat().st_mode & 0o777)
+    warm_inputs = (*inputs, document_input)
+    warm_outputs = (NativeArtifactOutput("preview", output),)
+
+    def preview_exact(actual_ir, actual_document, *, preview):
+        assert (actual_ir, actual_document, preview) == (ir, document, output)
+        preview.write_bytes(b"same native placeholder")
+        return {"status": "unchanged"}
+
+    monkeypatch.setattr(managed, "inspect_plot_ir", preview_exact)
+    with project_runtime(store):
+        with pytest.raises(ProjectStoreError, match="complete closed"):
+            with native_artifact_runtime(warm_argv, inputs=warm_inputs):
+                pytest.fail("An audited preview requires an explicit destination witness")
+        with pytest.raises(ProjectStoreError, match="exact IR and document"):
+            with native_artifact_runtime([*warm_argv[:3], f"--preview={output}"], inputs=warm_inputs):
+                pytest.fail("An alternate argv spelling cannot omit the destination witness")
+        with native_artifact_runtime(warm_argv, inputs=warm_inputs, outputs=warm_outputs):
+            assert cli._execute(warm_argv) == 0
+    assert output.read_bytes() == b"same native placeholder" and store.snapshot() == before
     with project_runtime(store), pytest.raises((ProjectStoreError, ProjectConflict)):
         resolve_native_artifact(ir, role="ir")
     assert selected_source_resolver() is None

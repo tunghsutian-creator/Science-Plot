@@ -85,7 +85,9 @@ def _copy_tree(source: Path, target: Path) -> None:
     )
 
 
-def copy_runtime(repo: Path, resources: Path) -> tuple[dict[Path, Path], list[dict[str, str]]]:
+def copy_runtime(
+    repo: Path, resources: Path, *, installed: importlib.metadata.Distribution,
+) -> tuple[dict[Path, Path], list[dict[str, str]]]:
     """Return original-to-bundled roots for native dependency relocation."""
     runtime = resources / "runtime"
     version = f"python{sys.version_info.major}.{sys.version_info.minor}"
@@ -126,10 +128,9 @@ def copy_runtime(repo: Path, resources: Path) -> tuple[dict[Path, Path], list[di
                 shutil.copy2(source, target)
             roots[source.resolve()] = target
     trim_unused_qt(site)
-    own_distribution = importlib.metadata.distribution("sciplot-core")
-    for file in own_distribution.files or ():
+    for file in installed.files or ():
         if file.parts and file.parts[0].endswith(".dist-info"):
-            metadata = Path(own_distribution.locate_file(file.parts[0]))
+            metadata = Path(installed.locate_file(file.parts[0]))
             _copy_tree(metadata, site / metadata.name)
             break
     remove_install_location_metadata(site)

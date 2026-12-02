@@ -102,11 +102,21 @@ def test_serial_requests_cannot_mix_responses_from_concurrent_callers(worker):
     assert len({json.loads(result.stdout)["pid"] for result in results}) == 1
 
 
-def test_recycling_bounds_process_lifetime(worker):
+def test_recycling_bounds_process_lifetime(worker, monkeypatch):
     worker.max_requests = 2
+    observations = []
+
+    def identity():
+        observations.append("observed")
+        return "actual native identity"
+
+    monkeypatch.setattr(session, "current_identity", identity)
     first = worker.run(command())
+    assert len(observations) == 2
     worker.run(command())
+    assert len(observations) == 4
     third = worker.run(command())
+    assert len(observations) == 6
     assert json.loads(first.stdout)["pid"] != json.loads(third.stdout)["pid"] and worker.starts == 2
 
 
@@ -261,7 +271,7 @@ def test_source_identity_hashes_bytes_even_when_size_and_mtime_are_preserved(tmp
 
 
 def test_change_during_native_execution_invalidates_successful_response(worker, monkeypatch):
-    identities = iter(["first", "first", "changed"])
+    identities = iter(["first", "changed"])
     monkeypatch.setattr(session, "current_identity", lambda: next(identities))
     with pytest.raises(NativeRuntimeChanged):
         worker.run(command())

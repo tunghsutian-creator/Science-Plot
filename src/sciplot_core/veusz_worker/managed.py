@@ -109,16 +109,30 @@ def compile_plot_ir(ir_path: Path, document: Path, preview: Path) -> dict[str, A
             "preview": image, **({"publication_qa": result["publication_qa"]} if "publication_qa" in result else {})}
 
 
-def inspect_plot_ir(ir_path: Path, document: Path) -> dict[str, Any]:
-    ir, _ = _read_ir(ir_path)
-    with fresh_document(ir) as expected:
-        return _inspect_saved(ir, document, native_state(expected))
-
-
-def _inspect_saved(ir: dict[str, Any], document: Path, reference: dict[str, Any]) -> dict[str, Any]:
+def inspect_plot_ir(ir_path: Path, document: Path, *, preview: Path | None = None) -> dict[str, Any]:
+    if preview is not None:
+        destination = preview.resolve()
+        if destination in {ir_path.resolve(), document.resolve()}:
+            raise ValueError("A managed preview cannot replace its source document or IR.")
+        if destination.suffix.lower() != ".png":
+            raise ValueError("The preview output must be a PNG file.")
+    ir, ir_sha256 = _read_ir(ir_path)
     before = file_sha256(document)
-    with loaded_native_document(document) as actual:
-        return _inspect_loaded(ir, document, reference, actual, before)
+    with fresh_document(ir) as expected:
+        reference = native_state(expected)
+        with loaded_native_document(document) as actual:
+            result = _inspect_loaded(ir, document, reference, actual, before)
+            if (preview is None or result["status"] != "unchanged" or result["scientific_audit"]["status"] != "passed"
+                    or result.get("publication_qa", {}).get("status", "passed") != "passed"):
+                return result
+            preview.parent.mkdir(parents=True, exist_ok=True)
+            with TemporaryDirectory(prefix=".sciplot-preview-", dir=preview.parent) as staging:
+                candidate = Path(staging) / "preview.png"
+                image = _preview(actual, candidate)
+                if file_sha256(document) != before or file_sha256(ir_path) != ir_sha256:
+                    raise ValueError("Managed native document or IR changed during audited preview.")
+                os.replace(candidate, preview)
+            return {**result, "preview": {**image, "path": str(preview)}}
 
 
 def _inspect_loaded(ir: dict[str, Any], document: Path, reference: dict[str, Any],

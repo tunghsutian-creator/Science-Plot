@@ -70,8 +70,9 @@ class PersistentWorker:
             raise NativeWorkerDisconnected("The native worker session has been closed.")
         if self._process is not None and (self._process.poll() is not None or self._completed >= self.max_requests):
             self._stop(graceful=True)
+        observed = self.require_current_runtime()
         if self._process is None:
-            self._runtime_identity = self.require_current_runtime()
+            self._runtime_identity = observed
             self._stderr = tempfile.TemporaryFile()
             self._process = subprocess.Popen(self.worker_command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                 stderr=self._stderr, env=veusz_worker_environment(), bufsize=0)
@@ -133,7 +134,6 @@ class PersistentWorker:
         if not self._lock.acquire(timeout=timeout):
             raise subprocess.TimeoutExpired(command, timeout)
         try:
-            self.require_current_runtime()
             process = self._start()
             assert process.stdin is not None and process.stdout is not None
             pending = memoryview(encoded)

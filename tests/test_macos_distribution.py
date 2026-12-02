@@ -428,3 +428,27 @@ def test_build_refuses_a_checkout_without_compiled_veusz_helpers(
     with pytest.raises(RuntimeError, match="Missing compiled Veusz helpers: qtloops"):
         build_app(repo, output)
     assert not output.exists()
+
+
+def test_build_refuses_metadata_version_mismatch_before_creating_app(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from distribution.macos import build
+
+    helpers = tmp_path / "third_party/veusz/veusz/helpers"
+    helpers.mkdir(parents=True)
+    for name in ("qtloops", "qtmml", "recordpaint", "threed", "_nc_cntr"):
+        (helpers / (name + build.EXTENSION_SUFFIXES[0])).touch()
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "sciplot-core"\nversion = "0.2.0"\n')
+
+    def stale_metadata(name):
+        assert name == "sciplot-core"
+        return SimpleNamespace(version="0.1.0")
+
+    monkeypatch.setattr(build.sys, "platform", "darwin")
+    monkeypatch.setattr(build.shutil, "which", lambda tool: tool)
+    monkeypatch.setattr(build, "distribution", stale_metadata)
+    output = tmp_path / "SciPlot.app"
+    with pytest.raises(RuntimeError, match=r"metadata is 0\.1\.0, but the build source is 0\.2\.0"):
+        build_app(tmp_path, output)
+    assert not output.exists()

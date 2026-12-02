@@ -119,6 +119,7 @@ def _build_parser() -> argparse.ArgumentParser:
     managed_inspect = subparsers.add_parser("inspect-plot-ir")
     managed_inspect.add_argument("ir", type=Path)
     managed_inspect.add_argument("document", type=Path)
+    managed_inspect.add_argument("--preview", type=Path)
     return parser
 
 
@@ -149,7 +150,7 @@ def _execute(argv: list[str] | None = None) -> int:
                     setattr(args, name, resolve_runtime_output_path(value))
             else:
                 setattr(args, name, resolve_native_artifact(value, role=name))
-    if args.command == "compile-plot-ir":
+    if args.command in {"compile-plot-ir", "inspect-plot-ir"} and args.preview is not None:
         args.preview = resolve_native_artifact(args.preview, role="preview", output=True)
     elif args.command == "preview-document":
         args.out = resolve_native_artifact(args.out, role="out", output=True)
@@ -166,7 +167,7 @@ def _execute(argv: list[str] | None = None) -> int:
     elif args.command == "inspect-plot-ir":
         from sciplot_core.veusz_worker.managed import inspect_plot_ir
 
-        payload = inspect_plot_ir(args.ir, args.document)
+        payload = inspect_plot_ir(args.ir, args.document, preview=args.preview)
     elif args.command == "export":
         payload = export_request(args.request, formats=_split_formats(args.formats))
     elif args.command == "export-document":

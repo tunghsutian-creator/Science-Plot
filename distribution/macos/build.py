@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import argparse
 import json
+from importlib.metadata import distribution
 import platform
 import shutil
 import sys
 import tomllib
 from importlib.machinery import EXTENSION_SUFFIXES
 from pathlib import Path
+from packaging.version import Version
 
 from distribution.macos.entrypoints import compile_finder_launcher, write_entrypoints
 from distribution.macos.macho import Relocator, audit_runtime
@@ -36,11 +38,18 @@ def build_app(repo: Path, output: Path) -> Path:
             f"Missing compiled Veusz helpers: {', '.join(missing)}. "
             f"Build them for this Python and Qt runtime before packaging: {helpers}"
         )
+    project = tomllib.loads((repo / "pyproject.toml").read_text())["project"]
+    installed = distribution(project["name"])
+    if Version(installed.version) != Version(project["version"]):
+        raise RuntimeError(
+            f"Installed {project['name']} metadata is {installed.version}, "
+            f"but the build source is {project['version']}. Use a matching build environment."
+        )
     resources = output / "Contents/Resources"
     resources.mkdir(parents=True)
     before = source_snapshot(repo)
     print("Copying the interpreter, application and installed runtime dependencies…", flush=True)
-    roots, inventory = copy_runtime(repo, resources)
+    roots, inventory = copy_runtime(repo, resources, installed=installed)
     shutil.copytree(repo / "distribution/macos", resources / "distribution-source", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     shutil.copy2(repo / "distribution/macos/welcome.py", resources / "welcome.py")
     if source_snapshot(repo) != before:
@@ -59,7 +68,6 @@ def build_app(repo: Path, output: Path) -> Path:
         if file_hash(copied) != expected:
             raise RuntimeError(f"Copied source does not match the build snapshot: {relative}")
     version = f"{sys.version_info.major}.{sys.version_info.minor}"
-    project = tomllib.loads((repo / "pyproject.toml").read_text())["project"]
     write_entrypoints(output, version, app_version=project["version"])
     compile_finder_launcher(output)
     print("Closing and relocating native dependencies…", flush=True)

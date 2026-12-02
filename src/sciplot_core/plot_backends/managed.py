@@ -104,18 +104,21 @@ class ManagedVeuszCompiler:
                                      result["preview"]["path"]: result["preview"]["sha256"]}
         return result
 
-    def inspect_ir(self, ir: dict[str, Any], document: Path) -> dict[str, Any]:
+    def inspect_ir(self, ir: dict[str, Any], document: Path, *, preview: Path | None = None) -> dict[str, Any]:
         document = document.expanduser().resolve()
         ir_path = self._write_ir(ir, document.parent)
         arguments = ["inspect-plot-ir", str(ir_path), str(document)]
-        with artifact_scope(arguments, inputs={"ir": ir_path, "document": document}):
+        if preview is not None:
+            arguments.extend(("--preview", str(preview)))
+        with artifact_scope(arguments, inputs={"ir": ir_path, "document": document},
+                            outputs={"preview": preview} if preview is not None else None):
             result = self._run(arguments)
         if result["ir_hash"] != ir["ir_hash"]:
             raise ValueError("Managed inspection response does not match its requested IR identity.")
         return result
 
-    def _require_exact(self, ir: dict[str, Any], document: Path) -> dict[str, Any]:
-        result = self.inspect_ir(ir, document)
+    def _require_exact(self, ir: dict[str, Any], document: Path, *, preview: Path | None = None) -> dict[str, Any]:
+        result = self.inspect_ir(ir, document, preview=preview)
         if result["status"] != "unchanged" or result["scientific_audit"]["status"] != "passed":
             error = DocumentError("external_mutation", "Managed native artifact differs from its canonical PlotIR.")
             error.repair = {"action": "inspect_external_mutation", "opaque_native_change": result["opaque_native_change"]}
@@ -124,9 +127,6 @@ class ManagedVeuszCompiler:
             raise DocumentError("publication_qa_failed", "Managed Figure fails deterministic native publication QA.",
                                 issues=result["publication_qa"].get("hard", []))
         return result
-
-    def audit_ir(self, ir: dict[str, Any], document: Path) -> dict[str, Any]:
-        return dict(self._require_exact(ir, document)["scientific_audit"])
 
     def export_ir(self, ir: dict[str, Any], document: Path, output: Path, *,
                   formats: tuple[str, ...] = ("pdf", "tiff_300")) -> dict[str, Any]:
@@ -155,16 +155,14 @@ class ManagedVeuszCompiler:
                 **({"publication_qa": before["publication_qa"]} if "publication_qa" in before else {})}
 
     def render_ir(self, ir: dict[str, Any], document: Path, output: Path) -> dict[str, Any]:
-        before = self._require_exact(ir, document)
-        output = output.expanduser().resolve()
+        document, output = document.expanduser().resolve(), output.expanduser().resolve()
         output.parent.mkdir(parents=True, exist_ok=True)
-        arguments = ["preview-document", str(document), "--out", str(output)]
-        with artifact_scope(arguments, inputs={"document": document}, outputs={"out": output}):
-            result = self._run(arguments)
-        if (result["document"]["sha256"] != before["document_sha256"]
-                or file_sha256(document) != before["document_sha256"]):
-            raise ValueError("Managed native artifact changed between audit and preview.")
-        return {**result, "scientific_audit": before["scientific_audit"],
-                **({"native_state_hash": before["native_state_hash"], "compiler_identity": compiler_identity()}
-                   if "native_state_hash" in before else {}),
-                **({"publication_qa": before["publication_qa"]} if "publication_qa" in before else {})}
+        audited = self._require_exact(ir, document, preview=output)
+        if file_sha256(document) != audited["document_sha256"]:
+            raise ValueError("Managed native artifact changed during audited preview.")
+        return {"kind": "sciplot_document_preview", "version": 1, "status": "passed",
+                "document": {"path": str(document), "sha256": audited["document_sha256"]},
+                "preview": audited["preview"], "scientific_audit": audited["scientific_audit"],
+                **({"native_state_hash": audited["native_state_hash"], "compiler_identity": compiler_identity()}
+                   if "native_state_hash" in audited else {}),
+                **({"publication_qa": audited["publication_qa"]} if "publication_qa" in audited else {})}
