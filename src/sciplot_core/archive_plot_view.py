@@ -33,14 +33,22 @@ class ArchiveNativeView:
     document: dict[str, Any]
     native: Path
     sha256: str
-    compiler: dict[str, str]
+    compiler: dict[str, str] | None
+
+    def _matches(self, path: Path, project_id: str, revision: RevisionToken, *, exact: bool = False) -> bool:
+        target = path.expanduser()
+        return (self.session.path == target.parent.resolve() / target.name and self.session.project_id == project_id
+                and RevisionToken.of(self.document) == revision and self.session.matches_path(target, exact=exact))
+
+    def require_current_observation(self, path: Path, project_id: str, revision: RevisionToken) -> None:
+        # This is the current-window identity fence, not a new archive read or an export/CAS witness.
+        if not self._matches(path, project_id, revision):
+            raise ValueError("当前图或项目已更改；请关闭检查窗口并重新读取。")
 
     def selected(self, path: Path, project_id: str, revision: RevisionToken) -> tuple[
         ProjectFileSession, AttachedProjectRepository, dict[str, Any],
     ] | None:
-        target = path.expanduser()
-        if (self.session.path != target.parent.resolve() / target.name or self.session.project_id != project_id
-                or RevisionToken.of(self.document) != revision or not self.session.matches_path(target, exact=True)):
+        if self.compiler is None or not self._matches(path, project_id, revision, exact=True):
             return None
         if file_sha256(self.native) != self.sha256:
             raise EngineError("managed_external_mutation", "The audited open native artifact changed.")
@@ -111,8 +119,8 @@ def archive_plot_view(service: PlotService, session: ProjectFileSession, figure_
             raise EngineError("project_file_view_unavailable", "The native view does not match the saved figure.")
     spec = figure_spec(document)
     compiler = build.get("compiler_identity")
-    view = (ArchiveNativeView(session, owner, document, native, build["document_sha256"], compiler)
-            if isinstance(compiler, dict) else None)
+    view = ArchiveNativeView(session, owner, document, native, build["document_sha256"],
+                             compiler if isinstance(compiler, dict) else None)
     ticks = {axis["id"]: {"mode": "automatic"} if axis.get("ticks_mode") == "automatic" else axis["ticks"]
              for view in spec["views"] for axis in view["axes"]}
     choices = figure_choices(session, entries, selected=document) if include_choices else []

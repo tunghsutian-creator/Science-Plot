@@ -1,6 +1,7 @@
 """Real GUI point/terminal inspection and independent Official Daily delivery."""
 
-from contextlib import suppress
+from contextlib import contextmanager, suppress
+from dataclasses import replace
 import csv
 from hashlib import sha256
 import os
@@ -25,8 +26,10 @@ def test_moved_frequency_editor_and_official_daily_publish_one_exact_report(tmp_
     from test_rheology_mean_suite_publication import _mean_input
 
     from sciplot_core.plot_editor import PlotEditor
+    from sciplot_core import plot_editor_frequency
     from sciplot_core.plot_editor_frequency import FrequencyInspector
     from sciplot_core.plot_protocol.paths import read_owner
+    from sciplot_core.project_lifecycle import project_file
 
     input_dir, sources = _mean_input(tmp_path)
     digests = [sha256(source.read_bytes()).hexdigest() for source in sources]
@@ -45,6 +48,33 @@ def test_moved_frequency_editor_and_official_daily_publish_one_exact_report(tmp_
     window = PlotEditor(archive, socket_path=None, timeout=75, figure_id="storage_modulus_vs_frequency")
     window.show()
     errors, selected = [], {}
+    held = window.summary["native_export_view"]
+    private_root = held.session.store.root
+    source_token = window.summary["revision_token"]
+    project_id = window.summary["project_id"]
+    with pytest.raises(ValueError, match="当前图或项目已更改"):
+        held.require_current_observation(archive, project_id, replace(source_token, scientific_hash="0" * 64))
+    with pytest.raises(ValueError, match="当前图或项目已更改"):
+        held.require_current_observation(archive, "other-project", source_token)
+    reader_calls, archive_opens = [], []
+    read_page, read_report = plot_editor_frequency.read_frequency_page, plot_editor_frequency.read_frequency_terminal
+    real_archive_open = project_file._regular_file
+
+    @contextmanager
+    def count_archive_open(*args, **kwargs):
+        archive_opens.append(args[0])
+        with real_archive_open(*args, **kwargs) as stream:
+            yield stream
+
+    def count_actual_page(session, owner, document, **selection):
+        assert session is held.session and document is held.document
+        reader_calls.append(("page", selection["point_start"], selection["page_size"]))
+        return read_page(session, owner, document, **selection)
+
+    def count_actual_report(session, owner, document, selector):
+        assert session is held.session and document is held.document
+        reader_calls.append(("terminal",))
+        return read_report(session, owner, document, selector)
     blocked, gui_delivery = tmp_path / "already exists", tmp_path / "GUI selected paper output"
     blocked.mkdir()
     (blocked / "do not overwrite").write_text("existing")
@@ -62,20 +92,30 @@ def test_moved_frequency_editor_and_official_daily_publish_one_exact_report(tmp_
         try:
             assert isinstance(dialog, FrequencyInspector)
             assert dialog.condition.count() == 3
-            dialog.condition.setCurrentIndex(choose_index(dialog.condition, "150"))
+            assert reader_calls == [("page", 0, 20)] and not archive_opens
+            next_condition = choose_index(dialog.condition, "150")
+            if dialog.condition.currentIndex() != next_condition:
+                dialog.condition.setCurrentIndex(next_condition)
+                assert reader_calls[-1] == ("page", 0, 20)
+            assert not archive_opens
             assert dialog.points.count() == 16, dialog.details.toPlainText()
             assert "n = 1" in dialog.details.toPlainText() and digests[0] in dialog.details.toPlainText()
             dialog.condition.setCurrentIndex(choose_index(dialog.condition, "210"))
+            before_point = list(reader_calls)
             dialog.points.setCurrentIndex(choose_index(dialog.points, "6.25"))
+            assert reader_calls == before_point and not archive_opens
             details = dialog.details.toPlainText()
             assert "565" in details and "n = 2" in details and all(digest in details for digest in digests), details
             assert all(f"原始列 {index}" in details for index in (3, 4)), details
             assert "原始行 25" in details and "rad/s" in details and "Pa" in details
             click(dialog.terminal)
+            assert reader_calls == [*before_point, ("terminal",)] and not archive_opens
             report = dialog.endpoint.toPlainText()
             assert "565" in report and "6.25" in report and "不是零频平台" in report, report
             selected["target"] = dialog.condition.currentData()
             selected["point_index"] = dialog.points.currentData()["point_index"]
+            # Publication performs its own exact byte/CAS checks; the counters above
+            # isolate current-session observations, not the separate export owner.
             click(dialog.export)
             assert "目标文件已存在" in dialog.notice.text() and list(blocked.iterdir()) == [blocked / "do not overwrite"]
             assert archive.read_bytes() == original_bytes
@@ -95,8 +135,12 @@ def test_moved_frequency_editor_and_official_daily_publish_one_exact_report(tmp_
         assert not window.viewer.pixmapitem.pixmap().isNull() and window.summary["figure_count"] == 4
         [menu] = [item.menu() for item in window.menuBar().actions() if item.text() == "频率扫描" and item.isVisible()]
         [action] = menu.actions()
-        QtCore.QTimer.singleShot(0, inspect_and_deliver)
-        action.trigger()
+        with monkeypatch.context() as observed:
+            observed.setattr(project_file, "_regular_file", count_archive_open)
+            observed.setattr(plot_editor_frequency, "read_frequency_page", count_actual_page)
+            observed.setattr(plot_editor_frequency, "read_frequency_terminal", count_actual_report)
+            QtCore.QTimer.singleShot(0, inspect_and_deliver)
+            action.trigger()
         assert not errors, errors
         plot, revision = window.summary["plot_id"], window.summary["revision_token"].to_payload()
         expected = {"expected_project_id": window.summary["project_id"], "expected_revision": revision}
@@ -149,6 +193,36 @@ def test_moved_frequency_editor_and_official_daily_publish_one_exact_report(tmp_
             assert gui[0].get_drawings() and not gui[0].get_images()
             assert gui[0].rect == daily[0].rect and gui[0].get_pixmap().samples == daily[0].get_pixmap().samples
         assert archive.read_bytes() == original_bytes
+
+        def after_external_move():
+            dialog = app.activeModalWidget()
+            try:
+                assert isinstance(dialog, FrequencyInspector)
+                assert dialog.points.count() > 2
+                relocated = archive.rename(archive.with_name("externally moved again.sciplot"))
+                with pytest.raises(ValueError, match="当前图或项目已更改"):
+                    held.require_current_observation(relocated, project_id, source_token)
+                dialog.points.setCurrentIndex(2)
+                assert "已更改" in dialog.details.toPlainText() and "515.0" not in dialog.details.toPlainText()
+                click(dialog.terminal)
+                assert "已更改" in dialog.endpoint.toPlainText()
+                change_condition = (dialog.condition.currentIndex() + 1) % dialog.condition.count()
+                dialog.condition.setCurrentIndex(change_condition)
+                assert dialog.points.count() == 0 and "已更改" in dialog.details.toPlainText()
+                assert not archive_opens and not archive.exists() and relocated.read_bytes() == original_bytes
+            except Exception as error:
+                errors.append(error)
+            finally:
+                if dialog is not None:
+                    dialog.reject()
+
+        archive_opens.clear()
+        with monkeypatch.context() as observed:
+            observed.setattr(project_file, "_regular_file", count_archive_open)
+            QtCore.QTimer.singleShot(0, after_external_move)
+            action.trigger()
+        assert not errors, errors
     finally:
         window.close()
         app.processEvents()
+    assert not private_root.exists()

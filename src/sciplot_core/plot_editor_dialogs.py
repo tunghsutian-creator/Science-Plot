@@ -268,7 +268,7 @@ def archive_export_actions(window: QtWidgets.QMainWindow, plot: Path, status: Qt
         plot_data.trigger()
         return status.text() if status.text() != previous else ""
 
-    update_frequency = archive_frequency_action(window, plot, current, service=service, publish=publish_frequency)
+    update_frequency = archive_frequency_action(window, plot, current, publish=publish_frequency)
 
     def update_current(summary: dict[str, Any]) -> None:
         update_analysis(summary)

@@ -2,12 +2,14 @@
 
 from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from PyQt6 import QtCore, QtWidgets
 
-if TYPE_CHECKING:
-    from sciplot_core.plot_engine.service import PlotService
+from sciplot_core.archive_plot_view import ArchiveNativeView
+from sciplot_core.project_lifecycle.attached_repository import AttachedProjectRepository
+from sciplot_core.project_lifecycle.project_file_frequency_terminal import read_frequency_terminal
+from sciplot_core.project_lifecycle.project_file_frequency_trace import read_frequency_page
 
 _PAGE = 20
 _ERRORS = (OSError, ValueError, RuntimeError, KeyError)
@@ -16,16 +18,14 @@ _ERRORS = (OSError, ValueError, RuntimeError, KeyError)
 class FrequencyInspector(QtWidgets.QDialog):
     """Read and publish the figure already selected in the existing native editor."""
 
-    def __init__(self, parent: QtWidgets.QWidget, path: Path, summary: dict[str, Any], service: "PlotService",
-                 publish: Callable[[], str] | None) -> None:
+    def __init__(self, parent: QtWidgets.QWidget, summary: dict[str, Any],
+                 current: Callable[[], ArchiveNativeView], publish: Callable[[], str] | None) -> None:
         super().__init__(parent)
-        self.path, self.summary, self.service = path, summary, service
+        self._current = current
         self.targets = _frequency_targets(summary)
         self.report_targets = summary.get("frequency_terminal_report", {}).get("targets", {})
-        self._selector = {"expected_project_id": summary["project_id"],
-                          "expected_revision": summary["revision_token"].to_payload()}
         self._page: dict[str, Any] | None = None
-        self._start, self._count = 0, 0
+        self._start = 0
         self.setWindowTitle(f"频率扫描：贡献证据 · r{summary['revision']}")
         self.resize(740, 640)
         layout = QtWidgets.QVBoxLayout(self)
@@ -85,49 +85,48 @@ class FrequencyInspector(QtWidgets.QDialog):
         self.points.currentIndexChanged.connect(self._show_point)
         self._condition_changed()
 
-    def _open(self, scope: str, **extra: Any) -> dict[str, Any]:
-        result = self.service.open(self.path, self.summary["plot_id"], description={
-            "scope": scope, "target": self.condition.currentData(), **self._selector, **extra,
-        })
-        if result["current_revision"] != self._selector["expected_revision"]:
-            raise ValueError("当前图已经更新；请回到编辑器重新读取。")
+    def _observe(self, read: Callable[..., dict[str, Any]], **selection: Any) -> dict[str, Any]:
+        view = self._current()
+        owner = AttachedProjectRepository(view.owner.attachment, logical_members=True)
+        result = read(view.session, owner, view.document, **selection)
+        self._current()
         return result
 
     def _condition_changed(self) -> None:
         self.endpoint.clear()
         self.endpoint.hide()
         self.terminal.setEnabled(self.condition.currentData() in self.report_targets)
-        try:
-            self._count = self._open("curve_trace")["point_count"]
-        except _ERRORS as exc:
-            self._count = 0
-            self._read_page(0)
-            self.details.setPlainText(f"未读到封存贡献：{exc}")
-        else:
-            self._read_page(0)
+        self._read_page(0)
 
     def _read_page(self, start: int) -> None:
         self._page, self._start = None, start
         self.points.clear()
         self.details.clear()
-        stop = min(start + _PAGE, self._count)
-        self.previous.setEnabled(start > 0)
-        self.next.setEnabled(stop < self._count)
-        self.page_label.setText(f"点 {start + 1}–{stop} / {self._count}" if stop > start else "无实测点")
-        if stop <= start:
-            return
+        self.previous.setEnabled(False)
+        self.next.setEnabled(False)
         try:
-            page = self._open("curve_trace", point_start=start, point_end=stop)
+            page = self._observe(read_frequency_page, target=self.condition.currentData(), point_start=start, page_size=_PAGE)
             self._page = page
+            last = start + len(page["points"])
+            count = page["point_count"]
+            self.page_label.setText(f"点 {start + 1}–{last} / {count}")
+            self.previous.setEnabled(start > 0)
+            self.next.setEnabled(last < count)
             unit = _units(page)[0]
             for point in page["points"]:
                 self.points.addItem(f"{_number(point['mapped']['x'])} {unit} · 点 {point['point_index'] + 1}", point)
         except _ERRORS as exc:
-            self.details.setPlainText(f"未读到所选测量页：{exc}")
+            self.page_label.clear()
+            self.details.setPlainText(f"未读到封存贡献：{exc}")
 
     def _show_point(self) -> None:
         point, page = self.points.currentData(), self._page
         if point is None or page is None:
+            return
+        try:
+            self._current()
+        except _ERRORS as exc:
+            self.details.setPlainText(str(exc))
             return
         x_unit, y_unit = _units(page)
         x, y = point["mapped"]["x"], point["mapped"]["y"]
@@ -140,7 +139,7 @@ class FrequencyInspector(QtWidgets.QDialog):
     def _terminal(self) -> None:
         self.endpoint.show()
         try:
-            result = self._open("frequency_terminal")
+            result = self._observe(read_frequency_terminal, selector={"target": self.condition.currentData()})
             point = result["endpoint"]
             if point is None:
                 self.endpoint.setPlainText("没有经核实的有限实测终点。")
@@ -182,20 +181,29 @@ def _frequency_targets(summary: dict[str, Any]) -> dict[str, Any]:
 
 
 def archive_frequency_action(window: QtWidgets.QMainWindow, path: Path, current: Callable[[], dict[str, Any]], *,
-                             service: "PlotService", publish: Callable[[dict[str, Any]], str]) -> Callable[[dict[str, Any]], None]:
+                             publish: Callable[[dict[str, Any]], str]) -> Callable[[dict[str, Any]], None]:
     menu = window.menuBar().addMenu("频率扫描")
     action = menu.addAction("实测贡献与报告…")
     menu.menuAction().setVisible(False)
 
     def open_inspector() -> None:
         selected = current()
-        if _frequency_targets(selected):
-            dialog = FrequencyInspector(window, path, selected, service,
-                                        (lambda: publish(selected)) if selected.get("supports_figure_source_data") else None)
-            try:
-                dialog.exec()
-            finally:
-                dialog.deleteLater()
+        view = selected.get("native_export_view")
+        if not isinstance(view, ArchiveNativeView) or not _frequency_targets(selected):
+            return
+
+        def borrow() -> ArchiveNativeView:
+            if current().get("native_export_view") is not view:
+                raise ValueError("原选定图已关闭或切换；请重新打开检查窗口。")
+            view.require_current_observation(path, selected["project_id"], selected["revision_token"])
+            return view
+
+        dialog = FrequencyInspector(window, selected, borrow,
+                                    (lambda: publish(selected)) if selected.get("supports_figure_source_data") else None)
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
 
     action.triggered.connect(open_inspector)
     return lambda summary: menu.menuAction().setVisible(bool(_frequency_targets(summary)))
