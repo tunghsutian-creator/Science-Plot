@@ -266,7 +266,7 @@ def show_archive_apply_error(status: QtWidgets.QLabel, error: EngineError, disab
         status.setText(message)
     else:
         disable_editing()
-        status.setText(f"未保存：{error} 请读取最新版本。")
+        status.setText(f"未保存：{error} 请读取最新版本，再核对后保存。")
 
 
 def release_native_approval(approval: dict[str, Any]) -> None:

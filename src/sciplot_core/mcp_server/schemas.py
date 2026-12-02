@@ -58,7 +58,7 @@ _DAILY_CONTRACTS: dict[str, tuple[str, dict[str, Any], str]] = {
     ),
     "sciplot_project_file_style_cohort": (
         "request", {"type": "object", "required": ["mode"]},
-        "Plan with exact project generation, donor revision and recipe fingerprint, then selected target revision tokens with unmatched reject/skip. Use preview with one changed plot ID and the exact apply_request as approval; apply unchanged only after approval. Lookup takes that same approval and never writes.",
+        "Plan with exact project generation, donor revision and recipe fingerprint, then selected target revision tokens with unmatched reject/skip. Preview reads the retained pair for one plot. Use the exact apply_request for apply, cancel or read-only lookup. If evidence expired, start a new plan.",
     ),
     "sciplot_paper_start": (
         "request", {"type": "object", "required": ["version", "title", "out", "items"]},
