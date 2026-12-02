@@ -67,7 +67,7 @@ def inspect_project_file_sources(path: Path, request: dict[str, Any]) -> dict[st
             return {**common, "sources": sources}
         identity, version = request["source_id"], request["sha256"]
         with archived_source(session, identity, version) as (literal, read_path):
-            observed = _source_table_catalog(read_path, version)
+            observed = _source_table_catalog(literal, version, read_path=read_path)
             if observed is None:
                 raise EngineError("project_file_source_not_table", "The stored source is not a CSV, TSV or Excel table.")
             catalog, _ = observed
@@ -92,7 +92,7 @@ def inspect_project_file_sources(path: Path, request: dict[str, Any]) -> dict[st
                 table = {**table, "rows": original_rows(frame.iloc[:, :_MAX_COLUMNS], list(range(start, end))),
                          "preview_truncated": (end - start != len(frame) or frame.shape[1] > _MAX_COLUMNS)}
             try:
-                blocks = append_source_candidates(snapshot)
+                blocks = append_source_candidates(snapshot, read_path=read_path)
             except SourceInputError as exc:
                 if exc.reason_code not in {"semantic_table_region_ambiguous", "instrument_layout_unsupported"}:
                     raise

@@ -1,6 +1,7 @@
 """Save one original XY change in an exact existing project-file figure."""
 from pathlib import Path
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from typing import Any
 
 from sciplot_core.data_mapping.original_tables import source_table_snapshot
@@ -26,7 +27,8 @@ from .head_observation import observe_plot_head
 from .journal_identity import saved_command
 from .patch_execution import execute_patch
 from .ports import ProjectRepository
-from .project_file import ProjectFileSaveUnconfirmed
+from .project_file import ProjectFileSaveUnconfirmed, ProjectFileSession
+from .project_file_sources import archived_source
 from .project_file_summary import project_file_figure
 from .repository_router import ComposedProjectRepository
 
@@ -36,12 +38,16 @@ def project_file_series_schema(*, replace: bool = False) -> dict[str, Any]:
     proof = {"type": "string", "pattern": "^[0-9a-f]{64}$"}
     schema = closed({
         "plot_id": string, "base_revision": index, "expected_generation": string,
-        "source": {**string, "pattern": "^/"}, "mode": {"enum": ["plan", "apply"]},
+        "source": {**string, "pattern": "^/"},
+        "archived_source": closed({"source_id": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+                                   "sha256": proof}),
+        "mode": {"enum": ["plan", "apply"]},
         "sheet": string, "x_column": index, "y_column": index,
         **({"replace_layer": string} if replace else {"sample": string, "label": string, "block_id": string}),
         "plan_id": proof, "source_sha256": proof,
-    }, ["plot_id", "base_revision", "expected_generation", "source", "mode",
+    }, ["plot_id", "base_revision", "expected_generation", "mode",
         "x_column", "y_column", "replace_layer" if replace else "sample"])
+    schema["oneOf"] = [{"required": ["source"]}, {"required": ["archived_source"]}]
     schema["allOf"] = [{"if": {"properties": {"mode": {"const": "apply"}}},
                         "then": {"required": ["plan_id", "source_sha256"]}}]
     return schema
@@ -73,23 +79,39 @@ def _saved(owner: Any, plan_id: str, *, replace: bool) -> dict[str, Any] | None:
         return document
 
 
+@contextmanager
+def _series_source(session: ProjectFileSession, owner: Any, request: dict[str, Any]) -> Iterator[tuple[Path, Path | None]]:
+    if "archived_source" in request:
+        selector = request["archived_source"]
+        with archived_source(session, selector["source_id"], selector["sha256"]) as (literal, sealed):
+            if not literal.is_absolute():
+                raise EngineError("project_file_source_not_original",
+                                  "Choose a saved version with its exact original locator.")
+            yield literal, sealed
+    else:
+        path = Path(request["source"])
+        with incoming_table_observation(owner, path, expected_sha256=request.get("source_sha256")):
+            yield path, None
+
+
 def _patch(request: dict[str, Any], document: dict[str, Any], root: Path,
-           project_id: str) -> tuple[dict[str, Any], str, str, dict[str, Any]]:
+           project_id: str, path: Path, sealed: Path | None) -> tuple[dict[str, Any], str, str, dict[str, Any]]:
     if document["scientific"]["provenance"]["managed"].get("rule_id") != "ordinary_xy":
         raise EngineError("project_file_series_unsupported", "Choose a saved ordinary XY figure for adding a source series.")
     targets = append_targets(document, root=root)
     if len(targets) != 1:
         raise EngineError("project_file_series_unsupported", "Choose an ordinary XY figure with one unambiguous original-value view.")
-    path = Path(request["source"])
     sheet = request.get("sheet")
-    snapshot = source_table_snapshot(path, rule_id="ordinary_xy", sheets=[sheet] if sheet is not None else None)
+    snapshot = source_table_snapshot(path, rule_id="ordinary_xy", sheets=[sheet] if sheet is not None else None,
+                                     expected_sha256=request["archived_source"]["sha256"] if sealed is not None else None,
+                                     read_path=sealed)
     if snapshot is None:
         raise EngineError("managed_append_source_unsupported", "Choose an original CSV, TSV or Excel table.")
     sha = snapshot["file_sha256"]
     if request.get("source_sha256", sha) != sha:
         raise EngineError("managed_append_source_changed", "The original table changed after it was planned. Plan against its current bytes.")
     indices = {request["x_column"], request["y_column"]}
-    candidates = append_source_candidates(snapshot)
+    candidates = append_source_candidates(snapshot, read_path=sealed)
     block_id = request.get("block_id")
     column_matches = [candidate for candidate in candidates
                       if indices <= {column["index"] for column in candidate["columns"]}]
@@ -97,7 +119,7 @@ def _patch(request: dict[str, Any], document: dict[str, Any], root: Path,
     if "replace_layer" in request:
         from .project_file_series_replacement import replacement_change
 
-        change, selection = replacement_change(request, document, root, snapshot, column_matches)
+        change, selection = replacement_change(request, document, root, snapshot, column_matches, literal=path, read_path=sealed)
         return {"plot_id": document["plot_id"], "base_revision": document["revision"],
                 "idempotency_key": "archive-series:" + plan_id, "intent_class": "scientific",
                 "changes": [change]}, plan_id, sha, selection
@@ -148,7 +170,10 @@ def add_project_file_series(path: Path, request: dict[str, Any], *, repository: 
                             decide: Callable[[Path, dict[str, Any]], dict[str, Any]], replace: bool = False) -> dict[str, Any]:
     """Plan against exact source bytes, then save the audited scientific delta."""
     validate_wire(request, project_file_series_schema(replace=replace), code="project_file_series_invalid_request")
-    request = {**request, "source": str(canonical_path(Path(request["source"])))}
+    if "source" in request:
+        request = {**request, "source": str(canonical_path(Path(request["source"])))}
+    elif "source_sha256" in request and request["source_sha256"] != request["archived_source"]["sha256"]:
+        raise EngineError("project_file_series_plan_changed", "Plan again for this exact saved original version.")
     with project_file_figure(path, request["plot_id"], exact_plot_id=True) as (session, opened_owner, before):
         root = opened_owner.attachment.root
         apply = request["mode"] == "apply"
@@ -170,28 +195,32 @@ def add_project_file_series(path: Path, request: dict[str, Any], *, repository: 
             if not isinstance(repository, ComposedProjectRepository):
                 raise EngineError("project_file_series_unsupported", "Adding a series requires the composed Managed runtime.")
             owner = repository.select(opened_owner.attachment)
-            with owner.lease(root):
-                with incoming_table_observation(owner, Path(request["source"]), expected_sha256=request.get("source_sha256")):
-                    patch, plan_id, sha, selection = _patch(request, before, root, session.project_id)
-                with scientific_sources(owner, patch):
-                    if not apply:
-                        _, diff, _, _ = prepare_current_update(root, before, patch)
-                        return _result("ready", session, before, session.opened_generation, replace=replace, saved=False,
-                                       selection={**diff[0]["after"], **({"table_selection": selection,
-                                           "layer_id": request["replace_layer"], "x_column": request["x_column"],
-                                           "y_column": request["y_column"]} if replace else {})},
-                                       apply_request={**request, "mode": "apply", "plan_id": plan_id, "source_sha256": sha})
-                    # A confirmed exact source plan still requires the normal
-                    # native scientific audit before acceptance.
-                    with admitted(root, "patch", patch):
-                        prepared = execute_patch(root, patch, backend, defer_export=True)
-            if prepared.get("status") != "needs_review":
-                raise EngineError("project_file_series_not_saved", "The series change did not pass native preview; the file was not replaced.",
-                                  native_error=(prepared.get("error") or {}).get("reason_code"))
-            edited = decide(root, {"decision_id": prepared["decision_id"],
-                                           "base_revision": before["revision"], "accept": True})
+            with owner.backend_scope():
+                with owner.lease(root), _series_source(session, owner, request) as (literal, sealed):
+                    patch, plan_id, sha, selection = _patch(request, before, root, session.project_id, literal, sealed)
+                originals = {(str(literal), sha): sealed} if sealed is not None else None
+                with scientific_sources(owner, patch, sealed=originals):
+                    with owner.lease(root):
+                        if not apply:
+                            _, diff, _, _ = prepare_current_update(root, before, patch)
+                            return _result("ready", session, before, session.opened_generation, replace=replace, saved=False,
+                                           selection={**diff[0]["after"], **({"table_selection": selection,
+                                               "layer_id": request["replace_layer"], "x_column": request["x_column"],
+                                               "y_column": request["y_column"]} if replace else {})},
+                                           apply_request={**request, "mode": "apply", "plan_id": plan_id, "source_sha256": sha})
+                        # A confirmed exact source plan still requires the normal
+                        # native scientific audit before acceptance.
+                        with admitted(root, "patch", patch):
+                            prepared = execute_patch(root, patch, backend, defer_export=True)
+                    # The native owner may finish a same-locator refresh
+                    # directly after its audited preview. A full file
+                    # replacement can still require its separate decision.
+                    edited = (decide(root, {"decision_id": prepared["decision_id"],
+                                            "base_revision": before["revision"], "accept": True})
+                              if prepared.get("status") == "needs_review" else prepared)
         if edited.get("status") != "complete":
-            raise EngineError("project_file_series_not_saved", "The series change did not pass native commit; the file was not replaced.",
+            raise EngineError("project_file_series_not_saved",
+                              "The series change did not pass native preview and commit; the file was not replaced.",
                               native_error=(edited.get("error") or {}).get("reason_code"))
         head = observe_plot_head(root, owner=owner)
         if head is None or head["document"]["revision"] != before["revision"] + 1:

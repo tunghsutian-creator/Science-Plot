@@ -355,6 +355,13 @@ figure without altering other figures or exporting. If the data or archive
 changed, reopen and plan again. The exact applied request can be retried after
 reply loss, even once the source is no longer at its original location.
 
+If the measurement is already in the archive, omit the positional original
+filename and use `--archived-source SOURCE_ID SHA256` from `project sources`.
+In MCP supply `"archived_source": {"source_id": "...", "sha256": "..."}`
+instead of `source`. Both add and replace read just that version, even when
+the old filename is occupied by different data. The plan still selects the
+original sheet, block and columns and must be explicitly applied.
+
 ### Replace the original for one saved curve
 
 Use `plot replace-series-source FILE.sciplot REVISED.xlsx` with the same
@@ -366,7 +373,9 @@ then apply the exact returned proposal. The new original must retain the same
 worksheet, physical columns, row region and scientific metadata; a shared
 original or changed layout needs a different operation. Only the selected
 curve's version changes. Other curves and figures, and the old revision's
-sealed source, stay intact.
+sealed source, stay intact. To restore an earlier acquisition already stored
+under the same original filename, choose its exact archived SHA-256; the
+locator and selected layer ID stay the same.
 
 ### Change one curve's existing point markers
 

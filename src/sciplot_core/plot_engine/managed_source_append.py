@@ -7,6 +7,7 @@ from typing import Any, NoReturn
 from sciplot_core.data_mapping.original_tables import source_table_snapshot
 from sciplot_core.data_mapping.table_choice import select_table
 from sciplot_core.foundation.file_hashing import file_sha256
+from sciplot_core.foundation.source_locations import resolve_source_path
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.plot_document.schema import IDENTIFIER, closed
 from sciplot_core.plot_document.templates import binding_schema
@@ -181,11 +182,14 @@ def prepare_append(document: dict[str, Any], request: dict[str, Any]) -> tuple[d
     outputs = {node["output"] for node in document["scientific"]["transforms"]}
     if source["source_id"] in {item["source_id"] for item in existing} | outputs:
         _clarify("managed_append_source_exists", "Use a fresh source binding identity; original file identity and existing observations remain guarded separately.")
-    if not path.is_absolute() or not path.is_file():
+    if not path.is_absolute():
+        _clarify("managed_append_source_changed", "Supply the exact current original file path and SHA-256.")
+    actual = resolve_source_path(path, expected_sha256=source.get("sha256"), source_id=source["source_id"])
+    if not actual.is_file():
         _clarify("managed_append_source_changed", "Supply the exact current original file path and SHA-256.")
     rule_id = document["scientific"]["provenance"]["managed"]["rule_id"]
     snapshot = source_table_snapshot(path, rule_id=rule_id,
-        sheets=[source["table_selection"]["sheet"]] if "curves" in value else None)
+        sheets=[source["table_selection"]["sheet"]] if "curves" in value else None, read_path=actual)
     if snapshot is None:
         _clarify("managed_append_source_unsupported", "Choose an original CSV, TSV or Excel table.")
     assert snapshot is not None
@@ -195,7 +199,7 @@ def prepare_append(document: dict[str, Any], request: dict[str, Any]) -> tuple[d
         _clarify("managed_append_source_changed", "Supply the exact current original file path and SHA-256.")
     region_proof = confirm_append_region(snapshot, source, value["curves"])
     try:
-        selected = select_table(snapshot, source["table_selection"], source.get("metadata_confirmations"))
+        selected = select_table(snapshot, source["table_selection"], source.get("metadata_confirmations"), read_path=actual)
     except ValueError as exc:
         _clarify("managed_append_table_rejected", "Correct the original table selection or its explicit metadata evidence.",
                  detail=str(exc)[:400], table_selection=source["table_selection"])
@@ -274,7 +278,7 @@ def prepare_append(document: dict[str, Any], request: dict[str, Any]) -> tuple[d
         **({"physical_region": region_proof} if region_proof is not None else {}),
         **({"source_context": value["source_context"]} if "source_context" in value else {})})
     result = store_spec(result, spec)
-    if file_sha256(path) != source["sha256"]:
+    if file_sha256(actual) != source["sha256"]:
         _clarify("managed_append_source_changed", "The original file changed while preparing the append.")
     return result, [{"target": target, "property": "source.append", "before": None,
         "after": {"source": source, "layer_ids": new_layers, "curves": deepcopy(value["curves"]), "unit_relations": unit_relations,

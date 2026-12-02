@@ -117,7 +117,8 @@ def _rebind_literal_test(source: dict[str, Any], matches: list[dict[str, Any]],
 
 
 def replacement_change(request: dict[str, Any], document: dict[str, Any], root: Path,
-                       snapshot: dict[str, Any], candidates: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, Any]]:
+                       snapshot: dict[str, Any], candidates: list[dict[str, Any]], *, literal: Path,
+                       read_path: Path | None) -> tuple[dict[str, Any], dict[str, Any]]:
     """Build a complete same-layout source revision; no new scientific selection is inferred."""
     document = resolve_document_content(root, document)
     identifier = request["replace_layer"]
@@ -141,7 +142,7 @@ def replacement_change(request: dict[str, Any], document: dict[str, Any], root: 
                           expected_selection=selection, expected_columns=columns)
     _require_same_instrument_interval(document, source, matches)
     confirmations = _rebind_literal_test(source, matches, columns, snapshot["file_sha256"])
-    replacement = select_table(snapshot, selection, confirmations)
+    replacement = select_table(snapshot, selection, confirmations, read_path=read_path)
     old_facts = facts[source_id]
     new_facts = {column["index"]: column for column in replacement["columns"]}
     for index in columns.values():
@@ -153,8 +154,15 @@ def replacement_change(request: dict[str, Any], document: dict[str, Any], root: 
                               column_index=index)
     target = "source:" + source_id
     value = source_value(document, target)
-    value.update(replacement_path=request["source"], sha256=snapshot["file_sha256"])
+    version = snapshot["file_sha256"]
+    if "archived_source" in request and str(literal) == source["path"]:
+        if version == source["sha256"]:
+            raise EngineError("project_file_series_source_unchanged", "This is already the selected curve's original version.")
+        # Rebind this exact original version; the source locator did not move.
+        value["sha256"] = version
+    else:
+        value.update(replacement_path=str(literal), sha256=version)
     value["bindings"][source_id]["metadata_confirmations"] = confirmations
     for item in value["unit_context_bindings"]:
-        item.update(source_path=request["source"], source_sha256=value["sha256"])
+        item.update(source_path=str(literal), source_sha256=value["sha256"])
     return {"op": "set", "target": [target], "property": "source.sha256", "value": value}, selection

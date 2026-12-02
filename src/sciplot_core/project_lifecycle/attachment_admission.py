@@ -10,7 +10,8 @@ from .attachment_sources import _read_source, capture_source
 from .errors import EngineError
 
 
-def declarations(repository: Any, request: dict[str, Any]) -> tuple[dict[str, Any], ...]:
+def declarations(repository: Any, request: dict[str, Any], *,
+                 sealed: dict[tuple[str, str], Path] | None = None) -> tuple[dict[str, Any], ...]:
     if request.get("intent_class") != "scientific":
         return ()
     document = repository.load_head(repository.attachment.root)["document"]
@@ -40,9 +41,13 @@ def declarations(repository: Any, request: dict[str, Any]) -> tuple[dict[str, An
             literal = source["path"]
             if not Path(literal).is_absolute():
                 raise EngineError("semantic_source_declaration_invalid", "An admitted source requires its exact absolute original locator.")
-            logical = logical_for_literal(snapshot, literal)
+            version = source.get("sha256")
+            archived = sealed.get((literal, version)) if sealed is not None and version is not None else None
+            logical = None if archived is not None else logical_for_literal(snapshot, literal)
             captured = None
-            if logical is not None:
+            if archived is not None:
+                actual = archived
+            elif logical is not None:
                 before = snapshot["files"][logical]["sha256"]
                 identities = [identity for identity, versions in snapshot["sources"].items()
                               if versions.get(before, {}).get("locator") == literal]
@@ -52,7 +57,6 @@ def declarations(repository: Any, request: dict[str, Any]) -> tuple[dict[str, An
                 actual = Path(captured["path"])
             else:
                 actual = Path(literal)
-            version = source.get("sha256")
             if version is None:
                 # The existing facts-only append asks to inspect this one exact
                 # original file; its observed SHA never expands the read scope.
@@ -64,8 +68,9 @@ def declarations(repository: Any, request: dict[str, Any]) -> tuple[dict[str, An
 
 
 @contextmanager
-def scientific_sources(repository: Any, request: dict[str, Any]) -> Iterator[None]:
-    incoming = declarations(repository, request)
+def scientific_sources(repository: Any, request: dict[str, Any], *,
+                       sealed: dict[tuple[str, str], Path] | None = None) -> Iterator[None]:
+    incoming = declarations(repository, request, sealed=sealed)
     resolver = repository._source.get()
     if not incoming or resolver is None:
         yield

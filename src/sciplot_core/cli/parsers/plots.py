@@ -17,7 +17,10 @@ def register_plot_commands(subparsers: Any) -> None:
             action.add_argument("--expected-generation", required=True, help="Current generation returned by plot open for this file.")
         elif name in {"add-series", "replace-series-source"}:
             action.add_argument("target", type=Path, help="Existing .sciplot file; only the selected figure is changed.")
-            action.add_argument("source", type=Path, help="Exact original CSV, TSV or Excel file.")
+            origin = action.add_mutually_exclusive_group(required=True)
+            origin.add_argument("source", type=Path, nargs="?", help="Exact original CSV, TSV or Excel file.")
+            origin.add_argument("--archived-source", nargs=2, metavar=("SOURCE_ID", "SHA256"),
+                                help="Exact original version from project sources; no live source file required.")
             action.add_argument("--plot-id", required=True, help="Exact plot ID from plot open.")
             action.add_argument("--revision", type=int, required=True, help="Current plot revision from plot open.")
             action.add_argument("--expected-generation", required=True, help="Current generation from plot open.")

@@ -47,8 +47,12 @@ def dispatch_plot(args: Any, argv: list[str] | None = None) -> int | None:
         if action == "append":
             params["expected_generation"] = args.expected_generation
         elif action in {"add-series", "replace-series-source"}:
+            if args.archived_source is None:
+                source = {"source": str(args.source.expanduser().resolve())}
+            else:
+                source = {"archived_source": dict(zip(("source_id", "sha256"), args.archived_source, strict=True))}
             params["request"] = {"mode": "apply" if args.apply else "plan",
-                "source": str(args.source.expanduser().resolve()), "plot_id": args.plot_id,
+                **source, "plot_id": args.plot_id,
                 "base_revision": args.revision, "expected_generation": args.expected_generation,
                 **{key: getattr(args, key) for key in ("sheet", "x_column", "y_column", "sample", "label",
                         "block_id", "replace_layer", "plan_id", "source_sha256") if getattr(args, key, None) is not None}}

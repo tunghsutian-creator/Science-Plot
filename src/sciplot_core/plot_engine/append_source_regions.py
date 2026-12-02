@@ -8,6 +8,7 @@ from sciplot_core.data_mapping.raw_tables import _original_text
 from sciplot_core.data_mapping.original_tables import read_original_table, table_position
 from sciplot_core.data_mapping.table_choice import select_table
 from sciplot_core.foundation.file_hashing import file_sha256
+from sciplot_core.foundation.source_locations import resolve_source_path
 from sciplot_core.source_inspection.rheology_evidence import instrument_candidate
 from sciplot_core.source_inspection.semantic_evidence import _column
 from sciplot_core.source_inspection.semantic_evidence import inspect_semantic_tables
@@ -15,20 +16,22 @@ from sciplot_core.source_inspection.semantic_evidence import inspect_semantic_ta
 from sciplot_core.project_lifecycle.errors import EngineError
 
 
-def _observed(snapshot: dict[str, Any]) -> dict[str, Any]:
-    observed = inspect_semantic_tables(snapshot["source"], sheets=snapshot.get("observed_sheets"))
+def _observed(snapshot: dict[str, Any], read_path: Path) -> dict[str, Any]:
+    observed = inspect_semantic_tables(snapshot["source"], sheets=snapshot.get("observed_sheets"), read_path=read_path)
     if observed["sha256"] != snapshot["file_sha256"]:
         raise EngineError("managed_append_source_changed", "The original file changed while inspecting physical source blocks.")
     return observed
 
 
-def append_source_candidates(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
+def append_source_candidates(snapshot: dict[str, Any], *, read_path: Path | None = None) -> list[dict[str, Any]]:
     """Expose each confirmed block's own metadata and region, never its arrays."""
+    actual = read_path if read_path is not None else resolve_source_path(
+        snapshot["source"], expected_sha256=snapshot["file_sha256"])
     result = []
-    for candidate in _observed(snapshot)["candidates"]:
+    for candidate in _observed(snapshot, actual)["candidates"]:
         for block in candidate["blocks"]:
             selection = block.get("table_selection", candidate["table_selection"])
-            selected = select_table(snapshot, selection)
+            selected = select_table(snapshot, selection, read_path=actual)
             result.append({"candidate_id": candidate["candidate_id"], "block_id": block["block_id"],
                 "table_selection": deepcopy(selection),
                 **{key: deepcopy(block[key]) for key in ("test_name", "test_row", "result", "result_row", "source_interval") if key in block},
@@ -55,16 +58,17 @@ def _physical_candidates(snapshot: dict[str, Any], sheet: str | None) -> list[di
     Recognized unsupported instruments still raise the shared layout error.
     """
     path = Path(snapshot["source"])
+    actual = resolve_source_path(path, expected_sha256=snapshot["file_sha256"])
     candidates = []
     for position, table in enumerate(snapshot["tables"]):
         if table["sheet"] != sheet:
             continue
-        frame = read_original_table(path, table["sheet"], snapshot["file_sha256"])
+        frame = read_original_table(path, table["sheet"], snapshot["file_sha256"], read_path=actual)
         candidate = instrument_candidate(frame, sheet=table["sheet"], position=table_position(table, position),
                                          source=path, column_reader=_column)
         if candidate is not None:
             candidates.append(candidate)
-    if file_sha256(path) != snapshot["file_sha256"]:
+    if file_sha256(actual) != snapshot["file_sha256"]:
         raise EngineError("managed_append_source_changed", "The original file changed while confirming physical source blocks.")
     return candidates
 

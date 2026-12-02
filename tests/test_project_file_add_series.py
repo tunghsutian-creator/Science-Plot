@@ -453,3 +453,158 @@ def test_instrument_series_replacement_preserves_literal_test_and_result(tmp_pat
                 assert datasets[baseline["dataset_id"]]["columns"][baseline["mappings"]["y"]]["values"] == [99., 110., 125.]
                 assert datasets[chosen["dataset_id"]]["columns"][chosen["mappings"]["y"]]["values"] == [value, 3301., 3302.]
             assert current["revision"] == 4
+
+
+@pytest.mark.comprehensive
+def test_edit_curves_using_sealed_versions_with_no_live_original(ordinary_archive, capsys):
+    import json
+    from hashlib import sha256
+
+    from sciplot_core.project_lifecycle.project_file_sources import inspect_project_file_sources
+    from sciplot_core.project_lifecycle.project_file_summary import project_file_figure
+
+    archive, plot_id, incoming, request = ordinary_archive
+    revised = _replacement(archive.parent)
+    source_bytes = {path.name: path.read_bytes() for path in (incoming, revised)}
+    with closing(PlotService()) as service:
+        base = service.open(archive, plot_id)
+        sibling = service.append_project_file_xy(archive, request, expected_generation=base["generation"])
+        revised_sibling = service.append_project_file_xy(
+            archive, test_project_file_append._ordinary_request(revised), expected_generation=sibling["generation"])
+
+    # Only move the archive into a new directory. Its former path is a
+    # deliberately incompatible live file, not evidence for the saved version.
+    incoming.unlink()
+    revised.write_bytes(b"not the archived acquisition")
+    moved = archive.parent / "moved"
+    moved.mkdir()
+    archive = archive.rename(moved / archive.name)
+    catalog = inspect_project_file_sources(archive, {})["sources"]
+    selected = {x["file_name"]: {k: x[k] for k in ("source_id", "sha256")} for x in catalog}
+    for name, raw in source_bytes.items():
+        assert selected[name]["sha256"] == sha256(raw).hexdigest()
+
+    with closing(PlotService()) as service:
+        opened = service.open(archive, plot_id)
+        method = "project.file-replace-series-source"
+        request = _replacement_request(opened, revised)
+        del request["source"]
+        request["archived_source"] = selected[revised.name]
+        before = archive.read_bytes()
+        with pytest.raises(EngineError, match="Choose a source ID"):
+            invoke(service, method, {"target": str(archive), "request": {
+                **request, "archived_source": {**selected[revised.name], "sha256": "a" * 64}}})
+        plan = invoke(service, method, {"target": str(archive), "request": request})
+        assert before == archive.read_bytes()
+        assert plan["selection"]["replacement_path"] == str(revised)
+        apply = plan["apply_request"]
+        assert apply["archived_source"] == selected[revised.name] and "source" not in apply
+        with pytest.raises(EngineError, match="Plan again"):
+            invoke(service, method, {"target": str(archive), "request": {**apply, "source_sha256": "0" * 64}})
+        replacement = invoke(service, method, {"target": str(archive), "request": apply})
+        assert replacement["revision"] == opened["revision"] + 1
+        after = archive.read_bytes()
+        assert invoke(service, method, {"target": str(archive), "request": apply})["status"] == "already_saved"
+        assert after == archive.read_bytes() and revised.read_bytes() == b"not the archived acquisition"
+        with project_file_figure(archive, plot_id) as (_, owner, doc):
+            assert test_project_file_append._coordinates(owner, doc) == {
+                "x": [62., 60., 59., 54.], "y": [-.025, .08, None, .016]}
+
+        original = selected[incoming.name]
+        args = ["plot", "add-series", str(archive), "--archived-source", original["source_id"], original["sha256"],
+                "--plot-id", plot_id, "--revision", str(replacement["revision"]), "--expected-generation",
+                replacement["generation"], "--x-column", "0", "--y-column", "1", "--sample", "Sample N",
+                "--direct", "--json"]
+        assert main(args) == 0
+        proposal = json.loads(capsys.readouterr().out)
+        assert proposal["status"] == "ready" and not proposal["saved"]
+        assert main([*args, "--apply", "--plan-id", proposal["apply_request"]["plan_id"],
+                     "--source-sha256", original["sha256"]]) == 0
+        saved = json.loads(capsys.readouterr().out)
+        assert saved["revision"] == replacement["revision"] + 1
+        for member in (sibling, revised_sibling):
+            observed = service.open(archive, member["plot_id"])
+            assert all(observed[key] == member[key] for key in ("revision", "scientific_hash", "presentation_hash"))
+
+    from sciplot_core.plot_engine.content_store import resolve_document_content
+    from sciplot_core.plot_ir.figure_document import figure_spec
+    from sciplot_core.project_lifecycle.context import repository_scope
+    with project_file_figure(archive, plot_id) as (session, owner, doc):
+        with repository_scope(owner), owner.query_scope(owner.attachment.root):
+            expanded = resolve_document_content(owner.attachment.root, doc)
+        layers = figure_spec(expanded)["views"][0]["layers"]
+        assert layers[0]["id"] == request["replace_layer"] and layers[0]["id"] != layers[1]["id"]
+        layer = layers[1]
+        columns = expanded["scientific"]["provenance"]["datasets"][layer["dataset_id"]]["columns"]
+        assert columns[layer["mappings"]["y"]]["values"] == [.4, -.1, .2]
+        for name, exact in source_bytes.items():
+            pin = selected[name]
+            assert session.store.resolve_source(pin["source_id"], pin["sha256"]).read_bytes() == exact
+
+
+@pytest.mark.comprehensive
+def test_rebind_one_curve_to_a_historical_version_of_the_same_original(tmp_path):
+    from hashlib import sha256
+
+    from sciplot_core.project_commands import PreparedSource
+    from sciplot_core.project_lifecycle.capabilities import COMPATIBILITY_CAPABILITIES
+    from sciplot_core.project_lifecycle.project_file_managed_group import project_file_create_managed_group
+    from sciplot_core.project_lifecycle.project_file_sources import inspect_project_file_sources
+    from sciplot_core.project_lifecycle.project_file_summary import project_file_figure
+
+    original = tmp_path.resolve() / "one original.csv"
+    observations = (
+        b"Temperature,Heat Flow\nC,W/g\nSample Z,Sample Z\n60,1\n61,2\n",
+        b"Temperature,Heat Flow\nC,W/g\nSample Z,Sample Z\n60,5\n61,6\n",
+    )
+    requests, versions = {}, []
+    # Different figures already legitimately point to different observations
+    # of the exact same instrument filename. No unrelated file joins the edit.
+    identity = "1" * 32
+    for label, raw in zip(("first", "second"), observations, strict=True):
+        original.write_bytes(raw)
+        request = test_project_file_append._ordinary_request(original)
+        aliases = tuple(source["source_id"] for source in request["data_binding"]["data_sources"])
+        versions.append(PreparedSource(identity, str(original), sha256(raw).hexdigest(), raw, aliases, 0o644))
+        requests[label] = request
+    original.unlink()
+    archive = tmp_path / "independent.sciplot"
+    group = project_file_create_managed_group(
+        archive, idempotency_key="group", request_identity={"test": "source-versions"},
+        figure_ids=tuple(requests), prepare=lambda: (requests, tuple(versions)), capabilities=COMPATIBILITY_CAPABILITIES)
+    first, second = group["figures"]
+    catalog = inspect_project_file_sources(archive, {})["sources"]
+    identities = {row["source_id"] for row in catalog}
+    assert len(identities) == 1 and {row["sha256"] for row in catalog} == {row.version for row in versions}
+    [registered_id] = identities
+    with closing(PlotService()) as service:
+        opened = service.open(archive, second["plot_id"])
+        request = _replacement_request(opened, original)
+        del request["source"]
+        request["archived_source"] = {"source_id": registered_id, "sha256": versions[1].version}
+        method = "project.file-replace-series-source"
+        params = {"target": str(archive), "request": request}
+        baseline = archive.read_bytes()
+        with pytest.raises(EngineError, match="already the selected"):
+            invoke(service, method, params)
+        assert archive.read_bytes() == baseline
+        request["archived_source"]["sha256"] = versions[0].version
+        plan = invoke(service, method, params)
+        assert archive.read_bytes() == baseline
+        assert plan["selection"]["sha256"] == versions[0].version
+        try:
+            saved = invoke(service, method, {**params, "request": plan["apply_request"]})
+        except EngineError as exc:
+            pytest.fail(str(exc) + " " + repr(exc.repair))
+        assert saved["revision"] == second["revision"] + 1
+        with project_file_figure(archive, second["plot_id"]) as (session, owner, new):
+            assert test_project_file_append._coordinates(owner, new) == {"x": [60., 61.], "y": [1., 2.]}
+            source = new["scientific"]["data_sources"][0]
+            assert source["path"] == str(original) and source["sha256"] == versions[0].version
+            old = owner.load_revision(owner.attachment.root, second["revision"])["document"]
+            assert old["scientific"]["data_sources"][0]["sha256"] == versions[1].version
+            assert old["scientific"]["data_sources"][0]["source_id"] == source["source_id"]
+            assert {version: session.store.resolve_source(registered_id, version).read_bytes() for version in
+                    (versions[0].version, versions[1].version)} == {row.version: row.data for row in versions}
+        unchanged = service.open(archive, first["plot_id"])
+        assert all(unchanged[k] == first[k] for k in ("revision", "scientific_hash", "presentation_hash"))
