@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import os
 import sys
 from typing import Any
 
@@ -92,6 +93,15 @@ def dispatch_diagnostics(args: Any, argv: list[str] | None) -> int | None:
         return 0 if payload["status"] == "ready" else 1
 
     if args.command == "verify":
+        if os.environ.get("SCIPLOT_PACKAGED_APP") == "1":
+            message = ("Use a SciPlot source checkout to run development checks or read their receipts. "
+                       "For this installed application, use sciplot doctor or sciplot smoke.")
+            if args.json:
+                _print_json({"status": "BLOCKED", "error": {"reason_code": "verification_requires_checkout",
+                                                            "message": message}})
+            else:
+                print(message)
+            return 1
         quick = getattr(args, "quick", False)
         if args.start is not None or args.status is not None:
             from sciplot_core.verification.suite_evidence import (

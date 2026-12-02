@@ -62,6 +62,47 @@ def test_build_snapshot_and_source_copy_ignore_regenerated_egg_metadata(tmp_path
     assert (target / "sciplot_core/__init__.py").read_text() == "value = 1\n"
 
 
+def test_app_source_omits_only_exact_checkout_manifests(tmp_path: Path) -> None:
+    repo = tmp_path / "checkout"
+    target = tmp_path / "moved" / "SciPlot.app" / "Contents/Resources/app"
+    excluded = {
+        "src/sciplot_core/verification/input_scope_manifest.json",
+        "src/sciplot_core/verification/private_corpus_inventory.json",
+    }
+    retained = {
+        "src/sciplot_core/verification/input_scope.py",
+        "src/sciplot_core/other/input_scope_manifest.json",
+        "src/sciplot_core/task_review_assets/tavotto-LICENSE.txt",
+    }
+    for relative in excluded | retained:
+        path = repo / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(relative, encoding="utf-8")
+    before = source_snapshot(repo)
+    runtime_files.copy_app_source(repo, target)
+    assert set(before) == excluded | retained
+    assert source_snapshot(repo) == before
+    assert {path.relative_to(target).as_posix() for path in target.rglob("*") if path.is_file()} == retained
+    assert all((target / name).read_bytes() == (repo / name).read_bytes() for name in retained)
+
+
+def test_installed_verify_routes_to_checkout_without_touching_evidence(tmp_path, monkeypatch, capsys):
+    from sciplot_core.cli import main
+
+    directory = tmp_path / "checkout" / ".tmp_verify" / "example"
+    monkeypatch.setenv("SCIPLOT_PACKAGED_APP", "1")
+    for command in (["--quick"], ["--changed", "--plan-only"], ["--start", "public-focused", "--out", str(directory)],
+                    ["--status", str(directory)]):
+        assert main(["verify", *command, "--json"]) == 1
+        result = json.loads(capsys.readouterr().out)
+        assert result["status"] == "BLOCKED"
+        assert result["error"]["reason_code"] == "verification_requires_checkout"
+        assert "doctor" in result["error"]["message"] and "smoke" in result["error"]["message"]
+    assert main(["verify", "--changed"]) == 1
+    assert "source checkout" in capsys.readouterr().out
+    assert not directory.parent.parent.exists()
+
+
 def test_dependency_inventory_checks_every_active_version_constraint(tmp_path, monkeypatch):
     def install(name, version, *requires):
         info = tmp_path / f"{name}-{version}.dist-info"
@@ -101,7 +142,8 @@ def test_bundle_entrypoint_uses_only_moved_bundle_runtime(tmp_path: Path) -> Non
     resources = app / "Contents/Resources"
     runtime_python = resources / "runtime/bin/python3"
     runtime_python.parent.mkdir(parents=True)
-    runtime_python.write_text('#!/bin/bash\nprintf "%s\\n" "$SCIPLOT_REPO" "$PYTHONPATH" "$SCIPLOT_BUNDLED_QT_LIB" "$@"\n')
+    runtime_python.write_text('#!/bin/bash\ntest "$SCIPLOT_PACKAGED_APP" = 1 || exit 2\n'
+                              'printf "%s\\n" "$SCIPLOT_REPO" "$PYTHONPATH" "$SCIPLOT_BUNDLED_QT_LIB" "$@"\n')
     runtime_python.chmod(0o755)
     document = tmp_path / "研究 图.sciplot"
     if sys.platform == "darwin":

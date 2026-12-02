@@ -16,6 +16,10 @@ QT_MODULES = {
     "QtCore", "QtGui", "QtWidgets", "QtSvg", "QtSvgWidgets", "QtPrintSupport",
     "QtXml", "QtNetwork", "QtDBus", "QtOpenGL", "QtOpenGLWidgets", "QtTest",
 }
+CHECKOUT_ONLY_SOURCE = frozenset({
+    "src/sciplot_core/verification/input_scope_manifest.json",
+    "src/sciplot_core/verification/private_corpus_inventory.json",
+})
 
 
 def trim_unused_qt(site: Path) -> None:
@@ -80,14 +84,23 @@ def dependency_inventory(repo: Path) -> list[dict[str, str]]:
     ]
 
 
-def _copy_tree(source: Path, target: Path) -> None:
+def _copy_tree(source: Path, target: Path, *, omit: frozenset[Path] = frozenset()) -> None:
+    ignore_defaults = shutil.ignore_patterns("__pycache__", "*.pyc", "*.egg-info", ".DS_Store", ".git")
+
+    def ignore(directory: str, names: list[str]) -> set[str]:
+        return ignore_defaults(directory, names) | {name for name in names if Path(directory, name) in omit}
+
     shutil.copytree(
         source,
         target,
         symlinks=False,
         dirs_exist_ok=True,
-        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.egg-info", ".DS_Store", ".git"),
+        ignore=ignore if omit else ignore_defaults,
     )
+
+
+def copy_app_source(repo: Path, app: Path) -> None:
+    _copy_tree(repo / "src", app / "src", omit=frozenset(repo / path for path in CHECKOUT_ONLY_SOURCE))
 
 
 def copy_runtime(
@@ -140,7 +153,7 @@ def copy_runtime(
             break
     remove_install_location_metadata(site)
     app = resources / "app"
-    _copy_tree(repo / "src", app / "src")
+    copy_app_source(repo, app)
     _copy_tree(repo / "skill", app / "skill")
     vendor = repo / "third_party" / "veusz"
     _copy_tree(vendor / "veusz", app / "third_party" / "veusz" / "veusz")

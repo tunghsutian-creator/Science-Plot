@@ -27,6 +27,8 @@ Qt 分发范围限定为 Veusz 的 Widgets/SVG/打印栈及其依赖，不带 QM
 源码在复制前后比较身份，复制期间发生修改会中止构建。包内保留构建工具源码，
 移除 editable 安装元数据中的开发机源路径；原始 Python 工具链构建配置仍是历史元数据，
 运行时不借此加载外部库，也不将本包作为开发编译环境。
+开发测试范围和私有语料清单仅保留在源码仓库，不随应用提供。从源码仓库运行 `sciplot verify`
+执行开发测试或查看其记录；检查已安装应用请用包内的 `sciplot doctor` 或 `sciplot smoke`。
 
 所有非系统 Mach-O 依赖都会复制到包内并改成相对 `@loader_path` 引用（必要时通过包内
 短链接，适配没有 linker header padding 的扩展）；Veusz helpers

@@ -17,7 +17,7 @@ from distribution.macos.entrypoints import compile_finder_launcher, write_entryp
 from distribution.macos.macho import Relocator, audit_runtime
 from distribution.macos.identity import content_digest, file_hash, source_snapshot
 from distribution.macos.verification import verify_app
-from distribution.macos.runtime_files import QT_MODULES, copy_runtime
+from distribution.macos.runtime_files import CHECKOUT_ONLY_SOURCE, QT_MODULES, copy_runtime
 
 
 def build_app(repo: Path, output: Path) -> Path:
@@ -56,7 +56,11 @@ def build_app(repo: Path, output: Path) -> Path:
         raise RuntimeError("Application source changed while copying; build again from stable source")
     for relative, expected in before.items():
         copied = resources / "app" / relative
-        if relative.startswith("distribution/macos/"):
+        if relative in CHECKOUT_ONLY_SOURCE:
+            if copied.exists():
+                raise RuntimeError(f"Checkout-only source was packaged: {relative}")
+            continue
+        elif relative.startswith("distribution/macos/"):
             copied = resources / "distribution-source" / Path(relative).relative_to("distribution/macos")
         elif relative.startswith("distribution/"):
             continue

@@ -64,7 +64,7 @@ def register_diagnostics_commands(subparsers: Any) -> None:
 
     verify_parser = subparsers.add_parser(
         "verify",
-        help="Verify a changed scope or start and inspect a durable test suite.",
+        help="From a source checkout, verify a changed scope or inspect a durable test suite.",
     )
 
     verify_scope = verify_parser.add_mutually_exclusive_group(required=True)
