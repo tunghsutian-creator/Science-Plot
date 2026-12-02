@@ -47,6 +47,12 @@ def test_stdio_composition_intents_reopen_and_preserve_generated_image(tmp_path)
             assert capabilities["authority"]["legacy"] == "exact saved VSZ"
             created = await _call(client, "sciplot_compose", {"request": {"action": "new", "layout": str(layout)}})
             assert created["revision"] == 0
+            before = layout.read_bytes()
+            invalid = await client.call_tool("sciplot_compose", {"request": {
+                "action": "apply", "layout": str(layout), "expected_revision": 0,
+                "operations": [{"op": "set_spacing", "gap_x_mm": 7, "gap_y_mm": 8, "unknown": True}]}})
+            assert invalid.is_error and invalid.structured_content["error"]["code"] == "invalid_arguments"
+            assert layout.read_bytes() == before
             selected = await _call(client, "sciplot_compose", {"request": {
                 "action": "apply", "layout": str(layout), "expected_revision": 0,
                 "operations": [{"op": "add_panel", "panel": {"id": "panel:a", "row": 0, "column": 0,
@@ -75,10 +81,10 @@ def test_official_stdio_client_discovery_and_error_recovery():
     async def scenario():
         async with Client(_parameters(cli=True), read_timeout_seconds=60) as client:
             tools = await client.list_tools()
-            assert len(tools.tools) == 59
             discovered = {tool.name: tool for tool in tools.tools}
-            assert len(discovered) == 59
-            assert "sciplot_project_file_catalog" in discovered
+            assert len(discovered) == len(tools.tools) == 60
+            assert {"sciplot_project_file_catalog", "sciplot_project_file_style_cohort",
+                    "sciplot_sample_style_capture"} <= discovered.keys()
             assert {"sciplot_project_bundle_export", "sciplot_project_bundle_import"} <= discovered.keys()
             assert {"sciplot_intake_prepare", "sciplot_intake_table", "sciplot_intake_create"} <= discovered.keys()
             assert "sciplot_plot_intent" in discovered
@@ -127,9 +133,15 @@ def test_official_stdio_client_discovery_and_error_recovery():
                     "sciplot_project_legacy_redraw", "sciplot_project_legacy_convert", "sciplot_plot_deliver",
                     "sciplot_project_bundle_export", "sciplot_project_bundle_import", "sciplot_project_save_as",
                     "sciplot_project_file_append", "sciplot_project_file_add_series", "sciplot_project_file_replace_series_source",
-                    "sciplot_project_file_save_as"} <= daily.keys()
+                    "sciplot_project_file_save_as", "sciplot_sample_style_capture",
+                    "sciplot_project_file_style_cohort"} <= daily.keys()
             assert daily.keys() < discovered.keys()
             assert daily["sciplot_plot_resume"].input_schema == recovery
+            compose = daily["sciplot_compose"]
+            expert_compose = discovered["sciplot_compose"]
+            assert "compose_capabilities" in compose.description
+            assert compose.description != expert_compose.description
+            assert compose.input_schema == expert_compose.input_schema
             for tool in daily_tools:
                 Draft202012Validator.check_schema(tool.input_schema)
             append_validator = Draft202012Validator(daily["sciplot_project_file_append"].input_schema)

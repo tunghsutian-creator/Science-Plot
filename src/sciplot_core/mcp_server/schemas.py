@@ -77,6 +77,10 @@ _DAILY_CONTRACTS: dict[str, tuple[str, dict[str, Any], str]] = {
 
 
 def discovery_tool(tool: Tool) -> Tool:
+    if tool.name == "sciplot_compose":
+        return tool.model_copy(update={
+            "description": "Arrange or export panels in a layout or .sciplot. Use compose_capabilities for actions and exact source bindings.",
+        })
     contract = _DAILY_CONTRACTS.get(tool.name)
     if contract is None:
         return tool
