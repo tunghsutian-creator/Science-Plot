@@ -23,9 +23,9 @@ def _reject(code: str, message: str, **facts: Any) -> NoReturn:
 def stage_evidence(source: dict[str, Any], candidate: dict[str, Any],
                    bindings: list[dict[str, Any]] | None = None, *,
                    comma_numbers: bool = False, temperature_selector: dict[str, str] | None = None,
-                   scoped_stage_reads: bool = False) -> None:
+                   scoped_stage_reads: bool = False, read_path: Path | None = None) -> None:
     """Observe complete domains; only a resolved X binding can locate resets."""
-    frame = read_original_table(Path(source["path"]), candidate["sheet"], source["sha256"])
+    frame = read_original_table(Path(source["path"]), candidate["sheet"], source["sha256"], read_path=read_path)
     stages: list[dict[str, Any]] = []
     unresolved: list[dict[str, Any]] = []
     paired_separator = False

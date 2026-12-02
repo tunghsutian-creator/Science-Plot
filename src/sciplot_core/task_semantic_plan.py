@@ -228,7 +228,7 @@ def _prepare_plan(paths: list[Path], intent: dict[str, Any], *,
         selection["observation_scope"] = list(scope.values())
     for source in sources:
         for candidate in source["candidates"]:
-            stage_evidence(source, candidate)
+            stage_evidence(source, candidate, read_path=read_path)
     plan = {"sources": sources, "selection": selection, "intent": intent,
             "authority": "Preparation evidence only. Confirmed source facts compile into the existing Managed document; original bytes stay immutable.",
             "raw_data": "original bytes retained; selected original blocks and explicit exclusions are recorded; source row bounds are zero-based and data_end_row is exclusive. point_count and selected_point_count count physical row positions in the confirmed original region, including missing coordinates; they are not finite measurement counts",

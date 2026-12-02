@@ -70,6 +70,15 @@ def resolve_ftir_scientific_transform(
             "FTIR transform rejected one or more in-scope source files; "
             f"silent partial datasets are not allowed ({'; '.join(errors[:3])})."
         )
+    return _resolve_series(series_list, series_order=series_order)
+
+
+def resolve_ftir_table_transform(source: Path, raw: pd.DataFrame) -> ResolvedScientificTransform:
+    """Use the same scientific reader on an already held original table."""
+    return _resolve_series(_read_ftir_series(source, raw=raw))
+
+
+def _resolve_series(series_list: list[CurveSeriesPayload], *, series_order: object = None) -> ResolvedScientificTransform:
     _validate_series_set(series_list)
     explicit_order = bool(_series_order_map(series_order))
     if explicit_order:
@@ -106,11 +115,12 @@ def _ftir_source_files(source: Path) -> list[Path]:
     )
 
 
-def _read_ftir_series(source: Path) -> list[CurveSeriesPayload]:
+def _read_ftir_series(source: Path, *, raw: pd.DataFrame | None = None) -> list[CurveSeriesPayload]:
     """Read one structured or headerless source through one shared boundary."""
 
     source = source.expanduser().resolve()
-    raw = read_raw_table(source, preserve_na_tokens=True)
+    if raw is None:
+        raw = read_raw_table(source, preserve_na_tokens=True)
     structured = _scan_curve_series_table(
         raw,
         x_aliases=_X_ALIASES,
@@ -394,4 +404,5 @@ __all__ = [
     "_read_ftir_series",
     "_read_ftir_series_list",
     "resolve_ftir_scientific_transform",
+    "resolve_ftir_table_transform",
 ]
