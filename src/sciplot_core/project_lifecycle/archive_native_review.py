@@ -138,7 +138,7 @@ def _asset_path(stage: Path, file_name: str) -> Path:
 
 
 def store_review_preview(stage: Path, file_name: str, preview: dict[str, Any]) -> dict[str, str]:
-    """Retain only the signed inline image, not the unselected native scene."""
+    """Retain only the verified inline image, not the unselected native scene."""
     path = _asset_path(stage, file_name)
     bitmap = b64decode(preview["base64"], validate=True)
     if len(bitmap) > _PREVIEW_LIMIT or sha256(bitmap).hexdigest() != preview["sha256"]:
@@ -180,7 +180,7 @@ def reviewed_comparison(stage: Path, assets: dict[str, Any], *, baseline: dict[s
             read_review_file(_asset_path(stage, name))
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise _changed() from exc
-    return {"baseline": baseline, "export": False, "changed": True, **review,
+    return {**review, "baseline": baseline, "export": False, "changed": True,
             "operation_id": operation_id,
             "assets": {**assets, "directory": str(stage),
                        "preview": {"path": str(preview_path), "sha256": preview["sha256"]}}}
