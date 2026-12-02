@@ -14,8 +14,10 @@ from sciplot_core.plot_document.bound_heatmap import BOUND_HEATMAP_RULE
 from sciplot_core.plot_document.schema import PROJECT_FILE_RULES
 from sciplot_core.plot_document.stress_relaxation import EVIDENCE, RULE as RELAXATION, validate_relaxation_binding
 from sciplot_core.plot_engine.content_store import resolve_provenance_value
+from sciplot_core.plot_engine.legend_intent import ordinary_line_view
 from sciplot_core.plot_document.replicates import CATEGORICAL_OUTPUT_PREFIX
 from sciplot_core.plot_engine.contracts import validate_create
+from sciplot_core.plot_ir.figure_document import figure_spec
 from sciplot_core.project_store.errors import ProjectConflict
 from sciplot_core.project_store.io import STORE
 from sciplot_core.project_store.repository import FileProjectStore
@@ -30,6 +32,7 @@ from .contracts import RevisionToken
 from .errors import EngineError
 from .managed_creation import committed_managed_creation
 from .project_file import ProjectFileSaveUnconfirmed, create_project_file, open_project_file
+from .project_file_summary import axis_edit_targets
 from .targets import ManagedCreationLocation
 
 
@@ -163,7 +166,12 @@ def project_file_create_xy(path: Path, request: dict[str, Any], *,
             raise EngineError("project_file_save_unconfirmed",
                               "The file may contain this figure. Retry the same request to check its saved key.",
                               action="retry_same_request", plot_id=document["plot_id"]) from exc
-        return _result(kind, "saved", path, receipt.project_id, receipt.generation, document, store=store, key=key)
+        result = _result(kind, "saved", path, receipt.project_id, receipt.generation, document, store=store, key=key)
+        if request["rule_id"] == "ordinary_xy":
+            spec = figure_spec(document)
+            if ordinary_line_view(document, spec) is not None:
+                result["edit_targets"] = axis_edit_targets(document, spec)
+        return result
 
 
 def project_file_append_xy(path: Path, request: dict[str, Any], *, expected_generation: str,
