@@ -220,6 +220,9 @@ def _project_file_handoff(service: "ManagedPlotApplication", path: Path, request
                 raise EngineError("figure_handoff_publication_unready", "The saved figure did not pass native export checks.") from exc
             return True
 
+        # The borrowed desktop view checks the archive at its outer install.
+        # Ordered paper staging has its own parent transaction confirmation.
+        confirm_direct = stage is None and (selection is None or archived or source_data_requested or include_plotted)
         try:
             with project_runtime(session.store):
                 result = service.handoff_figure(root, request, rebuild_missing=None if archived else rebuild_missing,
@@ -227,7 +230,7 @@ def _project_file_handoff(service: "ManagedPlotApplication", path: Path, request
                                                 historical=historical,
                                                 source_data=source_data,
                                                 plotted_data=read_plotted_data if include_plotted else None,
-                                                confirm_archive=confirm_archive if stage is None and (archived or source_data_requested or include_plotted) else None,
+                                                confirm_archive=confirm_archive if confirm_direct else None,
                                                 stage=stage, name_for=name_for)
         except EngineError as exc:
             raise EngineError(exc.reason_code, str(exc), action="inspect_project_file_handoff", **locator) from exc

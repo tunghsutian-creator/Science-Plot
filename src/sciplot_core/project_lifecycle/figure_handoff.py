@@ -320,12 +320,12 @@ def handoff_figure(root: Path, request: dict[str, Any], backend: PlotBackend, *,
                                 "revision_token": token.to_payload(), "result": result})
             if not data_only and selected() != (token, evidence, plotted):
                 raise EngineError("figure_handoff_publication_changed", "The selected publication changed during handoff.")
+            if work is not None and (historical is not None or source_data is not None or (data is not None and plotted is None)):
+                native_snapshot.require_inventory(stage, {
+                    Path(record["path"]).name: record["sha256"] for record in result["exports"]})
             if confirm_archive is not None:
                 confirm_archive()
             if work is not None:
-                if historical is not None or source_data is not None or (data is not None and plotted is None):
-                    native_snapshot.require_inventory(stage, {
-                        Path(record["path"]).name: record["sha256"] for record in result["exports"]})
                 install_new_delivery(stage, out)
     except FileExistsError as exc:
         raise EngineError("figure_handoff_destination_exists", "Choose a new output directory; nothing was replaced.") from exc

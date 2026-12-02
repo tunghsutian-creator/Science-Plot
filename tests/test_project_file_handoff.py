@@ -524,3 +524,100 @@ def test_cold_historical_science_exports_exact_native_formats_without_writing_ar
     assert export(no_ir, rejected, old["revision_token"], success=False)["reason_code"] == "figure_handoff_historical_ir_unavailable"
     assert not rejected.exists() and not list(tmp_path.glob(".sciplot-figure-*"))
     assert {path: (file_sha256(path), path.stat().st_ino) for path in baseline} == baseline
+
+
+@pytest.mark.comprehensive
+def test_current_archive_handoff_refuses_new_revision_after_native_staging(tmp_path, capfd, monkeypatch):
+    import pymupdf
+    from PIL import Image
+    from sciplot_core.cli import main
+    from sciplot_core.delivery import native_snapshot
+
+    source, archive = tmp_path / "cooling.csv", tmp_path / "Project.sciplot"
+    source.write_text("Temperature,Heat Flow\nC,W/g\nCooling,Cooling\n20,-.02\n30,-.01\n40,-.002\n50,.001\n")
+
+    def cli(*args):
+        status = main([*map(str, args), "--json"])
+        result = capfd.readouterr()
+        assert status == 0, result.out + result.err
+        return json.loads(result.out)
+
+    made = cli("task", "create", source, "--rule", "dsc_curve", "--x", "temperature", "--y", "heat_flow",
+               "--project-file", archive, "--task-dir", tmp_path / "task", "--full")["result"]
+    plot = made["plot_id"]
+    project_id = made["project_id"]
+    stable_marker = "Later saved descriptor"
+    real_copy = native_snapshot.copy_sealed_file
+    real_snapshot = native_snapshot.stage_standalone_native
+    with closing(PlotService()) as service:
+        initial = service.open(archive, plot)
+        old_bytes = archive.read_bytes()
+        revised = service.intent(archive, {"mode": "apply", "plot_id": plot, "base_revision": 0,
+            "property": "axis.label", "target_id": "axis:y", "value": stable_marker,
+            "idempotency_key": "late archive replacement control"})
+        assert revised["saved"] and revised["revision"] == 1
+        assert revised["scientific_hash"] == initial["scientific_hash"]
+        assert revised["presentation_hash"] != initial["presentation_hash"]
+        new_bytes = archive.read_bytes()
+        source.unlink()
+
+        for label, formats in (("pdf", ["pdf"]), ("tiff", ["tiff_300"]), ("editable", ["editable_vsz"]),
+                               ("unchanged-source-data-guard", ["pdf", "source_data"])):
+            archive.write_bytes(old_bytes)
+            proposed = tmp_path / "competitor.sciplot"
+            proposed.write_bytes(new_bytes)
+            output = tmp_path / ("failed-" + label)
+            copied = []
+
+            def replace_after(original):
+                def schedule(input, artifact, *args, **kwargs):
+                    result = original(input, artifact, *args, **kwargs)
+                    if not copied:
+                        assert artifact.is_file() and artifact.stat().st_size > 0
+                        copied.append(file_sha256(artifact))
+                        os.replace(proposed, archive)
+                    return result
+                return schedule
+
+            with monkeypatch.context() as change:
+                if formats == ["editable_vsz"]:
+                    change.setattr(native_snapshot, "stage_standalone_native", replace_after(real_snapshot))
+                else:
+                    change.setattr(native_snapshot, "copy_sealed_file", replace_after(real_copy))
+                with pytest.raises(EngineError) as stale:
+                    service.export(archive, handoff={"output_dir": str(output), "plot_id": plot, "revision": 0,
+                        "expected_project_id": project_id, "expected_revision": initial["revision_token"], "formats": formats})
+                assert stale.value.reason_code == "figure_handoff_archive_changed"
+            assert len(copied) == 1 and not proposed.exists()
+            assert not output.exists() and archive.read_bytes() == new_bytes
+            assert service.open(archive, plot)["revision"] == 1
+            assert not list(tmp_path.glob(".sciplot-figure-*"))
+
+    def delivery(label, revision, flags):
+        token = tmp_path / "exact-revision.json"
+        token.write_text(json.dumps(revision["revision_token"]))
+        result = cli("plot", "export", archive, "--plot-id", plot, "--project-id", project_id,
+                     "--revision", revision["revision"], "--revision-token", token, "--output-dir", tmp_path / label,
+                     "--direct", *flags)
+        assert result["ready_to_use"] and result["revision"] == revision["revision"] and result["plot_id"] == plot
+        assert result["presentation_hash"] == revision["presentation_hash"]
+        files = {row["format"]: Path(row["path"]) for row in result["exports"]}
+        assert all(file_sha256(Path(row["path"])) == row["sha256"] for row in result["exports"])
+        assert archive.read_bytes() == new_bytes
+        return result, files
+
+    latest, current = delivery("stable-current", revised, ("--tiff",))
+    prior, historical = delivery("exact-history", initial, ("--saved-revision", "--tiff"))
+    assert not latest.get("saved_revision") and prior["saved_revision"] and prior["current_revision"] == 1
+    for files, current_title in ((current, True), (historical, False)):
+        assert set(files) == {"pdf", "tiff_300"}
+        with pymupdf.open(files["pdf"]) as pdf:
+            assert pdf[0].get_drawings() and not pdf[0].get_images()
+            assert (stable_marker in pdf[0].get_text()) is current_title
+        with Image.open(files["tiff_300"]) as image:
+            assert image.format == "TIFF" and image.info["dpi"] == pytest.approx((300, 300), abs=.1)
+    _, editable = delivery("stable-editable", revised, ("--editable-vsz",))
+    from sciplot_core.veusz_worker.document_edit import loaded_native_document
+
+    with loaded_native_document(editable["editable_vsz"]) as native:
+        assert any(values.data.tolist() == [20., 30., 40., 50.] for values in native.data.values())
