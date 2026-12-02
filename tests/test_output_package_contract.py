@@ -416,3 +416,32 @@ def test_json_contract_reads_selected_members_and_propagates_each_permission_bou
             assert artifacts_owner.resolve_source_path is real_resolve_source
             assert package_owner.resolve_source_path is real_resolve_source
     assert source.read_bytes() == (private / source.name).read_bytes() and store.snapshot() == snapshot
+
+
+def test_package_readiness_requires_files_but_accepts_a_raw_archive_directory(tmp_path):
+    output = tmp_path / "package"
+    manifest = _base_manifest(output)
+    raw = output / "raw"
+    raw.mkdir()
+    (raw / "measurements.csv").write_text("Time,Stress\n1,2\n")
+    manifest["raw_archive"] = {"path": str(raw)}
+
+    complete = build_output_package_contract(output, manifest=manifest)
+    assert complete["complete"]
+    assert _artifact_by_id(complete)["raw_archive"]["exists"]
+
+    artifacts = {
+        "review_html": output / "review.html",
+        "pdf": Path(manifest["figures"][0]),
+        "tiff_300": Path(manifest["figures"][1]),
+    }
+    for artifact in artifacts.values():
+        artifact.unlink()
+        artifact.mkdir()
+    checked = verify_output_package_contract(complete, output_dir=output, manifest=manifest)
+
+    assert not checked["passed"]
+    assert not checked["expected"]["complete"]
+    observed = _artifact_by_id(checked["expected"])
+    assert observed["raw_archive"]["exists"]
+    assert not any(observed[key]["exists"] for key in artifacts)
