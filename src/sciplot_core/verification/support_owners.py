@@ -37,6 +37,8 @@ BOUND_SCALAR_TESTS = (
     "tests/test_bound_heatmap_table.py",
     "tests/test_bound_heatmap_xlsx_native.py",
     "tests/test_project_file_scalar_delivery.py",
+    "tests/test_project_file_scalar_cells.py",
+    "tests/test_project_file_scalar_color_review.py",
     "tests/test_scalar_field_rendering.py",
     "tests/test_scalar_figure_core.py",
 )

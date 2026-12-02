@@ -6037,7 +6037,6 @@
       "tests/test_bound_heatmap_table.py::test_bound_heatmap_refuses_ambiguous_bad_or_wholly_missing_positions[rows9-override9-No original row records X center 1]",
       "tests/test_bound_heatmap_table.py::test_bound_heatmap_refuses_changed_original_bytes",
       "tests/test_bound_heatmap_table.py::test_bound_heatmap_rejects_a_header_row_also_declared_as_units",
-      "tests/test_bound_heatmap_table.py::test_bound_heatmap_rejects_workbook_error_and_uncached_formula_before_reading",
       "tests/test_bound_heatmap_table.py::test_bound_heatmap_uses_physical_rows_for_unsorted_zero_missing_and_explicit_null",
       "tests/test_scalar_figure_core.py::test_managed_scalar_grid_produces_native_vsz_and_pdf_from_same_sealed_projection",
       "tests/test_scalar_figure_core.py::test_scalar_projection_seals_only_one_labeled_grid_without_changing_measurements",
@@ -29775,10 +29774,6 @@
       },
       {
         "nodeid": "tests/test_bound_heatmap_table.py::test_bound_heatmap_rejects_a_header_row_also_declared_as_units",
-        "reason": "Synthetic explicit scalar CSV, TSV, or temporary workbook used to check role identity, masking, or compatibility; no user source."
-      },
-      {
-        "nodeid": "tests/test_bound_heatmap_table.py::test_bound_heatmap_rejects_workbook_error_and_uncached_formula_before_reading",
         "reason": "Synthetic explicit scalar CSV, TSV, or temporary workbook used to check role identity, masking, or compatibility; no user source."
       },
       {

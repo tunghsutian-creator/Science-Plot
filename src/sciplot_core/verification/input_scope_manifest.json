@@ -10020,7 +10020,6 @@
         "tests/test_bound_heatmap_table.py::test_bound_heatmap_refuses_ambiguous_bad_or_wholly_missing_positions[rows9-override9-No original row records X center 1]",
         "tests/test_bound_heatmap_table.py::test_bound_heatmap_refuses_changed_original_bytes",
         "tests/test_bound_heatmap_table.py::test_bound_heatmap_rejects_a_header_row_also_declared_as_units",
-        "tests/test_bound_heatmap_table.py::test_bound_heatmap_rejects_workbook_error_and_uncached_formula_before_reading",
         "tests/test_bound_heatmap_table.py::test_bound_heatmap_uses_physical_rows_for_unsorted_zero_missing_and_explicit_null",
         "tests/test_scalar_figure_core.py::test_scalar_projection_seals_only_one_labeled_grid_without_changing_measurements",
         "tests/test_bound_heatmap_archive.py::test_heatmap_request_and_planner_keep_bound_originals_and_explicit_color_contract",
