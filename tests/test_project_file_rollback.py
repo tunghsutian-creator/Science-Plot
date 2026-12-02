@@ -25,6 +25,7 @@ def test_archive_history_cli_and_qt_restore_exact_style_once_after_lost_reply(tm
 
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     monkeypatch.setattr("platformdirs.user_state_path", lambda _: tmp_path / "state")
+    monkeypatch.setattr("sciplot_core.panel_assembly.archive_review_storage.user_cache_path", lambda *_a: tmp_path / "cache")
     archive = tmp_path / "Study.sciplot"
     first, other = tmp_path / "original.csv", tmp_path / "sibling.csv"
     raw = b"Temperature,Heat Flow\nC,W/g\nSample Z,Sample Z\n40,0.1\n41,0.2\n42,0.3\n"
@@ -122,7 +123,19 @@ def test_archive_history_cli_and_qt_restore_exact_style_once_after_lost_reply(tm
                 except Exception as exc:
                     failures.append(exc)
                     dialog.reject()
-            QtCore.QTimer.singleShot(0, choose_native_review)
+            def open_restore_from_actual_history():
+                dialog = app.activeModalWidget()
+                try:
+                    assert dialog.windowTitle() == "已保存的图形历史 · r1" and dialog.restore.isEnabled()
+                    assert dialog.native.pixmap() is not None and not dialog.native.pixmap().isNull()
+                    QtCore.QTimer.singleShot(0, choose_native_review)
+                    QtTest.QTest.mouseClick(dialog.restore, QtCore.Qt.MouseButton.LeftButton)
+                except Exception as exc:
+                    failures.append(exc)
+                    if dialog is not None:
+                        dialog.reject()
+
+            QtCore.QTimer.singleShot(0, open_restore_from_actual_history)
             return next(text for text in items if text.startswith("r1 ·")), True
 
         monkeypatch.setattr(QtWidgets.QInputDialog, "getItem", choose_history)
@@ -192,8 +205,6 @@ def test_restore_adopts_one_reviewed_native_candidate_and_receipt_outlives_it(tm
     from collections import Counter
     from pathlib import Path
     from zipfile import ZipFile
-
-    import pytest
 
     from sciplot_core.cli import main
     from sciplot_core.foundation.file_hashing import file_sha256
