@@ -188,3 +188,23 @@ def test_missing_nonfinite_points_keep_skipped_metrics_without_inventing_a_curve
     assert [row['value'] for row in rows] == [''] * 3
     assert rows[-1]['reason'] == 'At least three distinct finite paired points are required.'
     assert source.read_bytes() == before
+
+
+def test_softening_candidate_requires_a_finite_negative_observed_gradient(tmp_path):
+    source = tmp_path / "rising-and-falling.csv"
+    pd.DataFrame([
+        ["Temperature", "Storage Modulus"] * 3,
+        ["C", "Pa"] * 3, ["Rising"] * 2 + ["Flat"] * 2 + ["Falling"] * 2,
+        [20, 10, 20, 10, 20, 80],
+        [30, 20, 27, 10, 30, 75],
+        [40, 25, 40, 10, 40, 40],
+        [50, 40, 51, 10, 50, 35],
+    ]).to_csv(source, header=False, index=False)
+    original = source.read_bytes()
+    rows = {row["metric"]: row for row in _compute(source, tmp_path / "observed")}
+    for sample in ["Rising", "Flat"]:
+        assert rows[f"softening_temperature_candidate[{sample}]"]["status"] == "skipped"
+        assert rows[f"softening_temperature_candidate[{sample}]"]["value"] == ""
+    observed = rows["softening_temperature_candidate[Falling]"]
+    assert (observed["status"], observed["value"], observed["unit"]) == ("ok", 30, "°C")
+    assert source.read_bytes() == original
