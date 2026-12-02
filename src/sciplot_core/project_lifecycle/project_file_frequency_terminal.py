@@ -2,33 +2,28 @@
 
 from typing import Any
 
-from sciplot_core.materials_rules.curve_peak_metrics import terminal_observation_index
 from sciplot_core.plot_ir.figure_document import figure_spec
 
 from .attached_repository import AttachedProjectRepository
 from .contracts import RevisionToken
 from .errors import EngineError
 from .project_file import ProjectFileSession
+from .project_file_frequency_trace import frequency_curve, frequency_trace_targets
 
 
 def frequency_terminal_targets(document: dict[str, Any], spec: dict[str, Any]) -> dict[str, Any]:
     """Advertise the typed storage-modulus measurements, not display-name matches."""
-    science = document["scientific"]
-    if science["provenance"]["managed"].get("rule_id") != "rheology_frequency_sweep":
-        return {}
-    mappings = science["mappings"]
-    return {layer["id"]: {"label": layer["label"], "sample": mappings[layer["id"]]["sample"]}
-            for view in spec["views"] for layer in view["layers"]
-            if layer["role"] == "measurement"
-            and layer["mapping_semantics"] == {"x": "angular_frequency", "y": "storage_modulus"}
-            and layer["id"] in mappings
-            and (mappings[layer["id"]]["x_unit"], mappings[layer["id"]]["y_unit"]) == ("rad/s", "Pa")}
+    mappings = document["scientific"]["mappings"]
+    return {target: {"label": item["label"], "sample": mappings[target]["sample"]}
+            for target, item in frequency_trace_targets(document, spec).items()
+            if item["metric"] == "storage_modulus"
+            and (mappings[target]["x_unit"], mappings[target]["y_unit"]) == ("rad/s", "Pa")}
 
 
 def read_frequency_terminal(session: ProjectFileSession, owner: AttachedProjectRepository,
                             document: dict[str, Any], selector: dict[str, Any]) -> dict[str, Any]:
     """Reuse the saved curve witness and the legacy endpoint rule with no renderer."""
-    from .project_file_frequency_trace import frequency_curve
+    from sciplot_core.materials_rules.curve_peak_metrics import terminal_observation_index
 
     target = selector["target"]
     if target not in frequency_terminal_targets(document, figure_spec(document)):
