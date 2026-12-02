@@ -17,6 +17,28 @@ from sciplot_core.task_saved_work_evidence import record_path, source_relation
 _PRUNED = {".git", ".venv", "node_modules"}
 
 
+def _authority_directory(directory: Path) -> bool:
+    return (any((directory / name).is_file() for name in ("plot_request.json", "head.json", "task.json"))
+            or (delivery_identity_path(directory).is_file() and (directory / "project").is_dir()))
+
+
+def scoped_portable_target(target: Path, roots: list[Path], *, sibling: Path | None, max_depth: int) -> bool:
+    """Check just the explicitly selected path, with the same descent rules as discovery."""
+    if not target.is_file():
+        return False
+    if target.parent == sibling:
+        return True
+    for root in roots:
+        if not root.is_dir() or not target.is_relative_to(root):
+            continue
+        folders = target.relative_to(root).parts[:-1]
+        if len(folders) <= max_depth and not any(name in _PRUNED for name in folders) and not any(
+            _authority_directory(root.joinpath(*folders[:index])) for index in range(len(folders))
+        ):
+            return True
+    return False
+
+
 class SavedWorkCandidates(NamedTuple):
     projects: set[Path]
     project_files: set[Path]
@@ -93,9 +115,7 @@ def scan_candidates(roots: list[Path], source: Path, source_sha: str | None, *,
         except OSError as exc:
             issue(directory, exc)
             continue
-        authority_directory = any((directory / name).is_file() for name in ("plot_request.json", "head.json", "task.json"))
-        authority_directory = authority_directory or (delivery_identity_path(directory).is_file()
-                                                      and (directory / "project").is_dir())
+        authority_directory = _authority_directory(directory)
         for entry in entries:
             if scanned >= max_entries:
                 truncated = True

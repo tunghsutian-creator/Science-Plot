@@ -13,6 +13,8 @@ def test_welcome_resumes_exact_current_or_read_only_historical_native_view(tmp_p
     from mcp.client.stdio import stdio_client
     from PyQt6 import QtCore, QtTest, QtWidgets
 
+    from sciplot_core import plot_editor_resume
+    from sciplot_core.panel_assembly.service import compose
     from sciplot_core.plot_editor import PlotEditor
     from sciplot_core.plot_editor_history import ArchiveHistoryObservation
     from sciplot_core.plot_editor_resume import resume_from_data, same_current_view
@@ -34,6 +36,11 @@ def test_welcome_resumes_exact_current_or_read_only_historical_native_view(tmp_p
                       "--x", "temperature", "--y", "heat_flow", "--project-file", archive)
     figure = created["result"]
     plot = figure["plot_id"]
+    compose({"action": "archive-apply", "project_file": str(archive), "page_id": "submitted",
+             "expected_revision": None, "operations": [
+                 {"op": "create_page", "name": "Submitted exact figure", "rows": 1, "columns": 1,
+                  "width_mm": 150, "height_mm": 110},
+                 {"op": "add_figure", "id": "old", "plot_id": plot, "row": 0, "column": 0}]})
     opened, _ = _run("plot", "open", archive, "--figure", plot, "--direct")
     layer, = (key for key, value in opened["edit_targets"].items() if value["kind"] == "layer")
     rec = ["plot", "replace-series-source", archive, new, "--plot-id", plot, "--revision", 0,
@@ -52,7 +59,14 @@ def test_welcome_resumes_exact_current_or_read_only_historical_native_view(tmp_p
     parent.show()
     candidate, accepts_source, choose_folder = new, True, False
     selected: list[tuple[dict, str]] = []
-    windows = []
+    windows, scanned = [], []
+    find = plot_editor_resume.find_saved_work
+
+    def capture(*args, **kwargs):
+        scanned.append(tuple(kwargs["search_roots"]))
+        return find(*args, **kwargs)
+
+    monkeypatch.setattr(plot_editor_resume, "find_saved_work", capture)
 
     def current(observed, note):
         editor = PlotEditor(Path(observed["project_file"]), socket_path=None, timeout=60, figure_id=observed["plot_id"])
@@ -67,11 +81,11 @@ def test_welcome_resumes_exact_current_or_read_only_historical_native_view(tmp_p
                         lambda *_a, **_kw: str(projects) if choose_folder else "")
     try:
         resume_from_data(parent, current)
-        assert not selected
+        assert not selected and not scanned
         choose_folder = True
         accepts_source = False
         resume_from_data(parent, current)
-        assert not selected
+        assert not selected and not scanned
         accepts_source = True
 
         second = projects / "Second independent filename.sciplot"
@@ -86,7 +100,7 @@ def test_welcome_resumes_exact_current_or_read_only_historical_native_view(tmp_p
 
         monkeypatch.setattr(QtWidgets.QInputDialog, "getItem", cancel_ambiguity)
         resume_from_data(parent, current)
-        assert len(choices) == 2 and not selected
+        assert len(choices) == 2 and not selected and scanned == [(projects,)]
         second.unlink()
         resume_from_data(parent, current)
         [current_view] = selected
@@ -119,6 +133,7 @@ def test_welcome_resumes_exact_current_or_read_only_historical_native_view(tmp_p
         QtCore.QTimer.singleShot(0, observe_history)
         resume_from_data(parent, current)
         assert not errors and accepted and len(selected) == 1, errors
+        assert windows[0].summary["revision"] == 1
 
         cli, _ = _run("task", "continue", old, "--search-root", projects, "--target", archive)
         assert cli["status"] == "historical" and cli["read_only"]

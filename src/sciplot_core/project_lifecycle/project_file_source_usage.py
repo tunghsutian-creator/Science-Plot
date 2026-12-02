@@ -1,14 +1,19 @@
 """Inverse lineage of one exact stored original, without opening external files."""
+from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from sciplot_core.plot_engine.observed_peak_bindings import peak_anchors_for_sources
 from sciplot_core.plot_ir.figure_document import figure_spec
 from sciplot_core.plot_transforms import ordered_nodes
+from sciplot_core.project_store import locators, state
+from sciplot_core.project_store.errors import ProjectStoreError
 
+from .attached_repository import AttachedProjectRepository
 from .contracts import RevisionToken
+from .errors import EngineError
 from .project_file import ProjectFileSession
-from .project_file_summary import saved_project_file_entries, saved_project_file_figure
+from .project_file_summary import observe_project_file_revision, saved_project_file_entries, saved_project_file_figure
 
 
 def figure_source_usage(document: dict[str, Any], locator: Path, sha256: str) -> dict[str, Any] | None:
@@ -52,7 +57,6 @@ def figure_source_usage(document: dict[str, Any], locator: Path, sha256: str) ->
 def project_source_usage(session: ProjectFileSession, locator: Path, sha256: str, *, logical: bool = False) -> tuple[
         list[tuple[Any, dict[str, Any], dict[str, Any]]], list[dict[str, Any]]]:
     from sciplot_core.panel_assembly.document import archive_figure_binding
-    from sciplot_core.panel_assembly.archive_pages import page_members, decode_page
 
     entries = saved_project_file_entries(session, logical=logical)
     observed = {}
@@ -63,31 +67,108 @@ def project_source_usage(session: ProjectFileSession, locator: Path, sha256: str
         usage = figure_source_usage(document, locator, sha256)
         if usage is not None:
             matched.append((owner, document, {**usage, "figure_id": entry["figure_id"]}))
-    snapshot = session.store.observe_members(generation=session.opened_generation, projection=False).selected
-    pages = page_members(snapshot["files"])
-    members = session.store.observe_members(tuple(pages.values()), generation=session.opened_generation, projection=False).members if pages else {}
     historical = {}
     bindings = []
+    for page_id, name, panel_id, binding in _page_figure_bindings(session):
+        pair = observed.get(binding["plot_id"])
+        if pair is None:
+            continue
+        owner, head = pair
+        current = archive_figure_binding(session.project_id, head) == binding
+        key = (binding["plot_id"], binding["revision"])
+        if not current and key not in historical:
+            with owner.query_scope(owner.attachment.root):
+                historical[key] = owner.load_revision(owner.attachment.root, binding["revision"])["document"]
+        document = head if current else historical[key]
+        if (archive_figure_binding(session.project_id, document) == binding
+                and figure_source_usage(document, locator, sha256) is not None):
+            bindings.append({"page_id": page_id, "page_name": name,
+                             "panel_id": panel_id, "binding": binding,
+                             "status": "current" if current else "historical"})
+    return matched, bindings
+
+
+class _PageFigureBinding(NamedTuple):
+    page_id: str
+    name: str
+    panel_id: str
+    binding: dict[str, Any]
+
+
+def _page_figure_bindings(session: ProjectFileSession) -> Iterator[_PageFigureBinding]:
+    from sciplot_core.panel_assembly.archive_pages import decode_page, page_members
+
+    generation = session.opened_generation
+    snapshot = session.store.observe_members(generation=generation, projection=False).selected
+    pages = page_members(snapshot["files"])
+    if not pages:
+        return
+    members = session.store.observe_members(tuple(pages.values()), generation=generation, projection=False).members
     for page_id, member in pages.items():
-        name, layout, _ = decode_page(members[member].data, page_id)
+        member_data = members[member].data
+        if member_data is None:
+            raise EngineError("assembly_archive_layout_invalid", "A saved page has no readable layout.")
+        name, layout, _ = decode_page(member_data, page_id)
         for panel in layout["panels"]:
             source = panel["source"]
-            if source["kind"] != "archive_figure":
+            if source["kind"] == "archive_figure" and source["binding"]["project_id"] == session.project_id:
+                yield _PageFigureBinding(page_id, name, panel["id"], source["binding"])
+
+
+def read_portable_history_bindings(session: ProjectFileSession) -> dict[str, tuple[dict[str, Any], ...]]:
+    """Read only pins used by stored named pages, once for a held archive."""
+    by_plot: dict[str, list[dict[str, Any]]] = {}
+    for _, _, _, binding in _page_figure_bindings(session):
+        distinct = by_plot.setdefault(binding["plot_id"], [])
+        if binding not in distinct:
+            distinct.append(binding)
+    return {plot_id: tuple(bindings) for plot_id, bindings in by_plot.items()}
+
+
+def _require_historical_sources(session: ProjectFileSession, document: dict[str, Any], generation: str,
+                                matches: list[dict[str, Any]]) -> None:
+    declared = {(row["path"], row["sha256"], row["source_id"]) for row in document["scientific"]["data_sources"]}
+    with session.store._checked_locked() as (io, current, checked):
+        selected = state.reachable(io, current, generation, checked=checked)
+        for row in matches:
+            locator, sha256, alias = row["recorded_source"], row["sha256"], row["source_alias"]
+            identity, version, entry = locators.source_entry(io, selected, locator, expected_sha256=sha256, source_id=alias)
+            if ((locator, sha256, alias) not in declared or identity != row["source_id"]
+                    or entry.get("produced_resource") is not None):
+                raise ProjectStoreError("The sealed historical source is not that exact original.")
+            locators.admitted_source_view(current, selected, identity, version)
+
+
+def find_portable_history(
+    session: ProjectFileSession, owner: AttachedProjectRepository, current: dict[str, Any],
+    *, bindings: tuple[dict[str, Any], ...], match_sources: Callable[[dict[str, Any]], list[dict[str, Any]]],
+) -> list[tuple[dict[str, Any], list[dict[str, Any]]]]:
+    """Check only actually saved earlier plot pins; do not make them mutable heads."""
+    from sciplot_core.panel_assembly.archive_selection import PageFigureReader, bound_revision_token
+
+    reader = PageFigureReader(session)
+    result = []
+    for binding in bindings:
+        if (binding["project_id"] != session.project_id or binding["plot_id"] != current["plot_id"]
+                or binding["revision"] >= current["revision"]):
+            continue
+        try:
+            token = bound_revision_token(current, binding)
+            envelope = observe_project_file_revision(session, owner, current,
+                expected_project_id=session.project_id, expected_revision=token)
+            document = envelope["document"]
+            matches = match_sources(document)
+            if not matches:
                 continue
-            binding = source["binding"]
-            pair = observed.get(binding["plot_id"])
-            if pair is None or binding["project_id"] != session.project_id:
-                continue
-            owner, head = pair
-            current = archive_figure_binding(session.project_id, head) == binding
-            key = (binding["plot_id"], binding["revision"])
-            if not current and key not in historical:
-                with owner.query_scope(owner.attachment.root):
-                    historical[key] = owner.load_revision(owner.attachment.root, binding["revision"])["document"]
-            document = head if current else historical[key]
-            if (archive_figure_binding(session.project_id, document) == binding
-                    and figure_source_usage(document, locator, sha256) is not None):
-                bindings.append({"page_id": page_id, "page_name": name,
-                                 "panel_id": panel["id"], "binding": binding,
-                                 "status": "current" if current else "historical"})
-    return matched, bindings
+            # The very same retained IR authority as exact old page publication.
+            # Unrelated pages do not need their native evidence for this search.
+            reader.retained_witness(owner, envelope, token)
+            generation = envelope["binding"].get("_semantic_project_generation")
+            if not generation:
+                raise ProjectStoreError("The original historical generation is unavailable.")
+            _require_historical_sources(session, document, generation, matches)
+            result.append((document, matches))
+        except (EngineError, ProjectStoreError, OSError, KeyError, TypeError, ValueError) as exc:
+            raise EngineError("project_file_saved_work_history_unavailable",
+                              "The exact historical figure or its sealed original is unavailable.") from exc
+    return result

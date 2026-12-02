@@ -106,7 +106,8 @@ def main() -> int:
         try:
             from sciplot_core.plot_editor import PlotEditor
 
-            window = PlotEditor(path, socket_path=None, timeout=600, figure_id=observed["plot_id"] if observed else None)
+            selection = {"figure_id": observed["plot_id"]} if observed is not None else {}
+            window = PlotEditor(path, socket_path=None, timeout=600, **selection)
         except EngineError as error:
             if error.reason_code == "path_not_found":
                 detail = "找不到项目文件或保存的项目内容。如果文件已移动，请从新位置重新打开。"
@@ -169,7 +170,7 @@ def main() -> int:
         empty_window = QWidget()
         empty_window.setWindowTitle("SciPlot")
         layout = QVBoxLayout(empty_window)
-        layout.addWidget(QLabel("打开已有项目，或连接 AI 来绘制新图。"))
+        layout.addWidget(QLabel("打开已有项目、从数据找回已存图，或连接 AI。"))
         open_button = QPushButton("打开 .sciplot 项目…")
         open_button.clicked.connect(choose_document)
         layout.addWidget(open_button)
