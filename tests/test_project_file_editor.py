@@ -696,6 +696,38 @@ def test_multi_figure_editor_opens_only_the_explicitly_selected_saved_plot(tmp_p
                        for layer, mark in ((selected_curve, "mark:line"), (other_curve, "mark:reference")))
         return colors, {name: item.data.tolist() for name, item in native.data.items()}
 
+    def edit_current(window, edits, button=QtWidgets.QDialogButtonBox.StandardButton.Save, *,
+                     expect_review=True, check_draft=None):
+        reviewed = []
+
+        def review():
+            dialog = app.activeModalWidget()
+            reviewed.append((dialog.windowTitle(), file_sha256(moved), [
+                label.text() for label in dialog.findChildren(QtWidgets.QLabel)]))
+            click(dialog.findChild(QtWidgets.QDialogButtonBox).button(button))
+
+        def compose():
+            draft = app.activeModalWidget()
+            assert draft is window._presentation_draft
+            for target, prop, value in edits:
+                draft.target.setCurrentIndex(draft.target.findData(target))
+                draft.prop.setCurrentIndex(draft.prop.findData(prop))
+                draft.value.setText(value)
+                click(draft.add_edit)
+            if check_draft:
+                check_draft(draft)
+            if expect_review:
+                QtCore.QTimer.singleShot(0, review)
+            click(draft.review)
+            if app.activeModalWidget() is draft:
+                click(draft.close_draft)
+
+        assert window.presentation.isVisible() and window.presentation.isEnabled()
+        QtCore.QTimer.singleShot(0, compose)
+        click(window.presentation)
+        assert len(reviewed) == int(expect_review)
+        return reviewed
+
     windows = []
     try:
         # Finder dispatches this exact constructor without a figure argument.
@@ -710,7 +742,7 @@ def test_multi_figure_editor_opens_only_the_explicitly_selected_saved_plot(tmp_p
         assert file_menu.menu().actions() == [window.export_pdf, window.export_tiff]
         assert [action.text() for action in file_menu.menu().actions()] == [
             "导出当前图 PDF…", "导出当前图 300 dpi TIFF…"]
-        assert not window.curve_colors.isVisible()
+        assert not window.presentation.isVisible()
         assert {window.figures.itemData(i) for i in range(window.figures.count())} == set(plots.values())
         assert "Frequency A (Hz)" in window.figures.itemText(window.figures.findData(plots["A"]))
         assert "Frequency B (Hz)" in window.figures.itemText(window.figures.findData(plots["B"]))
@@ -738,29 +770,16 @@ def test_multi_figure_editor_opens_only_the_explicitly_selected_saved_plot(tmp_p
             window.figures.setCurrentIndex(window.figures.findData(plots["B"]))
         assert window.summary["plot_id"] == plots["B"] and window.summary["revision"] == 0
         assert window.viewer.__class__.__module__ == "veusz.windows.plotwindow"
-        assert window.curve_colors.isVisible() and not window.curve_colors.review.isEnabled()
-        curves = window.curve_colors.curves
-        assert {curves.itemData(i) for i in range(1, curves.count())} == {selected_curve, other_curve}
+        assert window.presentation.isVisible() and window.presentation.isEnabled()
+        assert not window.axes.isVisible() and not window.review.isVisible()
         before_colors, before_data = native_curve_state(window)
         assert before_colors == old_colors
         before_b_science = window.summary["scientific_hash"]
-        window.axes.setCurrentIndex(window.axes.findData("axis:xb"))
-        assert window.label.text() == "Frequency B (Hz)"
-        window.label.setText("Edited B (Hz)")
-        prompts = []
-
-        def confirm():
-            dialog = app.activeModalWidget()
-            prompts.append(file_sha256(moved))
-            buttons = dialog.findChild(QtWidgets.QDialogButtonBox)
-            click(buttons.button(buttons.StandardButton.Save))
-
-        QtCore.QTimer.singleShot(0, confirm)
-        click(window.review)
-        assert prompts == [initial.sha256]
+        heading, before_save, reviewed = edit_current(window, [("axis:xb", "axis.label", "Edited B (Hz)")])[0]
+        assert heading == "核对坐标轴标题" and before_save == initial.sha256
+        assert any("Frequency B (Hz)" in text and "Edited B (Hz)" in text for text in reviewed)
         assert window.summary["plot_id"] == plots["B"] and window.summary["revision"] == 1
         assert window.summary["edit_targets"]["axis:xb"]["label"] == "Edited B (Hz)"
-        assert window.axes.currentData() == "axis:xb" and window.label.text() == "Edited B (Hz)"
         after_b = file_sha256(moved)
         assert after_b != initial.sha256
         assert figure_a() == before_a
@@ -831,7 +850,7 @@ def test_multi_figure_editor_opens_only_the_explicitly_selected_saved_plot(tmp_p
         window.figures.setCurrentIndex(window.figures.findData(plots["A"]))
         assert window.summary["plot_id"] == plots["A"] and window.summary["revision"] == 0
         assert window.axes.currentData() is None and not window.review.isEnabled()
-        assert not window.curve_colors.isVisible()
+        assert not window.presentation.isVisible()
         window.axes.setCurrentIndex(window.axes.findData("axis:xb"))
         assert window.label.text() == "Frequency A (Hz)"
 
@@ -856,33 +875,28 @@ def test_multi_figure_editor_opens_only_the_explicitly_selected_saved_plot(tmp_p
 
         assert proposals == [f"{moved.stem} - {sha256(plots[k].encode()).hexdigest()[:10]}.pdf"
                              for k in ("A", "B")]
-        direct.axes.setCurrentIndex(direct.axes.findData("axis:xb"))
-        assert direct.label.text() == "Edited B (Hz)"
+        assert direct.summary["edit_targets"]["axis:xb"]["label"] == "Edited B (Hz)"
         assert file_sha256(moved) == after_b and set(delivery.iterdir()) == {moved, target, tiff}
 
         window.figures.setCurrentIndex(window.figures.findData(plots["B"]))
-        window.axes.setCurrentIndex(window.axes.findData("axis:xb"))
-        QtTest.QTest.keyClicks(window.label, " draft")
-        assert window.label.isModified() and window.label.text() == "Edited B (Hz) draft"
-        with closing(PlotService()) as service:
-            changed = service.intent(moved, {"mode": "apply", "property": "axis.label", "target_id": "axis:xb",
-                "plot_id": plots["B"], "base_revision": 1, "idempotency_key": "new-b", "value": "Newest B (Hz)"})
-            assert changed["revision"] == 2
+
+        def reopen_during_draft(draft):
+            with closing(PlotService()) as service:
+                changed = service.intent(moved, {"mode": "apply", "property": "axis.label", "target_id": "axis:xb",
+                    "plot_id": plots["B"], "base_revision": 1, "idempotency_key": "new-b", "value": "Newest B (Hz)"})
+                assert changed["revision"] == 2
+            latest_during = file_sha256(moved)
+            window.refresh_on_reopen()
+            assert window.summary["revision"] == 1 and draft.pending.count() == 1
+            assert file_sha256(moved) == latest_during
+
+        edit_current(window, [("axis:xb", "axis.label", "Uncommitted B (Hz)")],
+                     expect_review=False, check_draft=reopen_during_draft)
         latest = file_sha256(moved)
-        window.refresh_on_reopen()
-        assert window.summary["revision"] == 1 and window.label.text() == "Edited B (Hz) draft"
-        assert file_sha256(moved) == latest
-        window.label.setText("Edited B (Hz)")
-        colors = window.curve_colors
-        colors.curves.setCurrentIndex(colors.curves.findData(selected_curve))
-        QtTest.QTest.keyClicks(colors.color, "#ab147c")
-        assert colors.color.isModified()
-        window.refresh_on_reopen()
-        assert window.summary["revision"] == 1 and colors.color.text() == "#ab147c"
-        colors.color.clear()
+        assert "未保存" in window.status.text()
         window.refresh_on_reopen()
         assert window.figures.currentData() == plots["B"] and window.summary["revision"] == 2
-        assert window.axes.currentData() == "axis:xb" and window.label.text() == "Newest B (Hz)"
+        assert window.summary["edit_targets"]["axis:xb"]["label"] == "Newest B (Hz)"
         assert file_sha256(moved) == latest
         window.figures.setCurrentIndex(window.figures.findData(plots["A"]))
         direct.export_pdf.trigger()
@@ -890,50 +904,44 @@ def test_multi_figure_editor_opens_only_the_explicitly_selected_saved_plot(tmp_p
         assert not direct.export_pdf.isEnabled() and not direct.export_tiff.isEnabled()
         assert file_sha256(moved) == latest and set(delivery.iterdir()) == {moved, target, tiff}
 
-        curve_editor = direct.curve_colors
-        curve_editor.curves.setCurrentIndex(curve_editor.curves.findData(selected_curve))
-        curve_editor.color.setText("#ab147c")
-        click(curve_editor.review)
-        assert "未保存" in direct.status.text() and not curve_editor.review.isEnabled()
+        edit_current(direct, [(selected_curve, "style.line.color", "#ab147c")], expect_review=False)
+        assert "未保存" in direct.status.text() and not direct.presentation.isEnabled()
         assert file_sha256(moved) == latest
 
         click(direct.refresh)
         assert direct.summary["plot_id"] == plots["B"] and direct.summary["revision"] == 2
-        assert direct.axes.currentData() == "axis:xb" and direct.label.text() == "Newest B (Hz)"
-        assert direct.review.isEnabled() and direct.export_pdf.isEnabled() and direct.export_tiff.isEnabled()
+        assert direct.summary["edit_targets"]["axis:xb"]["label"] == "Newest B (Hz)"
+        assert direct.presentation.isEnabled() and direct.export_pdf.isEnabled() and direct.export_tiff.isEnabled()
         assert figure_a() == before_a and file_sha256(moved) == latest
-        assert curve_editor.curves.currentData() == selected_curve and not curve_editor.review.isEnabled()
-        curve_editor.color.setText("#ab147")
-        assert not curve_editor.review.isEnabled()
+
         new_color = "#ab147c"
-        curve_editor.color.setText(new_color)
-        assert curve_editor.review.isEnabled()
+        edits = [(selected_curve, "style.line.color", new_color),
+                 (selected_curve, "style.line.width_pt", "1.7"),
+                 (selected_curve, "series.display_label", "Selected native"),
+                 ("axis:xb", "axis.label", "Final B (Hz)")]
 
-        def edit_color(button):
-            reviewed = []
+        def check_draft(draft):
+            assert draft.pending.count() == 4
+            draft.target.setCurrentIndex(draft.target.findData(other_curve))
+            draft.prop.setCurrentIndex(draft.prop.findData("style.line.color"))
+            draft.value.setText("#ab14")
+            click(draft.add_edit)
+            assert draft.pending.count() == 4 and "格式不正确" in draft.message.text()
+            draft.value.setText("#ed147d")
+            click(draft.add_edit)
+            assert draft.pending.count() == 5
+            click(draft.remove_edit)
+            assert draft.pending.count() == 4
 
-            def decide():
-                dialog = app.activeModalWidget()
-                reviewed.append((dialog.windowTitle(), file_sha256(moved), [
-                    label.text() for label in dialog.findChildren(QtWidgets.QLabel)]))
-                [swatches] = [label.pixmap().toImage() for label in dialog.findChildren(QtWidgets.QLabel)
-                              if label.pixmap() is not None and not label.pixmap().isNull()]
-                assert swatches.pixelColor(swatches.width() // 4, swatches.height() // 2).name() == old_colors[0]
-                assert swatches.pixelColor(swatches.width() * 3 // 4, swatches.height() // 2).name() == new_color
-                buttons = dialog.findChild(QtWidgets.QDialogButtonBox)
-                click(buttons.button(button))
-
-            QtCore.QTimer.singleShot(0, decide)
-            click(curve_editor.review)
-            [(heading, before_save, text)] = reviewed
-            assert heading == "核对曲线颜色" and before_save == latest
-            assert any("Gprime" in line and selected_curve in line and old_colors[0] in line and new_color in line
-                       for line in text)
-
-        edit_color(QtWidgets.QDialogButtonBox.StandardButton.Cancel)
-        assert direct.summary["revision"] == 2 and file_sha256(moved) == latest
-        edit_color(QtWidgets.QDialogButtonBox.StandardButton.Save)
+        for answer in (QtWidgets.QDialogButtonBox.StandardButton.Cancel, QtWidgets.QDialogButtonBox.StandardButton.Save):
+            heading, before_save, review = edit_current(direct, edits, answer, check_draft=check_draft)[0]
+            assert heading == "核对当前图的修改" and before_save == latest
+            assert any(old_colors[0] in line and new_color in line and "Final B (Hz)" in line
+                       and "Selected native" in line and "1.7" in line for line in review)
+            if answer == QtWidgets.QDialogButtonBox.StandardButton.Cancel:
+                assert direct.summary["revision"] == 2 and file_sha256(moved) == latest
         assert direct.summary["revision"] == 3 and direct.summary["scientific_hash"] == before_b_science
+        assert direct.summary["edit_targets"][selected_curve]["label"] == "Selected native"
         assert native_curve_state(direct) == ((new_color, old_colors[1]), before_data)
         assert file_sha256(moved) != latest and figure_a() == before_a
         window.figures.setCurrentIndex(window.figures.findData(plots["B"]))
@@ -945,4 +953,115 @@ def test_multi_figure_editor_opens_only_the_explicitly_selected_saved_plot(tmp_p
     finally:
         for window in windows:
             window.close()
+        QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+
+
+@pytest.mark.comprehensive
+def test_native_saved_figure_batches_marker_line_and_axis_without_changing_science(tmp_path):
+    import json
+    import subprocess
+
+    from PyQt6 import QtCore, QtTest, QtWidgets
+
+    from sciplot_core.plot_backends.figure_marks import mark_path
+    from sciplot_core.plot_editor import PlotEditor
+    from sciplot_core.plot_ir.figure_document import figure_spec
+    from sciplot_core.project_lifecycle.project_file_summary import project_file_figure
+
+    original = tmp_path / "ordinary.csv"
+    raw = b"Temperature,Heat Flow\nC,W/g\nSample,Sample\n66,-0.023\n61,0.008\n61,\n53,-0.016\n"
+    original.write_bytes(raw)
+    archive = tmp_path / "figure.sciplot"
+    run = subprocess.run([str(Path(__file__).resolve().parents[1] / "skill/scripts/sciplot"),
+                          "task", "create", str(original), "--x", "temperature", "--y", "heat_flow",
+                          "--project-file", str(archive), "--task-dir", str(tmp_path / "draft"), "--json"],
+                         capture_output=True, text=True, timeout=75, check=False)
+    assert run.returncode == 0, run.stdout + run.stderr
+    created = json.loads(run.stdout)["result"]
+    initial = archive.read_bytes()
+    original.unlink()
+
+    with project_file_figure(archive, created["plot_id"]) as (_session, _owner, before):
+        initial_spec = figure_spec(before)
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    window = PlotEditor(archive, socket_path=None, timeout=75)
+    window.show()
+    choose = QtWidgets.QDialogButtonBox.StandardButton
+    pending_count = []
+    prompts = []
+
+    def click(widget):
+        QtTest.QTest.mouseClick(widget, QtCore.Qt.MouseButton.LeftButton)
+
+    def review(answer):
+        confirmation = app.activeModalWidget()
+        labels = [label.text() for label in confirmation.findChildren(QtWidgets.QLabel)]
+        prompts.append((confirmation.windowTitle(), "\n".join(labels), archive.read_bytes()))
+        click(confirmation.findChild(QtWidgets.QDialogButtonBox).button(answer))
+
+    def compose():
+        draft = app.activeModalWidget()
+        [layer] = [target for target, item in window.summary["edit_targets"].items()
+                   if "style.point.marker" in item["properties"]]
+
+        def add(target, prop, value):
+            draft.target.setCurrentIndex(draft.target.findData(target))
+            index = draft.prop.findData(prop)
+            assert index >= 0
+            draft.prop.setCurrentIndex(index)
+            if prop == "style.point.marker":
+                draft.markers.setCurrentText(value)
+            else:
+                draft.value.setText(value)
+            click(draft.add_edit)
+
+        assert not draft.review.isEnabled()
+        add(layer, "style.line.width_pt", "-1")
+        click(draft.review)
+        assert "未保存" in draft.message.text() and archive.read_bytes() == initial
+        # Updating the same field replaces the draft row rather than adding
+        # another auth or an invalid duplicate target.
+        add(layer, "style.line.width_pt", "2.1")
+        add(layer, "style.point.marker", "diamond")
+        add(layer, "style.point.marker_thin_factor", "3")
+        add("axis:x", "axis.label", "Acquisition temperature (C)")
+        add(layer, "series.display_label", "Run 1")
+        assert draft.pending.count() == 5
+        QtCore.QTimer.singleShot(0, lambda: review(choose.Cancel))
+        click(draft.review)
+        pending_count.append(draft.pending.count())
+        assert archive.read_bytes() == initial
+        QtCore.QTimer.singleShot(0, lambda: review(choose.Save))
+        click(draft.review)
+
+    try:
+        assert window.presentation.isVisible() and not window.review.isVisible()
+        QtCore.QTimer.singleShot(0, compose)
+        click(window.presentation)
+        assert pending_count == [5]
+        assert len(prompts) == 2
+        for heading, text, published in prompts:
+            assert heading == "核对当前图的修改" and published == initial
+            assert all(value in text for value in ("diamond", "数据点间隔", "2.1", "Run 1", "Acquisition temperature"))
+        assert window.summary["revision"] == created["revision"] + 1
+        assert window.summary["scientific_hash"] == created["scientific_hash"]
+        with project_file_figure(archive, created["plot_id"]) as (session, _owner, after):
+            final_spec = figure_spec(after)
+            assert before["scientific"] == after["scientific"]
+            assert initial_spec["layout"] == final_spec["layout"]
+            [view] = final_spec["views"]
+            [trace] = view["layers"]
+            line = next(mark for mark in trace["marks"] if mark["type"] == "line")
+            point = next(mark for mark in trace["marks"] if mark["type"] == "point")
+            native = window.viewer.document
+            line_path = mark_path(view["id"], trace["id"], line["id"])
+            point_path = mark_path(view["id"], trace["id"], point["id"])
+            assert native.resolveSettingPath(None, line_path + "/PlotLine/width").get() == "2.1pt"
+            assert native.resolveSettingPath(None, point_path + "/marker").get() == "diamond"
+            assert native.resolveSettingPath(None, point_path + "/thinfactor").get() == 3
+            assert [session.store.resolve_source(source, version).read_bytes()
+                    for source, versions in session.store.snapshot()["sources"].items()
+                    for version in versions] == [raw]
+    finally:
+        window.close()
         QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)

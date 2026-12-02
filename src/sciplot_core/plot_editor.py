@@ -12,13 +12,12 @@ from PyQt6 import QtCore, QtGui, QtWidgets
 
 from sciplot_core.archive_plot_view import archive_plot_view, editor_target_path
 from sciplot_core.plot_editor_dialogs import (
-    approve_edit, archive_export_actions, build_plot_editor_controls, confirm_archive_save,
-    confirm_native_preview, editor_ticks_value, update_archive_figure_choices,
+    ArchivePresentationDraft, approve_edit, archive_export_actions, build_plot_editor_controls, confirm_archive_save,
+    confirm_native_preview, editor_ticks_value, has_presentation_styles, update_archive_figure_choices,
 )
 from sciplot_core.plot_editor_native_view import open_plot_view
 from sciplot_core.plot_editor_pages import paper_pages_button
 from sciplot_core.plot_engine.service import public_plot_service
-from sciplot_core.plot_engine.typed_intent import LINE_COLOR
 from sciplot_core.plot_protocol.client import call
 from sciplot_core.plot_protocol.paths import TransportError
 from sciplot_core.project_lifecycle.errors import EngineError
@@ -43,14 +42,16 @@ class PlotEditor(QtWidgets.QMainWindow):
         self.destroyed.connect(self._archive_lifetime.close)
         self.archive_request: dict[str, Any] | None = None
         self.archive_receipt: dict[str, Any] | None = None
+        self._presentation_draft: ArchivePresentationDraft | None = None
         self.socket_path = socket_path
         self.timeout = timeout
         self.summary: dict[str, Any] = {}
         self.viewer: Any = None
         self.unconfirmed: tuple[int, str] | None = None
         (self.body_layout, self.status, self.figures, self.axes, self.edit_property,
-         self.label, self.review, self.refresh, self.retry, self.curve_colors) = build_plot_editor_controls(
-            self, plot, archive=self.archive, submit_color=self._edit_color)
+         self.label, self.review, self.refresh, self.retry, self.presentation) = build_plot_editor_controls(
+            self, plot, archive=self.archive)
+        self.presentation.clicked.connect(self._edit_presentation)
         self.figures.currentIndexChanged.connect(self._select_archive_plot)
         self.retry.clicked.connect(self._confirm_archive)
         self.axes.currentIndexChanged.connect(self._selected_axis)
@@ -117,7 +118,7 @@ class PlotEditor(QtWidgets.QMainWindow):
         self.edit_property.setEnabled(False)
         self.label.setEnabled(False)
         self.review.setEnabled(False)
-        self.curve_colors.setEnabled(False)
+        self.presentation.setEnabled(False)
         for action in (self.export_pdf, self.export_tiff):
             if action is not None:
                 action.setEnabled(False)
@@ -138,9 +139,7 @@ class PlotEditor(QtWidgets.QMainWindow):
 
     def refresh_on_reopen(self) -> None:
         """Keep the open figure and its draft when Finder opens this path again."""
-        # The color input is blank until a replacement is entered; clearing
-        # it means no draft, even when Qt still marks the field as modified.
-        if self.archive_request is not None or self.label.isModified() or self.curve_colors.color.text():
+        if self.archive_request is not None or self._presentation_draft is not None or self.label.isModified():
             return
         session = self._archive_session
         try:
@@ -187,10 +186,12 @@ class PlotEditor(QtWidgets.QMainWindow):
                 if "axis.label" in edit["properties"]:
                     self.axes.addItem(f"{edit['label']}  ({target})", target)
             self.axes.setCurrentIndex(max(0, self.axes.findData(selected)))
-        has_colors = self.curve_colors.load_targets(
-            summary["edit_targets"] if self.archive else {}, same_figure=same_figure)
-        self.curve_colors.setEnabled(self.archive_request is None)
-        edits = "坐标轴标题、主刻度和曲线颜色" if has_colors else "坐标轴标题和主刻度"
+        batch = self.archive and has_presentation_styles(summary["edit_targets"])
+        self.presentation.setVisible(batch)
+        self.presentation.setEnabled(batch and self.archive_request is None)
+        for widget in (self.axes, self.edit_property, self.label, self.review):
+            widget.setVisible(not batch)
+        edits = "坐标轴与曲线样式，修改可以一次保存" if batch else "坐标轴标题和主刻度"
         self.status.setText(f"修订 {summary['revision']} · {summary['plot_id']}。可修改{edits}。")
         self._selected_axis()
         if self.archive_request is not None:
@@ -283,12 +284,25 @@ class PlotEditor(QtWidgets.QMainWindow):
         self._archive_session = None
         super().closeEvent(event)
 
-    def _intent_request(self, prop: str, target: str, value: Any) -> dict[str, Any]:
+    def _intent_header(self) -> dict[str, Any]:
         return {"plot_id": self.summary["plot_id"], "base_revision": self.summary["revision"],
-                "idempotency_key": uuid4().hex, "property": prop, "target_id": target, "value": value}
+                "idempotency_key": uuid4().hex}
 
-    def _edit_color(self, target: str, color: str) -> None:
-        self._edit_archive(self._intent_request(LINE_COLOR, target, color))
+    def _edit_presentation(self) -> None:
+        def submit(edits: list[dict[str, Any]]) -> tuple[bool, str]:
+            request = {**self._intent_header(), **(edits[0] if len(edits) == 1 else {"edits": edits})}
+            status = self.status.text()
+            submitted = self._edit_archive(request)
+            detail = self.status.text()
+            return submitted, detail if status != detail or submitted else "未保存。可继续修改或取消草稿。"
+
+        dialog = ArchivePresentationDraft(self, self.summary, submit)
+        self._presentation_draft = dialog
+        try:
+            dialog.exec()
+        finally:
+            self._presentation_draft = None
+            dialog.deleteLater()
 
     def _edit(self) -> None:
         prop = self.edit_property.currentData()
@@ -298,7 +312,7 @@ class PlotEditor(QtWidgets.QMainWindow):
                  if prop == "axis.ticks" else self.label.text())
         if value is None:
             return
-        request = self._intent_request(prop, self.axes.currentData(), value)
+        request = {**self._intent_header(), "property": prop, "target_id": self.axes.currentData(), "value": value}
         if self.archive:
             self._edit_archive(request)
             return
@@ -335,7 +349,7 @@ class PlotEditor(QtWidgets.QMainWindow):
             self._disable_editing()
             self.status.setText("操作尚未确认保存。请读取最新版本并按现有项目的继续提示操作。")
 
-    def _edit_archive(self, request: dict[str, Any]) -> None:
+    def _edit_archive(self, request: dict[str, Any]) -> bool:
         expected = self.summary["revision_token"]
         project_id = self.summary["project_id"]
         assert self._archive_service is not None
@@ -344,11 +358,16 @@ class PlotEditor(QtWidgets.QMainWindow):
                 **request, "mode": "plan", "expected_project_id": project_id, "expected_revision": expected.to_payload(),
             }, preview_session=self._archive_session)
         except (OSError, ValueError, RuntimeError, KeyError) as exc:
-            self._disable_editing()
-            self.status.setText(f"未保存：{exc} 请读取最新版本。")
-            return
-        if approve_edit(self, self.status, plan):
-            self._save_archive(plan["apply_request"])
+            if self._presentation_draft is None or not isinstance(exc, EngineError) or exc.reason_code not in {
+                "plot_intent_invalid", "plot_intent_invalid_value",
+            }:
+                self._disable_editing()
+            self.status.setText(f"未保存：{exc}" + (" 请读取最新版本。" if not self.presentation.isEnabled() else ""))
+            return False
+        if not approve_edit(self._presentation_draft or self, self.status, plan):
+            return False
+        self._save_archive(plan["apply_request"])
+        return True
 
     def _confirm_archive(self) -> None:
         if self.archive_request is not None:
