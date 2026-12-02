@@ -110,7 +110,7 @@ def test_reviewed_shared_source_saves_audited_overlay_without_repeating_science(
     import signal
 
     with socket_directory(prefix="sp-r12-", endpoints=("e.sock",)) as socket_dir:
-        socket = socket_dir / "e.sock"
+        socket = Path(socket_dir) / "e.sock"
         monkeypatch.setenv("SCIPLOT_ENGINE_SOCKET", str(socket))
         try:
             anyio.run(read_mcp_review)
