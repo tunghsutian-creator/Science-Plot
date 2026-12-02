@@ -8,8 +8,7 @@ External AI interprets original data and user intent; SciPlot validates and plot
 
 ## Select one route
 
-Read the matching self-contained route once per session while its contract is unchanged. For routine plotting do not load other routes, source code, history or architecture.
-
+Read only the matching route for routine plotting. Reuse it until the contract changes.
 | User intent | Route |
 | --- | --- |
 | Change or export an existing ordinary saved figure | [Saved figure](references/saved-figure-edit.md) |
@@ -28,8 +27,7 @@ Read the matching self-contained route once per session while its contract is un
 | Explicit AI-prepared HDPE/LDPE UDC rheology/TTS suite | [Prepared rheology](references/rheology-prepared.md) |
 | Change or debug this project's implementation | [Development](references/development.md) |
 
-For source revisions, groups/comparisons or legacy diagnostics, read only the relevant section of [advanced workflows](references/advanced-workflows.md).
-[External control](references/external-control.md) supplies operation examples and recovery detail only when the live response and chosen route leave a specific gap.
+For source revisions, groups, comparisons or legacy diagnostics, use [advanced workflows](references/advanced-workflows.md). Use [external control](references/external-control.md) only for missing operation or recovery details.
 
 ## Minimize the agent loop
 - Reuse current session results, readiness, capability schemas and bindings until
@@ -85,7 +83,7 @@ or silently promote an incomplete import to full semantic authority.
 
 Managed Template/Binding/Theme creation uses document authority. FigureTemplate v2 composes Views/Scales/Layers/Marks in physical mm; `plot.describe` returns its typed edit contract. Retain raw inputs and `.sciplot_documents`; rebuild disposable artifacts with `plot.export`. Source/transform/executor or scale-domain edits need scientific intent. Reject unknown native state; source-only `task create` remains compatible; its semantic attachment route compiles into this same Managed authority.
 
-A directory handoff is separate from saving the ordinary .sciplot project. When requested, use `--out` for a new handoff directory; historical source-only experiment calls keep their existing source-adjacent default.
+Saving an ordinary .sciplot project does not create a directory handoff. For historical source-only experiment calls, omit `--out` by default to keep delivery beside the original data; use it only for an explicitly requested new handoff directory.
 Do not put user plotting deliveries inside the SciPlot repository or its `outputs/`.
 Development evidence belongs under ignored `.tmp_verify/`; its name never authorizes deletion (see Development).
 For directory packages, reuse Doctor `status=ready` before handing off plotting CSVs, PDF/TIFF and editable VSZ. Portable archive export uses its own native checks; do not add a separate Doctor call. Continue changes through the current AI task/document commands; do not launch the retired browser editor. Keep PDF review marks on a separate copy. Use the registered-project PDF reference route for a trusted current binding; a standalone parser result or an unknown PDF is not such a binding.
