@@ -149,6 +149,8 @@ def test_catalogue_style_cohort_reviews_native_images_then_exports_exact_mixed_s
     from sciplot_core.plot_engine.measured_curve_style import supported_curve_styles
     from sciplot_core.plot_engine.service import PlotService
 
+    monkeypatch.setenv("HOME", str(tmp_path / "cohort home"))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cohort cache"))
     archive, ids, raws = _project(tmp_path)
     look = {
         "E0": {"line_color": "#2255AA", "point_color": "#BE214A", "marker": "diamond", "width": 1.35},
