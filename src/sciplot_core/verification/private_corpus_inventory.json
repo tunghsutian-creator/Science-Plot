@@ -7,9 +7,9 @@
   "collection_audit": {
     "version": 1,
     "static_review_complete": true,
-    "nodeid_count": 10698,
-    "nodeids_sha256": "51172c3ea55f8fee7ee3a0541b2d884665ee0c6f8ed7fe3f4c62d87ea288b280",
-    "test_sources_sha256": "fc6322b56a688ff5dc14f3e86fe52deac0016f3cd3d7b67845344bb8761a9eb6",
+    "nodeid_count": 10697,
+    "nodeids_sha256": "b4ec1e5417128c3b9256066efc4d6d09e33f27726d4226af91acfdc6ef4bc674",
+    "test_sources_sha256": "acbf61a1f5e9161b199c1391e6873e6d3fa5ed854b8239ef2aad014d880aac75",
     "test_source_count": 688,
     "candidate_nodeids": [
       "tests/test_evidence_reports.py::test_directory_fixture_requires_all_declared_fixture_members",
@@ -4393,19 +4393,14 @@
       "tests/test_skill_wrapper_framework.py::test_public_wrapper_rejects_foreign_source_before_runtime_probe",
       "tests/test_snapshot_consumer_source_versions.py::test_bound_image_readers_use_the_registered_byte_version[composition]",
       "tests/test_snapshot_consumer_source_versions.py::test_bound_image_readers_use_the_registered_byte_version[package]",
-      "tests/test_snapshot_consumer_source_versions.py::test_bound_image_readers_use_the_registered_byte_version[preview]",
-      "tests/test_snapshot_consumer_source_versions.py::test_bound_image_readers_use_the_registered_byte_version[public_preview]",
       "tests/test_snapshot_consumer_source_versions.py::test_categorical_disclosure_uses_its_bound_file_hash_not_its_composite[None]",
       "tests/test_snapshot_consumer_source_versions.py::test_categorical_disclosure_uses_its_bound_file_hash_not_its_composite[composite_hash]",
       "tests/test_snapshot_consumer_source_versions.py::test_categorical_disclosure_uses_its_bound_file_hash_not_its_composite[file_hash]",
       "tests/test_snapshot_consumer_source_versions.py::test_categorical_disclosure_uses_its_bound_file_hash_not_its_composite[namespace]",
       "tests/test_snapshot_consumer_source_versions.py::test_categorical_disclosure_uses_its_bound_file_hash_not_its_composite[raw_drift]",
       "tests/test_snapshot_consumer_source_versions.py::test_current_image_reader_refuses_wrong_versions_and_foreign_members[foreign_equal_bytes-composition]",
-      "tests/test_snapshot_consumer_source_versions.py::test_current_image_reader_refuses_wrong_versions_and_foreign_members[foreign_equal_bytes-public_preview]",
       "tests/test_snapshot_consumer_source_versions.py::test_current_image_reader_refuses_wrong_versions_and_foreign_members[source_drift-composition]",
-      "tests/test_snapshot_consumer_source_versions.py::test_current_image_reader_refuses_wrong_versions_and_foreign_members[source_drift-public_preview]",
       "tests/test_snapshot_consumer_source_versions.py::test_current_image_reader_refuses_wrong_versions_and_foreign_members[wrong_hash-composition]",
-      "tests/test_snapshot_consumer_source_versions.py::test_current_image_reader_refuses_wrong_versions_and_foreign_members[wrong_hash-public_preview]",
       "tests/test_snapshot_consumer_source_versions.py::test_managed_delivery_uses_each_registered_original_version",
       "tests/test_snapshot_consumer_source_versions.py::test_paper_capture_keeps_digest_when_host_member_has_a_different_literal",
       "tests/test_snapshot_consumer_source_versions.py::test_source_tree_file_proof_never_reinterprets_a_directory_or_composite",
@@ -6014,7 +6009,16 @@
       "tests/test_replicates_archive.py::test_correction_and_independent_batch_rebind_columns_and_scope",
       "tests/test_replicates_archive.py::test_correction_keeps_custom_ticks_and_previews_unselected_cell_reassignment",
       "tests/test_replicates_archive.py::test_new_batch_metadata_and_identity_follow_its_own_original",
-      "tests/test_replicates_archive.py::test_raw_replicates_append_to_frequency_and_reopen_without_originals"
+      "tests/test_replicates_archive.py::test_raw_replicates_append_to_frequency_and_reopen_without_originals",
+      "tests/test_archive_publication_source_data.py::test_pchip_publication_separates_audited_native_coordinates_from_measurements",
+      "tests/test_figure_display.py::test_current_width_fit_interpolates_once_across_viewport_qa_probes_and_seal",
+      "tests/test_figure_display.py::test_legend_observes_projected_runs_without_inventing_bridges_or_dropping_visible_segments[points0-samples0]",
+      "tests/test_figure_display.py::test_legend_observes_projected_runs_without_inventing_bridges_or_dropping_visible_segments[points1-samples1]",
+      "tests/test_figure_display.py::test_native_ordinary_legend_avoids_the_displayed_pchip_curve",
+      "tests/test_ordinary_xy_axis_policy.py::test_constant_axis_policy_is_relative_only_for_new_version[-1e-08-new_bounds1]",
+      "tests/test_ordinary_xy_axis_policy.py::test_constant_axis_policy_is_relative_only_for_new_version[0.0-new_bounds2]",
+      "tests/test_ordinary_xy_axis_policy.py::test_constant_axis_policy_is_relative_only_for_new_version[1e-08-new_bounds0]",
+      "tests/test_ordinary_xy_axis_policy.py::test_native_ordinary_xy_flags_and_json_share_zoom_and_preserve_source"
     ],
     "synthetic_candidates": [
       {
@@ -18562,14 +18566,6 @@
         "reason": "Generated PIL/PyMuPDF image bytes, real temporary Store/source scopes and complete bundles verify panel readers, Managed delivery and paper capture retain exact original SHA/literal ownership; categorical file versus composite identities and image wrong-hash/drift/namespace refusals stay strict. Native save/QA uses existing synthetic fixtures; no Qt/child/private corpus."
       },
       {
-        "nodeid": "tests/test_snapshot_consumer_source_versions.py::test_bound_image_readers_use_the_registered_byte_version[preview]",
-        "reason": "Generated PIL/PyMuPDF image bytes, real temporary Store/source scopes and complete bundles verify panel readers, Managed delivery and paper capture retain exact original SHA/literal ownership; categorical file versus composite identities and image wrong-hash/drift/namespace refusals stay strict. Native save/QA uses existing synthetic fixtures; no Qt/child/private corpus."
-      },
-      {
-        "nodeid": "tests/test_snapshot_consumer_source_versions.py::test_bound_image_readers_use_the_registered_byte_version[public_preview]",
-        "reason": "Generated PIL/PyMuPDF image bytes, real temporary Store/source scopes and complete bundles verify panel readers, Managed delivery and paper capture retain exact original SHA/literal ownership; categorical file versus composite identities and image wrong-hash/drift/namespace refusals stay strict. Native save/QA uses existing synthetic fixtures; no Qt/child/private corpus."
-      },
-      {
         "nodeid": "tests/test_snapshot_consumer_source_versions.py::test_categorical_disclosure_uses_its_bound_file_hash_not_its_composite[None]",
         "reason": "Generated PIL/PyMuPDF image bytes, real temporary Store/source scopes and complete bundles verify panel readers, Managed delivery and paper capture retain exact original SHA/literal ownership; categorical file versus composite identities and image wrong-hash/drift/namespace refusals stay strict. Native save/QA uses existing synthetic fixtures; no Qt/child/private corpus."
       },
@@ -18594,23 +18590,11 @@
         "reason": "Generated PIL/PyMuPDF image bytes, real temporary Store/source scopes and complete bundles verify panel readers, Managed delivery and paper capture retain exact original SHA/literal ownership; categorical file versus composite identities and image wrong-hash/drift/namespace refusals stay strict. Native save/QA uses existing synthetic fixtures; no Qt/child/private corpus."
       },
       {
-        "nodeid": "tests/test_snapshot_consumer_source_versions.py::test_current_image_reader_refuses_wrong_versions_and_foreign_members[foreign_equal_bytes-public_preview]",
-        "reason": "Generated PIL/PyMuPDF image bytes, real temporary Store/source scopes and complete bundles verify panel readers, Managed delivery and paper capture retain exact original SHA/literal ownership; categorical file versus composite identities and image wrong-hash/drift/namespace refusals stay strict. Native save/QA uses existing synthetic fixtures; no Qt/child/private corpus."
-      },
-      {
         "nodeid": "tests/test_snapshot_consumer_source_versions.py::test_current_image_reader_refuses_wrong_versions_and_foreign_members[source_drift-composition]",
         "reason": "Generated PIL/PyMuPDF image bytes, real temporary Store/source scopes and complete bundles verify panel readers, Managed delivery and paper capture retain exact original SHA/literal ownership; categorical file versus composite identities and image wrong-hash/drift/namespace refusals stay strict. Native save/QA uses existing synthetic fixtures; no Qt/child/private corpus."
       },
       {
-        "nodeid": "tests/test_snapshot_consumer_source_versions.py::test_current_image_reader_refuses_wrong_versions_and_foreign_members[source_drift-public_preview]",
-        "reason": "Generated PIL/PyMuPDF image bytes, real temporary Store/source scopes and complete bundles verify panel readers, Managed delivery and paper capture retain exact original SHA/literal ownership; categorical file versus composite identities and image wrong-hash/drift/namespace refusals stay strict. Native save/QA uses existing synthetic fixtures; no Qt/child/private corpus."
-      },
-      {
         "nodeid": "tests/test_snapshot_consumer_source_versions.py::test_current_image_reader_refuses_wrong_versions_and_foreign_members[wrong_hash-composition]",
-        "reason": "Generated PIL/PyMuPDF image bytes, real temporary Store/source scopes and complete bundles verify panel readers, Managed delivery and paper capture retain exact original SHA/literal ownership; categorical file versus composite identities and image wrong-hash/drift/namespace refusals stay strict. Native save/QA uses existing synthetic fixtures; no Qt/child/private corpus."
-      },
-      {
-        "nodeid": "tests/test_snapshot_consumer_source_versions.py::test_current_image_reader_refuses_wrong_versions_and_foreign_members[wrong_hash-public_preview]",
         "reason": "Generated PIL/PyMuPDF image bytes, real temporary Store/source scopes and complete bundles verify panel readers, Managed delivery and paper capture retain exact original SHA/literal ownership; categorical file versus composite identities and image wrong-hash/drift/namespace refusals stay strict. Native save/QA uses existing synthetic fixtures; no Qt/child/private corpus."
       },
       {
@@ -29368,9 +29352,45 @@
       {
         "nodeid": "tests/test_replicates_archive.py::test_raw_replicates_append_to_frequency_and_reopen_without_originals",
         "reason": "Creates temporary synthetic mechanical repeats and illustrative frequency points; no user source files."
+      },
+      {
+        "nodeid": "tests/test_archive_publication_source_data.py::test_pchip_publication_separates_audited_native_coordinates_from_measurements",
+        "reason": "Public synthetic ordinary XY scale, display, or native derived-geometry regression; uses generated arrays or temporary raw table, no user source."
+      },
+      {
+        "nodeid": "tests/test_figure_display.py::test_current_width_fit_interpolates_once_across_viewport_qa_probes_and_seal",
+        "reason": "Public synthetic ordinary XY scale, display, or native derived-geometry regression; uses generated arrays or temporary raw table, no user source."
+      },
+      {
+        "nodeid": "tests/test_figure_display.py::test_legend_observes_projected_runs_without_inventing_bridges_or_dropping_visible_segments[points0-samples0]",
+        "reason": "Public synthetic ordinary XY scale, display, or native derived-geometry regression; uses generated arrays or temporary raw table, no user source."
+      },
+      {
+        "nodeid": "tests/test_figure_display.py::test_legend_observes_projected_runs_without_inventing_bridges_or_dropping_visible_segments[points1-samples1]",
+        "reason": "Public synthetic ordinary XY scale, display, or native derived-geometry regression; uses generated arrays or temporary raw table, no user source."
+      },
+      {
+        "nodeid": "tests/test_figure_display.py::test_native_ordinary_legend_avoids_the_displayed_pchip_curve",
+        "reason": "Public synthetic ordinary XY scale, display, or native derived-geometry regression; uses generated arrays or temporary raw table, no user source."
+      },
+      {
+        "nodeid": "tests/test_ordinary_xy_axis_policy.py::test_constant_axis_policy_is_relative_only_for_new_version[-1e-08-new_bounds1]",
+        "reason": "Public synthetic ordinary XY scale, display, or native derived-geometry regression; uses generated arrays or temporary raw table, no user source."
+      },
+      {
+        "nodeid": "tests/test_ordinary_xy_axis_policy.py::test_constant_axis_policy_is_relative_only_for_new_version[0.0-new_bounds2]",
+        "reason": "Public synthetic ordinary XY scale, display, or native derived-geometry regression; uses generated arrays or temporary raw table, no user source."
+      },
+      {
+        "nodeid": "tests/test_ordinary_xy_axis_policy.py::test_constant_axis_policy_is_relative_only_for_new_version[1e-08-new_bounds0]",
+        "reason": "Public synthetic ordinary XY scale, display, or native derived-geometry regression; uses generated arrays or temporary raw table, no user source."
+      },
+      {
+        "nodeid": "tests/test_ordinary_xy_axis_policy.py::test_native_ordinary_xy_flags_and_json_share_zoom_and_preserve_source",
+        "reason": "Public synthetic ordinary XY scale, display, or native derived-geometry regression; uses generated arrays or temporary raw table, no user source."
       }
     ],
-    "review_method": "2026-11-10: actual unfiltered collect-only confirmed 10236 unique nodes, 9740 focused and 496 comprehensive, zero test reports and unchanged Python inputs. Thirty-six added storage lifecycle and changed-runner controls use generated data only and are public-focused. Eighteen unchanged registered Python fixture helpers were adopted by original SHA; no raw or golden data was copied. All 165 private cases, 210 dependencies, 23 directory roles, 111 historical duties and remaining full/scientific access obligations are retained. Static disposition is not full execution or scientific acceptance. 2026-11-10 storage closure: actual zero-body unfiltered10342-node collection,81 additive generated public-focused cases, original tiers/private dependencies/duties retained. Synthetic host providers isolate unit paths; production has no test-environment placement exemption. Static review is not full/private scientific acceptance. 2026-11-10 CI workspace correction: original10342 full collection plus complete11-node policy-module collection gives10345, three additive generated focused allocator controls. The actual unchanged12-node staged native preflight must freshly confirm full scope before any body; no historical node, tier or scientific duty removed. 2026-11-10 callback migration closure: complete50-node collection for four consumer modules remains exact (49 original focused bodies PASS,one original comprehensive deselected). Five test doubles explicitly accept their real namespace parameter and check containment; no production code,scientific assertion,node,tier,dependency or duty change. Only current test-byte binding changes; earlier c29112-node receipt remains historical under its own SHA. 2026-11-10 public capture carrier consumer: the actual guarded child now receives build_check_spec prepared environment; dropping only the workspace carrier is explicitly refused in the same original node. Thirty unchanged module node IDs, no production guard,scientific assertion,scope classification or dependency change. Previous5299705 successful bodies and one failure remain historical,not a new-SHA pass. 2026-11-11 targeted correctness remediation: actual unfiltered 10370-node collection, zero executed bodies, 25 additive generated public-focused controls. Original private cases, dependencies, tiers, and responsibilities remain unchanged. Static test-byte binding only; no new full-suite or scientific acceptance claim. 2026-11-16: unfiltered collect-only confirmed 10372 nodes, zero bodies, two new generated public-focused worksheet controls. Existing tiers, private dependencies and scientific responsibilities unchanged. 2026-12-02 E operations audit: actual unfiltered collect-only confirmed 10616 unique nodes with two generated public-focused controls for Mac dependency constraints and archive extraction cleanup. All baseline node IDs, tiers and private dependencies remain unchanged; no release or private access claim. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 3 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 0 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 17 fixture-scoped public cases; old declarations and private data duties retained.",
+    "review_method": "2026-11-10: actual unfiltered collect-only confirmed 10236 unique nodes, 9740 focused and 496 comprehensive, zero test reports and unchanged Python inputs. Thirty-six added storage lifecycle and changed-runner controls use generated data only and are public-focused. Eighteen unchanged registered Python fixture helpers were adopted by original SHA; no raw or golden data was copied. All 165 private cases, 210 dependencies, 23 directory roles, 111 historical duties and remaining full/scientific access obligations are retained. Static disposition is not full execution or scientific acceptance. 2026-11-10 storage closure: actual zero-body unfiltered10342-node collection,81 additive generated public-focused cases, original tiers/private dependencies/duties retained. Synthetic host providers isolate unit paths; production has no test-environment placement exemption. Static review is not full/private scientific acceptance. 2026-11-10 CI workspace correction: original10342 full collection plus complete11-node policy-module collection gives10345, three additive generated focused allocator controls. The actual unchanged12-node staged native preflight must freshly confirm full scope before any body; no historical node, tier or scientific duty removed. 2026-11-10 callback migration closure: complete50-node collection for four consumer modules remains exact (49 original focused bodies PASS,one original comprehensive deselected). Five test doubles explicitly accept their real namespace parameter and check containment; no production code,scientific assertion,node,tier,dependency or duty change. Only current test-byte binding changes; earlier c29112-node receipt remains historical under its own SHA. 2026-11-10 public capture carrier consumer: the actual guarded child now receives build_check_spec prepared environment; dropping only the workspace carrier is explicitly refused in the same original node. Thirty unchanged module node IDs, no production guard,scientific assertion,scope classification or dependency change. Previous5299705 successful bodies and one failure remain historical,not a new-SHA pass. 2026-11-11 targeted correctness remediation: actual unfiltered 10370-node collection, zero executed bodies, 25 additive generated public-focused controls. Original private cases, dependencies, tiers, and responsibilities remain unchanged. Static test-byte binding only; no new full-suite or scientific acceptance claim. 2026-11-16: unfiltered collect-only confirmed 10372 nodes, zero bodies, two new generated public-focused worksheet controls. Existing tiers, private dependencies and scientific responsibilities unchanged. 2026-12-02 E operations audit: actual unfiltered collect-only confirmed 10616 unique nodes with two generated public-focused controls for Mac dependency constraints and archive extraction cleanup. All baseline node IDs, tiers and private dependencies remain unchanged; no release or private access claim. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 3 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 0 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 17 fixture-scoped public cases; old declarations and private data duties retained. Core plotting 2026-12-02 unfiltered collect-only: 9 synthetic public tests added; 10 nodes exclusive to retired preview removed, private declarations unchanged.",
     "scope": [
       "real_world",
       "polymer_corpus",
