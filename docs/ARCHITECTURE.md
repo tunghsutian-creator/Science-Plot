@@ -879,12 +879,10 @@ identity. Native source reread independently derives the same complete evidence;
 changed units, masks, statements or source bytes block publication. Selecting
 `preserve_original` suppresses display jitter without changing the older default.
 
-Task-to-Managed calls cross the existing local AF_UNIX protocol. Its
-`plot_protocol/socket_client` leaf owns the shared validated transport without
-importing the concrete service. The compatible direct/socket facade retains the
-explicit direct path. This keeps the task orchestrator independent of
-`PlotService`, whose source-only compatibility entry can still use ordinary
-tasks. A common lower error leaf preserves the public task exception identity.
+Normal task-to-Managed calls use the invocation-local application described
+above. Explicit socket clients still use the validated AF_UNIX transport in
+`plot_protocol/socket_client`, without importing its concrete service.
+`PlotService` retains its compatibility entry for ordinary source-only tasks.
 
 The manual React `edit` surface, loopback server and persistent live native
 session are retired. The CLI keeps a bounded compatibility error without target

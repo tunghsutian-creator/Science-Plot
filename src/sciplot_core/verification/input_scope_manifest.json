@@ -10464,7 +10464,9 @@
       "tests/test_task_discovery.py::test_find_compares_real_semantic_receipt_and_legacy_tree_receipt[unreadable]",
       "tests/test_task_semantic_delivery.py::test_legacy_delivery_does_not_certify_another_plot_with_identical_content[None]",
       "tests/test_task_semantic_delivery.py::test_legacy_delivery_does_not_certify_another_plot_with_identical_content[plot:replaced]",
-      "tests/test_project_headless_export_command.py::test_launcher_identity_rejects_crlf_without_hiding_artifact_bytes"
+      "tests/test_project_headless_export_command.py::test_launcher_identity_rejects_crlf_without_hiding_artifact_bytes",
+      "tests/test_macos_distribution.py::test_dependency_inventory_checks_every_active_version_constraint",
+      "tests/test_macos_release.py::test_release_removes_only_verified_archive_extraction"
     ],
     "private": [
       "tests/test_delivery_recovery_native.py::test_visible_native_style_recovery_then_normal_project_delivery",
@@ -20709,7 +20711,9 @@
       "tests/test_task_discovery.py::test_find_compares_real_semantic_receipt_and_legacy_tree_receipt[unreadable]",
       "tests/test_task_semantic_delivery.py::test_legacy_delivery_does_not_certify_another_plot_with_identical_content[None]",
       "tests/test_task_semantic_delivery.py::test_legacy_delivery_does_not_certify_another_plot_with_identical_content[plot:replaced]",
-      "tests/test_project_headless_export_command.py::test_launcher_identity_rejects_crlf_without_hiding_artifact_bytes"
+      "tests/test_project_headless_export_command.py::test_launcher_identity_rejects_crlf_without_hiding_artifact_bytes",
+      "tests/test_macos_distribution.py::test_dependency_inventory_checks_every_active_version_constraint",
+      "tests/test_macos_release.py::test_release_removes_only_verified_archive_extraction"
     ],
     "comprehensive": [
       "tests/test_annotation_operations_native.py::test_initial_crop_can_be_reviewed_and_exported_without_regeneration",

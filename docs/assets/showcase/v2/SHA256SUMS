@@ -29,6 +29,6 @@ de2c31786df74bef7c4d8def83305b0583a9554291721a9e2a9ea6e9a6eb2350  performance/sc
 f2797ff817c07919f518ce0ef6633ecabcfb19b1c91ad222ac9941fe77cce52a  spectra/options.json
 5340fd26a917996e28ad7eb136e87e24f289c7e80e6b211ded96b7aba1811585  spectra/spectra-rich.csv
 1dceba7d0ba8381dc92fde7f2a3c739983e7ac6bcc1cdd99874027b65aa5b537  spectra/spectra-rich.png
-2af5bc1431ba9099fc7e775b2fe1229f8a2cef8ab2cebb7c17a9eea40b6945fd  ../../build_banner.py
-6135b762dae891e761863bd38a7819a61faef9207601d2af1e0e936980cdf23a  ../../sciplot-banner.svg
-b2b82cbee4702ab9cff829e7c31d07721e35e432f1879c043c0db279e7e28358  ../../sciplot-banner.png
+f5e9e1a097e14c004aac5e954488556c9658ad0f6f0eb0dcf4efd1871b30b059  ../../build_banner.py
+4bc5a8d9c3cbfb90a8a170dbd0c3f02a318da84f88a73580abadf5b6e24ab753  ../../sciplot-banner.svg
+e9d754169b2a4b539024b0318ce7f92b4a70fd6e79ebc10c86ffd51c2880f4b7  ../../sciplot-banner.png

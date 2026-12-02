@@ -1,4 +1,4 @@
-# Local panel assembly workbench
+# Local panel assembly
 
 Approved scope: select existing figures across projects, add images/diagrams,
 arrange whole panels in a physical grid, and export a reproducible figure.
@@ -33,10 +33,10 @@ and never rewrites original image bytes. Scientific text remains native text at
 its prescribed point size; the composite places native PDFs at physical 1:1.
 Original and reflowed editable native sources accompany the editable layout.
 
-`panel_assembly/desktop*.py` owns the local Qt selection/layout/export surface.
-It uses the same model/operations and export owner as the compact CLI intent.
-Dragging or spacing invokes no model service. No statistical toolkit, template
-system, arbitrary SVG-element editor or second plotting backend is introduced.
+`panel_assembly/service.py` exposes layout selection, placement and export
+through CLI/MCP. The former manual workbench and its preview cache are retired.
+No statistical toolkit, template system, arbitrary SVG-element editor or second
+plotting backend is introduced.
 
 ## Shared Python port
 
@@ -73,7 +73,6 @@ All payloads are JSON-compatible dictionaries; functions raise a bounded
 - `export.export_document(document, out, *, dpi=300)` returns paths/status and
   exact scientific/currentness/physical-size evidence. Output destination is
   new; export failure cannot replace an existing user package.
-- `desktop.open_workbench(layout_path=None)` runs the native local window.
 
 Native output and actual target-size QA decide support. A placement preview or
 zero observed calls does not establish font portability, journal acceptance,
@@ -84,16 +83,16 @@ private-input completeness or external-client token/fee savings.
 Interaction research uses polish-sci-figures at
 `bc777f283b2e32d678fc93976ddf901fdf74383a`, especially panel selection, grid
 movement and saved layouts. Its roughly 636 KB studio is not transplanted.
-Any reused code must retain the upstream MIT and applicable third-party notices;
-an independently implemented Qt surface will record conceptual attribution.
+The upstream concept attribution is retained below.
 
 ## Implementation and limits
 
-`compose open [LAYOUT]` is the Qt entry. `compose capabilities/new/inspect/apply/
-export` and the two MCP tools share `service.py`; complete layout batches validate
-before save and bind the expected revision. Local layout changes do no native
-rendering or AI work. Native previews are asynchronous and read-only; a bounded
-cache uses frozen source versions and is invalidated by explicit replacement.
+`compose capabilities`, `new`, `inspect`, `apply`, `export` and `export-pdf`
+share `service.py` with the MCP assembly tools. Complete layout batches validate
+before save and bind the expected revision; laying out panels does not start the
+renderer or call a model. Historical `compose open` reports
+`manual_composer_retired` without opening or changing the layout. See the
+[active assembly guide](../skill/references/panel-assembly.md) for current operations.
 
 Default gaps are the existing composition contract's 6 mm. Outer letters are
 7 pt bold, measured in the reserved band, with an explicit PDF Base14 Helvetica

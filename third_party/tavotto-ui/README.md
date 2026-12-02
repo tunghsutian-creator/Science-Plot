@@ -33,12 +33,13 @@ modified SciPlot interface, not an official Tavotto release or an endorsement.
 The review layout, selectors, gallery interactions, records and comparison
 behavior are SciPlot-specific. This section describes its CSS subset only.
 
-## Live-editor UI component subset
+## Historical live-editor UI component subset
 
-The live-editor source is in `web/editor`. The following files are directly
-copied or excerpted under `web/editor/src/vendor/tavotto/`; each carries a
-source/license header. All upstream paths below are relative to `web/src/` at
-the pinned commit. Modifications were made by the SciPlot project on 2026-09-20.
+The removed React editor previously shipped these excerpts under
+`web/editor/src/vendor/tavotto/`, with source/license headers. The list is
+retained as attribution for historical distributions, not a current build
+instruction. Upstream paths are relative to `web/src/` at the pinned commit.
+SciPlot modified these files on 2026-09-20.
 
 | Upstream file and lines | Local vendor file | Modifications |
 | --- | --- | --- |
@@ -96,15 +97,9 @@ redistribution must preserve the notices and provide the corresponding source
 required for the actual distributed combination; an upstream link alone is not
 a substitute for source for local modifications.
 
-The live-editor build copies `web/editor/public/tavotto-LICENSE.txt` into
-`src/sciplot_core/live_editor_assets/tavotto-LICENSE.txt` through Vite's public
-asset handling, so a clean build retains the license text. The editable frontend
-source and build configuration remain under `web/editor`; the copied-source
-manifest is also summarized in `web/editor/THIRD_PARTY.md`. A distributed editor
-must provide the corresponding source for its actual modified version and
-applicable combination, including the required build material. A compiled bundle,
-source map, license link or upstream link alone is not a blanket substitute for
-that obligation.
+Historical live-editor distributions included the full license and need the
+corresponding source for the version actually distributed. The current read-only
+review assets are maintained by the package-data route above.
 
 ## Updating this subset
 

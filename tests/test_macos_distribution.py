@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from importlib import metadata
 import os
 import plistlib
 import subprocess
@@ -10,9 +11,11 @@ from pathlib import Path
 
 import pytest
 
-from distribution.macos.build import build_app, isolated_environment, source_snapshot
+from distribution.macos.build import build_app
+from distribution.macos.identity import source_snapshot
+from distribution.macos.verification import isolated_environment
 from distribution.macos.entrypoints import compile_finder_launcher, write_entrypoints
-from distribution.macos import macho
+from distribution.macos import macho, runtime_files
 from distribution.macos.macho import relocated_reference, system_library
 from distribution.macos.welcome import connection_files, render_page
 from distribution.macos.runtime_files import _copy_tree, remove_install_location_metadata
@@ -57,6 +60,34 @@ def test_build_snapshot_and_source_copy_ignore_regenerated_egg_metadata(tmp_path
     _copy_tree(repo / "src", target)
     assert not (target / "sciplot_core.egg-info").exists()
     assert (target / "sciplot_core/__init__.py").read_text() == "value = 1\n"
+
+
+def test_dependency_inventory_checks_every_active_version_constraint(tmp_path, monkeypatch):
+    def install(name, version, *requires):
+        info = tmp_path / f"{name}-{version}.dist-info"
+        info.mkdir()
+        (info / "METADATA").write_text(f"Name: {name}\nVersion: {version}\n"
+            + "".join(f"Requires-Dist: {value}\n" for value in requires))
+
+    install("common", "2.0")
+    install("tool", "1.0", 'common<3; extra == "render"', 'common<2; extra == "unused"')
+    install("matplotlib", "3.0")
+    install("setuptools", "70.0")
+    local = {dist.name: dist for dist in metadata.Distribution.discover(path=[str(tmp_path)])}
+    monkeypatch.setattr(runtime_files.importlib.metadata, "distribution", local.__getitem__)
+    config = tmp_path / "pyproject.toml"
+
+    def resolve(*dependencies):
+        config.write_text('[project]\ndependencies = ' + json.dumps(dependencies)
+                          + '\n[project.optional-dependencies]\nstudio = []\n')
+        return runtime_files.dependency_inventory(tmp_path)
+
+    both_pass = resolve("common>=2", "tool[render]")
+    assert both_pass == resolve("tool[render]", "common>=2")
+    assert both_pass[0] == {"name": "common", "version": "2.0"}
+    for dependencies in (("common>=3", "tool[render]"), ("tool[render]", "common>=3")):
+        with pytest.raises(ValueError, match="common>=3"):
+            resolve(*dependencies)
 
 
 def test_bundle_entrypoint_uses_only_moved_bundle_runtime(tmp_path: Path) -> None:

@@ -14,13 +14,12 @@ source layout identify the vendored code. SciPlot's minimal repository
 intentionally omits upstream development tests, examples, support files, and
 manuals; the complete source at the pinned commit remains available upstream.
 
-SciPlot uses Veusz as the production renderer and full advanced editor for
-`sciplot studio`.
+SciPlot uses Veusz as the production renderer. Independent native VSZ files
+can also be opened in Veusz.
 
-## Tavotto UI components and tokens
+## Tavotto review design tokens
 
-The experiment/comparison review interface and live native editor adapt selected
-UI components and design-token values from
+The read-only experiment/comparison review pages adapt design-token values from
 [Tavotto's `web/src/index.css`](https://github.com/Tavotto/Tavotto/blob/4cf5b8c658b06dbd6e1fc8a569fee85ef5d62186/web/src/index.css),
 at commit `4cf5b8c658b06dbd6e1fc8a569fee85ef5d62186`.
 The Tavotto project and its contributors are the upstream authors. This is a
@@ -33,14 +32,10 @@ review page's license notice. The [source inventory and modification record](../
 identify exact upstream ranges, local destinations and hashes.
 
 The review adaptation covers selected colors, radii, shadows and a system-font
-stack. The React live editor additionally incorporates excerpts of TextInput,
-ColorField, fieldBox, Badge, cn and treeIndent, with a larger theme-token block.
-Its [local component manifest](../web/editor/THIRD_PARTY.md) identifies these
-copies; Vite copies `web/editor/public/tavotto-LICENSE.txt` into the packaged
-live-editor assets. SciPlot supplies its session protocol and native editing
-integration. No Tavotto renderer,
+stack. The earlier React live editor and its components were retired; their
+attribution is kept in the source inventory above. No Tavotto renderer,
 document model, execution, export, telemetry, logos or icons are incorporated.
-Veusz remains the production renderer and editable-document authority.
+Veusz remains the production renderer.
 
 Existing files retain their respective licenses; importing this subset does not
 relicense every file under one new label. For combined distribution, the intended

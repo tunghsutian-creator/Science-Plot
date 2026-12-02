@@ -15,8 +15,8 @@ from packaging.version import Version
 
 from distribution.macos.entrypoints import compile_finder_launcher, write_entrypoints
 from distribution.macos.macho import Relocator, audit_runtime
-from distribution.macos.identity import content_digest, file_hash, source_snapshot as source_snapshot
-from distribution.macos.verification import isolated_environment as isolated_environment, verify_app
+from distribution.macos.identity import content_digest, file_hash, source_snapshot
+from distribution.macos.verification import verify_app
 from distribution.macos.runtime_files import QT_MODULES, copy_runtime
 
 
