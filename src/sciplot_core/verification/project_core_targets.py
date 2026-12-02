@@ -132,6 +132,10 @@ NATIVE_PROJECT_CONSUMERS = (
 
 NATIVE_PROJECT_COMMAND_TESTS = (
     "tests/test_project_file_add_series.py",
+    "tests/test_approved_native_edit_audit.py",
+    "tests/test_axis_label_delivery_daily.py",
+    "tests/test_project_file_intent_delivery.py",
+    "tests/test_project_file_logical_label_plan.py",
     "tests/test_project_file_grouped_series_plan.py",
     "tests/test_reviewed_project_file_series.py",
     "tests/test_archive_curve_visibility.py",
