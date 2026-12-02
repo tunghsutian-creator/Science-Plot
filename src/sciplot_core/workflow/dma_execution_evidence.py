@@ -56,19 +56,24 @@ def build_dma_temperature_execution_evidence(
 
     series = _series_projection(spec.get("series"))
     labels = tuple(str(item["label"]) for item in series)
-    point_counts = tuple(len(item["x_values"]) for item in series)
-    if labels != facts.sample_order or point_counts != facts.point_counts:
-        _fail("sample order or point counts")
-    if any(
-        len(item["x_values"]) != len(item["y_values"]) or not item["x_values"]
-        for item in series
-    ):
-        _fail("paired finite series cardinality")
-    all_x = [float(value) for item in series for value in item["x_values"]]
-    all_y = [float(value) for item in series for value in item["y_values"]]
-    if not all(math.isfinite(value) for value in [*all_x, *all_y]):
-        _fail("finite terminal data")
-    if sum(value < 0.0 for value in all_y) != facts.negative_display_point_count:
+    if labels != facts.sample_order or any(len(item["x_values"]) != len(item["y_values"]) for item in series):
+        _fail("sample order or paired series cardinality")
+    gaps, counts, finite_y = [], [], []
+    for item in series:
+        missing = []
+        paired = 0
+        for index, (x, y) in enumerate(zip(item["x_values"], item["y_values"], strict=True)):
+            if x is None or y is None:
+                missing.append((index, x is None, y is None))
+            else:
+                paired += 1
+                finite_y.append(y)
+        gaps.append(tuple(missing))
+        counts.append(paired)
+    expected_gaps = facts.missing_coordinates or ((),) * len(series)
+    if tuple(counts) != facts.point_counts or tuple(gaps) != expected_gaps:
+        _fail("finite point counts or original gap positions")
+    if sum(value < 0.0 for value in finite_y) != facts.negative_display_point_count:
         _fail("negative storage-modulus preservation")
 
     visibility = _object(
@@ -119,6 +124,9 @@ def build_dma_temperature_execution_evidence(
         "sample_order": list(facts.sample_order),
         "point_counts": list(facts.point_counts),
         "finite_point_count": sum(facts.point_counts),
+        **({"physical_row_counts": list(facts.physical_row_counts),
+            "missing_coordinates": [[[index, x, y] for index, x, y in group] for group in gaps]}
+           if any(gaps) else {}),
         "negative_display_point_count": facts.negative_display_point_count,
         "units": {
             "canonical_temperature": DMA_TEMPERATURE_CANONICAL_TEMPERATURE_UNIT,
@@ -154,12 +162,23 @@ def _series_projection(value: object) -> list[dict[str, Any]]:
         projected.append(
             {
                 "label": record.get("label"),
-                "x_values": x_values,
-                "y_values": y_values,
+                "x_values": [_coordinate(value) for value in x_values],
+                "y_values": [_coordinate(value) for value in y_values],
                 "encoding": record.get("encoding"),
             }
         )
     return projected
+
+
+def _coordinate(value: Any) -> float | None:
+    if value is None:
+        return None
+    number = float(value)
+    if math.isnan(number):
+        return None  # Native numeric missing-data token, not a finite measurement.
+    if not math.isfinite(number):
+        _fail("finite terminal data")
+    return number
 
 
 def _object(value: object, *, label: str) -> dict[str, Any]:

@@ -6,6 +6,8 @@ from sciplot_core.studio_render.source_artifacts import literal_source_artifact
 
 from typing import Any
 
+from sciplot_core.dma_temperature_contract import DMA_TEMPERATURE_RULE_ID
+
 from sciplot_core.studio_render.models import (
     CATEGORICAL_POINT_LINE_KIND,
     DEFAULT_PALETTE,
@@ -133,7 +135,17 @@ def _series_from_frame_records(
             if axis_info["y_label"] == "y":
                 axis_info["y_label"] = _axis_label_from_column(frame, first_y)
             for column_index, (x_column, y_column) in enumerate(pairs, start=1):
-                pair_frame = numeric[[x_column, y_column]].dropna()
+                pair_frame = numeric[[x_column, y_column]]
+                if request.get("rule_id") == DMA_TEMPERATURE_RULE_ID:
+                    occupied = pair_frame.notna().any(axis=1)
+                    if not occupied.any():
+                        continue
+                    # Reinsert wholly blank internal rows; shared frame padding
+                    # outside this pair's endpoints is not acquisition.
+                    pair_frame = pair_frame.reindex(frame.index).loc[
+                        occupied.index[occupied][0]:occupied.index[occupied][-1]]
+                else:
+                    pair_frame = pair_frame.dropna()
                 if pair_frame.empty:
                     continue
                 x_values = tuple(

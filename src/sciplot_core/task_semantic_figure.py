@@ -11,6 +11,7 @@ from sciplot_core.task_semantic_coordinates import resolved_binding, unit_path
 from sciplot_core.task_semantic_curve_bindings import _error, _select_column, _source_metadata
 from sciplot_core.task_semantic_stages import stage_execution_error, validate_stage_domains
 from sciplot_core.plot_document.errors import DocumentError
+from sciplot_core.source_tables.read_session import with_table_reads
 
 
 def _source_candidate(source: dict[str, Any], choices: dict[str, Any]) -> dict[str, Any]:
@@ -37,7 +38,8 @@ def _source_views(sources: list[dict[str, Any]], choices: dict[str, Any], intent
         if instrument and concatenate:
             views.append((source, {**candidate, "sample_view": True}))
             continue
-        if not instrument and (candidate.get("format") != "sample_column_blocks"
+        if not instrument and candidate.get("format") != "dma_temperature_pairs" and (
+                candidate.get("format") != "sample_column_blocks"
                                or (len({block["sample"] for block in candidate["blocks"]}) <= 1
                                    and all(block["table_selection"] == candidate["table_selection"] for block in candidate["blocks"]))):
             views.append((source, candidate))
@@ -81,6 +83,7 @@ def _resolved_views(plan: dict[str, Any]) -> list[tuple[dict[str, Any], dict[str
     return views
 
 
+@with_table_reads
 def build_request(state: dict[str, Any], *, read_path: Path | None = None) -> dict[str, Any]:
     intent, plan = state["request"]["intent"], state["semantic_plan"]
 

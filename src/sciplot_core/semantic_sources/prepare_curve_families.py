@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 from sciplot_core.dma_temperature_contract import DMA_TEMPERATURE_DEFAULT_Y_MIN
@@ -18,6 +19,7 @@ from sciplot_core.semantic_sources.dma_sources import (
     _DMA_CANONICAL_TEMPERATURE_UNIT,
     _DMA_CANONICAL_TO_DISPLAY_FACTOR,
     _DMA_DISPLAY_MODULUS_UNIT,
+    dma_temperature_display_rows,
 )
 
 from sciplot_core.semantic_sources.dma_temperature_transform import (
@@ -66,7 +68,8 @@ def prepare_curve_family_source(
             for series in series_list
             for _x_value, y_value in series.points
         )
-        _write_curve_table(series_list, processed_source)
+        _write_curve_table([replace(series, points=dma_temperature_display_rows(series))
+                            for series in series_list], processed_source)
         return _semantic_preparation_result(
             source,
             processed_source=processed_source,

@@ -41,14 +41,20 @@ def _unit_context(document: dict[str, Any], source: dict[str, Any], key: str,
     from sciplot_core.source_inspection.semantic_evidence import _quantity
 
     header = fact["raw_metadata"]["header"] if fact is not None else observed["label"] if observed is not None else None
-    source_quantity = _quantity(header) if header is not None else None
+    semantic = document["scientific"]["provenance"].get("binding", {}).get("semantic_task", {})
+    resolution = semantic.get("resolution", {})
+    read_quantity = _quantity
+    if resolution.get("rule_id") == "dma_temperature_sweep":
+        from sciplot_core.semantic_sources.dma_sources import dma_temperature_physical_role
+
+        read_quantity = dma_temperature_physical_role
+    source_quantity = read_quantity(header) if header is not None else None
     bound = bound_quantities.get((source["source_id"], key))
     context: dict[str, Any] = {"quantity": quantity or bound or source_quantity, "observed_quantity": source_quantity,
                                "explicit_quantity_binding": bound is not None}
     # create_managed_document stores Binding provenance under this owner. Graph
     # renames, layer labels and other top-level provenance are not source facts.
-    semantic = document["scientific"]["provenance"].get("binding", {}).get("semantic_task", {})
-    coordinates = [coordinate for binding in semantic.get("resolution", {}).get("bindings", [])
+    coordinates = [coordinate for binding in resolution.get("bindings", [])
                    if physical_path(binding["source_path"]) == physical_path(source["path"])
                    and binding["source_sha256"] == source.get("sha256")
                    and _region_matches(source, binding, semantic)

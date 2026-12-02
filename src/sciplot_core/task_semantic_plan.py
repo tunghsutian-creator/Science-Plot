@@ -33,7 +33,8 @@ def _coordinate_binding(column: dict[str, Any], coordinate: dict[str, Any], role
                         "message": "Select a supported original temperature field with recorded units, or remove this optional secondary axis explicitly. Do not change raw units or send an unsupported secondary source_unit field."}
         raise error
     observed = source_unit(column, coordinate, role)
-    target = coordinate.get("unit", observed)
+    target = coordinate.get("unit", {"x": "°C", "y": "MPa"}.get(role, observed)
+                            if adapter == "dma_temperature" else observed)
     context = {"quantity": coordinate["quantity"], "observed_quantity": column["quantity"],
                "explicit_quantity_binding": any(field in coordinate for field in ("header", "headers", "column_id"))}
     try:
@@ -72,6 +73,11 @@ def _coordinate_decisions(sources: list[dict[str, Any]], intent: dict[str, Any],
 
         validate_frequency_intent(intent)
     views = _source_views(sources, choices, intent)
+    if adapter == "dma_temperature":
+        samples = [block["sample"] for _source, candidate in views for block in candidate["blocks"]]
+        if len(samples) != len(set(samples)):
+            raise TaskControlError("dma_temperature_source_contract_invalid",
+                                   "Select one exact original pair per sample; duplicate measured identities were not merged.")
     bindings = []
     for source, candidate in views:
         for block in candidate["blocks"]:

@@ -51,6 +51,14 @@ class DmaTemperatureSourceFacts:
     maximum_temperature_C: float
     minimum_display_value_MPa: float
     maximum_display_value_MPa: float
+    # Per-series positions in the saved measured interval where either axis
+    # is absent. Point counts remain the legacy count of finite paired values.
+    missing_coordinates: tuple[tuple[tuple[int, bool, bool], ...], ...] = ()
+
+    @property
+    def physical_row_counts(self) -> tuple[int, ...]:
+        gaps = self.missing_coordinates or ((),) * len(self.point_counts)
+        return tuple(count + len(missing) for count, missing in zip(self.point_counts, gaps, strict=True))
 
 
 @dataclass(frozen=True, slots=True)
@@ -174,6 +182,7 @@ def dma_temperature_source_facts_from_transform(
     display_values: list[float] = []
     temperature_values: list[float] = []
     diagnosed_negative_count = 0
+    missing_coordinates = []
     for series in series_list:
         diagnostics = series.diagnostics or {}
         points = tuple(series.points)
@@ -208,6 +217,10 @@ def dma_temperature_source_facts_from_transform(
                 "DMA materialized series units disagree with the shared unit contract.",
             )
         point_counts.append(len(points))
+        measurement = series.dma_temperature_measurement
+        missing_coordinates.append(tuple((index, row.temperature is None, row.storage_modulus is None)
+            for index, row in enumerate(measurement.rows) if row.temperature is None or row.storage_modulus is None)
+            if measurement is not None else ())
         temperature_values.extend(float(x_value) for x_value, _y_value in points)
         display_values.extend(float(y_value) for _x_value, y_value in points)
         diagnosed_negative_count += int(
@@ -235,6 +248,7 @@ def dma_temperature_source_facts_from_transform(
         maximum_temperature_C=max(temperature_values),
         minimum_display_value_MPa=min(display_values),
         maximum_display_value_MPa=max(display_values),
+        missing_coordinates=tuple(missing_coordinates),
     )
     return facts
 

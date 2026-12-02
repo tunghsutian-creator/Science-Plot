@@ -353,12 +353,18 @@ def inspect_semantic_tables(path: str | Path, *, rule_id: str | None = None,
             frame = read_original_table(source, table['sheet'], digest, read_path=read_path)
         except pd.errors.EmptyDataError:
             continue
-        from sciplot_core.source_inspection.rheology_evidence import instrument_candidate
+        if rule_id == "dma_temperature_sweep":
+            from sciplot_core.source_inspection.dma_temperature_evidence import dma_temperature_candidate
 
-        candidate = instrument_candidate(frame, sheet=table['sheet'], position=position, source=source,
-            column_reader=_column)
-        if candidate is None:
-            candidate = _candidate(frame, table['sheet'], position, source=source, rule_id=rule_id)
+            candidate = dma_temperature_candidate(frame, source=source, sheet=table["sheet"],
+                                                  position=position, read_column=_column)
+        else:
+            from sciplot_core.source_inspection.rheology_evidence import instrument_candidate
+
+            candidate = instrument_candidate(frame, sheet=table['sheet'], position=position, source=source,
+                column_reader=_column)
+            if candidate is None:
+                candidate = _candidate(frame, table['sheet'], position, source=source, rule_id=rule_id)
         if candidate is not None:
             if exact_ftir_table and ftir_response is not None and candidate.get('format') == 'sample_column_blocks':
                 _bound_ftir_spectra(frame, candidate['blocks'], ftir_response)

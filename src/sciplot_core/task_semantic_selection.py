@@ -80,7 +80,7 @@ def select_source_blocks(sources: list[dict[str, Any]], selection: dict[str, Any
                         "block_id": block["block_id"], "source_sha256": source["sha256"],
                         "data_start_row": block["data_start_row"], "data_end_row": block["data_end_row"],
                         "point_count": count, "order": block["order"]}
-                for name in ("test_name", "test_row", "result", "result_row", "sample", "label", "source_interval"):
+                for name in ("test_name", "test_row", "result", "result_row", "sample", "label", "source_interval", "dma_temperature_measurement"):
                     if name in block:
                         fact[name] = deepcopy(block[name])
                 available.append(fact)

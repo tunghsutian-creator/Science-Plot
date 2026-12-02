@@ -103,7 +103,7 @@ def _render_veusz_dma_temperature_bundle(
             point_counts=dict(
                 zip(
                     source_facts.sample_order,
-                    source_facts.point_counts,
+                    source_facts.physical_row_counts,
                     strict=True,
                 )
             ),
