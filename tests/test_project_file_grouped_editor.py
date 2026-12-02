@@ -111,7 +111,7 @@ def test_moved_native_group_inspection_and_daily_selected_package(tmp_path, monk
                 assert dialog.group.count() == groups * 2
                 dialog.group.setCurrentIndex(dialog.group.findData(target))
                 details = dialog.details.toPlainText()
-                for item in ("00", "Dry", "Control", f"n={repeats - 1}", "排除缺测 1", "ddof=1", "MPa", digest,
+                for item in ("00", "Dry", "图例：Dry", f"n={repeats - 1}", "排除缺测 1", "ddof=1", "MPa", digest,
                              "行 3，列 2：缺测", str(selected["group"]["plotted"]["low"])):
                     assert item in details, details
                 assert ": 4029" not in details and "PRIVATE-R17" not in details
@@ -180,6 +180,7 @@ def test_moved_native_group_inspection_and_daily_selected_package(tmp_path, monk
             assert all(row["raw_value"] != "4029" for row in evidence)
             with pymupdf.open(pdf) as paper:
                 page = paper[0]
+                assert "Control" in page.get_text()
                 assert page.get_drawings() and not page.get_images()
                 return evidence, page.rect, page.get_pixmap().samples
 
