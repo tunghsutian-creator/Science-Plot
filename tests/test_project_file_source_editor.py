@@ -351,7 +351,9 @@ def test_native_original_workbench_capture_offline_named_save_and_publication(tm
 
 @pytest.mark.comprehensive
 def test_existing_editor_reviews_exact_old_source_and_daily_approves_same_ticket(tmp_path, monkeypatch):
-    from contextlib import closing
+    from contextlib import closing, suppress
+    import os
+    import signal
 
     import anyio
     from mcp import Client
@@ -361,9 +363,11 @@ def test_existing_editor_reviews_exact_old_source_and_daily_approves_same_ticket
     from sciplot_core.plot_editor_dialogs import ArchiveHistoryObservation, NativePairReview
     from sciplot_core.plot_editor_sources import SourceWorkbench
     from sciplot_core.plot_engine.service import public_plot_service
+    from sciplot_core.plot_protocol.paths import read_owner
     from sciplot_core.project_lifecycle.project_file import create_project_file
     from sciplot_core.project_lifecycle.project_file_sources import inspect_project_file_sources
     from sciplot_core.project_store.repository import FileProjectStore
+    from socket_fixture_helpers import socket_directory
     from test_mcp_stdio import _call as call, _parameters
     from test_project_file_source_correction import _request, _workbook
 
@@ -502,7 +506,14 @@ def test_existing_editor_reviews_exact_old_source_and_daily_approves_same_ticket
         schedule(choose_sources)
         click(source_button)
         assert not errors, errors
-        result = anyio.run(approved_by_daily)
+        with socket_directory(prefix="sp-e12-", endpoints=("e.sock",)) as socket_dir:
+            socket = Path(socket_dir) / "e.sock"
+            monkeypatch.setenv("SCIPLOT_ENGINE_SOCKET", str(socket))
+            try:
+                result = anyio.run(approved_by_daily)
+            finally:
+                with suppress(OSError, TypeError, KeyError):
+                    os.kill(read_owner(socket)["pid"], signal.SIGTERM)
         assert result["status"] == "saved" and {token["plot_id"] for token in result["modified"]} == set(ids)
         corrected_bytes = archive.read_bytes()
         assert corrected_bytes != original_version
