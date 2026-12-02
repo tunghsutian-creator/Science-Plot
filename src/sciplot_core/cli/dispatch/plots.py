@@ -73,7 +73,8 @@ def dispatch_plot(args: Any, argv: list[str] | None = None) -> int | None:
     if action in {"open", "describe"}:
         description = {key: value for key, value in (("scope", args.scope), ("target", args.target_id),
             ("property", args.property), ("point_start", getattr(args, "point_start", None)),
-            ("point_end", getattr(args, "point_end", None))) if value is not None}
+            ("point_end", getattr(args, "point_end", None)), ("expected_project_id", getattr(args, "project_id", None)),
+            ("expected_generation", getattr(args, "expected_generation", None))) if value is not None}
         if description:
             params["description"] = description
     if action in {"create", "append", "patch", "resume", "intent", "rollback", "decide", "deliver"}:

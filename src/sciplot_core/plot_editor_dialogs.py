@@ -14,6 +14,7 @@ from PyQt6 import QtCore, QtGui, QtWidgets
 from sciplot_core.archive_plot_view import export_archive_figure
 from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.plot_editor_presentation import EDIT_LABELS, edit_value_text, editor_intent_address, parse_major_ticks
+from sciplot_core.plot_editor_relaxation import archive_relaxation_action
 from sciplot_core.plot_engine.typed_intent import LINE_COLOR, SCALE_DOMAIN
 from sciplot_core.project_lifecycle.contracts import RevisionToken
 from sciplot_core.project_lifecycle.errors import EngineError
@@ -183,7 +184,10 @@ def archive_export_actions(window: QtWidgets.QMainWindow, plot: Path, status: Qt
 
     plot_data = add_action("pdf_and_source_data", "PDF + 本图原始行到新文件夹", (), "", attaches=False)
 
+    update_analysis = archive_relaxation_action(window, plot, current, service=service)
+
     def update_current(summary: dict[str, Any]) -> None:
+        update_analysis(summary)
         for action in (*actions[:2], both):
             action.setEnabled(bool(summary))
         available = summary.get("supports_figure_source_data", False)

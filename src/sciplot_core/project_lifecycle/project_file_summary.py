@@ -9,7 +9,7 @@ from typing import Any
 
 from sciplot_core.materials_rules.unit_formatting import format_unit_label
 from sciplot_core.plot_document.prepared_tts import PREPARED_TTS_RULE
-from sciplot_core.plot_engine.description_scope import edit_target_summary
+from sciplot_core.plot_engine.description_scope import RELAXATION_SCOPE, edit_target_summary
 from sciplot_core.plot_engine.figure_updates import figure_property_names
 from sciplot_core.plot_engine.typed_intent import (
     DISPLAY_LABEL, LINE_STYLE_PROPERTIES, POINT_STYLE_PROPERTIES, SCALE_DOMAIN,
@@ -206,7 +206,23 @@ def project_file_summary(path: Path, figure_id: str | None,
                 candidate = prepared_archive_handoff(session)
                 if candidate is not None:
                     return candidate
-            owner, document = saved_project_file_figure(session, figure_id, entries=entries)
+            report = description is not None and description["scope"] == RELAXATION_SCOPE
+            if report and description is not None:
+                if description["expected_project_id"] != session.project_id:
+                    raise EngineError("project_file_identity_conflict", "This path no longer contains the observed project.")
+                if description["expected_generation"] != session.opened_generation:
+                    raise EngineError("project_file_relaxation_report_stale", "The archive changed. Reopen the selected figure before reading its report.",
+                                      action="project.open", target=str(session.path), figure_id=figure_id)
+                if figure_id is None:
+                    raise EngineError("project_file_relaxation_figure_required", "Pass the exact plot ID from the project's figure summary.")
+            owner, document = saved_project_file_figure(session, figure_id, entries=entries, exact_plot_id=report)
+            if description is not None and report:
+                from .project_file_curve_trace import read_stress_relaxation_report
+
+                sealed = read_stress_relaxation_report(session, owner, document, layers=(description["target"],))
+                return {**sealed, "read_only": True, "project_id": session.project_id,
+                        "generation": session.opened_generation, "plot_id": document["plot_id"], "revision": document["revision"],
+                        "revision_token": RevisionToken.of(document).to_payload()}
             if description is not None and description["scope"] == "curve_trace":
                 from .project_file_curve_trace import read_curve_trace
 
@@ -277,7 +293,17 @@ def _summarize(session: ProjectFileSession, document: dict[str, Any]) -> dict[st
     trace = ({"curve_trace_targets": {layer["id"]: {"role": layer["role"], "label": layer["label"]}
                                       for view in spec["views"] for layer in view["layers"]}}
              if document["scientific"]["provenance"]["managed"].get("rule_id") == PREPARED_TTS_RULE else {})
-    return {"kind": "sciplot_project_file_summary", "version": 1, "read_only": True, **trace,
+    science = document["scientific"]
+    analysis = {}
+    if (science["provenance"]["managed"].get("rule_id") == RELAXATION_SCOPE
+            and "stress_relaxation_evidence" in science["provenance"]):
+        analysis["stress_relaxation_report"] = {
+            "selector": {"scope": RELAXATION_SCOPE, "expected_project_id": session.project_id,
+                         "expected_generation": session.opened_generation},
+            "targets": {layer["id"]: {"label": layer["label"], "sample": science["mappings"][layer["id"]]["sample"]}
+                        for view in spec["views"] for layer in view["layers"] if layer["id"] in science["mappings"]},
+        }
+    return {"kind": "sciplot_project_file_summary", "version": 1, "read_only": True, **trace, **analysis,
             "project_file": str(session.path), "project_id": session.project_id, "generation": session.opened_generation,
             "edit_targets": edits,
             "revision_token": RevisionToken.of(document).to_payload(),

@@ -140,6 +140,7 @@ def tool_definitions(profile: ToolProfile = "expert") -> list[Tool]:
         resume_schema,
         rollback_schema,
     )
+    from sciplot_core.plot_engine.description_scope import RELAXATION_OBSERVATION_FIELDS, RELAXATION_SCOPE
     from sciplot_core.plot_engine.typed_intent import intent_schema
     from sciplot_core.project_lifecycle.project_file_style_recipe import style_recipe_capture_schema
     from sciplot_core.plot_engine.managed_delivery_contract import managed_delivery_schema
@@ -204,11 +205,14 @@ def tool_definitions(profile: ToolProfile = "expert") -> list[Tool]:
         object_schema(trace, ["scope", "target"]),
         object_schema({**trace, "point_start": range_index, "point_end": range_index},
                       ["scope", "target", "point_start", "point_end"]),
+        object_schema({"scope": {"const": RELAXATION_SCOPE}, "target": string,
+                       **dict.fromkeys(RELAXATION_OBSERVATION_FIELDS, string)},
+                      ["scope", "target", *RELAXATION_OBSERVATION_FIELDS]),
     ], "description": "curve_trace reads an exact original-column .sciplot layer from the archive. Omit the range for count and first/last points. Supply both indices for a zero-based half-open range of at most 100 bound points, with zero-based original table rows and stored mapped values."}
     semantic_plot = {"plot": {**semantic_path, "description": "Exact absolute plot target returned in plot_objects or project_open: a document directory or a supported bound native figure VSZ."}}
     add("plot_deliver", "Package an ordered list of exact current ManagedPlot revisions from directory-backed plots into a new native-snapshot delivery and ZIP. For standalone .sciplot files, use plot_export with the selected format instead. Reuses per-plot audited export and native Save, retains original source bytes, reports partial completion and resumes the identical request. Never replaces an existing destination or claims a portable ManagedPlot registry. Local semantic continuation and independent native editing remain distinct.",
         {"request": managed_delivery_schema()}, ["request"], idempotent=True)
-    add("project_open", "Read one saved figure. Pass figure_id for a selected member. A .sciplot summary includes its generation, revision_token and exact edit_targets; a prepared suite lists migration candidates. Supported ordinary XY and rheology curve_trace reads exact original columns and mapped values by layer ID without rendering. Managed and bound native figures advertise summary/edit scopes; archived legacy is read-only.",
+    add("project_open", "Read one saved figure. Pass figure_id for a selected member. Use figure_id and the returned scope arguments to inspect a saved .sciplot curve. curve_trace gives original rows; stress_relaxation reports sealed methods, measured bracket and metric bounds. No rendering for these scopes. Managed and bound native figures also support summary/edit; archived legacy is read-only.",
         {"target": semantic_path, "figure_id": string, "description": open_description}, ["target"], idempotent=True)
     add("project_file_append", "Append one independent figure to an existing .sciplot file. Use the confirmed archive-supported Managed request, one sealed ordinary XY block, or plan and approve named DSC/FTIR from exact sealed blocks. Supply the project generation. Lookup an exact approved named request without writing. Open the new figure with next_step.arguments.",
         {"target": {**semantic_path, "description": "Exact existing .sciplot file."},

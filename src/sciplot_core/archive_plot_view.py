@@ -118,10 +118,12 @@ def archive_plot_view(service: PlotService, session: ProjectFileSession, figure_
     choices = figure_choices(session, entries, selected=document) if include_choices else []
     exact_scalar_grid = any(mark["type"] == "scalar_grid" for view in spec["views"] for layer in view["layers"]
                             for mark in layer["marks"])
+    summary = _summarize(session, document)
     return ({"project_id": session.project_id, "project_file": str(session.path), "figures": choices,
             "figure_count": len(entries),
             **{key: document[key] for key in ("plot_id", "revision", "scientific_hash", "presentation_hash")},
-            "revision_token": RevisionToken.of(document), "edit_targets": _summarize(session, document)["edit_targets"],
+            "revision_token": RevisionToken.of(document), "edit_targets": summary["edit_targets"],
+            **({"stress_relaxation_report": summary["stress_relaxation_report"]} if "stress_relaxation_report" in summary else {}),
             "axis_ticks": ticks, "domain_semantics": spec.get("domain_semantics"), "native_export_view": view,
             "supports_figure_source_data": _standalone_source_delivery(document),
             **({"exact_scalar_grid": True} if exact_scalar_grid else {})}, native, build["document_sha256"])

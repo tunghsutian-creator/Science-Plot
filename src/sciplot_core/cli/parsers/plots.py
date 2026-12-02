@@ -3,6 +3,8 @@
 from pathlib import Path
 from typing import Any
 
+from sciplot_core.plot_engine.description_scope import RELAXATION_SCOPE
+
 
 def register_plot_commands(subparsers: Any) -> None:
     parser = subparsers.add_parser("plot", help="Edit persistent scientific documents through semantic patches.")
@@ -46,12 +48,14 @@ def register_plot_commands(subparsers: Any) -> None:
         elif name not in {"create", "deliver"}:
             action.add_argument("plot", type=Path)
         if name in {"open", "describe"}:
-            action.add_argument("--scope", choices=("summary", "edit", "curve_trace") if name == "open" else ("summary", "edit"),
-                                help="For .sciplot, use summary or curve_trace for original observations; use plot intent to plan edits." if name == "open"
+            action.add_argument("--scope", choices=("summary", "edit", "curve_trace", RELAXATION_SCOPE) if name == "open" else ("summary", "edit"),
+                                help="For .sciplot, read summary, curve_trace or stress_relaxation; use plot intent for edits." if name == "open"
                                 else "Describe an attached figure or its edit targets.")
-            action.add_argument("--target-id", help="Stable semantic target ID for edit or curve_trace.")
+            action.add_argument("--target-id", help="Stable semantic target ID for an edit, curve trace or relaxation report.")
             action.add_argument("--property", help="Property name for --scope edit.")
         if name == "open":
+            action.add_argument("--project-id", help="Project ID from the summary for a sealed relaxation report.")
+            action.add_argument("--expected-generation", help="Archive generation from the summary for a sealed relaxation report.")
             action.add_argument("--point-start", type=int, help="First bound point index (zero-based, inclusive).")
             action.add_argument("--point-end", type=int, help="End bound point index (exclusive); provide both for up to 100 points.")
         if name in {"create", "append", "patch", "resume", "intent", "rollback", "decide", "deliver"}:

@@ -7,6 +7,8 @@ from sciplot_core.project_lifecycle.errors import EngineError
 
 _IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")
 CURVE_TRACE_MAX_POINTS = 100
+RELAXATION_SCOPE = "stress_relaxation"
+RELAXATION_OBSERVATION_FIELDS = ("expected_project_id", "expected_generation")
 
 
 def edit_target_summary(objects: dict[str, Any], property_names: dict[str, list[str]],
@@ -23,12 +25,14 @@ def selector_issues(value: Any, *, path: str = "/description",
     if not isinstance(value, dict):
         return [{"path": path, "constraint": "object"}]
     scope = value.get("scope")
-    scopes = ["summary", "edit", "curve_trace"] if allow_curve_trace else ["summary", "edit"]
+    scopes = ["summary", "edit", "curve_trace", RELAXATION_SCOPE] if allow_curve_trace else ["summary", "edit"]
     if scope not in scopes:
         return [{"path": path + "/scope", "constraint": "enum", "allowed": scopes}]
     required = {"scope"} if scope == "summary" else {"scope", "target"}
     if scope == "edit":
         required.add("property")
+    if scope == RELAXATION_SCOPE:
+        required.update(RELAXATION_OBSERVATION_FIELDS)
     allowed = required | {"point_start", "point_end"} if scope == "curve_trace" else required
     issues: list[dict[str, Any]] = []
     if required - value.keys():
@@ -38,6 +42,11 @@ def selector_issues(value: Any, *, path: str = "/description",
     if scope != "summary" and "target" in value and (not isinstance(value["target"], str) or
                                                      _IDENTIFIER.fullmatch(value["target"]) is None):
         issues.append({"path": path + "/target", "constraint": "stable_target_id"})
+
+    if scope == RELAXATION_SCOPE:
+        for field in RELAXATION_OBSERVATION_FIELDS:
+            if field in value and (not isinstance(value[field], str) or _IDENTIFIER.fullmatch(value[field]) is None):
+                issues.append({"path": path + "/" + field, "constraint": "saved_archive_identity"})
     if scope == "edit" and "property" in value and (not isinstance(value["property"], str) or
                                                    not 0 < len(value["property"]) <= 128 or not value["property"].strip()):
         issues.append({"path": path + "/property", "constraint": "nonempty_property_name"})
@@ -55,7 +64,8 @@ def require_selector(value: dict[str, Any] | None, *, allow_curve_trace: bool = 
     if issues:
         message = "Use description scope summary, or edit with an exact target and property."
         if allow_curve_trace:
-            message += " For a supported .sciplot curve, use curve_trace with an exact layer target and optional bounded point range."
+            message += (" For .sciplot: curve_trace reads original observations; stress_relaxation reads one "
+                        "exact layer with its observed project ID and generation.")
         error = EngineError("invalid_description_selector", message,
                             action="correct_description_selector")
         error.issues = issues
