@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 from typing import Any
 
 from sciplot_core.foundation.research_destination import require_data_destination
+from sciplot_core.panel_assembly.archive import read_selected_page
 from sciplot_core.panel_assembly.archive_assets import asset_issues
 from sciplot_core.panel_assembly.archive_pages import decode_page, encode_page, page_member, page_members
 from sciplot_core.panel_assembly.document import archive_figure_binding
@@ -27,6 +28,7 @@ from .contracts import RevisionToken
 from .errors import EngineError
 from .head_observation import observe_plot_head
 from .project_file import ProjectFileSaveUnconfirmed, ProjectFileSession, _path, create_project_file
+from .project_file_page_fork import page_fork_disclosure, page_fork_selection_schema
 from .project_file_summary import project_file_read_session
 from .project_file_edit_evidence import _RecordedEdit, _recorded_before_edit, _recorded_edit, archive_inventory_recognized
 from .save_as import _Captured, prepare_forked_member
@@ -43,8 +45,9 @@ def _unsupported(detail: str) -> EngineError:
 
 
 def file_fork_selection_schema() -> dict[str, Any]:
-    return closed({"revisions": {"type": "array", "minItems": 1, "uniqueItems": True,
-                                 "items": project_file_revision_schema()}})
+    return {"oneOf": [closed({"revisions": {"type": "array", "minItems": 1, "uniqueItems": True,
+                                             "items": project_file_revision_schema()}}),
+                      page_fork_selection_schema()]}
 
 
 def _copy_sources(session: ProjectFileSession, snapshot: dict[str, Any], project_id: str,
@@ -207,6 +210,13 @@ def _selected_closure(session: ProjectFileSession, old: dict[str, Any], index: d
         names = [name.removeprefix(prefix) for name in old["files"] if name.startswith(prefix)]
         members.append((entry, _capture_member(session, entry, names, [], expected=token)))
 
+    selected, originals = _originals_for_members(old, members)
+    return members, selected, originals
+
+
+def _originals_for_members(old: dict[str, Any], members: list[tuple[dict[str, Any], _Captured]], *,
+                          exact_revisions: bool = False) -> tuple[dict[tuple[str, str], set[str]], list[dict[str, Any]]]:
+    """Resolve physical originals by exact admitted locator/alias/SHA, never labels."""
     original_bindings: dict[tuple[str | None, str, str], list[tuple[str, str]]] = defaultdict(list)
     for identity, versions in old["sources"].items():
         for version, row in versions.items():
@@ -231,8 +241,9 @@ def _selected_closure(session: ProjectFileSession, old: dict[str, Any], index: d
                 "size_bytes": row["size"], "retained_as_whole_file": True, "selected_uses": [],
             })
             disclosure["selected_uses"].append({"plot_id": entry["plot_id"], "source_alias": alias,
-                                                "table_selection": source.get("table_selection")})
-    return members, dict(selected), list(disclosed.values())
+                "table_selection": source.get("table_selection"),
+                **({"revision_token": captured.revision.to_payload()} if exact_revisions else {})})
+    return dict(selected), list(disclosed.values())
 
 
 def _publish_fork(source: ProjectFileSession, path: Path, *, revisions: list[RevisionToken] | None = None,
@@ -356,18 +367,47 @@ def save_project_file_as(source: Path, destination: Path, *, expected_project_id
     revisions = None
     if selection is not None:
         validate_wire(selection, file_fork_selection_schema(), code="project_file_save_as_selection_invalid")
+    if selection is not None and "revisions" in selection:
         revisions = [RevisionToken.from_payload(row) for row in selection["revisions"]]
         if len({row.plot_id for row in revisions}) != len(revisions):
             raise EngineError("project_file_save_as_selection_invalid", "Select each exact plot only once.")
     if approve_plan is not None:
         validate_wire(approve_plan, DIGEST, code="project_file_save_as_selection_invalid")
-        if revisions is None:
+        if selection is None:
             raise EngineError("project_file_save_as_selection_invalid", "A disclosure approval requires its exact selection.")
     path = _path(destination)
     require_data_destination(path)
     if path.exists() or path.is_symlink():
         raise EngineError("project_file_destination_exists", "Save As never replaces an existing destination.")
+    if selection is not None and "page" in selection:
+        return _selected_page_copy(source, path, expected_project_id, expected_generation, selection, approve_plan)
     with project_file_read_session(source) as opened:
         if (opened.project_id, opened.opened_generation) != (expected_project_id, expected_generation):
             raise EngineError("project_file_save_as_stale", "Open the original and use its current project ID and generation.")
         return _publish_fork(opened, path, revisions=revisions, approve_plan=approve_plan)
+
+
+def _selected_page_copy(source: Path, path: Path, project_id: str, generation: str, selection: dict[str, Any],
+                        approve_plan: str | None) -> dict[str, Any]:
+    from .project_file_fork_members import capture_page_fork_members
+    from .project_file_save_as_publication import _install_fork
+
+    request = {"project_file": str(source), "expected_project_id": project_id,
+               "expected_generation": generation, **selection["page"]}
+    with read_selected_page(request) as (session, page):
+        with session.store._validation_window():
+            old = session.store.observe_members(generation=session.opened_generation, projection=False).selected
+            members = capture_page_fork_members(session, page)
+            if not members:
+                raise _unsupported("Select a stored page with at least one independently editable scientific figure.")
+            selected_sources, originals = _originals_for_members(old, members, exact_revisions=True)
+        plan = page_fork_disclosure(session, path, selection, page, members, originals)
+        if approve_plan is None:
+            if not session.matches_path(session.path, exact=True):
+                raise EngineError("project_file_save_as_stale", "The original changed while preparing the selected page. Inspect it again.")
+            return plan
+        if approve_plan != plan["plan_id"]:
+            raise EngineError("project_file_save_as_approval_changed",
+                              "Review the complete originals and media for this exact page, source and destination.")
+        return _install_fork(session, path, old, {}, {}, members, selected_sources=selected_sources,
+                             originals=originals, selected_page=page, copied_assets=plan["complete_assets"])
