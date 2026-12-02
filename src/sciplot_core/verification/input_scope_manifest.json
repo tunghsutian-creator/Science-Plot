@@ -10121,7 +10121,22 @@
         "tests/test_dma_temperature_physical_rows.py::test_dma_rejects_contradictory_or_unsupported_temperature_evidence[Temperature--Missing DMA temperature unit]",
         "tests/test_dma_temperature_physical_rows.py::test_dma_requires_explicit_physical_identity_for_literal_duplicate",
         "tests/test_dma_temperature_physical_rows.py::test_dma_uses_one_exact_ordered_physical_pair_per_sample",
-        "tests/test_managed_dma_temperature.py::test_dma_plan_does_not_allow_a_caller_to_override_physical_quantity_or_pair"
+        "tests/test_managed_dma_temperature.py::test_dma_plan_does_not_allow_a_caller_to_override_physical_quantity_or_pair",
+        "tests/test_ftir_stack_source_plan.py::test_ftir_stack_does_not_replace_an_explicit_source_or_quantity_request[intent0-ftir_stack_source_contract_invalid]",
+        "tests/test_ftir_stack_source_plan.py::test_ftir_stack_does_not_replace_an_explicit_source_or_quantity_request[intent1-ftir_stack_source_contract_invalid]",
+        "tests/test_ftir_stack_source_plan.py::test_ftir_stack_does_not_replace_an_explicit_source_or_quantity_request[intent2-ftir_stack_source_contract_invalid]",
+        "tests/test_ftir_stack_source_plan.py::test_ftir_stack_does_not_replace_an_explicit_source_or_quantity_request[intent3-ftir_stack_source_contract_invalid]",
+        "tests/test_ftir_stack_source_plan.py::test_ftir_stack_does_not_replace_an_explicit_source_or_quantity_request[intent4-semantic_source_selection_unmatched]",
+        "tests/test_ftir_stack_source_plan.py::test_ftir_stack_does_not_replace_an_explicit_source_or_quantity_request[intent5-semantic_coordinate_mapping_required]",
+        "tests/test_ftir_stack_source_plan.py::test_ftir_stack_refuses_hiding_invalid_physical_science[duplicate-sample]",
+        "tests/test_ftir_stack_source_plan.py::test_ftir_stack_refuses_hiding_invalid_physical_science[measurement-table-disconnected]",
+        "tests/test_ftir_stack_source_plan.py::test_ftir_stack_refuses_hiding_invalid_physical_science[mixed]",
+        "tests/test_ftir_stack_source_plan.py::test_ftir_stack_refuses_hiding_invalid_physical_science[paired-gap-missing-one]",
+        "tests/test_ftir_stack_source_plan.py::test_ftir_stack_refuses_hiding_invalid_physical_science[too-few]",
+        "tests/test_ftir_stack_source_plan.py::test_ftir_stack_refuses_hiding_invalid_physical_science[unknown-response]",
+        "tests/test_ftir_stack_source_plan.py::test_ftir_stack_refuses_hiding_invalid_physical_science[wrong-unit]",
+        "tests/test_ftir_stack_source_plan.py::test_one_ftir_stack_table_parse_preserves_exact_measured_rows_and_selected_order[.csv-transmittance-2-31-selection0]",
+        "tests/test_ftir_stack_source_plan.py::test_one_ftir_stack_table_parse_preserves_exact_measured_rows_and_selected_order[.tsv-absorbance-8-601-selection1]"
       ],
       "comprehensive": [
         "tests/test_annotation_operations_native.py::test_initial_crop_can_be_reviewed_and_exported_without_regeneration",
@@ -10787,7 +10802,17 @@
         "tests/test_managed_dma_temperature.py::test_measured_dma_resolves_original_pairs_and_paints_native_gaps[2-13]",
         "tests/test_project_file_dma_editor.py::test_native_dma_workbench_approves_exact_pairs_then_daily_and_cli_observe_offline",
         "tests/test_project_file_dma_trace_delivery.py::test_moved_dma_trace_paper_source_and_independent_native_share_bound_coordinates[10-501]",
-        "tests/test_project_file_dma_trace_delivery.py::test_moved_dma_trace_paper_source_and_independent_native_share_bound_coordinates[2-13]"
+        "tests/test_project_file_dma_trace_delivery.py::test_moved_dma_trace_paper_source_and_independent_native_share_bound_coordinates[2-13]",
+        "tests/test_ftir_stack_archive_review.py::test_exact_named_stack_review_save_and_lost_ack_offline[2-31]",
+        "tests/test_ftir_stack_archive_review.py::test_exact_named_stack_review_save_and_lost_ack_offline[8-601]",
+        "tests/test_ftir_stack_archive_review.py::test_explicit_original_stack_append_rechecks_archive_generation_and_keeps_siblings",
+        "tests/test_ftir_stack_archive_review.py::test_selected_sealed_stack_and_unchanged_raw_ftir_share_archive_writer",
+        "tests/test_ftir_stack_archive_review.py::test_stack_wrong_response_source_mutation_cancel_and_occupied_destination_do_not_write",
+        "tests/test_ftir_stack_style_native.py::test_reviewed_stack_line_color_width_and_inline_native_label[2-31]",
+        "tests/test_ftir_stack_style_native.py::test_reviewed_stack_line_color_width_and_inline_native_label[8-601]",
+        "tests/test_project_file_ftir_stack_delivery.py::test_exact_moved_ftir_stack_trace_and_native_publication_share_every_observation[2-31]",
+        "tests/test_project_file_ftir_stack_delivery.py::test_exact_moved_ftir_stack_trace_and_native_publication_share_every_observation[8-601]",
+        "tests/test_project_file_ftir_stack_editor.py::test_native_ftir_stack_workbench_review_style_history_and_publish"
       ]
     },
     "private": {
