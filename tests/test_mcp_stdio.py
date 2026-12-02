@@ -141,7 +141,18 @@ def test_official_stdio_client_discovery_and_error_recovery():
             expert_compose = discovered["sciplot_compose"]
             assert "compose_capabilities" in compose.description
             assert compose.description != expert_compose.description
-            assert compose.input_schema == expert_compose.input_schema
+            def compose_variants(tool):
+                return {item["properties"]["action"]["const"]: item
+                        for item in tool.input_schema["properties"]["request"]["oneOf"]}
+
+            daily_compose, full_compose = compose_variants(compose), compose_variants(expert_compose)
+            assert daily_compose.keys() == full_compose.keys()
+            assert {k: v for k, v in daily_compose.items() if k != "archive-review"} == {
+                k: v for k, v in full_compose.items() if k != "archive-review"}
+            authoritative = await _call(client, "sciplot_compose_capabilities", {})
+            assert authoritative["request_schema"] == expert_compose.input_schema["properties"]["request"]
+            compact_review = daily_compose["archive-review"]["properties"]["edit"]
+            assert compact_review["properties"]["action"]["enum"] == ["archive-save", "archive-apply"]
             assert daily["sciplot_plot_export"].input_schema == discovered["sciplot_plot_export"].input_schema
             assert "only the rows it uses" in daily["sciplot_plot_export"].description
             for tool in daily_tools:
