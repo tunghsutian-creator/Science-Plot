@@ -18,12 +18,17 @@ ARTIFACT_NAMES = frozenset({"request.json", "command.log", "finish.json", "compl
 def atomic_json(path: Path, payload: dict[str, Any]) -> None:
     """Replace one local state file only after its bytes are durable."""
     temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    with temporary.open("x", encoding="utf-8") as stream:
-        json.dump(payload, stream, sort_keys=True, allow_nan=False)
-        stream.write("\n")
-        stream.flush()
-        os.fsync(stream.fileno())
-    temporary.replace(path)
+    stream = temporary.open("x", encoding="utf-8")
+    try:
+        with stream:
+            json.dump(payload, stream, sort_keys=True, allow_nan=False)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        temporary.replace(path)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
 
 
 def make_receipt(*, before: dict[str, Any], after: dict[str, Any],

@@ -3,11 +3,12 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 from pathlib import Path
 
 import pytest
 
-from sciplot_core.verification.evidence import ARTIFACT_NAMES, check_reuse, load_receipt, make_receipt
+from sciplot_core.verification.evidence import ARTIFACT_NAMES, atomic_json, check_reuse, load_receipt, make_receipt
 from sciplot_core.verification.evidence_identity import DOMAINS, capture_identity, digest
 
 
@@ -205,3 +206,22 @@ def test_declared_closure_cannot_claim_fresh_private_acceptance(spec):
     spec["corpus"]["scientific_acceptance"] = True
     with pytest.raises(ValueError, match="exclusions"):
         capture_identity(**spec)
+
+
+def test_failed_evidence_write_keeps_original_and_allows_retry(tmp_path):
+    path = tmp_path / "receipt.json"
+    atomic_json(path, {"old": True})
+    before = path.read_bytes()
+    with pytest.raises(ValueError):
+        atomic_json(path, {"bad": float("nan")})
+    assert path.read_bytes() == before
+    assert list(tmp_path.iterdir()) == [path]
+    atomic_json(path, {"updated": True})
+    assert load_receipt(path) == {"updated": True}
+
+    held = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    held.write_bytes(b"held by another writer")
+    with pytest.raises(FileExistsError):
+        atomic_json(path, {"competing": True})
+    assert held.read_bytes() == b"held by another writer"
+    assert load_receipt(path) == {"updated": True}
