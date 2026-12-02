@@ -1,9 +1,15 @@
 """Identity and platform metadata for standalone archive publication."""
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
 import errno
+import hashlib
 import os
+from pathlib import Path
+import stat
 import sys
-from typing import NamedTuple
+from typing import BinaryIO, IO, NamedTuple
 
 from sciplot_core.project_store.errors import ProjectConflict, ProjectStoreError
 
@@ -24,6 +30,51 @@ def _identity(info: os.stat_result) -> _FileIdentity:
         info.st_dev, info.st_ino, info.st_mode, info.st_uid, info.st_gid,
         info.st_size, info.st_mtime_ns, info.st_ctime_ns,
     )
+
+
+@dataclass(frozen=True)
+class _FileVersion:
+    identity: _FileIdentity
+    sha256: str
+
+    def matches_published(self, candidate: _FileVersion) -> bool:
+        # A rename can change ctime; it does not change the inode or file bytes.
+        return self.identity[:2] == candidate.identity[:2] and self.sha256 == candidate.sha256
+
+
+def _copy_hash(incoming: IO[bytes], output: BinaryIO | None = None) -> str:
+    digest = hashlib.sha256()
+    while chunk := incoming.read(1024 * 1024):
+        digest.update(chunk)
+        if output is not None:
+            output.write(chunk)
+    return digest.hexdigest()
+
+
+def _path(path: Path) -> Path:
+    value = path.expanduser()
+    if value.suffix != ".sciplot":
+        raise ProjectStoreError("Expected an ordinary .sciplot project file.")
+    return value.parent.resolve(strict=True) / value.name
+
+
+@contextmanager
+def _regular_file(path: str | Path, *, dir_fd: int | None = None) -> Iterator[BinaryIO]:
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dir_fd)
+    with os.fdopen(fd, "rb") as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise ProjectStoreError("A .sciplot document must be an ordinary file.")
+        yield stream
+
+
+def _fingerprint(stream: BinaryIO) -> _FileVersion:
+    info = _identity(os.fstat(stream.fileno()))
+    stream.seek(0)
+    sha = _copy_hash(stream)
+    if info != _identity(os.fstat(stream.fileno())):
+        raise ProjectConflict("The .sciplot file changed while it was being read.")
+    stream.seek(0)
+    return _FileVersion(info, sha)
 
 
 def _preserve_permissions(fd: int, existing: _FileIdentity, staged: _FileIdentity) -> _FileIdentity:

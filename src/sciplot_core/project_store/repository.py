@@ -25,7 +25,8 @@ from .member_observation import MemberObservation, observe
 
 class FileProjectStore:
     def __init__(self, project_root: Path, *, locations: Mapping[str, Path | ResourceRoot] | None = None,
-                 namespace_backups: Mapping[str, Path] | None = None) -> None:
+                 namespace_backups: Mapping[str, Path] | None = None, observation_only: bool = False) -> None:
+        self.observation_only = observation_only
         self.root = Path(project_root).expanduser().resolve(strict=True)
         self.namespace_backups = {key: Path(path).expanduser().absolute() for key, path in (namespace_backups or {}).items()}
         if any(path.resolve(strict=True) != path for path in self.namespace_backups.values()):
@@ -62,6 +63,10 @@ class FileProjectStore:
                 if key != other_key and path.is_relative_to(other) and self.location_members[other_key] is None:
                     raise ProjectStoreError("Overlapping whole-directory resource roots cannot have two authorities.")
 
+    def _require_working_store(self) -> None:
+        if self.observation_only:
+            raise ProjectStoreError("The saved-state observation has no working projection or write authority.")
+
     @contextmanager
     def _locked(self, *, import_legacy: bool = False, repair: bool = False,
                 allow_pending: bool = False, writer: bool = False) -> Iterator[tuple[StoreIO, dict[str, Any]]]:
@@ -79,6 +84,8 @@ class FileProjectStore:
                         allow_pending: bool = False, writer: bool = False) -> Iterator[tuple[StoreIO, dict[str, Any], state.CheckedHead]]:
         from .namespace_transfers import augment_controls
 
+        if writer or repair or import_legacy:
+            self._require_working_store()
         # Admission-local proof; capability evolution starts a fresh window.
         with ExitStack() as proofs:
             active = owned_io(self.root)
@@ -140,6 +147,7 @@ class FileProjectStore:
         under the original writer lease before creating a new metadata root, or
         before importing one already created by this same active owned IO.
         """
+        self._require_working_store()
         validated = False
 
         def validate() -> None:
@@ -156,6 +164,8 @@ class FileProjectStore:
     def observe_members(self, names: Sequence[str] = (), *, generation: str | None = None,
                         projection: bool = True, physical: Sequence[str] = (),
                         import_legacy: bool = False) -> MemberObservation:
+        if projection or physical:
+            self._require_working_store()
         with self._checked_locked(import_legacy=import_legacy) as (io, current, checked):
             return observe(io, current, checked, names, generation=generation, projection=projection, physical=physical)
 
@@ -165,12 +175,14 @@ class FileProjectStore:
         return projection
 
     def capture_source_observation(self, resource: str, *, source_id: str, before_sha256: str) -> dict[str, Any]:
+        self._require_working_store()
         from .source_observations import capture
 
         with self._locked(allow_pending=True) as (io, current):
             return capture(io, current, resource, source_id=source_id, before_sha256=before_sha256)
 
     def capture_namespace(self, prefix: str) -> dict[str, Any]:
+        self._require_working_store()
         from .namespace_io import capture
 
         with self._locked(allow_pending=True) as (io, current):
@@ -310,6 +322,7 @@ class FileProjectStore:
         return locators.logical_path(self.root, self.locations, self.location_members, path)
 
     def projection_path(self, logical: str) -> Path:
+        self._require_working_store()
         with self._locked() as (io, current):
             return locators.projection_path(io, current, logical)
 
@@ -341,6 +354,7 @@ class FileProjectStore:
 
     def _prepared_path(self, command_id: str, command_digest: str, *, decision_id: str,
                        locator: str, expected: str, source_id: str | None, tree: bool) -> Path | None:
+        self._require_working_store()
         from .prepared_inputs import input_path, tree_path
 
         with self._checked_locked(allow_pending=True) as (io, current, checked):
@@ -363,15 +377,18 @@ class FileProjectStore:
 
     def resolve_path(self, original: str | Path, *, expected_sha256: str | None = None,
                      source_id: str | None = None, generation: str | None = None) -> Path:
+        self._require_working_store()
         from .paths import resolve_path
 
         return resolve_path(self, original, expected_sha256=expected_sha256, source_id=source_id, generation=generation)
 
     def literal_path(self, actual: Path, *, generation: str | None = None) -> str:
+        self._require_working_store()
         from .paths import literal_path
         return literal_path(self, actual, generation=generation)
 
     def export_bundle(self, destination: Path) -> Path:
+        self._require_working_store()
         from .portable import export_bundle
         return export_bundle(self, destination)
 

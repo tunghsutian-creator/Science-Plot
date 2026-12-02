@@ -9,10 +9,9 @@ replicas or an outside process racing the final check and rename.
 from __future__ import annotations
 
 from collections.abc import Iterator
-from contextlib import ExitStack, closing, contextmanager
+from contextlib import AbstractContextManager, ExitStack, closing, contextmanager
 from dataclasses import dataclass
 import fcntl
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -30,7 +29,9 @@ from sciplot_core.project_store.io import STORE, directory, parts
 from sciplot_core.project_store.portable import exporting_bundle, import_captured_bundle
 from sciplot_core.project_store.repository import FileProjectStore
 
-from .project_file_metadata import _FileIdentity, _identity, _preserve_finder_tags, _preserve_permissions
+from .project_file_metadata import (
+    _FileVersion, _copy_hash, _fingerprint, _identity, _path, _preserve_finder_tags, _preserve_permissions, _regular_file,
+)
 
 _HEADER = "bundle.json"
 
@@ -48,16 +49,6 @@ class ProjectFileSaveUnconfirmed(ProjectRecoveryRequired):
     def __init__(self, receipt: ProjectFileSave) -> None:
         self.receipt = receipt
         super().__init__("Project file publication is unconfirmed; check this exact candidate before retrying.")
-
-
-@dataclass(frozen=True)
-class _FileVersion:
-    identity: _FileIdentity
-    sha256: str
-
-    def matches_published(self, candidate: _FileVersion) -> bool:
-        # A rename can change ctime; it does not change the inode or file bytes.
-        return self.identity[:2] == candidate.identity[:2] and self.sha256 == candidate.sha256
 
 
 @dataclass(frozen=True)
@@ -89,15 +80,6 @@ def _manifest(raw: bytes) -> tuple[_Manifest, dict[str, Any]]:
             raise ProjectStoreError("Invalid .sciplot member inventory.")
         members[f"store/{name}"] = (entry["sha256"], entry["size"])
     return _Manifest(value["project_id"], value["generation"], members), value
-
-
-def _copy_hash(incoming: IO[bytes], output: BinaryIO | None = None) -> str:
-    digest = hashlib.sha256()
-    while chunk := incoming.read(1024 * 1024):
-        digest.update(chunk)
-        if output is not None:
-            output.write(chunk)
-    return digest.hexdigest()
 
 
 def _extract_member(member: IO[bytes], store: int, name: str, entry: dict[str, Any]) -> str:
@@ -151,32 +133,6 @@ def _read_archive(
         raise ProjectStoreError("Invalid or incomplete .sciplot archive.") from exc
 
 
-def _path(path: Path) -> Path:
-    value = path.expanduser()
-    if value.suffix != ".sciplot":
-        raise ProjectStoreError("Expected an ordinary .sciplot project file.")
-    return value.parent.resolve(strict=True) / value.name
-
-
-@contextmanager
-def _regular_file(path: str | Path, *, dir_fd: int | None = None) -> Iterator[BinaryIO]:
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dir_fd)
-    with os.fdopen(fd, "rb") as stream:
-        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
-            raise ProjectStoreError("A .sciplot document must be an ordinary file.")
-        yield stream
-
-
-def _fingerprint(stream: BinaryIO) -> _FileVersion:
-    info = _identity(os.fstat(stream.fileno()))
-    stream.seek(0)
-    sha = _copy_hash(stream)
-    if info != _identity(os.fstat(stream.fileno())):
-        raise ProjectConflict("The .sciplot file changed while it was being read.")
-    stream.seek(0)
-    return _FileVersion(info, sha)
-
-
 def project_file_has_member_hash(path: Path, sha256: str, *, max_manifest_bytes: int) -> bool:
     """Use the manifest as a discovery hint; only a verified session proves a match."""
     try:
@@ -216,6 +172,7 @@ class _Candidate:
 def _candidate(
     store: FileProjectStore, path: Path, generation: str, *, project_id: str | None = None
 ) -> Iterator[tuple[Path, _Candidate]]:
+    store._require_working_store()
     fd, name = mkstemp(prefix=".sciplot-save-", dir=path.parent)
     stage = Path(name)
     try:
@@ -341,6 +298,7 @@ class ProjectFileSession:
         """Persist this exact accepted Store generation; never replay its edits."""
         if self._closed:
             raise ProjectStoreError("This .sciplot session is closed.")
+        self.store._require_working_store()
         require_data_destination(self.path)
         pending = self._pending
         if pending is not None:
@@ -371,9 +329,22 @@ class ProjectFileSession:
             return candidate.receipt
 
 
+def open_project_file(path: Path, *, workspace_parent: Path | None = None) -> AbstractContextManager[ProjectFileSession]:
+    """Open the verified projected working Store from only the document bytes."""
+    return _open_project_file(path, workspace_parent, observation_only=False)
+
+
+def open_project_file_observation(
+    path: Path, *, workspace_parent: Path | None = None,
+) -> AbstractContextManager[ProjectFileSession]:
+    """Read sealed saved state without constructing a working projection."""
+    return _open_project_file(path, workspace_parent, observation_only=True)
+
+
 @contextmanager
-def open_project_file(path: Path, *, workspace_parent: Path | None = None) -> Iterator[ProjectFileSession]:
-    """Open a verified independent working Store from only the document bytes."""
+def _open_project_file(
+    path: Path, workspace_parent: Path | None, *, observation_only: bool,
+) -> Iterator[ProjectFileSession]:
     target = _path(path)
     with TemporaryDirectory(prefix="sciplot-open-", dir=workspace_parent) as temporary:
         root = Path(temporary)
@@ -391,7 +362,8 @@ def open_project_file(path: Path, *, workspace_parent: Path | None = None) -> It
             return header, (manifest, version)
 
         store, (manifest, version) = import_captured_bundle(
-            root / "project", capture=capture, factory=lambda folder, locations: FileProjectStore(folder, locations=locations),
+            root / "project", capture=capture, project_active_members=not observation_only,
+            factory=lambda folder, locations: FileProjectStore(folder, locations=locations, observation_only=observation_only),
         )
         session = ProjectFileSession(target, store, manifest, version)
         try:

@@ -241,6 +241,7 @@ def import_captured_bundle(
     destination: Path, *,
     capture: Callable[[Path], tuple[dict[str, Any], CapturedT]],
     factory: Callable[[Path, Mapping[str, Path | ResourceRoot]], StoreT],
+    project_active_members: bool = True,
 ) -> tuple[StoreT, CapturedT]:
     """Restore a complete inventory captured directly into the private candidate's Store."""
     target = _target(destination)
@@ -256,12 +257,12 @@ def import_captured_bundle(
                     pass
         finally:
             os.close(descriptor)
-        _restore(factory(candidate, locations), header)
+        _restore(factory(candidate, locations), header, project_active_members=project_active_members)
         install_new_delivery(candidate, target)
     return factory(target, _locations(target, header)), captured
 
 
-def _restore(store: BundleStore, header: dict[str, Any]) -> None:
+def _restore(store: BundleStore, header: dict[str, Any], *, project_active_members: bool) -> None:
     import sciplot_core.project_store.projection as projection
     import sciplot_core.project_store.state as state
 
@@ -313,5 +314,6 @@ def _restore(store: BundleStore, header: dict[str, Any]) -> None:
             if record.get("draft") is not None:
                 bind_import(io, current, record, local_sources)
         io.write("local_sources.json", local_sources)
-        io.write("relocation.json", {"generation": current["generation"], "files": sorted(current["files"]), "complete": False})
-        projection.relocate(io, current)
+        if project_active_members:
+            io.write("relocation.json", {"generation": current["generation"], "files": sorted(current["files"]), "complete": False})
+            projection.relocate(io, current)
