@@ -174,9 +174,12 @@ def tool_definitions(profile: ToolProfile = "expert") -> list[Tool]:
         {"target": semantic_path, "request": project_file_series_schema()}, ["target", "request"], idempotent=True, destructive=True)
     add("project_file_replace_series_source", "Replace the original data file for one exact existing curve in a saved ordinary XY .sciplot. Use the curve's stable ID from project_open edit_targets as replace_layer, and the same physical sheet, column indices and row region. Use an absolute original source or an exact archived_source from project_file_sources. Shared sources, layout remaps and changed metadata are not implicit; other curves and figures are preserved. Plan first, then confirm only its exact apply_request. Does not export.",
         {"target": semantic_path, "request": project_file_series_schema(replace=True)}, ["target", "request"], idempotent=True, destructive=True)
-    add("project_file_save_as", "Copy all current figures and sealed originals in a supported standalone Managed project to an unused .sciplot file with new project and plot IDs; keeps intentional local figure names. Use project_open for the expected project ID and generation. Copies a current paper layout with independent figure bindings when present. Stale layouts and unknown assets are refused; no old history or permissions transfer. Never replaces a destination. Use the returned figure open_arguments.",
+    from sciplot_core.project_lifecycle.project_file_save_as import file_fork_selection_schema
+
+    add("project_file_save_as", "Create a separate editable .sciplot, preserving current scientific sources with new project and plot IDs. Whole-project default includes all supported current figures and paper pages; stale pages are refused. For an ordered selected copy, supply selection.revisions of exact current revision tokens and read its complete-originals disclosure. Only send the exact apply_request after approval: every disclosed original retains all its bytes, including unselected worksheets. Selected mode copies no other figures, pages or history. Never overwrites.",
         {"target": semantic_path, "output_file": semantic_path, "expected_project_id": string,
-         "expected_generation": string}, ["target", "output_file", "expected_project_id", "expected_generation"])
+         "expected_generation": string, "selection": file_fork_selection_schema(), "approve_plan": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
+        ["target", "output_file", "expected_project_id", "expected_generation"])
     legacy_target = {"target": semantic_path, "output_dir": semantic_path, "figure_id": string}
     add("project_legacy_redraw", "Redraw an exact archived VSZ without changing it. Use a new local output directory outside the original project; formats default to PDF. The result remains read-only.",
         {**legacy_target, "formats": {"type": "array", "items": string, "minItems": 1, "uniqueItems": True}},

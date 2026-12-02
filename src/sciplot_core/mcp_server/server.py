@@ -97,7 +97,7 @@ DAILY_INSTRUCTIONS = (
     "For a directory Store, project_bundle_export with single_file true packs the whole project into one .sciplot, "
     "or use project_bundle_export then project_bundle_import for a directory bundle. "
     "project_save_as makes one selected directory-based Managed figure an independent editable copy. "
-    "project_file_save_as creates a new independently editable .sciplot with all supported current figures. "
+    "project_file_save_as creates an independent .sciplot; selected mode requires review of complete included originals. "
     "For existing PDF diagrams use compose with "
     "export-pdf for a standalone PDF. Resources are scoped to this server connection. "
     "For specialized workflows or the full upfront schemas reconnect with --profile expert."

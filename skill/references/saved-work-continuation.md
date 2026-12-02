@@ -487,3 +487,25 @@ For a new batch, `mapping` pairs every old series ID with its exact new
 directly measured single-repeat curves. Rebuild the suite to change pooled
 means or a derived response. If custom ticks no longer fit the candidate,
 preview reports the issue before any write.
+
+
+For a smaller independently editable copy, save only a chosen list of **current**
+figures. Use their full `revision_token` objects from `plot open`, ordered as
+wanted in the new project. Put those tokens in `{"revisions": [...]}` in
+`selection.json`:
+
+```bash
+sciplot project save-as-file STUDY.sciplot --project-id PROJECT_ID \
+  --expected-generation GENERATION --selection selection.json --out TWO-FIGURES.sciplot --json
+```
+
+This returns a disclosure without creating a file. Read `figures` and
+`complete_originals`. **Each listed original is included in full**, even a
+workbook with unselected sheets or a table with extra rows or columns. No
+worksheet-level redaction is attempted. If that scope is okay, rerun the same
+command with `--approve-plan PLAN_ID` from the returned plan. In MCP
+`sciplot_project_file_save_as` uses the same optional `selection` object; send
+its exact `apply_request` only after approval. The new file has fresh project and
+plot IDs, selected figures in order at revision zero, and no other figures,
+pages, history, or exports. The original stays unchanged. The whole-project
+default does not change.

@@ -1,4 +1,4 @@
-"""Independently save every current figure in an admitted standalone project."""
+"""Independently save whole projects or an explicitly selected figure closure."""
 
 from collections import defaultdict
 import json
@@ -13,6 +13,8 @@ from sciplot_core.panel_assembly.archive_pages import decode_page, encode_page, 
 from sciplot_core.panel_assembly.document import archive_figure_binding
 from sciplot_core.panel_assembly.schema import ARCHIVE_LAYOUT_MEMBER, ARCHIVE_PAGE_PREFIX
 from sciplot_core.plot_backends.figure_plan import capability_profile
+from sciplot_core.plot_document.schema import DIGEST, closed, project_file_revision_schema
+from sciplot_core.plot_document.validation import validate_wire
 from sciplot_core.plot_engine.content_store import capture_document_content
 from sciplot_core.plot_ir.figure_document import is_figure
 from sciplot_core.project_commands import PreparedMutation, PreparedSource, ProjectCommand, ProjectCommands
@@ -46,29 +48,38 @@ _HISTORY_FILE = re.compile(r"models/([a-f0-9]{64})\.json|revisions/[0-9]{8}\.jso
 
 def _unsupported(detail: str) -> EngineError:
     return EngineError("project_file_save_as_unsupported",
-                       "This archive cannot be copied in full; the destination was not saved. " + detail,
+                       "Save As cannot copy the requested figures; the destination was not saved. " + detail,
                        action="inspect_project_file")
 
 
-def _copy_sources(session: ProjectFileSession, snapshot: dict[str, Any], project_id: str
+def file_fork_selection_schema() -> dict[str, Any]:
+    return closed({"revisions": {"type": "array", "minItems": 1, "uniqueItems": True,
+                                 "items": project_file_revision_schema()}})
+
+
+def _copy_sources(session: ProjectFileSession, snapshot: dict[str, Any], project_id: str,
+                  *, selected: dict[tuple[str, str], set[str]] | None = None
                   ) -> tuple[tuple[PreparedSource, ...], dict[tuple[str, str, str], PreparedSource]]:
     sources: list[PreparedSource] = []
     use: dict[tuple[str, str, str], PreparedSource] = {}
     for identity, versions in snapshot["sources"].items():
         source_id = digest([project_id, "saved-source", identity])[:32]
         for version, entry in versions.items():
+            if selected is not None and (identity, version) not in selected:
+                continue
             locator = entry.get("locator")
             if not locator or entry.get("produced_resource") is not None:
                 raise _unsupported("A source has no independent sealed original.")
-            aliases = tuple(sorted(set(entry.get("aliases", ())) | {identity}))
+            aliases = tuple(sorted(set(entry.get("aliases", ())) | {identity} if selected is None
+                                   else selected[identity, version]))
             sealed = session.store.resolve_source(identity, version, generation=session.opened_generation).read_bytes()
             source = PreparedSource(source_id, locator, version, sealed, aliases, entry["mode"])
             sources.append(source)
             for alias in aliases:
-                selected = (locator, version, alias)
-                if selected in use:
+                key = (locator, version, alias)
+                if key in use:
                     raise _unsupported("One exact source alias identifies different saved inputs.")
-                use[selected] = source
+                use[key] = source
     return tuple(sources), use
 
 
@@ -152,6 +163,35 @@ def _check_archive_inventory(session: ProjectFileSession, snapshot: dict[str, An
         raise _unsupported("The portable Store contains an unhandled native workspace, run asset or derived file.")
 
 
+def _capture_member(session: ProjectFileSession, entry: dict[str, Any], names: list[str],
+                    recorded_edits: list[_RecordedEdit], *, expected: RevisionToken | None = None) -> _Captured:
+    if any(entry.get(key) for key in ("archived_derivatives", "archived_artifacts", "legacy_prefix",
+                                      "transfer_root", "publication_output", "history_root")):
+        raise _unsupported("A figure owns imported or published assets that are not supported by this Save As.")
+    owner = AttachedProjectRepository(Attachment(session.store, entry))
+    root = owner.attachment.root
+    head = observe_plot_head(root, owner=owner)
+    assert head is not None
+    document = head["document"]
+    if expected is not None and RevisionToken.of(document) != expected:
+        raise EngineError("project_file_save_as_stale", "The selection must name each exact current saved revision.",
+                          plot_id=expected.plot_id)
+    scientific = document["scientific"]
+    if (document.get("plot_type") != "ManagedPlot" or not is_figure(document)
+            or document["plot_id"] != entry["plot_id"] or not scientific["data_sources"]
+            or scientific["provenance"]["managed"].get("executors")
+            or any(item["executor"].get("kind") != "builtin" for item in scientific["transforms"])):
+        raise _unsupported("Every figure must be a saved Managed v2 figure with sealed sources and builtin transforms.")
+    with repository_scope(owner):
+        content = capture_document_content(root, document)
+        pending = owner.active(root)
+    if pending is not None and pending["phase"] not in _TERMINAL:
+        raise _unsupported("Finish or reject the figure's pending change before copying.")
+    _require_known_members(session, entry, names, content, document, recorded_edits, owner)
+    return _Captured(RevisionToken.of(document), document, head["binding"]["ir_hash"],
+                     session.project_id, content, ())
+
+
 def _read_members(session: ProjectFileSession, snapshot: dict[str, Any], index: dict[str, Any],
                   recorded_edits: list[_RecordedEdit], assets: dict[str, bytes], layout_members: set[str],
                   commands: tuple[dict[str, Any], ...]) -> list[tuple[dict[str, Any], _Captured]]:
@@ -173,28 +213,7 @@ def _read_members(session: ProjectFileSession, snapshot: dict[str, Any], index: 
         if len({entry[key] for entry in index["attachments"].values()}) != len(index["attachments"]):
             raise _unsupported("The archive does not give each figure an unambiguous identity.")
     for identity, entry in index["attachments"].items():
-        if any(entry.get(key) for key in ("archived_derivatives", "archived_artifacts", "legacy_prefix",
-                                          "transfer_root", "publication_output", "history_root")):
-            raise _unsupported("A figure owns imported or published assets that are not supported by this Save As.")
-        owner = AttachedProjectRepository(Attachment(session.store, entry))
-        root = owner.attachment.root
-        head = observe_plot_head(root, owner=owner)
-        assert head is not None
-        document = head["document"]
-        scientific = document["scientific"]
-        if (document.get("plot_type") != "ManagedPlot" or not is_figure(document)
-                or document["plot_id"] != entry["plot_id"] or not scientific["data_sources"]
-                or scientific["provenance"]["managed"].get("executors")
-                or any(item["executor"].get("kind") != "builtin" for item in scientific["transforms"])):
-            raise _unsupported("Every figure must be a saved Managed v2 figure with sealed sources and builtin transforms.")
-        with repository_scope(owner):
-            content = capture_document_content(root, document)
-            pending = owner.active(root)
-        if pending is not None and pending["phase"] not in _TERMINAL:
-            raise _unsupported("Finish or reject the figure's pending change before copying.")
-        _require_known_members(session, entry, names[identity], content, document, recorded_edits, owner)
-        result.append((entry, _Captured(RevisionToken.of(document), document, head["binding"]["ir_hash"],
-                                       session.project_id, content, ())))
+        result.append((entry, _capture_member(session, entry, names[identity], recorded_edits)))
     return result
 
 
@@ -220,31 +239,95 @@ def _read_layouts(source: ProjectFileSession, snapshot: dict[str, Any]
     return layouts, assets
 
 
-def _publish_fork(source: ProjectFileSession, path: Path) -> dict[str, Any]:
+def _selected_closure(session: ProjectFileSession, old: dict[str, Any], index: dict[str, Any],
+                      revisions: list[RevisionToken]) -> tuple[
+                          list[tuple[dict[str, Any], _Captured]], dict[tuple[str, str], set[str]], list[dict[str, Any]]]:
+    entries = {entry["plot_id"]: entry for entry in index["attachments"].values()}
+    if len(entries) != len(index["attachments"]):
+        raise _unsupported("The archive does not give each figure an unambiguous identity.")
+    members = []
+    for token in revisions:
+        entry = entries.get(token.plot_id)
+        if entry is None:
+            raise EngineError("project_file_save_as_stale", "The selected plot is not a member of this archive.")
+        prefix = entry["namespace"] + "/"
+        names = [name.removeprefix(prefix) for name in old["files"] if name.startswith(prefix)]
+        members.append((entry, _capture_member(session, entry, names, [], expected=token)))
+
+    original_bindings: dict[tuple[str | None, str, str], list[tuple[str, str]]] = defaultdict(list)
+    for identity, versions in old["sources"].items():
+        for version, row in versions.items():
+            for alias in {*row.get("aliases", ()), identity}:
+                original_bindings[row.get("locator"), version, alias].append((identity, version))
+    selected: dict[tuple[str, str], set[str]] = defaultdict(set)
+    disclosed: dict[tuple[str, str], dict[str, Any]] = {}
+    for entry, captured in members:
+        for source in captured.document["scientific"]["data_sources"]:
+            alias = source["source_id"]
+            matches = original_bindings[source["path"], source["sha256"], alias]
+            if len(matches) != 1:
+                raise _unsupported("A selected figure has no unique sealed original version.")
+            pin = matches[0]
+            identity, version = pin
+            row = old["sources"][identity][version]
+            if row.get("produced_resource") is not None:
+                raise _unsupported("A selected figure depends on a generated resource, not an independent original.")
+            selected[pin].add(alias)
+            disclosure = disclosed.setdefault(pin, {
+                "source_id": identity, "sha256": version, "file_name": Path(source["path"]).name,
+                "size_bytes": row["size"], "retained_as_whole_file": True, "selected_uses": [],
+            })
+            disclosure["selected_uses"].append({"plot_id": entry["plot_id"], "source_alias": alias,
+                                                "table_selection": source.get("table_selection")})
+    return members, dict(selected), list(disclosed.values())
+
+
+def _publish_fork(source: ProjectFileSession, path: Path, *, revisions: list[RevisionToken] | None = None,
+                  approve_plan: str | None = None) -> dict[str, Any]:
     old = source.store.snapshot()
-    commands = source.store.commands()
-    layouts, assets = _read_layouts(source, old)
-    recorded_edits: list[_RecordedEdit] = []
-    members = _read_members(source, old, read_index(source.store, old), recorded_edits, assets, {page_member(page_id) for page_id in layouts}, commands)
-    _check_archive_inventory(source, old, members, recorded_edits, commands)
-    current_bindings = {entry["plot_id"]: archive_figure_binding(source.project_id, captured.document)
-                        for entry, captured in members} if layouts else {}
-    for _, layout in layouts.values():
-        for panel in layout["panels"]:
-            ref = panel["source"]
-            bound = ref["binding"]
-            if ref["kind"] == "archive_figure" and current_bindings.get(bound["plot_id"]) != bound:
-                raise _unsupported("A layout panel no longer matches its figure. Inspect the layout and explicitly rebind it before copying.")
+    selected_sources = None
+    if revisions is None:
+        commands = source.store.commands()
+        layouts, assets = _read_layouts(source, old)
+        recorded_edits: list[_RecordedEdit] = []
+        members = _read_members(source, old, read_index(source.store, old), recorded_edits, assets, {page_member(page_id) for page_id in layouts}, commands)
+        _check_archive_inventory(source, old, members, recorded_edits, commands)
+        current_bindings = {entry["plot_id"]: archive_figure_binding(source.project_id, captured.document)
+                            for entry, captured in members} if layouts else {}
+        for _, layout in layouts.values():
+            for panel in layout["panels"]:
+                ref = panel["source"]
+                bound = ref["binding"]
+                if ref["kind"] == "archive_figure" and current_bindings.get(bound["plot_id"]) != bound:
+                    raise _unsupported("A layout panel no longer matches its figure. Inspect the layout and explicitly rebind it before copying.")
+    else:
+        layouts, assets = {}, {}
+        members, selected_sources, originals = _selected_closure(source, old, read_index(source.store, old), revisions)
+        scope = {"target": str(source.path), "output_file": str(path), "expected_project_id": source.project_id,
+                 "expected_generation": source.opened_generation,
+                 "selection": {"revisions": [token.to_payload() for token in revisions]}}
+        plan_id = digest(["selected-project-file-save-as-v1", scope, originals])
+        if approve_plan is None:
+            return {"kind": "sciplot_project_file_save_as_plan", "version": 1, "status": "needs_approval",
+                    "plan_id": plan_id, "figures": [
+                        {"figure_id": entry["figure_id"], "name": entry.get("catalog_name"), "revision_token": captured.revision.to_payload()}
+                        for entry, captured in members], "complete_originals": originals,
+                    "disclosure": "Every listed original is copied in full, including any unselected sheets, columns or rows. "
+                                  "No worksheet-level redaction is performed. Other figures, pages and history will not be copied.",
+                    "apply_request": {**scope, "approve_plan": plan_id}}
+        if approve_plan != plan_id:
+            raise EngineError("project_file_save_as_approval_changed",
+                              "Review a new disclosure for this exact source generation, selection and destination.")
     with TemporaryDirectory(prefix="sciplot-file-save-as-") as staging:
         store = FileProjectStore(Path(staging).resolve())
         fresh = store.snapshot(import_legacy=True)
-        sources, by_alias = _copy_sources(source, old, fresh["project_id"])
+        sources, by_alias = _copy_sources(source, old, fresh["project_id"], selected=selected_sources)
         index = read_index(store, fresh)
         writes: dict[str, bytes | None] = {}
         figures = []
         bindings = {}
         capabilities = capability_profile()
-        for entry, captured in members:
+        for order, (entry, captured) in enumerate(members):
             selected = {}
             for declared in captured.document["scientific"]["data_sources"]:
                 item = by_alias.get((declared["path"], declared["sha256"], declared["source_id"]))
@@ -258,6 +341,11 @@ def _publish_fork(source: ProjectFileSession, path: Path) -> dict[str, Any]:
                 store, fresh, "copy:" + entry["id"], captured, tuple(selected.values()), capabilities=capabilities,
                 figure_id=figure_id if figure_id != entry["plot_id"] and not figure_id.startswith("plot:") else None,
             )
+            for field in ("catalog_name", "catalog_order"):
+                if field in entry:
+                    attachment.entry[field] = entry[field]
+            if revisions is not None:
+                attachment.entry["catalog_order"] = order
             register_entry(index, attachment)
             if set(files) & writes.keys():
                 raise _unsupported("Two figures would occupy the same saved resource.")
@@ -290,6 +378,8 @@ def _publish_fork(source: ProjectFileSession, path: Path) -> dict[str, Any]:
         published = app.decide(command, decision_id=draft["decision_id"], accept=True)
         if published["phase"] != "complete":
             raise EngineError("project_file_save_as_incomplete", "The private copy did not publish a complete generation.")
+        if revisions is not None and not source.matches_path(source.path):
+            raise EngineError("project_file_save_as_stale", "The original changed while copying; no destination was saved.")
         try:
             saved = create_project_file(path, store, expected_generation=published["generation"])
         except ProjectFileSaveUnconfirmed as exc:
@@ -300,12 +390,24 @@ def _publish_fork(source: ProjectFileSession, path: Path) -> dict[str, Any]:
             raise EngineError("project_file_destination_exists", "Save As never replaces an existing destination.") from exc
     return {"kind": "sciplot_project_file_save_as", "version": 1, "status": "saved",
             "project_file": str(path), "project_id": saved.project_id, "generation": saved.generation,
-            "figures": figures, "history_copied": False}
+            "figures": figures, "history_copied": False,
+            **({"selection_only": True, "copied_originals": originals} if revisions is not None else {})}
 
 
 def save_project_file_as(source: Path, destination: Path, *, expected_project_id: str,
-                         expected_generation: str) -> dict[str, Any]:
-    """Save admitted figures, sealed originals and their current layout with distinct ownership."""
+                         expected_generation: str, selection: dict[str, Any] | None = None,
+                         approve_plan: str | None = None) -> dict[str, Any]:
+    """Plan or save admitted figures and sealed originals with distinct ownership."""
+    revisions = None
+    if selection is not None:
+        validate_wire(selection, file_fork_selection_schema(), code="project_file_save_as_selection_invalid")
+        revisions = [RevisionToken.from_payload(row) for row in selection["revisions"]]
+        if len({row.plot_id for row in revisions}) != len(revisions):
+            raise EngineError("project_file_save_as_selection_invalid", "Select each exact plot only once.")
+    if approve_plan is not None:
+        validate_wire(approve_plan, DIGEST, code="project_file_save_as_selection_invalid")
+        if revisions is None:
+            raise EngineError("project_file_save_as_selection_invalid", "A disclosure approval requires its exact selection.")
     path = _path(destination)
     require_data_destination(path)
     if path.exists() or path.is_symlink():
@@ -313,4 +415,4 @@ def save_project_file_as(source: Path, destination: Path, *, expected_project_id
     with project_file_read_session(source) as opened:
         if (opened.project_id, opened.opened_generation) != (expected_project_id, expected_generation):
             raise EngineError("project_file_save_as_stale", "Open the original and use its current project ID and generation.")
-        return _publish_fork(opened, path)
+        return _publish_fork(opened, path, revisions=revisions, approve_plan=approve_plan)

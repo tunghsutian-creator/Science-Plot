@@ -45,10 +45,13 @@ def dispatch_project_control(args: Any) -> int:
         _print_json(inspect_project_file_sources(args.target, _object(args.query) if args.query is not None else {}))
         return 0
     if action == "save-as-file":
+        from sciplot_core.cli.dispatch.tasks import _object
         from sciplot_core.project_lifecycle.project_file_save_as import save_project_file_as
 
         _print_json(save_project_file_as(args.target, args.out, expected_project_id=args.project_id,
-                                         expected_generation=args.expected_generation))
+                                         expected_generation=args.expected_generation,
+                                         selection=_object(args.selection) if args.selection is not None else None,
+                                         approve_plan=args.approve_plan))
         return 0
     if action in {"pdf-review-create", "pdf-review-read"}:
         from sciplot_core.cli.dispatch.pdf_review import dispatch_pdf_review

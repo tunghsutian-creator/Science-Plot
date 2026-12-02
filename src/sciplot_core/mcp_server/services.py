@@ -78,7 +78,8 @@ def invoke_owner(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
 
         return save_project_file_as(Path(arguments["target"]), Path(arguments["output_file"]),
                                     expected_project_id=arguments["expected_project_id"],
-                                    expected_generation=arguments["expected_generation"])
+                                    expected_generation=arguments["expected_generation"],
+                                    selection=arguments.get("selection"), approve_plan=arguments.get("approve_plan"))
     if name == "sciplot_task_capabilities":
         from sciplot_core.task_capabilities import task_capabilities
 
