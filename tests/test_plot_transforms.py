@@ -200,3 +200,69 @@ def test_raw_snapshot_cannot_silently_drop_rows_or_change_source_identity():
     changed["scientific"]["data_sources"][0]["sha256"] = "f" * 64
     with pytest.raises(DocumentError):
         resolve_transforms(seal_document(changed), raw)
+
+
+def test_dense_dataset_admission_matches_retained_transform_v1():
+    from sciplot_core.plot_document.validation import validate_wire
+    from sciplot_core.plot_transforms.datasets import dataset_hash, validate_dataset
+    from sciplot_core.plot_transforms.versions.v1.datasets import (
+        dataset_hash as frozen_hash,
+        validate_dataset as frozen_validate,
+    )
+    from sciplot_core.plot_transforms.versions.v1.wire import validate_wire as frozen_wire
+
+    _, _, sources = managed_example()
+    valid = deepcopy(next(iter(sources.values())))
+    for column in valid["columns"].values():
+        column["values"] = [1.0, None, -(10**40), 0] * 100
+    valid["provenance"]["sources"][0]["rows"] = list(range(400))
+    captured = validate_dataset(valid)
+    assert captured == frozen_validate(valid)
+    assert dataset_hash(valid) == frozen_hash(valid)
+    next(iter(captured["columns"].values()))["values"][0] = -1
+    assert next(iter(valid["columns"].values()))["values"][0] == 1.0
+
+    column = next(iter(valid["columns"]))
+    for changes in (
+        (("values", 325, False),),
+        (("values", 326, "-2"), ("values", 330, [])),
+        (("values", 240, float("nan")),),
+        (("values", 250, float("inf")),),
+        (("rows", 220, -4),),
+        (("rows", 220, True),),
+        (("rows", 220, 220.5),),
+        (("rows", 220, 221),),
+        tuple(("values", index, "bad") for index in range(200, 211)),
+        (("short", None, None),),
+        (("omit", None, None),),
+        (("extra", None, None),),
+    ):
+        malformed = deepcopy(valid)
+        for field, index, replacement in changes:
+            if field == "rows":
+                malformed["provenance"]["sources"][0]["rows"][index] = replacement
+            elif field == "values":
+                malformed["columns"][column]["values"][index] = replacement
+            elif field == "short":
+                malformed["columns"][column]["values"].pop()
+            elif field == "omit":
+                malformed["columns"][column].pop("values")
+            else:
+                malformed["columns"][column]["unexpected"] = None
+        with pytest.raises(DocumentError) as a:
+            frozen_validate(malformed)
+        with pytest.raises(DocumentError) as b:
+            validate_dataset(malformed)
+        assert (a.value.reason_code, str(a.value), a.value.issues) == (
+            b.value.reason_code, str(b.value), b.value.issues,
+        )
+
+    schema = {"type": "array", "prefixItems": [{"type": "string"}],
+              "items": {"type": "integer", "minimum": 0}, "minItems": 3}
+    validate_wire(["header", 1, 2], schema, code="array")
+    for malformed in (["header", 1], [1, 2, -1], ["header", 1, None]):
+        with pytest.raises(DocumentError) as a:
+            frozen_wire(malformed, schema, code="array")
+        with pytest.raises(DocumentError) as b:
+            validate_wire(malformed, schema, code="array")
+        assert a.value.issues == b.value.issues
