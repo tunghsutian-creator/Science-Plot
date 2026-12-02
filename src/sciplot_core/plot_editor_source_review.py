@@ -62,7 +62,7 @@ def science_roles(rule: str, spectrum: str) -> tuple[dict[str, str], dict[str, s
     if rule == "dsc_curve":
         return {"quantity": "temperature"}, {"quantity": "heat_flow"}
     if rule == DMA_TEMPERATURE_RULE_ID:
-        return {"quantity": "temperature", "unit": "C"}, {"quantity": "storage_modulus", "unit": "MPa"}
+        return {"quantity": "temperature", "unit": "°C"}, {"quantity": "storage_modulus", "unit": "MPa"}
     return {"quantity": "wavenumber", "direction": "descending"}, {"quantity": spectrum}
 
 

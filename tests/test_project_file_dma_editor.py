@@ -93,7 +93,7 @@ def test_native_dma_workbench_approves_exact_pairs_then_daily_and_cli_observe_of
     def approve(dialog, yes):
         assert dialog.windowTitle() == "核对原始选区并保存新图"
         text = "\n".join(label.text() for label in dialog.findChildren(QtWidgets.QLabel))
-        assert all(mark in text for mark in ("DMA 实测温度", "列 0", "列 1", "列 2", "列 3", "kPa", "GPa", "MPa",
+        assert all(mark in text for mark in ("DMA 实测温度", "列 0", "列 1", "列 2", "列 3", "K → °C", "kPa → MPa", "GPa → MPa",
                                             "有效测点 12 · 缺测 1", "有效测点 13 · 缺测 0", source_sha)), text
         assert "UNSELECTED_DMA_PRIVATE" not in text and archive.read_bytes() == pristine
         assert "[2, 15)" in text and "00" in text
@@ -179,6 +179,11 @@ def test_native_dma_workbench_approves_exact_pairs_then_daily_and_cli_observe_of
 
     async def daily(params):
         async with Client(stdio_client(params, errlog=sys.__stderr__), read_timeout_seconds=90) as client:
+            source = await _call(client, "sciplot_project_file_sources", {"target": str(offline), "query": {
+                **selected, "sheet": "Actual measured temperature", "rule_id": "dma_temperature_sweep",
+            }})
+            assert [block["sample"] for block in source["blocks"]] == ["00", "0"]
+            assert [[column["index"] for column in block["columns"]] for block in source["blocks"]] == [[0, 1], [2, 3]]
             exact = await _call(client, "sciplot_project_open", {
                 "target": str(offline), "figure_id": figure, "description": {
                     "scope": "curve_trace", "target": layer, "point_start": 0, "point_end": 13,
