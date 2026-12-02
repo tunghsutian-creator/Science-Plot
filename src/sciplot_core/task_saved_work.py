@@ -7,18 +7,17 @@ from pathlib import Path
 from typing import Any
 
 from sciplot_core.foundation.file_hashing import existing_file_sha256
-from sciplot_core.foundation.source_locations import selected_source_resolver
 from sciplot_core.delivery_identity import read_delivery_binding, delivery_identity_path
 from sciplot_core.output_contract import resolve_user_output_layout
-from sciplot_core.studio_core.project_query_evidence import _tree_hash
 from sciplot_core.foundation.canonical_paths import canonical_path
 from sciplot_core.project_lifecycle.figure_observation import bound_delivery_project
 from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.project_lifecycle.head_observation import require_matching_figure
-from sciplot_core.project_store.runtime import inspect_runtime_source_file
-from sciplot_core.project_store.source_tree_io import observe_with_file_sha256
 from sciplot_core.task_contract import TaskControlError
-from sciplot_core.task_saved_work_scan import _file_witness, _small_file, scan_candidates
+from sciplot_core.task_saved_work_scan import _small_file, scan_candidates
+from sciplot_core.task_saved_work_portable_continuation import (
+    continue_portable, observe_search_source, portable_source, require_same_source,
+)
 from sciplot_core.task_saved_work_evidence import (
     document_evidence, managed_evidence, project_evidence, project_file_evidence, record_path,
 )
@@ -61,15 +60,8 @@ def find_saved_work(source: Path, *, search_roots: list[Path] | None = None,
         raise TaskControlError("invalid_find_limit", "limit must be an integer from 1 to 100.")
     source = canonical_path(source)
     roots = _roots(source, search_roots, tasks_root)
-    source_sha = raw_sha = source_error = None
-    scoped = selected_source_resolver() is not None
-    try:
-        if scoped:
-            source_sha = _tree_hash(source)
-        else:
-            source_sha, _, raw_sha = observe_with_file_sha256(str(source))
-    except (OSError, ValueError) as exc:
-        source_error = str(exc)[:500]
+    observed = observe_search_source(source)
+    source_sha = observed.tree_sha
     issues: list[dict[str, str]] = []
     issues_count = 0
 
@@ -84,20 +76,17 @@ def find_saved_work(source: Path, *, search_roots: list[Path] | None = None,
         roots, source, source_sha, issue=issue, max_entries=MAX_SCAN_ENTRIES,
         max_depth=MAX_SCAN_DEPTH, max_record_bytes=MAX_RECORD_BYTES,
         include_siblings=(search_roots is None and source.parent not in roots
-                          and (raw_sha is not None or (scoped and source_sha is not None and source.is_file()))))
+                          and (observed.raw_sha is not None or
+                               (observed.scoped and source_sha is not None and source.is_file()))))
     matches: dict[str, dict[str, Any]] = {}
-    if scoped and project_files and source_sha is not None and source.is_file():
-        try:
-            sha256 = inspect_runtime_source_file(source).sha256
-            if _file_witness(sha256) != source_sha:
-                raise ValueError("The search source changed while reading its saved-work identity.")
-            raw_sha = sha256
-        except (OSError, ValueError) as exc:
-            source_error = str(exc)[:500]
-    if raw_sha is not None:
+    if project_files:
+        observed = portable_source(source, observed)
+    source_error = observed.error
+    if observed.raw_sha is not None or observed.offline:
         for project_file in sorted(project_files):
             try:
-                match = project_file_evidence(project_file, source, raw_sha, max_manifest_bytes=MAX_RECORD_BYTES)
+                match = project_file_evidence(project_file, source, observed.raw_sha,
+                                              max_manifest_bytes=MAX_RECORD_BYTES, offline=observed.offline)
                 if match:
                     matches[match["target"]] = match
             except (OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
@@ -184,7 +173,8 @@ def find_saved_work(source: Path, *, search_roots: list[Path] | None = None,
                            "next_step": {"action": "task.inspect", "arguments": {"task": receipt["task_dir"]},
                                          "message": "Inspect this recorded task; its project path is historical and was not repaired or recreated."}})
     values.sort(key=lambda item: item["target"])
-    complete = not truncated and issues_count == 0 and source_error is None
+    complete = not truncated and issues_count == 0 and (source_error is None or
+        (observed.offline and any(item["kind"] == "project_file" for item in values)))
     if not values:
         if source_error is not None:
             message = "Restore access to the original source or select its current path, then search again."
@@ -215,14 +205,7 @@ def find_saved_work(source: Path, *, search_roots: list[Path] | None = None,
 
 def _require_same_search_source(found: dict[str, Any]) -> None:
     # The selected document may not bind a copied/renamed search source.
-    try:
-        source_sha = _tree_hash(Path(found["source"]))
-    except (OSError, ValueError) as exc:
-        raise TaskControlError("source_changed_during_continuation",
-                               "The search source changed or became unreadable during continuation; find saved work again.") from exc
-    if source_sha != found["source_sha256"]:
-        raise TaskControlError("source_changed_during_continuation",
-                               "The search source changed during continuation; find saved work again.")
+    require_same_source(Path(found["source"]), found["source_sha256"])
 
 
 def continue_saved_work(source: Path, *, search_roots: list[Path] | None = None,
@@ -232,9 +215,20 @@ def continue_saved_work(source: Path, *, search_roots: list[Path] | None = None,
 
     No edit, export, source rebinding, historical-task replay or import occurs.
     """
-    found = find_saved_work(source, search_roots=search_roots, tasks_root=tasks_root, limit=100)
+    source = canonical_path(source)
     base = {"kind": "sciplot_saved_work_continuation", "version": 1,
-            "source": found["source"], "ready_to_use": None, "readiness_evaluated": False}
+            "source": str(source), "ready_to_use": None, "readiness_evaluated": False}
+    if target is not None and target.suffix == ".sciplot":
+        roots = _roots(source, search_roots, tasks_root)
+        try:
+            archive = canonical_path(target)
+        except (OSError, ValueError) as exc:
+            return {**base, "status": "blocked", "reason_code": "selected_target_not_discovered",
+                    "message": str(exc), "next_step": {"action": "select_saved_target"}}
+        if not archive.is_dir():
+            return continue_portable(base, archive, roots, figure_id=figure_id, max_depth=MAX_SCAN_DEPTH,
+                max_manifest_bytes=MAX_RECORD_BYTES, default_siblings=search_roots is None)
+    found = find_saved_work(source, search_roots=search_roots, tasks_root=tasks_root, limit=100)
     if target is None and (found["selection_required"] or found["match_count"] != 1):
         return {**base, "status": "needs_selection" if found["match_count"] else "blocked",
                 "reason_code": "saved_work_selection_required" if found["match_count"] else "saved_work_not_found",
@@ -248,6 +242,10 @@ def continue_saved_work(source: Path, *, search_roots: list[Path] | None = None,
                 "message": "The selected target is not in the current search results.",
                 "search": found, "next_step": next_step}
     match = matches[0]
+    if match["kind"] == "project_file":
+        return continue_portable(base, selected, [Path(root) for root in found["search_roots"]], figure_id=figure_id,
+            max_depth=MAX_SCAN_DEPTH, max_manifest_bytes=MAX_RECORD_BYTES, discovered=match,
+            search_tree_sha=found["source_sha256"])
     source_review_available = False
     if match["kind"] == "managed_plot":
         document = match["document"]
@@ -269,29 +267,7 @@ def continue_saved_work(source: Path, *, search_roots: list[Path] | None = None,
                          "message": "Use the existing source-update review for an explicit revision. Missing recorded raw or prepared files may first require restoration; that owner will reject unavailable evidence. Discovery did not rebind it."}
         return {**base, "status": "blocked", "reason_code": match["state"], "selected": match, "next_step": next_step}
     try:
-        if match["kind"] == "project_file":
-            from sciplot_core.project_lifecycle.project_file_summary import project_file_summary
-
-            figures = match["figures"]
-            if figure_id is None and match["figure_selection_required"]:
-                return {**base, "status": "needs_selection", "reason_code": "saved_work_selection_required",
-                        "selected": match, "next_step": {"action": "select_saved_figure", "figures": figures}}
-            choices = [figure for figure in figures if figure_id in (None, figure["plot_id"], figure["figure_id"])]
-            if len(choices) != 1:
-                return {**base, "status": "blocked", "reason_code": "project_file_figure_not_found",
-                        "selected": match, "next_step": {"action": "select_saved_figure", "figures": figures}}
-            figure = choices[0]
-            arguments = figure["open_arguments"]
-            current = project_file_summary(selected, figure["plot_id"])
-            if (any(current[key] != match[key] for key in ("project_id", "generation"))
-                    or any(current[key] != figure[key] for key in (
-                        "plot_id", "revision", "scientific_hash", "presentation_hash"))):
-                raise ValueError("The selected .sciplot file changed during continuation; find saved work again.")
-            next_step = {"action": "project.open", "arguments": arguments,
-                         "cli_argv": ["sciplot", "plot", "open", str(selected), "--figure", figure["plot_id"],
-                                      "--scope", "summary", "--json"],
-                         "plot_id": figure["plot_id"], "revision": figure["revision"]}
-        elif match["kind"] == "managed_plot":
+        if match["kind"] == "managed_plot":
             current = document_evidence(selected)
             if current != match["document"]:
                 raise ValueError("The selected semantic document has a conflict or pending transaction.")
