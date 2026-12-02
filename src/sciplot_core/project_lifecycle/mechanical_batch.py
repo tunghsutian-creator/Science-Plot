@@ -26,7 +26,7 @@ from .errors import EngineError
 from .project_file_summary import project_file_figure
 
 
-def _request(wire: dict) -> None:
+def _request(wire: dict[str, Any]) -> None:
     string={"type":"string","minLength":1}
     validate_wire(wire, closed({"operation":{"enum":["correct_batch","new_batch"]},"mode":{"enum":["plan","apply"]},
         "source":{**string,"pattern":"^/"},"out":{**string,"pattern":"^/.*\\.sciplot$"},"plan_id":DIGEST,"source_sha256":DIGEST,
@@ -40,7 +40,7 @@ def _request(wire: dict) -> None:
         raise EngineError("invalid_batch_request","Specify replace_samples for a correction, or an unused output file for a new batch. Apply only a confirmed plan.")
 
 
-def _rebind(old: dict, new_path: Path, fields: list, wire: dict, old_row_count: int) -> tuple[dict,dict]:
+def _rebind(old: dict[str, Any], new_path: Path, fields: list[dict[str, Any]], wire: dict[str, Any], old_row_count: int) -> tuple[dict[str, Any],dict[str,int]]:
     before=old["categorical"]
     binding=deepcopy(before)
     sha=file_sha256(new_path)
@@ -57,7 +57,7 @@ def _rebind(old: dict, new_path: Path, fields: list, wire: dict, old_row_count: 
     binding.update(source_sha256=sha,source_namespace=str(new_path),table_selection=selection)
     candidates=categorical_table_facts(new_path,binding)["columns"]
     by_index={c["index"]:c for c in fields}
-    def match(index):
+    def match(index: int) -> int:
         src=by_index[index]
         matches=[c for c in candidates if (c["header"],c["unit"])==(src["header"],src["unit"])]
         if len(matches)!=1:
@@ -65,7 +65,7 @@ def _rebind(old: dict, new_path: Path, fields: list, wire: dict, old_row_count: 
                               expected={"header":src["header"],"unit":src["unit"]},
                               source_sha256=sha, sheet=selection["sheet"],
                               candidates=[{k:c[k] for k in ("index","header","unit")} for c in candidates])
-        return matches[0]["index"]
+        return int(matches[0]["index"])
     roles={"sample":match(before["sample_column"]),"value":match(before["value_columns"][0]["column_index"])}
     binding["sample_column"]=roles["sample"]
     binding["value_columns"][0]["column_index"]=roles["value"]
@@ -75,7 +75,7 @@ def _rebind(old: dict, new_path: Path, fields: list, wire: dict, old_row_count: 
     return binding,roles
 
 
-def run_mechanical_batch(path: Path, wire: dict) -> dict:
+def run_mechanical_batch(path: Path, wire: dict[str, Any]) -> dict[str, Any]:
     _request(wire)
     source=canonical_path(Path(wire["source"]))
     with project_file_figure(path,wire["plot_id"],exact_plot_id=True) as (session,owner,document):
@@ -92,6 +92,7 @@ def run_mechanical_batch(path: Path, wire: dict) -> dict:
             old_fields=categorical_table_facts(literal,old["categorical"])["columns"]
             sheet=old["categorical"]["table_selection"]["sheet"]
             old_catalog=source_table_snapshot(literal,sheets=[sheet],expected_sha256=old_source["sha256"])
+            assert old_catalog is not None  # The original table was admitted above.
             old_rows=old_catalog["tables"][0]["row_count"]
         binding,roles=_rebind(old,source,old_fields,wire,old_rows)
         correction = wire["operation"] == "correct_batch"
@@ -124,9 +125,12 @@ def run_mechanical_batch(path: Path, wire: dict) -> dict:
             # A raw-table correction binds every group to the replacement original. Explicitly
             # distinguish this provenance change from a genuine change in measurements.
             a,b = before["observations"], after["observations"]
+            original_cells_changed = a != b or before["excluded"] != after["excluded"]
             rebound.append({"sample":ident[0],"condition":ident[1],
-                "cell_locations_changed": [(x["row_index"],x["column_index"]) for x in a+before["excluded"]] !=
-                                          [(x["row_index"],x["column_index"]) for x in b+after["excluded"]]})
+                "original_cells_changed":original_cells_changed,
+                **({"observations_before":a,"observations_after":b,
+                    "excluded_before":before["excluded"],"excluded_after":after["excluded"]}
+                   if original_cells_changed else {})})
             old_values = Counter(x["value"] for x in a)
             new_values = Counter(x["value"] for x in b)
             if old_values != new_values or len(before["excluded"]) != len(after["excluded"]):

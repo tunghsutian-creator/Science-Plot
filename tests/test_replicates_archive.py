@@ -9,6 +9,7 @@ from pathlib import Path
 from sciplot_core._paths import REPO_ROOT
 from sciplot_core.plot_engine.content_store import resolve_provenance_value
 from sciplot_core.project_lifecycle.project_file_summary import project_file_figure
+from sciplot_core.project_lifecycle.context import repository_scope
 
 
 def cli(root, *args):
@@ -43,7 +44,7 @@ def mixed_archive(root):
 
 
 def evidence(path, plot_id):
-    with project_file_figure(path,plot_id) as (_,owner,document),owner.query_scope(owner.attachment.root):
+    with project_file_figure(path,plot_id) as (_,owner,document),repository_scope(owner),owner.backend_scope(),owner.query_scope(owner.attachment.root):
         return resolve_provenance_value(owner.attachment.root,document,"replicate_evidence")
 
 
@@ -73,7 +74,7 @@ def test_correction_and_independent_batch_rebind_columns_and_scope(tmp_path):
     root=tmp_path.resolve()
     project,freq,mech=mixed_archive(root)
     source=root/"different layout.csv"
-    source.write_text("Strength (MPa),Sample\n14,01\n20,1\n18,01\n,1\n24,1\n")
+    source.write_text("Strength (MPa),Sample\n14,01\n24,1\n18,01\n,1\n20,1\n")
     wire={"operation":"correct_batch","mode":"plan","base_revision":0,"plot_id":mech["plot_id"],
           "expected_generation":mech["generation"],"source":str(source),"replace_samples":["01"]}
     # Use the actual paper and SI page readers, not synthetic page dictionaries.
@@ -89,6 +90,11 @@ def test_correction_and_independent_batch_rebind_columns_and_scope(tmp_path):
     planned=batch(root,project,wire)
     assert planned["impact"]["referencing_pages"]==[{"page_id":"paper","name":"paper","panels":["panel1"]}]
     assert planned["impact"]["role_columns"]=={"sample":1,"value":0}
+    rebound=next(group for group in planned["impact"]["source_groups_rebound"] if group["sample"]=="1")
+    assert rebound["original_cells_changed"] and [p["value"] for p in rebound["observations_before"]]==[20,24]
+    assert [p["value"] for p in rebound["observations_after"]]==[24,20]
+    assert rebound["excluded_before"]==[{"row_index":4,"column_index":1}]
+    assert rebound["excluded_after"]==[{"row_index":4,"column_index":0}]
     assert [g["sample"] for g in planned["impact"]["changed_groups"]]==["01"]
     assert project.read_bytes()==before
     other=root/"next.sciplot"
@@ -161,3 +167,35 @@ def test_new_batch_metadata_and_identity_follow_its_own_original(tmp_path):
     saved=batch(root,project,plan["apply_request"])
     assert original==project.read_bytes()
     assert [(g["sample"],g["mean"]) for g in evidence(out,saved["plot_id"])["groups"]]==[("E5",28),("E6",23),("E7",34)]
+
+
+def test_correction_keeps_custom_ticks_and_previews_unselected_cell_reassignment(tmp_path):
+    from sciplot_core.plot_ir.figure_document import figure_spec
+
+    root=tmp_path.resolve()
+    project,_,mech=mixed_archive(root)
+    edit=root/"ticks.json"
+    edit.write_text(json.dumps({"idempotency_key":"explicit-y-ticks","plot_id":mech["plot_id"],
+        "base_revision":0,"mode":"apply","property":"axis.ticks","target_id":"axis:y","value":[0,22.5]}))
+    cli(root,"plot","intent",project,"--request",edit,"--direct")
+    new=root/"different measurements.csv"
+    # For group 01 the set of readings stays the same, but which specimen row reports each
+    # value changes. Its physical row and column positions did not move.
+    new.write_text("Sample,Strength (MPa)\n01,14\n1,3\n01,10\n1,\n1,5\n")
+    with project_file_figure(project,mech["plot_id"]) as (session,_,document):
+        revision=document["revision"]
+        generation=session.opened_generation
+    wire={"operation":"correct_batch","mode":"plan","base_revision":revision,"plot_id":mech["plot_id"],
+          "expected_generation":generation,"source":str(new),"replace_samples":["1"]}
+    plan=batch(root,project,wire)
+    assert [item["sample"] for item in plan["impact"]["changed_groups"]]==["1"]
+    cells=next(g for g in plan["impact"]["source_groups_rebound"] if g["sample"]=="01")
+    assert cells["original_cells_changed"]
+    assert [x["row_index"] for x in cells["observations_before"]]==[1,3]
+    assert [x["row_index"] for x in cells["observations_after"]]==[1,3]
+    assert [x["value"] for x in cells["observations_after"]]==[14,10]
+    batch(root,project,plan["apply_request"])
+    with project_file_figure(project,mech["plot_id"]) as (_,_,doc):
+        spec=figure_spec(doc)
+        assert next(axis for axis in spec["views"][0]["axes"] if axis["id"]=="axis:y")["ticks"]==[0,22.5]
+        assert next(scale for scale in spec["scales"] if scale["dimension"]=="y")["domain"][1]>=22.5

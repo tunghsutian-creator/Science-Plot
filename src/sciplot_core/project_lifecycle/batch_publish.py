@@ -14,8 +14,8 @@ from .managed_creation import bind_managed_member, new_managed_member
 from .project_file_append import project_file_create_xy
 
 
-def publish_batch(session: Any, owner: AttachedProjectRepository, before: dict, request: dict,
-                  managed_request: dict, *, plan_id: str) -> dict:
+def publish_batch(session: Any, owner: AttachedProjectRepository, before: dict[str, Any], request: dict[str, Any],
+                  managed_request: dict[str, Any], *, plan_id: str) -> dict[str, Any]:
     """Never publish a new batch over the old file. A correction advances only its selected figure."""
     capabilities = capability_profile()
     managed_request = {**managed_request, "idempotency_key": "batch:"+plan_id}
@@ -45,7 +45,7 @@ def publish_batch(session: Any, owner: AttachedProjectRepository, before: dict, 
             "revision_token": RevisionToken.of(document).to_payload()}
 
 
-def affected_pages(session: Any, plot_id: str) -> list[dict]:
+def affected_pages(session: Any, plot_id: str) -> list[dict[str, Any]]:
     affected=[]
     for page_id, member in page_members(session.store.snapshot()["files"]).items():
         name, page, _ = decode_page(session.store.read_bytes(member), page_id)
