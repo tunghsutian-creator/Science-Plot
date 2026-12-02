@@ -100,7 +100,7 @@ def _assert_evidence(item, raw, pdf_digest, signed_revision, sheet):
             assert {row[key] for key in ("raw_value", "mapped_value", "plotted_value")} == {expected}
             if axis == "z":
                 facts = json.loads(row["operation"])
-                assert row["display_policy"] == "linear_color_range" and facts["color_range"] == _RANGE
+                assert row["display_policy"] == "linear_color_clamp" and facts["color_range"] == _RANGE
                 assert facts["color_value"] == (None if value is None else min(max(_RANGE[0], value), _RANGE[1]))
                 assert bool(row["notes"]) == (value is None)
             else:
