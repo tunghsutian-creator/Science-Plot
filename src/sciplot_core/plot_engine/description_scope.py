@@ -13,7 +13,10 @@ RELAXATION_SCOPE = "stress_relaxation"
 OBSERVED_PEAKS_SCOPE = "observed_peaks"
 FREQUENCY_TERMINAL_SCOPE = "frequency_terminal"
 GROUPED_REPLICATES_SCOPE = "grouped_replicates"
-ARCHIVE_OPEN_SCOPES = ("summary", "curve_trace", RELAXATION_SCOPE, OBSERVED_PEAKS_SCOPE, FREQUENCY_TERMINAL_SCOPE, GROUPED_REPLICATES_SCOPE)
+SCALAR_CELLS_SCOPE = "scalar_cells"
+SCALAR_CELL_MAX_COUNT = 100
+ARCHIVE_OPEN_SCOPES = ("summary", "curve_trace", RELAXATION_SCOPE, OBSERVED_PEAKS_SCOPE,
+                       FREQUENCY_TERMINAL_SCOPE, GROUPED_REPLICATES_SCOPE, SCALAR_CELLS_SCOPE)
 RELAXATION_OBSERVATION_FIELDS = ("expected_project_id", "expected_generation")
 REVISION_OBSERVATION_FIELDS = ("expected_project_id", "expected_revision")
 
@@ -24,6 +27,17 @@ def edit_target_summary(objects: dict[str, Any], property_names: dict[str, list[
     return {target: {"kind": objects[target]["kind"] if target in objects else "source",
                      "label": objects[target]["label"] if target in objects else source_labels[target],
                      "properties": properties} for target, properties in property_names.items()}
+
+
+def scalar_cell_window(value: Any) -> tuple[int, int, int, int]:
+    fields = ("row_start", "row_end", "column_start", "column_end")
+    if not isinstance(value, dict) or set(value) != set(fields) or any(type(value[key]) is not int for key in fields):
+        raise ValueError("Choose both integer bounds for the row and column ranges.")
+    row_start, row_end, column_start, column_end = (value[key] for key in fields)
+    if (not (0 <= row_start < row_end and 0 <= column_start < column_end)
+            or (row_end - row_start) * (column_end - column_start) > SCALAR_CELL_MAX_COUNT):
+        raise ValueError("Choose a nonempty half-open window of at most 100 cells.")
+    return row_start, row_end, column_start, column_end
 
 
 def selector_issues(value: Any, *, path: str = "/description",
@@ -43,13 +57,15 @@ def selector_issues(value: Any, *, path: str = "/description",
     peaks = scope == OBSERVED_PEAKS_SCOPE
     if peaks:
         required.update(("window", "polarity"))
-    pinned = scope in {OBSERVED_PEAKS_SCOPE, FREQUENCY_TERMINAL_SCOPE, GROUPED_REPLICATES_SCOPE} or (allow_curve_trace and scope in {"summary", "curve_trace"} and any(
+    pinned = scope in {OBSERVED_PEAKS_SCOPE, FREQUENCY_TERMINAL_SCOPE, GROUPED_REPLICATES_SCOPE, SCALAR_CELLS_SCOPE} or (allow_curve_trace and scope in {"summary", "curve_trace"} and any(
         field in value for field in REVISION_OBSERVATION_FIELDS
     ))
     if pinned:
         required.update(REVISION_OBSERVATION_FIELDS)
     point_range = scope in {"curve_trace", GROUPED_REPLICATES_SCOPE}
     allowed = required | {"point_start", "point_end"} if point_range else required
+    if scope == SCALAR_CELLS_SCOPE:
+        allowed = required | {"cell_window"}
     issues: list[dict[str, Any]] = []
     if required - value.keys():
         issues.append({"path": path, "constraint": "required", "missing": sorted(required - value.keys())})
@@ -84,6 +100,12 @@ def selector_issues(value: Any, *, path: str = "/description",
             peak_bounds(value["window"], "maximum")
         except PeakInputError:
             issues.append({"path": path + "/window", "constraint": "finite_increasing_bounds_with_unit"})
+    if scope == SCALAR_CELLS_SCOPE and "cell_window" in value:
+        try:
+            scalar_cell_window(value["cell_window"])
+        except ValueError:
+            issues.append({"path": path + "/cell_window", "constraint": "bounded_half_open_cell_window",
+                           "maximum_count": SCALAR_CELL_MAX_COUNT})
     return issues
 
 
@@ -98,7 +120,8 @@ def require_selector(value: dict[str, Any] | None, *, allow_curve_trace: bool = 
                         "exact layer with its observed project ID and generation. Summary and curve_trace accept "
                         "the project ID paired with an exact Managed revision token. Observed peaks require "
                         "both pins, an exact layer, a finite window with unit, and maximum or minimum. Frequency "
-                        "terminal and grouped_replicates require both pins and an exact target layer.")
+                        "terminal and grouped_replicates require both pins and an exact target layer. "
+                        "Scalar cells require both pins and an exact mark.")
         error = EngineError("invalid_description_selector", message,
                             action="correct_description_selector")
         error.issues = issues

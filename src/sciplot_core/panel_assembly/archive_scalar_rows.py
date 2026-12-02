@@ -27,7 +27,7 @@ def figure_scalar_rows(session: Any, owner: Any, document: dict[str, Any], *,
             value, unit = raw[axis], column["unit"]
             display_context = {}
             if axis == "z":
-                display_context = {"display_policy": "linear_color_range",
+                display_context = {"display_policy": "linear_color_clamp",
                                    "operation": json.dumps({"kind": "regular_scalar_grid",
                                                              "color_range": witness.color_range,
                                                              "color_value": display["z"]},
@@ -37,4 +37,4 @@ def figure_scalar_rows(session: Any, owner: Any, document: dict[str, Any], *,
             yield {**frame, **display_context, "quantity": axis, "point_index": point_index, "row_0": original_row,
                    "column_0": column["column_index"], "source_label": column["label"],
                    "raw_value": value, "raw_unit": unit, "mapped_value": value, "mapped_unit": unit,
-                   "plotted_value": value, "plotted_unit": unit}
+                   "plotted_value": value if axis == "z" else display[axis], "plotted_unit": unit}

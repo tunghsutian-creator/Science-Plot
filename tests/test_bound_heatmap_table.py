@@ -81,36 +81,115 @@ def test_bound_heatmap_refuses_changed_original_bytes(tmp_path):
         _bind(path, **binding)
 
 
-@pytest.mark.focused
-def test_bound_heatmap_rejects_workbook_error_and_uncached_formula_before_reading(tmp_path, monkeypatch):
-    from openpyxl import Workbook, load_workbook
+def _workbook(tmp_path, *, replace=None, cached_formula=False):
+    from datetime import date
+    import re
+    from zipfile import ZIP_DEFLATED, ZipFile
 
-    from sciplot_core.data_mapping import original_tables
+    from openpyxl import Workbook
 
     path = tmp_path / "map.xlsx"
     workbook = Workbook()
     sheet = workbook.active
-    sheet.title = "Samples"
-    for row in (("X", "Y", "Z"), ("s", "mm", "mV"), (0, 0, "#DIV/0!"), (1, 0, "=3+4"), (0, 1, 2)):
+    sheet.title = "Measured Field "
+    for row in [
+        ("Response", "Ignore", "Height", "Position"), ("Pa", None, "mm", "mm"),
+        (-0.0, "=7+7", 1, 1), (0.0, "ignore", 0, 2), (None, None, 0, 0), (1.5, None, 1, 0),
+    ]:
         sheet.append(row)
+    hidden = workbook.create_sheet("Unselected")
+    hidden.sheet_state = "veryHidden"
+    hidden.append(("private sentinel", date(2026, 1, 1), "#DIV/0!", "=7-8"))
+    if replace is not None:
+        sheet["A3"] = replace
     workbook.save(path)
-    raw = load_workbook(path, data_only=False)
-    cached = load_workbook(path, data_only=True)
-    try:
-        assert raw["Samples"]["C3"].data_type == "e"
-        assert raw["Samples"]["C4"].data_type == "f" and cached["Samples"]["C4"].value is None
-    finally:
-        raw.close()
-        cached.close()
+    if cached_formula:
+        with ZipFile(path, "r") as stored:
+            parts = {name: stored.read(name) for name in stored.namelist()}
+        part = "xl/worksheets/sheet1.xml"
+        parts[part], found = re.subn(rb"<f>3[+]4</f><v(?:></v>|\s*/>)", b"<f>3+4</f><v>7</v>", parts[part])
+        assert found == 1
+        with ZipFile(path, "w", compression=ZIP_DEFLATED) as stored:
+            for name, payload in parts.items():
+                stored.writestr(name, payload)
+    return path, {"source_id": "raw:heatmap", "sha256": file_sha256(path),
+                  "table_selection": {"sheet": sheet.title, "header_rows": [0], "unit_row": 1,
+                                      "data_start_row": 2, "data_end_row": 6},
+                  "column_indices": {"x": 3, "y": 2, "z": 0},
+                  "x_values": [0., 1., 2.], "y_values": [0., 1.]}
 
-    def unexpected(*_args, **_kwargs):
-        pytest.fail("Workbook rejection must occur before interpreting any source rows.")
 
-    monkeypatch.setattr(original_tables, "read_original_table", unexpected)
-    with pytest.raises(ValueError, match=r"Check workbook errors and formulas, then export its measured values to CSV/TSV"):
-        load_heatmap_source(path, source_id="raw:heatmap", sha256=file_sha256(path),
-            table_selection={"sheet": "Samples", "header_rows": [0], "unit_row": 1, "data_start_row": 2, "data_end_row": 5},
-            column_indices={"x": 0, "y": 1, "z": 2})
+@pytest.mark.focused
+def test_bound_heatmap_strict_workbook_preserves_typed_physical_xyz_and_observed_blanks(tmp_path, monkeypatch):
+    from sciplot_core.source_tables import raw_readers
+    from sciplot_core.source_tables.read_session import table_read_session
+
+    path, binding = _workbook(tmp_path)
+    original = path.read_bytes()
+    exact = raw_readers._project_xlsx_stream
+    streams = []
+
+    def traced(reader, target, *args):
+        streams.append(target)
+        return exact(reader, target, *args)
+
+    monkeypatch.setattr(raw_readers, "_project_xlsx_stream", traced)
+    with table_read_session():
+        field = _bind(path, **binding)
+        assert _bind(path, **binding) == field
+        assert streams == ["xl/worksheets/sheet1.xml"]
+        stale = original + b"different"
+        path.write_bytes(stale)
+        with pytest.raises(ValueError, match="Original table changed"):
+            _bind(path, **binding)
+        assert path.read_bytes() == stale
+    source = field["source_dataset"]
+    assert field["source_rows"] == [[4, None, 3], [5, 2, None]]
+    assert field["z_values"] == [[None, None, 0.0], [1.5, -0.0, None]]
+    assert [value.hex() for value in source["columns"]["z"]["values"][:2]] == [
+        (-0.0).hex(), (0.0).hex(),
+    ]
+    assert source["columns"]["z"] == {"label": "Response", "unit": "Pa", "values": [-0.0, 0.0, None, 1.5]}
+    assert source["provenance"]["sources"] == [{
+        "source_id": "raw:heatmap", "sha256": binding["sha256"],
+        "table_selection": binding["table_selection"], "column_indices": {"x": 3, "y": 2, "z": 0},
+        "rows": [2, 3, 4, 5],
+    }]
+
+
+@pytest.mark.focused
+@pytest.mark.parametrize(("kind", "value", "cached"), [
+    ("formula", "=3+4", False), ("cached formula", "=3+4", True), ("error", "#DIV/0!", False),
+    ("boolean", True, False), ("date", "DATE", False), ("numeric text", "1.5", False),
+], ids=["formula", "cached-formula", "error", "boolean", "date", "numeric-text"])
+def test_bound_heatmap_refuses_nonmeasured_workbook_cells(tmp_path, kind, value, cached):
+    from datetime import date
+
+    path, binding = _workbook(tmp_path, replace=date(2026, 1, 1) if kind == "date" else value, cached_formula=cached)
+    if cached:
+        from openpyxl import load_workbook
+
+        loaded = load_workbook(path, data_only=True)
+        try:
+            assert loaded[binding["table_selection"]["sheet"]]["A3"].value == 7
+        finally:
+            loaded.close()
+    pattern = "XLSX formulas and errors" if "formula" in kind or kind == "error" else "literal numeric or blank XLSX cell"
+    with pytest.raises(ValueError, match=pattern) as error:
+        _bind(path, **binding)
+    assert "original row 2, column 0" in str(error.value)
+
+
+@pytest.mark.focused
+def test_bound_heatmap_selects_one_literal_sheet_without_fallback(tmp_path):
+    path, binding = _workbook(tmp_path)
+    original = binding["table_selection"]
+    for missing in (None, "", "Measured Field", "measured field "):
+        with pytest.raises(ValueError, match="exact original (XLSX )?worksheet"):
+            _bind(path, **(binding | {"table_selection": original | {"sheet": missing}}))
+    path, binding = _source(tmp_path, _ROWS)
+    with pytest.raises(ValueError, match="select sheet=null"):
+        _bind(path, **(binding | {"table_selection": binding["table_selection"] | {"sheet": "Measured Field "}}))
 
 
 @pytest.mark.focused
