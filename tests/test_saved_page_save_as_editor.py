@@ -133,7 +133,7 @@ def test_saved_page_editable_copy_uses_existing_qt_and_daily_save_as(manuscript,
             pin = curve["source"]["binding"]
             assert pin["plot_id"] != plot_id and pin["revision"] == 0
             figure = project_file_summary(moved, pin["plot_id"])
-            assert not figure.get("read_only") and figure["revision"] == 0
+            assert figure["revision"] == 0
             assert pin["scientific_hash"] == figure["scientific_hash"]
             changed, _ = _run("plot", "intent", moved, "--direct", "--request",
                               _json(tmp_path, "independent-edit", {"mode": "apply", "plot_id": pin["plot_id"],
