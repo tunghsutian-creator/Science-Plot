@@ -193,7 +193,7 @@ def _project_file_handoff(service: "ManagedPlotApplication", path: Path, request
         if source_data_requested:
             from sciplot_core.panel_assembly.archive_source_data import require_figure_source_data, write_figure_source_data
 
-            require_figure_source_data(document)
+            require_figure_source_data(document, standalone=stage is None)
 
             source_data = partial(write_figure_source_data, session=session, owner=owner, document=document)
 

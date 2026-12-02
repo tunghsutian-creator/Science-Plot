@@ -77,6 +77,24 @@ the export does not write the archive or create a manuscript page. Stacked,
 interpolated, categorical and other unsupported figures keep the existing
 plotted-CSV or separately supported page evidence route.
 
+## Deliver one archived frequency-sweep figure with its original contributors
+
+Use the same exact current project and revision token and `--source-data`
+(with `--tiff` if needed) for a supported saved frequency-sweep response.
+The native document and Source Data belong to the same selected revision.
+The CSV distinguishes the plotted values, their selected response's count
+of contributing observations, and the actual original inputs. An original
+cell includes its source SHA, table/block, row, column, and unit. At a
+pooled frequency, only exact equal-frequency observations that contributed
+to the selected value are written. Omitted rows affect the count but their
+unused cells are not released. A derived complex-viscosity magnitude lists
+the original inputs to the verified calculation; the imaginary viscosity
+column is not treated as a magnitude.
+
+This does not export any sibling response plot, the workbook, or a terminal
+analysis report. The plotted-value-only CSV and page/paper deliveries keep
+their separate contracts.
+
 ## Export only the plotted data columns
 
 Use the same exact plot, revision and fresh directory with `--plotted-csv`

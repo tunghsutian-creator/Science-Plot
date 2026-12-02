@@ -18,6 +18,7 @@ from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.project_lifecycle.project_file_curve_trace import read_curve_trace
 
 from .errors import AssemblyError
+from .archive_frequency_rows import FREQUENCY_FIELDS, figure_frequency_rows, frequency_source_metric
 from sciplot_core.plot_document.replicates import VALUES_RULE
 from sciplot_core.plot_document.stress_relaxation import EVIDENCE as RELAXATION_EVIDENCE, RULE as RELAXATION
 
@@ -173,9 +174,14 @@ def _figure_rows(session: Any, owner: Any, document: dict[str, Any], display_cur
         except EngineError as exc:
             if exc.reason_code != "project_file_curve_trace_unsupported":
                 raise
+            trace = None
+        if trace is None or "frequency_sweep" in trace:
+            # The new contributor table is a selected figure publication, not
+            # a paired exact X/Y page-row projection.
             yield {**context, "record": "missing_source_data",
                    "display_policy": stack["stack"] if stack is not None else "pchip" if interpolations else None,
-                   "notes": "No exact stored constituent-observation trace for this layer."}
+                   "notes": ("Use the selected standalone frequency figure delivery for exact contributors." if trace
+                             else "No exact stored constituent-observation trace for this layer.")}
         else:
             for row in _curve_rows(trace, stack, bool(interpolations)):
                 yield {**context, **row}
@@ -226,23 +232,29 @@ def _write_csv(path: Path, session: Any, document: dict[str, Any], page_id: str,
     return _write_evidence(path, FIELDS, _page_rows(session, document, page_id, selected, digest, panel_labels, display_curves))
 
 
-def supports_figure_source_data(document: dict[str, Any]) -> bool:
-    """Admit raw named curves for which mapped and native plotted values coincide."""
-    views = figure_spec(document)["views"]
-    layers = [layer for view in views for layer in view["layers"] if layer.get("visible", True)]
+def _visible_layers(views: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [layer for view in views for layer in view["layers"] if layer.get("visible", True)]
+
+
+def supports_figure_source_data(document: dict[str, Any], *, standalone: bool = False) -> bool:
+    """Admit named curves whose selected mapped values are exactly the plotted values."""
+    spec = figure_spec(document)
+    views = spec["views"]
+    layers = _visible_layers(views)
     provenance = document["scientific"]["provenance"]
     rule = provenance["managed"].get("rule_id")
-    return ((rule in {"dsc_curve", "ftir_spectrum"} or rule == RELAXATION and RELAXATION_EVIDENCE in provenance)
-            and bool(layers) and all("display_stack" not in view for view in views)
+    known = rule in {"dsc_curve", "ftir_spectrum"} or rule == RELAXATION and RELAXATION_EVIDENCE in provenance
+    frequency = standalone and len(views) == 1 and frequency_source_metric(document, spec, layers) is not None
+    return ((known or frequency) and bool(layers) and all("display_stack" not in view for view in views)
             and all(layer["role"] == "measurement" and layer["marks"] and all(
                 mark["type"] in {"line", "point"} and "interpolation" not in mark for mark in layer["marks"])
                     for layer in layers))
 
 
-def require_figure_source_data(document: dict[str, Any]) -> None:
-    if not supports_figure_source_data(document):
+def require_figure_source_data(document: dict[str, Any], *, standalone: bool = False) -> None:
+    if not supports_figure_source_data(document, standalone=standalone):
         raise EngineError("figure_handoff_source_data_unsupported",
-                          "Selected Source Data currently supports plain archived DSC, FTIR and stress-relaxation measurement curves. "
+                          "Selected Source Data needs supported plain archived measurement curves and retained exact evidence. "
                           "Use the existing plotted CSV or supported saved-page evidence for other figures.")
 
 
@@ -251,6 +263,16 @@ def write_figure_source_data(path: Path, digest: str, *, session: Any, owner: An
     base = {"project_id": session.project_id, "pdf_sha256": digest, "plot_id": document["plot_id"],
             "plot_revision": document["revision"], "scientific_hash": document["scientific_hash"]}
     fields = [key for key in FIELDS if key not in {"page_id", "page_revision", "panel_id", "panel_label"}]
+    spec = figure_spec(document)
+    layers = _visible_layers(spec["views"])
+    metric = frequency_source_metric(document, spec, layers)
+    if metric is not None:
+        base["presentation_hash"] = document["presentation_hash"]
+        selected = figure_frequency_rows(session, owner, document, layers, metric)
+        count = _write_evidence(path, [*fields, *FREQUENCY_FIELDS], ({**base, **row} for row in selected))
+        if count == 0:
+            raise EngineError("figure_handoff_source_data_unready", "The selected figure has no traceable contributors.")
+        return count
 
     def rows() -> Iterator[dict[str, Any]]:
         for row in _figure_rows(session, owner, document, {}):

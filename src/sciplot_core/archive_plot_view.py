@@ -72,7 +72,7 @@ def _require_project(expected: str | None, actual: str) -> None:
 def _standalone_source_delivery(document: dict[str, Any]) -> bool:
     from sciplot_core.panel_assembly.archive_source_data import supports_figure_source_data
 
-    return supports_figure_source_data(document)
+    return supports_figure_source_data(document, standalone=True)
 
 
 def archive_plot_view(service: PlotService, session: ProjectFileSession, figure_id: str | None, *,
