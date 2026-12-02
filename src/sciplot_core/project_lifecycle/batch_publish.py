@@ -4,6 +4,7 @@ from typing import Any
 
 from sciplot_core.plot_backends.figure_plan import capability_profile
 from sciplot_core.plot_document.model import seal_document
+from sciplot_core.panel_assembly.archive_pages import decode_page, page_members
 from .attached_repository import AttachedProjectRepository
 from .context import repository_scope
 from .contracts import RevisionToken
@@ -41,3 +42,14 @@ def publish_batch(session: Any, owner: AttachedProjectRepository, before: dict, 
             "project_file":str(session.path),"project_id":session.project_id,"generation":generation,
             **{key:document[key] for key in ("plot_id","revision","scientific_hash","presentation_hash")},
             "revision_token": RevisionToken.of(document).to_payload()}
+
+
+def affected_pages(session: Any, plot_id: str) -> list[dict]:
+    affected=[]
+    for page_id, member in page_members(session.store.snapshot()["files"]).items():
+        name, page, _ = decode_page(session.store.read_bytes(member), page_id)
+        panels=[p["id"] for p in page["panels"] if p["source"]["kind"]=="archive_figure"
+                and p["source"]["binding"]["plot_id"]==plot_id]
+        if panels:
+            affected.append({"page_id":page_id,"name":name,"panels":panels})
+    return affected
