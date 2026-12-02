@@ -143,9 +143,9 @@ def figure_choices(session: ProjectFileSession, entries: list[dict[str, Any]], *
 
 def saved_project_file_figure(
     session: ProjectFileSession, figure_id: str | None, *, exact_plot_id: bool = False,
-    entries: list[dict[str, Any]] | None = None, logical: bool = False,
+    entries: list[dict[str, Any]] | None = None, logical: bool = False, envelope: bool = False,
 ) -> tuple[AttachedProjectRepository, dict[str, Any]]:
-    """Select one committed figure from an already verified file session."""
+    """Select a committed figure or its exact sealed envelope in a verified session."""
     if entries is None:
         entries = saved_project_file_entries(session, logical=logical)
     matches = [entry for entry in entries if figure_id in (None, entry["plot_id"])
@@ -161,11 +161,11 @@ def saved_project_file_figure(
                           project_file=str(session.path), generation=session.opened_generation,
                           figures=figure_choices(session, matches or entries, logical=logical))
 
-    return _read_saved_project_file_figure(session, matches[0], logical=logical)
+    return _read_saved_project_file_figure(session, matches[0], logical=logical, envelope=envelope)
 
 
 def _read_saved_project_file_figure(
-    session: ProjectFileSession, entry: dict[str, Any], *, logical: bool,
+    session: ProjectFileSession, entry: dict[str, Any], *, logical: bool, envelope: bool = False,
 ) -> tuple[AttachedProjectRepository, dict[str, Any]]:
     attachment = Attachment(session.store, entry)
     owner = AttachedProjectRepository(attachment, logical_members=logical)
@@ -187,7 +187,7 @@ def _read_saved_project_file_figure(
         raise EngineError("project_file_figure_unreadable", "The registered identity does not match the saved figure.",
                           action="check_project_file")
 
-    return owner, document
+    return owner, head if envelope else document
 
 
 def observe_project_file_revision(
