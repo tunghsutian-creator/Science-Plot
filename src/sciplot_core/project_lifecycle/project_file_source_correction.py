@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any
 
 from sciplot_core.data_mapping.original_tables import read_original_table, source_table_snapshot
+from sciplot_core.data_mapping.raw_tables import _normalize_missing
 from sciplot_core.foundation.writer_lease import WriterLeaseBusy, WriterLeaseChanged
 from sciplot_core.plot_document.schema import DIGEST, IDENTIFIER, closed
 from sciplot_core.plot_engine.append_source_regions import append_source_candidates
@@ -79,12 +80,13 @@ def _physical_changes(literal: Path, old: Path, old_sha: str, incoming: Path, ne
     result = {}
     for column in columns:
         before, after = (frame.iloc[start:end, column] for frame in (old_frame, new_frame))
-        if before.isna().tolist() != after.isna().tolist():
+        present = before.map(_normalize_missing).notna()
+        if present.tolist() != after.map(_normalize_missing).notna().tolist():
             raise EngineError("project_file_shared_source_relayout", "A corrected column cannot move the original missing measurements.",
                               column_index=column, sheet=selection["sheet"])
         sample: list[dict[str, Any]] = []
         count = 0
-        for row, (a, b, present) in enumerate(zip(before, after, before.notna(), strict=True), start):
+        for row, (a, b, present) in enumerate(zip(before, after, present, strict=True), start):
             if present and a != b:
                 count += 1
                 if len(sample) < 4:
