@@ -85,20 +85,20 @@ _DAILY_CONTRACTS: dict[str, tuple[str, dict[str, Any], str]] = {
 
 def discovery_tool(tool: Tool) -> Tool:
     if tool.name == "sciplot_compose":
+        from sciplot_core.panel_assembly.service import composition_request_schema
+
         outer = tool.input_schema
-        request = outer["properties"]["request"]
-        variants = [
-            {**variant, "properties": {**variant["properties"], "edit": {
-                "type": "object", "required": ["action"],
-                "properties": {"action": {"enum": ["archive-save", "archive-apply"]}},
-                "description": "Get the exact edit fields from compose_capabilities.",
-            }}} if variant["properties"]["action"]["const"] == "archive-review" else variant
-            for variant in request["oneOf"]
-        ]
+        request = composition_request_schema()
+        nested = {"archive-review": ("edit", "object"), "apply": ("operations", "array")}
+        for variant in request["oneOf"]:
+            properties = variant["properties"]
+            if detail := nested.get(properties["action"]["const"]):
+                key, kind = detail
+                properties[key] = {"type": kind, "description": "See compose_capabilities for exact fields."}
         return tool.model_copy(update={
-            "input_schema": {**outer, "properties": {
-                **outer["properties"], "request": {**request, "oneOf": variants},
-            }},
+            "input_schema": compact_schema({**outer, "properties": {
+                **outer["properties"], "request": request,
+            }, "$defs": {}}),
             "description": ("Arrange or export panels in a layout or .sciplot. Use compose_capabilities for exact source bindings. "
                             "Use archive-review for an actual draft PDF without saving; explicit archive-confirm may save "
                             "and deliver that reviewed page without redrawing."),

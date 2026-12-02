@@ -141,18 +141,15 @@ def test_official_stdio_client_discovery_and_error_recovery():
             expert_compose = discovered["sciplot_compose"]
             assert "compose_capabilities" in compose.description
             assert compose.description != expert_compose.description
-            def compose_variants(tool):
-                return {item["properties"]["action"]["const"]: item
-                        for item in tool.input_schema["properties"]["request"]["oneOf"]}
-
-            daily_compose, full_compose = compose_variants(compose), compose_variants(expert_compose)
-            assert daily_compose.keys() == full_compose.keys()
-            assert {k: v for k, v in daily_compose.items() if k != "archive-review"} == {
-                k: v for k, v in full_compose.items() if k != "archive-review"}
             authoritative = await _call(client, "sciplot_compose_capabilities", {})
-            assert authoritative["request_schema"] == expert_compose.input_schema["properties"]["request"]
-            compact_review = daily_compose["archive-review"]["properties"]["edit"]
-            assert compact_review["properties"]["action"]["enum"] == ["archive-save", "archive-apply"]
+            variants = lambda schema: {row["properties"]["action"]["const"]: row for row in schema["oneOf"]}
+            daily_compose = variants(compose.input_schema["properties"]["request"])
+            full_compose = variants(authoritative["request_schema"])
+            assert daily_compose.keys() == full_compose.keys()
+            assert all(set(daily_compose[k]["required"]) == set(full_compose[k]["required"])
+                       for k in daily_compose)
+            assert daily_compose["archive-review"]["properties"]["edit"]["type"] == "object"
+            assert "oneOf" in full_compose["archive-review"]["properties"]["edit"]
             assert daily["sciplot_plot_export"].input_schema == discovered["sciplot_plot_export"].input_schema
             assert "only the rows it uses" in daily["sciplot_plot_export"].description
             for tool in daily_tools:
