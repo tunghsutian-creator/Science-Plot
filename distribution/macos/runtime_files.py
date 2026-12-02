@@ -53,26 +53,31 @@ def dependency_inventory(repo: Path) -> list[dict[str, str]]:
         "matplotlib",  # Used by the vendored Veusz export/runtime.
         "setuptools",  # Preserve the installed runtime's metadata support.
     ]
-    found: dict[str, dict[str, str]] = {}
-    visited: set[tuple[str, tuple[str, ...]]] = set()
+    found: dict[str, importlib.metadata.Distribution] = {}
+    expanded: set[tuple[str, tuple[str, ...]]] = set()
     while pending:
         requirement = Requirement(pending.pop())
         key = canonicalize_name(requirement.name)
         extras = tuple(sorted(requirement.extras))
-        if (key, extras) in visited:
-            continue
-        visited.add((key, extras))
-        distribution = importlib.metadata.distribution(requirement.name)
+        if key not in found:
+            found[key] = importlib.metadata.distribution(requirement.name)
+        distribution = found[key]
         if requirement.specifier and distribution.version not in requirement.specifier:
             raise ValueError(f"Installed dependency violates {requirement}")
-        found[key] = {"name": distribution.metadata["Name"], "version": distribution.version}
+        # Each edge constrains the installed version; only expansion can be skipped.
+        if (key, extras) in expanded:
+            continue
+        expanded.add((key, extras))
         for text in distribution.requires or ():
             child = Requirement(text)
             if child.marker is None or any(
                 child.marker.evaluate({"extra": extra}) for extra in ("", *extras)
             ):
                 pending.append(text)
-    return [found[key] for key in sorted(found)]
+    return [
+        {"name": found[key].metadata["Name"], "version": found[key].version}
+        for key in sorted(found)
+    ]
 
 
 def _copy_tree(source: Path, target: Path) -> None:

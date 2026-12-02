@@ -318,8 +318,8 @@ executors carry interpreter/script hashes and provenance and require an exact
 descriptor or AI request cannot grant that permission. Unknown manual Veusz
 changes block rather than enter the canonical document.
 
-You can create, edit and export through the AI assistant and the SciPlot canvas
-without opening a VSZ file yourself. SciPlot still uses Veusz internally:
+You can create, edit and export through an AI client. To edit a supported
+Managed plot yourself, use the native `plot editor` described above. SciPlot uses Veusz internally:
 ManagedPlot compiles its authoritative document into VSZ for native rendering,
 while a LegacyPlot keeps its saved VSZ as the complete visual baseline. VSZ is
 therefore still part of the current project and editable delivery; a rebuildable

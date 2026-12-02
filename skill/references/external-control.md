@@ -492,8 +492,9 @@ different samples; disjoint vertical blocks can. Up to 32 pairs and 256 columns 
 table are supported. Values and order remain exact, and the scientific plan checks
 each sample's point count. The rectangular derived CSV pads completed pairs with
 empty cells only; these are never measurements. Source update requires fresh ranges
-and evidence, then the ordinary annotation and image review. Numeric-only sample
-names and merged metadata cells needing expansion remain unsupported.
+and evidence, then the ordinary annotation and image review. Numeric sample IDs
+retain their original identity. For supported XLSX/XLSM merged metadata, use the
+explicit `expand_merged_metadata:true` selection described above.
 
 Read beyond the initial preview without changing the question:
 

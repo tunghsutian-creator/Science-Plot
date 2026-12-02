@@ -176,6 +176,57 @@ def test_public_release_cannot_package_unsigned_app_or_overwrite_output(tmp_path
         release.prepare_release(app, out)
 
 
+def test_release_removes_only_verified_archive_extraction(tmp_path, monkeypatch):
+    app = _app(tmp_path)
+    guide = app / "Contents/Resources/app/docs/PUBLIC_BETA.md"
+    guide.parent.mkdir()
+    guide.write_text("Keep the verified release guide.")
+    original = bundle_snapshot(app)
+    archive_apps = {}
+    damage = False
+
+    def ditto(command, **_):
+        assert command[0] == "/usr/bin/ditto"
+        if command[1:3] == ["-c", "-k"]:
+            archive = Path(command[-1])
+            archive_apps[archive] = Path(command[-2])
+            archive.write_bytes(b"archive bytes for release validation")
+        elif command[1:3] == ["-x", "-k"]:
+            extracted = Path(command[-1]) / app.name
+            shutil.copytree(archive_apps[Path(command[-2])], extracted, symlinks=True)
+            if damage:
+                (extracted / "Contents/Resources/app/docs/PUBLIC_BETA.md").write_text("wrong bytes")
+        else:
+            shutil.copytree(command[1], command[2], symlinks=True)
+        return subprocess.CompletedProcess(command, 0)
+
+    def verify(staged, evidence, *, smoke):
+        assert smoke and bundle_snapshot(staged) == original
+        evidence.mkdir()
+        (evidence / "verification.json").write_text('{"status":"passed"}')
+        return {"status": "passed", "bundle_sha256": content_digest(original)}
+
+    monkeypatch.setattr(release.subprocess, "run", ditto)
+    monkeypatch.setattr(release, "assess_distribution", lambda *args: {"passed": False})
+    monkeypatch.setattr(release, "verify_app", verify)
+
+    out = tmp_path / "candidate"
+    report = release.prepare_release(app, out)
+    assert report["status"] == "passed"
+    assert report["archive"]["sha256"] == file_hash(out / report["archive"]["name"])
+    assert (out / "SHA256SUMS").is_file() and (out / "START_HERE.md").read_bytes() == guide.read_bytes()
+    assert not (out / "archive-check").exists()
+    assert bundle_snapshot(out / "application" / app.name) == original
+
+    damage = True
+    failed = tmp_path / "failed"
+    with pytest.raises(RuntimeError, match="Archived application differs"):
+        release.prepare_release(app, failed)
+    assert (failed / "archive-check" / app.name).is_dir()
+    assert json.loads((failed / "release.json").read_text())["status"] == "failed"
+    assert bundle_snapshot(app) == original
+
+
 def test_public_gate_requires_developer_identity_and_all_apple_checks(tmp_path, monkeypatch):
     def fake(command, **kwargs):
         return subprocess.CompletedProcess(command, 0, "", "Signature=adhoc\nTeamIdentifier=not set\n")

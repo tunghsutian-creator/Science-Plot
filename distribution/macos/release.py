@@ -92,6 +92,7 @@ def prepare_release(app: Path, out: Path, *, public: bool = False) -> dict:
         (out / "SHA256SUMS").write_text(f"{report['archive']['sha256']}  {archive.name}\n")
         guide = staged / "Contents/Resources/app/docs/PUBLIC_BETA.md"
         shutil.copy2(guide, out / "START_HERE.md")
+        shutil.rmtree(extracted)
         report.update(status="passed", public_distribution_ready=public and signing["passed"])
     except Exception as error:
         report.update(status="failed", error=f"{type(error).__name__}: {error}")
