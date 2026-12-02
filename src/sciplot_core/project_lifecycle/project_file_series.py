@@ -8,12 +8,12 @@ from sciplot_core.data_mapping.original_tables import source_table_snapshot
 from sciplot_core.foundation.canonical_paths import canonical_path
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.foundation.writer_lease import WriterLeaseBusy, WriterLeaseChanged
-from sciplot_core.plot_document.schema import closed
+from sciplot_core.plot_document.schema import closed, project_file_edit_guards_schema
 from sciplot_core.plot_document.validation import validate_wire
 from sciplot_core.plot_engine.backend import PlotBackend
 from sciplot_core.plot_engine.append_source_regions import append_source_candidates
 from sciplot_core.plot_engine.current_unit_admission import prepare_current_update
-from sciplot_core.plot_engine.managed_source_append import append_targets
+from sciplot_core.plot_engine.managed_source_append import append_curve_display_schema, append_targets
 from sciplot_core.project_store.errors import ProjectConflict
 from sciplot_core.project_store.runtime import project_runtime
 from sciplot_core.source_tables.read_session import with_table_reads
@@ -35,7 +35,7 @@ from .repository_router import ComposedProjectRepository
 def project_file_series_schema(*, replace: bool = False) -> dict[str, Any]:
     single = _single_series_schema(replace=replace)
     if not replace:
-        return single
+        return {"oneOf": [single, _grouped_series_schema(single), _reviewed_series_approval_schema()]}
     from .project_file_source_correction import correction_schema
 
     return {"oneOf": [single, correction_schema()]}
@@ -60,6 +60,25 @@ def _single_series_schema(*, replace: bool) -> dict[str, Any]:
     schema["allOf"] = [{"if": {"properties": {"mode": {"const": "apply"}}},
                         "then": {"required": ["plan_id", "source_sha256"]}}]
     return schema
+
+
+def _grouped_series_schema(single: dict[str, Any]) -> dict[str, Any]:
+    fields = single["properties"]
+    common = ("plot_id", "base_revision", "expected_generation", "source", "archived_source", "sheet", "block_id")
+    axes = ("x_column", "y_column", "sample")
+    curve = closed({**{key: fields[key] for key in (*axes, "label")},
+                    "display": append_curve_display_schema()}, list(axes))
+    guards = project_file_edit_guards_schema()
+    schema = closed({**{key: fields[key] for key in common}, **guards, "mode": {"const": "plan"},
+                     "curves": {"type": "array", "minItems": 1, "maxItems": 32, "items": curve}},
+                    ["mode", "plot_id", "base_revision", "expected_generation", "curves", *guards])
+    return {**schema, "oneOf": single["oneOf"]}
+
+
+def _reviewed_series_approval_schema() -> dict[str, Any]:
+    return closed({"mode": {"enum": ["approve", "lookup", "cancel", "review_preview"]},
+                   "expected_project_id": project_file_edit_guards_schema()["expected_project_id"],
+                   "review_id": {"type": "string", "pattern": "^[a-f0-9]{64}$"}})
 
 
 def _identity(request: dict[str, Any], project_id: str, source_sha256: str) -> str:
@@ -131,7 +150,9 @@ def _patch(request: dict[str, Any], document: dict[str, Any], root: Path,
     sha = snapshot["file_sha256"]
     if request.get("source_sha256", sha) != sha:
         raise EngineError("managed_append_source_changed", "The original table changed after it was planned. Plan against its current bytes.")
-    indices = {request["x_column"], request["y_column"]}
+    grouped = "curves" in request
+    pairs = request["curves"] if grouped else [request]
+    indices = {pair[axis] for pair in pairs for axis in ("x_column", "y_column")}
     candidates = append_source_candidates(snapshot, read_path=sealed)
     block_id = request.get("block_id")
     column_matches = [candidate for candidate in candidates
@@ -161,11 +182,17 @@ def _patch(request: dict[str, Any], document: dict[str, Any], root: Path,
             message += " See block_choices for all matching original blocks and row ranges."
         raise EngineError("managed_append_table_ambiguous", message, action="select_source_columns", **details)
     selection = next(iter(selections.values()))
-    curve = {"sample": request["sample"], "x_column_index": request["x_column"], "y_column_index": request["y_column"],
-             **({"label": request["label"]} if "label" in request else {})}
+    curves = []
+    scientific_curves = []
+    for pair in pairs:
+        curve = {"sample": pair["sample"], "x_column_index": pair["x_column"], "y_column_index": pair["y_column"]}
+        scientific_curves.append(curve)
+        display = {**pair.get("display", {}), **({"label": pair["label"]} if "label" in pair else {})}
+        curves.append({**curve, **({"display": display} if grouped and display else display)})
+    source_key = canonical_json_sha256([document["plot_id"], str(path), sha, selection, scientific_curves]) if grouped else plan_id
     value = {"source": {"path": str(path), "sha256": sha,
-                        "source_id": "raw:added:" + plan_id[:24], "table_selection": selection},
-             "curves": [curve]}
+                        "source_id": "raw:added:" + source_key[:24], "table_selection": selection},
+             "curves": curves}
     change = {"op": "set", "target": [next(iter(targets))], "property": "source.append", "value": value}
     return {"plot_id": document["plot_id"], "base_revision": document["revision"],
             "idempotency_key": "archive-series:" + plan_id, "intent_class": "scientific",
@@ -220,12 +247,19 @@ def add_project_file_series(path: Path, request: dict[str, Any], *, repository: 
 
         return correct_shared_source(path, request, repository=repository, capabilities=capabilities,
                                      backend=backend, decide=decide, apply_private=apply_private_source_patch)
+    if "review_id" in request:
+        from .project_file_correction_review import use_correction_review
+
+        return use_correction_review(path, request, append=True, verify_source=verify_series_source)
+    grouped = "curves" in request
     if "source" in request:
         request = {**request, "source": str(canonical_path(Path(request["source"])))}
     elif "source_sha256" in request and request["source_sha256"] != request["archived_source"]["sha256"]:
         raise EngineError("project_file_series_plan_changed", "Plan again for this exact saved original version.")
     with project_file_figure(path, request["plot_id"], exact_plot_id=True) as (session, opened_owner, before):
         root = opened_owner.attachment.root
+        if grouped and request["expected_project_id"] != session.project_id:
+            raise EngineError("project_file_identity_conflict", "Open the exact project selected for this source review.")
         apply = request["mode"] == "apply"
         if apply:
             plan_id = _identity(request, session.project_id, request["source_sha256"])
@@ -235,7 +269,8 @@ def add_project_file_series(path: Path, request: dict[str, Any], *, repository: 
             if published is not None:
                 return _result("already_saved", session, published, session.opened_generation, replace=replace, saved=True)
         if (before["revision"] != request["base_revision"]
-                or session.opened_generation != request["expected_generation"]):
+                or session.opened_generation != request["expected_generation"]
+                or grouped and RevisionToken.of(before).to_payload() != request["expected_revision"]):
             raise EngineError("project_file_series_revision_conflict", "Reopen the exact figure and plan against its current revision and project generation.",
                               action="inspect_project_file", current_revision=before["revision"],
                               current_generation=session.opened_generation)
@@ -249,6 +284,16 @@ def add_project_file_series(path: Path, request: dict[str, Any], *, repository: 
                 with owner.lease(root), _series_source(session, owner, request) as (literal, sealed):
                     patch, plan_id, sha, selection = _patch(request, before, root, session.project_id, literal, sealed)
                 originals = {(str(literal), sha): sealed} if sealed is not None else None
+                if grouped:
+                    from .project_file_correction_inputs import ReplacementSource
+                    from .project_file_correction_review import stage_correction_review
+
+                    common = _result("needs_review", session, before, session.opened_generation,
+                                     replace=False, saved=False, source_sha256=sha,
+                                     before_revision=RevisionToken.of(before).to_payload())
+                    return stage_correction_review(session, request, common, [(opened_owner, before, patch, None)],
+                        ReplacementSource(literal, sealed or literal, sha, sealed is not None), repository, capabilities,
+                        append=True, backend=backend, decide=decide, apply_private=apply_private_source_patch)
                 if not apply:
                     with scientific_sources(owner, patch, sealed=originals), owner.lease(root):
                         _, diff, _, _ = prepare_current_update(root, before, patch)
