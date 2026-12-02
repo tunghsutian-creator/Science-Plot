@@ -10,9 +10,9 @@ from sciplot_core.studio import preview_veusz_series_revision
 from sciplot_core.studio_core.axis_data_visibility import (
     axis_data_visibility_payload,
 )
-from sciplot_core.studio_core.figure_set_storage import (
-    _commit_studio_figure_set_transaction,
-)
+from sciplot_core.studio_core import preparation_commands
+from sciplot_core.studio_core.preparation_candidate import install_prepared_figure_set
+from sciplot_core.studio_core.figure_set_state import _read_studio_figure_set
 from sciplot_core.studio_core.persistence import (
     atomic_save_veusz_document,
     stage_veusz_document,
@@ -267,7 +267,7 @@ def test_staged_save_reuses_atomic_serialization_without_replacing_target(
 
 
 def test_series_revision_transaction_uses_current_hash_not_generated_hash(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     studio_dir = tmp_path / "project" / "studio"
     studio_dir.mkdir(parents=True)
@@ -306,25 +306,32 @@ def test_series_revision_transaction_uses_current_hash_not_generated_hash(
         ],
     }
 
-    _commit_studio_figure_set_transaction(
-        project_dir=tmp_path / "project",
-        replacements=[
-            {
-                "staged": staged_document,
-                "target": document,
-                "expected_hash": current_hash,
-                "kind": "document",
-            },
-            {
-                "staged": staged_spec,
-                "target": spec,
-                "expected_hash": existing_file_sha256(staged_spec),
-                "kind": "spec",
-            },
-        ],
-        manual_archive_requests=[],
-        registry=registry,
-    )
+    (studio_dir.parent / "plot_request.json").write_text("{}")
+    source_bytes = [staged_document.read_bytes(), staged_spec.read_bytes()]
+    staged_document.unlink()
+    staged_spec.unlink()
+
+    def prepare(candidate, **_options):
+        private_studio = candidate.project_dir / "studio"
+        staged = [private_studio / ".revision.vsz", private_studio / ".revision.spec.json"]
+        for source, data in zip(staged, source_bytes, strict=True):
+            source.write_bytes(data)
+        install_prepared_figure_set(
+            project_dir=candidate.project_dir,
+            replacements=[
+                {"staged": source, "target": private_studio / target.name,
+                 "expected_hash": existing_file_sha256(source), "kind": kind}
+                for source, target, kind in zip(staged, [document, spec], ["document", "spec"], strict=True)
+            ],
+            manual_archive_requests=[],
+            registry=registry,
+        )
+        return {}
+
+    monkeypatch.setattr(preparation_commands, "prepare_studio_candidate", prepare)
+    monkeypatch.setattr(preparation_commands, "audit_studio_candidate", lambda *_: ([], []))
+    preparation_commands.prepare_studio_generation(studio_dir.parent)
+    assert _read_studio_figure_set(studio_dir.parent)["version"] == 1
 
     installed = json.loads(registry_path.read_text(encoding="utf-8"))["figures"][0]
     assert installed["generated_hash"] == generated_hash

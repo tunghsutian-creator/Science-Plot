@@ -28,8 +28,8 @@ from sciplot_core.studio_core.figure_set_state import (
     _read_studio_figure_set,
 )
 from sciplot_core.studio_core.figure_set_prepare import _prepare_studio_figure_set
-from sciplot_core.studio_core.figure_set_storage import (
-    _commit_studio_figure_set_transaction,
+from sciplot_core.studio_core.preparation_candidate import (
+    install_prepared_figure_set, studio_preparation_candidate, StudioPreparationCandidate,
 )
 from sciplot_core.studio_core.figure_registry_geometry import (
     registry_figure_size_mm,
@@ -1005,8 +1005,8 @@ def test_spec_task_mismatch_rolls_back_document_spec_and_registry(
         replacement_calls.append((source, target))
         source.replace(target)
 
-    with pytest.raises(RuntimeError, match="studio_figure_task_mismatch"):
-        _commit_studio_figure_set_transaction(
+    with pytest.raises(RuntimeError, match=r"staged Studio figure .* spec template does not match"):
+        _install_fixture_in_private_candidate(
             project_dir=project_dir,
             replacements=[
                 {
@@ -1056,7 +1056,7 @@ def test_post_replace_failure_restores_prior_figure_set_member(
         raise OSError("failure after replacement")
 
     with pytest.raises(OSError, match="failure after replacement"):
-        _commit_studio_figure_set_transaction(
+        _install_fixture_in_private_candidate(
             project_dir=project_dir,
             replacements=[
                 {
@@ -1080,7 +1080,7 @@ def test_post_replace_failure_restores_prior_figure_set_member(
 
 
 def test_post_registry_replace_failure_restores_prior_registry(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     project_dir = tmp_path / "project"
     studio_dir = project_dir / "studio"
@@ -1097,14 +1097,18 @@ def test_post_registry_replace_failure_restores_prior_registry(
     )
     prior_bytes = registry_path.read_bytes()
 
-    def replace_then_fail(source: Path, destination: Path) -> None:
-        assert destination.name == registry_path.name
-        assert not destination.is_relative_to(project_dir)
-        source.replace(destination)
-        raise OSError("failure after registry replacement")
+    original = StudioPreparationCandidate.write_member
+
+    def fail_registry(self, relative, data, *, mode=0o644):
+        original(self, relative, data, mode=mode)
+        if relative == "studio/figure_set.json":
+            assert self.project_dir != project_dir
+            raise OSError("failure after registry replacement")
+
+    monkeypatch.setattr(StudioPreparationCandidate, "write_member", fail_registry)
 
     with pytest.raises(OSError, match="failure after registry replacement"):
-        _commit_studio_figure_set_transaction(
+        _install_fixture_in_private_candidate(
             project_dir=project_dir,
             replacements=[],
             manual_archive_requests=[],
@@ -1114,7 +1118,7 @@ def test_post_registry_replace_failure_restores_prior_registry(
                 "figures": [],
                 "generation": "replacement",
             },
-            path_replacer=replace_then_fail,
+            path_replacer=None,
         )
 
     assert registry_path.read_bytes() == prior_bytes
@@ -1130,7 +1134,6 @@ def test_transaction_rejects_symlink_target_before_first_replacement(
     external = tmp_path / "external-document.vsz"
     external.write_bytes(b"external-prior-document")
     target = studio_dir / "document.vsz"
-    target.symlink_to(external)
     staged = studio_dir / ".staged-document.vsz"
     staged.write_bytes(b"replacement-document")
     replacement_calls: list[tuple[Path, Path]] = []
@@ -1139,8 +1142,8 @@ def test_transaction_rejects_symlink_target_before_first_replacement(
         replacement_calls.append((source, destination))
         source.replace(destination)
 
-    with pytest.raises(RuntimeError, match="symbolic link"):
-        _commit_studio_figure_set_transaction(
+    with pytest.raises(ProjectConflict, match="active or foreign members"):
+        _install_fixture_in_private_candidate(
             project_dir=project_dir,
             replacements=[
                 {
@@ -1152,15 +1155,47 @@ def test_transaction_rejects_symlink_target_before_first_replacement(
             ],
             manual_archive_requests=[],
             registry=None,
-            path_replacer=replace_path,
+            path_replacer=replace_path, private_alias=(target, external),
         )
 
     assert replacement_calls == []
-    assert target.is_symlink()
-    assert target.resolve() == external.resolve()
+    assert not target.exists()
     assert external.read_bytes() == b"external-prior-document"
     assert not staged.exists()
     assert not list(studio_dir.glob(".sciplot-figure-set-transaction-*"))
+
+
+def _relocate_fixture_registry(registry, active: Path, private: Path):
+    payload = json.dumps(registry).replace(str(active), str(private))
+    return json.loads(payload)
+
+
+def _install_fixture_in_private_candidate(
+    *, project_dir, replacements, manual_archive_requests, registry, path_replacer,
+    private_alias=None,
+):
+    staged = {Path(item["staged"]).name: Path(item["staged"]).read_bytes() for item in replacements}
+    for item in replacements:
+        Path(item["staged"]).unlink()
+
+    store = FileProjectStore(project_dir)
+    with studio_preparation_candidate(store) as candidate:
+        private_replacements = []
+        for item in replacements:
+            target = candidate.project_dir / Path(item["target"]).relative_to(project_dir)
+            source = target.with_name(Path(item["staged"]).name)
+            source.parent.mkdir(parents=True, exist_ok=True)
+            source.write_bytes(staged[source.name])
+            private_replacements.append({**item, "target": target, "staged": source})
+        if private_alias is not None:
+            active, value = private_alias
+            (candidate.project_dir / active.relative_to(project_dir)).symlink_to(value)
+        install_prepared_figure_set(
+            project_dir=candidate.project_dir, replacements=private_replacements,
+            manual_archive_requests=manual_archive_requests, registry=(
+                _relocate_fixture_registry(registry, project_dir, candidate.project_dir)
+                if registry is not None else None), path_replacer=path_replacer,
+        )
 
 
 def _sha256(path: Path) -> str:

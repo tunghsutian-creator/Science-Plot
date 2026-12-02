@@ -40,7 +40,7 @@ from sciplot_core.studio_core.figure_set_state import (
 )
 
 from sciplot_core.studio_core.preparation_candidate import (
-    install_prepared_figure_set as _commit_studio_figure_set_transaction,
+    install_prepared_figure_set,
     require_preparation_candidate,
 )
 from sciplot_core.studio_core.figure_set_registry import (
@@ -139,7 +139,7 @@ def _prepare_studio_figure_set(
             }
         )
     if not queue:
-        _commit_studio_figure_set_transaction(
+        install_prepared_figure_set(
             project_dir=project_dir,
             replacements=replacements,
             manual_archive_requests=manual_archive_requests,
@@ -341,7 +341,7 @@ def _prepare_studio_figure_set(
         entries=entries,
         resolved_plan=resolved_plan,
     )
-    _commit_studio_figure_set_transaction(
+    install_prepared_figure_set(
         project_dir=project_dir,
         replacements=replacements,
         manual_archive_requests=manual_archive_requests,
