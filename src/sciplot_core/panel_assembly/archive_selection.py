@@ -45,6 +45,11 @@ def stale_figure_issue(panel_id: str, bound: dict[str, Any], current: dict[str, 
                        if current["presentation_hash"] != bound["presentation_hash"] else "revision")}
 
 
+def bound_revision_token(document: dict[str, Any], binding: dict[str, Any]) -> RevisionToken:
+    return RevisionToken.from_payload({**{key: value for key, value in binding.items() if key != "project_id"},
+                                       "authority": RevisionToken.of(document).authority.value})
+
+
 class PageFigureReader:
     """Deduplicate selected physical figure members only within this held session."""
 
@@ -70,23 +75,27 @@ class PageFigureReader:
 
     def _saved(self, current: PanelWitness, bound: dict[str, Any]) -> PanelWitness:
         head = current.envelope["document"]
-        token = RevisionToken.from_payload({**{key: value for key, value in bound.items() if key != "project_id"},
-                                            "authority": RevisionToken.of(head).authority.value})
+        token = bound_revision_token(head, bound)
         if token not in self.historical:
             envelope = observe_project_file_revision(self.session, current.owner, head,
                 expected_project_id=bound["project_id"], expected_revision=token)
-            binding = envelope["binding"]
-            ir = Path(binding["ir_path"])
-            expected = current.owner.attachment.cache / "state" / "ir" / (binding["ir_hash"] + ".json")
-            if self._members is None:
-                self._members = self.session.opened_member_hashes()
-            ir_sha = self._members.get(ir.relative_to(self.session.store.root / STORE).as_posix()) if ir == expected else None
-            if ir_sha is None:
-                raise EngineError("assembly_archive_saved_ir_unavailable", "The saved figure has no retained PlotIR.")
-            data = capture_plot_data(ir, sha256=ir_sha, expected={"ir_hash": binding["ir_hash"],
-                "scientific_hash": token.scientific_hash, "presentation_hash": token.presentation_hash})
-            self.historical[token] = PanelWitness(current.owner, envelope, data.ir, ir_sha)
+            self.historical[token] = self.retained_witness(current.owner, envelope, token)
         return self.historical[token]
+
+    def retained_witness(self, owner: AttachedProjectRepository, envelope: dict[str, Any],
+                         token: RevisionToken) -> PanelWitness:
+        """Authenticate retained native input for an already verified revision envelope."""
+        binding = envelope["binding"]
+        ir = Path(binding["ir_path"])
+        expected = owner.attachment.cache / "state" / "ir" / (binding["ir_hash"] + ".json")
+        if self._members is None:
+            self._members = self.session.opened_member_hashes()
+        ir_sha = self._members.get(ir.relative_to(self.session.store.root / STORE).as_posix()) if ir == expected else None
+        if ir_sha is None:
+            raise EngineError("assembly_archive_saved_ir_unavailable", "The saved figure has no retained PlotIR.")
+        data = capture_plot_data(ir, sha256=ir_sha, expected={"ir_hash": binding["ir_hash"],
+            "scientific_hash": token.scientific_hash, "presentation_hash": token.presentation_hash})
+        return PanelWitness(owner, envelope, data.ir, ir_sha)
 
     def figures(self, panels: list[dict[str, Any]], policy: str = CURRENT) -> tuple[
         dict[str, PanelWitness], list[dict[str, Any]],
