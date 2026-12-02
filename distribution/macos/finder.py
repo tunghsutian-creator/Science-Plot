@@ -106,7 +106,8 @@ def main() -> int:
         try:
             from sciplot_core.plot_editor import PlotEditor
 
-            window = PlotEditor(path, socket_path=None, timeout=600, figure_id=observed["plot_id"] if observed else None)
+            selection = {"figure_id": observed["plot_id"]} if observed is not None else {}
+            window = PlotEditor(path, socket_path=None, timeout=600, **selection)
         except EngineError as error:
             if error.reason_code == "path_not_found":
                 detail = "找不到项目文件或保存的项目内容。如果文件已移动，请从新位置重新打开。"
