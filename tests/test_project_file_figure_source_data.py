@@ -1,4 +1,4 @@
-"""An isolated archived figure can deliver native PDF and only its traced points."""
+"""An isolated archived figure can deliver exact native files and only its traced points."""
 
 import csv
 import json
@@ -19,15 +19,17 @@ def test_source_data_is_one_closed_standalone_pdf_bundle():
     archive = Draft202012Validator(figure_handoff_schema())
     folder = Draft202012Validator(figure_handoff_schema(standalone=False))
     selection = {"output_dir": "/unused/transient", "plot_id": "plot:1", "revision": 0}
-    assert archive.is_valid({**selection, "formats": ["pdf", "source_data"]})
-    assert not folder.is_valid({**selection, "formats": ["pdf", "source_data"]})
-    for formats in (["source_data"], ["tiff_300", "source_data"], ["pdf", "tiff_300", "source_data"]):
+    for formats in (["pdf", "source_data"], ["pdf", "tiff_300", "source_data"]):
+        assert archive.is_valid({**selection, "formats": formats})
+        assert not folder.is_valid({**selection, "formats": formats})
+    for formats in (["source_data"], ["tiff_300", "source_data"], ["pdf", "source_data", "tiff_300"],
+                    ["pdf", "tiff_300", "source_data", "plotted_csv"], ["pdf", "source_data", "source_data"]):
         assert not archive.is_valid({**selection, "formats": formats})
     assert all(archive.is_valid({**selection, "formats": [fmt]}) for fmt in ("pdf", "plotted_csv", "tiff_300"))
 
 
 @pytest.mark.comprehensive
-def test_exact_native_pdf_and_selected_hidden_workbook_rows_through_cli_and_mcp(tmp_path, capfd):
+def test_exact_native_pdf_and_selected_hidden_workbook_rows_through_cli_and_mcp(tmp_path, capfd, monkeypatch):
     import anyio
     import pymupdf
     from mcp import Client
@@ -39,6 +41,7 @@ def test_exact_native_pdf_and_selected_hidden_workbook_rows_through_cli_and_mcp(
     from sciplot_core.cli import main
     from sciplot_core.panel_assembly.schema import ARCHIVE_FIGURE_FIELDS
     from sciplot_core.plot_protocol.paths import read_owner
+    from sciplot_core.plot_backends.managed import ManagedVeuszCompiler
 
     def cli(*args, expected=0):
         status = main([*map(str, args), "--json"])
@@ -105,8 +108,23 @@ def test_exact_native_pdf_and_selected_hidden_workbook_rows_through_cli_and_mcp(
     before_pages = cli("compose", "archive-list", moved)
     assert before_pages["pages"] == []
     selected = cli(*args(ftir, tmp_path / "FTIR evidence"), "--source-data")
-    legacy = cli(*args(ftir, tmp_path / "native-only"), "--tiff")
-    plotted = cli(*args(ftir, tmp_path / "plotted columns"), "--plotted-csv")
+    run = ManagedVeuszCompiler._run
+    events = []
+
+    def observe(self, arguments):
+        events.append(arguments[0])
+        return run(self, arguments)
+
+    with monkeypatch.context() as record:
+        record.setattr(ManagedVeuszCompiler, "_run", observe)
+        legacy = cli(*args(ftir, tmp_path / "native-only"), "--tiff")
+        original_calls = tuple(events)
+        events.clear()
+        grouped = cli(*args(ftir, tmp_path / "three verified formats"), "--source-data", "--tiff")
+        assert tuple(events) == original_calls == ("compile-plot-ir", "inspect-plot-ir", "export-document")
+        events.clear()
+        plotted = cli(*args(ftir, tmp_path / "plotted columns"), "--plotted-csv")
+        assert events == [] and plotted["data_authority"] == "sealed_plot_ir"
     assert len(plotted["exports"]) == 2
     for data in plotted["exports"]:
         with Path(data["path"]).open(newline="") as handle:
@@ -120,9 +138,9 @@ def test_exact_native_pdf_and_selected_hidden_workbook_rows_through_cli_and_mcp(
     old_output = cli(*args(ftir, tmp_path / "FTIR evidence"), "--source-data", expected=1)
     assert old_output["reason_code"] == "figure_handoff_destination_exists"
 
-    def delivered(receipt):
+    def delivered(receipt, *, tiff=False):
         by_format = {item["format"]: Path(item["path"]) for item in receipt["exports"]}
-        assert set(by_format) == {"pdf", "source_data"}
+        assert set(by_format) == ({"pdf", "source_data", "tiff_300"} if tiff else {"pdf", "source_data"})
         assert set(Path(receipt["output_dir"]).iterdir()) == set(by_format.values())
         assert all(file_sha256(Path(row["path"])) == row["sha256"] for row in receipt["exports"])
         with by_format["source_data"].open(newline="") as handle:
@@ -136,6 +154,8 @@ def test_exact_native_pdf_and_selected_hidden_workbook_rows_through_cli_and_mcp(
         return by_format, rows
 
     files, rows = delivered(selected)
+    grouped_files, grouped_rows = delivered(grouped, tiff=True)
+    assert grouped_rows == [{**row, "pdf_sha256": grouped["pdf_sha256"]} for row in rows]
     assert len(rows) == 12 and {row["sample"] for row in rows} == {"E3", "E2"}
     assert {row["row_0"] for row in rows} == {"3", "4", "5"} and {row["column_0"] for row in rows} == {"0", "1", "2", "3"}
     assert {row["source_sha256"] for row in rows} == {workbook_sha}
@@ -151,8 +171,15 @@ def test_exact_native_pdf_and_selected_hidden_workbook_rows_through_cli_and_mcp(
         doc_text = ap.get_text()
         assert ap.get_drawings() and "Wavenumber" in doc_text
         pdf_objects = b" ".join((actual.xref_stream(xref) or b"") for xref in range(1, actual.xref_length()))
-    with Image.open(old["tiff_300"]) as tiff:
-        assert tiff.size == (708, 649) and tiff.info["dpi"] == (300., 300.)
+    with pymupdf.open(grouped_files["pdf"]) as actual, pymupdf.open(old["pdf"]) as reference:
+        ap, rp = actual[0], reference[0]
+        assert ap.rect == rp.rect and ap.get_drawings() == rp.get_drawings() and not ap.get_images()
+        assert ap.get_text() == rp.get_text() and ap.get_pixmap().samples == rp.get_pixmap().samples
+        assert not actual.embfile_names()
+    with Image.open(old["tiff_300"]) as tiff, Image.open(grouped_files["tiff_300"]) as grouped_tiff:
+        assert tiff.size == grouped_tiff.size == (708, 649)
+        assert tiff.info["dpi"] == grouped_tiff.info["dpi"] == (300., 300.)
+        assert tiff.tobytes() == grouped_tiff.tobytes()
     output = files["source_data"].read_text() + doc_text
     for marker in ("UNPUBLISHED-HOST-LOCATION", "instrument-original.xlsx", "UNRELEASED", "91873451", "81539417"):
         assert marker not in output and marker.encode() not in pdf_objects
@@ -184,7 +211,7 @@ def test_exact_native_pdf_and_selected_hidden_workbook_rows_through_cli_and_mcp(
             reply = await client.call_tool("sciplot_plot_export", {"plot": str(moved), "handoff": {
                 "output_dir": str(destination), "plot_id": cooling["plot_id"], "revision": cooling["revision"],
                 "expected_project_id": cooling["project_id"], "expected_revision": cooling["revision_token"],
-                "formats": ["pdf", "source_data"]}})
+                "formats": ["pdf", "tiff_300", "source_data"]}})
             assert not reply.is_error, reply.structured_content
             return reply.structured_content
 
@@ -195,7 +222,9 @@ def test_exact_native_pdf_and_selected_hidden_workbook_rows_through_cli_and_mcp(
         finally:
             if socket.exists():
                 os.kill(read_owner(socket)["pid"], signal.SIGTERM)
-    _, cooling_rows = delivered(result)
+    cooling_files, cooling_rows = delivered(result, tiff=True)
+    with Image.open(cooling_files["tiff_300"]) as tiff:
+        assert tiff.size == (708, 649) and tiff.info["dpi"] == (300., 300.)
     assert [float(row["raw_value"]) for row in cooling_rows if row["quantity"] == "x"] == [66, 61, 61, 53]
     assert [row["raw_value"] for row in cooling_rows if row["quantity"] == "y"] == ["-0.025", "0.008", "", "-0.016"]
     assert moved.read_bytes() == frozen and not list(tmp_path.glob(".sciplot-figure-*"))
@@ -207,7 +236,9 @@ def test_historical_source_data_receipt_and_no_partial_publish_on_drift_or_outpu
     from shutil import copy2
 
     from sciplot_core.cli import main
+    from sciplot_core.native_process import NativeRuntimeChanged
     from sciplot_core.panel_assembly import archive_source_data
+    from sciplot_core.plot_backends.managed import ManagedVeuszCompiler
     from sciplot_core.plot_engine.service import PlotService
     from sciplot_core.project_lifecycle import figure_handoff
     from sciplot_core.project_lifecycle.errors import EngineError
@@ -241,10 +272,11 @@ def test_historical_source_data_receipt_and_no_partial_publish_on_drift_or_outpu
     source.unlink()
     unchanged = archive.read_bytes()
     previous = cli("plot", "export", archive, "--saved-receipt", store("r1.json", saved[0]),
-                   "--source-data", "--output-dir", tmp_path / "confirmed old figure", "--direct")
+                   "--source-data", "--tiff", "--output-dir", tmp_path / "confirmed old figure", "--direct")
     assert previous["saved_revision"] and previous["revision"] == 1 and previous["current_revision"] == 2
     assert previous["revision_token"] == saved[0]["revision_token"]
-    with Path(previous["exports"][1]["path"]).open(newline="") as handle:
+    assert [record["format"] for record in previous["exports"]] == ["pdf", "tiff_300", "source_data"]
+    with Path(previous["exports"][-1]["path"]).open(newline="") as handle:
         old_points = list(csv.DictReader(handle))
     assert {row["series_label"] for row in old_points} == {"First reviewed label"}
     assert {row["plot_revision"] for row in old_points} == {"1"} and len(old_points) == 6
@@ -252,13 +284,13 @@ def test_historical_source_data_receipt_and_no_partial_publish_on_drift_or_outpu
 
     current = saved[1]
     handoff = {"plot_id": plot_id, "revision": 2, "expected_project_id": current["project_id"],
-               "expected_revision": current["revision_token"], "formats": ["pdf", "source_data"]}
+               "expected_revision": current["revision_token"], "formats": ["pdf", "tiff_300", "source_data"]}
     original_write = archive_source_data.write_figure_source_data
     real_install = figure_handoff.install_new_delivery
 
-    def both_staged(path):
+    def all_staged(path):
         items = {file.name for file in path.parent.iterdir()}
-        assert items == {"document.pdf", "Source Data.csv"} and path.is_file()
+        assert items == {"document.pdf", "document_300dpi.tiff", "Source Data.csv"} and path.is_file()
 
     with closing(PlotService()) as service:
         def export(destination, changes=None):
@@ -272,7 +304,7 @@ def test_historical_source_data_receipt_and_no_partial_publish_on_drift_or_outpu
 
         def csv_failure(path, digest, **kwargs):
             original_write(path, digest, **kwargs)
-            both_staged(path)
+            all_staged(path)
             raise EngineError("figure_handoff_source_data_unready", "Synthetic late source evidence failure.")
 
         with monkeypatch.context() as inject:
@@ -281,12 +313,51 @@ def test_historical_source_data_receipt_and_no_partial_publish_on_drift_or_outpu
                 export(partial)
         assert failed.value.reason_code == "figure_handoff_source_data_unready" and not partial.exists()
 
+        changed_csv = tmp_path / "modified staged evidence"
+        publication = figure_handoff._publication
+        staged_csv = None
+
+        def observe_csv(path, digest, **kwargs):
+            nonlocal staged_csv
+            count = original_write(path, digest, **kwargs)
+            staged_csv = path
+            return count
+
+        def change_after_sealing(*args, **kwargs):
+            value = publication(*args, **kwargs)
+            if staged_csv is not None:
+                staged_csv.write_text("not the sealed source evidence")
+            return value
+
+        with monkeypatch.context() as inject:
+            inject.setattr(archive_source_data, "write_figure_source_data", observe_csv)
+            inject.setattr(figure_handoff, "_publication", change_after_sealing)
+            with pytest.raises(EngineError) as changed_evidence:
+                export(changed_csv)
+        assert changed_evidence.value.reason_code == "figure_handoff_publication_changed" and not changed_csv.exists()
+
+        expired_native = tmp_path / "invalid runtime proof"
+        run = ManagedVeuszCompiler._run
+
+        def expires_after_physical_render(compiler, arguments):
+            value = run(compiler, arguments)
+            if arguments[0] == "export-document":
+                assert {record["format"] for record in value["exports"]} == {"pdf", "tiff_300"}
+                raise NativeRuntimeChanged("The native runtime changed before accepting its response.")
+            return value
+
+        with monkeypatch.context() as inject:
+            inject.setattr(ManagedVeuszCompiler, "_run", expires_after_physical_render)
+            with pytest.raises(NativeRuntimeChanged):
+                export(expired_native)
+        assert not expired_native.exists()
+
         occupied = tmp_path / "competitor"
         winner = occupied / "Other output.txt"
 
         def install_collision(staged, destination):
             assert destination == occupied
-            both_staged(staged / "Source Data.csv")
+            all_staged(staged / "Source Data.csv")
             destination.mkdir()
             winner.write_bytes(b"owned by concurrent request")
             return real_install(staged, destination)
@@ -306,7 +377,7 @@ def test_historical_source_data_receipt_and_no_partial_publish_on_drift_or_outpu
 
         def project_drift(path, digest, **kwargs):
             count = original_write(path, digest, **kwargs)
-            both_staged(path)
+            all_staged(path)
             clone.replace(archive)
             return count
 

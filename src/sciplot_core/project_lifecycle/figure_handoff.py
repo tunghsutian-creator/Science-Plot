@@ -20,7 +20,7 @@ from sciplot_core.plot_document.validation import validate_wire
 from sciplot_core.plot_engine.backend import PlotBackend
 from sciplot_core.plot_engine.current import require_current
 from sciplot_core.plot_engine.export_status import sealed_publication, verify_publication
-from sciplot_core.plot_engine.managed_delivery_data import capture_plot_data, plotted_dataset_csvs
+from sciplot_core.plot_engine.managed_delivery_data import PlotData, capture_plot_data, plotted_dataset_csvs
 from sciplot_core.plot_ir.figure_document import is_figure
 from sciplot_core.project_store.source_resolver import ProjectSourceResolver
 from sciplot_core.studio_core.source_update_files import reject_symlink_path
@@ -36,14 +36,6 @@ class FigureInstall(TypedDict):
     directory_identity: list[int]
     revision_token: dict[str, Any]
     result: dict[str, Any]
-
-
-@dataclass(frozen=True)
-class FigureSourceData:
-    """Standalone source evidence that must accompany the selected PDF installation."""
-
-    write: Callable[[Path, str], int]
-    confirm_archive: Callable[[], None]
 
 
 @dataclass(frozen=True)
@@ -86,7 +78,9 @@ def _installed_matches(out: Path, token: RevisionToken, result: dict[str, Any], 
 def _publication(root: Path, out: Path, request: dict[str, Any],
                  backend: PlotBackend, *, cold_export: bool = False,
                  private_publication: dict[str, Any] | None = None,
-                 selected_revision: RevisionToken | None = None) -> tuple[RevisionToken, list[dict[str, str]] | _PlottedSeal | _EditableSeal]:
+                 selected_revision: RevisionToken | None = None,
+                 plotted: bool = False,
+                 sealed_data_only: bool = False) -> tuple[RevisionToken, list[dict[str, str]] | _EditableSeal, _PlottedSeal | None]:
     with project_query(root):
         if not has_head(root):
             raise EngineError("figure_handoff_managed_required", "Select an exact current Managed v2 plot.")
@@ -108,6 +102,9 @@ def _publication(root: Path, out: Path, request: dict[str, Any],
             protected.append(resolver.store.root)
         if any(out.is_relative_to(canonical_path(path)) for path in protected):
             raise EngineError("figure_handoff_output_overlap", "Choose a new directory outside the original project, sources and artifacts.")
+        if sealed_data_only:
+            # The standalone data owner checked the exact source and archived IR without the renderer.
+            return token, [], None
         require_current(backend, binding)
         if (selected_revision is not None and private_publication is None
                 or cold_export and not exists(root / "export-cache.json")):
@@ -116,14 +113,16 @@ def _publication(root: Path, out: Path, request: dict[str, Any],
                        else sealed_publication(root, head)) or {}
         if publication.get("ready_to_use") is True:
             if request["formats"] == ["editable_vsz"]:
-                return token, _EditableSeal(Path(binding["document"]), publication["document_sha256"])
-            if request["formats"] == ["plotted_csv"]:
-                samples = {identifier: mapping["sample"] for identifier, mapping in document["scientific"]["mappings"].items()
-                           if "sample" in mapping}
-                return token, _PlottedSeal(Path(binding["ir_path"]), publication["ir_hash"], publication["ir_sha256"], samples)
-            records = [entry for entry in publication["exports"] if entry["format"] in request["formats"]]
-            if len(records) == len(request["formats"]) and {entry["format"] for entry in records} == set(request["formats"]):
-                return token, records
+                return token, _EditableSeal(Path(binding["document"]), publication["document_sha256"]), None
+            physical = set(request["formats"]) - {"plotted_csv"}
+            records = [entry for entry in publication["exports"] if entry["format"] in physical]
+            if len(records) == len(physical) and {entry["format"] for entry in records} == physical:
+                data = None
+                if plotted or request["formats"] == ["plotted_csv"]:
+                    samples = {identifier: mapping["sample"] for identifier, mapping in document["scientific"]["mappings"].items()
+                               if "sample" in mapping}
+                    data = _PlottedSeal(Path(binding["ir_path"]), publication["ir_hash"], publication["ir_sha256"], samples)
+                return token, records, data
             if cold_export:
                 raise EngineError("figure_handoff_format_missing", "The current publication does not include every selected format.")
         raise EngineError("figure_handoff_publication_unready", "Finish the existing plot export first; this handoff does not rebuild a publication.",
@@ -173,109 +172,127 @@ def _render_missing_formats(root: Path, backend: PlotBackend, request: dict[str,
         return _supplement_publication(exported, missing, existing)
 
 
-def handoff_figure(root: Path, request: dict[str, Any], backend: PlotBackend, *,
-                   before_install: Callable[[FigureInstall], None] | None = None,
-                   installed: FigureInstall | None = None,
-                   rebuild_missing: Callable[[str], bool] | None = None,
-                   render_missing_formats: bool = False,
-                   selected_revision: RevisionToken | None = None,
-                   source_data: FigureSourceData | None = None) -> dict[str, Any]:
-    """Install a new visible delivery, or only verify one task's frozen installation."""
-    with ExitStack() as cleanup:
-        return _handoff_figure(root, request, backend, before_install=before_install, installed=installed,
-                               rebuild_missing=rebuild_missing, render_missing_formats=render_missing_formats,
-                               selected_revision=selected_revision, cleanup=cleanup, source_data=source_data)
-
-
-def _handoff_figure(root: Path, request: dict[str, Any], backend: PlotBackend, *,
-                    before_install: Callable[[FigureInstall], None] | None, installed: FigureInstall | None,
-                    rebuild_missing: Callable[[str], bool] | None, render_missing_formats: bool,
-                    selected_revision: RevisionToken | None, cleanup: ExitStack,
-                    source_data: FigureSourceData | None) -> dict[str, Any]:
+def _handoff_location(request: dict[str, Any], *, allow_existing: bool) -> Path:
     validate_wire(request, figure_handoff_schema(standalone=False), code="figure_handoff_invalid_request")
-    if source_data is not None and (request["formats"] != ["pdf"] or installed is not None):
-        raise EngineError("figure_handoff_invalid_request", "Selected Source Data requires a new paired PDF delivery.")
     if type(request["revision"]) is not int:
         raise EngineError("figure_handoff_invalid_request", "Use the integer revision from plot describe.")
     try:
         out = require_data_destination(canonical_path(Path(request["output_dir"])))
     except (OSError, ValueError) as exc:
         raise EngineError("figure_handoff_invalid_destination", str(exc)) from exc
-    if installed is None and out.exists():
+    if not allow_existing and out.exists():
         raise EngineError("figure_handoff_destination_exists", "Choose a new output directory; nothing was replaced.")
     if not out.parent.is_dir():
         raise EngineError("figure_handoff_invalid_destination", "The parent directory must already exist.")
-    render_missing_formats = (render_missing_formats and installed is None
-                              and set(request["formats"]) <= {"pdf", "tiff_300"})
-    private_publication = None
+    return out
+
+
+def handoff_figure(root: Path, request: dict[str, Any], backend: PlotBackend, *,
+                   before_install: Callable[[FigureInstall], None] | None = None,
+                   installed: FigureInstall | None = None,
+                   rebuild_missing: Callable[[str], bool] | None = None,
+                   render_missing_formats: bool = False,
+                   selected_revision: RevisionToken | None = None,
+                   source_data: Callable[[Path, str], int] | None = None,
+                   plotted_data: Callable[[], PlotData | None] | None = None,
+                   confirm_archive: Callable[[], None] | None = None,
+                   stage: Path | None = None,
+                   name_for: Callable[[str, str], str] | None = None) -> dict[str, Any]:
+    """Prepare in the caller's private stage, or install one direct delivery."""
+    out = _handoff_location(request, allow_existing=installed is not None)
+    if source_data is not None and ("pdf" not in request["formats"] or installed is not None):
+        raise EngineError("figure_handoff_invalid_request", "Selected Source Data requires a new paired PDF delivery.")
     try:
-        token, evidence = _publication(root, out, request, backend,
-                                       cold_export=rebuild_missing is not None or render_missing_formats,
-                                       selected_revision=selected_revision)
-    except EngineError as exc:
-        if render_missing_formats and exc.reason_code in {"figure_handoff_cache_missing", "figure_handoff_format_missing"}:
-            temporary = Path(cleanup.enter_context(TemporaryDirectory(prefix=".sciplot-render-", dir=out.parent)))
-            private_publication = _render_missing_formats(root, backend, request, temporary,
-                extend=exc.reason_code == "figure_handoff_format_missing", selected_revision=selected_revision)
-            token, evidence = _publication(root, out, request, backend, private_publication=private_publication,
-                                           selected_revision=selected_revision)
-        elif (rebuild_missing is not None and exc.reason_code in {
-                "figure_handoff_cache_missing", "figure_handoff_format_missing", "figure_handoff_publication_unready"}
-                and rebuild_missing(exc.reason_code)):
-            token, evidence = _publication(root, out, request, backend)
-        else:
-            raise
-    result = {"kind": "sciplot_figure_handoff", "version": 1, "status": "exported", "ready_to_use": True,
-              "plot": str(root), "plot_id": token.plot_id, "revision": token.revision, "output_dir": str(out)}
-    if isinstance(evidence, list):
-        result["exports"] = [{**record, "path": str(out / Path(record["path"]).name)} for record in evidence]
-    if installed is not None:
-        if isinstance(evidence, list) and _installed_matches(Path(request["output_dir"]), token, result, installed):
-            return result
-        raise EngineError("figure_handoff_install_changed", "The task's selected-file delivery is missing, changed or not its own; nothing was replaced.")
-    try:
-        with TemporaryDirectory(prefix=".sciplot-figure-", dir=out.parent) as staging_directory:
-            staged = Path(staging_directory) / "figure"
-            staged.mkdir()
-            if isinstance(evidence, _PlottedSeal):
-                data = capture_plot_data(evidence.ir_path, sha256=evidence.ir_sha256,
-                    expected={"ir_hash": evidence.ir_hash, "scientific_hash": token.scientific_hash,
-                              "presentation_hash": token.presentation_hash})
-                files = plotted_dataset_csvs(data, staged, evidence.samples)
-                result.update(exports=[{**file, "path": str(out / file["path"])} for file in files],
-                              ir_hash=evidence.ir_hash, ir_sha256=evidence.ir_sha256,
-                              scientific_hash=token.scientific_hash, presentation_hash=token.presentation_hash,
-                              coordinate_space="scientific_layer_inputs")
-            elif isinstance(evidence, _EditableSeal):
-                name = "figure.vsz"
+        with ExitStack() as cleanup:
+            work = None
+            if stage is None and installed is None:
+                work = Path(cleanup.enter_context(TemporaryDirectory(prefix=".sciplot-figure-", dir=out.parent)))
+                stage = work / "figure"
+                stage.mkdir()
+            stage_root = work if work is not None else out.parent
+            data = plotted_data() if plotted_data is not None else None
+            render_missing_formats = (render_missing_formats and installed is None
+                                      and set(request["formats"]) <= {"pdf", "tiff_300"})
+            publication = None
+            data_only = data is not None and request["formats"] == ["plotted_csv"]
+
+            def selected(*, cold_export: bool = False):
+                return _publication(root, out, request, backend, cold_export=cold_export,
+                                    private_publication=publication, selected_revision=selected_revision,
+                                    plotted=plotted_data is not None and data is None, sealed_data_only=data_only)
+
+            try:
+                token, evidence, plotted = selected(cold_export=rebuild_missing is not None or render_missing_formats)
+            except EngineError as exc:
+                if render_missing_formats and exc.reason_code in {"figure_handoff_cache_missing", "figure_handoff_format_missing"}:
+                    temporary = Path(cleanup.enter_context(TemporaryDirectory(prefix=".sciplot-render-", dir=stage_root)))
+                    publication = _render_missing_formats(root, backend, request, temporary,
+                        extend=exc.reason_code == "figure_handoff_format_missing", selected_revision=selected_revision)
+                elif not (rebuild_missing is not None and exc.reason_code in {
+                        "figure_handoff_cache_missing", "figure_handoff_format_missing", "figure_handoff_publication_unready"}
+                        and rebuild_missing(exc.reason_code)):
+                    raise
+                token, evidence, plotted = selected()
+            result = {"kind": "sciplot_figure_handoff", "version": 1, "status": "exported", "ready_to_use": True,
+                      "plot": str(root), "plot_id": token.plot_id, "revision": token.revision, "output_dir": str(out)}
+            if installed is not None:
+                if isinstance(evidence, list) and plotted is None:
+                    result["exports"] = [{**record, "path": str(out / Path(record["path"]).name)} for record in evidence]
+                    if _installed_matches(Path(request["output_dir"]), token, result, installed):
+                        return result
+                raise EngineError("figure_handoff_install_changed", "The task's selected-file delivery is missing, changed or not its own; nothing was replaced.")
+            if isinstance(evidence, _EditableSeal):
                 portable = native_snapshot.stage_standalone_native(
-                    evidence.document, staged / name, Path(staging_directory) / "native-save", original_sha256=evidence.sha256)
-                result.update(exports=[{"format": "editable_vsz", "path": str(out / name),
+                    evidence.document, stage / "figure.vsz", stage_root / "native-save", original_sha256=evidence.sha256)
+                result.update(exports=[{"format": "editable_vsz", "path": str(out / "figure.vsz"),
                                         "sha256": portable["portable_sha256"]}],
                               mode="independent_native_snapshot", managed_project_included=False,
                               native_state_sha256=portable["native_state_sha256"],
                               scientific_hash=token.scientific_hash, presentation_hash=token.presentation_hash)
             else:
+                result["exports"] = []
                 for record in evidence:
                     source = Path(record["path"])
-                    native_snapshot.copy_sealed_file(source, staged / source.name, record["sha256"])
+                    name = name_for(record["format"], source.name) if name_for is not None else source.name
+                    native_snapshot.copy_sealed_file(source, stage / name, record["sha256"])
+                    result["exports"].append({**record, "path": str(out / name)})
+            if plotted is not None:
+                data = capture_plot_data(plotted.ir_path, sha256=plotted.ir_sha256,
+                    expected={"ir_hash": plotted.ir_hash, "scientific_hash": token.scientific_hash,
+                              "presentation_hash": token.presentation_hash})
+                samples = plotted.samples
+            elif data is not None:
+                with project_query(root):
+                    mappings = load_head(root)["document"]["scientific"]["mappings"]
+                samples = {key: value["sample"] for key, value in mappings.items() if "sample" in value}
+                result["data_authority"] = "sealed_plot_ir"
+            if data is not None:
+                names = (lambda name: name_for("plotted_csv", name)) if name_for is not None else None
+                files = plotted_dataset_csvs(data, stage, samples, name_for=names)
+                result["exports"].extend({**file, "path": str(out / file["path"])} for file in files)
+                result.update(ir_hash=data.ir["ir_hash"], ir_sha256=data.snapshot["sha256"],
+                              scientific_hash=token.scientific_hash, presentation_hash=token.presentation_hash,
+                              coordinate_space="scientific_layer_inputs")
             if source_data is not None:
-                [pdf] = result["exports"]
-                companion = staged / "Source Data.csv"
-                rows = source_data.write(companion, pdf["sha256"])
-                result["exports"].append({"format": "source_data", "path": str(out / companion.name),
+                pdf = next(record for record in result["exports"] if record["format"] == "pdf")
+                name = name_for("source_data", "Source Data.csv") if name_for is not None else "Source Data.csv"
+                companion = stage / name
+                rows = source_data(companion, pdf["sha256"])
+                result["exports"].append({"format": "source_data", "path": str(out / name),
                                           "sha256": file_sha256(companion)})
                 result.update(data_rows=rows, pdf_sha256=pdf["sha256"])
             if before_install is not None:
-                before_install({"directory_identity": _directory_identity(staged),
+                before_install({"directory_identity": _directory_identity(stage),
                                 "revision_token": token.to_payload(), "result": result})
-            if _publication(root, out, request, backend,
-                            private_publication=private_publication,
-                            selected_revision=selected_revision) != (token, evidence):
+            if not data_only and selected() != (token, evidence, plotted):
                 raise EngineError("figure_handoff_publication_changed", "The selected publication changed during handoff.")
-            if source_data is not None:
-                source_data.confirm_archive()
-            install_new_delivery(staged, out)
+            if confirm_archive is not None:
+                confirm_archive()
+            if work is not None:
+                if source_data is not None or (data is not None and plotted is None):
+                    native_snapshot.require_inventory(stage, {
+                        Path(record["path"]).name: record["sha256"] for record in result["exports"]})
+                install_new_delivery(stage, out)
     except FileExistsError as exc:
         raise EngineError("figure_handoff_destination_exists", "Choose a new output directory; nothing was replaced.") from exc
     except native_snapshot.SnapshotImportUnselected as exc:

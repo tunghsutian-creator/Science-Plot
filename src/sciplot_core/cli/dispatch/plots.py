@@ -93,7 +93,10 @@ def dispatch_plot(args: Any, argv: list[str] | None = None) -> int | None:
     if selected_export:
         destination = str(args.output_dir.expanduser().absolute()) if args.output_dir is not None else None
         if args.source_data:
-            formats = ["pdf", "source_data"]
+            if args.tiff_only or args.plotted_csv or args.editable_vsz:
+                raise ProtocolError(-32602, "figure_handoff_invalid_request",
+                                    "Use --source-data for PDF and traced observations, optionally with --tiff.")
+            formats = ["pdf", "tiff_300", "source_data"] if args.tiff else ["pdf", "source_data"]
         elif args.plotted_csv:
             formats = ["plotted_csv"]
         elif args.tiff_only:

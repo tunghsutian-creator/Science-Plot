@@ -50,9 +50,11 @@ skill/scripts/sciplot plot export FILE.sciplot --plot-id PLOT_ID --revision REVI
 
 In Daily MCP use the same `sciplot_plot_export` handoff and set
 `formats: ["pdf","source_data"]`, `expected_project_id` and `expected_revision`.
-For a previously confirmed DSC/FTIR revision, use `--saved-receipt RECEIPT_JSON`
-instead of the current project/plot/revision flags. The PDF and `Source Data.csv`
-are installed together or not at all. The CSV records only the selected visible
+Add `--tiff` (MCP: `["pdf","tiff_300","source_data"]`) to deliver the 300 dpi TIFF
+in the same directory, without exporting the figure again. For a previously
+confirmed DSC/FTIR revision, use `--saved-receipt RECEIPT_JSON` instead of the
+current project/plot/revision flags. The selected files are installed together
+or not at all. The CSV records only the selected visible
 curves' original row, column, unit, source SHA and raw/mapped/plotted values,
 plus the delivered PDF SHA. It contains no workbook or unrelated sheets, and
 the export does not write the archive or create a manuscript page. Stacked,
