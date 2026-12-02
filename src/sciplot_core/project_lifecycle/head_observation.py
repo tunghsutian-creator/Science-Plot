@@ -6,7 +6,7 @@ from sciplot_core.project_store.io import observe_existing_store
 
 from .context import repository_scope
 from .errors import EngineError
-from .paths import canonical_path
+from sciplot_core.foundation.canonical_paths import canonical_path
 from .ports import ProjectRepository
 
 

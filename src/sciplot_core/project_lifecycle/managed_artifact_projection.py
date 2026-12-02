@@ -16,7 +16,7 @@ from .attachment_projection import path_metadata_view
 from .attachment_sources import capture_source
 from .context import exists, json_members, read, write
 from .errors import EngineError
-from .paths import canonical_path
+from sciplot_core.foundation.canonical_paths import canonical_path
 
 
 def _paths(binding: dict[str, Any], output: Path) -> tuple[Path, Path, Path]:

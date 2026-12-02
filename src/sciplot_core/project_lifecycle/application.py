@@ -14,7 +14,7 @@ from sciplot_core.plot_document import (
     validate_document,
 )
 from sciplot_core.plot_document.requests import RequestInput, admit_patch
-from sciplot_core.project_lifecycle.paths import canonical_path
+from sciplot_core.foundation.canonical_paths import canonical_path
 from sciplot_core.project_lifecycle.context import external_project_session, project_query
 
 from sciplot_core.plot_engine.backend import PlotBackend

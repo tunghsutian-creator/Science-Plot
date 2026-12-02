@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from sciplot_core.project_lifecycle.errors import EngineError
-from sciplot_core.project_lifecycle.paths import canonical_path
+from sciplot_core.foundation.canonical_paths import canonical_path
 from sciplot_core.project_lifecycle.store_composition import existing_store
 from sciplot_core.project_store import FileProjectStore
 from sciplot_core.project_store.io import STORE

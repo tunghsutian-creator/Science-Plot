@@ -15,7 +15,7 @@ from sciplot_core.project_store.io import STORE, observe_existing_store
 from sciplot_core.project_store.repository import FileProjectStore
 
 from .errors import EngineError
-from .paths import canonical_path
+from sciplot_core.foundation.canonical_paths import canonical_path
 from .repository import digest
 
 MANAGED_STORE_CLAIM = "managed-store-claim.json"

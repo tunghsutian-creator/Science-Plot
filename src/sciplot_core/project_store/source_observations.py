@@ -55,10 +55,20 @@ def capture(io: StoreIO, current: dict[str, Any], resource: str, *, source_id: s
 
 
 def local_versions(io: StoreIO, record: dict[str, Any]) -> None:
+    selected = observations(record)
+    if not selected:
+        return
     local = io.read("local_sources.json")
-    if local is not None:
-        for value in observations(record).values():
-            local["versions"].setdefault(value.source_id, {})[value.observed_sha256] = value.observed_sha256
+    if local is None:
+        return
+    versions = local["versions"]
+    changed = False
+    for value in selected.values():
+        entries = versions.setdefault(value.source_id, {})
+        if entries.get(value.observed_sha256) != value.observed_sha256:
+            entries[value.observed_sha256] = value.observed_sha256
+            changed = True
+    if changed:
         io.write("local_sources.json", local)
 
 

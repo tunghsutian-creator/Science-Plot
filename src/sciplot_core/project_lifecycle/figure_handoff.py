@@ -27,7 +27,7 @@ from sciplot_core.studio_core.source_update_files import reject_symlink_path
 from .context import active, exists, has_head, load_head, project_query
 from .contracts import RevisionToken
 from .errors import EngineError
-from .paths import canonical_path
+from sciplot_core.foundation.canonical_paths import canonical_path
 
 
 class FigureInstall(TypedDict):

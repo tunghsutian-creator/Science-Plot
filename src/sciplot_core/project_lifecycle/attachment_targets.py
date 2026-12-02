@@ -14,7 +14,7 @@ from .errors import EngineError
 from .head_observation import observe_plot_head, require_matching_figure
 from .legacy_namespace import known_head
 from .store_composition import existing_store, namespace_root, tracked_namespace_store
-from .paths import canonical_path
+from sciplot_core.foundation.canonical_paths import canonical_path
 
 
 def _store(repository: ComposedProjectRepository, target: Path | None = None) -> FileProjectStore | None:

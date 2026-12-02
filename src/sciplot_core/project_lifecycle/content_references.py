@@ -9,7 +9,7 @@ from typing import Any
 
 from sciplot_core.plot_document import seal_document, validate_document
 from sciplot_core.plot_document.validation import finite_json
-from .paths import canonical_path
+from sciplot_core.foundation.canonical_paths import canonical_path
 from .errors import EngineError
 
 REFERENCE_KIND = "sciplot_content_reference"

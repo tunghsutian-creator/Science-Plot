@@ -8,7 +8,7 @@ from .ports import ProjectTargets
 from .contracts import NormalizedCommand
 from typing import Any
 
-from sciplot_core.project_lifecycle.paths import canonical_path
+from sciplot_core.foundation.canonical_paths import canonical_path
 from sciplot_core.project_lifecycle.context import external_project_session
 from sciplot_core.task_control import inspect_task, resume_task, start_native_compatibility_creation, start_task
 

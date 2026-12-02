@@ -6,7 +6,7 @@ import tempfile
 from typing import Any
 
 from sciplot_core.source_coverage.file_snapshots import stable_file_snapshot as _stable_file_snapshot
-from .paths import canonical_path
+from sciplot_core.foundation.canonical_paths import canonical_path
 
 
 def read_snapshot(path: Path) -> dict[str, Any]:

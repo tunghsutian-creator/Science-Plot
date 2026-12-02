@@ -11,7 +11,7 @@ from sciplot_core.project_store.repository import FileProjectStore
 
 from .attachment_index import Attachment
 from .head_observation import observe_plot_head
-from .paths import canonical_path
+from sciplot_core.foundation.canonical_paths import canonical_path
 from .repository_router import ComposedProjectRepository
 
 
