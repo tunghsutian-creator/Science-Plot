@@ -477,7 +477,18 @@ def test_saved_preview_is_current_native_pdf_and_immutable_daily_image(manuscrip
     assert len(renders) == 4
     assert exported["panels"] == receipt["native"]["panels"]
     actual_pdf = Path(receipt["preview_pdf"])
-    assert file_sha256(actual_pdf) == receipt["pdf_sha256"] == file_sha256(Path(exported["pdf"]))
+    assert file_sha256(actual_pdf) == receipt["pdf_sha256"]
+
+    def same_print(path):
+        # Independent Qt processes may assign different font-subset prefixes.
+        # Compare the vector page and visible output, not that incidental ID.
+        with pymupdf.open(actual_pdf) as saved_pdf, pymupdf.open(path) as other:
+            a, b = saved_pdf[0], other[0]
+            assert a.rect == b.rect and a.read_contents() == b.read_contents()
+            assert a.get_text() == b.get_text() and a.get_drawings() == b.get_drawings()
+            assert a.get_pixmap(dpi=300, alpha=False).samples == b.get_pixmap(dpi=300, alpha=False).samples
+
+    same_print(exported["pdf"])
     with pymupdf.open(actual_pdf) as vector:
         page = vector[0]
         assert tuple(round(mm * 25.4 / 72, 3) for mm in (page.rect.width, page.rect.height)) == (208., 158.)
@@ -498,7 +509,9 @@ def test_saved_preview_is_current_native_pdf_and_immutable_daily_image(manuscrip
             result = await _call(client, "sciplot_compose", {"request": args | {"source_policy": "exact_saved_bindings"}})
             resource = await client.read_resource(result["preview_resource"])
             assert result["native"]["source_currentness"] == "exact_saved_bindings"
-            assert result["pdf_sha256"] == receipt["pdf_sha256"]
+            own_pdf = Path(result["preview_pdf"])
+            assert result["pdf_sha256"] == file_sha256(own_pdf)
+            same_print(own_pdf)
             blob = base64.b64decode(resource.contents[0].blob)
             assert blob.startswith(b"\x89PNG") and resource.contents[0].mime_type == "image/png"
             assert sha256(blob).hexdigest() == result["preview"]["sha256"] == receipt["preview"]["sha256"]
