@@ -68,8 +68,8 @@ def test_moved_frequency_editor_and_official_daily_publish_one_exact_report(tmp_
             dialog.points.setCurrentIndex(choose_index(dialog.points, "6.25"))
             details = dialog.details.toPlainText()
             assert "565" in details and "n = 2" in details and all(digest in details for digest in digests), details
-            assert all(f"原始列 {index}" in details for index in (2, 3)), details
-            assert "原始行" in details and "rad/s" in details and "Pa" in details
+            assert all(f"原始列 {index}" in details for index in (3, 4)), details
+            assert "原始行 25" in details and "rad/s" in details and "Pa" in details
             click(dialog.terminal)
             report = dialog.endpoint.toPlainText()
             assert "565" in report and "6.25" in report and "不是零频平台" in report, report
@@ -109,12 +109,14 @@ def test_moved_frequency_editor_and_official_daily_publish_one_exact_report(tmp_
                 trace = await _call(client, "sciplot_project_open", {**args, "description": {
                     **description, "scope": "curve_trace", "point_start": point_index, "point_end": point_index + 1,
                 }})
+                assert trace["current_revision"] == revision
                 [point] = trace["points"]
                 assert point["mapped"] == {"x": 6.25, "y": 565.0} and point["contributor_count"] == 2
                 assert {row["sha256"] for row in point["contributors"] if row["contributes"]} == set(digests)
                 report = await _call(client, "sciplot_project_open", {**args, "description": {
                     **description, "scope": "frequency_terminal",
                 }})
+                assert report["revision_token"] == revision
                 assert report["endpoint"]["point_index"] == point_index and report["endpoint"]["n"] == 2
                 return await _call(client, "sciplot_plot_export", {"plot": str(archive), "handoff": {
                     **expected, "plot_id": plot, "revision": 0, "output_dir": str(next_delivery),
@@ -129,7 +131,7 @@ def test_moved_frequency_editor_and_official_daily_publish_one_exact_report(tmp_
             finally:
                 with suppress(OSError, TypeError, KeyError):
                     os.kill(read_owner(socket)["pid"], signal.SIGTERM)
-        assert receipt["revision_token"] == revision and receipt["plot_id"] == plot
+        assert all(receipt[key] == revision[key] for key in ("plot_id", "revision", "scientific_hash", "presentation_hash"))
         [gui_csv], [daily_csv] = gui_delivery.glob("*.csv"), next_delivery.glob("*.csv")
         assert gui_csv.read_bytes() == daily_csv.read_bytes()
         assert all(digest in gui_csv.read_text() for digest in digests)
