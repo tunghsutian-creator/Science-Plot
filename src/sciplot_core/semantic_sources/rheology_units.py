@@ -3,13 +3,20 @@
 from __future__ import annotations
 
 import math
+import re
 from typing import Any
 from sciplot_core.materials_rules.unit_formatting import format_unit_label
 
 
+def rheology_unit_label(unit: str) -> str:
+    display = format_unit_label(unit)
+    viscosity = re.fullmatch(r"(mPa|MPa|Pa)(?:\s*[.·⋅×*]\s*|\s+)s", display)
+    return f"{viscosity[1]}·s" if viscosity else display
+
+
 def _unit_conversion(source_unit: str, target_unit: str) -> tuple[str, float, str]:
-    source = format_unit_label(source_unit.strip()).strip()
-    target = format_unit_label(target_unit).strip()
+    source = rheology_unit_label(source_unit)
+    target = rheology_unit_label(target_unit)
     if source == target:
         return target, 1.0, "identity"
     conversions = {

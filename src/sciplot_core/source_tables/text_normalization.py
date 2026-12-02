@@ -78,8 +78,8 @@ def clean_source_text(text: object) -> str:
     return " ".join(str(text or "").strip().split())
 
 
-def canonicalize_token(text: object) -> str:
-    """Build a case-insensitive token while preserving scientific symbols."""
+def canonicalize_token(text: object, *, preserve_case: bool = False) -> str:
+    """Normalize token punctuation and whitespace before matching aliases."""
 
     normalized = unicodedata.normalize("NFKC", str(text or ""))
     normalized = normalized.translate(_SUBSCRIPT_MAP).translate(_SUPERSCRIPT_MAP)
@@ -94,7 +94,9 @@ def canonicalize_token(text: object) -> str:
     )
     normalized = normalized.replace("*", ".").replace("×", "x")
     normalized = normalized.replace("−", "-").replace("–", "-").replace("—", "-")
-    normalized = clean_source_text(normalized).lower()
+    normalized = clean_source_text(normalized)
+    if not preserve_case:
+        normalized = normalized.lower()
     normalized = re.sub(r"\s*/\s*", "/", normalized)
     normalized = re.sub(r"\s*\.\s*", ".", normalized)
     normalized = re.sub(r"\s*-\s*", "-", normalized)
@@ -193,16 +195,20 @@ def _format_generic_unit(text: str) -> str:
     return "".join(formatted).replace(r"}$$\cdot$", r"}\cdot$")
 
 
-def normalize_label(text: object) -> str:
-    """Return the canonical display label for one imported header cell."""
+def normalize_label(text: object, *, unit: object = None) -> str:
+    """Resolve display aliases without confusing cyclic and angular frequency."""
 
     cleaned = clean_source_text(text)
     if not cleaned:
         return ""
-    return LABEL_ALIASES.get(
-        canonicalize_token(cleaned),
-        _title_case_preserving_acronyms(cleaned),
-    )
+    label = canonicalize_token(cleaned)
+    if label in {"frequency", "angular frequency", "ω"}:
+        display_unit = normalize_unit(unit) if unit is not None else ""
+        if canonicalize_token(display_unit) == "hz":
+            return "Frequency"
+        if display_unit == UNIT_ALIASES["rad/s"]:
+            return "ω"
+    return LABEL_ALIASES.get(label, _title_case_preserving_acronyms(cleaned))
 
 
 def normalize_unit(text: object) -> str:
@@ -216,6 +222,10 @@ def normalize_unit(text: object) -> str:
         return UNIT_ALIASES[canonical]
     if cleaned.startswith("[") and cleaned.endswith("]") and len(cleaned) > 2:
         cleaned = clean_source_text(cleaned[1:-1])
+    case_matching = canonicalize_token(cleaned, preserve_case=True)
+    if re.fullmatch(r"[mM]Pa s", case_matching):
+        case_matching = case_matching.replace(" ", ".")
+        return _format_generic_unit(case_matching)
     return _format_generic_unit(cleaned)
 
 

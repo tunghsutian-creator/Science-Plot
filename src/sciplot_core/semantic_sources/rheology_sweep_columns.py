@@ -4,9 +4,9 @@ from __future__ import annotations
 import pandas as pd
 
 from sciplot_core.foundation.text_values import clean_text as _clean_text, token as _token
-from sciplot_core.materials_rules.unit_formatting import format_unit_label
 from sciplot_core.semantic_sources.models import _RHEOLOGY_SWEEP_METRICS
 from sciplot_core.semantic_sources.rheology_frequency_metrics import is_rheology_magnitude_header
+from sciplot_core.semantic_sources.rheology_units import rheology_unit_label
 from sciplot_core.semantic_sources.paired_curve_table_metadata import explicit_header_unit, axis_match as _axis_match
 from sciplot_core.semantic_sources.table_scanning import _find_column, _unit_for, _unit_row_score
 
@@ -82,12 +82,12 @@ def _sweep_source_unit(
 ) -> tuple[str, str]:
     adjacent = _clean_text(units[index]).strip('[]() ') if index < len(units) else ''
     header = explicit_header_unit(headers[index])
-    if adjacent and header and format_unit_label(adjacent) != format_unit_label(header):
+    if adjacent and header and rheology_unit_label(adjacent) != rheology_unit_label(header):
         raise ValueError(f'Conflicting explicit unit evidence for `{headers[index]}`.')
     if adjacent:
-        return format_unit_label(adjacent), 'adjacent_unit_row'
+        return rheology_unit_label(adjacent), 'adjacent_unit_row'
     if header:
-        return format_unit_label(header), 'header'
+        return rheology_unit_label(header), 'header'
     if explicit:
         raise ValueError(f'Missing explicit source unit for `{headers[index]}`.')
     return _unit_for(units, index, default), 'default_due_to_missing_unit_row'

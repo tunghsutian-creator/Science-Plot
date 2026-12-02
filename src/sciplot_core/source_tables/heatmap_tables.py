@@ -98,9 +98,9 @@ def load_heatmap_table_from_frame(
         raise ValueError("Heatmap table does not contain any numeric Z values.")
 
     return HeatmapTable(
-        x_label=normalize_label(label_row.iloc[role_index["x"]]) or "X",
-        y_label=normalize_label(label_row.iloc[role_index["y"]]) or "Y",
-        z_label=normalize_label(label_row.iloc[role_index["z"]]) or "Z",
+        x_label=normalize_label(label_row.iloc[role_index["x"]], unit=unit_row.iloc[role_index["x"]]) or "X",
+        y_label=normalize_label(label_row.iloc[role_index["y"]], unit=unit_row.iloc[role_index["y"]]) or "Y",
+        z_label=normalize_label(label_row.iloc[role_index["z"]], unit=unit_row.iloc[role_index["z"]]) or "Z",
         x_unit=normalize_unit(unit_row.iloc[role_index["x"]]),
         y_unit=normalize_unit(unit_row.iloc[role_index["y"]]),
         z_unit=normalize_unit(unit_row.iloc[role_index["z"]]),
