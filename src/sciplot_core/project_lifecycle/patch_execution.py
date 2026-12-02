@@ -1,5 +1,7 @@
 """Plan or resume exactly one admitted patch through the original transaction engine."""
 
+from collections.abc import Callable
+from contextlib import AbstractContextManager, nullcontext
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +21,8 @@ from .execution import advance, replay
 def execute_patch(root: Path, request: RequestInput, backend: PlotBackend,
                   *, rollback_request: dict[str, Any] | None = None,
                   comparison: dict[str, Any] | None = None, defer_export: bool = False,
-                  explicit_alias: bool = False, prepared_write: bool = False) -> dict[str, Any]:
+                  explicit_alias: bool = False, prepared_write: bool = False,
+                  read_window: Callable[[], AbstractContextManager[Any]] = nullcontext) -> dict[str, Any]:
     patch = admit_patch(request)
     request = patch.to_payload()
     anchored = any(change["property"] == PEAK_EDIT for change in request["changes"])
@@ -34,31 +37,32 @@ def execute_patch(root: Path, request: RequestInput, backend: PlotBackend,
         if comparison is not None and transaction.get("comparison_selection") != comparison:
             raise EngineError("comparison_selection_changed", "The saved patch belongs to another reviewed candidate.")
         return replay(root, prepare_saved(root, transaction, request, backend), backend)
-    head = load_head(root)
-    binding = head["binding"]
-    scientific_update = False
-    if head["document"].get("plot_type") == "ManagedPlot":
-        from sciplot_core.plot_engine.managed_state import scientific_binding
-        from sciplot_core.plot_engine.current_unit_admission import prepare_current_update
+    with read_window():
+        head = load_head(root)
+        binding = head["binding"]
+        scientific_update = False
+        if head["document"].get("plot_type") == "ManagedPlot":
+            from sciplot_core.plot_engine.managed_state import scientific_binding
+            from sciplot_core.plot_engine.current_unit_admission import prepare_current_update
 
-        document, diff, risk, scientific_update = prepare_current_update(root, head["document"], patch)
-        if scientific_update and diff:
-            binding = scientific_binding(binding, document)
-    else:
-        document, diff, risk = apply_patch(head["document"], patch)
-    if explicit_alias and risk == "review" and document["scientific_hash"] == head["document"]["scientific_hash"]:
-        # Generic review edits are unchanged. plot.intent already binds this
-        # exact alias to a single stable measurement layer.
-        risk = "presentation"
-    if (head["document"].get("plot_type") == "ManagedPlot"
-            and request["intent_class"] == "review" and risk == "presentation"):
-        # A caller may request real native review for a safe presentation
-        # edit, but it cannot lower the risk assigned by the engine.
-        risk = "review"
-    require_current(backend, binding, input_document=document)
-    from sciplot_core.project_lifecycle.publication_repair import authorize_pending, reserve_repair
+            document, diff, risk, scientific_update = prepare_current_update(root, head["document"], patch)
+            if scientific_update and diff:
+                binding = scientific_binding(binding, document)
+        else:
+            document, diff, risk = apply_patch(head["document"], patch)
+        if explicit_alias and risk == "review" and document["scientific_hash"] == head["document"]["scientific_hash"]:
+            # Generic review edits are unchanged. plot.intent already binds this
+            # exact alias to a single stable measurement layer.
+            risk = "presentation"
+        if (head["document"].get("plot_type") == "ManagedPlot"
+                and request["intent_class"] == "review" and risk == "presentation"):
+            # A caller may request real native review for a safe presentation
+            # edit, but it cannot lower the risk assigned by the engine.
+            risk = "review"
+        require_current(backend, binding, input_document=document)
+        from sciplot_core.project_lifecycle.publication_repair import authorize_pending, reserve_repair
 
-    repair = authorize_pending(root, head, request, document, diff, risk, scientific_update, backend)
+        repair = authorize_pending(root, head, request, document, diff, risk, scientific_update, backend)
     if diff:
         document["revision"] += 1
         document = seal_document(document)
@@ -86,4 +90,4 @@ def execute_patch(root: Path, request: RequestInput, backend: PlotBackend,
                        "evidence_inventories": cached.get("evidence_inventories", {}),
                        "artifact_build_key": cached["build_key"]})
             persist(root, tx)
-    return advance(root, tx, backend, prepared_write=prepared_write)
+    return advance(root, tx, backend, prepared_write=prepared_write, read_window=read_window)

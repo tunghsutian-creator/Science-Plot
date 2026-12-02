@@ -104,7 +104,7 @@ def prepare_member_write(service: "PlotService", session: ProjectFileSession, me
                          ) -> tuple[dict[str, bytes | None], dict[str, str | None], set[str]]:
     """Run the original canonical edit and audit into a private nonpublishing overlay."""
     before, after = member.proposal["old_revision"], member.proposal["new_revision"]
-    assert member.before_ir is not None and member.after_ir is not None
+    assert member.before_ir is not None and member.after_ir is not None and member.patch is not None
     if (review["proposal_sha256"] != digest(member.proposal) or
             review["before"]["ir_hash"] != member.before_ir["ir_hash"] or review["after"]["ir_hash"] != member.after_ir["ir_hash"]
             or review["before"]["compiler_identity"] != review["after"]["compiler_identity"]):
@@ -116,7 +116,8 @@ def prepare_member_write(service: "PlotService", session: ProjectFileSession, me
         private = service.repository.select(member.owner.attachment)
         root = private.attachment.root
         with private.prepare_existing_member(snapshot) as batch:
-            result = service._apply_intent(root, member.intent, defer_export=True, comparison=comparison)
+            result = service._apply_intent(root, member.intent, defer_export=True, comparison=comparison,
+                                           prepared=member.patch, read_window=session.store._validation_window)
             if result["status"] != "complete":
                 native_error = (result.get("error") or {}).get("reason_code")
                 if native_error in {"comparison_candidate_changed", "comparison_compiler_changed", "comparison_candidate_unavailable"}:
@@ -125,15 +126,16 @@ def prepare_member_write(service: "PlotService", session: ProjectFileSession, me
                                       action="review_again", plot_id=before["plot_id"], native_error=native_error)
                 raise EngineError("project_file_style_cohort_not_saved", "A private candidate did not complete; no figure was saved.",
                                   plot_id=before["plot_id"], native_error=native_error)
-            if RevisionToken.of(private.load_head(root)["document"]).to_payload() != after:
-                raise EngineError("project_file_style_cohort_not_saved", "A private candidate did not produce its reviewed revision.",
-                                  plot_id=before["plot_id"])
-            journal = private.read(transaction_path(root, member.intent["idempotency_key"]))
-            if journal["review"]["preview"]["sha256"] != review["after"]["png_sha256"]:
-                raise EngineError("project_file_style_cohort_approval_changed", "The native candidate image changed before save.",
-                                  plot_id=before["plot_id"])
-            # Only completed member transactions leave this private overlay.
-            # Keep the decision and hashes, not a live review-directory pointer.
-            private.persist(root, without_review_locations(journal))
+            with session.store._validation_window():
+                if RevisionToken.of(private.load_head(root)["document"]).to_payload() != after:
+                    raise EngineError("project_file_style_cohort_not_saved", "A private candidate did not produce its reviewed revision.",
+                                      plot_id=before["plot_id"])
+                path = transaction_path(root, member.intent["idempotency_key"])
+                journal = private.read(path)
+                if journal["review"]["preview"]["sha256"] != review["after"]["png_sha256"]:
+                    raise EngineError("project_file_style_cohort_approval_changed", "The native candidate image changed before save.",
+                                      plot_id=before["plot_id"])
+            # The already completed journal retains its proof, without live staged paths.
+            private.write(path, without_review_locations(journal))
             private.runtime_path(root / "export-cache.json").unlink(missing_ok=True)
             return dict(batch.writes), dict(batch.reads), set(batch.directories)

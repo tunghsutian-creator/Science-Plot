@@ -1,6 +1,7 @@
 """Application owner of the complete Managed and Legacy semantic aggregate lifecycle."""
 
-from contextlib import AbstractContextManager, nullcontext
+from collections.abc import Callable
+from contextlib import AbstractContextManager, ExitStack, nullcontext
 from pathlib import Path
 
 from .admission import usecase, admitted
@@ -158,21 +159,26 @@ class ProjectApplication(ManagedPlotApplication, CommandDispatch):
 
     @usecase
     def _apply_intent(self, root: Path, request: dict[str, Any], *, defer_export: bool = False,
-                      comparison: dict[str, Any] | None = None, prepared: RequestInput | None = None) -> dict[str, Any]:
-        with external_project_session(root), admitted(root, "intent", request, prepared=prepared) as command:
-            patch = admit_patch(command.business_request)
+                      comparison: dict[str, Any] | None = None, prepared: RequestInput | None = None,
+                      read_window: Callable[[], AbstractContextManager[Any]] = nullcontext) -> dict[str, Any]:
+        with external_project_session(root), ExitStack() as contexts:
+            with read_window():
+                command = contexts.enter_context(admitted(root, "intent", request, prepared=prepared))
+                patch = admit_patch(command.business_request)
             from sciplot_core.plot_engine.typed_intent import DISPLAY_LABEL, intent_edits
 
-            return self._patch(root, patch, defer_export=defer_export, comparison=comparison,
+            return self._patch(root, patch, defer_export=defer_export, comparison=comparison, read_window=read_window,
                                explicit_alias=any(edit["property"] == DISPLAY_LABEL for edit in intent_edits(request)))
 
     def _patch(self, root: Path, request: RequestInput, *, rollback_request: dict[str, Any] | None = None,
                defer_export: bool = False, explicit_alias: bool = False,
-               comparison: dict[str, Any] | None = None) -> dict[str, Any]:
+               comparison: dict[str, Any] | None = None,
+               read_window: Callable[[], AbstractContextManager[Any]] = nullcontext) -> dict[str, Any]:
         from .patch_execution import execute_patch
 
         return execute_patch(root, request, self.backend, rollback_request=rollback_request,
-                             defer_export=defer_export, explicit_alias=explicit_alias, comparison=comparison)
+                             defer_export=defer_export, explicit_alias=explicit_alias, comparison=comparison,
+                             read_window=read_window)
 
     @usecase
     def decide(self, plot: Path, request: dict[str, Any]) -> dict[str, Any]:

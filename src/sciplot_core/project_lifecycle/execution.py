@@ -4,6 +4,7 @@ from pathlib import Path
 from subprocess import CalledProcessError, TimeoutExpired
 from base64 import b64encode
 from collections.abc import Callable
+from contextlib import AbstractContextManager, nullcontext
 from copy import deepcopy
 import json
 from typing import Any
@@ -118,7 +119,8 @@ def _require_managed_base(head: dict[str, Any], tx: dict[str, Any], backend: Plo
     require_current(backend, baseline, input_document=tx["document"])
 
 
-def advance(root: Path, tx: dict[str, Any], backend: PlotBackend, *, prepared_write: bool = False) -> dict[str, Any]:
+def advance(root: Path, tx: dict[str, Any], backend: PlotBackend, *, prepared_write: bool = False,
+            read_window: Callable[[], AbstractContextManager[Any]] = nullcontext) -> dict[str, Any]:
     stage = tx["phase"]
     try:
         if stage == "resolving":
@@ -129,12 +131,15 @@ def advance(root: Path, tx: dict[str, Any], backend: PlotBackend, *, prepared_wr
             stage = tx["phase"]
         if stage == "planned":
             stage = "preview"
-            require_current(backend, tx["binding"], input_document=tx["document"])
+            with read_window():
+                require_current(backend, tx["binding"], input_document=tx["document"])
             if tx["diff"]:
                 selected = tx.get("comparison_selection")
 
                 def preview() -> dict[str, Any]:
-                    require_current(backend, tx["binding"], input_document=tx["document"])
+                    # Each actual attempt, including a retry, rechecks current inputs.
+                    with read_window():
+                        require_current(backend, tx["binding"], input_document=tx["document"])
                     output = root / "transactions" / tx["id"] / ("preview-" + uuid4().hex)
                     if selected is not None and "assets" in selected:
                         if not isinstance(backend, ComparisonBackend):
@@ -173,13 +178,14 @@ def advance(root: Path, tx: dict[str, Any], backend: PlotBackend, *, prepared_wr
 
                 if compiler_identity() != tx["comparison_selection"]["compiler_identity"]:
                     raise EngineError("comparison_compiler_changed", "Restore the renderer that produced the selected review before committing.")
-            verify_document_content(root, tx["document"])
-            if tx["phase"] == "prepared":
-                require_current(backend, tx["binding"], input_document=tx["document"])
-                if tx["document"].get("plot_type") == "ManagedPlot":
-                    tx["managed_base_binding"] = deepcopy(tx["binding"])
-            elif tx["document"].get("plot_type") == "ManagedPlot":
-                _require_managed_base(load_head(root), tx, backend)
+            with read_window():
+                verify_document_content(root, tx["document"])
+                if tx["phase"] == "prepared":
+                    require_current(backend, tx["binding"], input_document=tx["document"])
+                    if tx["document"].get("plot_type") == "ManagedPlot":
+                        tx["managed_base_binding"] = deepcopy(tx["binding"])
+                elif tx["document"].get("plot_type") == "ManagedPlot":
+                    _require_managed_base(load_head(root), tx, backend)
             tx["phase"] = "applying"
             persist(root, tx)
             if tx.get("mode") == "reimport":
@@ -197,11 +203,12 @@ def advance(root: Path, tx: dict[str, Any], backend: PlotBackend, *, prepared_wr
             persist(root, tx)
         if tx["phase"] == "native_applied":
             stage = "commit"
-            require_current(backend, tx["binding"], input_document=tx["document"])
-            head = load_head(root)
-            _require_managed_base(head, tx, backend)
-            if head["document"]["revision"] != tx["request"]["base_revision"] and head["transaction"] != tx["id"]:
-                raise EngineError("document_revision_conflict", "Another revision was committed during recovery.")
+            with read_window():
+                require_current(backend, tx["binding"], input_document=tx["document"])
+                head = load_head(root)
+                _require_managed_base(head, tx, backend)
+                if head["document"]["revision"] != tx["request"]["base_revision"] and head["transaction"] != tx["id"]:
+                    raise EngineError("document_revision_conflict", "Another revision was committed during recovery.")
             commit(root, tx["document"], tx["binding"], tx["id"])
             tx["phase"] = "committed"
             persist(root, tx)
