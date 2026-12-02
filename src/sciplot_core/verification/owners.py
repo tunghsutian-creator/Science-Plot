@@ -268,6 +268,7 @@ CHANGED_OWNERS = (
                 "src/sciplot_core/workflow/performance_bundle.py",
                 "src/sciplot_core/workflow/impact_bundle.py",
                 "src/sciplot_core/workflow/mechanical_bundle.py",
+                "src/sciplot_core/workflow/mechanical_terminal_validation.py",
                 "src/sciplot_core/workflow/rheology_bundle.py",
                 "src/sciplot_core/workflow/rheology_task_sources.py",
                 "src/sciplot_core/workflow/rheology_task_plan.py",
@@ -279,6 +280,8 @@ CHANGED_OWNERS = (
             {
                 "tests/test_plan_preview.py",
                 "tests/test_dma_named_recipe_plan_binding.py",
+                "tests/test_mechanical_terminal_contract.py",
+                "tests/test_mechanical_test_contract.py",
                 "tests/test_dma_temperature_scientific_transform.py",
                 "tests/test_ftir_scientific_transform.py",
                 "tests/test_resolved_dma_temperature_plan.py",
@@ -312,8 +315,11 @@ CHANGED_OWNERS = (
                 "tests/test_studio_figure_set_probe_native.py",
             }
         ),
+        retired_paths=frozenset({"src/sciplot_core/workflow/mechanical_summary_sources.py"}),
         pytest_targets=(
             "tests/test_mechanical_facts_flow.py",
+            "tests/test_mechanical_terminal_contract.py",
+            "tests/test_mechanical_test_contract.py",
             "tests/test_plan_preview.py",
             "tests/test_dma_temperature_scientific_transform.py",
             "tests/test_ftir_scientific_transform.py",

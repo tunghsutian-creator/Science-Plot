@@ -150,6 +150,7 @@ PERFORMANCE_SELECTION_OWNER = ChangedOwner(
             "src/sciplot_core/performance_comparison/source_loading.py",
             "src/sciplot_core/performance_comparison/source_rows.py",
             "src/sciplot_core/performance_comparison/source_tables.py",
+            "src/sciplot_core/performance_comparison/source_values.py",
             "src/sciplot_core/performance_veusz/spec_builder.py",
             "src/sciplot_core/performance_veusz/style.py",
             "src/sciplot_core/performance_veusz/contracts.py",
