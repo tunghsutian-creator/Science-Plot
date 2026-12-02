@@ -100,7 +100,11 @@ def test_compile_receipt_cannot_combine_old_audit_with_new_native_bytes(tmp_path
     with monkeypatch.context() as mocks:
         mocks.setattr(managed, "_inspect_loaded", lambda *_: {"status": "unchanged",
             "document_sha256": file_sha256(staged[-1]), "scientific_audit": {"status": "passed"}})
-        mocks.setattr(managed, "loaded_native_document", lambda _: nullcontext(object()))
+        def reload(candidate, *, exact_scalar_grid):
+            assert candidate == staged[-1] and exact_scalar_grid
+            return nullcontext(object())
+
+        mocks.setattr(managed, "loaded_native_document", reload)
 
         def raced_preview(*_):
             staged[-1].write_bytes(b"external changed native")
