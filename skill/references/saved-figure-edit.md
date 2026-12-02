@@ -380,3 +380,17 @@ including visible membership and any derived view changes, before sending
 the unchanged returned approval. Request a new plan if the review expires
 or the selected figure has changed. Use the original key with `plot_resume`
 for read-only confirmation after a possible save.
+
+### Finish a saved axis-label edit with selected files
+
+On a supported ordinary XY .sciplot, one exact `axis.label` plan can opt into
+`delivery: {"output_dir":"/absolute/fresh/folder","formats":["pdf","tiff_300","source_data"]}`.
+PDF is required; the 300 dpi TIFF and supported Source Data CSV are optional.
+The plan writes neither the archive nor output. Use the exact returned
+`apply_request` without changing the destination or formats. This uses the
+same `plot intent --request` and `sciplot_plot_intent` entry points as save-only.
+
+Check the nested delivery receipt separately from the saved revision. A saved
+edit with `delivery.status: "not_delivered"` or `"unconfirmed"` is not a
+successful delivery. Look up that operation before retrying; the lookup
+verifies existing output and neither writes it nor repeats the edit.
