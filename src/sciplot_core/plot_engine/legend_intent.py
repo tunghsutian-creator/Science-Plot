@@ -1,10 +1,13 @@
 """The represented inside legend of one current ordinary measured XY view."""
+from collections.abc import Iterable
 from typing import Any
 
 from sciplot_core.plot_grammar.current_view import is_current_view
 from sciplot_core.plot_grammar.schema import guide_schema
+from sciplot_core.plot_ir.figure_document import figure_spec
 
 LEGEND_PROPERTIES = ("legend.columns", "legend.location", "legend.order")
+_LEGIBILITY_PROPERTIES = frozenset({"series.display_label", "series.visible", *LEGEND_PROPERTIES})
 _INSIDE = ("top-right", "top-left", "bottom-right", "bottom-left", "inside-best")
 
 
@@ -22,6 +25,22 @@ def ordinary_line_view(document: dict[str, Any], spec: dict[str, Any]) -> dict[s
                 or "interpolation" in mark for mark in layer["marks"]) for layer in layers)):
         return None
     return view
+
+
+def ordinary_line_review(document: dict[str, Any], properties: Iterable[str]) -> bool:
+    """Identify exact ordinary legibility edits that require native review."""
+    return bool(_LEGIBILITY_PROPERTIES.intersection(properties)) and ordinary_line_view(document, figure_spec(document)) is not None
+
+
+def line_appearance(document: dict[str, Any]) -> dict[str, Any]:
+    """Project the represented layers and axes without compiling or reading sources."""
+    spec = figure_spec(document)
+    view, = spec["views"]
+    scales = {scale["id"]: scale for scale in spec["scales"]}
+    return {"layers": [{"layer_id": layer["id"], "label": layer["label"], "visible": layer.get("visible", True)}
+                       for layer in view["layers"]],
+            "axes": {scales[axis["scale_id"]]["dimension"]: {"domain": scales[axis["scale_id"]]["domain"], "ticks": axis["ticks"]}
+                     for axis in view["axes"]}}
 
 
 def legend_input_schemas() -> dict[str, Any]:
