@@ -26,9 +26,10 @@ def figure_ftir_rows(session: Any, owner: Any, document: dict[str, Any], layers:
             yield {**context, **row}
 
 
-# The ordinary author lowers one selected original block through this exact
-# unchanged-value aliasing chain; appending a pair needs only the select node.
-_ORIGINAL_PAIR_PATHS = ((), ("select",), ("select", "row_slice", "rename"))
+# Ordinary authoring aliases a physical block; row_slice may be absent
+# when the block already covers the full table. _strict_pair still proves
+# the complete original row window, paired source, units and values.
+_ORIGINAL_PAIR_PATHS = ((), ("select",), ("select", "rename"), ("select", "row_slice", "rename"))
 
 
 def _original_pair_path(output: str, direct: set[str], nodes: dict[str, Any]) -> bool:
