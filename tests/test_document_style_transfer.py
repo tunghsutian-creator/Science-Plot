@@ -160,6 +160,36 @@ def _render(
     return Path(result["veusz_documents"][0]), Path(result["veusz_specs"][0])
 
 
+def test_exact_native_data_audit_rejects_changed_inputs_before_issuing_receipt(tmp_path, monkeypatch):
+    from sciplot_core.foundation.file_hashing import file_sha256
+    from sciplot_core.veusz_worker.spec_audit import coordinator
+
+    document, spec = _render(tmp_path / "assayed")
+    baseline = coordinator.audit_spec_data(document, spec)
+    for path, role, artifact in ((document, "document", "document"), (spec, "spec", "specification")):
+        assert baseline[role] == {"path": str(path.resolve()), "sha256": file_sha256(path)}
+        before = path.read_bytes()
+        original_audit = coordinator.audit_closed_document_inventory
+
+        def audit_then_replace(*args, _audit=original_audit, _role=role,
+                               _before=before, _path=path, **kwargs):
+            _audit(*args, **kwargs)
+            if _role == "spec":
+                newer = json.loads(_before)
+                newer["series"][0]["y_values"][0] += 3.75
+                _path.write_text(json.dumps(newer), encoding="utf-8")
+            else:
+                _path.write_bytes(_before + b"\n# Revised while observing the native file\n")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(coordinator, "audit_closed_document_inventory", audit_then_replace)
+            with pytest.raises(ValueError, match=f"The Veusz {artifact} changed during its data audit"):
+                coordinator.audit_spec_data(document, spec)
+        assert path.read_bytes() != before
+        path.write_bytes(before)
+        assert coordinator.audit_spec_data(document, spec) == baseline
+
+
 @pytest.mark.comprehensive
 def test_native_style_transfer_keeps_new_values_and_moves_styles_with_sample(
     tmp_path: Path,
