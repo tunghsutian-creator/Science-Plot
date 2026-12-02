@@ -30,7 +30,8 @@ PAPER_LEAF_PATHS = frozenset({
     "src/sciplot_core/task_paper_sources.py", "src/sciplot_core/task_paper_native.py",
     "src/sciplot_core/task_paper_delivery.py", "src/sciplot_core/cli/task_paper.py",
     "src/sciplot_core/task_paper_selection.py", "src/sciplot_core/task_paper_publication.py",
-    "src/sciplot_core/task_paper_status.py", "src/sciplot_core/delivery/native_snapshot.py",
+    "src/sciplot_core/task_paper_status.py", "src/sciplot_core/task_paper_archive.py",
+    "src/sciplot_core/delivery/native_snapshot.py",
     "tests/test_task_papers.py", "tests/test_task_papers_native.py",
     "tests/test_task_paper_selection.py", "tests/test_task_paper_publication.py",
 })

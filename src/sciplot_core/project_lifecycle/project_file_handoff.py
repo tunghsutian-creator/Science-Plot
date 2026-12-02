@@ -1,5 +1,6 @@
 """Install a selected publication from one committed, read-only project file."""
 
+from contextlib import nullcontext
 from pathlib import Path
 import re
 from typing import TYPE_CHECKING, Any
@@ -17,10 +18,11 @@ from .contracts import RevisionToken
 from .errors import EngineError
 from .figure_handoff import _missing_formats, _supplement_publication
 from .journal_identity import is_archive_series_command, saved_command
+from .project_file import ProjectFileSession
 from .project_file_summary import project_file_figure
 
 if TYPE_CHECKING:
-    from .application import ProjectApplication
+    from .managed_application import ManagedPlotApplication
 
 
 def _has_deferred_export(owner: AttachedProjectRepository, root: Path) -> bool:
@@ -57,7 +59,7 @@ def _has_deferred_export(owner: AttachedProjectRepository, root: Path) -> bool:
         return False
 
 
-def _export_formats(service: "ProjectApplication", owner: AttachedProjectRepository, root: Path,
+def _export_formats(service: "ManagedPlotApplication", owner: AttachedProjectRepository, root: Path,
                     formats: list[str], *, extend: bool) -> None:
     # The whole Store session is disposable here. No generic export
     # transaction, paired export, or modification of the .sciplot is needed.
@@ -81,9 +83,11 @@ def _export_formats(service: "ProjectApplication", owner: AttachedProjectReposit
         ))
 
 
-def project_file_handoff(service: "ProjectApplication", path: Path, request: dict[str, Any], *,
+def project_file_handoff(service: "ManagedPlotApplication", path: Path, request: dict[str, Any], *,
                          expected_project_id: str | None = None,
-                         expected_revision: RevisionToken | None = None) -> dict[str, Any]:
+                         expected_revision: RevisionToken | None = None,
+                         selection: tuple[ProjectFileSession, AttachedProjectRepository, dict[str, Any]] | None = None
+                         ) -> dict[str, Any]:
     validate_wire(request, figure_handoff_schema(), code="figure_handoff_invalid_request")
     request = dict(request)
     archived = request.pop("saved_revision", False)
@@ -104,7 +108,9 @@ def project_file_handoff(service: "ProjectApplication", path: Path, request: dic
         raise EngineError("figure_handoff_saved_format_unsupported", "Saved-receipt export supports PDF and 300 dpi TIFF.")
     if type(request["revision"]) is not int:
         raise EngineError("figure_handoff_invalid_request", "Use the integer revision from project.open.")
-    with project_file_figure(path, request["plot_id"], exact_plot_id=True) as (session, owner, observed):
+    target = (project_file_figure(path, request["plot_id"], exact_plot_id=True) if selection is None
+              else nullcontext(selection))
+    with target as (session, owner, observed):
         locator = {"project_file": str(session.path), "project_id": session.project_id}
         if expected_project_id is not None and session.project_id != expected_project_id:
             raise EngineError("project_file_identity_conflict", "This path no longer contains the original project file.",

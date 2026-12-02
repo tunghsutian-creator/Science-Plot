@@ -91,7 +91,8 @@ def test_new_capabilities_are_bound_to_same_contract_and_reject_stale_reads(sect
     index = task_capabilities()
     assert section in index["sections"]
     result = task_capabilities(section=section, expected_contract_sha256=index["contract_sha256"])
-    assert result["schema"]["additionalProperties"] is False
+    variants = result["schema"].get("oneOf", [result["schema"]])
+    assert all(schema["additionalProperties"] is False for schema in variants)
     with pytest.raises(TaskControlError, match="能力定义已变化"):
         task_capabilities(section=section, expected_contract_sha256="0" * 64)
 

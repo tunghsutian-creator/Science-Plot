@@ -9,14 +9,14 @@ from typing import Any
 
 
 def register_paper_commands(task_actions: Any) -> None:
-    parser = task_actions.add_parser("paper", help="Package exact selected figures across saved projects in paper order.")
+    parser = task_actions.add_parser("paper", help="Deliver exact selected figures from a .sciplot or saved projects in paper order.")
     actions = parser.add_subparsers(dest="paper_action", required=True)
     for name in ("capabilities", "start", "inspect", "resume"):
         action = actions.add_parser(name)
         action.add_argument("--json", action="store_true")
         if name == "capabilities":
             action.add_argument("--project", type=Path, help="Read a selected figure's exact current version.")
-            action.add_argument("--figure", help="Exact registered figure_id; required with --project.")
+            action.add_argument("--figure", help="Exact plot ID or registered figure ID; required with --project.")
         elif name == "start":
             selection = action.add_mutually_exclusive_group(required=True)
             selection.add_argument("--request", type=Path)

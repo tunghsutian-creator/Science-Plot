@@ -9,13 +9,54 @@ from typing import Any
 from jsonschema import Draft202012Validator
 
 from sciplot_core.studio_core.annotation_schema import object_schema
+from sciplot_core.plot_document.schema import IDENTIFIER, project_file_revision_schema
+from sciplot_core.project_lifecycle.contracts import RevisionToken
+from sciplot_core.project_lifecycle.paths import is_standalone_project
 from sciplot_core.foundation.canonical_paths import canonical_path
 from sciplot_core.delivery.paper_stem import group_paper_stem
 from sciplot_core.task_contract import TaskControlError
 
 
 def paper_request_schema() -> dict[str, Any]:
-    return _paper_request_schema(current_group=False)
+    return {"oneOf": [_paper_request_schema(current_group=False), archive_paper_request_schema()]}
+
+
+def archive_paper_request_schema() -> dict[str, Any]:
+    label = {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"}
+    path = {"type": "string", "minLength": 1}
+    return object_schema({
+        "version": {"type": "integer", "const": 1},
+        "title": {"type": "string", "minLength": 1, "maxLength": 200},
+        "project_file": path, "expected_project_id": IDENTIFIER, "out": path,
+        "items": {"type": "array", "minItems": 1, "maxItems": 32, "items": object_schema({
+            "plot_id": IDENTIFIER, "label": label, "expected_revision": project_file_revision_schema(),
+            "formats": {"type": "array", "minItems": 1, "uniqueItems": True,
+                        "items": {"enum": ["pdf", "tiff_300", "plotted_csv"]}},
+        }, ["plot_id", "label", "expected_revision", "formats"])},
+    }, ["version", "title", "project_file", "expected_project_id", "out", "items"])
+
+
+def normalize_archive_paper_request(value: object, *, base_dir: Path | None = None) -> dict[str, Any]:
+    request = _validated_request(value, archive_paper_request_schema())
+    base = base_dir or Path.cwd()
+    for key in ("project_file", "out"):
+        path = Path(request[key]).expanduser()
+        request[key] = str(canonical_path(path if path.is_absolute() else base / path))
+    if not is_standalone_project(Path(request["project_file"])):
+        raise TaskControlError("invalid_paper_request", "Select a standalone .sciplot for archive paper delivery.")
+    labels = [item["label"].casefold() for item in request["items"]]
+    plots = [item["plot_id"] for item in request["items"]]
+    if len(labels) != len(set(labels)):
+        raise TaskControlError("duplicate_paper_label", "Paper labels must be unique, including case.")
+    if len(plots) != len(set(plots)):
+        raise TaskControlError("duplicate_paper_figure", "Select each exact saved figure once.")
+    try:
+        tokens = [RevisionToken.from_payload(item["expected_revision"]) for item in request["items"]]
+    except ValueError as exc:
+        raise TaskControlError("invalid_paper_request", str(exc)) from exc
+    if any(token.plot_id != plot for token, plot in zip(tokens, plots, strict=True)):
+        raise TaskControlError("paper_selection_changed", "Use each selected plot's own exact revision token.")
+    return request
 
 
 def _paper_request_schema(*, current_group: bool, stored_group: bool = False) -> dict[str, Any]:
@@ -39,16 +80,20 @@ def _paper_request_schema(*, current_group: bool, stored_group: bool = False) ->
     }, ["version", "title", "out", "items"])
 
 
-def normalize_paper_request(value: object, *, base_dir: Path | None = None,
-                            current_group: bool = False, stored_group: bool = False) -> dict[str, Any]:
+def _validated_request(value: object, schema: dict[str, Any]) -> dict[str, Any]:
     try:
-        json.dumps(value, allow_nan=False)
-        error = next(Draft202012Validator(_paper_request_schema(current_group=current_group, stored_group=stored_group)).iter_errors(value), None)
+        serialized = json.dumps(value, allow_nan=False, ensure_ascii=False)
+        error = next(Draft202012Validator(schema).iter_errors(value), None)
         if error is not None:
             raise ValueError(f"{'/'.join(map(str, error.absolute_path))}: {error.message[:400]}")
     except (ValueError, TypeError) as exc:
         raise TaskControlError("invalid_paper_request", str(exc)) from exc
-    request = json.loads(json.dumps(value, ensure_ascii=False))
+    return dict(json.loads(serialized))
+
+
+def normalize_paper_request(value: object, *, base_dir: Path | None = None,
+                            current_group: bool = False, stored_group: bool = False) -> dict[str, Any]:
+    request = _validated_request(value, _paper_request_schema(current_group=current_group, stored_group=stored_group))
     base = base_dir or Path.cwd()
     for entry in [request, *request["items"]]:
         key = "out" if entry is request else "project"

@@ -519,3 +519,152 @@ def test_public_paper_group_and_explicit_secondary_use_current_saved_figures(tmp
         assert file_inventory(paper_out) == paper_inventory and (paper_dir / "paper.json").read_bytes() == frozen
     finally:
         service.close()
+
+
+@pytest.mark.comprehensive
+def test_archive_paper_cli_and_daily_mcp_preserve_exact_moved_figure_set(tmp_path, monkeypatch):
+    from contextlib import closing
+    from copy import deepcopy
+
+    import anyio
+    import pymupdf
+    from mcp import Client
+    from PIL import Image
+    from test_figure_document import request_for_figure
+    from test_mcp_stdio import _parameters
+
+    from sciplot_core.delivery import native_snapshot
+    from sciplot_core.plot_engine.service import PlotService
+    from sciplot_core.project_lifecycle.project_file import create_project_file
+    from sciplot_core.project_store.repository import FileProjectStore
+    from sciplot_core.task_papers import inspect_paper
+
+    root = tmp_path.resolve()
+    original = root / "original"
+    project = original / "project"
+    project.mkdir(parents=True)
+    store = FileProjectStore(project)
+    store.snapshot(import_legacy=True)
+    plots, originals = {}, {}
+    with closing(PlotService()) as service:
+        for figure in ("A", "B"):
+            folder = original / figure
+            folder.mkdir()
+            request = request_for_figure(folder)
+            request["idempotency_key"] = figure
+            if figure == "B":
+                source = folder / "figure.csv"
+                source.write_text("Frequency,Modulus\nHz,Pa\n0,3\n5,8\n10,21\n")
+                request["data_binding"]["data_sources"][0]["sha256"] = file_sha256(source)
+            request["template_definition"]["figure_spec"]["views"][0]["axes"][0]["label"] = f"Frequency {figure} (Hz)"
+            saved = service.create(request, project=project)
+            assert saved["ready_to_use"], saved
+            plots[figure] = saved["plot_id"]
+            originals[figure] = (folder / "figure.csv").read_bytes()
+    archive = original / "Original.sciplot"
+    create_project_file(archive, store, expected_generation=store.snapshot()["generation"])
+    moved = archive.rename(root / "Paper (测).sciplot")
+    held = original.rename(root / "offline-originals")
+    original_archive = file_sha256(moved)
+
+    selections = [_public("capabilities", "--project", moved, "--figure", plots[figure])["selection"] for figure in ("B", "A")]
+    out, checkpoint = root / "export", root / "receipt"
+    request = {"version": 1, "title": "Selected manuscript figures", "out": str(out),
+               **{key: selections[0][key] for key in ("project_file", "expected_project_id")},
+               "items": [{key: item[key] for key in ("plot_id", "expected_revision")} | {"label": label, "formats": formats}
+                         for item, label, formats in zip(selections, ("FigB", "FigA"),
+                                                        (["plotted_csv", "pdf", "tiff_300"], ["pdf"]), strict=True)]}
+    path = root / "request.json"
+    path.write_text(json.dumps(request))
+    result = _public("start", "--request", path, "--paper-dir", checkpoint)
+    assert result["status"] == "complete" and result["ready_to_use"], result
+    assert [item["plot_id"] for item in result["result"]["items"]] == [plots["B"], plots["A"]]
+    for actual, item in zip(result["result"]["items"], request["items"], strict=True):
+        assert actual["revision_token"] == item["expected_revision"]
+        assert [export["format"] for export in actual["exports"]] == item["formats"]
+        assert [source["sha256"] for source in actual["source_versions"]] == [file_sha256(held / actual["label"][-1] / "figure.csv")]
+        for export in actual["exports"]:
+            assert file_sha256(Path(export["path"])) == export["sha256"]
+    assert sorted(p.name for p in out.iterdir()) == ["001_FigB.pdf", "001_FigB_300dpi.tiff", "001_FigB_data_001.csv", "002_FigA.pdf"]
+    with pymupdf.open(out / "001_FigB.pdf") as pdf:
+        assert "Frequency B (Hz)" in pdf[0].get_text()
+        assert pdf[0].get_drawings() and not pdf[0].get_images()
+    with pymupdf.open(out / "002_FigA.pdf") as pdf:
+        assert "Frequency A (Hz)" in pdf[0].get_text()
+    with Image.open(out / "001_FigB_300dpi.tiff") as tiff:
+        assert tiff.info["dpi"] == (300.0, 300.0)
+    csv = (out / "001_FigB_data_001.csv").read_text()
+    header, *records = csv.splitlines()
+    assert header == "Frequency,Modulus"
+    assert [tuple(map(float, row.split(","))) for row in records] == [(0, 3), (5, 8), (10, 21)]
+    assert "not original" in result["result"]["plotted_csv_scope"]
+    assert file_sha256(moved) == original_archive
+    with pytest.raises(ValueError, match="existing output is preserved"):
+        start_paper(request, paper_dir=root / "must-not-reuse-delivery")
+
+    # A lost reply after the real exclusive rename can recover without rerendering.
+    recovery, recovery_out = root / "recovery", root / "recovery-out"
+    install = native_snapshot.install.install_new_delivery
+    installs = []
+
+    def publish_then_lose_reply(candidate, destination):
+        install(candidate, destination)
+        if destination == recovery_out:
+            installs.append(destination)
+            raise OSError("Lost installed-result response")
+
+    with monkeypatch.context() as interrupted:
+        interrupted.setattr(native_snapshot.install, "install_new_delivery", publish_then_lose_reply)
+        lost = start_paper({**request, "out": str(recovery_out), "items": request["items"][1:]}, paper_dir=recovery)
+        assert lost["ready_to_use"] and installs == [recovery_out], lost
+        assert resume_paper(recovery)["recorded_status"] == "complete"
+        assert installs == [recovery_out]
+    assert file_sha256(moved) == original_archive
+
+    async def scenario():
+        async with Client(_parameters(cli=True, profile="daily"), read_timeout_seconds=90) as client:
+            async def call(name, values):
+                response = await client.call_tool("sciplot_" + name, values)
+                assert not response.is_error, response.content
+                return response.structured_content
+
+            observed = await call("paper_capabilities", {"project": str(moved), "figure_id": plots["B"]})
+            assert observed["selection"] == selections[0]
+            completed = await call("paper_start", {"request": request, "paper_dir": str(checkpoint)})
+            assert completed["result"]["items"] == result["result"]["items"]
+            mcp_out = root / "MCP-selected-visual"
+            item = {**request["items"][0], "formats": ["tiff_300"]}
+            fresh = await call("paper_start", {"request": {**request, "out": str(mcp_out), "items": [item]},
+                                                "paper_dir": str(root / "MCP-receipt")})
+            assert fresh["ready_to_use"] and fresh["result"]["items"][0]["revision_token"] == item["expected_revision"]
+            assert [p.name for p in mcp_out.iterdir()] == ["001_FigB_300dpi.tiff"]
+            assert file_sha256(moved) == original_archive
+
+    anyio.run(scenario)
+
+    # A real revision advance invalidates the old receipt, never its delivered bytes.
+    before = {p.name: file_sha256(p) for p in out.iterdir()}
+    with closing(PlotService()) as service:
+        token = selections[0]["expected_revision"]
+        changed = service.intent(moved, {"mode": "apply", "plot_id": plots["B"], "base_revision": token["revision"],
+                                        "idempotency_key": "later-author-edit", "property": "axis.label",
+                                        "target_id": "axis:xb", "value": "New frequency label (Hz)"})
+        assert changed["saved"] and changed["revision"] == token["revision"] + 1
+    stale = inspect_paper(checkpoint)
+    assert stale["status"] == "blocked" and stale["delivery_current"]
+    assert stale["blocker"]["reason_code"] == "paper_selection_changed" and stale["result"] == result["result"]
+    old = deepcopy(request)
+    old["out"] = str(root / "old-revision-must-not-publish")
+    with pytest.raises(ValueError, match="selected plot changed"):
+        start_paper(old, paper_dir=root / "stale-checkpoint")
+    assert not Path(old["out"]).exists()
+
+    # Byte-identical copies do not acquire the checkpoint's proof of publication.
+    same = root / "same"
+    shutil.copytree(out, same)
+    out.rename(root / "kept-original-output")
+    same.rename(out)
+    drift = inspect_paper(checkpoint)
+    assert drift["blocker"]["reason_code"] == "paper_delivery_changed" and "result" not in drift
+    assert {p.name: file_sha256(p) for p in out.iterdir()} == before
+    assert all((held / figure / "figure.csv").read_bytes() == data for figure, data in originals.items())

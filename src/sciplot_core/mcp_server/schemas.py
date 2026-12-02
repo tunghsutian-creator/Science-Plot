@@ -23,7 +23,8 @@ _DAILY_TOOLS = frozenset({
     "project_open", "project_legacy_redraw", "project_legacy_convert", "project_inspect",
     "project_bundle_export", "project_bundle_import", "project_save_as", "project_file_save_as", "project_file_sources", "project_file_append", "project_file_add_series", "project_file_replace_series_source", "plot_describe", "plot_patch", "plot_intent",
     "plot_decide", "plot_resume", "plot_export", "plot_deliver", "preview", "annotation_inspect", "export",
-    "compose_capabilities", "compose", "pdf_review_create", "pdf_review_read", "read_result",
+    "compose_capabilities", "compose", "paper_capabilities", "paper_start", "paper_inspect", "paper_resume",
+    "pdf_review_create", "pdf_review_read", "read_result",
 })
 
 # Exact nested variants are available on demand or in owner-returned templates.
@@ -41,6 +42,10 @@ _DAILY_CONTRACTS: dict[str, tuple[str, dict[str, Any], str]] = {
     "sciplot_plot_decide": (
         "request", {"type": "object", "minProperties": 1},
         "Use the current decision or recovery request returned by the plot owner, with its exact guard fields. Do not invent a decision or accept an unreviewed preview.",
+    ),
+    "sciplot_paper_start": (
+        "request", {"type": "object", "required": ["version", "title", "out", "items"]},
+        "Read paper_capabilities for the full closed request. From a .sciplot, copy the observed project and plot revision tokens and declare each item's label and formats in paper order.",
     ),
     "sciplot_project_file_append": (
         "request",
@@ -222,9 +227,9 @@ def tool_definitions(profile: ToolProfile = "expert") -> list[Tool]:
     add("task_continue", "Read current saved originals within explicit bounded search_roots, distinguish export snapshots and return existing guarded edit/recovery arguments. Exact source hashes only filter candidates; copies/versions need explicit target selection. No rebinding, edit or regeneration occurs.",
         {"source": string, "search_roots": {"type": "array", "minItems": 1, "maxItems": 20, "items": string},
          "tasks_root": string, "target": string, "figure_id": string}, ["source"], read_only=True)
-    add("paper_capabilities", "Read the closed paper-selection schema; with exact project and figure_id, obtain current source/native version guards. No exports or source changes.",
+    add("paper_capabilities", "Read the closed paper-selection schema; with exact .sciplot and plot ID, obtain the project ID and current revision token; with a directory project, obtain the saved native version guards. No exports or source changes.",
         {"project": string, "figure_id": string}, [], read_only=True)
-    add("paper_start", "Package an ordered list of exact selected figures across projects as PDF/TIFF, portable editable VSZ and sealed source-version evidence. Original projects stay unchanged; existing destinations are rejected. Reuse paper_dir with the identical request after an uncertain reply.",
+    add("paper_start", "Deliver an ordered set of exact figures from one .sciplot: request PDF, TIFF or plotted CSV per item, with no extra files. Plotted CSV contains scientific layer inputs, not raw source copies. Existing directory-project packages still deliver independent VSZ, exports and source evidence. Never changes originals or replaces an unrelated destination. Reuse paper_dir with the identical request after an uncertain reply.",
         {"request": paper_request_schema(), "paper_dir": string}, ["request", "paper_dir"], idempotent=True, destructive=True)
     add("paper_inspect", "Inspect the original paper execution and current selected-source/delivery evidence. Historical completion is separate from currentness; no export or retry occurs.",
         {"paper": string}, ["paper"], read_only=True)

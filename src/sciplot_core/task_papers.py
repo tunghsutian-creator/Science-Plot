@@ -18,8 +18,12 @@ from sciplot_core.studio_core.document_edit_state import run_document_worker
 from sciplot_core.foundation.canonical_paths import canonical_path
 from sciplot_core.studio_core.project_session import external_project_session
 from sciplot_core.studio_core.source_update_commit import file_inventory
+from sciplot_core.project_lifecycle.paths import is_standalone_project
 from sciplot_core.task_contract import TaskControlError
-from sciplot_core.task_paper_contract import normalize_paper_request, paper_stem, paper_request_schema
+from sciplot_core.task_paper_archive import (
+    ARCHIVE_PAPER, execute_archive_paper, inspect_archive_paper, require_archive_paper_locations,
+)
+from sciplot_core.task_paper_contract import normalize_archive_paper_request, normalize_paper_request, paper_stem, paper_request_schema
 from sciplot_core.task_paper_delivery import assert_sealed_item, publish_paper
 from sciplot_core.task_paper_sources import capture_selection, assert_selection_current
 from sciplot_core.task_paper_publication import capture_publication, assert_publication_current
@@ -43,7 +47,7 @@ def _path(path: Path) -> Path:
 
 def _load(root: Path) -> dict[str, Any]:
     state = json.loads((root / "paper.json").read_text(encoding="utf-8"))
-    if (not isinstance(state, dict) or state.get("kind") not in {"sciplot_task_paper", _MANAGED_SELECTION}
+    if (not isinstance(state, dict) or state.get("kind") not in {"sciplot_task_paper", _MANAGED_SELECTION, ARCHIVE_PAPER}
             or state.get("version") != 1 or state.get("paper_dir") != str(root)
             or state.get("state_sha256") != canonical_json_sha256({k: v for k, v in state.items() if k != "state_sha256"}, allow_nan=False)):
         raise TaskControlError("paper_record_changed", "Paper task location, version or checkpoint changed.")
@@ -51,6 +55,9 @@ def _load(root: Path) -> dict[str, Any]:
         normalize_managed_delivery(state["request"])
         return dict(state)
     request = state["request"]
+    if state["kind"] == ARCHIVE_PAPER:
+        normalize_archive_paper_request(request)
+        return dict(state)
     normalize_paper_request(request, stored_group=any("group_item_id" in item for item in request["items"]))
     for item in state["items"]:
         if item.get("attempt"):
@@ -85,10 +92,19 @@ def paper_capabilities(*, project: Path | None = None, figure_id: str | None = N
                               "selection": "Exact canonical project and registered figure_id; saved native state is preserved.",
                               "output_policy": "New caller-selected directory; never replace existing output.",
                               "publication_policy": "Consume complete current sealed PDF/TIFF; never render/export for packaging.",
-                              "group_start": "task paper start --group GROUP --out NEW_OUTPUT --paper-dir NEW_CHECKPOINT"}
+                              "group_start": "task paper start --group GROUP --out NEW_OUTPUT --paper-dir NEW_CHECKPOINT",
+                              "archive_selection": {"project": ".sciplot", "formats": ["pdf", "tiff_300", "plotted_csv"],
+                                                    "publication": "Ordered exact current revisions; only selected formats."}}
     if project is not None:
         if figure_id is None:
             raise TaskControlError("paper_figure_required", "Specify an exact registered figure_id to read its version.")
+        if is_standalone_project(project):
+            from sciplot_core.project_lifecycle.project_file_summary import project_file_summary
+
+            summary = project_file_summary(project, figure_id)
+            result["selection"] = {"project_file": summary["project_file"], "expected_project_id": summary["project_id"],
+                                   "plot_id": summary["plot_id"], "expected_revision": summary["revision_token"]}
+            return result
         selected = capture_selection(project, figure_id)
         result["selection"] = {"project": selected["project"], "figure_id": figure_id,
                                "expected_version": selected["version"], "source_files": selected["source_files"],
@@ -191,6 +207,8 @@ def _run(root: Path, state: dict[str, Any]) -> None:
 def start_paper(request: object, *, paper_dir: Path, base_dir: Path | None = None,
                 selection_origin: dict[str, Any] | None = None,
                 group_snapshot: dict[str, Any] | None = None) -> dict[str, Any]:
+    if group_snapshot is None and isinstance(request, dict) and "project_file" in request:
+        return _start_archive_paper(_path(paper_dir), normalize_archive_paper_request(request, base_dir=base_dir))
     normalized = normalize_paper_request(request, base_dir=base_dir, current_group=group_snapshot is not None)
     root = _path(paper_dir)
     _validate_locations(root, normalized)
@@ -238,6 +256,42 @@ def start_paper(request: object, *, paper_dir: Path, base_dir: Path | None = Non
         return _summary(state)
 
 
+def _run_archive_paper(root: Path, state: dict[str, Any], *, creating: bool = False) -> dict[str, Any]:
+    checkpoint_owned = not creating
+
+    def checkpoint() -> None:
+        nonlocal checkpoint_owned
+        if not checkpoint_owned:
+            root.mkdir(mode=0o700)
+            checkpoint_owned = True
+        _save(root, state)
+
+    try:
+        return execute_archive_paper(root, state, checkpoint=checkpoint)
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+        if not checkpoint_owned or not (root / "paper.json").is_file():
+            raise
+        state.update(status="blocked", blocker={"reason_code": getattr(exc, "reason_code", "paper_export_failed"),
+                                                "message": str(exc)})
+        checkpoint()
+        return inspect_archive_paper(root, state)
+
+
+def _start_archive_paper(root: Path, request: dict[str, Any]) -> dict[str, Any]:
+    require_archive_paper_locations(root, request)
+    root.parent.mkdir(parents=True, exist_ok=True)
+    with external_project_session(root):
+        if root.exists():
+            state = _load(root)
+            if state["kind"] != ARCHIVE_PAPER or state["request"] != request:
+                raise TaskControlError("paper_already_exists", "This paper checkpoint owns a different ordered selection.")
+            return inspect_archive_paper(root, state)
+        if Path(request["out"]).exists():
+            raise TaskControlError("paper_output_exists", "Choose a new paper output; existing output is preserved.")
+        state = {"kind": ARCHIVE_PAPER, "version": 1, "paper_dir": str(root), "request": request, "status": "pending"}
+        return _run_archive_paper(root, state, creating=True)
+
+
 def _managed_summary(state: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
     complete = result.get("status") == "complete" and result.get("ready_to_use") is True
     return {**result, "paper_dir": state["paper_dir"], "title": state["request"]["title"], "out": state["request"]["out"],
@@ -256,6 +310,8 @@ def _read_managed(state: dict[str, Any], *, paper_dir: Path | None = None) -> di
 def _inspect(root: Path, state: dict[str, Any]) -> dict[str, Any]:
     if state["kind"] == _MANAGED_SELECTION:
         return _managed_summary(state, _read_managed(state))
+    if state["kind"] == ARCHIVE_PAPER:
+        return inspect_archive_paper(root, state)
     return _current_summary(root, state)
 
 
@@ -305,6 +361,8 @@ def resume_paper(paper: Path) -> dict[str, Any]:
         state = _load(root)
         if state["kind"] == _MANAGED_SELECTION:
             return _deliver_managed(state)
+        if state["kind"] == ARCHIVE_PAPER:
+            return _run_archive_paper(root, state)
         if state["status"] == "complete":
             return _current_summary(root, state)
         _validate_locations(root, state["request"])
