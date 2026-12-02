@@ -63,6 +63,7 @@ def composition_capabilities() -> dict[str, Any]:
             "project_file_assembly": {
                 "list": "archive-list lists in-file pages and native bindings affected by edits.",
                 "inspect": "archive-inspect reads one page (default unless page_id is selected) and reports stale panels.",
+                "preview": "archive-preview renders one exact saved page for read-only viewing. Exact saved bindings are opt-in. There is no save, approval or publication destination.",
                 "apply": "archive-apply creates or edits a named page by operations at expected_revision. Rebinding a specific panel requires the current plot revision.",
                 "save": "archive-save plans or saves a full layout. Bind native panels to the exact plot summary. Import a whole PDF or image with its exact SHA256; re-use its saved asset binding when moving panels. "
                         "Pass expected_revision=null to create, or the inspected layout revision to replace.",
@@ -120,6 +121,10 @@ def compose(request: dict[str, Any]) -> dict[str, Any]:
         from .archive_review import review_archive_page, confirm_archive_page
 
         return review_archive_page(request) if action == "archive-review" else confirm_archive_page(request)
+    if action == "archive-preview":
+        from .archive_preview import preview_archive_page
+
+        return preview_archive_page(request)
     if action.startswith("archive-"):
         from .archive import compose_archive
 

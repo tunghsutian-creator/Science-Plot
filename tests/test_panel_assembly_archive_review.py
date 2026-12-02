@@ -399,3 +399,127 @@ def test_named_fork_preserves_exact_native_pins_layout_crop_and_shared_assets(ma
             compose(fork("late-fork"))
     assert refused.value.code == "assembly_archive_source_stale" and fence() == stale
     assert inspect("main")["panels"] == origin["panels"]
+
+
+@pytest.mark.comprehensive
+def test_saved_preview_is_current_native_pdf_and_immutable_daily_image(manuscript, tmp_path, monkeypatch, capsys):
+    import base64
+    from hashlib import sha256
+    from io import BytesIO
+
+    import pymupdf
+    from PIL import ImageDraw
+
+    from sciplot_core.panel_assembly import archive_preview
+    from sciplot_core.panel_assembly.archive_review_storage import review_root
+    from sciplot_core.plot_backends.managed import ManagedVeuszCompiler
+
+    paper, result, photo, _ = manuscript
+    original = Image.new("RGB", (100, 80), "#ff00ff")
+    marks = ImageDraw.Draw(original)
+    marks.rectangle((10, 20, 49, 63), fill="#f18629")
+    marks.rectangle((50, 20, 89, 63), fill="#189ad6")
+    original.save(photo)
+    photo_sha = file_sha256(photo)
+    crop = [.1, .25, .9, .8]
+    project_id = result["project_id"]
+    saved = compose({"action": "archive-apply", "project_file": str(paper), "expected_project_id": project_id,
+        "page_id": "main", "expected_revision": None, "operations": [
+            {"op": "create_page", "name": "Saved paper", "rows": 2, "columns": 2, "width_mm": 208, "height_mm": 158,
+             "row_weights": [1.2, .8], "column_weights": [1.3, .7]},
+            {"op": "add_figure", "id": "trace", "row": 0, "column": 0, "plot_id": result["plot_id"], "label": "A"},
+            {"op": "add_asset", "id": "photo", "row": 0, "column": 1, "label": "B",
+             "source": {"kind": "archive_asset_import", "binding": {"path": str(photo), "expected_sha256": photo_sha}}},
+            {"op": "set_crop", "id": "photo", "crop": crop},
+            {"op": "add_figure", "id": "wide", "row": 1, "column": 0, "column_span": 2,
+             "plot_id": result["plot_id"], "label": "C"},
+        ]})
+    photo.unlink()
+    paper = paper.rename(tmp_path / "Moved manuscript.sciplot")
+    before = (file_sha256(paper), paper.stat().st_ino)
+    common = {"project_file": str(paper), "expected_project_id": project_id,
+              "page_id": "main", "expected_revision": saved["revision"]}
+    with project_file_read_session(paper, logical=True) as session:
+        generation = session.opened_generation
+    args = {"action": "archive-preview", "expected_generation": generation, **common}
+    renders = []
+    native = ManagedVeuszCompiler.render_panel_pdf
+
+    def record_native(self, ir, destination):
+        renders.append(destination)
+        return native(self, ir, destination)
+
+    monkeypatch.setattr(ManagedVeuszCompiler, "render_panel_pdf", record_native)
+    bad = [
+        (args | {"out": str(tmp_path / "Never published")}, "assembly_request_invalid"),
+        (args | {"review_id": "a" * 64}, "assembly_request_invalid"),
+        (args | {"expected_project_id": "a" * 32}, "project_file_identity_conflict"),
+        (args | {"expected_generation": "0" * 64}, "assembly_revision_conflict"),
+        (args | {"expected_revision": saved["revision"] + 1}, "assembly_revision_conflict"),
+    ]
+    for request, expected in bad:
+        with pytest.raises(AssemblyError) as exc:
+            compose(request)
+        assert exc.value.code == expected
+    assert not renders
+    details = compose({"action": "archive-inspect", "project_file": str(paper), "page_id": "main"})
+    assert details["panels"] == saved["panels"] and not renders
+
+    assert main(["compose", "archive-preview", str(paper), "--page", "main", "--project-id", project_id,
+                 "--expected-generation", generation, "--expected-revision", str(saved["revision"]), "--json"]) == 0
+    receipt = json.loads(capsys.readouterr().out)
+    assert receipt["source_policy"] == "current" and receipt["generation"] == generation
+    assert receipt["status"] == "ready" and receipt["revision"] == saved["revision"]
+    assert set(receipt).isdisjoint({"review_id", "apply", "saved", "out"})
+    assert len(renders) == 2
+    # Same authoritative current export, but no page regeneration or save.
+    exported = compose({"action": "archive-export-pdf", **common, "out": str(tmp_path / "reference.pdf")})
+    assert len(renders) == 4
+    assert exported["panels"] == receipt["native"]["panels"]
+    actual_pdf = Path(receipt["preview_pdf"])
+    assert file_sha256(actual_pdf) == receipt["pdf_sha256"] == file_sha256(Path(exported["pdf"]))
+    with pymupdf.open(actual_pdf) as vector:
+        page = vector[0]
+        assert tuple(round(mm * 25.4 / 72, 3) for mm in (page.rect.width, page.rect.height)) == (208., 158.)
+        assert "Wavenumber" in page.get_text() and page.get_drawings()
+        (embedded,) = page.get_images()
+        with Image.open(BytesIO(vector.extract_image(embedded[0])["image"])) as pixels:
+            assert pixels.tobytes() == original.crop((10, 20, 90, 64)).tobytes()
+    panel = next(item for item in receipt["native"]["panels"] if item["id"] == "photo")
+    assert panel["evidence"]["source"]["sha256"] == photo_sha
+    assert panel["evidence"]["crop_box_pixels"] == [10, 20, 90, 64]
+    assert max(receipt["preview"]["pixel_dimensions"]) <= 1440
+    assert next(item for item in receipt["panels"] if item["id"] == "wide")["column_span"] == 2
+
+    async def official_daily():
+        params = _parameters()
+        params.args[:] = ["-m", "sciplot_core.cli", "mcp", "--profile", "daily"]
+        async with Client(params, read_timeout_seconds=90) as client:
+            result = await _call(client, "sciplot_compose", {"request": args | {"source_policy": "exact_saved_bindings"}})
+            resource = await client.read_resource(result["preview_resource"])
+            assert result["native"]["source_currentness"] == "exact_saved_bindings"
+            assert result["pdf_sha256"] == receipt["pdf_sha256"]
+            blob = base64.b64decode(resource.contents[0].blob)
+            assert blob.startswith(b"\x89PNG") and resource.contents[0].mimeType == "image/png"
+            assert sha256(blob).hexdigest() == result["preview"]["sha256"] == receipt["preview"]["sha256"]
+
+    with capsys.disabled():
+        anyio.run(official_daily)
+    assert (file_sha256(paper), paper.stat().st_ino) == before
+    assert not (tmp_path / "Never published").exists()
+    assert not review_root().exists()  # The read-only result never becomes a candidate for approval.
+    preview_root = review_root(family="page-previews")
+    staged = sorted(preview_root.iterdir())
+    raster = archive_preview._preview_png
+
+    def replaced_archive(raw, path):
+        dims = raster(raw, path)
+        paper.rename(tmp_path / "Gone.sciplot")
+        return dims
+
+    monkeypatch.setattr(archive_preview, "_preview_png", replaced_archive)
+    with pytest.raises(AssemblyError) as changed:
+        compose(args)
+    assert changed.value.code == "assembly_archive_changed"
+    assert sorted(preview_root.iterdir()) == staged
+    assert len(renders) == 6

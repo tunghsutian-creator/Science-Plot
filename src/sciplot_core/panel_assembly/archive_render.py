@@ -1,17 +1,22 @@
 """Native archive page rendering; bindings and publication remain caller-owned."""
 
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sciplot_core.project_lifecycle.attached_repository import AttachedProjectRepository
 from sciplot_core.project_lifecycle.project_file import ProjectFileSession
 
+from .document import archive_figure_binding
 from .errors import AssemblyError
+
+if TYPE_CHECKING:
+    from .archive_selection import PanelWitness
 
 
 def render_archive_page(session: ProjectFileSession, document: dict[str, Any], solved: dict[str, Any],
-            selected: dict[str, tuple[AttachedProjectRepository, dict[str, Any]]], out: str, *,
-            assets: dict[str, bytes], display_curves: dict[str, Any] | None = None) -> dict[str, Any]:
+            selected: dict[str, tuple[AttachedProjectRepository, dict[str, Any]]] | dict[str, "PanelWitness"], out: str, *,
+            assets: dict[str, bytes], display_curves: dict[str, Any] | None = None,
+            source_policy: str = "current") -> dict[str, Any]:
     from sciplot_core.native_process import PersistentWorker
     from sciplot_core.plot_engine.managed_state import require_inputs
     from sciplot_core.project_lifecycle.capabilities import COMPATIBILITY_CAPABILITIES
@@ -19,6 +24,7 @@ def render_archive_page(session: ProjectFileSession, document: dict[str, Any], s
     from sciplot_core.project_store.runtime import project_runtime
 
     from .archive_assets import asset_member_name
+    from .archive_selection import PanelWitness
     from .export import _export_pdf, _native_mm, _place_image_bytes, _place_scientific
     from .native import _reflow_managed_head
 
@@ -29,8 +35,6 @@ def render_archive_page(session: ProjectFileSession, document: dict[str, Any], s
             evidence = _place_image_bytes(page, panel, data, media_type=token["media_type"],
                                           source_sha256=token["sha256"])
             return {**evidence, "authority": "same_project_saved_asset", "source": token}
-        owner, sealed = selected[token["plot_id"]]
-        root = owner.attachment.root
         # Panels only create disposable renderer files; the source authority is
         # the selected semantic revision in the verified project session.
         # The existing grid model gives every occupied position a unique cell.
@@ -38,11 +42,25 @@ def render_archive_page(session: ProjectFileSession, document: dict[str, Any], s
         folder.mkdir()
         width, height = _native_mm(*panel["content_mm"][2:])
         try:
-            with project_runtime(session.store), repository_scope(owner, capabilities=COMPATIBILITY_CAPABILITIES), owner.query_scope(root):
-                head = owner.load_head(root)
+            witness = selected.get(panel["id"])
+            if isinstance(witness, PanelWitness):
+                owner, head, frozen_ir, _ = witness
+            else:
+                # R10 draft and its approval still check current heads; only
+                # the explicit selected-page reader supplies historical seals.
+                owner, _ = selected[token["plot_id"]]
+                head = owner.load_head(owner.attachment.root)
+                frozen_ir = None
+            root = owner.attachment.root
+            sealed = head["document"]
+            if archive_figure_binding(session.project_id, sealed) != token:
+                raise AssemblyError("assembly_archive_source_stale", "The panel no longer matches its saved figure.")
+            generation = head["binding"].get("_semantic_project_generation")
+            with project_runtime(session.store, generation), repository_scope(owner, capabilities=COMPATIBILITY_CAPABILITIES), owner.query_scope(root):
                 require_inputs(head["document"])
                 display = None if display_curves is None else display_curves.setdefault(panel["id"], {})
-                evidence = _reflow_managed_head(root, head, folder, width, height, pdf_only=True, display_curves=display)
+                evidence = _reflow_managed_head(root, head, folder, width, height, pdf_only=True,
+                                                display_curves=display, frozen_ir=frozen_ir)
             if evidence["publication_qa"]["status"] != "passed" or evidence["scientific_hash"] != sealed["scientific_hash"]:
                 raise AssemblyError("assembly_native_qa_failed", "Native panel reflow did not preserve the required scientific evidence.")
             physical = _place_scientific(page, folder / "panel.pdf", panel["content_mm"], panel["cell_mm"])
@@ -57,7 +75,7 @@ def render_archive_page(session: ProjectFileSession, document: dict[str, Any], s
                 "physical_size": physical, "publication_qa": "passed", "scientific_data_preserved": True}
 
     def verify() -> None:
-        if not session.matches_path(session.path):
+        if not session.matches_path(session.path, exact=source_policy == "exact_saved_bindings"):
             raise AssemblyError("assembly_archive_changed", "The project file changed during export. Inspect the saved layout and export again.")
 
     worker = PersistentWorker()
@@ -66,4 +84,6 @@ def render_archive_page(session: ProjectFileSession, document: dict[str, Any], s
             result = _export_pdf(document, solved, out, place=place, verify=verify)
     finally:
         worker.close()
+    if source_policy == "exact_saved_bindings":
+        result["source_currentness"] = source_policy
     return {**result, "revision": document["revision"], "project_file": str(session.path), "project_id": session.project_id}

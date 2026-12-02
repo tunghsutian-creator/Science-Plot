@@ -234,8 +234,9 @@ def reflow_managed(source: dict[str, Any], output: Path, width_mm: float, height
 
 def _reflow_managed_head(root: Path, head: dict[str, Any], output: Path,
                          width_mm: float, height_mm: float, *, pdf_only: bool = False,
-                         display_curves: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Reflow an admitted ManagedPlot head using its caller's active source scope."""
+                         display_curves: dict[str, Any] | None = None,
+                         frozen_ir: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Reflow an admitted ManagedPlot revision using its caller's exact source scope."""
     from sciplot_core.plot_backends.managed import ManagedVeuszCompiler
     from sciplot_core.plot_document import seal_document
     from sciplot_core.plot_engine.content_store import resolve_document_content
@@ -245,7 +246,7 @@ def _reflow_managed_head(root: Path, head: dict[str, Any], output: Path,
     from sciplot_core.plot_ir.figure_document import figure_spec, is_figure, store_spec
 
     document = head["document"]
-    original_ir = resolved_ir(root, document)
+    original_ir = frozen_ir if frozen_ir is not None else resolved_ir(root, document)
     candidate = deepcopy(document)
     if is_figure(document):
         spec = figure_spec(document)

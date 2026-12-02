@@ -26,6 +26,8 @@ RASTER_ASSET_MEDIA = ("image/png", "image/jpeg", "image/tiff")
 ASSET_MEDIA = ("application/pdf", *RASTER_ASSET_MEDIA)
 CITATION_DOI = {"type": "string", "maxLength": 255, "pattern": r"^10\.[0-9]{4,9}/[^\s]+$"}
 REVISION = {"type": "integer", "minimum": 0}
+GENERATION = {"type": "string", "pattern": "^(?:[0-9a-f]{32}|[0-9a-f]{64})$"}
+SOURCE_POLICY = {"enum": ["current", "exact_saved_bindings"]}
 
 
 def archive_figure_binding_schema() -> dict[str, Any]:
@@ -99,7 +101,7 @@ def archive_requests(path: dict[str, Any]) -> list[dict[str, Any]]:
         closed({"action": {"const": "archive-apply"}, **apply_fields}),
     ]}
     review = closed({"action": {"const": "archive-review"}, **review_project,
-                     "expected_generation": {"type": "string", "pattern": "^(?:[0-9a-f]{32}|[0-9a-f]{64})$"},
+                     "expected_generation": GENERATION,
                      "edit": review_edit, "formats": page_export["properties"]["formats"]})
     review.update({key: page_export[key] for key in ("if", "then")})
     confirm = closed({"action": {"const": "archive-confirm"}, **review_project, "review_id": DIGEST,
@@ -114,6 +116,9 @@ def archive_requests(path: dict[str, Any]) -> list[dict[str, Any]]:
         closed({"action": {"const": "archive-save"}, **edit}, ["action", *project, "grid", "panels", "expected_revision"]),
         closed({"action": {"const": "archive-list"}, **project}),
         closed({"action": {"const": "archive-inspect"}, **project, "page_id": PAGE_ID}, ["action", *project]),
+        closed({"action": {"const": "archive-preview"}, **review_project, "page_id": PAGE_ID,
+                "expected_revision": REVISION, "expected_generation": GENERATION, "source_policy": SOURCE_POLICY},
+               ["action", *review_project, "page_id", "expected_revision", "expected_generation"]),
         closed({"action": {"const": "archive-apply"}, **project, **apply_fields, "expected_project_id": IDENTIFIER},
                ["action", *project, "page_id", "expected_revision", "operations"]),
         closed({"action": {"const": "archive-export-pdf"}, **export_fields}, required_export),
