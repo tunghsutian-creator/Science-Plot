@@ -24,7 +24,7 @@ def resolve_science(root: Path, document: dict[str, Any]) -> tuple[dict[str, Any
     marker = document["scientific"]["provenance"]["managed"]
     from sciplot_core.plot_document.flexural import EVIDENCE as FLEXURAL_EVIDENCE, RULE as FLEXURAL
 
-    if marker["rule_id"] == FLEXURAL:
+    if marker["rule_id"] == FLEXURAL and FLEXURAL in document["scientific"]["provenance"]["binding"]:
         from sciplot_core.workflow.flexural_archive_figures import resolve_flexural_science
 
         datasets, proof = resolve_flexural_science(document)

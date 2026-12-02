@@ -60,7 +60,7 @@ def admit_current_units(root: Path, document: dict[str, Any], *, previous: dict[
 
     from sciplot_core.plot_document.flexural import RULE as FLEXURAL
 
-    if rule == FLEXURAL:
+    if rule == FLEXURAL and FLEXURAL in science["provenance"]["binding"]:
         if previous is not None:
             raise EngineError("curated_flexural_science_edit_unsupported", "Create a reviewed pair from the newly selected workbooks.")
         return  # The reviewed workbook resolver validates every original column and unit.
