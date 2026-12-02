@@ -272,8 +272,12 @@ See [common saved edits](skill/references/saved-figure-edit.md).
 
 If a source or project moved, `task continue SOURCE --search-root KNOWN_FOLDER
 --json` finds exact source matches in a bounded folder search. Identical copies
-remain separate choices; select the returned exact `--target`. It checks the
-current editing authority without rebinding sources or modifying old receipts.
+remain separate choices; select the returned exact `--target` within that folder.
+An exact known .sciplot target is rechecked directly. An unavailable recorded
+original may still match the archive; if the match is to a retained version,
+only the returned historical revision is opened read-only. No original is
+rebound or recreated. The macOS welcome screen offers the same lookup within an
+explicitly chosen folder.
 See [find and continue saved work](skill/references/saved-work-continuation.md).
 
 ### Deliver, move, or make a separate copy

@@ -6,7 +6,7 @@ from collections.abc import Callable
 from pathlib import Path
 import subprocess
 import sys
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from PyQt6.QtCore import QEvent, QTimer, Qt
 from PyQt6.QtGui import QFileOpenEvent
@@ -85,11 +85,19 @@ def main() -> int:
     def rejected() -> None:
         message("无法打开", "请选择本机的 .sciplot 项目文件。", QMessageBox.Icon.Warning)
 
-    def open_document(path: Path) -> None:
+    def open_document(path: Path, observed: dict[str, Any] | None = None, note: str = "") -> None:
+        if observed is not None:
+            from sciplot_core.plot_editor_resume import same_current_view
+
         key = path.absolute()
         existing = windows.get(key)
         if existing is not None:
-            existing.refresh_on_reopen()
+            if observed is None:
+                existing.refresh_on_reopen()
+            elif not same_current_view(existing, observed):
+                raise ValueError("此项目已经打开，但不是选中的当前修订。请先处理打开的窗口，再重新查找。")
+            else:
+                existing.status.setText(f"{note} {existing.status.text()}")
             if existing.isMinimized():
                 existing.showNormal()
             existing.raise_()
@@ -98,7 +106,7 @@ def main() -> int:
         try:
             from sciplot_core.plot_editor import PlotEditor
 
-            window = PlotEditor(path, socket_path=None, timeout=600)
+            window = PlotEditor(path, socket_path=None, timeout=600, figure_id=observed["plot_id"] if observed else None)
         except EngineError as error:
             if error.reason_code == "path_not_found":
                 detail = "找不到项目文件或保存的项目内容。如果文件已移动，请从新位置重新打开。"
@@ -118,6 +126,12 @@ def main() -> int:
         except (ImportError, OSError, ValueError, RuntimeError, KeyError):
             message("无法打开", "无法显示所选项目中已保存的图。", QMessageBox.Icon.Warning)
             return
+        if observed is not None:
+            if not same_current_view(window, observed):
+                window.close()
+                window.deleteLater()
+                raise ValueError("所选图在打开期间发生变化。没有继续到其他修订，请重新查找。")
+            window.status.setText(f"{note} {window.status.text()}")
         windows[key] = window
         window.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         window.destroyed.connect(lambda: windows.pop(key, None))
@@ -140,6 +154,16 @@ def main() -> int:
         if filename:
             app.open_path(Path(filename))
 
+    def choose_saved_work() -> None:
+        from sciplot_core.plot_editor_resume import resume_from_data
+
+        if empty_window is None:
+            return
+        try:
+            resume_from_data(empty_window, lambda observed, note: open_document(Path(observed["project_file"]), observed, note))
+        except (OSError, ValueError, RuntimeError, KeyError, subprocess.SubprocessError) as error:
+            message("未继续绘图", str(error), QMessageBox.Icon.Warning)
+
     def show_empty() -> None:
         nonlocal empty_window
         empty_window = QWidget()
@@ -149,6 +173,9 @@ def main() -> int:
         open_button = QPushButton("打开 .sciplot 项目…")
         open_button.clicked.connect(choose_document)
         layout.addWidget(open_button)
+        saved_button = QPushButton("从数据继续已保存的图…")
+        saved_button.clicked.connect(choose_saved_work)
+        layout.addWidget(saved_button)
         connect_button = QPushButton("连接 AI")
         connect_button.clicked.connect(open_guide)
         layout.addWidget(connect_button)

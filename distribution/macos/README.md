@@ -104,3 +104,8 @@ Mac、macOS 版本/架构兼容、Developer ID 签名与公证、真实小白任
 技术依据：[Qt 官方部署说明](https://doc.qt.io/qt-6/macos-deployment.html)、
 [Python 官方 macOS 说明](https://docs.python.org/3.13/using/mac.html)、
 [官方 MCP 配置说明](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)。
+
+在未打开项目的窗口，也可以点「从数据继续已保存的图」。输入原始数据的绝对路径
+（外部原件已移动时可输入原记录路径），再明确选择包含项目的文件夹。SciPlot 不会在
+启动时搜索。匹配到当前图时进入原编辑器；匹配到明确的已保存历史修订时，仅核对该
+版本的图和数据，不能在历史视图里编辑。不创建新项目、不更新原件路径。
