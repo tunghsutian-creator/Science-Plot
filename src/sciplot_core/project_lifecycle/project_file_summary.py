@@ -3,7 +3,6 @@
 from collections import Counter
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
-import json
 from pathlib import Path
 from typing import Any
 
@@ -11,7 +10,7 @@ from sciplot_core.dma_temperature_contract import dma_temperature_curve_targets
 from sciplot_core.materials_rules.unit_formatting import format_unit_label
 from sciplot_core.plot_document.prepared_tts import PREPARED_TTS_RULE
 from sciplot_core.plot_engine.description_scope import (
-    FREQUENCY_TERMINAL_SCOPE, GROUPED_REPLICATES_SCOPE, OBSERVED_PEAKS_SCOPE, RELAXATION_SCOPE, edit_target_summary,
+    FREQUENCY_TERMINAL_SCOPE, GROUPED_REPLICATES_SCOPE, OBSERVED_PEAKS_SCOPE, RELAXATION_SCOPE, SCALAR_CELLS_SCOPE, edit_target_summary,
 )
 from sciplot_core.plot_engine.figure_updates import figure_property_names
 from sciplot_core.plot_engine.typed_intent import (
@@ -27,6 +26,7 @@ from .contracts import RevisionToken
 from .errors import EngineError
 from .head_observation import observe_plot_head
 from .project_file import ProjectFileSession, open_project_file, open_project_file_observation
+from .project_file_prepared_handoff import prepared_archive_handoff
 
 
 PROJECT_FILE_AXIS_PROPERTIES = {"axis.label", "axis.ticks"}
@@ -255,7 +255,7 @@ def project_file_summary(path: Path, figure_id: str | None,
                 raise EngineError("project_file_revision_figure_required",
                                   "Pass the exact plot ID with the saved revision token.", action="project.open")
             owner, document = saved_project_file_figure(session, figure_id, entries=entries, exact_plot_id=report or pinned, logical=True)
-            revision_observation = {}
+            revision_observation, envelope = {}, None
             if pinned and description is not None:
                 current = RevisionToken.of(document)
                 selected = RevisionToken.from_payload(description["expected_revision"])
@@ -285,6 +285,11 @@ def project_file_summary(path: Path, figure_id: str | None,
 
                 return {**read_frequency_terminal(session, owner, document, description),
                         "current_revision": revision_observation["current_revision"]}
+            if description is not None and description["scope"] == SCALAR_CELLS_SCOPE:
+                from .project_file_scalar_cells import read_scalar_cells
+
+                return {**read_scalar_cells(session, owner, document, description, envelope=envelope),
+                        **revision_observation}
             if description is not None and description["scope"] == GROUPED_REPLICATES_SCOPE:
                 from .project_file_grouped_replicates import read_grouped_replicates
 
@@ -297,43 +302,6 @@ def project_file_summary(path: Path, figure_id: str | None,
                 choice["open_arguments"] = {"target": target, "figure_id": choice["plot_id"],
                                             "description": description if description is not None else {"scope": "summary"}}
         raise
-
-
-def prepared_archive_handoff(session: ProjectFileSession) -> dict[str, Any] | None:
-    """Discover sealed candidate IDs; only save-project can check eligibility."""
-    from sciplot_core.workflow.native_suite_bindings import parse_suite_bindings
-
-    generation = session.opened_generation
-    observation = session.store.observe_members(("suite.json",), generation=generation, projection=False)
-    manifest = observation.members["suite.json"].data
-    if manifest is None:
-        return None
-    try:
-        bindings = parse_suite_bindings(json.loads(manifest))
-        plan = bindings.prepared_input
-        documents = bindings.documents()
-        if plan is None or not documents:
-            return None
-        snapshot = observation.selected
-        plans = [versions[plan.version] for versions in snapshot["sources"].values() if plan.version in versions]
-        if sum(candidate.get("locator") == plan.locator for candidate in plans) != 1:
-            return None
-        for document in documents:
-            bindings.native_locator(document)
-            if f"@delivery/editable/{document['id']}.vsz" not in snapshot["files"]:
-                return None
-    except (ValueError, KeyError, TypeError):
-        return None
-    target = str(session.path)
-    return {"kind": "sciplot_project_file_prepared_migration", "version": 1, "read_only": True,
-            "project_file": target, "project_id": session.project_id, "generation": generation,
-            "prepared_plan_sha256": plan.version, "eligibility": "not_checked",
-            "figures": [{"figure_id": document["id"]} for document in documents],
-            "next_step": {"command": "sciplot rheology save-project --request REQUEST.json --json",
-                          "required": ["project_file", "figure_ids"],
-                          "request": {"version": 1, "source_project": target, "source_project_id": session.project_id,
-                                      "source_generation": generation, "prepared_plan_sha256": plan.version,
-                                      "idempotency_key": f"prepared-native-suite:{generation}"}}}
 
 
 def _summarize(session: ProjectFileSession, document: dict[str, Any], *, observation_only: bool = False) -> dict[str, Any]:
