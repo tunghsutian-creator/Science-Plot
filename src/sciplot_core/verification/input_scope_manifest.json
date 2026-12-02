@@ -10068,7 +10068,12 @@
         "tests/test_stress_relaxation_metrics.py::test_first_reach_distinguishes_exact_censoring_gaps_and_ambiguous_clock[points7-options7-expected7-rows7]",
         "tests/test_stress_relaxation_metrics.py::test_first_reach_distinguishes_exact_censoring_gaps_and_ambiguous_clock[points8-options8-expected8-rows8]",
         "tests/test_stress_relaxation_metrics.py::test_measured_start_reports_first_1e_by_linear_physical_time_and_exact_rows",
-        "tests/test_stress_relaxation_metrics.py::test_source_bound_series_identity_is_not_a_display_sample_or_axis"
+        "tests/test_stress_relaxation_metrics.py::test_source_bound_series_identity_is_not_a_display_sample_or_axis",
+        "tests/test_measured_peak_native.py::test_measured_peak_rejects_displaced_coordinates_changed_rows_and_outside_origin",
+        "tests/test_measured_peak_native.py::test_old_annotation_without_peak_fields_retains_original_projection_and_placement",
+        "tests/test_project_file_observed_peaks.py::test_strict_indices_do_not_join_missing_values_plateaus_or_reversed_order",
+        "tests/test_project_file_peak_intent.py::test_peak_wire_contains_choice_not_user_coordinates",
+        "tests/test_project_file_peak_source_guard.py::test_peak_dependency_selects_original_version_and_source_id_not_digest_alone"
       ],
       "comprehensive": [
         "tests/test_annotation_operations_native.py::test_initial_crop_can_be_reviewed_and_exported_without_regeneration",
@@ -10683,7 +10688,15 @@
         "tests/test_project_file_reviewed_correction.py::test_reviewed_shared_source_saves_audited_overlay_without_repeating_science",
         "tests/test_project_file_source_correction.py::test_shared_correction_reuses_exact_sealed_workbook_without_host_copy",
         "tests/test_project_file_source_editor.py::test_existing_editor_reviews_exact_old_source_and_daily_approves_same_ticket",
-        "tests/test_project_file_summary.py::test_exact_historical_curve_observation_reopens_offline_through_cli_and_daily_mcp"
+        "tests/test_project_file_summary.py::test_exact_historical_curve_observation_reopens_offline_through_cli_and_daily_mcp",
+        "tests/test_measured_peak_native.py::test_measured_peak_native_label_leader_and_marker_preserve_axes[descending-ftir]",
+        "tests/test_measured_peak_native.py::test_measured_peak_native_label_leader_and_marker_preserve_axes[dsc]",
+        "tests/test_project_file_observed_peaks.py::test_offline_ftir_descending_and_dsc_exact_peak_neighbors",
+        "tests/test_project_file_observed_peaks.py::test_ordinary_original_null_and_duplicate_do_not_invent_peak",
+        "tests/test_project_file_observed_peaks.py::test_public_exact_peaks_cli_mcp_never_substitutes_the_current_science",
+        "tests/test_project_file_peak_editor.py::test_native_peak_editor_and_official_daily_share_one_saved_anchor",
+        "tests/test_project_file_peak_intent.py::test_actual_reviewed_peak_lifecycle_preserves_native_axes_and_existing_writer",
+        "tests/test_project_file_peak_source_guard.py::test_current_peak_blocks_single_and_shared_host_or_sealed_replacement"
       ]
     },
     "private": {
