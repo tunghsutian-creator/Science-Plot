@@ -18,7 +18,9 @@ from sciplot_core.plot_document.prepared_tts import (
 )
 from sciplot_core.semantic_sources.instrument_regions import InstrumentLayoutError, rheology_instrument_regions
 from sciplot_core.semantic_sources.numeric_separators import parse_numeric_cell, selected_rows_use_decimal_comma
-from sciplot_core.semantic_sources.rheology_interval import _explicit_interval_units, _identity_interval_unit
+from sciplot_core.semantic_sources.rheology_interval_units import (
+    _explicit_interval_units, _identity_interval_unit, _terminal_wrapped_unit,
+)
 from sciplot_core.source_tables.read_session import with_table_reads
 
 from sciplot_core.project_lifecycle.errors import EngineError
@@ -45,7 +47,6 @@ def _plan(source: dict[str, Any]) -> dict[str, Any]:
 
 
 def _check_axis_identity(figure: dict[str, Any], panel: dict[str, Any]) -> None:
-    from sciplot_core.semantic_sources.rheology_interval import _terminal_wrapped_unit
     from sciplot_core.source_inspection.semantic_evidence import _quantity
 
     roles = {item.get("role") for item in panel["series"]}
@@ -87,8 +88,6 @@ def _series(plan: dict[str, Any], figure_id: str) -> dict[tuple[str, str], dict[
         _unsupported("Editable TTS requires one exact single-panel figure.", figure_id=figure_id)
     panel, = matches[0]["panels"]
     from sciplot_core.materials_rules import format_unit_label
-    from sciplot_core.semantic_sources.rheology_interval import _terminal_wrapped_unit
-
     if not all(isinstance(panel.get(axis + "_label"), str)
                and format_unit_label(_terminal_wrapped_unit(panel[axis + "_label"])) == unit
                for axis, unit in (("x", "rad s⁻¹"), ("y", "Pa"))):

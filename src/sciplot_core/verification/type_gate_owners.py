@@ -333,38 +333,26 @@ def _configured_additional_mypy_scope() -> tuple[frozenset[str], tuple[str, ...]
         configured.append(value)
     additional_files: set[str] = set()
     additional_prefixes: set[str] = set()
+    owners = (
+        TYPED_CORE_CONTRACT_OWNER,
+        STUDIO_FIGURE_SET_EXECUTION_TYPE_OWNER,
+        STUDIO_FIGURE_SET_LIFECYCLE_TYPE_OWNER,
+        STUDIO_FIGURE_SET_PUBLICATION_TYPE_OWNER,
+        STUDIO_PROJECT_REGISTRY_TYPE_OWNER,
+        WORKFLOW_EXPORT_FORMAT_TYPE_OWNER,
+    )
     for value in configured:
         target = repo_root / value
         if not target.exists():
             raise ValueError(f"Configured mypy path does not exist: {value}")
-        if target.is_dir():
-            prefix = f"{value.rstrip('/')}/"
-            probe = f"{prefix}__configured_mypy_file__.py"
-            if not any(
-                owner.matches(probe)
-                for owner in (
-                    TYPED_CORE_CONTRACT_OWNER,
-                    STUDIO_FIGURE_SET_EXECUTION_TYPE_OWNER,
-                    STUDIO_FIGURE_SET_LIFECYCLE_TYPE_OWNER,
-                    STUDIO_FIGURE_SET_PUBLICATION_TYPE_OWNER,
-                    STUDIO_PROJECT_REGISTRY_TYPE_OWNER,
-                    WORKFLOW_EXPORT_FORMAT_TYPE_OWNER,
-                )
-            ):
+        is_directory = target.is_dir()
+        prefix = f"{value.rstrip('/')}/"
+        probe = f"{prefix}__configured_mypy_file__.py" if is_directory else value
+        if not any(owner.matches(probe) for owner in owners):
+            if is_directory:
                 additional_prefixes.add(prefix)
-            continue
-        if not any(
-            owner.matches(value)
-            for owner in (
-                TYPED_CORE_CONTRACT_OWNER,
-                STUDIO_FIGURE_SET_EXECUTION_TYPE_OWNER,
-                STUDIO_FIGURE_SET_LIFECYCLE_TYPE_OWNER,
-                STUDIO_FIGURE_SET_PUBLICATION_TYPE_OWNER,
-                STUDIO_PROJECT_REGISTRY_TYPE_OWNER,
-                WORKFLOW_EXPORT_FORMAT_TYPE_OWNER,
-            )
-        ):
-            additional_files.add(value)
+            else:
+                additional_files.add(value)
     return frozenset(additional_files), tuple(sorted(additional_prefixes))
 
 

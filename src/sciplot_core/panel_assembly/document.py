@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from sciplot_core.plot_document.errors import DocumentError
 from sciplot_core.plot_document.validation import validate_wire
@@ -14,8 +15,12 @@ from sciplot_core.rendering_contract import COMPOSITION_CONTRACT_ID, contract_bi
 from .errors import AssemblyError
 from .schema import ARCHIVE_FIGURE_FIELDS, document_schema, operations_schema
 
-if TYPE_CHECKING:
-    from .storage import _Snapshot
+@dataclass(frozen=True)
+class _Snapshot:
+    """File identity and content observed by the current editing session."""
+
+    identity: tuple[int, ...]
+    digest: str
 
 
 class _AssemblySession:

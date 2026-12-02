@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
 import hashlib
 import json
 import os
@@ -26,14 +25,8 @@ from sciplot_core.foundation.writer_lease import (
     exclusive_directory_lease,
 )
 
-from .document import _AssemblyDocument, validate_document
+from .document import _AssemblyDocument, _Snapshot, validate_document
 from .errors import AssemblyError
-
-
-@dataclass(frozen=True)
-class _Snapshot:
-    identity: tuple[int, ...]
-    digest: str
 
 
 # A permanent compatibility fence, never the owner of a v2 writer lease.
