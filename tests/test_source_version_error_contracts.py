@@ -122,16 +122,15 @@ def test_missing_standalone_is_false_but_unreadable_and_exact_cold_scope_stay_un
     history = tmp_path / "history"
     record(history, "receipt", source)
     before = inventory(tmp_path)
-    original = task_discovery._tree_hash
-
     def unreadable(_source):
         raise PermissionError("Exact source bytes unavailable")
 
-    monkeypatch.setattr(task_discovery, "_tree_hash", unreadable)
-    unknown = task_discovery.find_tasks(source, tasks_root=history)
-    assert unknown["matches"][0]["source_current"] is None
-    assert "unavailable" in unknown["source_error"] and inventory(tmp_path) == before
-    monkeypatch.setattr(task_discovery, "_tree_hash", original)
+    # This legacy receipt records a tree digest, not an explicit file digest.
+    with monkeypatch.context() as scoped:
+        scoped.setattr(task_discovery, "inspect_runtime_source_tree", unreadable)
+        unknown = task_discovery.find_tasks(source, tasks_root=history)
+        assert unknown["matches"][0]["source_current"] is None
+        assert "unavailable" in unknown["source_error"] and inventory(tmp_path) == before
     cold = FileProjectStore.import_bundle(store.export_bundle(tmp_path / "bundle"), tmp_path / "cold")
     source.rename(tmp_path / "source-offline")
     original_state = inventory(tmp_path)
