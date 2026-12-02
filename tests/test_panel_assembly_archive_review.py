@@ -232,10 +232,14 @@ def test_reviewed_full_default_save_and_delivery_failure_remain_distinct(manuscr
 
 
 @pytest.mark.comprehensive
-def test_named_fork_preserves_exact_native_pins_layout_crop_and_shared_assets(manuscript, tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("page_count", (2, 12))
+def test_named_fork_preserves_exact_native_pins_layout_crop_and_shared_assets(manuscript, tmp_path, monkeypatch, capsys, page_count):
+    from contextlib import closing
+
     from sciplot_core.panel_assembly import archive
     from sciplot_core.panel_assembly.archive_assets import stored_asset_names
     from sciplot_core.panel_assembly.archive_pages import page_member
+    from sciplot_core.plot_engine.service import PlotService
     from sciplot_core.project_commands import ProjectCommands
 
     paper, created, photo, _ = manuscript
@@ -262,6 +266,9 @@ def test_named_fork_preserves_exact_native_pins_layout_crop_and_shared_assets(ma
         {"op": "set_crop", "id": "photo", "crop": [.12, .25, .88, .82]},
     ]))
     assert origin["revision"] == 1 and len(origin["panels"]) == 3
+    for number in range(page_count - 2):
+        compose(archive_op(f"support-{number}", None, [{**create, "name": f"Other SI {number}"},
+            {**asset, "source": origin["panels"][-1]["source"]}]))
     photo.unlink()
     second.unlink()
     paper = paper.rename(tmp_path / "Offline manuscript.sciplot")
@@ -275,6 +282,7 @@ def test_named_fork_preserves_exact_native_pins_layout_crop_and_shared_assets(ma
         return compose({"action": "archive-inspect", "project_file": str(paper), "page_id": page})
 
     generation, previous = snapshot()
+    assert len(compose({"action": "archive-list", "project_file": str(paper)})["pages"]) == page_count
     originals = stored_asset_names(origin["panels"])
     assert len(originals) == 2 and originals <= previous.keys()
     main_member, alternate = page_member("main"), page_member("response")
@@ -373,4 +381,21 @@ def test_named_fork_preserves_exact_native_pins_layout_crop_and_shared_assets(ma
 
     compose(archive_op("response", 0, [{"op": "remove_panel", "id": "photo"}]))
     assert originals <= snapshot()[1].keys()
+    assert inspect("main")["panels"] == origin["panels"]
+
+    # A changed managed figure never silently supplies its new native binding
+    # to a fork of the older page. The old page remains separately inspectable.
+    with closing(PlotService()) as service:
+        before = service.open(paper, created["plot_id"])
+        changed = service.intent(paper, {"mode": "apply", "plot_id": created["plot_id"], "base_revision": 0,
+            "property": "axis.label", "target_id": "axis:x", "value": "Current figure only",
+            "expected_project_id": project, "expected_revision": before["revision_token"],
+            "idempotency_key": "selectively-revised-measurement"})
+        assert changed["revision"] == 1
+    stale = fence()
+    with monkeypatch.context() as fault:
+        fault.setattr(archive, "_export", cannot_render)
+        with pytest.raises(AssemblyError) as refused:
+            compose(fork("late-fork"))
+    assert refused.value.code == "assembly_archive_source_stale" and fence() == stale
     assert inspect("main")["panels"] == origin["panels"]
