@@ -13,6 +13,7 @@ from sciplot_core.panel_assembly.archive_review_storage import _directory as req
 from sciplot_core.panel_assembly.errors import AssemblyError
 from sciplot_core.plot_backends.managed import ManagedVeuszCompiler
 from sciplot_core.project_commands import MembershipRead, PreparedMutation, ProjectCommand, ProjectCommands
+from sciplot_core.project_store.committed_outcomes import read_receipt
 from sciplot_core.project_store.errors import ProjectConflict
 
 from .archive_native_review import (
@@ -26,7 +27,9 @@ from .errors import EngineError
 from .project_file import ProjectFileSaveUnconfirmed, ProjectFileSession
 from .project_file_metadata import _path as project_archive_path
 from .project_file_style_recipe import read_style_recipe
-from .project_file_summary import project_file_read_session, saved_project_file_entries, saved_project_file_figure
+from .project_file_summary import (
+    observe_project_file_revision, project_file_read_session, saved_project_file_entries, saved_project_file_figure,
+)
 from .style_cohort_contract import approval_digest, validate_request
 from .style_cohort_members import Member, admit_member, native_images, prepare_member_write, review_identity
 
@@ -47,26 +50,34 @@ def _receipt(session: ProjectFileSession, status: str, generation: str, **data: 
             "project_file": str(session.path), "project_id": session.project_id, "generation": generation, **data}
 
 
-def _saved(session: ProjectFileSession, app: ProjectCommands, key: str, request: dict[str, Any]) -> dict[str, Any] | None:
-    record = app.query(key)
-    if record is None:
-        return None
-    if record["metadata"]["request"].get("style_cohort_request") != digest(request):
-        raise EngineError("document_idempotency_conflict", "This key belongs to a different approved style cohort.")
-    if record.get("phase") != "complete":
-        raise EngineError(_UNCONFIRMED, "This project does not verify the completed style cohort; inspect it without repeating the write.")
-    results = record["result"]
-    entries = saved_project_file_entries(session)
-    try:
-        for row in results["targets"]:
-            owner, _ = saved_project_file_figure(session, row["plot_id"], exact_plot_id=True, entries=entries)
-            revision = row["new_revision"]
-            with owner.query_scope(owner.attachment.root):
-                observed = owner.load_revision(owner.attachment.root, revision["revision"])["document"]
-            if RevisionToken.of(observed).to_payload() != revision:
-                raise ValueError("No exact recorded revision")
-    except (OSError, ValueError, KeyError, TypeError) as exc:
-        raise EngineError(_UNCONFIRMED, "The saved cohort no longer verifies all of its exact resulting revisions.") from exc
+def _saved(session: ProjectFileSession, key: str, request: dict[str, Any]) -> dict[str, Any] | None:
+    # All receipt members are read from one held Store generation. The
+    # validation proof does not leave this observation or enter any writer.
+    with session.store._validation_window():
+        record = read_receipt(session.store, key)
+        if record is None:
+            return None
+        if record["metadata"]["request"].get("style_cohort_request") != digest(request):
+            raise EngineError("document_idempotency_conflict", "This key belongs to a different approved style cohort.")
+        if record["phase"] != "complete":
+            raise EngineError(_UNCONFIRMED, "This project does not verify the completed style cohort; inspect it without repeating the write.")
+        results = record["result"]
+        try:
+            entries = saved_project_file_entries(session, logical=True)
+            for row in results["targets"]:
+                token = RevisionToken.from_payload(row["new_revision"])
+                if row["plot_id"] != token.plot_id:
+                    raise ValueError("The result does not name its exact figure.")
+                owner, document = saved_project_file_figure(session, token.plot_id, exact_plot_id=True,
+                                                           entries=entries, logical=True)
+                current = RevisionToken.of(document)
+                if current != token:
+                    if current.revision <= token.revision:
+                        raise ValueError("No exact recorded revision.")
+                    observe_project_file_revision(session, owner, document, expected_project_id=session.project_id,
+                                                  expected_revision=token)
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            raise EngineError(_UNCONFIRMED, "The saved cohort no longer verifies all of its exact resulting revisions.") from exc
     return _receipt(session, "already_saved", record["generation"], **results)
 
 
@@ -275,12 +286,12 @@ def project_file_style_cohort(path: Path, request: dict[str, Any], *,
     key = "project-file-style-cohort:" + digest(chosen["idempotency_key"])
     mode = request["mode"]
     with (nullcontext(_borrowed_plan(path, mode, plan_session)) if plan_session is not None
-          else project_file_read_session(path, logical=mode in {"plan", "preview"})) as session:
+          else project_file_read_session(path, logical=mode in {"plan", "preview", "lookup", "cancel"})) as session:
         if session.project_id != chosen["expected_project_id"]:
             raise EngineError("project_file_identity_conflict", "Open the original project selected for this style cohort.")
         app = ProjectCommands(session.store)
         if mode in {"lookup", "apply", "cancel"}:
-            prior = _saved(session, app, key, chosen)
+            prior = _saved(session, key, chosen)
             if prior is not None:
                 _guard(session)
                 return prior

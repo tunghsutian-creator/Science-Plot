@@ -97,3 +97,17 @@ def require(io: StoreIO, current: dict[str, Any], record: dict[str, Any], *,
     if admitted["sequence"] > published["sequence"]:
         raise ProjectConflict("A receipt's generation marker cannot come from a later command.")
     return CommittedOutcome(outcome, published, parent, files)
+
+
+def read_receipt(store: Any, command_id: str) -> dict[str, Any] | None:
+    """Observe one command's exact sealed result, never its working or draft paths."""
+    with store._checked_locked(allow_pending=True) as (io, current, checked):
+        record = state.command(io, command_id, checked=checked)
+        if record is None:
+            return None
+        witness = require(io, current, record, checked=checked)
+        visible = {"phase": record["phase"], "metadata": record["metadata"]}
+        if record["phase"] == "complete":
+            assert witness is not None
+            visible.update(generation=witness.generation["generation"], result=witness.outcome["result"])
+        return visible
