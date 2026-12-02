@@ -126,8 +126,8 @@ def _figure_rows(session: Any, owner: Any, document: dict[str, Any], display_cur
         stored = read_stress_relaxation_report(session, owner, document,
             layers=[layer["id"] for layer in layers], include_observations=True)
         for layer, curve, metric in zip(layers, stored["curves"], stored["series"], strict=True):
-            trace = project_relaxation_curve_trace(session, document, {"target": layer["id"]}, curve, metric, all_points=True)
-            for row in _curve_rows(trace, None, False):
+            relaxation_trace = project_relaxation_curve_trace(session, document, {"target": layer["id"]}, curve, metric, all_points=True)
+            for row in _curve_rows(relaxation_trace, None, False):
                 yield {"layer_id": layer["id"], "series_label": layer["label"], **row}
         return
     if document["scientific"]["provenance"]["managed"].get("rule_id") == VALUES_RULE:
