@@ -1,6 +1,9 @@
 # Late ordinary categorical display edits
 
-Use the same saved project after an ordinary `categorical_binding` creation.
+Use the same saved **compatibility directory project** after an ordinary
+`categorical_binding` creation. This route does not support `.sciplot` files.
+For a standalone file, use the [advertised managed edits](ordinary-categorical.md)
+instead.
 This route covers `rule_id=null`, `given_values` point-lines and
 `mean_sample_sd` / `mean_sample_sd_n` bar summaries. It changes displayed
 category names and represented styles while retaining original category IDs,

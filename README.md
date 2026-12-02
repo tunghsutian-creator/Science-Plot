@@ -74,11 +74,12 @@ sample, condition and value columns without selecting an experiment. Supplied
 results use point-lines without invented errors; declared replicate groups use
 the existing mean/sample-SD bars. Subsets, category order and display names are
 explicit, and source bytes and physical cell identities remain intact.
-Saved ordinary categorical figures also expose
+Saved ordinary categorical figures in compatibility directories also expose
 [later display edits](skill/references/categorical-presentation-edit.md): category
 aliases, bar colors, given-value marker styles and represented native-key layout.
 Current source selectors and expected values bind the existing edit transaction;
 original observations, statistics and scientific identities remain unchanged.
+For a standalone `.sciplot`, use `plot open` and plan only its advertised managed edits.
 
 New registered `xrd_pattern`/`curve` figures use a qualitative peak-pattern default:
 with linear Y and no normalization by the recipe, hide Y numbers and major/minor

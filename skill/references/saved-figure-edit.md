@@ -5,7 +5,7 @@ axes and other advertised presentation edits. For a prepared rheology suite use
 the prepared-rheology route instead. Ordinary editing needs no source-code,
 architecture, development-log or test reading.
 
-For a saved ordinary original-table categorical figure, use
+For an ordinary original-table categorical figure in a compatibility directory, use
 [categorical display edits](categorical-presentation-edit.md) for category aliases,
 condition/metric colors, given-value marker styles or its represented native key.
 That route reads the current source selectors and legal fields in one edit context.

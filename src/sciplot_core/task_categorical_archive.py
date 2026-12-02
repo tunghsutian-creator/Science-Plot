@@ -58,11 +58,13 @@ def build_archive_request(state: dict[str, Any]) -> dict[str, Any]:
             identity, label = group["series_id"], group["label"]
             style = styles.get(identity, {})
             color = style.get("color", DEFAULT_PALETTE[i % len(DEFAULT_PALETTE)])
-            marker = style.get("marker", "circle")
             mappings = {"x": "x", "y": "y"}
             marks = [{"id": f"line:{i}", "type": "line", "style": {"line_color": color}}]
-            if marker != "none":
-                marks.append({"id": f"point:{i}", "type": "point", "style": {"marker": marker, "marker_color": color}})
+            if style.get("marker") != "none":
+                # Layers follow the source-bound series order. The pinned house
+                # compiler owns the marker cycle unless this identity overrides it.
+                overrides = {"marker": style["marker"]} if "marker" in style else {}
+                marks.append({"id": f"point:{i}", "type": "point", "style": {**overrides, "marker_color": color}})
             legend = True
         else:
             identity, label = group["sample"], group["condition"] or group["sample"]

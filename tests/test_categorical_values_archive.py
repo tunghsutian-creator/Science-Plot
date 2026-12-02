@@ -25,6 +25,7 @@ def test_given_archive_cli_mcp_and_legacy_agree_on_exact_original_values(tmp_pat
     from mcp import Client
     from test_mcp_stdio import _parameters
     from sciplot_core.foundation.file_hashing import file_sha256
+    from sciplot_core.plot_backends.figure_marks import mark_path
     from sciplot_core.plot_backends.native_primitives import dataset_name
     from sciplot_core.veusz_worker.document_edit import loaded_native_document
 
@@ -69,11 +70,27 @@ def test_given_archive_cli_mcp_and_legacy_agree_on_exact_original_values(tmp_pat
     native = _cli("plot", "export", moved, "--plot-id", plot_id, "--revision", 0, "--revision-token", token,
                   "--editable-vsz", "--output-dir", root / "saved-native", "--direct")
     with loaded_native_document(Path(native["exports"][0]["path"])) as current, loaded_native_document(legacy_vsz) as old:
+        native_markers = [current.resolveSettingPath(None, mark_path("view:main", f"layer:group:{i}", f"point:{i}") + "/marker").get()
+                          for i in range(2)]
+        assert native_markers == [item["marker"] for item in legacy_spec["series"]] == ["circle", "square"]
         for indexed, prev in zip(datasets.values(), legacy_spec["series"], strict=True):
             actual = [float(v).hex() for v in current.data[dataset_name(indexed["id"], "y")].data]
             legacy_values = [float(v).hex() for v in old.data[prev["y_name"]].data]
             assert actual == legacy_values == [float(v).hex() for v in indexed["columns"]["y"]["values"]]
 
+
+    old_hash = file_sha256(moved)
+    blocked = _cli("task", "edit-context", moved, "--operation", "set_category_display_labels", success=False)
+    assert blocked["status"] == "failed" and file_sha256(moved) == old_hash
+    request = root / "axis-intent.json"
+    request.write_text(json.dumps({"mode": "plan", "plot_id": plot_id, "base_revision": 0,
+        "idempotency_key": "axis-title", "property": "axis.label", "target_id": "axis:y", "value": "Strength / MPa"}))
+    plan = _cli("plot", "intent", moved, "--request", request, "--direct")
+    assert not plan["saved"] and file_sha256(moved) == old_hash
+    request.write_text(json.dumps(plan["apply_request"]))
+    saved = _cli("plot", "intent", moved, "--request", request, "--direct")
+    assert saved["saved"] and saved["revision"] == 1 and saved["scientific_hash"] == cli_result["scientific_hash"]
+    assert _rows(moved, plot_id)[:2] == (evidence, datasets)
 
 @pytest.mark.comprehensive
 def test_given_archive_only_breaks_explicit_physical_missing_cells(tmp_path):

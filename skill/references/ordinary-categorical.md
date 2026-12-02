@@ -81,6 +81,15 @@ separately. For the compatibility directory route, read the returned final
 TIFF; cold export uses `action:"export"` and the saved `project`, or the existing
 saved-work continuation. Retry a lost reply with the same task and
 request; do not create a replacement project.
-For a later alias or style request, keep this saved project and use the
-[categorical display edit route](categorical-presentation-edit.md); do not fold
-the later intent into a replacement creation.
+For a saved `.sciplot`, use `plot open FILE.sciplot --scope summary --json`
+to read the exact figure's `edit_targets`. Plan an advertised edit with
+`plot intent FILE.sciplot --request REQUEST.json --json` (or
+`sciplot_plot_intent`), then submit the returned `apply_request` unchanged.
+Axis titles and eligible series display labels can be edited this way when
+advertised. Category aliases, categorical colors/markers, and categorical key
+placement or columns are not standalone edits. Set supported options at
+creation; options listed above as directory-only remain directory-only. Do not use `task edit-context` for a `.sciplot` file.
+
+For an existing compatibility directory project, use the
+[categorical display edit route](categorical-presentation-edit.md) and keep
+that same saved directory.
