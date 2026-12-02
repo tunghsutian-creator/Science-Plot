@@ -214,8 +214,8 @@ def test_qt_reviews_one_mixed_paper_page_and_publishes_approved_bytes(tmp_path, 
             draft.sizes["width_mm"][0].setValue(48)
             draft.sizes["height_mm"][0].setValue(28)
             click(draft.review)
-            assert "narrow-ft" in draft.status.text()
-            assert archive.read_bytes() == frozen and len(rendered) == native_count + 1
+            assert "narrow-ft" in draft.status.text() and "failed native export" in draft.status.text()
+            assert archive.read_bytes() == frozen and len(rendered) == native_count
             assert app.activeModalWidget() is draft
             draft.reject()
 
@@ -239,7 +239,7 @@ def test_qt_reviews_one_mixed_paper_page_and_publishes_approved_bytes(tmp_path, 
     finally:
         w.close()
         app.processEvents()
-    assert len(rendered) == 7 and len(recorded) == 2
+    assert len(rendered) == 6 and len(recorded) == 2
     assert sorted(path.name for path in out.iterdir()) == sorted(accepted["files"])
     [pdf_file], [tiff_file], [source_file] = list(out.glob("*.pdf")), list(out.glob("*.tiff")), list(out.glob("*.csv"))
     assert sha256(pdf_file.read_bytes()).hexdigest() == accepted["pdf_sha256"]

@@ -103,7 +103,7 @@ class _PageReview(QtWidgets.QDialog):
                 prior = "已保存，未交付" if self.receipt and self.receipt.get("saved") else "操作未完成"
                 self.status.setText(f"{prior}：{review_error(exc)}")
             return
-        self.receipt = (self.receipt | result) if mode == "publish" and self.receipt else result
+        self.receipt = result
         if result.get("saved") or (mode == "publish" and result["status"] == "published"):
             self.uncertain = False
             failure = result.get("delivery_error")
