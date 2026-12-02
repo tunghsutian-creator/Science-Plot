@@ -42,7 +42,9 @@ def _impact_metric_tables(processed_source: Path) -> list[tuple[str, pd.DataFram
 
 
 def _impact_metrics(processed_source: Path) -> list[dict[str, Any]]:
-    from sciplot_core.semantic_sources.impact_metric_identity import require_same_impact_metric
+    from sciplot_core.semantic_sources.impact_metric_identity import (
+        impact_metric_identity, require_same_impact_metric,
+    )
 
     grouped_values: dict[tuple[str, str], tuple[str, list[float]]] = {}
     for table_name, raw in _impact_metric_tables(processed_source):
@@ -50,6 +52,9 @@ def _impact_metrics(processed_source: Path) -> list[dict[str, Any]]:
             continue
         selected: dict[str, tuple[str, int]] = {}
         for column in range(raw.shape[1]):
+            header = str(raw.iat[0, column]).strip()
+            if not _is_impact_metric(token(header)) and impact_metric_identity(header) != "impact strength":
+                continue
             sample = str(raw.iat[2, column]).strip()
             if not sample or sample.casefold() == "nan":
                 sample = f"Sample {column + 1}"
@@ -61,12 +66,11 @@ def _impact_metrics(processed_source: Path) -> list[dict[str, Any]]:
                 .dropna()
                 .to_numpy(dtype=float)
             )
+            values = values[np.isfinite(values)]
             if values.size == 0:
                 continue
-            header = str(raw.iat[0, column]).strip()
-            if _is_impact_metric(token(header)):
-                require_same_impact_metric(selected, table=table_name, sample=sample,
-                                           header=header, column=int(raw.columns[column]))
+            require_same_impact_metric(selected, table=table_name, sample=sample,
+                                       header=header, column=int(raw.columns[column]))
             key = (table_name, sample)
             existing_unit, existing_values = grouped_values.setdefault(key, (unit, []))
             existing_values.extend(float(value) for value in values)

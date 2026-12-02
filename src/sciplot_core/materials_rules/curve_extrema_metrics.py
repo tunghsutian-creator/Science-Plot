@@ -200,7 +200,24 @@ def _paired_steepest_drop_position_metrics_from_series(
                 )
             )
             continue
-        index = int(np.nanargmin(slopes))
+        # A negative numerical gradient must be supported by adjacent
+        # measured values; roundoff on a flat trace is not a modulus drop.
+        decreases = y_values[1:] < y_values[:-1]
+        negative = np.isfinite(slopes) & (slopes < 0) & (
+            np.r_[False, decreases] | np.r_[decreases, False]
+        )
+        if not negative.any():
+            rows.append(
+                _metric(
+                    f"{metric_name}{suffix}",
+                    None,
+                    x_unit,
+                    "skipped",
+                    "No finite negative local storage-modulus gradient was observed.",
+                )
+            )
+            continue
+        index = int(np.argmin(np.where(negative, slopes, np.inf)))
         rows.append(
             _metric(
                 f"{metric_name}{suffix}",

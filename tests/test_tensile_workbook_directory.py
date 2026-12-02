@@ -314,3 +314,22 @@ def test_explicit_tensile_worksheet_binds_facts_and_rejects_specific_stress(tmp_
     options = validate_source_options(source, {"sheet":"stress"}, rule_id="tensile_curve", template="curve")
     assert expected_source_options(options) == {"sheet":"stress"}
     assert source.read_bytes() == original
+
+
+def test_tensile_strength_uses_all_finite_recordings_at_repeated_strain(tmp_path):
+    source = tmp_path / "sample.csv"
+    source.write_text("Strain,Stress\n%,MPa\nSpecimen,Specimen\n0,0\n0.05,8\n0.15,24\n0.25,40\n1,100\n1,40\n2,50\n")
+    before = source.read_bytes()
+    from sciplot_core.materials_rules.metric_tables import _read_labeled_paired_curve_table
+
+    (_sample, curve), = _read_labeled_paired_curve_table(
+        source, x_tokens=("strain",), y_tokens=("stress",),
+    )
+    points = list(curve.itertuples(name=None, index=False))
+    assert points[-3:] == [(1, 100), (1, 40), (2, 50)]
+    derived = tensile_curve_metric_values(points)
+    reported = tensile_curve_metric_values(points, reported={"strength_MPa": 98})
+    assert (derived["strength_MPa"], derived["strength_source"]) == (100, "curve_maximum")
+    assert (reported["strength_MPa"], reported["strength_source"]) == (98, "instrument_report")
+    assert derived["modulus_MPa"] == pytest.approx(16000)
+    assert source.read_bytes() == before

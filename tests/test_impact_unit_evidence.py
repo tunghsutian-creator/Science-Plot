@@ -328,3 +328,24 @@ def test_impact_directory_does_not_pool_compact_condition_with_wide_metric(tmp_p
     first.write_text("Sample,Impact strength (kJ/m²)\nE2,7\nE2,8\n")
     second.write_text("Re,Note\nkJ/m²,\nE2,\n22,a\n23,b\n")
     assert _read_impact_source(source).values == ((7.0, 8.0, 22.0, 23.0),)
+
+
+def test_impact_summary_excludes_other_same_sample_measurements(tmp_path):
+    path = tmp_path / "legacy.csv"
+    columns = {
+        "Re": ["Re", "kJ/m2", "E1", 40, 44, "inf"],
+        "Re.1": ["Re.1", "kJ/m2", "E1", 38, 46, None],
+        "Density": ["Density", "g/cm3", "E1", 0.8, 0.9, None],
+    }
+    for order in [tuple(columns), ("Density", "Re.1", "Re")]:
+        pd.DataFrame(list(zip(*(columns[key] for key in order), strict=True))).to_csv(path, header=False, index=False)
+        before = path.read_bytes()
+        rows = {row["metric"]: row for row in _impact_metrics(path)}
+        assert rows["impact_group_n[E1]"]["value"] == 4
+        assert rows["impact_group_median[E1]"]["value"] == 42
+        assert rows["impact_group_median[E1]"]["unit"] == "kJ m⁻²"
+        assert rows["impact_group_iqr[E1]"]["value"] == 5
+        assert path.read_bytes() == before
+    pd.DataFrame(columns["Density"]).to_csv(path, header=False, index=False)
+    row, = _impact_metrics(path)
+    assert row["metric"] == "impact_group_n" and row["status"] == "skipped"
