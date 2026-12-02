@@ -283,26 +283,27 @@ def add_project_file_series(path: Path, request: dict[str, Any], *, repository: 
             with owner.backend_scope():
                 with owner.lease(root), _series_source(session, owner, request) as (literal, sealed):
                     patch, plan_id, sha, selection = _patch(request, before, root, session.project_id, literal, sealed)
-                originals = {(str(literal), sha): sealed} if sealed is not None else None
-                if grouped:
-                    from .project_file_correction_inputs import ReplacementSource
-                    from .project_file_correction_review import stage_correction_review
+                if not grouped:
+                    originals = {(str(literal), sha): sealed} if sealed is not None else None
+                    if not apply:
+                        with scientific_sources(owner, patch, sealed=originals), owner.lease(root):
+                            _, diff, _, _ = prepare_current_update(root, before, patch)
+                        return _result("ready", session, before, session.opened_generation, replace=replace, saved=False,
+                                       selection={**diff[0]["after"], **({"table_selection": selection,
+                                           "layer_id": request["replace_layer"], "x_column": request["x_column"],
+                                           "y_column": request["y_column"]} if replace else {})},
+                                       apply_request={**request, "mode": "apply", "plan_id": plan_id, "source_sha256": sha})
+                    saved = apply_private_source_patch(owner, before, patch, backend=backend, decide=decide, sealed=originals)
+        if grouped:
+            from .project_file_correction_inputs import ReplacementSource
+            from .project_file_correction_review import stage_correction_review
 
-                    common = _result("needs_review", session, before, session.opened_generation,
-                                     replace=False, saved=False, source_sha256=sha,
-                                     before_revision=RevisionToken.of(before).to_payload())
-                    return stage_correction_review(session, request, common, [(opened_owner, before, patch, None)],
-                        ReplacementSource(literal, sealed or literal, sha, sealed is not None), repository, capabilities,
-                        append=True, backend=backend, decide=decide, apply_private=apply_private_source_patch)
-                if not apply:
-                    with scientific_sources(owner, patch, sealed=originals), owner.lease(root):
-                        _, diff, _, _ = prepare_current_update(root, before, patch)
-                    return _result("ready", session, before, session.opened_generation, replace=replace, saved=False,
-                                   selection={**diff[0]["after"], **({"table_selection": selection,
-                                       "layer_id": request["replace_layer"], "x_column": request["x_column"],
-                                       "y_column": request["y_column"]} if replace else {})},
-                                   apply_request={**request, "mode": "apply", "plan_id": plan_id, "source_sha256": sha})
-                saved = apply_private_source_patch(owner, before, patch, backend=backend, decide=decide, sealed=originals)
+            common = _result("needs_review", session, before, session.opened_generation,
+                             replace=False, saved=False, source_sha256=sha,
+                             before_revision=RevisionToken.of(before).to_payload())
+            return stage_correction_review(session, request, common, [(opened_owner, before, patch, None)],
+                ReplacementSource(literal, sealed or literal, sha, sealed is not None), repository, capabilities,
+                append=True, backend=backend, decide=decide, apply_private=apply_private_source_patch)
         generation = session.store.snapshot()["generation"]
         if not replace:
             verify_series_source(session, request, sha)

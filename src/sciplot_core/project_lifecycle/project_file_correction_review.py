@@ -151,7 +151,7 @@ def _collect(session: ProjectFileSession, stage: Path, patches: list[Any], repla
         declarations = [source for name, data in writes.items() if data is not None
                         for source in record_sources(name, json.loads(data))]
         incoming = [{**source, "actual": str(replacement.read_path), "captured": None} for source in declarations
-                    if private_original is not None and (source["path"], source["sha256"]) in private_original]
+                    if (source["path"], source["sha256"]) in sealed]
         with owner.backend_scope(), owner._source.get().declaration_scope(incoming):
             sources = prepared_sources(store, declarations, snapshot=snapshot)
         memberships = [MembershipRead.capture(snapshot["files"], prefix).to_payload() for prefix in sorted(prefixes)]
