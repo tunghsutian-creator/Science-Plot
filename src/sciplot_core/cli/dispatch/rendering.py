@@ -62,9 +62,7 @@ def _render_auto(source: Path, args: Any, options: dict[str, Any]) -> dict[str, 
     return run_request(request_path)
 
 
-def dispatch_rendering(
-    args: Any, argv: list[str] | None, *, run_autoplot
-) -> int | None:
+def dispatch_rendering(args: Any) -> int | None:
     if args.command == "render":
         from sciplot_core.render import render_to_dir
 
@@ -116,6 +114,7 @@ def dispatch_rendering(
         return 0 if state == "ready" and payload.get("ready_to_use") is True else 1
 
     if args.command == "autoplot":
+        from sciplot_core.autoplot.run import run_autoplot
         from sciplot_core.output_contract import resolve_user_output_layout
 
         source = args.input if args.rule is not None else _resolve_input(args.input)

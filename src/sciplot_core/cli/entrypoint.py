@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import sys
-from typing import Any, Callable
 
 from sciplot_core.cli.value_io import (
     _RECOGNITION_ERROR_MARKERS,
@@ -26,11 +25,7 @@ from sciplot_core.cli.dispatch.host import dispatch_host
 from sciplot_core.cli.dispatch.intake import dispatch_intake
 
 
-def main(
-    argv: list[str] | None = None,
-    *,
-    run_autoplot_impl: Callable[..., dict[str, Any]],
-) -> int:
+def main(argv: list[str] | None = None) -> int:
     arguments = sys.argv[1:] if argv is None else argv
     parser = build_parser(json_errors=requests_json(arguments))
     try:
@@ -46,11 +41,7 @@ def main(
             lambda: dispatch_plot(args, arguments),
             lambda: dispatch_rheology(args),
             lambda: dispatch_diagnostics(args, argv),
-            lambda: dispatch_rendering(
-                args,
-                argv,
-                run_autoplot=run_autoplot_impl,
-            ),
+            lambda: dispatch_rendering(args),
             lambda: dispatch_governance(args, argv),
             lambda: dispatch_interfaces(
                 args,

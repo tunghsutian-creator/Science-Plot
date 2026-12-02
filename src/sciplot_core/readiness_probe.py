@@ -7,7 +7,7 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
-from sciplot_core.autoplot import build_autoplot_summary
+from sciplot_core.autoplot.summary import build_autoplot_summary
 from sciplot_core.foundation.file_hashing import existing_file_sha256
 from sciplot_core.foundation.json_io import atomic_write_json
 from sciplot_core.delivery import (

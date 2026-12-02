@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, Protocol
+from typing import Any
 
 from sciplot_core.automation_states import (
     READY_STATE,
@@ -33,15 +33,6 @@ from sciplot_core.autoplot.evidence import (
 from sciplot_core.autoplot.publish_integrity import (
     _manifest_publish_integrity,
 )
-
-
-class _ValidatedEnvelopeReady(Protocol):
-    def __call__(
-        self,
-        payload: object,
-        *,
-        render_request: object,
-    ) -> bool: ...
 
 
 def _autoplot_result_payload(
@@ -95,13 +86,7 @@ def _autoplot_result_payload(
     }
 
 
-def build_autoplot_summary(
-    one_step_result: dict[str, Any],
-    *,
-    _validated_envelope_ready: _ValidatedEnvelopeReady = (
-        validated_envelope_evaluation_ready
-    ),
-) -> dict[str, Any]:
+def build_autoplot_summary(one_step_result: dict[str, Any]) -> dict[str, Any]:
     evidence = AutoplotRunEvidence.load(one_step_result)
     run_output = evidence.run_output
     project_dir = evidence.project_dir
@@ -186,7 +171,7 @@ def build_autoplot_summary(
         and evidence.persisted_status == evidence.manifest_one_step
     )
     image_review_required = bool(figure_qa.get("image_review_required"))
-    envelope_ready = _validated_envelope_ready(
+    envelope_ready = validated_envelope_evaluation_ready(
         validated_envelope,
         render_request=render_request,
     )

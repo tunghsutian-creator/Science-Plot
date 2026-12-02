@@ -67,6 +67,3 @@ def build_parser(*, json_errors: bool = False) -> argparse.ArgumentParser:
 
     subparsers.metavar = "{" + ",".join(public_commands) + "}"
     return parser
-
-
-_build_parser = build_parser

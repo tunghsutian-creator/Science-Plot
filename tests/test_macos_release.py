@@ -210,7 +210,7 @@ def test_welcome_timeout_and_nonzero_ready_are_failures(monkeypatch):
 
 
 def test_welcome_downloads_embed_exact_contents_for_local_file_pages(tmp_path):
-    from sciplot_core.cli import _build_parser
+    from sciplot_core.cli.parsers import build_parser
 
     class Downloads(HTMLParser):
         def __init__(self):
@@ -258,7 +258,7 @@ def test_welcome_downloads_embed_exact_contents_for_local_file_pages(tmp_path):
     with pytest.raises(ValueError, match="must agree"):
         read_connection(tmp_path, command)
 
-    cli = _build_parser()
+    cli = build_parser()
     assert [cli.parse_args(["mcp", "--profile", profile]).profile for profile in ("daily", "expert")] == ["daily", "expert"]
     create, reopen = [shlex.split(user_command) for user_command in parser.commands]
     assert create[0] == reopen[0] == str(command)

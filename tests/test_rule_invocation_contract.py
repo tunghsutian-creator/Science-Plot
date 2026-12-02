@@ -11,6 +11,7 @@ import pytest
 
 import sciplot_core.autoplot.run as autoplot_run_module
 import sciplot_core.plan_preview as preview_module
+from sciplot_core.cli.parsers import build_parser
 from sciplot_core import cli
 from sciplot_core.materials_rules import (
     SemanticRule,
@@ -277,7 +278,7 @@ def test_advertised_invocation_calls_the_existing_autoplot_surface(
             "run_output": str(tmp_path / "run"),
         }
 
-    monkeypatch.setattr(cli, "run_autoplot", fake_run_autoplot)
+    monkeypatch.setattr("sciplot_core.autoplot.run.run_autoplot", fake_run_autoplot)
     fixed_arguments = [
         item
         for name, value in invocation["fixed_arguments"].items()
@@ -301,7 +302,7 @@ def test_advertised_invocation_calls_the_existing_autoplot_surface(
 
 
 def test_every_ready_rule_advertises_parseable_preview_and_render_calls() -> None:
-    parser = cli._build_parser()
+    parser = build_parser()
 
     for rule in iter_public_rules():
         invocation = rule.invocation_contract_payload()

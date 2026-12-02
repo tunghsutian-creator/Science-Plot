@@ -229,30 +229,20 @@ def test_reported_and_manifest_fallbacks_have_one_explicit_precedence(
     assert manifest_only.route_package()["template"] == "result_fallback"
 
 
-def test_manifest_one_step_and_path_defaults_are_deterministic(
+def test_manifest_one_step_requires_explicit_run_output(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    reported: dict[str, object] = {"one_step": []}
-    before = deepcopy(reported)
-
-    evidence = AutoplotRunEvidence.load(reported)
-
-    assert evidence.run_output == Path(".")
-    assert evidence.project_dir == Path(".")
-    assert evidence.status_path == Path("one_step_status.json")
-    assert evidence.manifest_path == Path("manifest.json")
+    (tmp_path / "manifest.json").write_text('{"kind":"sciplot_run","unexpected":true}')
+    for result in ({"one_step": []}, {"run_output": "   ", "one_step": []}):
+        before = deepcopy(result)
+        with pytest.raises(ValueError, match="explicit run_output"):
+            AutoplotRunEvidence.load(result)
+        assert result == before
+    output = tmp_path / "named-run"
+    evidence = AutoplotRunEvidence.load({"run_output": str(output), "one_step": []})
+    assert evidence.project_dir == tmp_path
+    assert evidence.manifest_path == output / "manifest.json"
+    assert not evidence.manifest_valid
     assert evidence.effective_one_step == {}
-    assert evidence.route_package() == {
-        "mode": "one_step",
-        "source_kind": "unknown",
-        "semantic_family": "unknown",
-        "rule_id": None,
-        "confidence_band": "unknown",
-        "recipe": None,
-        "template": None,
-        "figure_size": None,
-        "exports": [],
-    }
-    assert reported == before

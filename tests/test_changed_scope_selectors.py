@@ -189,7 +189,7 @@ def test_ai_only_owner_boundaries_keep_business_absence_and_unknown_refusals():
     cases = (
         ("src/sciplot_core/qa/run.py", "delivery_project_integrity",
          {"tests/test_export_format_contract.py", "tests/test_render_export_integrity.py"}),
-        ("src/sciplot_core/cli/adapters.py", "ai_autoplot_invocation",
+        ("src/sciplot_core/cli/dispatch/rendering.py", "ai_autoplot_invocation",
          {"tests/test_cli_surface.py", "tests/test_autoplot_integrity.py"}),
         ("src/sciplot_core/smoke/runtime_environment.py", "automation_baseline_evidence",
          {"tests/test_frontend_topology.py", "tests/test_headless_native_probe.py"}),

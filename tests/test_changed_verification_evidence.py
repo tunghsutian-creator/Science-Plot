@@ -8,6 +8,7 @@ import sys
 
 import pytest
 
+from sciplot_core.cli.parsers import build_parser
 from sciplot_core.verification import build_changed_verification_plan, run_changed_verification
 from sciplot_core.verification import changed_evidence
 from sciplot_core.verification.evidence_identity import DOMAINS
@@ -155,7 +156,7 @@ def test_plan_record_and_reuse_are_exclusive_cli_modes(arguments):
     from sciplot_core import cli
 
     with pytest.raises(SystemExit) as error:
-        cli._build_parser().parse_args(["verify", "--changed", *arguments])
+        build_parser().parse_args(["verify", "--changed", *arguments])
     assert error.value.code == 2
 
 

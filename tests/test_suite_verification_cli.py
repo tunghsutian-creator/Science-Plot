@@ -10,6 +10,7 @@ import types
 
 import pytest
 
+from sciplot_core.cli.parsers import build_parser
 from sciplot_core.verification import suite_evidence
 from sciplot_core.verification.evidence_identity import DOMAINS
 
@@ -237,7 +238,7 @@ def test_suite_scope_and_changed_are_exclusive_parser_modes(arguments):
     from sciplot_core import cli
 
     with pytest.raises(SystemExit) as error:
-        cli._build_parser().parse_args(["verify", *arguments])
+        build_parser().parse_args(["verify", *arguments])
     assert error.value.code == 2
 
 

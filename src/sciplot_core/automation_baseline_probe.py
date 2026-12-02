@@ -42,7 +42,7 @@ from sciplot_core.automation_states import (
     READY_STATE,
     RULE_REPAIR_STATE,
 )
-from sciplot_core.autoplot import run_autoplot
+from sciplot_core.autoplot.run import run_autoplot
 from sciplot_core.doctor import doctor_payload
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.foundation.iso_timestamps import utc_now_iso

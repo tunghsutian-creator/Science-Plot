@@ -199,7 +199,7 @@ def test_cli_passes_expected_plan_as_payload_without_persisting_path(
         captured.append(kwargs)
         return {"state": "ready", "ready_to_use": True}
 
-    monkeypatch.setattr(cli, "run_autoplot", capture)
+    monkeypatch.setattr("sciplot_core.autoplot.run.run_autoplot", capture)
     assert (
         cli.main(
             [
@@ -232,7 +232,7 @@ def test_cli_cannot_bypass_expected_plan_with_null_or_nonobject(
     def forbidden(*args, **kwargs):
         pytest.fail("Malformed --expected-plan reached autoplot")
 
-    monkeypatch.setattr(cli, "run_autoplot", forbidden)
+    monkeypatch.setattr("sciplot_core.autoplot.run.run_autoplot", forbidden)
     assert (
         cli.main(
             ["autoplot", str(source), "--expected-plan", str(preview_path), "--json"]

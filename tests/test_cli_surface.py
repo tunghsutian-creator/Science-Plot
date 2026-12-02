@@ -7,11 +7,12 @@ from types import SimpleNamespace
 
 import pytest
 
+from sciplot_core.cli.parsers import build_parser
 from sciplot_core import cli
 
 
 def _command_choices() -> set[str]:
-    parser = cli._build_parser()
+    parser = build_parser()
     subparsers = next(
         action
         for action in parser._actions
@@ -21,7 +22,7 @@ def _command_choices() -> set[str]:
 
 
 def _visible_command_choices() -> set[str]:
-    parser = cli._build_parser()
+    parser = build_parser()
     subparsers = next(
         action
         for action in parser._actions
@@ -34,7 +35,7 @@ def test_retired_user_commands_are_not_parseable() -> None:
     retired = {"one-step", "quick", "prepare", "workbench"}
     assert retired.isdisjoint(_command_choices())
     # Intake now means the source-bound local request adapter, not an HTTP UI.
-    parser = cli._build_parser()
+    parser = build_parser()
     prepared = parser.parse_args(["intake", "prepare", "original.csv", "--out", "sessions", "--json"])
     assert prepared.command == "intake" and prepared.intake_action == "prepare"
     assert prepared.source == Path("original.csv") and prepared.out == Path("sessions")
@@ -53,11 +54,11 @@ def test_app_has_no_hidden_catalog_submode(option: str, capsys) -> None:
         assert json.loads(capsys.readouterr().out)["reason_code"] == "browser_intake_retired"
     else:
         with pytest.raises(SystemExit):
-            cli._build_parser().parse_args(["app", option])
+            build_parser().parse_args(["app", option])
 
 
 def test_help_exposes_one_studio_family_and_hides_internal_probes() -> None:
-    help_text = cli._build_parser().format_help()
+    help_text = build_parser().format_help()
     assert "studio" in help_text
     assert "autoplot" in help_text
     assert "plan" in help_text
@@ -67,7 +68,7 @@ def test_help_exposes_one_studio_family_and_hides_internal_probes() -> None:
     assert "readiness-probe" not in help_text
     assert "--advanced-editor" not in help_text
     studio_help = (
-        cli._build_parser()
+        build_parser()
         ._subparsers._group_actions[0]
         .choices["studio"]
         .format_help()
@@ -77,7 +78,7 @@ def test_help_exposes_one_studio_family_and_hides_internal_probes() -> None:
 
 
 def test_automation_baseline_is_parseable_but_hidden_from_public_help() -> None:
-    args = cli._build_parser().parse_args(
+    args = build_parser().parse_args(
         ["automation-baseline", "--out", ".tmp_verify/r0", "--repetitions", "2"]
     )
 
@@ -85,7 +86,7 @@ def test_automation_baseline_is_parseable_but_hidden_from_public_help() -> None:
     assert args.out == Path(".tmp_verify/r0")
     assert args.repetitions == 2
     assert "automation-baseline" not in _visible_command_choices()
-    assert "automation-baseline" not in cli._build_parser().format_help()
+    assert "automation-baseline" not in build_parser().format_help()
 
 
 def test_automation_baseline_cli_dispatches_the_development_probe(
@@ -140,7 +141,7 @@ def test_specialized_figure_route_is_not_a_cli_command() -> None:
 
 
 def test_plan_parser_accepts_explicit_rule_and_template() -> None:
-    args = cli._build_parser().parse_args(
+    args = build_parser().parse_args(
         [
             "plan",
             "source.csv",
@@ -160,18 +161,18 @@ def test_plan_parser_accepts_explicit_rule_and_template() -> None:
 
 
 def test_verify_parser_requires_changed_worktree_scope() -> None:
-    args = cli._build_parser().parse_args(["verify", "--changed", "--json"])
+    args = build_parser().parse_args(["verify", "--changed", "--json"])
 
     assert args.command == "verify"
     assert args.changed is True
     assert args.json is True
     with pytest.raises(SystemExit) as excinfo:
-        cli._build_parser().parse_args(["verify", "--json"])
+        build_parser().parse_args(["verify", "--json"])
     assert excinfo.value.code == 2
 
 
 def test_quick_verify_parser_accepts_development_worktree_scope() -> None:
-    args = cli._build_parser().parse_args(["verify", "--quick", "--json"])
+    args = build_parser().parse_args(["verify", "--quick", "--json"])
     assert args.command == "verify" and args.quick is True and args.changed is False
     assert args.json is True
 
@@ -179,7 +180,7 @@ def test_quick_verify_parser_accepts_development_worktree_scope() -> None:
 @pytest.mark.parametrize("other", [["--changed"], ["--start", "full"], ["--status", ".tmp_verify/old"]])
 def test_quick_verify_cannot_select_a_second_execution_scope(other) -> None:
     with pytest.raises(SystemExit) as error:
-        cli._build_parser().parse_args(["verify", "--quick", *other])
+        build_parser().parse_args(["verify", "--quick", *other])
     assert error.value.code == 2
 
 
@@ -196,7 +197,7 @@ def test_quick_verify_rejects_evidence_and_audit_options_before_execution(option
 
 
 def test_readiness_merge_parser_accepts_base_summary_and_output() -> None:
-    args = cli._build_parser().parse_args(
+    args = build_parser().parse_args(
         [
             "readiness",
             "merge",
@@ -571,7 +572,7 @@ def test_retired_advanced_editor_flag_is_not_parseable(tmp_path: Path) -> None:
     document.write_text("# Veusz saved document\n", encoding="utf-8")
 
     with pytest.raises(SystemExit):
-        cli._build_parser().parse_args(["studio", str(document), "--advanced-editor"])
+        build_parser().parse_args(["studio", str(document), "--advanced-editor"])
 
 
 @pytest.mark.parametrize(
@@ -631,7 +632,7 @@ def test_autoplot_exit_code_fails_closed_on_ready_to_use(
         "delivery": None,
         "run_output": str(tmp_path / "run"),
     }
-    monkeypatch.setattr(cli, "run_autoplot", lambda *_args, **_kwargs: payload)
+    monkeypatch.setattr("sciplot_core.autoplot.run.run_autoplot", lambda *_args, **_kwargs: payload)
 
     assert cli.main(["autoplot", str(source), "--json"]) == 1
 
@@ -653,7 +654,7 @@ def test_autoplot_cli_forwards_explicit_rule_and_presentation_template(
             "run_output": str(tmp_path / "run"),
         }
 
-    monkeypatch.setattr(cli, "run_autoplot", fake_run_autoplot)
+    monkeypatch.setattr("sciplot_core.autoplot.run.run_autoplot", fake_run_autoplot)
 
     assert (
         cli.main(
@@ -709,7 +710,7 @@ def test_autoplot_cli_reaches_rule_preflight_before_missing_source_check(
         captured.update(kwargs)
         return payload
 
-    monkeypatch.setattr(cli, "run_autoplot", fake_run_autoplot)
+    monkeypatch.setattr("sciplot_core.autoplot.run.run_autoplot", fake_run_autoplot)
 
     exit_code = cli.main(
         [

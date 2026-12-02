@@ -112,10 +112,7 @@ def test_autoplot_summary_exposes_full_plan_and_gate(
     evidence = _evidence(tmp_path, plan=plan, one_step_plan=plan.to_payload())
     _stub_summary_dependencies(monkeypatch, evidence=evidence)
 
-    summary = summary_module.build_autoplot_summary(
-        {},
-        _validated_envelope_ready=lambda *_args, **_kwargs: True,
-    )
+    summary = summary_module.build_autoplot_summary({})
 
     assert summary["ready_to_use"] is True
     assert summary["figure_plan"] == plan.to_payload()
@@ -131,10 +128,7 @@ def test_autoplot_summary_fails_when_one_step_drops_the_plan(
     evidence = _evidence(tmp_path, plan=plan, one_step_plan=None)
     _stub_summary_dependencies(monkeypatch, evidence=evidence)
 
-    summary = summary_module.build_autoplot_summary(
-        {},
-        _validated_envelope_ready=lambda *_args, **_kwargs: True,
-    )
+    summary = summary_module.build_autoplot_summary({})
 
     assert summary["state"] == "needs_rule_repair"
     assert summary["ready_to_use"] is False
@@ -176,10 +170,7 @@ def test_autoplot_summary_normalizes_envelope_reasons(
     )
     _stub_summary_dependencies(monkeypatch, evidence=evidence)
 
-    summary = summary_module.build_autoplot_summary(
-        {},
-        _validated_envelope_ready=lambda *_args, **_kwargs: True,
-    )
+    summary = summary_module.build_autoplot_summary({})
 
     assert summary["validated_envelope"]["repair_reasons"] == expected_repair
     assert (
@@ -219,10 +210,8 @@ def test_autoplot_summary_passes_predicate_inputs_once_without_mutation(
         calls.append((payload, render_request))
         return True
 
-    summary_module.build_autoplot_summary(
-        one_step_input,
-        _validated_envelope_ready=envelope_ready,
-    )
+    monkeypatch.setattr(summary_module, "validated_envelope_evaluation_ready", envelope_ready)
+    summary_module.build_autoplot_summary(one_step_input)
 
     assert calls == [(validated_envelope, render_request)]
     assert one_step_input == one_step_before
@@ -351,6 +340,7 @@ def _stub_summary_dependencies(
     *,
     evidence: SimpleNamespace,
 ) -> None:
+    monkeypatch.setattr(summary_module, "validated_envelope_evaluation_ready", lambda *_args, **_kwargs: True)
     monkeypatch.setattr(
         summary_module.AutoplotRunEvidence,
         "load",

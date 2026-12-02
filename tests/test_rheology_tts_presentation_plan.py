@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from sciplot_core.cli.parsers import build_parser
 from sciplot_core import cli
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.rheology_tts_spec import compile_tts_spec
@@ -253,7 +254,7 @@ def test_public_cli_and_capabilities_advertise_and_forward_explicit_plan(tmp_pat
     from sciplot_core.workflow import rheology_tts_style_update as update
 
     workspace, plan = tmp_path / "suite", tmp_path / "labels.json"
-    args = cli._build_parser().parse_args(["rheology", "style-preview", str(workspace),
+    args = build_parser().parse_args(["rheology", "style-preview", str(workspace),
                                            "--presentation-plan", str(plan), "--json"])
     seen = []
     monkeypatch.setattr(update, "preview_suite_style", lambda w, **kw: seen.append((w, kw)) or {"status": "no_change"})

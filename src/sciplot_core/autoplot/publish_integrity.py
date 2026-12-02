@@ -7,9 +7,7 @@ from typing import Any
 from sciplot_core.foundation.json_values import json_safe
 from sciplot_core.publish_state import build_publish_state
 
-from sciplot_core.autoplot.contracts import (
-    _VALID_STATES,
-)
+from sciplot_core.automation_states import VALID_AUTOMATION_STATES
 
 
 def _manifest_publish_integrity(manifest: dict[str, Any]) -> dict[str, Any]:
@@ -39,7 +37,7 @@ def _manifest_publish_integrity(manifest: dict[str, Any]) -> dict[str, Any]:
     recorded_state = str(manifest.get("state") or "").strip()
     recorded_ready = manifest.get("ready_to_use")
     checks = {
-        "state_recorded": recorded_state in _VALID_STATES,
+        "state_recorded": recorded_state in VALID_AUTOMATION_STATES,
         "ready_to_use_recorded": type(recorded_ready) is bool,
         "state_matches_gates": recorded_state == expected["state"],
         "ready_to_use_matches_gates": (

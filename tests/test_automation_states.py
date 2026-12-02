@@ -8,7 +8,6 @@ from sciplot_core.automation_states import (
     fail_closed_automation_state,
     is_automation_state,
 )
-from sciplot_core.autoplot.contracts import _VALID_STATES
 from sciplot_core import one_step
 from sciplot_core import publish_state
 
@@ -19,7 +18,6 @@ def test_automation_states_have_one_closed_owner() -> None:
         "needs_human_confirmation",
         "needs_rule_repair",
     }
-    assert _VALID_STATES is VALID_AUTOMATION_STATES
     assert one_step.READY_STATE == READY_STATE
     assert one_step.HUMAN_CONFIRMATION_STATE == HUMAN_CONFIRMATION_STATE
     assert one_step.RULE_REPAIR_STATE == RULE_REPAIR_STATE

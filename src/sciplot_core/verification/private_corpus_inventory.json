@@ -8,8 +8,8 @@
     "version": 1,
     "static_review_complete": true,
     "nodeid_count": 10614,
-    "nodeids_sha256": "3f029cd48afb586d3c1ebb4a5104d71a4a4b07a80ef9666bb3c188848f09653e",
-    "test_sources_sha256": "7a61b22f3a6b014a7a48c64ddbdbcede2b025a0834ce54312d131bd06f35bc8e",
+    "nodeids_sha256": "d1594eebb8e01e49eda4e1640f77c136efa39247fcb73f454e7f2153b0d15ea6",
+    "test_sources_sha256": "e1a73105b5e7220070cc2ad490b375c338635712119c2a333cad7009e958fef6",
     "test_source_count": 679,
     "candidate_nodeids": [
       "tests/test_plot_template_native.py::test_legacy_paired_template_reauthored_as_managed_preserves_data_and_styles",

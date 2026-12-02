@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from sciplot_core import autoplot
+from sciplot_core.autoplot import summary as autoplot
 from sciplot_core.delivery.contracts import DELIVERY_BINDING_POLICY_LEGACY
 from sciplot_core.foundation.file_hashing import existing_file_sha256
 from sciplot_core.launchers import (
@@ -142,15 +142,18 @@ def _ready_result(root: Path) -> dict[str, object]:
     }
 
 
-def test_autoplot_ready_requires_current_manifest_status_and_delivery(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+@pytest.fixture(autouse=True)
+def ready_validated_envelope(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         autoplot,
         "validated_envelope_evaluation_ready",
         lambda *_args, **_kwargs: True,
     )
+
+
+def test_autoplot_ready_requires_current_manifest_status_and_delivery(
+    tmp_path: Path,
+) -> None:
 
     summary = autoplot.build_autoplot_summary(_ready_result(tmp_path))
 
@@ -173,16 +176,10 @@ def test_autoplot_ready_requires_current_manifest_status_and_delivery(
 )
 def test_autoplot_rejects_missing_persisted_artifact(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
     missing: str,
     reason: str,
     integrity_key: str,
 ) -> None:
-    monkeypatch.setattr(
-        autoplot,
-        "validated_envelope_evaluation_ready",
-        lambda *_args, **_kwargs: True,
-    )
     result = _ready_result(tmp_path)
     target = Path(str(result["run_output"])) / missing
     if target.is_dir():
@@ -202,13 +199,7 @@ def test_autoplot_rejects_missing_persisted_artifact(
 
 def test_autoplot_rejects_deleted_delivery_artifact(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(
-        autoplot,
-        "validated_envelope_evaluation_ready",
-        lambda *_args, **_kwargs: True,
-    )
     result = _ready_result(tmp_path)
     run_output = Path(str(result["run_output"]))
     (run_output / "delivery" / "figures" / "figure.pdf").unlink()
@@ -227,14 +218,8 @@ def test_autoplot_rejects_deleted_delivery_artifact(
 @pytest.mark.parametrize("stale_launcher", ["exit_zero", "retired_advanced_editor"])
 def test_autoplot_rejects_noncanonical_delivery_launcher(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
     stale_launcher: str,
 ) -> None:
-    monkeypatch.setattr(
-        autoplot,
-        "validated_envelope_evaluation_ready",
-        lambda *_args, **_kwargs: True,
-    )
     result = _ready_result(tmp_path)
     run_output = Path(str(result["run_output"]))
     launcher = run_output / "delivery" / "Open_in_Veusz.command"
@@ -266,13 +251,7 @@ def test_autoplot_rejects_noncanonical_delivery_launcher(
 
 def test_autoplot_rejects_deleted_output_package_artifact(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(
-        autoplot,
-        "validated_envelope_evaluation_ready",
-        lambda *_args, **_kwargs: True,
-    )
     result = _ready_result(tmp_path)
     run_output = Path(str(result["run_output"]))
     (run_output / "request_snapshot.json").unlink()
@@ -289,13 +268,7 @@ def test_autoplot_rejects_deleted_output_package_artifact(
 
 def test_autoplot_records_incomplete_delivery_reason(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(
-        autoplot,
-        "validated_envelope_evaluation_ready",
-        lambda *_args, **_kwargs: True,
-    )
     result = _ready_result(tmp_path)
     one_step = result["one_step"]
     assert isinstance(one_step, dict)
@@ -329,13 +302,7 @@ def test_autoplot_records_incomplete_delivery_reason(
 
 def test_autoplot_rejects_incomplete_package_contract(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(
-        autoplot,
-        "validated_envelope_evaluation_ready",
-        lambda *_args, **_kwargs: True,
-    )
     result = _ready_result(tmp_path)
     run_output = Path(str(result["run_output"]))
     manifest = json.loads((run_output / "manifest.json").read_text(encoding="utf-8"))
@@ -361,13 +328,7 @@ def test_autoplot_rejects_incomplete_package_contract(
 
 def test_autoplot_rejects_forged_publish_state(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(
-        autoplot,
-        "validated_envelope_evaluation_ready",
-        lambda *_args, **_kwargs: True,
-    )
     result = _ready_result(tmp_path)
     run_output = Path(str(result["run_output"]))
     manifest = json.loads((run_output / "manifest.json").read_text(encoding="utf-8"))
@@ -385,13 +346,7 @@ def test_autoplot_rejects_forged_publish_state(
 
 def test_autoplot_rejects_noncanonical_delivery_path(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(
-        autoplot,
-        "validated_envelope_evaluation_ready",
-        lambda *_args, **_kwargs: True,
-    )
     result = _ready_result(tmp_path)
     run_output = Path(str(result["run_output"]))
     outside = tmp_path / "outside_delivery"
@@ -435,16 +390,10 @@ def test_autoplot_rejects_noncanonical_delivery_path(
 )
 def test_autoplot_rejects_present_but_invalid_persisted_artifact(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
     artifact: str,
     reason: str,
     integrity_key: str,
 ) -> None:
-    monkeypatch.setattr(
-        autoplot,
-        "validated_envelope_evaluation_ready",
-        lambda *_args, **_kwargs: True,
-    )
     result = _ready_result(tmp_path)
     run_output = Path(str(result["run_output"]))
     (run_output / artifact).write_text("{}", encoding="utf-8")

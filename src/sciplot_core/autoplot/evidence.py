@@ -50,7 +50,9 @@ class AutoplotRunEvidence:
 
     @classmethod
     def load(cls, reported_result: dict[str, Any]) -> AutoplotRunEvidence:
-        run_output = _truthy_path(reported_result.get("run_output")) or Path(".")
+        run_output = _truthy_path(reported_result.get("run_output"))
+        if run_output is None:
+            raise ValueError("Autoplot evidence requires an explicit run_output directory.")
         project_dir = (
             _truthy_path(reported_result.get("project_dir")) or run_output.parent
         )
