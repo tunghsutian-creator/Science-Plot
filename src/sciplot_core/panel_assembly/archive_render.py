@@ -67,4 +67,3 @@ def render_archive_page(session: ProjectFileSession, document: dict[str, Any], s
     finally:
         worker.close()
     return {**result, "revision": document["revision"], "project_file": str(session.path), "project_id": session.project_id}
-

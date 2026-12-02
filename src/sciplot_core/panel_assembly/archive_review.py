@@ -140,6 +140,7 @@ def _save_page(session: Any, stage: Path, record: dict[str, Any], review_id: str
     _, mismatches = archive._selections(session, document["panels"])
     mismatches.extend(asset_issues(session.store, document["panels"], files, assets, generation=session.opened_generation))
     archive._require_current(mismatches)
+    _verify_artifacts(stage, record, runtime=False)
     _archive_unchanged(session)
     proof = _proof_receipt(record, review_id)
     generation = archive._write_layout(session, document, files, assets, set(record["removed"]),
@@ -147,11 +148,17 @@ def _save_page(session: Any, stage: Path, record: dict[str, Any], review_id: str
     return _save_summary(proof, "saved", generation)
 
 
-def _prior_delivery(stage: Path) -> tuple[dict[str, Any], bool] | None:
+def _prior_delivery(stage: Path, record: dict[str, Any]) -> tuple[dict[str, Any], bool] | None:
     path = stage / "publication.json"
     if not path.exists() and not path.is_symlink():
         return None
     witness = read_record(path)
+    names = {PAGE_ARTIFACTS[fmt] for fmt in record["formats"]}
+    if (set(witness.get("files", {})) != names or witness.get("review_id") != stage.name
+            or ("pdf" in record["formats"] and witness["files"][PAGE_ARTIFACTS["pdf"]] != record["pdf_sha256"])
+            or ("source_data" in record["formats"] and witness["files"][PAGE_ARTIFACTS["source_data"]]
+                != record["source_data"]["source_data_sha256"])):
+        raise AssemblyError("assembly_review_changed", "The recorded delivery no longer matches this review.")
     output = Path(witness["out"])
     try:
         current = (directory_identity(output) == witness["identity"] and native_snapshot.installed_snapshot_matches(
@@ -175,7 +182,7 @@ def _deliver(session: Any, stage: Path, record: dict[str, Any], saved: dict[str,
     _verify_artifacts(stage, record)
 
     def freeze(candidate: Path, destination: Path, members: dict[str, str], result: dict[str, Any]) -> None:
-        atomic_write_json(stage / "publication.json", {"candidate": str(candidate), "out": str(destination),
+        atomic_write_json(stage / "publication.json", {"review_id": stage.name, "candidate": str(candidate), "out": str(destination),
                           "identity": directory_identity(candidate), "files": members, "result": result})
 
     def validate() -> None:
@@ -184,11 +191,14 @@ def _deliver(session: Any, stage: Path, record: dict[str, Any], saved: dict[str,
         if "pdf" not in record["formats"]:
             _verify_artifacts(stage, record, runtime=False)
 
-    destination = canonical_path(Path(out))
+    literal = Path(out).expanduser().absolute()
+    if literal.is_symlink():
+        raise AssemblyError("assembly_output_exists", "Choose a new folder for the selected page export.")
+    destination = canonical_path(literal)
     if any(destination.is_relative_to(protected) or protected.is_relative_to(destination)
            for protected in (stage.parent, session.path)):
         raise AssemblyError("assembly_output_overlap", "Choose an output outside the project and private review.")
-    previous = _prior_delivery(stage)
+    previous = _prior_delivery(stage, record)
     if previous and previous[1]:
         if destination != Path(previous[0]["out"]):
             raise AssemblyError("assembly_review_already_published", "This review was already published. Use its existing exact delivery.")
@@ -206,7 +216,7 @@ def _lookup(path: Path, project_id: str, review_id: str) -> dict[str, Any]:
                 if held is not None:
                     stage, record = held
                     _scope(session, record)
-                    previous = _prior_delivery(stage) if saved is not None else None
+                    previous = _prior_delivery(stage, record) if saved is not None else None
                     if previous and previous[1]:
                         return {**saved, "delivery": previous[0]["result"]}
                 if saved is not None:

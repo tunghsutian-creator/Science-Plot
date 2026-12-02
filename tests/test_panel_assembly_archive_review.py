@@ -120,7 +120,7 @@ def test_native_review_cross_process_exact_publish_after_lost_archive_response(m
             return await _call(client, "sciplot_compose", {"request": _confirm(paper, result, proof, "publish", out=str(output))})
 
     with capsys.disabled():
-        published = anyio.run(recover())
+        published = anyio.run(recover)
     assert published["status"] == "published" and published["saved"], published
     delivery = published["delivery"]
     assert sorted(file.name for file in output.iterdir()) == ["Figure.pdf", "Figure_300dpi.tiff", "Source Data.csv"]
