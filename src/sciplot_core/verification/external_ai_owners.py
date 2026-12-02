@@ -75,6 +75,7 @@ EXTERNAL_AI_OWNERS = (
         }),
         owned_test_paths=frozenset({
             "tests/test_automation_baseline.py",
+            "tests/test_automation_states.py",
             'tests/test_frontend_topology.py',
             'tests/test_headless_native_probe.py',
             'tests/test_live_editor_entry.py',

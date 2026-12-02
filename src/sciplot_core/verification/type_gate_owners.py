@@ -54,6 +54,7 @@ CHANGED_VERIFICATION_OWNER = ChangedOwner(
             "src/sciplot_core/foundation/descriptor_names.py",
             "src/sciplot_core/cli/parsers/diagnostics.py",
             "src/sciplot_core/cli/parsers/builder.py",
+            "src/sciplot_core/cli/parsers/__init__.py",
             "src/sciplot_core/cli/parser_errors.py",
             "src/sciplot_core/cli/dispatch/diagnostics.py",
             "src/sciplot_core/doctor/payload.py", "src/sciplot_core/doctor/execution_identity.py",
@@ -104,6 +105,8 @@ TYPED_CORE_CONTRACT_OWNER = ChangedOwner(
     ),
     exact_paths=frozenset(
         {
+            "src/sciplot_core/autoplot/__init__.py",
+            "src/sciplot_core/autoplot/contracts.py",
             "src/sciplot_core/autoplot/evidence.py",
             "src/sciplot_core/autoplot/publish_integrity.py",
             "src/sciplot_core/autoplot/summary.py",
@@ -120,6 +123,7 @@ TYPED_CORE_CONTRACT_OWNER = ChangedOwner(
     owned_test_paths=frozenset(
         {
             "tests/test_autoplot_evidence.py",
+            "tests/test_autoplot_figure_plan_summary.py",
             "tests/test_research_destination.py",
             "tests/test_foundation_text_values.py", "tests/test_source_version_error_contracts.py",
             "tests/test_foundation_json_io.py", "tests/test_writer_lease.py", "tests/test_iso_timestamps.py",
@@ -137,6 +141,7 @@ TYPED_CORE_CONTRACT_OWNER = ChangedOwner(
         "tests/test_mechanical_facts_flow.py",
         "tests/test_research_destination.py",
         "tests/test_autoplot_evidence.py",
+        "tests/test_autoplot_figure_plan_summary.py",
         "tests/test_foundation_text_values.py", "tests/test_source_version_error_contracts.py",
         "tests/test_foundation_json_io.py", "tests/test_writer_lease.py", "tests/test_iso_timestamps.py",
         "tests/test_panel_assembly_storage.py", "tests/test_panel_assembly_writer_lease.py",

@@ -85,6 +85,7 @@ CHANGED_OWNERS = (
     ),
     ChangedOwner(
         owner_id="ai_autoplot_invocation",
+        retired_paths=frozenset({"src/sciplot_core/cli/adapters.py"}),
         exact_paths=frozenset({
             "src/sciplot_core/autoplot/run.py",
             "src/sciplot_core/cli/entrypoint.py",

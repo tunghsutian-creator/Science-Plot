@@ -64,6 +64,7 @@ PLOT_TEST_PATHS = (
     "tests/test_managed_delivery_public.py",
     "tests/test_managed_description_scopes.py",
     "tests/test_managed_export_current.py",
+    "tests/test_directory_selected_handoff.py",
     "tests/test_managed_rebuild_explanation.py",
     "tests/test_managed_description_performance.py",
     "tests/test_managed_preview_audit_reuse.py",
