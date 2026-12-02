@@ -43,7 +43,7 @@ class BackendRouter:
 
     def preview(self, document: dict[str, Any], binding: dict[str, Any], new_document: dict[str, Any],
                 diff: list[dict[str, Any]], output: Path) -> dict[str, Any]:
-        return dict(self._owner(binding).preview(document, binding, new_document, diff, output))
+        return self._owner(binding).preview(document, binding, new_document, diff, output)
 
     def preview_comparison(self, binding: dict[str, Any], document: dict[str, Any], output: Path,
                            selected: dict[str, Any]) -> dict[str, Any]:

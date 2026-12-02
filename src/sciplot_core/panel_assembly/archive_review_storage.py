@@ -30,8 +30,8 @@ def _directory(path: Path) -> None:
         raise AssemblyError("assembly_review_changed", "The private review directory is not held by this user.")
 
 
-def review_root(*, create: bool = False) -> Path:
-    root = user_cache_path("SciPlot") / "page-reviews"
+def review_root(*, create: bool = False, family: str = "page-reviews") -> Path:
+    root = user_cache_path("SciPlot") / family
     reject_symlink_path(root)
     if create:
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -105,8 +105,9 @@ def read_record(path: Path) -> dict[str, Any]:
 
 
 @contextmanager
-def held_review(review_id: str, *, allow_absent: bool = False):
-    root = review_root() / review_id
+def held_review(review_id: str, *, allow_absent: bool = False, family: str = "page-reviews",
+                kind: str = "sciplot_private_archive_page_review"):
+    root = review_root(family=family) / review_id
     if not root.exists() and not root.is_symlink():
         if allow_absent:
             yield None
@@ -122,7 +123,7 @@ def held_review(review_id: str, *, allow_absent: bool = False):
                     return
                 raise AssemblyError("assembly_review_missing", "This private review expired. Review the page again.")
             record = read_record(root / "review.json")
-            if record.get("kind") != "sciplot_private_archive_page_review" or review_digest(record) != review_id:
+            if record.get("kind") != kind or review_digest(record) != review_id:
                 raise AssemblyError("assembly_review_changed", "The private review receipt changed. Review the page again.")
             yield root, record
     except (WriterLeaseBusy, WriterLeaseChanged) as exc:

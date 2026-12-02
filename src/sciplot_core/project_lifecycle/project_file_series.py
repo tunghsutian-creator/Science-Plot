@@ -175,12 +175,13 @@ def _result(status: str, session: Any, document: dict[str, Any], generation: str
 
 def apply_private_source_patch(owner: Any, before: dict[str, Any], patch: dict[str, Any], *,
                                backend: PlotBackend, decide: Callable[[Path, dict[str, Any]], dict[str, Any]],
-                               sealed: dict[tuple[str, str], Path] | None = None) -> dict[str, Any]:
+                               sealed: dict[tuple[str, str], Path] | None = None,
+                               prepared_write: bool = False) -> dict[str, Any]:
     """Run the existing scientific native owner, without writing a portable file."""
     root = owner.attachment.root
     with scientific_sources(owner, patch, sealed=sealed):
         with owner.lease(root), admitted(root, "patch", patch):
-            prepared = execute_patch(root, patch, backend, defer_export=True)
+            prepared = execute_patch(root, patch, backend, defer_export=True, prepared_write=prepared_write)
         edited = (decide(root, {"decision_id": prepared["decision_id"], "base_revision": before["revision"],
                                 "accept": True}) if prepared.get("status") == "needs_review" else prepared)
     if edited.get("status") != "complete":
@@ -202,7 +203,7 @@ def add_project_file_series(path: Path, request: dict[str, Any], *, repository: 
                             decide: Callable[[Path, dict[str, Any]], dict[str, Any]], replace: bool = False) -> dict[str, Any]:
     """Plan against exact source bytes, then save the audited scientific delta."""
     validate_wire(request, project_file_series_schema(replace=replace), code="project_file_series_invalid_request")
-    if replace and "shared_source" in request:
+    if replace and ("shared_source" in request or "review_id" in request):
         from .project_file_source_correction import correct_shared_source
 
         return correct_shared_source(path, request, repository=repository, capabilities=capabilities,

@@ -15,7 +15,7 @@ from sciplot_core.plot_engine.cache_identity import build_key
 from sciplot_core.plot_engine.content_store import verify_document_content
 from sciplot_core.plot_engine.current import artifact_files, evidence_current, require_current
 from sciplot_core.project_lifecycle.errors import EngineError
-from sciplot_core.project_lifecycle.receipts import receipt
+from sciplot_core.project_lifecycle.receipts import receipt, semantic_decision_id
 from sciplot_core.project_lifecycle.context import commit, load_head, persist, write
 
 
@@ -118,7 +118,7 @@ def _require_managed_base(head: dict[str, Any], tx: dict[str, Any], backend: Plo
     require_current(backend, baseline, input_document=tx["document"])
 
 
-def advance(root: Path, tx: dict[str, Any], backend: PlotBackend) -> dict[str, Any]:
+def advance(root: Path, tx: dict[str, Any], backend: PlotBackend, *, prepared_write: bool = False) -> dict[str, Any]:
     stage = tx["phase"]
     try:
         if stage == "resolving":
@@ -153,6 +153,10 @@ def advance(root: Path, tx: dict[str, Any], backend: PlotBackend) -> dict[str, A
                         raise EngineError("comparison_candidate_changed", "The patch does not reproduce the audited native candidate.")
                     tx["accepted"] = True  # One explicit, already frozen comparison selection.
                 tx["phase"] = "needs_review" if tx["risk"] == "review" and selected is None else "prepared"
+                if prepared_write and tx["phase"] == "needs_review":
+                    # These canonical writes exist only in an unpublished per-member
+                    # overlay. External approval owns their eventual publication.
+                    tx.update(recorded_decision_id=semantic_decision_id(tx), accepted=True, phase="prepared")
             else:
                 tx["phase"] = "committed"
             tx.pop("error", None)
@@ -182,7 +186,7 @@ def advance(root: Path, tx: dict[str, Any], backend: PlotBackend) -> dict[str, A
                 require_current(backend, tx["binding"], input_document=tx["document"])
                 applied = {"status": "adopted", **tx["native_adoption"]}
             else:
-                applied = backend.apply(tx["binding"], tx["review"])
+                applied = backend.apply(tx["binding"], tx["review"] if prepared_write else dict(tx["review"]))
                 tx["binding"] = backend.refresh_binding(tx["binding"], applied)
                 if tx["document"].get("plot_type") != "ManagedPlot" and "document" in tx["binding"]:
                     from sciplot_core.plot_engine.external_mutation import capture_baseline

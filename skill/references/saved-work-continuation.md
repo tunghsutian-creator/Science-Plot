@@ -580,7 +580,7 @@ For a corrected original with the same physical table layout, start with the
 following JSON request and `plot replace-series-source STUDY.sciplot --request REQUEST.json --json`
 (or the equivalent MCP tool):
 
-- `mode: "plan"`, `expected_project_id` and `expected_generation` from source usage;
+- `mode: "review"`, `expected_project_id` and `expected_generation` from source usage;
 - `shared_source` containing that exact `source_id` and `sha256`;
 - exactly one replacement: `source` with the absolute corrected original path,
   or `archived_source` with the corrected original's exact saved `source_id`
@@ -588,8 +588,13 @@ following JSON request and `plot replace-series-source STUDY.sciplot --request R
   exporting the workbook;
 - a new `idempotency_key` for the whole correction.
 
-Inspect every reported current curve and changed column. Confirm only the complete
-returned `apply_request`. At least two direct ordinary XY measured curves must
+Inspect every reported current curve and changed column, and compare each native
+before/after image. MCP supplies image resources; reopen them with
+`mode: "review_preview"`, the project ID and review ID if reconnecting.
+Send only the returned `apply_request` to approve. Use the same IDs with
+`mode: "cancel"` to discard the private review, or `mode: "lookup"` to check for
+a saved result without repeating a write. The older `plan` only checks structure
+and is not a visual review. At least two direct ordinary XY measured curves must
 share the same sheet and physical region; changed units, moved gaps and unsupported
 lineage require individual scientific review, not a partial correction. The saved
 archive retains both raw byte versions and all historical figure revisions.

@@ -65,8 +65,8 @@ _DAILY_CONTRACTS: dict[str, tuple[str, dict[str, Any], str]] = {
         "Read paper_capabilities for the full closed request. From a .sciplot, copy the observed project and plot revision tokens and declare each item's label and formats in paper order.",
     ),
     "sciplot_project_file_replace_series_source": (
-        "request", {"type": "object", "required": ["mode", "expected_generation"]},
-        "Plan one selected curve, or use shared_source with its exact source ID and SHA, expected project ID, new source and idempotency key. Review the complete cohort before applying its returned request unchanged.",
+        "request", {"type": "object", "required": ["mode"]},
+        "For shared_source use review with a file or archived_source and inspect the native images. Project ID and review ID select review_preview, approve, lookup or cancel. For one curve use plan and its apply_request.",
     ),
     "sciplot_project_file_append": (
         "request",

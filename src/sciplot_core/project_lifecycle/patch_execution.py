@@ -18,7 +18,7 @@ from .execution import advance, replay
 def execute_patch(root: Path, request: RequestInput, backend: PlotBackend,
                   *, rollback_request: dict[str, Any] | None = None,
                   comparison: dict[str, Any] | None = None, defer_export: bool = False,
-                  explicit_alias: bool = False) -> dict[str, Any]:
+                  explicit_alias: bool = False, prepared_write: bool = False) -> dict[str, Any]:
     patch = admit_patch(request)
     request = patch.to_payload()
     saved = transaction_path(root, request["idempotency_key"])
@@ -81,4 +81,4 @@ def execute_patch(root: Path, request: RequestInput, backend: PlotBackend,
                        "evidence_inventories": cached.get("evidence_inventories", {}),
                        "artifact_build_key": cached["build_key"]})
             persist(root, tx)
-    return advance(root, tx, backend)
+    return advance(root, tx, backend, prepared_write=prepared_write)

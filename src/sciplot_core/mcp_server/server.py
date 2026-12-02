@@ -201,13 +201,19 @@ class Adapter:
         source_revision = payload.get("kind") == "sciplot_task" and isinstance(payload.get("previews"), list)
         if grouped or source_revision:
             artifacts = payload["previews"]
+        correction = (payload.get("kind") == "sciplot_project_file_shared_source_correction"
+                      and payload.get("status") == "needs_review")
+        if correction:
+            artifacts = [{"preview": image[side], "plot_id": image["plot_id"], "scope": scope}
+                         for image in payload["images"]
+                         for side, scope in (("before_preview", "before"), ("preview", "after"))]
         group_resources = []
         for artifact in artifacts:
             try:
                 preview = artifact["preview"]
                 snapshot = self.resources.add_preview(Path(preview["path"]), expected_sha256=preview.get("sha256"))
-                if grouped or source_revision:
-                    keys = (("figure_id", "scope") if source_revision else
+                if grouped or source_revision or correction:
+                    keys = (("plot_id", "scope") if correction else ("figure_id", "scope") if source_revision else
                             ("candidate_id", "figure_id", "scope") if comparison else ("item_id", "figure_id", "scope"))
                     group_resources.append({**{key: artifact[key] for key in keys}, "uri": snapshot.uri})
                 else:
@@ -217,7 +223,7 @@ class Adapter:
                 # Resource presentation failure does not turn a completed domain
                 # mutation into an ambiguous failed action.
                 warnings.append(str(exc))
-        if grouped or source_revision:
+        if grouped or source_revision or correction:
             compact = {**compact, "preview_resources": group_resources}
         if warnings:
             compact = {**compact, "resource_warnings": warnings}

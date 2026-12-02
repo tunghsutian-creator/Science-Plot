@@ -5,7 +5,6 @@ from typing import Any
 
 from sciplot_core.data_mapping.original_tables import read_original_table, source_table_snapshot
 from sciplot_core.data_mapping.raw_tables import _normalize_missing
-from sciplot_core.foundation.writer_lease import WriterLeaseBusy, WriterLeaseChanged
 from sciplot_core.plot_document.schema import DIGEST, IDENTIFIER, closed
 from sciplot_core.plot_engine.append_source_regions import append_source_candidates
 from sciplot_core.plot_engine.backend import PlotBackend
@@ -13,8 +12,7 @@ from sciplot_core.plot_engine.content_store import resolve_document_content
 from sciplot_core.plot_engine.current_unit_admission import prepare_current_update
 from sciplot_core.plot_engine.managed_source_groups import source_groups
 from sciplot_core.plot_engine.managed_sources import load_source_facts
-from sciplot_core.project_commands import PreparedMutation, ProjectCommand, ProjectCommands
-from sciplot_core.project_store.errors import ProjectConflict
+from sciplot_core.project_commands import PreparedMutation
 from sciplot_core.project_store.runtime import project_runtime
 
 from .attachment_admission import scientific_sources
@@ -22,18 +20,20 @@ from .context import digest, repository_scope
 from .contracts import RevisionToken
 from .errors import EngineError
 from .ports import ProjectRepository
-from .project_file import ProjectFileSaveUnconfirmed, ProjectFileSession
+from .project_file import ProjectFileSession
 from .project_file_correction_inputs import (
     ReplacementSource, correction_replacement_schema, correction_source_selector, normalized_correction_request, replacement_source,
     verify_replacement_source,
 )
+from .project_file_correction_review import (
+    publish_correction, replay_correction, stage_correction_review, use_correction_review,
+)
 from .project_file_series_replacement import same_layout_source_change
 from .project_file_sources import archived_source
 from .project_file_source_usage import project_source_usage
-from .project_file_summary import project_file_read_session, saved_project_file_figure
+from .project_file_summary import project_file_read_session
 from .repository_router import ComposedProjectRepository
 
-_ADAPTER = "project_file_shared_source_correction"
 
 
 def correction_schema() -> dict[str, Any]:
@@ -43,10 +43,14 @@ def correction_schema() -> dict[str, Any]:
               "source": {"type": "string", "pattern": "^/"},
               "archived_source": correction_source_selector()}
     required = [key for key in fields if key not in {"source", "archived_source"}]
-    return {"oneOf": [correction_replacement_schema(closed({**fields, "mode": {"const": "plan"}}, [*required, "mode"])),
-                      correction_replacement_schema(closed({**fields, "mode": {"const": "apply"}, "plan_id": DIGEST,
-                                                          "replacement_sha256": DIGEST},
-                                                         [*required, "mode", "plan_id", "replacement_sha256"]))]}
+    fields["mode"] = {"enum": ["plan", "review", "apply"]}
+    fields.update(plan_id=DIGEST, replacement_sha256=DIGEST)
+    selection = correction_replacement_schema(closed(fields, [*required, "mode"]))
+    selection["allOf"] = [{"if": {"properties": {"mode": {"const": "apply"}}},
+                          "then": {"required": ["plan_id", "replacement_sha256"]},
+                          "else": {"not": {"anyOf": [{"required": ["plan_id"]}, {"required": ["replacement_sha256"]}]}}}]
+    return {"oneOf": [selection, closed({"mode": {"enum": ["review_preview", "approve", "lookup", "cancel"]},
+                                       "expected_project_id": IDENTIFIER, "review_id": DIGEST})]}
 
 
 def _bindings(usage: dict[str, Any]) -> tuple[str, dict[str, Any], list[int]]:
@@ -145,25 +149,6 @@ def _patches(session: ProjectFileSession, literal: Path, old: Path, selected: di
     return patches, pages
 
 
-def _replay(session: ProjectFileSession, key: str, request: dict[str, Any]) -> dict[str, Any] | None:
-    saved = ProjectCommands(session.store).query(key)
-    if saved is None:
-        return None
-    metadata = saved["metadata"]["request"]
-    if metadata.get("adapter") != _ADAPTER or metadata.get("request_sha256") != digest(request):
-        raise EngineError("document_idempotency_conflict", "This correction key belongs to another exact request.")
-    if saved["phase"] != "complete":
-        raise EngineError("project_file_save_unconfirmed", "The archive does not contain a complete correction.")
-    for token in saved["result"]["modified"]:
-        owner, _ = saved_project_file_figure(session, token["plot_id"], exact_plot_id=True)
-        root = owner.attachment.root
-        with owner.query_scope(root):
-            document = owner.load_revision(root, token["revision"])["document"]
-        if RevisionToken.of(document).to_payload() != token:
-            raise EngineError("project_file_save_unconfirmed", "A corrected revision no longer matches its receipt.")
-    result: dict[str, Any] = saved["result"]
-    return {**result, "status": "already_saved", "generation": saved["generation"], "project_file": str(session.path)}
-
 
 def correct_shared_source(path: Path, request: dict[str, Any], *, repository: ProjectRepository,
                           capabilities: dict[str, Any] | None, backend: PlotBackend,
@@ -171,7 +156,10 @@ def correct_shared_source(path: Path, request: dict[str, Any], *, repository: Pr
                           apply_private: Callable[..., dict[str, Any]]) -> dict[str, Any]:
     if not isinstance(repository, ComposedProjectRepository):
         raise EngineError("project_file_shared_source_unsupported", "Use the composed archive plot service.")
+    if "review_id" in request:
+        return use_correction_review(path, request)
     request = normalized_correction_request(request)
+    reviewing = request["mode"] == "review"
     applying = request["mode"] == "apply"
     key = "archive-shared-source:" + digest(request["idempotency_key"])
     selected = request["shared_source"]
@@ -179,7 +167,7 @@ def correct_shared_source(path: Path, request: dict[str, Any], *, repository: Pr
         if session.project_id != request["expected_project_id"]:
             raise EngineError("project_file_identity_conflict", "Open the same project chosen for this correction.")
         if applying:
-            replay = _replay(session, key, request)
+            replay = replay_correction(session, key, request)
             if replay is not None:
                 return replay
         if session.opened_generation != request["expected_generation"]:
@@ -188,13 +176,17 @@ def correct_shared_source(path: Path, request: dict[str, Any], *, repository: Pr
         with (archived_source(session, selected["source_id"], selected["sha256"]) as (literal, old),
               replacement_source(session, request, expected_sha256=request.get("replacement_sha256")) as replacement):
             sha256 = replacement.sha256
-            patches, pages = _patches(session, literal, old, selected, replacement, key)
+            with session.store._validation_window():
+                patches, pages = _patches(session, literal, old, selected, replacement, key)
             cohort = [usage for _, _, _, usage in patches]
             plan = {k: v for k, v in request.items() if k not in {"mode", "replacement_sha256", "plan_id"}}
             plan_id = digest([plan, sha256, cohort, pages, [patch for _, _, patch, _ in patches]])
             common = {"kind": "sciplot_project_file_shared_source_correction", "version": 1,
                       "project_id": session.project_id, "project_file": str(session.path),
                       "source": selected, "replacement_sha256": sha256, "uses": cohort, "page_bindings": pages}
+            if reviewing:
+                return stage_correction_review(session, request, common, patches, replacement, repository, capabilities,
+                                               backend=backend, decide=decide, apply_private=apply_private)
             if applying and request["plan_id"] != plan_id:
                 raise EngineError("project_file_shared_source_changed", "Review the exact current cohort and corrected table again.")
             sealed = {(str(replacement.literal), sha256): replacement.read_path}
@@ -216,19 +208,5 @@ def correct_shared_source(path: Path, request: dict[str, Any], *, repository: Pr
             verify_replacement_source(session, request, sha256)
             result = {**common, "modified": modified,
                       "page_bindings": [{**page, "status": "historical"} for page in pages]}
-            app = ProjectCommands(session.store)
-            mutation = PreparedMutation.from_values({}, result)
-            command = ProjectCommand.create("semantic_record", key, project_id=session.project_id,
-                                            expected_generation=session.store.snapshot()["generation"],
-                                            read_set={}, write_set=[], request={"adapter": _ADAPTER,
-                                              "prepared_digest": mutation.prepared_digest, "request_sha256": digest(request)})
-            receipt = app.publish_prepared(command, mutation)
-            if receipt["phase"] != "complete":
-                raise EngineError("project_file_save_unconfirmed", "The private correction did not publish its exact receipt.")
-            try:
-                session.save(expected_generation=receipt["generation"])
-            except ProjectFileSaveUnconfirmed as exc:
-                raise EngineError("project_file_save_unconfirmed", "Retry the unchanged correction to read its exact saved receipt.") from exc
-            except (ProjectConflict, WriterLeaseBusy, WriterLeaseChanged) as exc:
-                raise EngineError("project_file_save_conflict", "The archive changed; none of the proposed corrections replaced the project.") from exc
-            return {**result, "status": "saved", "generation": receipt["generation"]}
+            return publish_correction(session, key, request, PreparedMutation.from_values({}, result),
+                                      generation=session.store.snapshot()["generation"], reads={})

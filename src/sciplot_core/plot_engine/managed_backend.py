@@ -73,6 +73,11 @@ def native_build_record(ir_hash: str, evidence: dict[str, Any], compile_id: str)
             "compiler_identity": evidence.get("compiler_identity") or compiler_identity(), "compile_id": compile_id}
 
 
+class _FreshNativeReview(dict[str, Any]):
+    """A just-audited native byte seal that is not restored by journal JSON."""
+    document_sha256: str | None = None
+
+
 class ManagedBackend:
     def __init__(self) -> None:
         self.compiler = ManagedVeuszCompiler()
@@ -258,17 +263,27 @@ class ManagedBackend:
             # The compiler rendered these exact audited bytes in this invocation.
             # Keep the review image in its transaction directory as before.
             preview = {**built, "preview": self._copy_compiled_preview(native, built, output / "preview.png")}
-        review: dict[str, Any] = {"scientific_audit": preview["scientific_audit"], "preview": preview.get("preview", preview),
+        review = _FreshNativeReview({"scientific_audit": preview["scientific_audit"], "preview": preview.get("preview", preview),
                   "_managed_binding": candidate,
-                  **{key: preview[key] for key in ("native_state_hash", "compiler_identity") if key in preview}}
+                  **{key: preview[key] for key in ("native_state_hash", "compiler_identity") if key in preview}})
+        review.document_sha256 = built["document_sha256"] if built is not None else None
         append = any(item["property"] == "source.append" for item in diff)
         replacement = any(item["property"] == "source.sha256" and "replacement_path" in item["after"] for item in diff)
         if append or replacement:
             # The before-image belongs to the original canonical artifact;
             # the transaction guard observes the admitted candidate sources.
-            before_ir, before_native = self._ensure(scientific_binding(binding, document), verify_existing=False)
-            before = self.compiler.render_ir(before_ir, before_native, output / "before.png")
-            review["before_preview"] = before.get("preview", before)
+            baseline = scientific_binding(binding, document)
+            before_model, before_ir = self._bound_ir(baseline)
+            before_native, baseline_built = self._materialize_native(baseline, before_model, before_ir, verify_existing=False)
+            if baseline_built is None:
+                before = self.compiler.render_ir(before_ir, before_native, output / "before.png")
+            else:
+                before = {**baseline_built, "preview": self._copy_compiled_preview(before_native, baseline_built, output / "before.png")}
+            review["before_preview"] = before["preview"]
+            review["clipped_geometry"] = [warning for warning in ir.get("layout_qa", {}).get("soft", [])
+                                           if warning["code"] == "geometry_outside_current_domain"]
+            review["before_native"] = {"ir_hash": before_ir["ir_hash"], "native_state_hash": before["native_state_hash"],
+                                       "scientific_audit": before["scientific_audit"]["status"]}
             if append:
                 review["source_append"] = {"before_layer_ids": [layer["id"] for view in before_ir["views"] for layer in view["layers"]],
                     "candidate_layer_ids": [layer["id"] for view in ir["views"] for layer in view["layers"]],
@@ -287,7 +302,17 @@ class ManagedBackend:
 
     def apply(self, binding: dict[str, Any], review: dict[str, Any]) -> dict[str, Any]:
         candidate = review["_managed_binding"]
-        if "_selected_native_sha256" in review:
+        if isinstance(review, _FreshNativeReview) and review.document_sha256 is not None:
+            native = Path(candidate["document"])
+            canonical = read_canonical(candidate)
+            require_inputs(canonical)
+            if (existing_file_sha256(native) != review.document_sha256
+                    or read(native.parent / "build.json") != native_build_record(
+                        candidate["ir_hash"], {**review, "document_sha256": review.document_sha256},
+                        read(native.parent / "compile-intent.json")["compile_id"])
+                    or compiler_identity() != review["compiler_identity"]):
+                raise EngineError("comparison_candidate_changed", "The freshly audited native candidate changed before preparation.")
+        elif "_selected_native_sha256" in review:
             # The winner has already compiled. Reopen and audit its exact
             # committed candidate bytes; never regenerate an altered/missing one.
             native = Path(candidate["document"])
