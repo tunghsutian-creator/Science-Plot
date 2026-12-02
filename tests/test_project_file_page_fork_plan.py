@@ -9,7 +9,6 @@ from PIL import Image
 from sciplot_core.cli import main
 from sciplot_core.panel_assembly.service import compose
 from sciplot_core.project_lifecycle import project_file_save_as as save_as
-from sciplot_core.project_lifecycle import project_file_save_as_publication as publication
 from sciplot_core.project_lifecycle.project_file_summary import project_file_read_session
 
 from test_project_file_selected_fork import shared_study  # noqa: F401
@@ -50,7 +49,7 @@ def test_named_page_copy_has_one_authenticated_exact_disclosure_and_requires_its
         pytest.fail("A selected page may not reach the writer without its exact consent.")
 
     monkeypatch.setattr(save_as, "read_selected_page", exact_page)
-    monkeypatch.setattr(publication, "_install_fork", no_install)
+    monkeypatch.setattr(save_as, "_install_fork", no_install)
 
     def cli(choice=selection, *, output=dest, approval=None, expected=0):
         arguments = archive.with_name("page-selection.json")

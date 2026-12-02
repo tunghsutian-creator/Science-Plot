@@ -52,7 +52,7 @@ PROJECT_CORE_OWNERS = (
                                     "tests/test_project_file_frequency_editor.py", "tests/test_project_file_flexural_editor.py",
                                     "tests/test_project_file_dma_editor.py", "tests/test_project_file_ftir_stack_editor.py",
                                     "tests/test_project_file_grouped_editor.py",
-                                    "tests/test_project_file_native_review_editor.py", "tests/test_saved_page_editor.py",
+                                    "tests/test_project_file_native_review_editor.py", "tests/test_saved_page_editor.py", "tests/test_saved_page_save_as_editor.py",
                                     "tests/test_project_file_catalogue_publication.py",
                                     "tests/test_stress_relaxation_inspector.py"}),
         pytest_targets=(
@@ -71,7 +71,7 @@ PROJECT_CORE_OWNERS = (
             "tests/test_project_file_dma_editor.py", "tests/test_project_file_ftir_stack_editor.py",
             "tests/test_project_file_flexural_editor.py",
             "tests/test_project_file_grouped_editor.py",
-            "tests/test_project_file_native_review_editor.py", "tests/test_saved_page_editor.py",
+            "tests/test_project_file_native_review_editor.py", "tests/test_saved_page_editor.py", "tests/test_saved_page_save_as_editor.py",
             "tests/test_project_file_catalogue_publication.py",
             "tests/test_stress_relaxation_inspector.py",
             "tests/test_bound_heatmap_archive.py::test_editor_reopens_scalar_centers_exactly_without_changing_archive",

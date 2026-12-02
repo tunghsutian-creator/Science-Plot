@@ -26,7 +26,7 @@ from .project_file_page_fork import page_fork_disclosure, page_fork_selection_sc
 from .project_file_save_as_publication import _install_fork
 from .project_file_summary import project_file_read_session
 from .project_file_fork_members import (
-    _copy_sources, _require_forkable_document, _require_forkable_entry, _require_terminal_member, _unsupported,
+    _require_forkable_document, _require_forkable_entry, _require_terminal_member, _unsupported,
 )
 from .project_file_edit_evidence import _RecordedEdit, _recorded_before_edit, _recorded_edit, archive_inventory_recognized
 from .save_as import _Captured
