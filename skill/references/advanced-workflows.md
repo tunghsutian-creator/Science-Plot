@@ -94,7 +94,7 @@ edits do not require new analysis, inventory scripts or development tests.
    Sample color includes visible markers and bound generated sample labels;
    free annotations keep their styles.
 
-For a standalone `.sciplot`, use `project open` to get the project ID and
+For a standalone `.sciplot`, use `plot open` to get the project ID and
 the exact donor revision token. Pass them to `project style-capture ARCHIVE
 --project-id ID --revision-token TOKEN_JSON --json`, without `--out`. The
 Daily MCP form of `sciplot_sample_style_capture` takes `project` and
