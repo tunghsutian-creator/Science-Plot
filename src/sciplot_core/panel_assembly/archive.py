@@ -22,7 +22,7 @@ from .archive_assets import asset_issues, prepare_assets, stored_asset_names
 from .document import archive_figure_binding, new_document, validate_and_resolve
 from .errors import AssemblyError
 from .archive_pages import decode_page, encode_page, page_member, page_members
-from .operations import apply_batch
+from .operations import apply_batch, update_grid
 
 
 def _selections(session: ProjectFileSession, panels: list[dict[str, Any]], *,
@@ -171,9 +171,10 @@ def _export(session: ProjectFileSession, document: dict[str, Any], solved: dict[
 _PANEL_DEFAULTS = {"row_span": 1, "column_span": 1, "label": None, "crop": None}
 
 
-def _new_layout(grid: dict[str, Any]) -> dict[str, Any]:
+def _new_layout(grid: dict[str, Any], *, current: dict[str, Any] | None = None) -> dict[str, Any]:
     document = new_document(**{key: grid[key] for key in ("rows", "columns", "width_mm", "height_mm")})
-    document["layout"].update(grid)
+    document["layout"].update({key: grid[key] for key in ("gap_x_mm", "gap_y_mm") if key in grid})
+    update_grid(document["layout"], grid, previous=current)
     return document
 
 
@@ -313,7 +314,7 @@ def compose_archive(request: dict[str, Any]) -> dict[str, Any]:
             if revision != request["expected_revision"]:
                 raise AssemblyError("assembly_revision_conflict", "The layout revision differs. Inspect the project file before saving.")
             if action == "archive-save":
-                document = _new_layout(request["grid"])
+                document = _new_layout(request["grid"], current=before["layout"] if before is not None else None)
                 document["revision"] = 0 if revision is None else revision + 1
                 document["panels"] = [{**_PANEL_DEFAULTS, **panel} for panel in request["panels"]]
             else:

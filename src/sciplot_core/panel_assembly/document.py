@@ -80,8 +80,8 @@ def _resolve(document: dict[str, Any]) -> dict[str, Any]:
               for index, panel in enumerate(ordered)}
     physical = {**layout, "capabilities": ["sparse", "spans"],
         "cells": [{"view_id": panel["id"], **{key: panel[key] for key in ("row", "column", "row_span", "column_span")}}
-                  for panel in ordered], "row_weights": [1.0] * layout["rows"],
-        "column_weights": [1.0] * layout["columns"], "resolve": [],
+                  for panel in ordered], "row_weights": layout.get("row_weights", [1.0] * layout["rows"]),
+        "column_weights": layout.get("column_weights", [1.0] * layout["columns"]), "resolve": [],
         "outer_margins_mm": {side: 0.0 for side in ("left", "right", "top", "bottom")},
         "panel_min_height_mm": 1.0, "panel_label_height_mm": 6.0}
     try:

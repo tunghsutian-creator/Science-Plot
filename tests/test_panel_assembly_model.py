@@ -230,3 +230,50 @@ def test_operation_capabilities_are_a_detached_exact_closed_contract():
                      "set_label", "set_crop", "replace_panel"}
     schema["operations"]["items"]["oneOf"].clear()
     assert len(operation_capabilities()["operations"]["items"]["oneOf"]) == 10
+
+
+def test_grid_weights_share_physical_span_and_equal_legacy_defaults():
+    old = add(panel("left"), panel("right", 0, 1), panel("wide", 1, 0, column_span=2),
+              document=new_document(width_mm=208, height_mm=158))
+    assert resolve_document(old)["panels"][0]["cell_mm"] == [0, 0, 101, 76]
+    equal = apply_operations(old, [{"op": "set_grid", "rows": 2, "columns": 2,
+                                    "row_weights": [1, 1], "column_weights": [1, 1]}])
+    assert resolve_document(equal) == resolve_document(old)
+    weighted = apply_operations(old, [{"op": "set_grid", "rows": 2, "columns": 2,
+                                       "row_weights": [1.2, 0.8], "column_weights": [1.3, 0.7]}])
+    boxes = resolve_document(weighted)["panels"]
+    assert boxes[0]["cell_mm"] == pytest.approx([0, 0, 131.3, 91.2])
+    assert boxes[1]["cell_mm"] == pytest.approx([137.3, 0, 70.7, 91.2])
+    assert boxes[2]["cell_mm"] == pytest.approx([0, 97.2, 208, 60.8])
+    assert boxes[0]["content_mm"] == pytest.approx([2, 8, 127.3, 81.2])
+    assert boxes[0]["label_mm"] == [1, 3]
+    assert weighted["panels"] == old["panels"]
+    assert "row_weights" not in old["layout"]
+    retained = apply_operations(weighted, [{"op": "set_grid", "rows": 2, "columns": 2}])
+    assert retained["layout"] == weighted["layout"]
+
+
+def test_grid_count_requires_explicit_weights_or_reset_without_losing_other_dimension():
+    weighted = apply_operations(add(panel()), [{"op": "set_grid", "rows": 2, "columns": 2,
+                                                 "row_weights": [2, 1], "column_weights": [1, 3]}])
+    before = deepcopy(weighted)
+    with pytest.raises(AssemblyError, match="column_weights") as error:
+        apply_operations(weighted, [{"op": "set_grid", "rows": 2, "columns": 3, "row_weights": [4, 1]}])
+    assert error.value.code == "figure_layout_weights" and weighted == before
+    reset = apply_operations(weighted, [{"op": "set_grid", "rows": 2, "columns": 3, "column_weights": None}])
+    assert reset["layout"]["row_weights"] == [2, 1] and "column_weights" not in reset["layout"]
+    assert resolve_document(reset)["panels"][0]["cell_mm"] == pytest.approx([0, 0, 56, 268 / 3])
+    replaced = apply_operations(reset, [{"op": "set_grid", "rows": 3, "columns": 3, "row_weights": [3, 2, 1]}])
+    assert replaced["layout"]["row_weights"] == [3, 2, 1]
+
+
+def test_grid_weights_refuse_wrong_length_nonpositive_nonfinite_or_no_physical_space():
+    document = add(panel())
+    before = deepcopy(document)
+    for invalid in ([1], [1, 0], [-0.1, 1], [True, 1], [float("nan"), 1], [10**309, 1]):
+        with pytest.raises(AssemblyError):
+            apply_operations(document, [{"op": "set_grid", "rows": 2, "columns": 2, "row_weights": invalid}])
+        assert document == before
+    with pytest.raises(AssemblyError) as error:
+        apply_operations(document, [{"op": "set_grid", "rows": 2, "columns": 2, "column_weights": [0.001, 1]}])
+    assert error.value.code == "figure_layout_no_space" and document == before

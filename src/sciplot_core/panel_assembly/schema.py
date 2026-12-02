@@ -1,5 +1,6 @@
 """Closed layout/intent wire schemas; frozen source bindings stay source-owned."""
 
+import sys
 from typing import Any
 
 from sciplot_core.plot_document.schema import DIGEST, IDENTIFIER, closed
@@ -8,6 +9,9 @@ POSITIVE = {"type": "number", "exclusiveMinimum": 0}
 NONNEGATIVE = {"type": "number", "minimum": 0}
 INDEX = {"type": "integer", "minimum": 0, "maximum": 15}
 COUNT = {"type": "integer", "minimum": 1, "maximum": 16}
+WEIGHTS = {"type": "array", "minItems": 1, "maxItems": COUNT["maximum"],
+           "items": {**POSITIVE, "maximum": sys.float_info.max}}
+RESETTABLE_WEIGHTS = {**WEIGHTS, "type": ["array", "null"]}
 LABEL = {"type": ["string", "null"], "maxLength": 16, "pattern": r"^[^\u0000-\u001f\u007f-\u009f\u2028\u2029]*(?![\s\S])"}
 CROP = {"oneOf": [{"type": "null"}, {"type": "array", "minItems": 4, "maxItems": 4,
     "items": {"type": "number", "minimum": 0, "maximum": 1}}]}
@@ -56,8 +60,9 @@ def panel_schema(*, archive: bool = False, asset_import: bool = False) -> dict[s
 
 
 def layout_schema() -> dict[str, Any]:
-    return closed({"rows": COUNT, "columns": COUNT, "width_mm": POSITIVE, "height_mm": POSITIVE,
-                   "gap_x_mm": NONNEGATIVE, "gap_y_mm": NONNEGATIVE})
+    grid = {"rows": COUNT, "columns": COUNT, "width_mm": POSITIVE, "height_mm": POSITIVE,
+            "gap_x_mm": NONNEGATIVE, "gap_y_mm": NONNEGATIVE}
+    return closed({**grid, "row_weights": WEIGHTS, "column_weights": WEIGHTS}, list(grid))
 
 
 def document_schema(*, archive: bool = False) -> dict[str, Any]:
@@ -69,6 +74,7 @@ def document_schema(*, archive: bool = False) -> dict[str, Any]:
 def archive_requests(path: dict[str, Any]) -> list[dict[str, Any]]:
     project = {"project_file": path}
     grid = layout_schema()
+    grid["properties"].update(row_weights=RESETTABLE_WEIGHTS, column_weights=RESETTABLE_WEIGHTS)
     grid["required"] = ["rows", "columns", "width_mm", "height_mm"]
     panel = panel_schema(archive=True, asset_import=True)
     panel["required"] = ["id", "source", "row", "column"]
@@ -102,14 +108,16 @@ def operations_schema() -> dict[str, Any]:
         "add_panel": {"panel": panel_schema()}, "remove_panel": {"id": IDENTIFIER},
         "move_panel": {"id": IDENTIFIER, "row": INDEX, "column": INDEX, "swap": {"type": "boolean"}},
         "set_span": {"id": IDENTIFIER, "row_span": COUNT, "column_span": COUNT},
-        "set_grid": {"rows": COUNT, "columns": COUNT},
+        "set_grid": {"rows": COUNT, "columns": COUNT,
+                     "row_weights": RESETTABLE_WEIGHTS, "column_weights": RESETTABLE_WEIGHTS},
         "set_spacing": {"gap_x_mm": NONNEGATIVE, "gap_y_mm": NONNEGATIVE},
         "set_page": {"width_mm": POSITIVE, "height_mm": POSITIVE},
         "set_label": {"id": IDENTIFIER, "label": LABEL}, "set_crop": {"id": IDENTIFIER, "crop": CROP},
         "replace_panel": {"id": IDENTIFIER, "source": source_schema()},
     }
+    optional = {"move_panel": {"swap"}, "set_grid": {"row_weights", "column_weights"}}
     return {"type": "array", "minItems": 1, "maxItems": 1024, "items": {"oneOf": [
-        closed({"op": {"const": name}, **fields}, ["op", *[key for key in fields if key != "swap"]])
+        closed({"op": {"const": name}, **fields}, ["op", *[key for key in fields if key not in optional.get(name, ())]])
         for name, fields in branches.items()]}}
 
 

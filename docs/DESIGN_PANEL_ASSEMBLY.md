@@ -13,6 +13,13 @@ local operations and undo/redo. All save callers delegate to `storage.py` for
 revision checks and publication under one kernel-held directory-inode lease.
 They call the existing `plot_layout` physical solver. Spans and empty cells are
 an explicit additive capability; existing figure contracts retain their defaults.
+Manuscript grids may supply positive relative row_weights and column_weights.
+They allocate the available millimetres after gaps, before the solver's existing
+label/decoration space. Absent weights keep an old equal grid or preserve existing
+weights on an unchanged axis. When resizing a weighted axis, supply one new
+weight per cell on that axis or explicitly pass null to reset to equal sizing.
+Named-page set_grid and full archive-save share that rule. Null is an edit
+instruction, not an archived layout field.
 The layout stores source references/bindings, never another copy of plot science.
 
 The lease closes on success, exception or process death. Stage creation, actual

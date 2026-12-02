@@ -26,6 +26,24 @@ def _move(document: dict[str, Any], panel: dict[str, Any], operation: dict[str, 
     panel["row"], panel["column"] = row, column
 
 
+def update_grid(layout: dict[str, Any], grid: dict[str, Any], *, previous: dict[str, Any] | None = None) -> None:
+    """Use the explicit weights, keep matching old ones, or reset to an equal grid."""
+    if previous is None:
+        previous = layout
+    for dimension, weights in (("rows", "row_weights"), ("columns", "column_weights")):
+        if weights in grid:
+            if grid[weights] is None:
+                layout.pop(weights, None)
+            else:
+                layout[weights] = grid[weights]
+        elif weights in previous:
+            if previous[dimension] != grid[dimension]:
+                raise AssemblyError("figure_layout_weights",
+                                    f"Supply new {weights} when changing {dimension}, or set {weights} to null for equal sizes.")
+            layout[weights] = previous[weights]
+        layout[dimension] = grid[dimension]
+
+
 def apply_batch(document: dict[str, Any], operations: list[dict[str, Any]]) -> None:
     for operation in operations:
         kind = operation["op"]
@@ -33,7 +51,9 @@ def apply_batch(document: dict[str, Any], operations: list[dict[str, Any]]) -> N
             if any(panel["id"] == operation["panel"]["id"] for panel in document["panels"]):
                 raise AssemblyError("assembly_duplicate_id", "An added panel needs a unique ID.")
             document["panels"].append(operation["panel"])
-        elif kind in {"set_grid", "set_spacing", "set_page"}:
+        elif kind == "set_grid":
+            update_grid(document["layout"], operation)
+        elif kind in {"set_spacing", "set_page"}:
             document["layout"].update({key: value for key, value in operation.items() if key != "op"})
         else:
             panel = _panel(document, operation["id"])

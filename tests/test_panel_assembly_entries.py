@@ -363,3 +363,104 @@ def test_program_intents_mix_saved_projects_managed_and_image_with_scientific_qa
         assert pdf[0].rect.width * 25.4 / 72 == pytest.approx(230, abs=.001)
         assert pdf[0].rect.height * 25.4 / 72 == pytest.approx(200, abs=.001)
         assert "Wavelength" in pdf[0].get_text()
+
+
+@pytest.mark.comprehensive
+def test_weighted_archived_manuscript_page_uses_one_native_physical_grid(tmp_path, capfd):
+    from hashlib import sha256
+
+    import pymupdf
+
+    def cli(*args, expected=0):
+        code = main([*map(str, args), "--json"])
+        capture = capfd.readouterr()
+        assert code == expected, capture.out + capture.err
+        return json.loads(capture.out)
+
+    raw = tmp_path / "experiment.csv"
+    raw.write_text("Time,Stress\ns,Pa\n0,5\n1,8\n2,13\n3,10\n")
+    image = image_reference(tmp_path)
+    archived = tmp_path / "Paper.sciplot"
+    result = cli("task", "create", raw, "--x", "time", "--y", "stress", "--project-file", archived)["result"]
+    project, figure = result["project_id"], result["plot_id"]
+    ops = [
+        {"op": "create_page", "name": "Draft", "rows": 2, "columns": 2, "width_mm": 208, "height_mm": 158,
+         "row_weights": [1.2, 0.8], "column_weights": [1.3, 0.7]},
+        {"op": "add_figure", "id": "left", "row": 0, "column": 0, "plot_id": figure, "expected_plot_revision": 0},
+        {"op": "add_figure", "id": "right", "row": 0, "column": 1, "plot_id": figure, "expected_plot_revision": 0},
+        {"op": "add_asset", "id": "sem", "row": 1, "column": 0, "column_span": 2, "source": {
+            "kind": "archive_asset_import", "binding": {"path": image["path"],
+                                                       "expected_sha256": sha256(Path(image["path"]).read_bytes()).hexdigest()}}},
+    ]
+    saved = cli("compose", "archive-apply", archived, "--project-id", project, "--page", "figure-one",
+                "--operations", json.dumps(ops))
+    raw.unlink()
+    Path(image["path"]).unlink()
+    before = archived.read_bytes()
+    args = ("compose", "archive-apply", archived, "--project-id", project, "--page", "figure-one",
+            "--expected-revision", 0, "--operations")
+    # A stale/default client cannot implicitly reinterpret weights after a count change.
+    cli(*args, json.dumps([{"op": "set_grid", "rows": 3, "columns": 2}]), expected=1)
+    assert archived.read_bytes() == before
+    reopened = cli("compose", "archive-inspect", archived, "--page", "figure-one")
+    assert reopened["layout"] == saved["layout"]
+    assert reopened["panels"] == saved["panels"]
+    report = cli("compose", "archive-export-source-data", archived, "--project-id", project,
+                 "--page", "figure-one", "--expected-revision", 0, "--out", tmp_path / "Delivery",
+                 "--formats", "pdf,tiff_300,source_data")
+    assert archived.read_bytes() == before
+    left, right, span = report["panels"]
+    for panel, box in zip((left, right, span),
+                          ([0, 0, 131.3, 91.2], [137.3, 0, 70.7, 91.2], [0, 97.2, 208, 60.8])):
+        assert panel["cell_mm"] == pytest.approx(box)
+    for panel, expected_width in ((left, 127.3), (right, 66.7)):
+        evidence = panel["evidence"]
+        physical = evidence["physical_size"]
+        assert evidence["publication_qa"] == "passed" and evidence["scientific_data_preserved"]
+        assert physical["actual_page_within_content"] and physical["scale"] == 1
+        assert physical["actual_mm"][0] == pytest.approx(expected_width, abs=25.4 / 72)
+    assert span["evidence"]["source"]["sha256"] == ops[3]["source"]["binding"]["expected_sha256"]
+    assert report["tiff_pixels"] == [2457, 1867] and report["dpi"] == 300
+    assert report["tiff_source_pdf_sha256"] == report["pdf_sha256"]
+    with pymupdf.open(report["pdf"]) as native_pdf:
+        page = native_pdf[0]
+        assert (page.rect.width, page.rect.height) == pytest.approx((208 * 72 / 25.4, 158 * 72 / 25.4), abs=0.01)
+        assert len(page.get_drawings()) > 15 and len(page.get_images()) == 1
+        assert len(page.get_text()) > 15
+
+
+def test_full_archived_layout_save_preserves_or_explicitly_resets_weighted_axes(tmp_path, capfd):
+    from hashlib import sha256
+
+    image = image_reference(tmp_path)
+    archive = tmp_path / "Full.sciplot"
+    raw = tmp_path / "source.csv"
+    raw.write_text("Time,Stress\ns,Pa\n0,1\n1,3\n")
+
+    def cli(*args, expected=0):
+        status = main([*map(str, args), "--json"])
+        captured = capfd.readouterr()
+        assert status == expected, captured.out + captured.err
+        return json.loads(captured.out)
+
+    cli("task", "create", raw, "--x", "time", "--y", "stress", "--project-file", archive)
+    save = ("compose", "archive-save", archive, "--spec")
+    initial_grid = {"rows": 2, "columns": 2, "width_mm": 208, "height_mm": 158}
+    raster = {"id": "sem", "row": 0, "column": 0, "source": {
+        "kind": "archive_asset_import", "binding": {
+            "path": image["path"], "expected_sha256": sha256(Path(image["path"]).read_bytes()).hexdigest()}}}
+    first = cli(*save, json.dumps({"grid": initial_grid | {"row_weights": [1, 2]}, "panels": [raster]}))
+    assert first["layout"]["row_weights"] == [1, 2]
+    normalized = [first["panels"][0]]
+    Path(image["path"]).unlink()
+    frozen = archive.read_bytes()
+    spec = {"grid": initial_grid, "panels": normalized}
+    plan = cli(*save, json.dumps(spec), "--expected-revision", 0, "--plan")
+    assert plan["status"] == "planned" and plan["layout"]["row_weights"] == [1, 2]
+    assert archive.read_bytes() == frozen
+    cli(*save, json.dumps({**spec, "grid": initial_grid | {"rows": 3}}), "--expected-revision", 0, expected=1)
+    assert archive.read_bytes() == frozen
+    reset = cli(*save, json.dumps({**spec, "grid": initial_grid | {"rows": 3, "row_weights": None}}),
+                "--expected-revision", 0)
+    assert reset["layout"]["rows"] == 3 and "row_weights" not in reset["layout"]
+    assert reset["panels"] == normalized
