@@ -8,7 +8,7 @@ from typing import Any
 from sciplot_core.data_mapping.original_tables import (
     _source_table_catalog, observed_table_snapshot, original_rows, read_original_table,
 )
-from sciplot_core.plot_document.schema import closed
+from sciplot_core.plot_document.schema import IDENTIFIER, closed
 from sciplot_core.plot_document.validation import validate_wire
 from sciplot_core.plot_engine.append_source_regions import append_source_candidates
 from sciplot_core.source_inspection.input_errors import SourceInputError
@@ -23,13 +23,19 @@ _MAX_COLUMNS = 64
 
 
 def project_file_sources_schema() -> dict[str, Any]:
-    identity = {"source_id": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
-                "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
+    short_id = {"type": "string", "pattern": "^[0-9a-f]{32}$"}
+    identity = {"source_id": short_id, "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
     table = {**identity, "sheet": {"type": ["string", "null"], "minLength": 1}}
-    bounds = {"row_start": {"type": "integer", "minimum": 0}, "row_end": {"type": "integer", "minimum": 1}}
+    lower, upper = {"type": "integer", "minimum": 0}, {"type": "integer", "minimum": 1}
+    bounds = {"row_start": lower, "row_end": upper}
+    window = closed({**bounds, "column_start": lower, "column_end": upper}, list(bounds))
+    window["dependentRequired"] = {"column_start": ["column_end"], "column_end": ["column_start"]}
+    generation = {"type": "string", "pattern": "^(?:[0-9a-f]{32}|[0-9a-f]{64})$"}
+    group = closed({**table, "expected_project_id": IDENTIFIER, "expected_generation": generation,
+                    "windows": {"type": "array", "minItems": 1, "maxItems": 3, "items": window}})
     return {"oneOf": [closed({}, []), closed(identity, list(identity)),
                       closed({**identity, "usage": {"const": True}}),
-                      closed(table, list(table)), closed({**table, **bounds}, [*table, *bounds])]}
+                      closed(table, list(table)), closed({**table, **bounds}, [*table, *bounds]), group]}
 
 
 def _sources(session: ProjectFileSession) -> dict[str, Any]:
@@ -55,6 +61,36 @@ def archived_source(session: ProjectFileSession, source_id: str, sha256: str) ->
     yield _locator(entry), session.store.resolve_source(source_id, sha256, generation=session.opened_generation)
 
 
+def _row_range(table: dict[str, Any], request: dict[str, Any]) -> tuple[int, int]:
+    start, end = request["row_start"], request["row_end"]
+    if not (0 <= start < end <= table["row_count"] and end - start <= _MAX_ROWS):
+        raise EngineError("project_file_source_row_range_invalid",
+                          "Choose at most 32 original rows in one half-open physical range.", row_count=table["row_count"])
+    return start, end
+
+
+def _window_ranges(table: dict[str, Any], window: dict[str, Any]) -> tuple[int, int, int, int]:
+    start, end = _row_range(table, window)
+    first = window.get("column_start", 0)
+    last = window.get("column_end", min(table["column_count"], _MAX_COLUMNS))
+    if not (0 <= first < last <= table["column_count"] and last - first <= _MAX_COLUMNS):
+        raise EngineError("project_file_source_column_range_invalid",
+                          "Choose at most 64 original columns in one half-open physical range.",
+                          column_count=table["column_count"])
+    return start, end, first, last
+
+
+def _project_windows(literal: Path, version: str, read_path: Path, table: dict[str, Any],
+                     windows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """One retained frame inside the archive read session, no scientific selection."""
+    ranges = [_window_ranges(table, window) for window in windows]
+    frame = read_original_table(literal, table["sheet"], version, read_path=read_path)
+    return [{"row_start": start, "row_end": end, "column_start": first, "column_end": last,
+             "rows": original_rows(frame.iloc[:, first:last], list(range(start, end))),
+             "preview_truncated": end - start != len(frame) or last - first != frame.shape[1]}
+            for start, end, first, last in ranges]
+
+
 @with_table_reads
 def inspect_project_file_sources(path: Path, request: dict[str, Any]) -> dict[str, Any]:
     validate_wire(request, project_file_sources_schema(), code="project_file_sources_invalid_request")
@@ -66,6 +102,13 @@ def inspect_project_file_sources(path: Path, request: dict[str, Any]) -> dict[st
                        for identity, versions in sorted(_sources(session).items())
                        for version, entry in sorted(versions.items())]
             return {**common, "sources": sources}
+        if "windows" in request:
+            if request["expected_project_id"] != session.project_id:
+                raise EngineError("project_file_identity_conflict", "The selected path is not the original project file.",
+                                  action="inspect_project_file")
+            if request["expected_generation"] != session.opened_generation:
+                raise EngineError("project_file_generation_conflict", "Read the current project generation before requesting windows.",
+                                  action="inspect_project_file", current_generation=session.opened_generation)
         identity, version = request["source_id"], request["sha256"]
         if request.get("usage"):
             from .project_file_source_usage import project_source_usage
@@ -94,11 +137,11 @@ def inspect_project_file_sources(path: Path, request: dict[str, Any]) -> dict[st
             # Scientific append eligibility is reported separately below.
             snapshot = observed_table_snapshot(observed, rule_id="ordinary_xy", sheets=[sheet])
             table = snapshot["tables"][0]
-            if "row_start" in request:
-                start, end = request["row_start"], request["row_end"]
-                if not (0 <= start < end <= table["row_count"] and end - start <= _MAX_ROWS):
-                    raise EngineError("project_file_source_row_range_invalid",
-                                      "Choose at most 32 original rows in one half-open physical range.", row_count=table["row_count"])
+            if "windows" in request:
+                result["windows"] = _project_windows(literal, version, read_path, table, request["windows"])
+                table = {key: value for key, value in table.items() if key not in {"rows", "preview_truncated"}}
+            elif "row_start" in request:
+                start, end = _row_range(table, request)
                 frame = read_original_table(literal, sheet, version, read_path=read_path)
                 table = {**table, "rows": original_rows(frame.iloc[:, :_MAX_COLUMNS], list(range(start, end))),
                          "preview_truncated": (end - start != len(frame) or frame.shape[1] > _MAX_COLUMNS)}
