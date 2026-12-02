@@ -1,0 +1,184 @@
+"""A measured retest and a separate batch through the same public plotting command."""
+
+from hashlib import sha256
+import json
+
+import pytest
+
+from test_frequency_interval_binding import instrument_source
+from sciplot_core.cli.entrypoint import main
+from sciplot_core.panel_assembly.archive import compose_archive
+from sciplot_core.plot_backends.figure_plan import capability_profile
+from sciplot_core.project_lifecycle.project_file_append import project_file_append_xy, project_file_create_xy
+from sciplot_core.project_lifecycle.project_file_summary import project_file_summary
+from sciplot_core.task_semantic_creation import build_managed_request
+from sciplot_core.task_semantic_plan import prepare_plan
+
+
+def _instrument(path, samples, *, changed=False, unit=None):
+    """A real two-Test instrument layout. G″ and G′ columns swap in incoming files."""
+    rows = []
+    for sample in samples:
+        instrument_source(path, temperatures=(180,))
+        lines = path.read_text(encoding="utf-16").splitlines()
+        for line in lines if not rows else lines[2:]:
+            cols = line.replace("Anonymous material", sample).split("\t")
+            if len(cols) > 5:
+                if cols[0] == "" and cols[1].isdigit():
+                    value = (
+                        678
+                        if changed and sample == "E2" and cols[1] == "1"
+                        else int(cols[4]) + (200 if sample == "Lot3" else 0)
+                    )
+                    cols[4] = str(value / 1000 if unit == "kPa" else value)
+                elif unit and cols[4] == "[Pa]":
+                    cols[4] = "[" + unit + "]"
+                if unit:
+                    cols[4], cols[5] = cols[5], cols[4]
+            rows.append("\t".join(cols))
+        rows.append("")
+    path.write_text("\n".join(rows), encoding="utf-16")
+
+
+def _wire(raw, file, metric):
+    intent = {
+        "rule_id": "rheology_frequency_sweep",
+        "x": {"quantity": "angular_frequency", "unit": "rad/s"},
+        "y": {"quantity": metric, "unit": "Pa"},
+    }
+    return build_managed_request(
+        {
+            "request": {"intent": intent, "project_file": str(file)},
+            "semantic_plan": prepare_plan([raw], intent),
+            "intent_revision": 1,
+            "task_dir": str(file.parent / metric),
+        }
+    )
+
+
+def test_frequency_batch_retest_and_independent_new_batch(tmp_path, capsys):
+    folder = tmp_path.resolve()
+    raw, retest, archive = (folder / name for name in ("original.csv", "retest.csv", "thesis.sciplot"))
+    _instrument(raw, ["E2", "E3"])
+    caps = capability_profile()
+    storage = project_file_create_xy(archive, _wire(raw, archive, "storage_modulus"), capabilities=caps)
+    loss = project_file_append_xy(
+        archive, _wire(raw, archive, "loss_modulus"), capabilities=caps, expected_generation=storage["generation"]
+    )
+    plot = storage["plot_id"]
+
+    def page(ident, action, **kw):
+        return compose_archive(
+            {"project_file": str(archive), "page_id": ident, "action": "archive-" + action, **kw}
+        )
+
+    for key, p in [("main", plot), ("si", loss["plot_id"])]:
+        page(
+            key,
+            "apply",
+            expected_revision=None,
+            operations=[
+                {"op": "create_page", "name": key, "rows": 1, "columns": 1, "width_mm": 122, "height_mm": 74},
+                {"op": "add_figure", "id": "p1", "plot_id": p, "row": 0, "column": 0},
+            ],
+        )
+    pdf = folder / "submitted.pdf"
+    page("main", "export-pdf", expected_revision=0, out=str(pdf))
+    pdf_hash = sha256(pdf.read_bytes()).hexdigest()
+    info = project_file_summary(archive, plot)
+
+    def trace(file, p, layer):
+        return project_file_summary(
+            file,
+            p,
+            {"scope": "curve_trace", "target": "layer:response:" + str(layer), "point_start": 0, "point_end": 16},
+        )
+
+    baseline = trace(archive, plot, 1)
+    original_loss = [trace(archive, loss["plot_id"], k) for k in (0, 1)]
+    raw.unlink()
+    request_file = folder / "request.json"
+
+    def run(wire, *, ok=True):
+        request_file.write_text(json.dumps(wire))
+        code = main(["project", "batch-data", str(archive), "--request", str(request_file), "--json"])
+        result = json.loads(capsys.readouterr().out)
+        assert (code == 0) is ok, result
+        return result
+
+    base = {
+        "plot_id": plot,
+        "base_revision": 0,
+        "expected_generation": info["generation"],
+        "source": str(retest),
+        "mode": "plan",
+        "operation": "correct_batch",
+        "layers": ["layer:response:0"],
+    }
+    oldbytes = archive.read_bytes()
+    for names, unit in [(["E3"], "kPa"), (["E2"], "s")]:
+        _instrument(retest, names, changed=True, unit=unit)
+        run(base, ok=False)
+        assert archive.read_bytes() == oldbytes
+    _instrument(retest, ["E2"], changed=True, unit="kPa")
+    planned = run(base)
+    impact = planned["impact"]
+    assert impact["referencing_pages"] == [{"page_id": "main", "name": "main", "panels": ["p1"]}]
+    assert impact["unchanged_layers"] == ["layer:response:1"]
+    x, y = (impact["curves"][0]["coordinates"][a] for a in ("x", "y"))
+    assert x["changed_point_indices"] == []
+    assert y["changed_point_indices"] == [0]
+    assert y["observations"][0]["changed_rows"][0] == {
+        "before": {"row": 10, "value": 500.0},
+        "after": {"row": 10, "value": 0.678},
+    }
+    assert len(y["observations"][0]["changed_rows"]) == 16
+    assert y["original_binding"]["column_index"] == 5
+    assert y["original_binding"]["unit_relation"]["factor"] == 1000
+    assert archive.read_bytes() == oldbytes
+    run({**planned["apply_request"], "plan_id": "0" * 64}, ok=False)
+    assert archive.read_bytes() == oldbytes
+    saved = run(planned["apply_request"])
+    retest.unlink()
+    assert saved["revision"] == 1 and saved["plot_id"] == plot
+    after = trace(archive, plot, 0)
+    assert after["first"]["original"]["y"]["value"] == pytest.approx(0.678)
+    assert after["first"]["mapped"]["y"] == pytest.approx(678.0)
+    unchanged = trace(archive, plot, 1)
+    assert unchanged["points"] == baseline["points"] and unchanged["coordinates"] == baseline["coordinates"]
+    for k, previous in enumerate(original_loss):
+        after_loss = trace(archive, loss["plot_id"], k)
+        assert after_loss["revision"] == 0
+        assert (after_loss["coordinates"], after_loss["points"]) == (previous["coordinates"], previous["points"])
+
+    assert [
+        item["page_id"]
+        for item in compose_archive({"project_file": str(archive), "action": "archive-list"})["source_issues"]
+    ] == ["main"]
+    assert page("si", "inspect")["source_validation"] == "current"
+    assert pdf_hash == sha256(pdf.read_bytes()).hexdigest()
+
+    new_file, new_raw = folder / "new.sciplot", folder / "new-instrument.csv"
+    _instrument(new_raw, ["Lot3", "Lot2"], unit="kPa")
+    oldbytes = archive.read_bytes()
+    new = {
+        **base,
+        "operation": "new_batch",
+        "out": str(new_file),
+        "source": str(new_raw),
+        "base_revision": 1,
+        "expected_generation": saved["generation"],
+        "mapping": {
+            "layer:response:0": {"sample": "Lot2", "result": "FS 180 °C"},
+            "layer:response:1": {"sample": "Lot3", "result": "FS 180 °C"},
+        },
+    }
+    del new["layers"]
+    plan = run(new)
+    assert not new_file.exists()
+    added = run(plan["apply_request"])
+    assert archive.read_bytes() == oldbytes
+    new_raw.unlink()
+    assert added["project_id"] != info["project_id"]
+    assert [trace(new_file, added["plot_id"], k)["sample"] for k in (0, 1)] == ["Lot2", "Lot3"]
+    assert [trace(new_file, added["plot_id"], k)["first"]["mapped"]["y"] for k in (0, 1)] == [500, 700]
