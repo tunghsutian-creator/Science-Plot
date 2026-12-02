@@ -7,10 +7,10 @@
   "collection_audit": {
     "version": 1,
     "static_review_complete": true,
-    "nodeid_count": 10681,
-    "nodeids_sha256": "46f00886734734cb4d8e6004e8d17a83155f6f8ef324a71b4dd0e72a08c6fa7f",
-    "test_sources_sha256": "d854d2a1d34bb2d72042e1093310e50d0d62e1be71d59e0fa4c486054ab9e252",
-    "test_source_count": 684,
+    "nodeid_count": 10698,
+    "nodeids_sha256": "51172c3ea55f8fee7ee3a0541b2d884665ee0c6f8ed7fe3f4c62d87ea288b280",
+    "test_sources_sha256": "fc6322b56a688ff5dc14f3e86fe52deac0016f3cd3d7b67845344bb8761a9eb6",
+    "test_source_count": 688,
     "candidate_nodeids": [
       "tests/test_evidence_reports.py::test_directory_fixture_requires_all_declared_fixture_members",
       "tests/test_intake_review_recovery.py::test_preview_does_not_turn_numeric_measurements_into_column_names",
@@ -5997,7 +5997,24 @@
       "tests/test_performance_workflow_activation.py::test_performance_publication_rejects_pdf_only_before_rendering",
       "tests/test_plot_editor_paper_pages.py::test_editor_reads_ai_pages_rebinds_only_reviewed_panel_and_exports_selected_pdf",
       "tests/test_plot_editor_paper_pages.py::test_image_only_page_opens_without_a_plot_and_refuses_a_replaced_project",
-      "tests/test_project_file_append.py::test_save_request_reports_both_ambiguous_coordinates_before_one_choice"
+      "tests/test_project_file_append.py::test_save_request_reports_both_ambiguous_coordinates_before_one_choice",
+      "tests/test_archive_publication_source_data.py::test_four_frequency_sweeps_publish_64_original_and_converted_points",
+      "tests/test_archive_publication_source_data.py::test_named_page_publishes_only_its_saved_data_and_pdf",
+      "tests/test_archive_publication_source_data.py::test_recompute_replicate_statistics_from_export_rows",
+      "tests/test_archive_publication_source_data.py::test_shifted_tts_publishes_explicit_exclusion_not_unrelated_rows",
+      "tests/test_archive_publication_source_data.py::test_stacked_ftir_publishes_science_and_native_display_coordinates",
+      "tests/test_frequency_batch.py::test_frequency_batch_native_suite_and_fixed_tick_preview[1]",
+      "tests/test_frequency_batch.py::test_frequency_batch_native_suite_and_fixed_tick_preview[2]",
+      "tests/test_frequency_batch.py::test_frequency_batch_retest_and_independent_new_batch",
+      "tests/test_publication_sample_style.py::test_exact_scientific_identity_no_guessing_or_silent_pdf_font_rounding",
+      "tests/test_publication_sample_style.py::test_publication_style_reuses_exact_sample_in_native_gprime_gdoubleprime_and_xy",
+      "tests/test_publication_sample_style.py::test_saved_pdf_physical_rules_on_selected_pages_only",
+      "tests/test_publication_sample_style.py::test_selected_sample_style_by_identity_is_atomic_and_leaves_other_figure_intact",
+      "tests/test_replicates_archive.py::test_batch_rejects_unselected_samples_conflicting_units_and_stale_bytes",
+      "tests/test_replicates_archive.py::test_correction_and_independent_batch_rebind_columns_and_scope",
+      "tests/test_replicates_archive.py::test_correction_keeps_custom_ticks_and_previews_unselected_cell_reassignment",
+      "tests/test_replicates_archive.py::test_new_batch_metadata_and_identity_follow_its_own_original",
+      "tests/test_replicates_archive.py::test_raw_replicates_append_to_frequency_and_reopen_without_originals"
     ],
     "synthetic_candidates": [
       {
@@ -29283,9 +29300,77 @@
       {
         "nodeid": "tests/test_project_file_append.py::test_save_request_reports_both_ambiguous_coordinates_before_one_choice",
         "reason": "A literal CSV in tmp_path with two candidate X and Y coordinates exercises one bounded draft correction, early no-write, and the exact selected saved values. No private data."
+      },
+      {
+        "nodeid": "tests/test_archive_publication_source_data.py::test_four_frequency_sweeps_publish_64_original_and_converted_points",
+        "reason": "Creates temporary synthetic original tables, assets and paper page exports; no laboratory inputs."
+      },
+      {
+        "nodeid": "tests/test_archive_publication_source_data.py::test_named_page_publishes_only_its_saved_data_and_pdf",
+        "reason": "Creates temporary synthetic original tables, assets and paper page exports; no laboratory inputs."
+      },
+      {
+        "nodeid": "tests/test_archive_publication_source_data.py::test_recompute_replicate_statistics_from_export_rows",
+        "reason": "Creates temporary synthetic original tables, assets and paper page exports; no laboratory inputs."
+      },
+      {
+        "nodeid": "tests/test_archive_publication_source_data.py::test_shifted_tts_publishes_explicit_exclusion_not_unrelated_rows",
+        "reason": "Creates temporary synthetic original tables, assets and paper page exports; no laboratory inputs."
+      },
+      {
+        "nodeid": "tests/test_archive_publication_source_data.py::test_stacked_ftir_publishes_science_and_native_display_coordinates",
+        "reason": "Creates temporary synthetic original tables, assets and paper page exports; no laboratory inputs."
+      },
+      {
+        "nodeid": "tests/test_frequency_batch.py::test_frequency_batch_native_suite_and_fixed_tick_preview[1]",
+        "reason": "Generates a temporary synthetic instrument-formatted sweep and its portable archive."
+      },
+      {
+        "nodeid": "tests/test_frequency_batch.py::test_frequency_batch_native_suite_and_fixed_tick_preview[2]",
+        "reason": "Generates a temporary synthetic instrument-formatted sweep and its portable archive."
+      },
+      {
+        "nodeid": "tests/test_frequency_batch.py::test_frequency_batch_retest_and_independent_new_batch",
+        "reason": "Generates a temporary synthetic instrument-formatted sweep and its portable archive."
+      },
+      {
+        "nodeid": "tests/test_publication_sample_style.py::test_exact_scientific_identity_no_guessing_or_silent_pdf_font_rounding",
+        "reason": "Creates temporary synthetic figures and named pages, inspecting only generated outputs."
+      },
+      {
+        "nodeid": "tests/test_publication_sample_style.py::test_publication_style_reuses_exact_sample_in_native_gprime_gdoubleprime_and_xy",
+        "reason": "Creates temporary synthetic figures and named pages, inspecting only generated outputs."
+      },
+      {
+        "nodeid": "tests/test_publication_sample_style.py::test_saved_pdf_physical_rules_on_selected_pages_only",
+        "reason": "Creates temporary synthetic figures and named pages, inspecting only generated outputs."
+      },
+      {
+        "nodeid": "tests/test_publication_sample_style.py::test_selected_sample_style_by_identity_is_atomic_and_leaves_other_figure_intact",
+        "reason": "Creates temporary synthetic figures and named pages, inspecting only generated outputs."
+      },
+      {
+        "nodeid": "tests/test_replicates_archive.py::test_batch_rejects_unselected_samples_conflicting_units_and_stale_bytes",
+        "reason": "Creates temporary synthetic mechanical repeats and illustrative frequency points; no user source files."
+      },
+      {
+        "nodeid": "tests/test_replicates_archive.py::test_correction_and_independent_batch_rebind_columns_and_scope",
+        "reason": "Creates temporary synthetic mechanical repeats and illustrative frequency points; no user source files."
+      },
+      {
+        "nodeid": "tests/test_replicates_archive.py::test_correction_keeps_custom_ticks_and_previews_unselected_cell_reassignment",
+        "reason": "Creates temporary synthetic mechanical repeats and illustrative frequency points; no user source files."
+      },
+      {
+        "nodeid": "tests/test_replicates_archive.py::test_new_batch_metadata_and_identity_follow_its_own_original",
+        "reason": "Creates temporary synthetic mechanical repeats and illustrative frequency points; no user source files."
+      },
+      {
+        "nodeid": "tests/test_replicates_archive.py::test_raw_replicates_append_to_frequency_and_reopen_without_originals",
+        "reason": "Creates temporary synthetic mechanical repeats and illustrative frequency points; no user source files."
       }
     ],
-    "review_method": "2026-11-10: actual unfiltered collect-only confirmed 10236 unique nodes, 9740 focused and 496 comprehensive, zero test reports and unchanged Python inputs. Thirty-six added storage lifecycle and changed-runner controls use generated data only and are public-focused. Eighteen unchanged registered Python fixture helpers were adopted by original SHA; no raw or golden data was copied. All 165 private cases, 210 dependencies, 23 directory roles, 111 historical duties and remaining full/scientific access obligations are retained. Static disposition is not full execution or scientific acceptance. 2026-11-10 storage closure: actual zero-body unfiltered10342-node collection,81 additive generated public-focused cases, original tiers/private dependencies/duties retained. Synthetic host providers isolate unit paths; production has no test-environment placement exemption. Static review is not full/private scientific acceptance. 2026-11-10 CI workspace correction: original10342 full collection plus complete11-node policy-module collection gives10345, three additive generated focused allocator controls. The actual unchanged12-node staged native preflight must freshly confirm full scope before any body; no historical node, tier or scientific duty removed. 2026-11-10 callback migration closure: complete50-node collection for four consumer modules remains exact (49 original focused bodies PASS,one original comprehensive deselected). Five test doubles explicitly accept their real namespace parameter and check containment; no production code,scientific assertion,node,tier,dependency or duty change. Only current test-byte binding changes; earlier c29112-node receipt remains historical under its own SHA. 2026-11-10 public capture carrier consumer: the actual guarded child now receives build_check_spec prepared environment; dropping only the workspace carrier is explicitly refused in the same original node. Thirty unchanged module node IDs, no production guard,scientific assertion,scope classification or dependency change. Previous5299705 successful bodies and one failure remain historical,not a new-SHA pass. 2026-11-11 targeted correctness remediation: actual unfiltered 10370-node collection, zero executed bodies, 25 additive generated public-focused controls. Original private cases, dependencies, tiers, and responsibilities remain unchanged. Static test-byte binding only; no new full-suite or scientific acceptance claim. 2026-11-16: unfiltered collect-only confirmed 10372 nodes, zero bodies, two new generated public-focused worksheet controls. Existing tiers, private dependencies and scientific responsibilities unchanged. 2026-12-02 E operations audit: actual unfiltered collect-only confirmed 10616 unique nodes with two generated public-focused controls for Mac dependency constraints and archive extraction cleanup. All baseline node IDs, tiers and private dependencies remain unchanged; no release or private access claim. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 3 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 0 fixture-scoped public cases; old declarations and private data duties retained.",
+    "review_method": "2026-11-10: actual unfiltered collect-only confirmed 10236 unique nodes, 9740 focused and 496 comprehensive, zero test reports and unchanged Python inputs. Thirty-six added storage lifecycle and changed-runner controls use generated data only and are public-focused. Eighteen unchanged registered Python fixture helpers were adopted by original SHA; no raw or golden data was copied. All 165 private cases, 210 dependencies, 23 directory roles, 111 historical duties and remaining full/scientific access obligations are retained. Static disposition is not full execution or scientific acceptance. 2026-11-10 storage closure: actual zero-body unfiltered10342-node collection,81 additive generated public-focused cases, original tiers/private dependencies/duties retained. Synthetic host providers isolate unit paths; production has no test-environment placement exemption. Static review is not full/private scientific acceptance. 2026-11-10 CI workspace correction: original10342 full collection plus complete11-node policy-module collection gives10345, three additive generated focused allocator controls. The actual unchanged12-node staged native preflight must freshly confirm full scope before any body; no historical node, tier or scientific duty removed. 2026-11-10 callback migration closure: complete50-node collection for four consumer modules remains exact (49 original focused bodies PASS,one original comprehensive deselected). Five test doubles explicitly accept their real namespace parameter and check containment; no production code,scientific assertion,node,tier,dependency or duty change. Only current test-byte binding changes; earlier c29112-node receipt remains historical under its own SHA. 2026-11-10 public capture carrier consumer: the actual guarded child now receives build_check_spec prepared environment; dropping only the workspace carrier is explicitly refused in the same original node. Thirty unchanged module node IDs, no production guard,scientific assertion,scope classification or dependency change. Previous5299705 successful bodies and one failure remain historical,not a new-SHA pass. 2026-11-11 targeted correctness remediation: actual unfiltered 10370-node collection, zero executed bodies, 25 additive generated public-focused controls. Original private cases, dependencies, tiers, and responsibilities remain unchanged. Static test-byte binding only; no new full-suite or scientific acceptance claim. 2026-11-16: unfiltered collect-only confirmed 10372 nodes, zero bodies, two new generated public-focused worksheet controls. Existing tiers, private dependencies and scientific responsibilities unchanged. 2026-12-02 E operations audit: actual unfiltered collect-only confirmed 10616 unique nodes with two generated public-focused controls for Mac dependency constraints and archive extraction cleanup. All baseline node IDs, tiers and private dependencies remain unchanged; no release or private access claim. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 3 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 0 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 17 fixture-scoped public cases; old declarations and private data duties retained.",
     "scope": [
       "real_world",
       "polymer_corpus",

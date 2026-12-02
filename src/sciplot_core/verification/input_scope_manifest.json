@@ -10520,7 +10520,24 @@
       "tests/test_performance_workflow_activation.py::test_performance_publication_rejects_pdf_only_before_rendering",
       "tests/test_plot_editor_paper_pages.py::test_editor_reads_ai_pages_rebinds_only_reviewed_panel_and_exports_selected_pdf",
       "tests/test_plot_editor_paper_pages.py::test_image_only_page_opens_without_a_plot_and_refuses_a_replaced_project",
-      "tests/test_project_file_append.py::test_save_request_reports_both_ambiguous_coordinates_before_one_choice"
+      "tests/test_project_file_append.py::test_save_request_reports_both_ambiguous_coordinates_before_one_choice",
+      "tests/test_archive_publication_source_data.py::test_four_frequency_sweeps_publish_64_original_and_converted_points",
+      "tests/test_archive_publication_source_data.py::test_named_page_publishes_only_its_saved_data_and_pdf",
+      "tests/test_archive_publication_source_data.py::test_recompute_replicate_statistics_from_export_rows",
+      "tests/test_archive_publication_source_data.py::test_shifted_tts_publishes_explicit_exclusion_not_unrelated_rows",
+      "tests/test_archive_publication_source_data.py::test_stacked_ftir_publishes_science_and_native_display_coordinates",
+      "tests/test_frequency_batch.py::test_frequency_batch_native_suite_and_fixed_tick_preview[1]",
+      "tests/test_frequency_batch.py::test_frequency_batch_native_suite_and_fixed_tick_preview[2]",
+      "tests/test_frequency_batch.py::test_frequency_batch_retest_and_independent_new_batch",
+      "tests/test_publication_sample_style.py::test_exact_scientific_identity_no_guessing_or_silent_pdf_font_rounding",
+      "tests/test_publication_sample_style.py::test_publication_style_reuses_exact_sample_in_native_gprime_gdoubleprime_and_xy",
+      "tests/test_publication_sample_style.py::test_saved_pdf_physical_rules_on_selected_pages_only",
+      "tests/test_publication_sample_style.py::test_selected_sample_style_by_identity_is_atomic_and_leaves_other_figure_intact",
+      "tests/test_replicates_archive.py::test_batch_rejects_unselected_samples_conflicting_units_and_stale_bytes",
+      "tests/test_replicates_archive.py::test_correction_and_independent_batch_rebind_columns_and_scope",
+      "tests/test_replicates_archive.py::test_correction_keeps_custom_ticks_and_previews_unselected_cell_reassignment",
+      "tests/test_replicates_archive.py::test_new_batch_metadata_and_identity_follow_its_own_original",
+      "tests/test_replicates_archive.py::test_raw_replicates_append_to_frequency_and_reopen_without_originals"
     ],
     "private": [
       "tests/test_delivery_recovery_native.py::test_visible_native_style_recovery_then_normal_project_delivery",
@@ -20820,7 +20837,9 @@
       "tests/test_analysis_contract_probe_coverage.py::test_fixture_free_analysis_probe_distinguishes_checks_that_did_not_run",
       "tests/test_performance_workflow_activation.py::test_performance_publication_rejects_pdf_only_before_rendering",
       "tests/test_plot_editor_paper_pages.py::test_image_only_page_opens_without_a_plot_and_refuses_a_replaced_project",
-      "tests/test_project_file_append.py::test_save_request_reports_both_ambiguous_coordinates_before_one_choice"
+      "tests/test_project_file_append.py::test_save_request_reports_both_ambiguous_coordinates_before_one_choice",
+      "tests/test_archive_publication_source_data.py::test_recompute_replicate_statistics_from_export_rows",
+      "tests/test_publication_sample_style.py::test_exact_scientific_identity_no_guessing_or_silent_pdf_font_rounding"
     ],
     "comprehensive": [
       "tests/test_annotation_operations_native.py::test_initial_crop_can_be_reviewed_and_exported_without_regeneration",
@@ -21374,7 +21393,22 @@
       "tests/test_project_file_append.py::test_mixed_archive_assembly_exports_native_and_unmodified_stored_assets",
       "tests/test_project_file_intent.py::test_standalone_intent_compiles_once_and_returns_actionable_failures",
       "tests/test_project_file_save_as.py::test_save_as_after_committed_series_preserves_both_sealed_sources",
-      "tests/test_plot_editor_paper_pages.py::test_editor_reads_ai_pages_rebinds_only_reviewed_panel_and_exports_selected_pdf"
+      "tests/test_plot_editor_paper_pages.py::test_editor_reads_ai_pages_rebinds_only_reviewed_panel_and_exports_selected_pdf",
+      "tests/test_archive_publication_source_data.py::test_four_frequency_sweeps_publish_64_original_and_converted_points",
+      "tests/test_archive_publication_source_data.py::test_named_page_publishes_only_its_saved_data_and_pdf",
+      "tests/test_archive_publication_source_data.py::test_shifted_tts_publishes_explicit_exclusion_not_unrelated_rows",
+      "tests/test_archive_publication_source_data.py::test_stacked_ftir_publishes_science_and_native_display_coordinates",
+      "tests/test_frequency_batch.py::test_frequency_batch_native_suite_and_fixed_tick_preview[1]",
+      "tests/test_frequency_batch.py::test_frequency_batch_native_suite_and_fixed_tick_preview[2]",
+      "tests/test_frequency_batch.py::test_frequency_batch_retest_and_independent_new_batch",
+      "tests/test_publication_sample_style.py::test_publication_style_reuses_exact_sample_in_native_gprime_gdoubleprime_and_xy",
+      "tests/test_publication_sample_style.py::test_saved_pdf_physical_rules_on_selected_pages_only",
+      "tests/test_publication_sample_style.py::test_selected_sample_style_by_identity_is_atomic_and_leaves_other_figure_intact",
+      "tests/test_replicates_archive.py::test_batch_rejects_unselected_samples_conflicting_units_and_stale_bytes",
+      "tests/test_replicates_archive.py::test_correction_and_independent_batch_rebind_columns_and_scope",
+      "tests/test_replicates_archive.py::test_correction_keeps_custom_ticks_and_previews_unselected_cell_reassignment",
+      "tests/test_replicates_archive.py::test_new_batch_metadata_and_identity_follow_its_own_original",
+      "tests/test_replicates_archive.py::test_raw_replicates_append_to_frequency_and_reopen_without_originals"
     ]
   },
   "private_failure_responsibilities": [

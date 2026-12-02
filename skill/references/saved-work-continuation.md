@@ -444,3 +444,10 @@ values assigned to individual cells move. Inspect both the numerical changes
 and the provenance changes. If a unit or header needs manual confirmation, bind
 the confirmation to this replacement file, not the original table's digest.
 Only pages that reference the revised figure are reported as affected.
+
+For a frequency sweep, a correction names exact series IDs in `layers`.
+For a new batch, `mapping` pairs every old series ID with its exact new
+`sample` and `result`. A native instrument suite is supported here only for
+directly measured single-repeat curves. Rebuild the suite to change pooled
+means or a derived response. If custom ticks no longer fit the candidate,
+preview reports the issue before any write.
