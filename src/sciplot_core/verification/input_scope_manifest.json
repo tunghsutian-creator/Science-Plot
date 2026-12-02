@@ -10565,7 +10565,12 @@
       "tests/test_scalar_figure_core.py::test_default_60mm_scalar_colorbar_text_stays_outside_field",
       "tests/test_scalar_figure_core.py::test_scalar_witness_cannot_be_resealed_with_changed_zero_sign",
       "tests/test_managed_uncertainty_geometry.py::test_native_line_only_key_avoids_visible_band_omitted_from_legend",
-      "tests/test_managed_uncertainty_geometry.py::test_native_uncertainty_legend_right_axis_and_text_use_drawn_shapes"
+      "tests/test_managed_uncertainty_geometry.py::test_native_uncertainty_legend_right_axis_and_text_use_drawn_shapes",
+      "tests/test_categorical_values_archive.py::test_given_values_archive_plans_once_from_the_managed_original_binding",
+      "tests/test_managed_stroke_footprints.py::test_native_strokes_fill_and_baseline_cover_only_their_actual_marks",
+      "tests/test_managed_stroke_footprints.py::test_native_xy_stroke_width_and_clipping_without_guessing_dash_phase[dotted-unsupported]",
+      "tests/test_managed_stroke_footprints.py::test_native_xy_stroke_width_and_clipping_without_guessing_dash_phase[graph-edge-bleed]",
+      "tests/test_managed_stroke_footprints.py::test_native_xy_stroke_width_and_clipping_without_guessing_dash_phase[width-only]"
     ],
     "private": [
       "tests/test_delivery_recovery_native.py::test_visible_native_style_recovery_then_normal_project_delivery",
@@ -20883,7 +20888,8 @@
       "tests/test_bound_heatmap_table.py::test_bound_heatmap_uses_physical_rows_for_unsorted_zero_missing_and_explicit_null",
       "tests/test_scalar_figure_core.py::test_scalar_projection_seals_only_one_labeled_grid_without_changing_measurements",
       "tests/test_bound_heatmap_archive.py::test_heatmap_request_and_planner_keep_bound_originals_and_explicit_color_contract",
-      "tests/test_scalar_figure_core.py::test_scalar_witness_cannot_be_resealed_with_changed_zero_sign"
+      "tests/test_scalar_figure_core.py::test_scalar_witness_cannot_be_resealed_with_changed_zero_sign",
+      "tests/test_categorical_values_archive.py::test_given_values_archive_plans_once_from_the_managed_original_binding"
     ],
     "comprehensive": [
       "tests/test_annotation_operations_native.py::test_initial_crop_can_be_reviewed_and_exported_without_regeneration",
@@ -21464,7 +21470,11 @@
       "tests/test_bound_heatmap_archive.py::test_editor_reopens_scalar_centers_exactly_without_changing_archive",
       "tests/test_scalar_figure_core.py::test_default_60mm_scalar_colorbar_text_stays_outside_field",
       "tests/test_managed_uncertainty_geometry.py::test_native_line_only_key_avoids_visible_band_omitted_from_legend",
-      "tests/test_managed_uncertainty_geometry.py::test_native_uncertainty_legend_right_axis_and_text_use_drawn_shapes"
+      "tests/test_managed_uncertainty_geometry.py::test_native_uncertainty_legend_right_axis_and_text_use_drawn_shapes",
+      "tests/test_managed_stroke_footprints.py::test_native_strokes_fill_and_baseline_cover_only_their_actual_marks",
+      "tests/test_managed_stroke_footprints.py::test_native_xy_stroke_width_and_clipping_without_guessing_dash_phase[dotted-unsupported]",
+      "tests/test_managed_stroke_footprints.py::test_native_xy_stroke_width_and_clipping_without_guessing_dash_phase[graph-edge-bleed]",
+      "tests/test_managed_stroke_footprints.py::test_native_xy_stroke_width_and_clipping_without_guessing_dash_phase[width-only]"
     ]
   },
   "private_failure_responsibilities": [
