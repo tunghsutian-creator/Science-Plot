@@ -3,27 +3,9 @@
 from pathlib import Path
 from typing import Any
 
-from sciplot_core.plot_document.schema import closed
 from sciplot_core.task_errors import TaskControlError
 
 RULE = "rheology_frequency_sweep"
-
-
-def frequency_campaign_schema() -> dict[str, Any]:
-    location = {"type": "string", "minLength": 1}
-    return closed({"version": {"type": "integer", "const": 1}, "action": {"const": "create"},
-                   "rule_id": {"const": RULE}, "source": location, "project_file": location, "task_dir": location},
-                  ["version", "action", "rule_id", "source", "project_file"])
-
-
-def validate_frequency_campaign(value: dict[str, Any]) -> dict[str, Any]:
-    from jsonschema import Draft202012Validator
-
-    if not Draft202012Validator(frequency_campaign_schema()).is_valid(value) or any(
-        not value[key].strip() for key in ("source", "project_file", "task_dir") if key in value
-    ):
-        raise TaskControlError("invalid_task_fields", "Save the standard frequency suite from one original instrument folder, with its rule and a new .sciplot path only.")
-    return dict(value)
 
 
 def save_frequency_campaign(root: Path, state: dict[str, Any], target: Path) -> None:

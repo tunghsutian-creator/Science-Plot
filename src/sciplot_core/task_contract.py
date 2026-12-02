@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 from typing import Any
+
+from sciplot_core.plot_document.schema import closed
 from sciplot_core.task_choice_schema import annotation_response_schema, column_mapping_schema, table_response_schema, metadata_response_schema, initial_mapping_schema, mapping_response_schema, mapping_candidate_response_schema
 
 from sciplot_core.task_errors import TaskControlError as TaskControlError
@@ -20,6 +22,13 @@ _REQUIRED = {
     "export": {"project"},
     "update_source": {"project", "source"},
 }
+
+
+def _frequency_campaign_schema() -> dict[str, Any]:
+    location = {"type": "string", "minLength": 1}
+    return closed({"version": {"type": "integer", "const": 1}, "action": {"const": "create"},
+                   "rule_id": {"const": "rheology_frequency_sweep"}, "source": location, "project_file": location,
+                   "task_dir": location}, ["version", "action", "rule_id", "source", "project_file"])
 
 
 def task_request_schema(*, selected_formats: bool = True) -> dict[str, Any]:
@@ -71,13 +80,12 @@ def task_request_schema(*, selected_formats: bool = True) -> dict[str, Any]:
     from sciplot_core.task_bound_heatmap import heatmap_request_schema
 
     from sciplot_core.task_relaxation import relaxation_request_schema
-    from sciplot_core.task_frequency_campaign import frequency_campaign_schema
 
     semantic = semantic_request_schema()
     if not selected_formats:
         semantic["properties"].pop("formats")
     return {"oneOf": [*variants, semantic, categorical_request_schema(), heatmap_request_schema(), relaxation_request_schema(),
-                       frequency_campaign_schema()]}
+                       _frequency_campaign_schema()]}
 
 
 def task_response_schema() -> dict[str, Any]:
@@ -148,9 +156,13 @@ def validate_task_request(value: dict[str, Any]) -> dict[str, Any]:
         raise TaskControlError("invalid_task_request", "任务请求必须是 JSON 对象。")
     action = value.get("action")
     if action == "create" and value.get("rule_id") == "rheology_frequency_sweep" and "project_file" in value and "source" in value:
-        from sciplot_core.task_frequency_campaign import validate_frequency_campaign
+        from jsonschema import Draft202012Validator
 
-        return validate_frequency_campaign(value)
+        if not Draft202012Validator(_frequency_campaign_schema()).is_valid(value) or any(
+            not value[key].strip() for key in ("source", "project_file", "task_dir") if key in value
+        ):
+            raise TaskControlError("invalid_task_fields", "Save the standard frequency suite from one original instrument folder with its rule and a new .sciplot path only.")
+        return dict(value)
     if action == "create" and "heatmap" in value:
         from sciplot_core.task_bound_heatmap import validate_heatmap_request
 
