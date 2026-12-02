@@ -171,16 +171,34 @@ def test_moved_dma_trace_paper_source_and_independent_native_share_bound_coordin
     with pymupdf.open(files["pdf"]) as document, Image.open(files["tiff_300"]) as tiff:
         page, = document
         assert page.get_drawings() and not page.get_images()
-        assert "Temperature" in page.get_text() and "Storage modulus" in page.get_text()
+        assert "temperature (°c)" in page.get_text().casefold() and "storage modulus (mpa)" in page.get_text().casefold()
         assert tiff.info["dpi"] == (300., 300.)
         assert [pixel * 72 / 300 for pixel in tiff.size] == pytest.approx((page.rect.width, page.rect.height), abs=1)
+        if samples == 2:
+            # The first house-style curve paints two disjoint native vector
+            # areas, not one polygon joining across the missing E′ value.
+            intervals = sorted((path["rect"].x0, path["rect"].x1) for path in page.get_drawings()
+                               if path["fill"] == pytest.approx((34 / 255,) * 3)
+                               and len(path["items"]) > 10 and path["rect"].width > 20)
+            assert len(intervals) == 2 and intervals[0][1] < intervals[1][0]
     exported = out.rename(tmp_path / "Sent")
     with loaded_native_document(exported / files["editable_vsz"].name) as native:
         assert all(dataset.linked is None for dataset in native.data.values())
-        gapped, = [dataset.data for dataset in native.data.values()
-                   if dataset.data.shape == (points,) and np.isnan(dataset.data).any()]
-        assert np.flatnonzero(np.isnan(gapped)).tolist() == [points // 3]
+        def walk(widget):
+            yield widget
+            for child in widget.children:
+                yield from walk(child)
+
+        widgets = list(walk(native.basewidget))
+        response_data = {widget.settings.yData for widget in widgets if widget.typename == "xy"
+                         and isinstance(widget.settings.yData, str) and not widget.settings.PlotLine.hide}
+        assert len(response_data) == samples
+        gapped, = [native.data[name].data for name in response_data if np.isnan(native.data[name].data).any()]
+        assert gapped.shape == (points,) and np.flatnonzero(np.isnan(gapped)).tolist() == [points // 3]
         assert gapped[0] == 0 and gapped[-2] == pytest.approx(-.003611)
+        y_axis, = [widget for widget in widgets if widget.typename == "axis"
+                   and "storage modulus" in widget.settings.label.casefold()]
+        assert y_axis.settings.min < gapped[-2] < 0
     assert (archive.stat().st_ino, file_sha256(archive)) == before
 
     if samples == 2:
