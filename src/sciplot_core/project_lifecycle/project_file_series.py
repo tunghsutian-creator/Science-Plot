@@ -64,7 +64,7 @@ def _single_series_schema(*, replace: bool) -> dict[str, Any]:
 
 def _grouped_series_schema(single: dict[str, Any]) -> dict[str, Any]:
     fields = single["properties"]
-    common = ("plot_id", "base_revision", "expected_generation", "source", "archived_source", "sheet", "block_id")
+    common = ("plot_id", "base_revision", "expected_generation", "source", "archived_source", "source_sha256", "sheet", "block_id")
     axes = ("x_column", "y_column", "sample")
     curve = closed({**{key: fields[key] for key in (*axes, "label")},
                     "display": append_curve_display_schema()}, list(axes))
