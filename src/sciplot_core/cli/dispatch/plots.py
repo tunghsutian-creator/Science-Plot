@@ -82,6 +82,9 @@ def dispatch_plot(args: Any, argv: list[str] | None = None) -> int | None:
                 ("min", "peak_min"), ("max", "peak_max"), ("unit", "peak_unit")) if getattr(args, flag) is not None}
             if window:
                 description["window"] = window
+            if args.cell_window is not None:
+                description["cell_window"] = dict(zip(
+                    ("row_start", "row_end", "column_start", "column_end"), args.cell_window, strict=True))
             if args.polarity is not None:
                 description["polarity"] = args.polarity
         if description:
