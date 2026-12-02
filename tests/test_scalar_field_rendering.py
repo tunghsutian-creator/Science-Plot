@@ -106,3 +106,92 @@ def test_public_render_writes_editable_scalar_field_with_visible_overlay_order(
     assert "Set('min', 1.0)" in colorbar_block
     assert "Set('max', 4.0)" in colorbar_block
     assert "Add('rect', name='page_export_background'" in text
+
+
+@pytest.mark.comprehensive
+def test_managed_scalar_native_round_trip_preserves_centres_values_and_mask(tmp_path: Path) -> None:
+    import math
+
+    import pymupdf
+
+    from sciplot_core.studio_core.qt_compat import ensure_veusz_loader_compat
+    from sciplot_core.studio_core.runtime import ensure_veusz_runtime_path
+    from sciplot_core.studio_core.veusz_primitives import _add_veusz_scalar_field
+    from sciplot_core.veusz_worker.document_edit import loaded_native_document
+    from sciplot_core.veusz_worker.numeric_evidence import scalar_grid_evidence
+
+    ensure_veusz_runtime_path()
+    ensure_veusz_loader_compat()
+    from PyQt6.QtWidgets import QApplication
+    from veusz import dataimport, document, utils, widgets  # noqa: F401
+
+    x = [0.12345678912345, 1.12345678912345, 2.12345678912345]
+    y = [-0.2345678912345, 0.7654321087655]
+    z = [[0.0, 1.12345678912345, float("nan")], [3.12345678912345, 4.0, 5.0]]
+    app = QApplication.instance() or QApplication([])
+    native = document.Document()
+    native._sciplot_exact_scalar_grid = True
+    interface = document.CommandInterface(native)
+    interface.Add("page", name="page1")
+    interface.To("/page1")
+    interface.Add("graph", name="graph1")
+    interface.To("graph1")
+    scalar = _scalar_field_plot_contract(
+        {"scalar_field": {"data_name": "field", "x_values": x, "y_values": y, "z_values": z,
+                          "z_data_min": 0.0, "z_data_max": 5.0, "z_label": "Response (Pa)"}},
+        render_options={"contour_levels": [1.0, 3.0]}, template_id="heatmap",
+    )
+    # This gate uses the native primitive directly; canonical JSON will
+    # carry null, translated to the native missing marker by the future IR owner.
+    scalar["z_values"] = z
+    _add_veusz_scalar_field(interface, scalar)
+
+    def evidence(loaded):
+        return scalar_grid_evidence(loaded, dataset_name="field", expected_z=z,
+                                    expected_x_centres=x, expected_y_centres=y)
+
+    reference = evidence(native)
+    assert reference["shape"] == [2, 3]
+    vsz, pdf = tmp_path / "field.vsz", tmp_path / "field.pdf"
+    interface.Save(str(vsz))
+    assert "ImportString2D('field'" in vsz.read_text()
+    assert "xcent " in vsz.read_text() and "ycent " in vsz.read_text()
+    with loaded_native_document(vsz, exact_scalar_grid=True) as loaded:
+        assert evidence(loaded) == reference
+        grid = loaded.data["field"]
+        assert grid.data[0, 0] == 0.0
+        assert math.isnan(grid.data[0, 2])
+        graph = loaded.resolveWidgetPath(None, "/page1/graph1")
+        colourbar = graph.getChild("field_colorbar")
+        image = graph.getChild("field_image")
+        assert colourbar.settings.widgetName == image.name
+        assert colourbar.settings.label == "Response (Pa)"
+        assert (colourbar.settings.min, colourbar.settings.max) == (image.settings.min, image.settings.max)
+        assert graph.getChild("field_contours").settings.data == "field"
+        assert image.settings.data == "field"
+        colours = loaded.evaluate.getColormap(image.settings.colorMap, False)
+        painted = utils.applyColorMap(colours, image.settings.colorScaling, grid.data, 0.0, 5.0, 0)
+        assert [painted.pixelColor(i, 1).alpha() for i in range(3)] == [255, 255, 0]
+        finite_colours = {painted.pixelColor(column, row).getRgb()[:3]
+                          for row in range(2) for column in range(3)
+                          if painted.pixelColor(column, row).alpha() == 255}
+        document.CommandInterface(loaded).Export(str(pdf), page=[0])
+        # Single binary64 change, not merely a shape or visible-label check.
+        wrong_z = [[0.0, math.nextafter(z[0][1], math.inf), z[0][2]], z[1]]
+        with pytest.raises(ValueError, match="differs from the rendered specification"):
+            scalar_grid_evidence(loaded, dataset_name="field", expected_z=wrong_z,
+                                 expected_x_centres=x, expected_y_centres=y)
+        wrong_centres = [math.nextafter(x[0], math.inf), *x[1:]]
+        with pytest.raises(ValueError, match="X centres"):
+            scalar_grid_evidence(loaded, dataset_name="field", expected_z=z,
+                                 expected_x_centres=wrong_centres, expected_y_centres=y)
+    with pymupdf.open(pdf) as output:
+        page = output[0]
+        assert "Response (Pa)" in page.get_text()
+        # The field is five cell-sized vectors in the real PDF. The colourbar
+        # itself is deliberately not counted as part of the cell field.
+        fills = [tuple(round(channel * 255) for channel in item["fill"])
+                 for item in page.get_drawings() if item["fill"] is not None]
+        assert sorted(colour for colour in fills if colour in finite_colours) == sorted(finite_colours)
+        assert len(finite_colours) == 5
+    assert app is QApplication.instance()

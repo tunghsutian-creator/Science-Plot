@@ -189,7 +189,7 @@ class Dataset2D(Dataset2DBase):
 
     def __init__(self, data=None, xrange=None, yrange=None,
                  xedge=None, yedge=None,
-                 xcent=None, ycent=None):
+                 xcent=None, ycent=None, preserve_centres=False):
         '''Create a two dimensional dataset based on data.
 
         data: 2d numpy of imaging data
@@ -203,6 +203,7 @@ class Dataset2D(Dataset2DBase):
         _or_
          xcent: list of values (npix values)
          ycent: list of values (npix values)
+         preserve_centres: keep caller-owned centres instead of fitting a range
         '''
 
         Dataset2DBase.__init__(self)
@@ -217,11 +218,11 @@ class Dataset2D(Dataset2DBase):
         if yedge is not None and regularGrid(yedge):
             yrange = (yedge[0], yedge[-1])
             yedge = None
-        if xcent is not None and regularGrid(xcent):
+        if xcent is not None and not preserve_centres and regularGrid(xcent):
             delta = 0.5*(xcent[1]-xcent[0])
             xrange = (xcent[0]-delta, xcent[-1]+delta)
             xcent = None
-        if ycent is not None and regularGrid(ycent):
+        if ycent is not None and not preserve_centres and regularGrid(ycent):
             delta = 0.5*(ycent[1]-ycent[0])
             yrange = (ycent[0]-delta, ycent[-1]+delta)
             ycent = None
@@ -254,30 +255,34 @@ class Dataset2D(Dataset2DBase):
     def saveDataDumpToText(self, fileobj, name):
         """Write the 2d dataset to the file given."""
 
+        # Only managed scalar-grid documents opt into round-trip binary64
+        # tokens; preserve the legacy output for all other documents.
+        fmt = ("%.17g" if getattr(self.document, "_sciplot_exact_scalar_grid", False)
+               else "%e")
         fileobj.write("ImportString2D(%s, '''\n" % repr(name))
         if self.xcent is not None:
             fileobj.write(
                 "xcent %s\n" %
-                " ".join(("%e" % v for v in self.xcent)) )
+                " ".join((fmt % v for v in self.xcent)) )
         elif self.xedge is not None:
             fileobj.write(
                 "xedge %s\n" %
-                " ".join(("%e" % v for v in self.xedge)) )
+                " ".join((fmt % v for v in self.xedge)) )
         else:
-            fileobj.write("xrange %e %e\n" % tuple(self.xrange))
+            fileobj.write("xrange %s\n" % " ".join(fmt % v for v in self.xrange))
 
         if self.ycent is not None:
             fileobj.write(
                 "ycent %s\n" %
-                " ".join(("%e" % v for v in self.ycent)) )
+                " ".join((fmt % v for v in self.ycent)) )
         elif self.yedge is not None:
             fileobj.write(
                 "yedge %s\n" %
-                " ".join(("%e" % v for v in self.yedge)) )
+                " ".join((fmt % v for v in self.yedge)) )
         else:
-            fileobj.write("yrange %e %e\n" % tuple(self.yrange))
+            fileobj.write("yrange %s\n" % " ".join(fmt % v for v in self.yrange))
 
-        fileobj.write(self.datasetAsText(fmt='%e', join=' '))
+        fileobj.write(self.datasetAsText(fmt=fmt, join=' '))
         fileobj.write("''')\n")
 
     def saveDataDumpToHDF5(self, group, name):

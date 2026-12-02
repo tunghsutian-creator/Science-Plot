@@ -44,6 +44,7 @@ def fresh_document(ir: dict[str, Any]) -> Iterator[Any]:
     try:
         loaded = document.Document()
         loaded._sciplot_write_full_precision = True
+        loaded._sciplot_exact_scalar_grid = True
         apply_plan(document.CommandInterface(loaded), ir)
         yield loaded
     finally:
@@ -71,7 +72,7 @@ def compile_plot_ir(ir_path: Path, document: Path, preview: Path) -> dict[str, A
             reference = native_state(expected)
             import_module("veusz.document").CommandInterface(expected).Save(str(candidate))
         audited_hash = file_sha256(candidate)
-        with loaded_native_document(candidate) as loaded:
+        with loaded_native_document(candidate, exact_scalar_grid=True) as loaded:
             result = _inspect_loaded(ir, candidate, reference, loaded, audited_hash)
             if result["status"] != "unchanged" or result["scientific_audit"]["status"] != "passed":
                 raise ValueError(f"Saved managed artifact failed native fidelity: {result}")
@@ -120,7 +121,7 @@ def inspect_plot_ir(ir_path: Path, document: Path, *, preview: Path | None = Non
     before = file_sha256(document)
     with fresh_document(ir) as expected:
         reference = native_state(expected)
-        with loaded_native_document(document) as actual:
+        with loaded_native_document(document, exact_scalar_grid=True) as actual:
             result = _inspect_loaded(ir, document, reference, actual, before)
             if (preview is None or result["status"] != "unchanged" or result["scientific_audit"]["status"] != "passed"
                     or result.get("publication_qa", {}).get("status", "passed") != "passed"):

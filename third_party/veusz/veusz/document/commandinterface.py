@@ -674,7 +674,8 @@ class CommandInterface(qt.QObject):
         data = datasets.Dataset2D(
             data, xrange=xrange, yrange=yrange,
             xedge=xedge, yedge=yedge,
-            xcent=xcent, ycent=ycent)
+            xcent=xcent, ycent=ycent,
+            preserve_centres=getattr(self.document, "_sciplot_exact_scalar_grid", False))
         op = operations.OperationDatasetSet(name, data)
         self.document.applyOperation(op)
 
