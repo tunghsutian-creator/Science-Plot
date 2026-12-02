@@ -41,10 +41,11 @@ def test_ordinary_alias_review_binds_one_saved_native_candidate(tmp_path, capfd,
     opened = cli("plot", "open", archive, "--direct")
     layer = next(key for key, value in opened["edit_targets"].items()
                  if "series.display_label" in value.get("properties", ()))
+    alias = "Edit A" if combined else "Reviewed visible alias"
     request = {"mode": "plan", "plot_id": opened["plot_id"], "base_revision": opened["revision"],
                "expected_project_id": opened["project_id"], "expected_revision": opened["revision_token"],
                "idempotency_key": "ordinary-native-alias", "property": "series.display_label", "target_id": layer,
-               "value": "Reviewed visible alias"}
+               "value": alias}
     if combined:
         matching = [key for key, value in opened["edit_targets"].items()
                     if "series.visible" in value.get("properties", ()) and key != layer]
@@ -56,6 +57,12 @@ def test_ordinary_alias_review_binds_one_saved_native_candidate(tmp_path, capfd,
                             {"property": "legend.columns", "target_id": legend, "value": 2},
                             {"property": "legend.location", "target_id": legend, "value": "top-left"}]
     before = signature()
+    if combined:
+        import copy
+        no_fit = copy.deepcopy(request)
+        no_fit["edits"][0]["value"] = "Reviewed visible alias"
+        rejected = cli("plot", "intent", archive, "--request", wire("no-fit.json", no_fit), "--direct", code=1)
+        assert rejected["reason_code"] == "figure_layout_legend_no_space" and signature() == before
     plan = cli("plot", "intent", archive, "--request", wire("plan.json", request), "--direct")
     apply = plan["apply_request"]
     assert plan["status"] == "needs_review" and apply["review"]["review_id"] and plan["preview"]["sha256"]
@@ -84,11 +91,11 @@ def test_ordinary_alias_review_binds_one_saved_native_candidate(tmp_path, capfd,
     pdf = Path(records["pdf"]["path"])
     import pymupdf
     with pymupdf.open(pdf) as native:
-        assert "Reviewed visible alias" in native[0].get_text()
+        assert alias in native[0].get_text()
     with Path(records["source_data"]["path"]).open(newline="") as stream:
         rows = list(csv.DictReader(stream))
     assert len(rows) == 6 and {row["pdf_sha256"] for row in rows} == {file_sha256(pdf)}
-    assert {row["series_label"] for row in rows} == {"Reviewed visible alias"}
+    assert {row["series_label"] for row in rows} == {alias}
     if combined:
         assert delivery["omitted_hidden_layers"] == [{"layer_id": hidden, "label": "Retained"}]
         assert all(row["layer_id"] == layer for row in rows)
