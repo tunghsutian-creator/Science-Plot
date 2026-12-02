@@ -358,11 +358,11 @@ not substitute a precomputed scalar or another metric.
 
 ### Check one saved curve against its original observations
 
-Use the exact layer ID from `plot open`'s `edit_targets` in a `.sciplot`.
-Ordinary XY and registered rheology frequency curves can be checked when both
-axes have one exact original-column lineage; a calculated viscosity is not
-an original observation. The check reads sealed evidence even if the original
-file has moved. With no range it returns the point count and first and last
+Use a stable layer ID from `plot open`'s `curve_trace_targets` when listed.
+Ordinary directly bound curves report the exact original columns. Standard
+rheology frequency figures report each point's measured contributors,
+including on pooled curves with different available samples at each exact
+frequency. The check reads sealed evidence even if the original file has moved. With no range it returns the point count and first and last
 bound points. To inspect nearby points, request at most 100 in a zero-based,
 half-open range of bound point indices:
 
@@ -378,8 +378,13 @@ records for CSV/TSV (not text-file line numbers) or worksheet rows for Excel.
 Original values
 are parsed numeric observations (not literal cell text); mapped values are
 the stored data after scientific transforms, not display pixels. Missing
-measurements stay null. The operation neither changes the project nor renders
-or exports a figure.
+measurements stay null. On standard frequency figures, observe the
+per-metric `contributor_count`; a missing measurement at the same frequency
+is not counted. `contributors[].inputs` identifies each measured input's
+original column, raw value and unit. A derived complex-viscosity magnitude
+reports the original frequency and storage/loss modulus inputs; an imaginary
+viscosity column is not a magnitude. The operation neither changes the
+project nor renders or exports a figure.
 
 For a historical observation, use the exact plot ID, project ID and full
 `revision_token` from `plot rollback` history. Save the token object alone
