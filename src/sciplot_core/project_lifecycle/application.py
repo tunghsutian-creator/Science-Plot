@@ -159,10 +159,10 @@ class ProjectApplication(ManagedPlotApplication, CommandDispatch):
     def _apply_intent(self, root: Path, request: dict[str, Any], *, defer_export: bool = False) -> dict[str, Any]:
         with external_project_session(root), admitted(root, "intent", request) as command:
             patch = admit_patch(command.business_request)
-            from sciplot_core.plot_engine.typed_intent import DISPLAY_LABEL
+            from sciplot_core.plot_engine.typed_intent import DISPLAY_LABEL, intent_edits
 
             return self._patch(root, patch, defer_export=defer_export,
-                               explicit_alias=request["property"] == DISPLAY_LABEL)
+                               explicit_alias=any(edit["property"] == DISPLAY_LABEL for edit in intent_edits(request)))
 
     def _patch(self, root: Path, request: RequestInput, *, rollback_request: dict[str, Any] | None = None,
                defer_export: bool = False, explicit_alias: bool = False) -> dict[str, Any]:

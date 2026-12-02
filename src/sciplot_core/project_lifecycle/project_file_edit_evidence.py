@@ -5,6 +5,7 @@ import re
 from typing import Any, NamedTuple
 
 from sciplot_core.foundation.json_io import read_json_object
+from sciplot_core.plot_engine.typed_intent import intent_edits
 from sciplot_core.plot_ir import validate_ir
 
 from .attached_repository import AttachedProjectRepository
@@ -39,7 +40,10 @@ def _recorded_edit(entry: dict[str, Any], name: str, record: dict[str, Any]) -> 
         return None
     if command.kind == "intent":
         request = command.original_payload
-        if request.get("mode") != "apply" or request.get("property") not in PROJECT_FILE_EDIT_PROPERTIES:
+        edits = intent_edits(request)
+        if request.get("mode") != "apply" or not isinstance(edits, list) or not edits or not all(
+            isinstance(edit, dict) and edit.get("property") in PROJECT_FILE_EDIT_PROPERTIES for edit in edits
+        ):
             return None
     elif not is_archive_series_command(command):
         return None

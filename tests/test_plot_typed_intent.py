@@ -292,7 +292,10 @@ def test_rpc_cli_mcp_parity(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cap
     tools = {item.name: item for item in tool_definitions()}
     tool = tools["sciplot_plot_intent"]
     assert not tool.annotations.read_only_hint and tool.annotations.destructive_hint
-    assert tool.input_schema["properties"]["request"]["properties"]["property"]["enum"] == [
+    prop = tool.input_schema["properties"]["request"]["properties"]["property"]
+    if "$ref" in prop:
+        prop = tool.input_schema["$defs"][prop["$ref"].split("/")[-1]]
+    assert prop["enum"] == [
         "axis.label", "axis.ticks", "annotation.text", "style.line.color", "style.line.width_pt", "series.display_label",
         "style.point.marker", "style.point.marker_thin_factor", "style.point.marker_opacity"]
     marker = {**request, "property": "style.point.marker", "value": "diamond", "target_id": "layer:modulus"}
@@ -339,3 +342,38 @@ def test_display_alias_uses_stable_measurement_id_and_does_not_rename_source_sam
     with pytest.raises(EngineError) as ambiguous:
         validate_intent({**request, "target_label": "Gprime"})
     assert ambiguous.value.reason_code == "plot_intent_target_required"
+
+
+def test_atomic_presentation_batch_admission_resolves_compare_and_reject_collisions(tmp_path):
+    from jsonschema import Draft202012Validator
+
+    from sciplot_core.mcp_server.schemas import tool_definitions
+
+    document = _document(tmp_path)
+    fields = {"mode": "plan", "plot_id": "intent-test", "base_revision": 0, "idempotency_key": "batch-1"}
+    axis = {"property": "axis.label", "target_id": "axis:xb", "value": "New frequency (Hz)"}
+    alias = {"property": "series.display_label", "target_id": "layer:modulus", "value": "First sample"}
+    request = {**fields, "edits": [axis, alias]}
+    tool = next(item for item in tool_definitions("daily") if item.name == "sciplot_plot_intent")
+    wire = Draft202012Validator(tool.input_schema)
+    assert wire.is_valid({"plot": "/sample.sciplot", "request": request})
+    patch, plan = compile_intent(document, validate_intent(request, standalone=True))
+    assert plan["status"] == "ready"
+    assert [row["before"] for row in plan["edits"]] == ["Frequency (Hz)", "Gprime"]
+    changed, diff, _, science = prepare_update(document, patch)
+    assert [row["after"] for row in diff] == [axis["value"], alias["value"]]
+    assert changed["scientific"] == document["scientific"] and not science
+
+    duplicate = {"property": axis["property"], "target_label": "Frequency (Hz)", "value": axis["value"]}
+    with pytest.raises(EngineError) as doubled:
+        compile_intent(document, validate_intent({**fields, "edits": [axis, duplicate]}, standalone=True))
+    assert doubled.value.reason_code == "plot_intent_duplicate_edit"
+    for invalid in ({**request, **axis}, {**fields, "edits": [axis]}, {**fields, "edits": [axis] * 101},
+                    {**fields, "edits": [axis, {**alias, "property": "source.sha256"}]}):
+        assert not wire.is_valid({"plot": "/sample.sciplot", "request": invalid})
+        with pytest.raises(ValueError) as refused:
+            validate_intent(invalid, standalone=True)
+        assert refused.value.reason_code == "plot_intent_invalid"
+    with pytest.raises(ValueError) as old_format:
+        validate_intent(request)  # Do not silently opt directory projects into another transaction contract.
+    assert old_format.value.reason_code == "plot_intent_invalid"

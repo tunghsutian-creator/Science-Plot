@@ -24,6 +24,12 @@ Choose the first read from authority already established for this figure:
   For `axis.ticks`, pass an array
   of numbers, or `{"mode":"automatic"}` on current-view figures. Use
   `plot intent FILE.sciplot --request REQUEST.json --json` from the CLI.
+  To change several advertised properties together, keep the plot, revision,
+  mode and idempotency key and replace the single property/target/value with
+  an `edits` array, for example:
+  `[{"property":"axis.label","target_id":"axis:x","value":"Time (s)"},{"property":"axis.label","target_id":"axis:y","value":"Torque (N·m)"}]`.
+  Read every before/after pair in the plan. Its bound apply request saves one
+  presentation revision, or none if any member is refused or all are unchanged.
   For an unconfirmed save, use the returned `plot.resume` step with the
   original plot ID, base revision, key and any returned `expected_revision`.
   This checks what the standalone file

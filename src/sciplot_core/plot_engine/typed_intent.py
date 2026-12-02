@@ -10,7 +10,7 @@ from copy import deepcopy
 from typing import Any
 
 from sciplot_core.plot_document.requests import PatchRequest, admit_patch
-from sciplot_core.plot_document.schema import IDENTIFIER, closed, project_file_edit_guards_schema
+from sciplot_core.plot_document.schema import DIGEST, IDENTIFIER, closed, project_file_edit_guards_schema
 from sciplot_core.plot_document.validation import validate_wire
 from sciplot_core.plot_grammar.house import StyleResolver
 from sciplot_core.plot_grammar.styles import COLOR, style_schema
@@ -74,17 +74,16 @@ def display_label_targets(spec: dict[str, Any]) -> list[str]:
 
 def intent_schema(*, standalone: bool = True) -> dict[str, Any]:
     """Closed request used identically by the service, RPC, CLI, and MCP."""
+    fields = {"property": {"enum": list(EDIT_KINDS)}, "target_id": IDENTIFIER,
+              "target_label": {"type": "string", "minLength": 1, "maxLength": 4096}, "value": {}}
+    required = ["mode", "plot_id", "base_revision", "idempotency_key"]
     request = closed({
         "mode": {"enum": ["plan", "apply"]},
         "plot_id": IDENTIFIER,
         "base_revision": {"type": "integer", "minimum": 0},
         "idempotency_key": {"type": "string", "minLength": 1, "maxLength": 128},
-        "property": {"enum": list(EDIT_KINDS)},
-        "target_id": IDENTIFIER,
-        "target_label": {"type": "string", "minLength": 1, "maxLength": 4096},
-        "value": {},
-        **(project_file_edit_guards_schema() if standalone else {}),
-    }, ["mode", "plot_id", "base_revision", "idempotency_key", "property", "value"])
+        **fields, **(project_file_edit_guards_schema() if standalone else {}),
+    }, required if standalone else [*required, "property", "value"])
     point = style_schema("point")["properties"]
     values = {"axis.ticks": {"oneOf": [
                   {"type": "array", "items": {"type": "number"}, "uniqueItems": True},
@@ -92,25 +91,43 @@ def intent_schema(*, standalone: bool = True) -> dict[str, Any]:
               ]},
               LINE_WIDTH: style_schema("line")["properties"]["line_width_pt"],
               **{prop: point[_CURVE_STYLE_FIELDS[prop][1]] for prop in POINT_STYLE_PROPERTIES}}
-    request["allOf"] = [
+    field_values = [
         *({"if": {"properties": {"property": {"const": prop}}},
            "then": {"properties": {"value": schema}}} for prop, schema in values.items()),
         {"if": {"properties": {"property": {"not": {"enum": list(values)}}}},
          "then": {"properties": {"value": {"type": "string", "maxLength": 4096}}}},
     ]
+    if standalone:
+        request["properties"]["edits"] = {
+            "type": "array", "minItems": 2, "maxItems": 100,
+            "items": {**closed(fields, ["property", "value"]), "allOf": field_values},
+        }
+        request["properties"]["plan_id"] = DIGEST
+        request["allOf"] = [*field_values, {"oneOf": [
+            {"required": ["property", "value"], "not": {"anyOf": [{"required": ["edits"]}, {"required": ["plan_id"]}]}},
+            {"required": ["edits"], "not": {"anyOf": [{"required": [key]} for key in fields]}},
+        ]}, {"if": {"required": ["plan_id"]}, "then": {"properties": {"mode": {"const": "apply"}}}}]
+    else:
+        request["allOf"] = field_values
     return request
 
 
 def validate_intent(request: Any, *, standalone: bool = False) -> dict[str, Any]:
     validate_wire(request, intent_schema(standalone=standalone), code="plot_intent_invalid")
     assert isinstance(request, dict)
-    if ("target_id" in request) == ("target_label" in request):
-        raise EngineError("plot_intent_target_required", "Choose exactly one stable target ID or exact target label.",
-                          action="choose_target", allowed=["target_id", "target_label"])
-    if request["property"] in (DISPLAY_LABEL, *POINT_STYLE_PROPERTIES) and "target_id" not in request:
-        raise EngineError("plot_intent_target_required", "Choose the stable measurement layer ID shown in the current figure.",
-                          action="choose_target", allowed=["target_id"])
+    for edit in intent_edits(request):
+        if ("target_id" in edit) == ("target_label" in edit):
+            raise EngineError("plot_intent_target_required", "Choose exactly one stable target ID or exact target label.",
+                              action="choose_target", allowed=["target_id", "target_label"])
+        if edit["property"] in (DISPLAY_LABEL, *POINT_STYLE_PROPERTIES) and "target_id" not in edit:
+            raise EngineError("plot_intent_target_required", "Choose the stable measurement layer ID shown in the current figure.",
+                              action="choose_target", allowed=["target_id"])
     return deepcopy(request)
+
+
+def intent_edits(request: dict[str, Any]) -> list[dict[str, Any]]:
+    """Project the validated literal request onto the existing single-edit form."""
+    return request["edits"] if "edits" in request else [request]
 
 
 def compile_intent(document: dict[str, Any], request: dict[str, Any]) -> tuple[PatchRequest, dict[str, Any]]:
@@ -126,10 +143,42 @@ def compile_intent(document: dict[str, Any], request: dict[str, Any]) -> tuple[P
         raise EngineError("document_revision_conflict", "Read the current revision before changing this plot.",
                           action="plot.describe", description={"scope": "summary"},
                           current_revision=document["revision"])
+    spec = figure_spec(document)
+    changes: dict[tuple[str, str], dict[str, Any]] = {}
+    plans: list[dict[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
+    for edit in intent_edits(request):
+        change, plan = _compile_edit(document, spec, edit)
+        logical_key = (plan["target"]["id"], edit["property"])
+        if logical_key in seen:
+            raise EngineError("plot_intent_duplicate_edit", "Choose each target and property once in a batch.",
+                              action="choose_target", target_id=logical_key[0], property=logical_key[1])
+        seen.add(logical_key)
+        plans.append(plan)
+        key = (change["target"][0], change["property"])
+        if key not in changes:
+            changes[key] = change
+        elif plan["status"] == "ready":
+            # Two separately reviewed fields, such as line width and color,
+            # may lower to the same complete style dictionary on one mark.
+            field = _CURVE_STYLE_FIELDS[edit["property"]][1]
+            changes[key]["value"][field] = change["value"][field]
+    patch = admit_patch({"plot_id": request["plot_id"], "base_revision": request["base_revision"],
+                        "idempotency_key": request["idempotency_key"], "intent_class": "presentation",
+                        "changes": list(changes.values())})
+    header = {"kind": "sciplot_plot_intent_plan", "version": 1, "plot_id": document["plot_id"],
+              "base_revision": document["revision"], "patch_request": patch.to_payload()}
+    if "edits" not in request:
+        return patch, {**header, **plans[0]}
+    return patch, {**header, "status": "ready" if any(p["status"] == "ready" for p in plans) else "no_change",
+                   "effective_risk": "presentation", "edits": plans}
+
+
+def _compile_edit(document: dict[str, Any], spec: dict[str, Any],
+                  request: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
     prop = request["property"]
     kind = EDIT_KINDS[prop]
     objects = document["presentation"]["objects"]
-    spec = figure_spec(document)
     if prop in _CURVE_STYLE_FIELDS:
         mark_type, style_field = _CURVE_STYLE_FIELDS[prop]
         curve_targets = _curve_mark_targets(document, spec, mark_type, ("ordinary_xy",))
@@ -190,9 +239,7 @@ def compile_intent(document: dict[str, Any], request: dict[str, Any]) -> tuple[P
         if risk != "presentation":
             raise EngineError("plot_intent_scientific_change", "This edit cannot change scientific state.")
         before = current_edit_value(spec, target, prop)
-    patch = admit_patch({"plot_id": request["plot_id"], "base_revision": request["base_revision"],
-             "idempotency_key": request["idempotency_key"], "intent_class": "presentation",
-             "changes": [{"op": "set", "target": [patch_target], "property": patch_property, "value": patch_value}]})
+    change = {"op": "set", "target": [patch_target], "property": patch_property, "value": patch_value}
     if kind == "axis":
         view, axis = next((view, axis) for view in spec["views"] for axis in view["axes"] if axis["id"] == target)
         scale = next(scale for scale in spec["scales"] if scale["id"] == axis["scale_id"])
@@ -203,13 +250,11 @@ def compile_intent(document: dict[str, Any], request: dict[str, Any]) -> tuple[P
         annotation = next(item for item in spec["annotations"] if item["id"] == target)
         target_context = {field: annotation[field] for field in ("space", "view_id", "x_scale", "y_scale", "x", "y")
                           if field in annotation}
-    plan = {"kind": "sciplot_plot_intent_plan", "version": 1,
-            "status": "no_change" if before == after else "ready", "plot_id": document["plot_id"],
-            "base_revision": document["revision"], "target": {"id": target, "kind": kind,
-                                                            "label": objects[target]["label"]},
+    plan = {"status": "no_change" if before == after else "ready",
+            "target": {"id": target, "kind": kind, "label": objects[target]["label"]},
             "property": prop, "before": before, "after": after,
-            "effective_risk": risk, "target_context": target_context, "patch_request": patch.to_payload()}
-    return patch, plan
+            "effective_risk": risk, "target_context": target_context}
+    return change, plan
 
 
 def _candidates(spec: dict[str, Any], objects: dict[str, Any], ids: list[str],

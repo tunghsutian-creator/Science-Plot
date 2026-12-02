@@ -1,13 +1,14 @@
 """Publish one supported typed edit back to its explicit standalone project file."""
 
-from contextlib import ExitStack, nullcontext
+from contextlib import AbstractContextManager, ExitStack, nullcontext
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.foundation.writer_lease import WriterLeaseBusy, WriterLeaseChanged
 from sciplot_core.plot_document import DocumentError
 from sciplot_core.plot_engine.contracts import archive_intent_lookup_request, validate_resume
-from sciplot_core.plot_engine.typed_intent import compile_intent, validate_intent
+from sciplot_core.plot_engine.typed_intent import compile_intent, intent_edits, validate_intent
 from sciplot_core.project_store.errors import ProjectConflict
 from sciplot_core.project_store.runtime import project_runtime
 
@@ -114,13 +115,22 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
                         preview_session: ProjectFileSession | None = None) -> dict[str, Any]:
     """Only the archive owner may acknowledge a saved edit, not its disposable Store."""
     request = validate_intent(request, standalone=True)
+    if "edits" in request and request["mode"] == "apply":
+        if not {"expected_project_id", "expected_revision", "plan_id"} <= request.keys():
+            raise EngineError("plot_intent_plan_required", "Use the batch plan's complete apply_request.",
+                              action="plot.intent", mode="plan")
+        payload = {key: value for key, value in request.items() if key != "plan_id"}
+        if request["plan_id"] != canonical_json_sha256(payload, allow_nan=False):
+            raise EngineError("plot_intent_plan_changed", "The edit batch no longer matches that plan.",
+                              action="plot.intent", mode="plan")
     expected_project_id, expected_revision = _edit_guards(request)
-    if request["property"] not in PROJECT_FILE_EDIT_PROPERTIES:
+    if any(edit["property"] not in PROJECT_FILE_EDIT_PROPERTIES for edit in intent_edits(request)):
         raise EngineError("project_file_intent_unsupported",
                           "Choose an advertised axis title, major tick list, legend display name, or ordinary XY line or point style.",
                           action="inspect_project_file")
     # The editor may already hold a verified read for this exact file. A
     # preview is read-only; apply always opens an independent write baseline.
+    selected: AbstractContextManager[ProjectFileSession]
     if (request["mode"] == "plan" and preview_session is not None
             and preview_session.path == path.expanduser().absolute() and preview_session.matches_path(path)):
         selected = nullcontext(preview_session)
@@ -154,10 +164,11 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
         if request["mode"] == "plan":
             # A sealed semantic head suffices; no renderer or files change.
             _, plan = compile_intent(before, request)
-            return {**plan, **locator, "saved": False, "apply_request": {
-                **request, "mode": "apply", "expected_project_id": session.project_id,
-                "expected_revision": current_revision.to_payload(),
-            }}
+            apply = {**request, "mode": "apply", "expected_project_id": session.project_id,
+                     "expected_revision": current_revision.to_payload()}
+            if "edits" in request:
+                apply["plan_id"] = canonical_json_sha256(apply, allow_nan=False)
+            return {**plan, **locator, "saved": False, "apply_request": apply}
 
         cache = owner.runtime_path(owner.attachment.root / "export-cache.json")
         had_cache = cache.exists()

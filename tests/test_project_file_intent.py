@@ -726,3 +726,129 @@ def test_archive_open_reports_missing_invalid_and_denied_as_distinct_actions(tmp
     assert denied.value.reason_code == "project_file_access_denied"
     assert denied.value.repair == {"action": "check_project_file_access", "project_file": str(target)}
     assert "/private/project temporary path" not in str(denied.value)
+
+
+@pytest.mark.comprehensive
+def test_archive_presentation_batch_from_raw_source_commits_once_and_exports_exact_revision(tmp_path):
+    import pymupdf
+
+    from sciplot_core.archive_plot_view import archive_plot_view
+    from sciplot_core.plot_backends.figure_marks import mark_path
+    from sciplot_core.plot_engine.contracts import archive_intent_lookup_request
+    from sciplot_core.veusz_worker.document_edit import loaded_native_document
+    from test_project_file_append import _coordinates
+
+    source = tmp_path / "original.csv"
+    raw = b"Temperature,Heat Flow\nC,W/g\nSample,Sample\n66,-0.023\n61,0.008\n61,\n53,-0.016\n"
+    source.write_bytes(raw)
+    archive = tmp_path / "study.sciplot"
+
+    def cli(*args, code=0):
+        run = subprocess.run([str(REPO_ROOT / "skill/scripts/sciplot"), *map(str, args), "--json"],
+                             capture_output=True, text=True, cwd=tmp_path, timeout=90, check=False)
+        assert run.returncode == code, run.stdout + run.stderr
+        return json.loads(run.stdout)
+
+    task_dir = tmp_path / "authoring"
+    created = cli("task", "create", source, "--x", "temperature", "--y", "heat_flow",
+                  "--project-file", archive, "--task-dir", task_dir)
+    assert created["status"] == "complete", created
+    before = cli("plot", "open", archive, "--direct")
+    original = archive.read_bytes()
+    source.unlink()
+    [layer] = [key for key, item in before["edit_targets"].items() if "style.line.color" in item["properties"]]
+    width_color = [{"target_id": layer, "property": "style.line.color", "value": "#ab147c"},
+                   {"target_id": layer, "property": "style.line.width_pt", "value": 2.1}]
+    fields = {"mode": "plan", "plot_id": before["plot_id"], "base_revision": before["revision"],
+              "idempotency_key": "one-presentation-transaction"}
+    request = {**fields, "edits": [
+        *width_color,
+        {"target_id": "axis:x", "property": "axis.label", "value": "Acquisition temperature (C)"},
+        {"target_id": layer, "property": "series.display_label", "value": "Run 1"},
+        {"target_id": layer, "property": "style.point.marker", "value": "diamond"},
+        {"target_id": layer, "property": "style.point.marker_thin_factor", "value": 3},
+    ]}
+    request_file = tmp_path / "request.json"
+
+    def edit(payload, code=0):
+        request_file.write_text(json.dumps(payload))
+        return cli("plot", "intent", archive, "--request", request_file, "--direct", code=code)
+
+    assert edit({**request, "mode": "apply"}, 1)["reason_code"] == "plot_intent_plan_required"
+    plan = edit(request)
+    assert plan["status"] == "ready" and not plan["saved"] and archive.read_bytes() == original
+    assert plan["apply_request"]["expected_revision"] == before["revision_token"]
+    assert [(item["property"], item["after"]) for item in plan["edits"]] == [(item["property"], item["value"]) for item in request["edits"]]
+    assert len(plan["patch_request"]["changes"]) == 4
+    assert edit({**request, "edits": [*request["edits"], {
+        "target_id": "axis:absent", "property": "axis.label", "value": "invalid"}]}, 1)["reason_code"] == "plot_intent_unknown_target"
+    assert edit({**plan["apply_request"], "edits": list(reversed(request["edits"]))}, 1)["reason_code"] == "plot_intent_plan_changed"
+    conflicting_plan = edit({**request, "edits": list(reversed(request["edits"]))})
+    assert archive.read_bytes() == original
+
+    applied = edit(plan["apply_request"])
+    assert applied["revision"] == before["revision"] + 1
+    assert applied["scientific_hash"] == before["scientific_hash"]
+    published = archive.read_bytes()
+    lookup = archive_intent_lookup_request(plan["apply_request"])
+    assert edit(plan["apply_request"]) == {**applied, "status": "already_saved"}
+    request_file.write_text(json.dumps(lookup))
+    assert cli("plot", "resume", archive, "--request", request_file, "--direct") == {**applied, "status": "already_saved"}
+    assert edit(conflicting_plan["apply_request"], 1)["reason_code"] == "document_idempotency_conflict"
+    assert archive.read_bytes() == published
+    after = cli("plot", "open", archive, "--direct")
+    assert after["revision_token"] == applied["revision_token"]
+    assert after["edit_targets"][layer]["label"] == "Run 1"
+
+    with closing(PlotService()) as service, project_file_figure(archive, after["plot_id"]) as (session, owner, document):
+        root = owner.attachment.root
+        assert owner.load_revision(root, before["revision"])["document"]["scientific"] == document["scientific"]
+        assert _coordinates(owner, document) == {"x": [66., 61., 61., 53.], "y": [-.023, .008, None, -.016]}
+        stored_raw = [session.store.resolve_source(identity, version).read_bytes()
+                      for identity, versions in session.store.snapshot()["sources"].items() for version in versions]
+        assert stored_raw == [raw]
+        journal = owner.read(transaction_path(root, request["idempotency_key"]))
+        assert journal["export_deferred"] and journal["review"]["scientific_audit"]["status"] == "passed"
+        [view] = figure_spec(document)["views"]
+        [trace] = view["layers"]
+        line = next(mark for mark in trace["marks"] if mark["type"] == "line")
+        point = next(mark for mark in trace["marks"] if mark["type"] == "point")
+        assert {key: line["style"][key] for key in ("line_color", "line_width_pt")} == {
+            "line_color": "#ab147c", "line_width_pt": 2.1}
+        _, artifact, _ = archive_plot_view(service, session, after["plot_id"], expected_project_id=after["project_id"])
+        assert artifact is not None
+        with loaded_native_document(artifact) as native:
+            stroke = mark_path(view["id"], layer, line["id"])
+            assert native.resolveSettingPath(None, stroke + "/PlotLine/color").get() == "#ab147c"
+            assert native.resolveSettingPath(None, stroke + "/PlotLine/width").get() == "2.1pt"
+            path = mark_path(view["id"], layer, point["id"])
+            assert native.resolveSettingPath(None, path + "/marker").get() == "diamond"
+            assert native.resolveSettingPath(None, path + "/thinfactor").get() == 3
+
+    out = tmp_path / "pdf"
+    token = tmp_path / "revision.json"
+    token.write_text(json.dumps(applied["revision_token"]))
+    cli("plot", "export", archive, "--plot-id", after["plot_id"], "--revision", after["revision"],
+        "--revision-token", token, "--output-dir", out, "--direct")
+    [pdf] = list(out.iterdir())
+    assert pdf.suffix == ".pdf"
+    with pymupdf.open(pdf) as delivery:
+        [page] = list(delivery)
+        assert "Acquisition temperature" in page.get_text() and "Run 1" in page.get_text()
+        color = [part / 255 for part in (0xAB, 0x14, 0x7C)]
+        assert any(drawing.get("fill") == pytest.approx(color) or drawing.get("color") == pytest.approx(color)
+                   for drawing in page.get_drawings())
+        assert not page.get_images()
+    assert archive.read_bytes() == published
+
+    from sciplot_core.project_lifecycle.project_file_save_as import save_project_file_as
+
+    fork = tmp_path / "copied.sciplot"
+    forked = save_project_file_as(archive, fork, expected_project_id=after["project_id"],
+                                  expected_generation=after["generation"])
+    assert forked["project_id"] != after["project_id"] and forked["figures"][0]["revision"] == 0
+    assert forked["figures"][0]["original"]["revision"] == applied["revision"]
+    with project_file_figure(fork, forked["figures"][0]["plot_id"]) as (_, owner, copied):
+        assert _coordinates(owner, copied) == {"x": [66., 61., 61., 53.], "y": [-.023, .008, None, -.016]}
+        assert figure_spec(copied)["views"][0]["layers"][0]["legend"]["label"] == "Run 1"
+    assert archive.read_bytes() == published
