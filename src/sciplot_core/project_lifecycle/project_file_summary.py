@@ -9,7 +9,9 @@ from typing import Any
 
 from sciplot_core.materials_rules.unit_formatting import format_unit_label
 from sciplot_core.plot_document.prepared_tts import PREPARED_TTS_RULE
-from sciplot_core.plot_engine.description_scope import FREQUENCY_TERMINAL_SCOPE, OBSERVED_PEAKS_SCOPE, RELAXATION_SCOPE, edit_target_summary
+from sciplot_core.plot_engine.description_scope import (
+    FREQUENCY_TERMINAL_SCOPE, GROUPED_REPLICATES_SCOPE, OBSERVED_PEAKS_SCOPE, RELAXATION_SCOPE, edit_target_summary,
+)
 from sciplot_core.plot_engine.figure_updates import figure_property_names
 from sciplot_core.plot_engine.typed_intent import (
     DISPLAY_LABEL, LINE_STYLE_PROPERTIES, POINT_STYLE_PROPERTIES, SCALE_DOMAIN,
@@ -63,7 +65,6 @@ def saved_project_file_entries(session: ProjectFileSession, *, logical: bool = F
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise EngineError("project_file_invalid", "Open a valid, regular .sciplot project file, not a symbolic alias.",
                           action="check_project_file") from exc
-
 
 def _choice_text(text: str, limit: int) -> str:
     line = " ".join("".join(char for char in text if char.isprintable() or char.isspace()).split())
@@ -282,6 +283,10 @@ def project_file_summary(path: Path, figure_id: str | None,
 
                 return {**read_frequency_terminal(session, owner, document, description),
                         "current_revision": revision_observation["current_revision"]}
+            if description is not None and description["scope"] == GROUPED_REPLICATES_SCOPE:
+                from .project_file_grouped_replicates import read_grouped_replicates
+
+                return {**read_grouped_replicates(session, owner, document, description), **revision_observation}
             return {**_summarize(session, document, observation_only=pinned), **revision_observation}
     except EngineError as exc:
         if exc.repair["action"] == "select_figure":
@@ -338,6 +343,9 @@ def _summarize(session: ProjectFileSession, document: dict[str, Any], *, observa
 
     spec = figure_spec(document)
     from .project_file_frequency_terminal import frequency_terminal_targets
+    from .project_file_grouped_replicates import grouped_replicate_report
+
+    identity.update(grouped_replicate_report(session, document, spec))
 
     terminal = frequency_terminal_targets(document, spec)
     if terminal:

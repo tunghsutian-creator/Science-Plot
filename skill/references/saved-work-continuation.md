@@ -396,6 +396,25 @@ targets without offering historical edit targets. The result reports
 `observation_revision` separately from `current_revision`; it never falls
 back to the current figure if the selected history is unavailable.
 
+### Inspect one saved group of measured replicates
+
+Open the selected .sciplot figure's summary and use
+`grouped_replicate_report.selector` with an exact layer ID from its `targets`.
+`sciplot_project_open` takes that selector in `description`; CLI equivalent:
+
+```bash
+sciplot plot open STUDY.sciplot --figure PLOT_ID --scope grouped_replicates \
+  --target-id LAYER_ID --project-id PROJECT_ID --revision-token TOKEN.json --json
+```
+
+The report separates the original sample/condition and observed mean, sample SD
+(`ddof=1`), valid count and excluded missing count from the graph's saved mean
+and bounds. Use paired `point_start`/`point_end` (`--point-start`/`--point-end`)
+for up to 100 cells in original physical order, including declared missing cells.
+These indexes count cells in the selected group only; the returned row and column
+are zero-based in the original source. No renderer or live original is needed.
+Use its exact saved revision token for historical evidence, not the current head.
+
 ### Find measured extrema on the selected archived curve
 
 The saved figure summary lists eligible `observed_peak_targets` with their

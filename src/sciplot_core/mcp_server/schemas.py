@@ -140,7 +140,9 @@ def tool_definitions(profile: ToolProfile = "expert") -> list[Tool]:
         resume_schema,
         rollback_schema,
     )
-    from sciplot_core.plot_engine.description_scope import FREQUENCY_TERMINAL_SCOPE, OBSERVED_PEAKS_SCOPE, RELAXATION_OBSERVATION_FIELDS, RELAXATION_SCOPE
+    from sciplot_core.plot_engine.description_scope import (
+        FREQUENCY_TERMINAL_SCOPE, GROUPED_REPLICATES_SCOPE, OBSERVED_PEAKS_SCOPE, RELAXATION_OBSERVATION_FIELDS, RELAXATION_SCOPE,
+    )
     from sciplot_core.plot_engine.typed_intent import intent_schema
     from sciplot_core.project_lifecycle.project_file_style_recipe import style_recipe_capture_schema
     from sciplot_core.plot_engine.managed_delivery_contract import managed_delivery_schema
@@ -208,11 +210,13 @@ def tool_definitions(profile: ToolProfile = "expert") -> list[Tool]:
                 "dependentRequired": {field: [other for other in revision_fields if other != field]
                                       for field in revision_fields}}
 
-    trace = {"scope": {"const": "curve_trace"}, "target": string}
+    trace = {"scope": {"enum": ["curve_trace", GROUPED_REPLICATES_SCOPE]}, "target": string}
     range_index = {"type": "integer", "minimum": 0}
     trace_fields = {**trace, "point_start": range_index, "point_end": range_index}
     trace_schema = revision_observable(trace_fields, ["scope", "target"])
     trace_schema["dependentRequired"].update(point_start=["point_end"], point_end=["point_start"])
+    trace_schema.update({"if": {"properties": {"scope": {"const": GROUPED_REPLICATES_SCOPE}}},
+                         "then": {"required": list(revision_fields)}})
     open_description = {"oneOf": [
         revision_observable({"scope": {"const": "summary"}}, ["scope"]), description["oneOf"][1],
         trace_schema,
@@ -228,11 +232,11 @@ def tool_definitions(profile: ToolProfile = "expert") -> list[Tool]:
          "if": {"properties": {"scope": {"const": OBSERVED_PEAKS_SCOPE}}},
          "then": {"required": ["window", "polarity"]},
          "else": {"properties": {"window": False, "polarity": False}}},
-    ], "description": "curve_trace: count/endpoints or up to 100 points in a zero-based [start,end) range. Pin project and revision for history."}
+    ], "description": "Paired point indexes select up to 100 rows in [start,end). Pin project and revision for history."}
     semantic_plot = {"plot": {**semantic_path, "description": "Exact absolute plot target returned in plot_objects or project_open: a document directory or a supported bound native figure VSZ."}}
     add("plot_deliver", "Package an ordered list of exact current ManagedPlot revisions from directory-backed plots into a new native-snapshot delivery and ZIP. For standalone .sciplot files, use plot_export with the selected format instead. Reuses per-plot audited export and native Save, retains original source bytes, reports partial completion and resumes the identical request. Never replaces an existing destination or claims a portable ManagedPlot registry. Local semantic continuation and independent native editing remain distinct.",
         {"request": managed_delivery_schema()}, ["request"], idempotent=True)
-    add("project_open", "Read a saved figure. .sciplot: curve_trace original rows, observed_peaks exact extrema, stress_relaxation sealed evidence, frequency_terminal lowest finite angular frequency G′. No rendering.",
+    add("project_open", "Read saved .sciplot evidence without rendering: original curves, extrema, relaxation, terminal frequency, or grouped replicates.",
         {"target": semantic_path, "figure_id": string, "description": open_description}, ["target"], idempotent=True)
     add("project_file_append", "Append one independent figure to an existing .sciplot file. Use the confirmed archive-supported Managed request, one sealed ordinary XY block, or plan and approve named DSC/FTIR from exact sealed blocks. Supply the project generation. Lookup an exact approved named request without writing. Open the new figure with next_step.arguments.",
         {"target": {**semantic_path, "description": "Exact existing .sciplot file."},
