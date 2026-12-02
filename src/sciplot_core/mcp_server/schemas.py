@@ -143,7 +143,7 @@ def tool_definitions(profile: ToolProfile = "expert") -> list[Tool]:
         rollback_schema,
     )
     from sciplot_core.plot_engine.description_scope import (
-        FREQUENCY_TERMINAL_SCOPE, GROUPED_REPLICATES_SCOPE, OBSERVED_PEAKS_SCOPE, RELAXATION_OBSERVATION_FIELDS, RELAXATION_SCOPE,
+        FREQUENCY_TERMINAL_SCOPE, GROUPED_REPLICATES_SCOPE, OBSERVED_PEAKS_SCOPE, SCALAR_CELLS_SCOPE, RELAXATION_OBSERVATION_FIELDS, RELAXATION_SCOPE,
     )
     from sciplot_core.plot_engine.typed_intent import intent_schema
     from sciplot_core.project_lifecycle.project_file_style_recipe import style_recipe_capture_schema
@@ -219,9 +219,13 @@ def tool_definitions(profile: ToolProfile = "expert") -> list[Tool]:
     trace_schema["dependentRequired"].update(point_start=["point_end"], point_end=["point_start"])
     trace_schema.update({"if": {"properties": {"scope": {"const": GROUPED_REPLICATES_SCOPE}}},
                          "then": {"required": list(revision_fields)}})
+    cell_bounds = ("row_start", "row_end", "column_start", "column_end")
     open_description = {"oneOf": [
         revision_observable({"scope": {"const": "summary"}}, ["scope"]), description["oneOf"][1],
         trace_schema,
+        object_schema({"scope": {"const": SCALAR_CELLS_SCOPE}, "target": string, **revision_fields,
+                       "cell_window": object_schema(dict.fromkeys(cell_bounds, range_index), list(cell_bounds))},
+                      ["scope", "target", *revision_fields]),
         object_schema({"scope": {"const": RELAXATION_SCOPE}, "target": string,
                        **dict.fromkeys(RELAXATION_OBSERVATION_FIELDS, string)},
                       ["scope", "target", *RELAXATION_OBSERVATION_FIELDS]),
