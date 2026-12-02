@@ -78,3 +78,43 @@ def test_bound_heatmap_refuses_changed_original_bytes(tmp_path):
     path.write_bytes(path.read_bytes().replace(b"10,,10", b"12,,10"))
     with pytest.raises(ValueError, match=r"Original table changed"):
         _bind(path, **binding)
+
+
+@pytest.mark.focused
+def test_bound_heatmap_rejects_workbook_error_and_uncached_formula_before_reading(tmp_path, monkeypatch):
+    from openpyxl import Workbook, load_workbook
+
+    from sciplot_core.data_mapping import original_tables
+
+    path = tmp_path / "map.xlsx"
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "Samples"
+    for row in (("X", "Y", "Z"), ("s", "mm", "mV"), (0, 0, "#DIV/0!"), (1, 0, "=3+4"), (0, 1, 2)):
+        sheet.append(row)
+    workbook.save(path)
+    raw = load_workbook(path, data_only=False)
+    cached = load_workbook(path, data_only=True)
+    try:
+        assert raw["Samples"]["C3"].data_type == "e"
+        assert raw["Samples"]["C4"].data_type == "f" and cached["Samples"]["C4"].value is None
+    finally:
+        raw.close()
+        cached.close()
+
+    def unexpected(*_args, **_kwargs):
+        pytest.fail("Workbook rejection must occur before interpreting any source rows.")
+
+    monkeypatch.setattr(original_tables, "read_original_table", unexpected)
+    with pytest.raises(ValueError, match=r"Check workbook errors and formulas, then export its measured values to CSV/TSV"):
+        load_heatmap_source(path, source_id="raw:heatmap", sha256=file_sha256(path),
+            table_selection={"sheet": "Samples", "header_rows": [0], "unit_row": 1, "data_start_row": 2, "data_end_row": 5},
+            column_indices={"x": 0, "y": 1, "z": 2})
+
+
+@pytest.mark.focused
+def test_bound_heatmap_rejects_a_header_row_also_declared_as_units(tmp_path):
+    path, binding = _source(tmp_path, _ROWS)
+    binding["table_selection"]["unit_row"] = binding["table_selection"]["header_rows"][0]
+    with pytest.raises(ValueError, match=r"distinct original unit row"):
+        _bind(path, **binding)

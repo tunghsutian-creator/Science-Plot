@@ -169,7 +169,7 @@ def load_heatmap_source(
     path: str | Path, *, source_id: str, sha256: str, table_selection: dict[str, Any],
     column_indices: dict[str, int], read_path: Path | None = None,
 ) -> dict[str, Any]:
-    """Bind physical XYZ columns without inferring roles or projecting a grid.
+    """Bind physical XYZ columns from CSV/TSV without inferring roles or projecting a grid.
 
     Unit and header rows use the existing zero-based source selection. Every
     selected record survives in the ordinary source dataset.
@@ -183,17 +183,18 @@ def load_heatmap_source(
     if (set(table_selection) != {"sheet", "header_rows", "unit_row", "data_start_row", "data_end_row"}
             or table_selection["unit_row"] is None):
         raise ValueError("Select exact original header and unit rows, sheet, and data bounds for the heatmap.")
+    if table_selection["unit_row"] in table_selection["header_rows"]:
+        raise ValueError("Select a distinct original unit row; it cannot also be a header row.")
     roles = ("x", "y", "z")
     if (set(column_indices) != set(roles) or any(type(index) is not int or index < 0 for index in column_indices.values())
             or len(set(column_indices.values())) != len(roles)):
         raise ValueError("Bind X, Y and Z to three different zero-based original columns.")
     original = Path(path).expanduser()
     sheet = table_selection["sheet"]
-    if original.suffix.casefold() in {".xlsx", ".xls", ".xlsm"}:
-        if not sheet:
-            raise ValueError("Select the exact original heatmap worksheet name.")
-    elif original.suffix.casefold() not in {".csv", ".tsv"} or sheet is not None:
-        raise ValueError("Bind a CSV/TSV without a sheet or an Excel table with the exact worksheet name.")
+    if original.suffix.casefold() not in {".csv", ".tsv"}:
+        raise ValueError("Strict heatmap binding requires CSV/TSV. Check workbook errors and formulas, then export its measured values to CSV/TSV.")
+    if sheet is not None:
+        raise ValueError("A CSV/TSV heatmap has no worksheet; select sheet=null.")
     actual = read_path if read_path is not None else resolve_source_path(original, expected_sha256=sha256, source_id=source_id)
     frame = read_original_table(original, sheet, sha256, read_path=actual)
     start, end = table_selection["data_start_row"], table_selection["data_end_row"]
