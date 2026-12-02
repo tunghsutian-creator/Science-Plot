@@ -92,7 +92,7 @@ def test_native_readability_editor_and_official_daily_same_saved_figure(tmp_path
                 assert base64.b64decode(image.data) == base64.b64decode(plans[-1][1][key]["base64"])
 
     def verify(dialog, save):
-        assert isinstance(dialog, NativePairReview)
+        assert isinstance(dialog, NativePairReview), getattr(getattr(dialog, "message", None), "text", lambda: "")()
         request, plan = plans[-1]
         for key, pane in (("before_preview", dialog.before), ("preview", dialog.after)):
             wanted = archive_review_image(plan[key]).scaled(440, 325, QtCore.Qt.AspectRatioMode.KeepAspectRatio)
