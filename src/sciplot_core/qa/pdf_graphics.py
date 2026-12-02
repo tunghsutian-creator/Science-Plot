@@ -23,6 +23,7 @@ def _embedded_raster_info(document: fitz.Document) -> list[dict[str, Any]]:
                 {
                     "page": page_index + 1,
                     "xref": int(info.get("xref") or 0),
+                    "bounds_mm": [round(float(value) * 25.4 / 72.0, 6) for value in bbox],
                     "width_px": width_px,
                     "height_px": height_px,
                     "placed_width_pt": round(width_pt, 3),

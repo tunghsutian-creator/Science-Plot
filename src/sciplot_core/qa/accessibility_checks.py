@@ -13,6 +13,12 @@ def build_accessibility_checks(
     """Translate accessibility evidence into four publication checks."""
 
     severity = "error" if accessibility["available"] else "warning"
+    missing_owned_colors = (
+        accessibility.get("unresolved_color_paths")
+        or accessibility.get("colors_not_confirmed_in_pdf")
+        or any(scale.get("pdf_path") and not scale.get("rendered_output_confirmed")
+               for scale in accessibility.get("color_scales", []))
+    )
     return [
         _check(
             "series_colors_rendered",
@@ -24,18 +30,19 @@ def build_accessibility_checks(
                 "colors_not_confirmed_in_pdf": accessibility.get(
                     "colors_not_confirmed_in_pdf", []
                 ),
+                "unverified_pdf_ownership": accessibility.get("unverified_pdf_ownership", []),
                 "series": accessibility.get("series", []),
                 "color_scales": accessibility.get("color_scales", []),
             },
             expected=(
                 "Every visible semantic series colour or colour scale resolves "
-                "from the current VSZ and is confirmed in the PDF."
+                "from the current VSZ and is confirmed in its bound PDF page."
             ),
             message=(
                 "Colour simulations must be bound to colours actually rendered "
                 "in the final PDF."
             ),
-            severity=severity,
+            severity=severity if missing_owned_colors else "warning",
         ),
         _check(
             "non_color_series_distinction",

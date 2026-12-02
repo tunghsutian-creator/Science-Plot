@@ -176,16 +176,20 @@ def test_non_color_and_low_grayscale_negative_controls_remain_strict():
                "rendered_colors": [{"role": "line", "color": {"rgb": [0.2, 0.2, 0.2]}}]}
               for name in ("a", "b")]
     profile = {"accessibility": {"non_color_distinction_required": True}}
-    pdfs = [{"vector_colors": {"unique_rgb": [[0.2, 0.2, 0.2]]}}]
-    audit = {"documents": [{"path": "native", "series": series}]}
-    repeated = _series_accessibility_report(audit, pdfs, profile)
+    pdfs = [{"path": "figure.pdf", "page_count": 1, "sha256": "b" * 64,
+             "vector_colors": {"unique_rgb": [[0.2, 0.2, 0.2]]}}]
+    audit = {"documents": [{"path": "native.vsz", "sha256": "a" * 64,
+                           "pages": [{"page": 1}], "series": series}]}
+    exports = [{"format": "pdf", "document": "native.vsz", "document_sha256": "a" * 64,
+                "path": "figure.pdf", "sha256": "b" * 64}]
+    repeated = _series_accessibility_report(audit, pdfs, profile, exports=exports)
     assert not repeated["passed"] and not repeated["pairs"][0]["non_color_distinct"]
     assert not repeated["pairs"][0]["grayscale_accessible"]
     series[1]["line_style"] = "dashed"
-    assert _series_accessibility_report(audit, pdfs, profile)["passed"]
+    assert _series_accessibility_report(audit, pdfs, profile, exports=exports)["passed"]
     for item in series:
         item.update(plot_line_visible=False, marker_visible=True, marker="circle")
-    assert not _series_accessibility_report(audit, pdfs, profile)["passed"]
+    assert not _series_accessibility_report(audit, pdfs, profile, exports=exports)["passed"]
 
 
 @pytest.mark.parametrize("case", ["missing-state", "missing-control", "two-controls", "nan-page", "zero-page"])

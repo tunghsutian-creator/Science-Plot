@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 from itertools import combinations
+from pathlib import Path
 from typing import Any
 
+from sciplot_core.policy.contract_queries import qa_profile
+from sciplot_core.qa.audit_support import _bounds_close
+from sciplot_core.qa.semantic_labels import _verified_single_page_exports
 from sciplot_core.qa.color_math import (
     _CVD_MATRICES,
     _simulate_cvd,
@@ -20,8 +24,30 @@ def _series_accessibility_report(
     audit: dict[str, Any] | None,
     pdfs: list[dict[str, Any]],
     profile: dict[str, Any],
+    *,
+    exports: list[dict[str, Any]],
 ) -> dict[str, Any]:
-    documents = audit.get("documents", []) if isinstance(audit, dict) else []
+    documents = [
+        item for item in (audit or {}).get("documents", []) if isinstance(item, dict)
+    ]
+    owners = _verified_single_page_exports(documents, pdfs, exports)
+    pdf_by_document = {}
+    palettes_by_path: dict[str, list[list[float]]] = {}
+    for document in documents:
+        path = document.get("path")
+        if isinstance(path, str):
+            owner = owners.get(str(Path(path).resolve()))
+            if owner is not None:
+                pdf = owner[1]
+                pdf_by_document[path] = pdf
+                palettes_by_path[pdf["path"]] = [
+                    color for color in pdf.get("vector_colors", {}).get("unique_rgb", [])
+                    if isinstance(color, list) and len(color) == 3
+                ]
+
+    def owned_page(item: dict[str, Any]) -> dict[str, Any] | None:
+        return pdf_by_document.get(item.get("document")) if item.get("page") == 1 else None
+
     series = [
         {**item, "document": document.get("path")}
         for document in documents
@@ -49,6 +75,8 @@ def _series_accessibility_report(
     active_color_entries = [
         {
             "path": item.get("path"),
+            "document": item.get("document"),
+            "page": item.get("page"),
             "role": entry.get("role"),
             "color": entry.get("color"),
         }
@@ -57,29 +85,24 @@ def _series_accessibility_report(
         if isinstance(entry, dict)
     ]
     unresolved = [
-        {"path": item.get("path"), "role": item.get("role")}
+        {"path": item.get("path"), "document": item.get("document"), "role": item.get("role")}
         for item in active_color_entries
         if not isinstance(item.get("color"), dict)
     ]
     unresolved.extend(
-        {"path": item.get("path"), "role": "primary_series_color"}
+        {"path": item.get("path"), "document": item.get("document"), "role": "primary_series_color"}
         for item in series
         if not isinstance(item.get("color"), dict)
-        and not any(entry.get("path") == item.get("path") for entry in unresolved)
+        and not any((entry.get("document"), entry.get("path")) ==
+                    (item.get("document"), item.get("path")) for entry in unresolved)
     )
-    pdf_colors = [
-        color
-        for pdf in pdfs
-        for color in pdf.get("vector_colors", {}).get("unique_rgb", [])
-        if isinstance(color, list) and len(color) == 3
-    ]
+    unverified = [item for item in active_color_entries + color_scales if owned_page(item) is None]
     unrendered = [
-        {"path": item.get("path"), "role": item.get("role"), "color": item.get("color")}
+        {**item, "pdf_path": pdf["path"]}
         for item in active_color_entries
         if isinstance(item.get("color"), dict)
-        and not any(
-            _rgb_matches(item["color"]["rgb"], candidate) for candidate in pdf_colors
-        )
+        and (pdf := owned_page(item)) is not None
+        and not any(_rgb_matches(item["color"]["rgb"], candidate) for candidate in palettes_by_path[pdf["path"]])
     ]
     accessibility = (
         profile.get("accessibility")
@@ -204,7 +227,6 @@ def _series_accessibility_report(
     )
     cvd_passed = all(item["cvd_accessible"] for item in pair_reports)
     grayscale_passed = all(item["grayscale_accessible"] for item in pair_reports)
-    embedded_raster_present = any(pdf.get("embedded_rasters") for pdf in pdfs)
     color_scale_reports: list[dict[str, Any]] = []
     forbidden_names = {
         "spectrum",
@@ -214,22 +236,28 @@ def _series_accessibility_report(
         "jet",
         "hsv",
     }
+    frame_tolerance_mm = float(qa_profile("alignment").get("frame_tolerance_mm", 0.05))
     for scale in color_scales:
+        pdf = owned_page(scale)
         samples = _sample_color_scale(scale.get("control_colors", []))
         binding_samples = _sample_color_scale(
             scale.get("control_colors", []), count=256
         )
         matched_pdf_colors = [
             color
-            for color in pdf_colors
+            for color in (palettes_by_path[pdf["path"]] if pdf is not None else [])
             if binding_samples
             and min(_delta_e(color, sample) for sample in binding_samples) <= 2.5
         ]
-        rendered_output_confirmed = (
-            embedded_raster_present or len(matched_pdf_colors) >= 3
+        embedded_raster_present = bool(pdf) and any(
+            image.get("page") == scale.get("page")
+            and any(_bounds_close(image.get("bounds_mm"), bounds, frame_tolerance_mm)
+                    for bounds in scale.get("raster_bounds_mm", []))
+            for image in pdf.get("embedded_rasters", [])
         )
+        rendered_output_confirmed = embedded_raster_present or len(matched_pdf_colors) >= 3
         rendered_output_method = (
-            "embedded_pdf_raster"
+            "bound_pdf_field_or_colorbar_raster"
             if embedded_raster_present
             else "pdf_vector_palette_matches"
             if rendered_output_confirmed
@@ -266,6 +294,8 @@ def _series_accessibility_report(
             {
                 "path": scale.get("path"),
                 "name": scale.get("name"),
+                "document": scale.get("document"),
+                "pdf_path": pdf["path"] if pdf else None,
                 "sample_count": len(samples),
                 "minimum_adjacent_cvd_delta_e": minimum_steps,
                 "luminance_range": round(luminance_range, 6),
@@ -296,7 +326,7 @@ def _series_accessibility_report(
         item["sample_count"] > 0 and item["rendered_output_confirmed"]
         for item in color_scale_reports
     )
-    coverage_complete = not unresolved and not unrendered and scale_coverage
+    coverage_complete = not unresolved and not unrendered and not unverified and scale_coverage
     return {
         "available": True,
         "coverage_complete": coverage_complete,
@@ -317,6 +347,7 @@ def _series_accessibility_report(
         "pairs": pair_reports,
         "unresolved_color_paths": unresolved,
         "colors_not_confirmed_in_pdf": unrendered,
+        "unverified_pdf_ownership": unverified,
         "non_color_required": non_color_required,
         "non_color_passed": non_color_passed,
         "colour_vision_passed": cvd_passed,

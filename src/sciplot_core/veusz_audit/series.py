@@ -19,15 +19,19 @@ def collect_series_inventory(
     series: list[dict[str, Any]] = []
 
     color_scales: list[dict[str, Any]] = []
+    colorbar_bounds_by_field: dict[str, list[list[float]]] = {}
 
     for widget_path, widget in ordered_widgets:
         state = state_by_path.get(widget_path)
         if state is None:
             continue
-        if (
-            str(getattr(widget, "typename", "")) == "image"
-            and "colorMap" in widget.settings.setdict
-        ):
+        widget_type = str(getattr(widget, "typename", ""))
+        if widget_type == "colorbar":
+            field = widget.settings.get("widgetName").findWidget()
+            bounds = state["bounds_mm"]
+            if field is not None and bounds is not None:
+                colorbar_bounds_by_field.setdefault(str(field.path), []).append(bounds)
+        if widget_type == "image" and "colorMap" in widget.settings.setdict:
             color_map = str(widget.settings.setdict["colorMap"].val)
             inverted = (
                 bool(widget.settings.setdict.get("colorInvert").val)
@@ -54,6 +58,7 @@ def collect_series_inventory(
                 {
                     "path": widget_path,
                     "page": state["page"],
+                    "bounds_mm": state["bounds_mm"],
                     "graph_path": str(widget.parent.path)
                     if widget.parent is not None
                     else "",
@@ -136,4 +141,8 @@ def collect_series_inventory(
             semantic_labels.append(
                 {"path": widget_path, "role": "series_key", "text": label}
             )
+    for scale in color_scales:
+        scale["raster_bounds_mm"] = [
+            scale.pop("bounds_mm"), *colorbar_bounds_by_field.get(scale["path"], [])
+        ]
     return series, color_scales, semantic_labels
