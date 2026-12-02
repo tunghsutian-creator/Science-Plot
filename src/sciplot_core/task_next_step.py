@@ -3,7 +3,7 @@
 from typing import Any
 
 from sciplot_core.task_recovery_policy import recovery_action, refresh_context_argv
-from sciplot_core.task_semantic_contract import archive_group_parent, archive_task_target, is_dma_archive_request
+from sciplot_core.task_semantic_contract import archive_group_parent, archive_task_target, requires_archive_source_review
 
 
 def task_next_step(state: dict[str, Any]) -> dict[str, Any]:
@@ -25,7 +25,7 @@ def task_next_step(state: dict[str, Any]) -> dict[str, Any]:
                 **({} if block_choice else {"revise_template": {"expected_intent_revision": state["intent_revision"],
                                                                "revise_intent": state["request"]["intent"]}}),
                 **({"cancel_response": {"expected_question_id": state["question"]["question_id"], "confirm_plan": False}}
-                   if is_dma_archive_request(state["request"]) else {}),
+                   if requires_archive_source_review(state["request"]) else {}),
                 "cli": "task resume TASK --response ANSWER_JSON_FILE --json",
                 "message": "Confirm exact attachments, stages, coordinate quantities and any listed decisions together; the program expands source hashes, row/column IDs, units and its standard layout locally."}
     if "intent" in state["request"] and status == "blocked":

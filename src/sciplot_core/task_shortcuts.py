@@ -11,6 +11,7 @@ from sciplot_core.task_contract import TaskControlError, validate_task_request
 from sciplot_core.task_control import inspect_task, start_task
 from sciplot_core.task_edit_context import edit_context
 from sciplot_core.task_storage import load_task
+from sciplot_core.task_semantic_contract import is_ftir_stack_archive_request
 
 
 def _style_replay(task_dir: Path | None, intent: dict[str, Any]) -> dict[str, Any] | None:
@@ -91,8 +92,11 @@ def create_task(
         return start_task(request, task_dir=task_dir)
     if intent is None and rule_id == DMA_TEMPERATURE_RULE_ID and (project_file is not None or append_to is not None):
         intent = {"rule_id": rule_id, "x": {"quantity": "temperature"}, "y": {"quantity": "storage_modulus"}}
-    if expected_project_id is not None and (append_to is None or (intent or {}).get("rule_id") != DMA_TEMPERATURE_RULE_ID):
-        raise TaskControlError("invalid_project_file_target", "This project ID guard requires an exact measured DMA or stress-relaxation append.")
+    if intent is None and rule_id == "ftir_spectrum" and curve_display == "stacked_offset" and (project_file or append_to):
+        intent = {"rule_id": rule_id, "x": {"quantity": "wavenumber"}, "y": {"quantity": "spectral_response"}}
+    measured_ftir = is_ftir_stack_archive_request({"append_to": append_to, "intent": intent or {}, "curve_display": curve_display})
+    if expected_project_id is not None and (append_to is None or not (measured_ftir or (intent or {}).get("rule_id") == DMA_TEMPERATURE_RULE_ID)):
+        raise TaskControlError("invalid_project_file_target", "Use this project ID guard for an exact DMA, FTIR stack or stress-relaxation append.")
     if project_file is not None or append_to is not None or expected_generation is not None:
         if ((intent is None and append_to is not None) or out is not None or (project_file is not None and append_to is not None)
                 or (append_to is None) != (expected_generation is None)

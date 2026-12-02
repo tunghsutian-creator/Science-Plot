@@ -31,13 +31,16 @@ def named_archived_append_schema() -> dict[str, Any]:
     fields = {"idempotency_key": _KEY, "archived_source": closed(_SOURCE), "expected_project_id": IDENTIFIER,
               "mode": {"enum": ["plan", "apply", "lookup"]}, "approval_id": DIGEST,
               "rule_id": {"enum": ["dsc_curve", "ftir_spectrum", DMA_TEMPERATURE_RULE_ID]},
+              "curve_display": {"const": "stacked_offset"},
               "blocks": {"type": "array", "minItems": 1, "maxItems": 32, "uniqueItems": True,
                          "items": closed({**_BLOCK, "x_column_index": _COLUMN, "y_column_index": _COLUMN})},
               "x": closed({"quantity": {"enum": ["temperature", "wavenumber"]}, "unit": _UNIT,
                            "direction": {"enum": ["ascending", "descending"]}}, ["quantity"]),
               "y": closed({"quantity": {"enum": ["heat_flow", "absorbance", "transmittance", "storage_modulus"]},
                            "unit": _UNIT}, ["quantity"])}
-    return {**closed(fields, [key for key in fields if key != "approval_id"]), "allOf": [
+    return {**closed(fields, [key for key in fields if key not in {"approval_id", "curve_display"}]), "allOf": [
+        {"if": {"required": ["curve_display"]}, "then": {"properties": {
+            "rule_id": {"const": "ftir_spectrum"}, "blocks": {"minItems": 2}}}},
         {"if": {"properties": {"mode": {"const": "plan"}}},
          "then": {"not": {"required": ["approval_id"]}}, "else": {"required": ["approval_id"]}},
         {"if": {"properties": {"rule_id": {"const": "ftir_spectrum"}}}, "then": {"properties": {
@@ -65,6 +68,10 @@ def _managed(request: dict[str, Any], intent: dict[str, Any], plan: dict[str, An
     state = {"request": {"intent": intent}, "semantic_plan": plan, "intent_revision": 1,
              "creation_admission": {"route": "managed_plot"},
              "task_dir": "project-file-archived-append:" + request["idempotency_key"]}
+    if request.get("curve_display") == "stacked_offset":
+        from sciplot_core.task_archive_source_review import ftir_stack_rendering
+
+        state["plan_confirmation"] = ftir_stack_rendering(plan)
     managed = build_request(state, read_path=read_path)
     provenance = managed["data_binding"]["provenance"]["semantic_task"]
     provenance["archived_source"] = dict(request["archived_source"])
@@ -107,7 +114,14 @@ def named_archived_selection(request: dict[str, Any], *, literal: Path, read_pat
     intent = validate_intent({"rule_id": request["rule_id"], "x": request["x"], "y": request["y"],
         "selection": {"blocks": [{"source_id": "source:0", "table_id": table, "block_id": block} for table, block in pairs]}})
     with table_read_session():
-        plan = prepare_verified_curve_plan(literal, intent, pairs=pairs, read_path=read_path)
+        stack = request.get("curve_display") == "stacked_offset"
+        if stack:
+            from sciplot_core.task_ftir_stack import prepare_ftir_stack_plan
+
+            plan = prepare_ftir_stack_plan(literal, intent, read_path=read_path)
+            intent = plan["intent"]
+        else:
+            plan = prepare_verified_curve_plan(literal, intent, pairs=pairs, read_path=read_path)
         if plan["decisions"]:
             raise EngineError("project_file_append_archived_choice_required",
                               "Resolve the listed scientific choices before saving the named original.",
@@ -130,6 +144,18 @@ def named_archived_selection(request: dict[str, Any], *, literal: Path, read_pat
                            "coordinates": {role: {field: values[field] for field in
                                ("column_index", "header", "quantity", "source_unit", "unit")}
                                for role, values in coords.items()}})
+        if stack:
+            stack_records = {(item["table_id"], item["block_id"]): item for item in plan["ftir_stack"]["selected"]}
+            if stack_records.keys() != pairs.keys() or any(
+                pairs[key] != {axis: record[axis + "_column_index"] for axis in ("x", "y")}
+                for key, record in stack_records.items()
+            ):
+                raise EngineError("project_file_archived_named_pairs_invalid", "Review the exact original FTIR pair in each selected block.")
+            for block in blocks:
+                record = stack_records[(block["table_id"], block["block_id"])]
+                block.update(physical_row_count=record["point_count"], finite_pair_count=record["finite_point_count"],
+                             missing_pair_count=len(record["missing_row_indices"]),
+                             missing_row_indices=record["missing_row_indices"])
         if intent["rule_id"] == DMA_TEMPERATURE_RULE_ID:
             from sciplot_core.task_dma_archive_review import dma_block_records
 
@@ -138,7 +164,7 @@ def named_archived_selection(request: dict[str, Any], *, literal: Path, read_pat
         apply = {**base, "mode": "apply", "approval_id": digest([generation, base, blocks])}
         if request["mode"] == "plan":
             return {"status": "needs_review", "rule_id": intent["rule_id"], "archived_source": original,
-                    "blocks": blocks, "apply_request": apply}
+                    "blocks": blocks, "apply_request": apply, **({"curve_display": request["curve_display"]} if stack else {})}
         if request != apply:
             raise EngineError("project_file_archived_named_approval_changed",
                               "Review the exact selected science before applying; the approval no longer matches.")

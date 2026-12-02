@@ -8,8 +8,9 @@ from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.foundation.canonical_paths import canonical_path
 from sciplot_core.task_errors import TaskControlError
-from sciplot_core.task_dma_archive_review import APPROVAL, cancel_dma_review, dma_review_evidence
-from sciplot_core.task_semantic_contract import archive_group_parent, archive_task_target, is_dma_archive_request
+from sciplot_core.task_archive_source_review import (prepare_archive_stack, review_kind, review_evidence,
+                                                        review_confirmation, review_save_options, cancel_source_review)
+from sciplot_core.task_semantic_contract import archive_group_parent, archive_task_target, is_ftir_stack_archive_request, requires_archive_source_review
 from sciplot_core.task_storage import save_task, task_summary
 
 
@@ -104,9 +105,8 @@ def execute_managed(state: dict[str, Any], request: dict[str, Any]) -> dict[str,
 def _ask_plan(root: Path, state: dict[str, Any]) -> None:
     question = {"field": "semantic_plan", "intent_revision": state["intent_revision"],
                 "plan": state["semantic_plan"], "message": "Resolve the listed scientific choices in this same task; no native work has started."}
-    if is_dma_archive_request(state["request"]):
-        question["evidence"] = dma_review_evidence(state)
-        question["message"] = "Review the measured DMA coordinate pairs, conversions and missing positions before saving."
+    if kind := review_kind(state["request"]):
+        question["evidence"], question["message"] = review_evidence(state, kind)
     question["question_id"] = canonical_json_sha256(question)
     state.update(status="needs_input", phase="scientific_choice", question=question, semantic_plan_confirmed=False)
     save_task(root, state)
@@ -154,7 +154,9 @@ def run_creation(root: Path, state: dict[str, Any]) -> None:
             return
         paths = [Path(value) for value in state["request"]["sources"]]
         intent = state["request"]["intent"]
-        if state["request"].get("choose_columns"):
+        if is_ftir_stack_archive_request(state["request"]):
+            plan = prepare_archive_stack(paths[0], state["request"])
+        elif state["request"].get("choose_columns"):
             from sciplot_core.task_ftir_block_choice import advertise_ftir_blocks
             from sciplot_core.task_semantic_plan import prepare_plan as prepare_block_plan
 
@@ -164,7 +166,7 @@ def run_creation(root: Path, state: dict[str, Any]) -> None:
             plan = prepare_plan(paths, intent)
         state["semantic_plan"] = plan
         state.pop("blocker", None)
-        if plan.get("decisions") or is_dma_archive_request(state["request"]):
+        if plan.get("decisions") or requires_archive_source_review(state["request"]):
             _ask_plan(root, state)
             return
         state.update(semantic_plan_confirmed=True, semantic_choices={},
@@ -192,11 +194,7 @@ def save_archive_task(root: Path, state: dict[str, Any], archive_target: str) ->
     from sciplot_core.plot_backends.figure_plan import capability_profile
     from sciplot_core.project_lifecycle.project_file_append import project_file_append_xy, project_file_create_xy
 
-    options = {}
-    if is_dma_archive_request(state["request"]):
-        if state.get("plan_confirmation", {}).get("mode") != APPROVAL:
-            raise TaskControlError("dma_archive_review_required", "Confirm the exact original DMA source review before writing.")
-        options["reviewed_dma"] = True
+    options = review_save_options(state)
     if "append_to" in state["request"]:
         result = project_file_append_xy(Path(archive_target), state["managed_request"],
                                         expected_generation=state["request"]["expected_generation"],
@@ -255,11 +253,11 @@ def resume(root: Path, state: dict[str, Any], response: dict[str, Any]) -> None:
     from jsonschema import Draft202012Validator
     from sciplot_core.task_semantic_contract import semantic_response_schemas, validate_intent
 
-    dma = is_dma_archive_request(state["request"])
-    if dma and state["status"] == "cancelled":
+    kind = review_kind(state["request"])
+    if kind and state["status"] == "cancelled":
         return
-    if dma and response.get("confirm_plan") is False:
-        cancel_dma_review(state, response)
+    if kind and response.get("confirm_plan") is False:
+        cancel_source_review(state, response, kind)
         save_task(root, state)
         return
     if response == {"retry": True}:
@@ -303,7 +301,7 @@ def resume(root: Path, state: dict[str, Any], response: dict[str, Any]) -> None:
                 raise TaskControlError("task_not_revisable", "The prior attempt committed before its reply. Retry this same task to recover its saved plot; do not replace the request.")
         intent = validate_intent(response["revise_intent"])
         revised = {**state["request"], "intent": intent}
-        if dma or is_dma_archive_request(revised):
+        if kind or requires_archive_source_review(revised):
             from sciplot_core.task_contract import validate_task_request
 
             validate_task_request(revised)
@@ -332,9 +330,8 @@ def resume(root: Path, state: dict[str, Any], response: dict[str, Any]) -> None:
             _ask_plan(root, state)
             return
     state.update(semantic_choices=accumulated, semantic_plan_confirmed=True)
-    if dma or "blocks" in choices:
-        state["plan_confirmation"] = {"mode": APPROVAL if dma else "explicit_source_bound_answers",
-                                      "question_id": response["expected_question_id"]}
+    if kind or "blocks" in choices:
+        state["plan_confirmation"] = review_confirmation(state, response, kind)
     state.pop("question", None)
     save_task(root, state)
     run_creation(root, state)

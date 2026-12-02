@@ -76,6 +76,15 @@ def is_dma_archive_request(request: dict[str, Any]) -> bool:
     return bool(archive_task_target(request) and request.get("intent", {}).get("rule_id") == DMA_TEMPERATURE_RULE_ID)
 
 
+def is_ftir_stack_archive_request(request: dict[str, Any]) -> bool:
+    return bool(archive_task_target(request) and request.get("intent", {}).get("rule_id") == "ftir_spectrum"
+                and request.get("curve_display") == "stacked_offset")
+
+
+def requires_archive_source_review(request: dict[str, Any]) -> bool:
+    return is_dma_archive_request(request) or is_ftir_stack_archive_request(request)
+
+
 def semantic_request_schema() -> dict[str, Any]:
     from sciplot_core.task_scientific_presentation import presentation_requirement_properties
 
@@ -110,14 +119,33 @@ def semantic_request_schema() -> dict[str, Any]:
             }}},
         "dependentRequired": {"append_to": ["expected_project_id"]},
     }}
+    stack_intent = {"required": ["rule_id"], "properties": {"rule_id": {"const": "ftir_spectrum"}}}
+    stack_scope = {"if": {"required": ["curve_display"], "properties": {
+        "curve_display": {"const": "stacked_offset"}, "intent": stack_intent}}, "then": {
+        "properties": {"sources": {"maxItems": 1}, "choose_columns": False, "intent": {"properties": {
+            "x": {"properties": {"quantity": {"const": "wavenumber"}, "unit": {"const": "cm^-1"},
+                                  "scale": {"const": "linear"}, "direction": {"const": "descending"},
+                                  "source_unit": False}},
+            "y": {"properties": {"quantity": {"enum": ["transmittance", "absorbance", "spectral_response"]},
+                                  "scale": {"const": "linear"}, "direction": {"const": "ascending"},
+                                  "source_unit": False, "quantity_members": False}},
+            "display": False, "secondary_y": False, "curve_bindings": False, "stages": False,
+            "labels": False,
+        }}},
+        "dependentRequired": {"append_to": ["expected_project_id"]},
+    }}
     save_only = {
         "not": {"anyOf": incompatible},
         "properties": {"intent": {"properties": {"rule_id": {"enum": [*PROJECT_FILE_RULES, DMA_TEMPERATURE_RULE_ID]}}}},
-        "allOf": [dma_scope],
+        "allOf": [dma_scope, stack_scope],
     }
     schema["dependentSchemas"] = {"append_to": save_only, "project_file": {
         **save_only, "not": {"anyOf": [*incompatible, {"required": ["append_to"]}]},
-    }, "expected_project_id": {"required": ["append_to"], "properties": {"intent": dma_intent}}, "choose_columns": {
+    }, "expected_project_id": {"required": ["append_to"], "anyOf": [
+        {"properties": {"intent": dma_intent}},
+        {"required": ["curve_display"], "properties": {"intent": stack_intent,
+                                                       "curve_display": {"const": "stacked_offset"}}},
+    ]}, "choose_columns": {
         "required": ["curve_display"],
         "properties": {"sources": {"maxItems": 1}, "curve_display": {"const": "raw_overlay"}, "intent": {
             "required": ["rule_id"],

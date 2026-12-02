@@ -33,7 +33,7 @@ from .project_file import ProjectFileSaveUnconfirmed, create_project_file, open_
 from .targets import ManagedCreationLocation
 
 
-def _admit_project_figure(request: dict[str, Any], *, reviewed_dma: bool = False) -> dict[str, Any]:
+def _admit_project_figure(request: dict[str, Any], *, reviewed_dma: bool = False, reviewed_ftir_stack: bool = False) -> dict[str, Any]:
     request = validate_create(request)
     rules = (*PROJECT_FILE_RULES, *CATEGORICAL_OUTPUT_PREFIX, BOUND_HEATMAP_RULE)
     rule = request.get("rule_id")
@@ -42,6 +42,9 @@ def _admit_project_figure(request: dict[str, Any], *, reviewed_dma: bool = False
     if (rule not in rules and not (relaxation or measured_dma)) or request.get("storage") != "project_store_v2":
         raise EngineError("project_file_append_unsupported", "Supply a resolved archive-supported Managed creation request.",
                           supported_rules=list(rules))
+    views = request["template_definition"]["figure_spec"]["views"]
+    if any("display_stack" in view for view in views) != (reviewed_ftir_stack and rule == "ftir_spectrum"):
+        raise EngineError("ftir_stack_archive_review_required", "Review the exact original FTIR pairs before saving a spectral stack.")
     return request
 
 
@@ -125,9 +128,9 @@ def _result(kind: str, status: str, path: Path, project_id: str, generation: str
 
 
 def project_file_create_xy(path: Path, request: dict[str, Any], *,
-                           capabilities: dict[str, Any] | None, reviewed_dma: bool = False) -> dict[str, Any]:
+                           capabilities: dict[str, Any] | None, reviewed_dma: bool = False, reviewed_ftir_stack: bool = False) -> dict[str, Any]:
     """Build the first figure in private storage and publish one new file."""
-    request = _admit_project_figure(request, reviewed_dma=reviewed_dma)
+    request = _admit_project_figure(request, reviewed_dma=reviewed_dma, reviewed_ftir_stack=reviewed_ftir_stack)
     key = "project-file-create:" + request["idempotency_key"]
     kind = "sciplot_project_file_create"
     if path.exists():
@@ -165,7 +168,7 @@ def project_file_create_xy(path: Path, request: dict[str, Any], *,
 
 def project_file_append_xy(path: Path, request: dict[str, Any], *, expected_generation: str,
                            capabilities: dict[str, Any] | None, expected_project_id: str | None = None,
-                           reviewed_dma: bool = False) -> dict[str, Any]:
+                           reviewed_dma: bool = False, reviewed_ftir_stack: bool = False) -> dict[str, Any]:
     """Seal one new figure in a private Store batch and publish the accepted generation."""
     from sciplot_core.plot_document.validation import validate_wire
 
@@ -176,8 +179,8 @@ def project_file_append_xy(path: Path, request: dict[str, Any], *, expected_gene
 
         validate_wire(request, archived_append_schema(), code="project_file_archived_append_invalid")
     else:
-        request = _admit_project_figure(request, reviewed_dma=reviewed_dma)
-        if request["rule_id"] in {RELAXATION, DMA_TEMPERATURE_RULE_ID} and expected_project_id is None:
+        request = _admit_project_figure(request, reviewed_dma=reviewed_dma, reviewed_ftir_stack=reviewed_ftir_stack)
+        if (reviewed_ftir_stack or request["rule_id"] in {RELAXATION, DMA_TEMPERATURE_RULE_ID}) and expected_project_id is None:
             raise EngineError("project_file_identity_conflict", "This measured-science append needs the exact project ID and generation.")
 
     with open_project_file(path) as session:
@@ -225,7 +228,8 @@ def project_file_append_xy(path: Path, request: dict[str, Any], *, expected_gene
                             raise EngineError("project_file_generation_conflict", "The project changed while reviewing the original.")
                         return {"kind": "sciplot_project_file_append", "version": 1, "project_id": session.project_id,
                                 "generation": generation, **prepared}
-                    admitted = _admit_project_figure(prepared, reviewed_dma=named and request["rule_id"] == DMA_TEMPERATURE_RULE_ID)
+                    admitted = _admit_project_figure(prepared, reviewed_dma=named and request["rule_id"] == DMA_TEMPERATURE_RULE_ID,
+                                                     reviewed_ftir_stack=named and request.get("curve_display") == "stacked_offset")
                     document = _seal(store, snapshot, key, admitted, capabilities, read_path=read_path)
             else:
                 document = _seal(store, snapshot, key, request, capabilities)

@@ -230,7 +230,7 @@ def _compose(state: dict[str, Any], records: list[dict[str, Any]], sources: list
         _error("semantic_label_count_mismatch", "Display labels must match the complete retained source-bound curve count and order. Correct this same draft; no label is silently omitted or attached to another sample.",
                expected=len(records), actual=len(intent["labels"]), samples=[record["sample"] for record in records])
     raw_plan = state.get("plan_confirmation", {})
-    raw_curve = raw_plan.get("mode") in {"verified_raw_curve", "verified_raw_uvvis_curve"}
+    raw_curve = "display_stack" in raw_plan or raw_plan.get("mode") in {"verified_raw_curve", "verified_raw_uvvis_curve"}
     scales, axes, layers, slots = [], [], [], {}
     resolved_axes = state["semantic_plan"]["resolved_axes"]
     relative_constant_span = state["semantic_plan"]["resolved_rule_id"] == "ordinary_xy"
