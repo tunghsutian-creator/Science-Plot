@@ -222,7 +222,7 @@ def test_catalogue_style_cohort_reviews_native_images_then_exports_exact_mixed_s
                 with monkeypatch.context() as gate:
                     gate.setattr(ManagedVeuszCompiler, "compile_ir", forbid_repeat)
                     retained = cohort(archive, {"mode": "preview", "approval": observed[-1],
-                                                "plot_id": dialog.choices.currentData()})
+                                                "plot_id": dialog.choices.currentData()["plot_id"]})
                 for pane, file in ((dialog.before, retained["before_preview"]), (dialog.after, retained["preview"])):
                     exact = archive_review_image(file).scaled(
                         425, 330, QtCore.Qt.AspectRatioMode.KeepAspectRatio, QtCore.Qt.TransformationMode.SmoothTransformation)
@@ -299,15 +299,14 @@ def test_catalogue_style_cohort_reviews_native_images_then_exports_exact_mixed_s
             window.figures.setCurrentIndex(window.figures.findData(plot_id))
             assert window.summary["revision"] == saved["revision"]
             output = tmp_path / (name + "-publication")
-            monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", lambda *_a, **_kw: (str(output), ""))
+            monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", lambda *_a, target=output, **_kw: (str(target), ""))
             [publish] = [action for item in window.menuBar().actions() if item.text() == "文件"
                          for action in item.menu().actions() if "PDF + 300 dpi TIFF" in action.text()]
             publish.trigger()
             assert output.is_dir(), window.status.text()
             _native_output(output, saved, {sample: look[sample] for sample in actual if sample in look})
 
-            def inspect_editor(draft):
-                target = actual["E0"]["id"]
+            def inspect_editor(draft, target=actual["E0"]["id"]):
                 draft.target.setCurrentIndex(draft.target.findData(target))
                 draft.prop.setCurrentIndex(draft.prop.findData("style.point.color"))
                 assert draft.value.text().lower() == look["E0"]["point_color"].lower()
