@@ -260,7 +260,10 @@ def archive_export_actions(window: QtWidgets.QMainWindow, plot: Path, status: Qt
 
     update_analysis = archive_relaxation_action(window, plot, current, service=service)
 
-    def publish_frequency() -> str:
+    def publish_frequency(selected: dict[str, Any]) -> str:
+        opened = current()
+        if not plot_data.isEnabled() or any(opened.get(key) != selected[key] for key in ("project_id", "revision_token")):
+            return "未导出：当前图已更改或有待确认保存，请关闭检查窗口并重新读取。"
         previous = status.text()
         plot_data.trigger()
         return status.text() if status.text() != previous else ""

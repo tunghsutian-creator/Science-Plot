@@ -182,7 +182,7 @@ def _frequency_targets(summary: dict[str, Any]) -> dict[str, Any]:
 
 
 def archive_frequency_action(window: QtWidgets.QMainWindow, path: Path, current: Callable[[], dict[str, Any]], *,
-                             service: "PlotService", publish: Callable[[], str]) -> Callable[[dict[str, Any]], None]:
+                             service: "PlotService", publish: Callable[[dict[str, Any]], str]) -> Callable[[dict[str, Any]], None]:
     menu = window.menuBar().addMenu("频率扫描")
     action = menu.addAction("实测贡献与报告…")
     menu.menuAction().setVisible(False)
@@ -191,7 +191,7 @@ def archive_frequency_action(window: QtWidgets.QMainWindow, path: Path, current:
         selected = current()
         if _frequency_targets(selected):
             dialog = FrequencyInspector(window, path, selected, service,
-                                        publish if selected.get("supports_figure_source_data") else None)
+                                        (lambda: publish(selected)) if selected.get("supports_figure_source_data") else None)
             try:
                 dialog.exec()
             finally:
