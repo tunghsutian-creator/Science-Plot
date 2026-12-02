@@ -2,7 +2,7 @@
 from pathlib import Path
 from typing import Any
 
-from sciplot_core.figure_plan import FigureOutcome, merge_figure_outcomes
+from sciplot_core.figure_plan import FigureOutcome, FigureTask, merge_figure_outcomes
 from sciplot_core.materials_rules.analysis import frequency_terminal_analysis
 from sciplot_core.plot_backends.managed import ManagedVeuszCompiler, compiler_identity
 from sciplot_core.plot_engine.managed_backend import native_build_record
@@ -25,9 +25,10 @@ from .frequency_managed_requests import PreparedFrequencyRequests, prepare_frequ
 
 
 def _figure(
-    store: FileProjectStore, snapshot: dict[str, Any], key: str, figure_id: str,
+    store: FileProjectStore, snapshot: dict[str, Any], key: str, task: FigureTask,
     request: dict[str, Any], compiler: ManagedVeuszCompiler, private: Path,
 ) -> PreparedFigure:
+    figure_id = task.figure_id
     owner_key = "frequency-mean:" + digest([key, figure_id])
     output = store.root / "figures" / figure_id
     entry = entry_for(store, key=owner_key, figure_id=figure_id, origin=store.root,
@@ -42,8 +43,12 @@ def _figure(
         repo.commit(attachment.root, document, binding, "frequency_mean_suite")
     native = Path(binding["document"])
     built = compiler.compile_ir(ir, private)
-    exports = compiler.export_ir(ir, Path(built["document"]), private / "exports")
-    assets = {store.logical_path(native): Path(built["document"]).read_bytes(),
+    # The exporter names the PDF/TIFF from its VSZ. Use this FigureTask's
+    # declared stem without changing any compiled bytes or the saved VSZ binding.
+    compiled = Path(built["document"])
+    staged = compiled.rename(compiled.with_name(task.artifact_stem + ".vsz"))
+    exports = compiler.export_ir(ir, staged, private / "exports")
+    assets = {store.logical_path(native): staged.read_bytes(),
               store.logical_path(native.parent / "build.json"): encode(native_build_record(ir["ir_hash"], built, ir["ir_hash"]))}
     for export in exports["exports"]:
         path = Path(export["path"])
@@ -77,9 +82,9 @@ def publish_frequency_managed_suite(
     snapshot = store.snapshot()
     with prepare_attachment_group(store, key=key, plan=plan_data, figures=identity,
                                   source_tree=source_tree, runtime=compiler_identity()) as pending:
-        figures = tuple(pending.figure(figure_id, lambda private, figure_id=figure_id: _figure(
-            store, snapshot, key, figure_id, by_figure[figure_id], compiler, private))
-            for figure_id in plan.selected_figure_ids)
+        figures = tuple(pending.figure(task.figure_id, lambda private, task=task: _figure(
+            store, snapshot, key, task, by_figure[task.figure_id], compiler, private))
+            for task in plan.tasks)
         analysis = pending.workspace / "analysis_metrics.csv"
         metrics = frequency_terminal_analysis(prepared.terminal_pairs,
             semantic={"axis_plan": {"y": {"canonical_unit": "Pa"}}}, output=analysis)
@@ -89,6 +94,9 @@ def publish_frequency_managed_suite(
                                           if Path(name).suffix in {".vsz", ".pdf", ".tiff"}))
             for figure in figures
         ])
+        if not completed.complete:
+            raise TaskControlError("frequency_managed_publication_incomplete",
+                                   "The prepared PDF/TIFF names do not match their figure plan. Choose a new run output.")
         outputs = {"analysis/analysis_metrics.csv": analysis.read_bytes(), "analysis/analysis_metrics.json": encode(metrics),
                    "figure-plan.json": encode(completed.to_payload())}
         return publish_attachment_group(store, snapshot, key=key, selected_figures=plan.selected_figure_ids,

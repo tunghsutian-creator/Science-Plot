@@ -376,13 +376,14 @@ def _prepare_in_process(root, *, interrupt):
             os._exit(43)
         return export(*args)
 
-    def prepare(store, snapshot, key, figure_id, request, compiler, private):
+    def prepare(store, snapshot, key, task, request, compiler, private):
         nonlocal interrupt_next_export
+        figure_id = task.figure_id
         interrupt_next_export = interrupt and figure_id == plan.tasks[-1].figure_id
         computed.append(figure_id)
         with (root / "native-invocations").open("a", encoding="utf-8") as stream:
             stream.write(figure_id + "\n")
-        return real(store, snapshot, key, figure_id, request, compiler, private)
+        return real(store, snapshot, key, task, request, compiler, private)
 
     owner._figure = prepare
     compiler.export_ir = interrupt_after_compile
@@ -436,7 +437,7 @@ def test_frequency_suite_preaccept_retry_cold_resumes_only_the_unfinished_figure
     _assert_legacy_auto_delivery_parity(tmp_path, workspace)
     import pymupdf
 
-    path = workspace / "figures" / "loss_modulus_vs_frequency" / "document.pdf"
+    path = workspace / "figures" / "loss_modulus_vs_frequency" / "freq_loss_modulus.pdf"
     with pymupdf.open(path) as pdf:
         page = pdf[0]
         # MuPDF joins the base and superscript in each scientific tick.
@@ -467,13 +468,15 @@ def _assert_legacy_auto_delivery_parity(root, workspace):
         root / "legacy-output/tables/analysis_metrics.csv").read_bytes()
     store = FileProjectStore(workspace)
     attachments = {entry["figure_id"]: Attachment(store, entry) for entry in read_index(store)["attachments"].values()}
-    for figure in current_plan["selected_figure_ids"]:
+    for task in current_plan["tasks"]:
+        figure, stem = task["figure_id"], task["artifact_stem"]
         paired = {row["format"]: Path(row["path"]) for row in old["result"]["exports"] if row["figure_id"] == figure}
         assert set(paired) == {"pdf", "tiff_300"}
         directory = workspace / "figures" / figure
-        tiff = next(directory.glob("*.tiff"))
-        assert tiff.stat().st_size > 0
-        with pymupdf.open(paired["pdf"]) as legacy, pymupdf.open(directory / "document.pdf") as managed:
+        assert sorted(path.name for path in directory.glob("*.pdf")) == [f"{stem}.pdf"]
+        assert sorted(path.name for path in directory.glob("*.tiff")) == [f"{stem}_300dpi.tiff"]
+        assert (directory / f"{stem}_300dpi.tiff").stat().st_size > 0
+        with pymupdf.open(paired["pdf"]) as legacy, pymupdf.open(directory / f"{stem}.pdf") as managed:
             assert len(managed) == len(legacy) == 1
             # Legacy sizing and the managed first-fitting house layout can
             # choose different widths for the same science. Check the managed
