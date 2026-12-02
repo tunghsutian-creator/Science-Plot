@@ -175,13 +175,24 @@ def test_workbench_reviews_ordered_local_curves_once_with_daily_resources_and_of
 
         anyio.run(offline_daily)
         current, _ = _run("plot", "open", archived, "--figure", plot_id, "--direct")
-        layer_ids = [key for key, target in current["curve_trace_targets"].items() if target["label"] in {"B0", "B1"}]
-        assert len(layer_ids) == 2
+        layers = {target["label"]: (key, target) for key, target in current["edit_targets"].items()
+                  if target["kind"] == "layer" and target["label"] in {"Run A", "B0", "B1"}}
+        assert layers.keys() == {"Run A", "B0", "B1"}
+        assert "style.point.marker" not in layers["Run A"][1]["properties"]
+        assert "style.point.marker" not in layers["B0"][1]["properties"]
+        assert layers["B1"][1]["style_values"]["style.point.marker_thin_factor"] == 2
+        current_token = payload("r1", r1)
+        trace, _ = _run("plot", "open", archived, "--figure", plot_id, "--direct", "--scope", "curve_trace",
+                        "--target-id", layers["B0"][0], "--project-id", project_id, "--revision-token", current_token,
+                        "--point-start", 0, "--point-end", 5)
+        assert trace["sample"] == "Run B"
+        assert [cell["original"]["y"]["value"] for cell in trace["points"]] == [-.09, .02, None, .04, -.02]
+        assert [cell["original"]["x"]["value"] for cell in trace["points"]] == [50., 51., 51., 56., 58.]
         historical, _ = _run("plot", "open", archived, "--figure", plot_id, "--direct", "--scope", "summary",
                              "--project-id", project_id, "--revision-token", payload("r0", r0))
-        assert not set(layer_ids) & historical["curve_trace_targets"].keys()
+        assert set(historical["curve_trace_targets"]) == {layers["Run A"][0]}
         handoff, _ = _run("plot", "export", archived, "--plot-id", plot_id, "--revision", r1["revision"], "--direct",
-                          "--project-id", project_id, "--revision-token", payload("r1", r1),
+                          "--project-id", project_id, "--revision-token", current_token,
                           "--source-data", "--output-dir", tmp_path / "selected")
         assert {item["format"] for item in handoff["exports"]} == {"pdf", "source_data"}
         assert (archived.read_bytes(), archived.stat().st_ino) == saved_bytes
