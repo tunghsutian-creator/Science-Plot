@@ -313,10 +313,21 @@ def test_native_ftir_stack_workbench_review_style_history_and_publish(tmp_path, 
     historical_rows, historical_pdf = evidence(historical["exports"])
     assert [tuple(row[key] for key in ("raw_value", "mapped_value", "plotted_value")) for row in current_rows] == [
         tuple(row[key] for key in ("raw_value", "mapped_value", "plotted_value")) for row in historical_rows]
-    for path, updated in ((selected_pdf, True), (historical_pdf, False)):
+    def vector_style(path, rgb):
         with pymupdf.open(path) as doc:
             [page] = doc
             assert not page.get_images() and page.get_drawings()
-            color = tuple(channel / 255 for channel in (24, 123, 89))
-            assert (any(row["color"] and row["color"] == pytest.approx(color, abs=.005)
-                        and row["width"] == pytest.approx(2.1, abs=.05) for row in page.get_drawings())) is updated
+            color = tuple(channel / 255 for channel in rgb)
+            # Qt can encode a line as a filled vector outline, not a PDF stroke.
+            segments = {len(row["items"]): row["rect"].height for row in page.get_drawings()
+                        if (row["color"] or row["fill"]) == pytest.approx(color, abs=.005) and len(row["items"]) > 10}
+            labels = {span["text"]: span["color"] for block in page.get_text("dict")["blocks"]
+                      for line in block.get("lines", ()) for span in line["spans"] if span["text"] in {"E0", "E2"}}
+            assert labels["E0"] == int.from_bytes(bytes(rgb), "big")
+            return segments, labels["E2"]
+
+    after_vectors, after_sibling = vector_style(selected_pdf, (24, 123, 89))
+    before_vectors, before_sibling = vector_style(historical_pdf, (34, 34, 34))
+    assert len(after_vectors) == 2 and after_vectors.keys() == before_vectors.keys()
+    assert all(after_vectors[key] > old + .5 for key, old in before_vectors.items())
+    assert after_sibling == before_sibling
