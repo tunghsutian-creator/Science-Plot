@@ -173,9 +173,35 @@ def _series_evidence(series: CurveSeriesPayload) -> dict[str, Any]:
     }
 
 
+def validate_ftir_series_set(series_list: list[CurveSeriesPayload]) -> None:
+    samples = [series.sample for series in series_list]
+    if (
+        not samples
+        or any(not sample for sample in samples)
+        or len(samples) != len(set(samples))
+    ):
+        raise ValueError("FTIR series need non-empty unique source sample labels.")
+    modes = {
+        str((series.diagnostics or {}).get("ftir_response_mode") or "unknown")
+        for series in series_list
+    }
+    if len(modes) != 1:
+        raise ValueError(
+            "FTIR response modes cannot share one figure when identities are mixed "
+            f"or incomplete: {sorted(modes)}."
+        )
+    y_units = {series.y_unit for series in series_list}
+    if len(y_units) != 1:
+        raise ValueError(
+            "FTIR response units cannot share one figure when declarations differ: "
+            f"{sorted(y_units)}."
+        )
+
+
 __all__ = [
     "FTIR_X_LABEL",
     "FTIR_X_UNIT",
     "FTIR_Y_LABELS",
     "build_ftir_transform_contract",
+    "validate_ftir_series_set",
 ]

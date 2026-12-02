@@ -14,7 +14,7 @@ from sciplot_core.semantic_sources.ftir_transform_contract import (
     FTIR_X_LABEL,
     FTIR_X_UNIT,
     FTIR_Y_LABELS,
-    build_ftir_transform_contract,
+    build_ftir_transform_contract, validate_ftir_series_set,
 )
 from sciplot_core.semantic_sources.models import CurveSeriesPayload
 from sciplot_core.semantic_sources.numeric_separators import (
@@ -79,7 +79,7 @@ def resolve_ftir_table_transform(source: Path, raw: pd.DataFrame) -> ResolvedSci
 
 
 def _resolve_series(series_list: list[CurveSeriesPayload], *, series_order: object = None) -> ResolvedScientificTransform:
-    _validate_series_set(series_list)
+    validate_ftir_series_set(series_list)
     explicit_order = bool(_series_order_map(series_order))
     if explicit_order:
         series_list = _order_curve_series(series_list, series_order)
@@ -367,31 +367,6 @@ def _validate_row_evidence(
         raise ValueError(f"FTIR series {series.sample!r} contains nonfinite rows.")
     if retained != len(series.points) or candidate != retained + empty:
         raise ValueError(f"FTIR row evidence is incomplete for {series.sample!r}.")
-
-
-def _validate_series_set(series_list: list[CurveSeriesPayload]) -> None:
-    samples = [series.sample for series in series_list]
-    if (
-        not samples
-        or any(not sample for sample in samples)
-        or len(samples) != len(set(samples))
-    ):
-        raise ValueError("FTIR series need non-empty unique source sample labels.")
-    modes = {
-        str((series.diagnostics or {}).get("ftir_response_mode") or "unknown")
-        for series in series_list
-    }
-    if len(modes) != 1:
-        raise ValueError(
-            "FTIR response modes cannot share one figure when identities are mixed "
-            f"or incomplete: {sorted(modes)}."
-        )
-    y_units = {series.y_unit for series in series_list}
-    if len(y_units) != 1:
-        raise ValueError(
-            "FTIR response units cannot share one figure when declarations differ: "
-            f"{sorted(y_units)}."
-        )
 
 
 def _read_ftir_series_list(source: Path) -> list[CurveSeriesPayload]:
