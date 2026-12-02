@@ -184,3 +184,161 @@ def test_archive_history_cli_and_qt_restore_exact_style_once_after_lost_reply(tm
     finally:
         window.close()
         app.processEvents()
+
+
+@pytest.mark.comprehensive
+@pytest.mark.parametrize("curves,rows", [(2, 31), (8, 601)])
+def test_restore_adopts_one_reviewed_native_candidate_and_receipt_outlives_it(tmp_path, monkeypatch, capfd, curves, rows):
+    from collections import Counter
+    from pathlib import Path
+    from zipfile import ZipFile
+
+    import pytest
+
+    from sciplot_core.cli import main
+    from sciplot_core.foundation.file_hashing import file_sha256
+    from sciplot_core.foundation.json_hashing import canonical_json_sha256
+    from sciplot_core.plot_backends.managed import ManagedVeuszCompiler
+    from sciplot_core.plot_engine.contracts import archive_intent_lookup_request
+    from sciplot_core.project_lifecycle import project_file, project_file_rollback
+    from sciplot_core.project_lifecycle.project_file import ProjectFileSaveUnconfirmed
+    from test_project_file_ftir_stack_delivery import _source
+
+    monkeypatch.setattr("sciplot_core.panel_assembly.archive_review_storage.user_cache_path", lambda *_a: tmp_path / "cache")
+
+    def wire(name, value):
+        path = tmp_path / (name + ".json")
+        path.write_text(json.dumps(value), encoding="utf-8")
+        return path
+
+    def cli(*args, expected=0):
+        result = main([*map(str, args), "--json"])
+        captured = capfd.readouterr()
+        data = json.loads(captured.out)
+        assert result == expected, data
+        return data
+
+    source, archive, task = tmp_path / "Measured.csv", tmp_path / "Study.sciplot", tmp_path / "Intake"
+    _source(source, curves, rows)
+    raw_hash = file_sha256(source)
+    pending = cli("task", "create", source, "--rule", "ftir_spectrum", "--curve-display", "stacked_offset",
+                  "--project-file", archive, "--task-dir", task, "--full")
+    accepted = cli("task", "resume", task, "--response", wire("answer", pending["next_step"]["response_template"]),
+                   "--full")["result"]
+    archive = archive.rename(tmp_path / "Exact offline study.sciplot")
+    source.unlink()
+    plot, project = accepted["plot_id"], accepted["project_id"]
+    continued = cli("plot", "open", archive, "--figure", plot, "--direct")
+    original = continued["revision_token"]
+    edited = cli("plot", "intent", archive, "--direct", "--request", wire("title", {
+        "mode": "apply", "plot_id": plot, "base_revision": original["revision"], "expected_project_id": project,
+        "expected_revision": original, "idempotency_key": "eliminate-wrong-title",
+        "property": "axis.label", "target_id": "axis:x", "value": "Working label",
+    }))
+    current = edited["revision_token"]
+    frozen = file_sha256(archive), archive.stat().st_ino
+    counts = Counter()
+    measured = {}
+    original_compile, original_inspect = ManagedVeuszCompiler.compile_ir, ManagedVeuszCompiler.inspect_ir
+
+    def compile_act(self, ir, *args, **kwargs):
+        counts["compile"] += 1
+        measured["candidate"] = ir["ir_hash"]
+        return original_compile(self, ir, *args, **kwargs)
+
+    def inspect_act(self, ir, *args, **kwargs):
+        counts["inspect"] += 1
+        return original_inspect(self, ir, *args, **kwargs)
+
+    monkeypatch.setattr(ManagedVeuszCompiler, "compile_ir", compile_act)
+    monkeypatch.setattr(ManagedVeuszCompiler, "inspect_ir", inspect_act)
+
+    def command(kind, request, expected=0):
+        return cli("plot", kind, archive, "--direct", "--request", wire("request", request), expected=expected)
+
+    history = command("rollback", {"mode": "history", "plot_id": plot, "expected_project_id": project})
+    assert history["history"][0]["restorable"] and history["history"][0]["revision_token"] == original
+    assert not counts
+    plan_request = {"mode": "plan", "plot_id": plot, "target_revision": original["revision"],
+                    "expected_target_revision": original, "base_revision": current["revision"],
+                    "expected_revision": current, "expected_project_id": project, "idempotency_key": "approved-restore"}
+    plan = command("rollback", plan_request)
+    review = plan["review"]
+    assert plan["status"] == "needs_review" and not plan["saved"] and review["ir_hash"] == measured["candidate"]
+    assert counts["compile"] == 1 and counts["inspect"] == 0
+    assert archive.exists() and (file_sha256(archive), archive.stat().st_ino) == frozen
+    assert "assets" not in plan and "directory" not in plan["review"]
+    approval = plan["apply_request"]
+    stage, = list((tmp_path / "cache").rglob(review["review_id"]))
+    staged = stage / "document.vsz"
+    candidate_sha = file_sha256(staged)
+
+    def authenticated(overrides):
+        edited_request = {key: value for key, value in {**approval, **overrides}.items() if key != "plan_id"}
+        return {**edited_request, "plan_id": canonical_json_sha256(edited_request, allow_nan=False)}
+
+    if curves == 2:
+        legacy_proof = {k: v for k, v in review.items() if k != "review_id"}
+        assert command("rollback", authenticated({"review": legacy_proof}), 1)["reason_code"] == "project_file_native_review_unavailable"
+        assert command("rollback", {**approval, "review": {**review, "native_state_hash": "0"*64}}, 1)[
+            "reason_code"] == "project_file_restore_plan_changed"
+        assert command("rollback", authenticated({"idempotency_key": "copied-approval"}), 1)[
+            "reason_code"] == "project_file_native_review_changed"
+        # ZIP comments preserve the canonical project/generation and member set,
+        # but external bytes no longer match the exact reviewed archive.
+        before = archive.read_bytes()
+        with ZipFile(archive, mode="a") as file:
+            file.comment = b"Same generation, different file bytes."
+        assert command("rollback", approval, 1)["reason_code"] == "project_file_native_review_changed"
+        archive.write_bytes(before)
+        img = next(stage.glob("*.png"))
+        for file in (staged, img):
+            payload = file.read_bytes()
+            file.write_bytes(payload + b"corrupted")
+            assert command("rollback", approval, 1)["reason_code"] == "project_file_native_review_changed"
+            file.write_bytes(payload)
+        assert (file_sha256(archive), archive.stat().st_ino) == frozen and counts["compile"] == 1
+        assert counts["inspect"] == 0
+
+    applied_native = []
+    physical_publish = project_file._publish
+
+    def lose_reply(path, scratch, candidate, base):
+        outcome = physical_publish(path, scratch, candidate, base)
+        if path == archive:
+            applied_native.append(outcome)
+            raise ProjectFileSaveUnconfirmed(candidate.receipt)
+        return outcome
+
+    with monkeypatch.context() as fault:
+        if curves == 2:
+            fault.setattr(project_file, "_publish", lose_reply)
+        saved = command("rollback", approval, int(curves == 2))
+    assert counts["compile"] == 1 and counts["inspect"] == 1
+    if curves == 2:
+        assert saved["reason_code"] == "project_file_save_unconfirmed" and len(applied_native) == 1
+        # If the native custody no longer exists, the saved exact command still
+        # resolves first, without reading, rebuilding or submitting an approval.
+        project_file_rollback.discard_native_review(review["review_id"])
+    assert not staged.exists()
+    landed = file_sha256(archive), archive.stat().st_ino
+    assert landed != frozen
+    with monkeypatch.context() as no_private_proof:
+        no_private_proof.setattr(project_file_rollback, "hold_native_review",
+            lambda *_a, **_kw: pytest.fail("A saved restore tried to reopen disposed approval assets."))
+        repeated = command("rollback", approval)
+        acknowledged = command("resume", archive_intent_lookup_request(approval))
+    assert repeated["status"] == "already_saved" and acknowledged["revision_token"] == repeated["revision_token"]
+    assert repeated["revision"] == current["revision"] + 1
+    assert repeated["scientific_hash"] == current["scientific_hash"] == original["scientific_hash"]
+    assert repeated["presentation_hash"] == original["presentation_hash"]
+    assert (file_sha256(archive), archive.stat().st_ino) == landed
+
+    from sciplot_core.project_lifecycle.project_file_summary import project_file_figure
+    with project_file_figure(archive, plot) as (_, owner, restored):
+        head = owner.load_revision(owner.attachment.root, restored["revision"])
+        assert head["binding"]["ir_hash"] == review["ir_hash"]
+        assert file_sha256(Path(head["binding"]["document"])) == candidate_sha
+    pinned = cli("plot", "open", archive, "--figure", plot, "--scope", "curve_trace", "--target-id", "layer:response:0",
+                 "--project-id", project, "--revision-token", wire("restored-pin", repeated["revision_token"]), "--direct")
+    assert pinned["point_count"] == rows and pinned["coordinates"]["y"]["original"]["sha256"] == raw_hash
