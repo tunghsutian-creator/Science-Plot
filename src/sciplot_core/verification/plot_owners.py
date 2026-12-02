@@ -69,6 +69,8 @@ PLOT_TEST_PATHS = (
     "tests/test_series_display_native.py",
     "tests/test_managed_delivery.py",
     "tests/test_managed_delivery_data.py",
+    "tests/test_selected_paper_source_data.py",
+    "tests/test_fresh_selected_native.py",
     "tests/test_managed_delivery_native.py",
     "tests/test_managed_delivery_public.py",
     "tests/test_managed_description_scopes.py",
