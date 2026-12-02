@@ -474,7 +474,11 @@ def test_existing_editor_reviews_exact_old_source_and_daily_approves_same_ticket
         workbench.reject()
 
     async def approved_by_daily():
-        async with Client(_parameters(cli=True, profile="daily"), read_timeout_seconds=80) as client:
+        # Exercise the official Daily CLI entry in the same packaged Python
+        # launch as Qt. A shell wrapper on macOS strips DYLD_* from pytest.
+        parameters = _parameters()
+        parameters.args[:] = ["-m", "sciplot_core.cli", "mcp", "--profile", "daily"]
+        async with Client(parameters, read_timeout_seconds=80) as client:
             request = tickets[0]
             args = {"target": str(archive), "request": request}
             name = "sciplot_project_file_replace_series_source"
