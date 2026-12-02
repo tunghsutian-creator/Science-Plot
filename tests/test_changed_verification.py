@@ -1799,3 +1799,61 @@ def test_compatibility_facades_select_every_consolidated_contract():
     command = next(check["command"] for check in plan["checks"] if check["check_id"] == "pytest_changed_owners")
     assert "tests/test_compatibility_facades.py" in command
     assert {"acceptance_rules", "full_pytest"} <= set(plan["required_later"]["release"])
+
+
+def test_integration_gaps_route_to_precise_behavior_without_admitting_unknowns():
+    routes = (
+        ("managed_native_plot_editor", "tests/test_bound_heatmap_archive.py",
+         ("src/sciplot_core/plot_editor_native_view.py",)),
+        ("bound_scalar_heatmap", "tests/test_scalar_field_rendering.py", (
+            "skill/references/ordinary-heatmap.md",
+            "third_party/veusz/veusz/dataimport/defn_twod.py",
+            "third_party/veusz/veusz/dataimport/simpleread.py",
+            "third_party/veusz/veusz/datasets/twod.py",
+            "third_party/veusz/veusz/document/commandinterface.py",
+            "tests/test_bound_heatmap_archive.py",
+            "tests/test_bound_heatmap_table.py",
+            "tests/test_scalar_field_rendering.py",
+            "tests/test_scalar_figure_core.py",
+        )),
+        ("local_panel_assembly", "tests/test_archive_publication_source_data.py", (
+            "tests/test_panel_assembly_preview.py",  # Deliberately deleted; keep its deletion attributable.
+            "tests/test_archive_composition_assets.py",
+            "tests/test_archive_publication_source_data.py",
+        )),
+        ("native_project_commands", "tests/test_project_file_save_as.py", (
+            "tests/test_project_file_add_series.py",
+            "tests/test_project_file_save_as.py",
+        )),
+        ("ordinary_curve_source_bindings", "tests/test_explicit_ordinary_creation.py",
+         ("tests/test_explicit_ordinary_creation.py",)),
+        ("generic_axis_policy", "tests/test_ordinary_xy_axis_policy.py",
+         ("tests/test_ordinary_xy_axis_policy.py",)),
+        ("managed_frequency_workflow", "tests/test_frequency_batch.py", ("tests/test_frequency_batch.py",)),
+        ("ordinary_categorical_sources", "tests/test_categorical_values_archive.py", (
+            "tests/test_categorical_values_archive.py", "tests/test_replicates_archive.py",
+        )),
+        ("semantic_plot_engine", "tests/test_managed_stroke_footprints.py", (
+            "src/sciplot_core/studio_core/veusz_primitives.py",
+            "tests/test_managed_stroke_footprints.py",
+            "tests/test_managed_uncertainty_geometry.py",
+        )),
+        ("presentation_style_contract", "tests/test_publication_sample_style.py",
+         ("tests/test_publication_sample_style.py",)),
+    )
+    all_paths = []
+    for owner, target, paths in routes:
+        all_paths.extend(paths)
+        for path in paths:
+            plan = build_changed_verification_plan([path], repo_root=REPO_ROOT)
+            route = next(item for item in plan["owners"] if item["owner_id"] == owner)
+            assert route["changed_paths"] == [path]
+            assert any(selected.split("::", 1)[0] == target for selected in route["pytest_targets"])
+            assert plan["unowned_paths"] == [] and plan["status"] == "planned"
+    combined = build_changed_verification_plan(all_paths, repo_root=REPO_ROOT)
+    checks = next(row["command"] for row in combined["checks"] if row["check_id"] == "pytest_changed_owners")
+    assert "tests/test_panel_assembly_preview.py" not in checks
+    assert "full_pytest" in combined["required_later"]["release"]
+    unknown_path = "third_party/veusz/veusz/dataimport/future_unreviewed_leaf.py"
+    unknown = build_changed_verification_plan([unknown_path, *all_paths], repo_root=REPO_ROOT)
+    assert unknown["status"] == "failed" and unknown["unowned_paths"] == [unknown_path] and not unknown["checks"]

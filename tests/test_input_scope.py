@@ -28,6 +28,37 @@ def _manifest() -> dict:
                  "real_science_responsibility": "Original measured identities remain private."} for node in private]}
 
 
+def test_compact_manifest_preserves_scope_selection_and_rejects_ambiguous_nodes(tmp_path: Path) -> None:
+    historical = _manifest()
+    tiers = {node: tier for tier, members in historical["tiers"].items() for node in members}
+    old_scope, old_tiers = historical["scopes"], historical["tiers"]
+    compact = {key: value for key, value in historical.items() if key not in {"scopes", "tiers"}}
+    compact["version"] = 2
+    compact["nodes"] = {scope: {tier: [node for node in members if tiers[node] == tier] for tier in old_tiers}
+                        for scope, members in old_scope.items()}
+
+    path = tmp_path / "scope.json"
+
+    def read(value: dict) -> dict:
+        path.write_text(json.dumps(value))
+        return load_manifest(path)
+
+    with pytest.raises(ValueError, match="class mapping"):
+        read({**compact, "scopes": old_scope})
+    normalized = read(compact)
+    assert {key: value for key, value in normalized.items() if key != "version"} == {
+        key: value for key, value in historical.items() if key != "version"}
+    collected = [*old_scope["public"], *old_scope["private"]]
+    private = set(old_scope["private"])
+    for profile in ("public-focused", "public-comprehensive", "public-all", "private-science"):
+        assert select_scope(profile, manifest=normalized, collected=collected, tiers=tiers, private_nodes=private) == (
+            select_scope(profile, manifest=historical, collected=collected, tiers=tiers, private_nodes=private))
+
+    compact["nodes"]["public"]["comprehensive"].append(old_scope["private"][0])
+    with pytest.raises(ValueError, match="duplicate"):
+        read(compact)
+
+
 def test_named_input_scopes_partition_the_same_full_collection_and_keep_tiers(tmp_path: Path) -> None:
     value = _manifest()
     path = tmp_path / "scope.json"

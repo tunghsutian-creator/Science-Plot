@@ -32,6 +32,31 @@ VEUSZ_NATIVE_BUILD_OWNER = ChangedOwner(
     release_gates=("full_pytest",),
 )
 
+BOUND_SCALAR_TESTS = (
+    "tests/test_bound_heatmap_archive.py",
+    "tests/test_bound_heatmap_table.py",
+    "tests/test_scalar_field_rendering.py",
+    "tests/test_scalar_figure_core.py",
+)
+
+BOUND_SCALAR_HEATMAP_OWNER = ChangedOwner(
+    owner_id="bound_scalar_heatmap",
+    exact_paths=frozenset({
+        "skill/references/ordinary-heatmap.md",
+        "src/sciplot_core/task_bound_heatmap.py",
+        "src/sciplot_core/source_tables/bound_heatmap_source.py",
+        "third_party/veusz/veusz/dataimport/defn_twod.py",
+        "third_party/veusz/veusz/dataimport/simpleread.py",
+        "third_party/veusz/veusz/datasets/twod.py",
+        "third_party/veusz/veusz/document/commandinterface.py",
+    }),
+    owned_test_paths=frozenset(BOUND_SCALAR_TESTS),
+    pytest_targets=BOUND_SCALAR_TESTS,
+    handoff_gates=("doctor",),
+    final_milestone_gates=("smoke",),
+    release_gates=("full_pytest",),
+)
+
 SCIENTIFIC_TEXT_OWNER = ChangedOwner(
     owner_id="scientific_native_text",
     exact_paths=frozenset({

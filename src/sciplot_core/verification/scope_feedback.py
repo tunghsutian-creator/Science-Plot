@@ -5,6 +5,8 @@ import re
 import subprocess
 from typing import Any
 
+from sciplot_core.verification.input_scope import project_scope_classes
+
 _SCOPE_ROOT = "src/sciplot_core/verification/"
 _SCOPE = _SCOPE_ROOT + "input_scope_manifest.json"
 _INVENTORY = _SCOPE_ROOT + "private_corpus_inventory.json"
@@ -35,7 +37,7 @@ def scope_delta_is_reviewed(root: Path, base: str, paths: set[str],
     if not changed_tests:
         return False
     try:
-        old, new = (_read(root, revision, _SCOPE) for revision in (base, "HEAD"))
+        old, new = (project_scope_classes(_read(root, revision, _SCOPE)) for revision in (base, "HEAD"))
         old_audit, new_audit = (_read(root, revision, _INVENTORY) for revision in (base, "HEAD"))
         if (_without(old, {"scopes", "tiers"}) != _without(new, {"scopes", "tiers"})
                 or set(old["scopes"]) != set(new["scopes"])

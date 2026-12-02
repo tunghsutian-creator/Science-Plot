@@ -28,7 +28,9 @@ FREQUENCY_ENTRY_NATIVE = (_FREQUENCY_CREATION_TEST,)
 MANAGED_FREQUENCY_OWNER = ChangedOwner(
     owner_id="managed_frequency_workflow",
     exact_paths=FREQUENCY_ENTRY_PATHS | FREQUENCY_WORKFLOW_PATHS,
+    owned_test_paths=frozenset({"tests/test_frequency_batch.py"}),
     pytest_targets=(
+        "tests/test_frequency_batch.py",
         *FREQUENCY_FOCUSED, *FREQUENCY_WORKFLOW_NATIVE, *FREQUENCY_ENTRY_NATIVE,
         "tests/test_architecture_boundaries.py::test_first_party_import_graph_is_acyclic",
     ),

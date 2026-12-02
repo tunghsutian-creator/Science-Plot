@@ -322,10 +322,28 @@ def exercise_ci_feedback_layers(root, tmp_path, monkeypatch):
     assert scope_delta_is_reviewed(scope_checkout, base, delta, [], [test_file])
     assert not scope_delta_is_reviewed(scope_checkout, "", delta, [], [test_file])
     assert not scope_delta_is_reviewed(scope_checkout, base, delta, [], [])
+    base_v1 = git("rev-parse", "HEAD")
+    compact = {"version": 2, "nodes": {"public": {"focused": [], "comprehensive": [fresh]},
+                                      "private": {"focused": [old], "comprehensive": []}}}
+    scope_file.write_text(json.dumps(compact))
+    git("commit", "-qam", "Migrate storage; do not grant affected acceptance")
+    assert not scope_delta_is_reviewed(scope_checkout, base_v1, delta, [], [test_file])
+    base_v2 = git("rev-parse", "HEAD")
+    added = test_file + "::test_generated_followup"
+    compact["nodes"]["public"]["comprehensive"].append(added)
+    scope_file.write_text(json.dumps(compact))
+    git("commit", "-qam", "Reviewed v2 public addition")
+    assert scope_delta_is_reviewed(scope_checkout, base_v2, delta, [], [test_file])
+    compact["nodes"]["public"]["comprehensive"].append(old)
+    scope_file.write_text(json.dumps(compact))
+    git("commit", "-qam", "Duplicate private case as public")
+    assert not scope_delta_is_reviewed(scope_checkout, base_v2, delta, [], [test_file])
+    compact["nodes"]["public"]["comprehensive"].pop()
+    scope_file.write_text(json.dumps(compact))
     inv["cases"][0]["dependencies"] = ["tga"]
     inventory_file.write_text(json.dumps(inv))
     git("commit", "-qam", "Unauthorized private dependency")
-    assert not scope_delta_is_reviewed(scope_checkout, base, delta, [], [test_file])
+    assert not scope_delta_is_reviewed(scope_checkout, base_v2, delta, [], [test_file])
 
     for path in ("src/sciplot_core/source_tables/curve_tables.py", "src/sciplot_core/source_tables/heatmap_tables.py"):
         local = build_changed_verification_plan([path], repo_root=root)

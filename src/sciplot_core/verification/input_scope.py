@@ -15,10 +15,39 @@ MANIFEST = Path(__file__).with_name("input_scope_manifest.json")
 PROFILES = ("public-focused", "public-comprehensive", "public-all", "private-science", *COMPREHENSIVE_SHARDS)
 
 
+def project_scope_classes(value: dict[str, Any]) -> dict[str, Any]:
+    """Project the four authoritative on-disk classes for existing selectors and historical evidence."""
+    if value.get("version") != 2:
+        return value
+    nodes = value.get("nodes")
+    if ("scopes" in value or "tiers" in value or not isinstance(nodes, dict)
+            or set(nodes) != {"public", "private"}):
+        raise ValueError("Exactly one public/private class mapping must be declared.")
+    scopes: dict[str, list[str]] = {"public": [], "private": []}
+    tiers: dict[str, list[str]] = {"focused": [], "comprehensive": []}
+    seen: set[str] = set()
+    for scope, classes in nodes.items():
+        if not isinstance(classes, dict) or set(classes) != set(tiers):
+            raise ValueError("Both original lifecycle tiers must be declared per scope.")
+        for tier, members in classes.items():
+            if not isinstance(members, list):
+                raise ValueError("Invalid exact test node class.")
+            for node in members:
+                if not isinstance(node, str) or node in seen:
+                    raise ValueError("Invalid or duplicate exact test node class.")
+                seen.add(node)
+            scopes[scope].extend(members)
+            tiers[tier].extend(members)
+    return {**{key: item for key, item in value.items() if key != "nodes"},
+            "scopes": scopes, "tiers": tiers}
+
+
 def load_manifest(path: Path = MANIFEST) -> dict[str, Any]:
     value = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(value, dict) or value.get("kind") != "sciplot_test_input_scopes" or value.get("version") != 1:
+    if (not isinstance(value, dict) or value.get("kind") != "sciplot_test_input_scopes"
+            or value.get("version") not in {1, 2} or value.get("version") == 1 and "nodes" in value):
         raise ValueError("Unknown input-scope manifest.")
+    value = project_scope_classes(value)
     if set(value.get("scopes", {})) != {"public", "private"}:
         raise ValueError("Exactly public and private input scopes must be declared.")
     seen: set[str] = set()
@@ -45,16 +74,18 @@ def load_manifest(path: Path = MANIFEST) -> dict[str, Any]:
     responsibilities = value.get("private_failure_responsibilities")
     if not isinstance(responsibilities, list) or len(responsibilities) != 111:
         raise ValueError("The original 111 private-input failures need exact responsibility records.")
+    public_nodes = set(value["scopes"]["public"])
+    private_nodes = set(value["scopes"]["private"])
     mapped: set[str] = set()
     for row in responsibilities:
-        if not isinstance(row, dict) or row.get("private_nodeid") not in value["scopes"]["private"]:
+        if not isinstance(row, dict) or row.get("private_nodeid") not in private_nodes:
             raise ValueError("A failure responsibility is not a declared private node.")
         node = row["private_nodeid"]
         if node in mapped or not row.get("real_science_responsibility"):
             raise ValueError("Duplicate or unexplained real-science responsibility.")
         mapped.add(node)
         counterparts = row.get("public_counterparts")
-        if not isinstance(counterparts, list) or not counterparts or not set(counterparts).issubset(value["scopes"]["public"]):
+        if not isinstance(counterparts, list) or not counterparts or not set(counterparts).issubset(public_nodes):
             raise ValueError(f"Missing exact public behavior counterparts: {node}")
         if row.get("disposition") not in {"behavior_and_private_science", "real_specific_only"} or not row.get("behavior_responsibility"):
             raise ValueError("Each responsibility needs an explicit behavior/science split.")

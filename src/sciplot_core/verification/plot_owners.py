@@ -5,6 +5,8 @@ from sciplot_core.verification.ordinary_plotting_owners import APPEND_IDENTITY_L
 from sciplot_core.verification.type_gate_owners import ARCHITECTURE_CORE_TARGETS
 
 PLOT_TEST_PATHS = (
+    "tests/test_managed_stroke_footprints.py",
+    "tests/test_managed_uncertainty_geometry.py",
     "tests/test_veusz_identity_source_versions.py",
     "tests/test_project_lifecycle.py",
     "tests/test_project_lifecycle_contracts.py",
@@ -127,6 +129,7 @@ PLOT_OWNER = ChangedOwner(
                    "tests/fixtures/rendering_profiles/"),
     exact_paths=frozenset({"src/sciplot_core/cli/parsers/plots.py", "src/sciplot_core/cli/dispatch/plots.py",
                           "src/sciplot_core/style_values.py",
+                          "src/sciplot_core/studio_core/veusz_primitives.py",
                           "src/sciplot_core/studio_core/legacy_conversion.py", "src/sciplot_core/studio_core/legacy_saved_plot.py",
                           "src/sciplot_core/veusz_worker/legacy_xy.py",
                           "src/sciplot_core/veusz_worker/persistent.py", "src/sciplot_core/qa/audit_support.py", "src/sciplot_core/qa/rendering_regression.py",

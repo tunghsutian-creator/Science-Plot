@@ -87,7 +87,8 @@ def test_distribution_policy_changes_select_policy_regressions(tmp_path, monkeyp
                  "Verify vendored Veusz helpers"):
         assert name in bootstrap
     from sciplot_core.verification.ci_feedback import NATIVE_PREFIX, NATIVE_EXPECTED
-    manifest = json.loads((ROOT / "src/sciplot_core/verification/input_scope_manifest.json").read_text())
+    from sciplot_core.verification.input_scope import load_manifest
+    manifest = load_manifest()
     assert len(NATIVE_PREFIX) == 7 and len(NATIVE_EXPECTED) == 12
     assert hashlib.sha256(json.dumps(list(NATIVE_PREFIX)).encode()).hexdigest() == "d474f3c738239b2e6915d6c7cd4baebb85fd67bd204065274d311336a7a38bbd"
     assert hashlib.sha256(json.dumps(sorted(NATIVE_EXPECTED)).encode()).hexdigest() == "023aeb6e64fc66570b6ad3abbcd6c66fbaa414c14fc902c356a65fb3f2115232"

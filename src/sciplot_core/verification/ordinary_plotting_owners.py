@@ -24,6 +24,7 @@ APPEND_IDENTITY_LEAF_PATH = (
 )
 
 CURVE_TESTS = (
+    "tests/test_explicit_ordinary_creation.py",
     "tests/test_ordinary_curve_intent.py",
     "tests/test_ordinary_curve_intent_native.py",
     "tests/test_semantic_source_regions.py",
@@ -50,8 +51,8 @@ CATEGORICAL_TESTS = (
     "tests/test_segmented_summary_legend.py",
     "tests/test_segmented_summary_legend_native.py",
     "tests/test_zero_sd_bar_outline.py",
-        "tests/test_grouped_bar_mark_contract.py",
-    )
+    "tests/test_grouped_bar_mark_contract.py",
+)
 CATEGORICAL_EDIT_TESTS = (
     "tests/test_categorical_display.py",
     "tests/test_categorical_display_failures.py",

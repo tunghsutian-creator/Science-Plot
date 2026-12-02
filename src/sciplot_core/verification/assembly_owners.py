@@ -3,6 +3,8 @@
 from sciplot_core.verification.owner_model import ChangedOwner
 
 ASSEMBLY_TESTS = (
+    "tests/test_archive_composition_assets.py",
+    "tests/test_archive_publication_source_data.py",
     "tests/test_panel_assembly_model.py",
     "tests/test_panel_assembly_storage.py",
     "tests/test_panel_assembly_writer_lease.py",
@@ -23,6 +25,7 @@ PANEL_ASSEMBLY_OWNER = ChangedOwner(
         "src/sciplot_core/cli/dispatch/composition.py",
         "src/sciplot_core/verification/assembly_owners.py",
     }),
+    retired_paths=frozenset({"tests/test_panel_assembly_preview.py"}),
     owned_test_paths=frozenset(ASSEMBLY_TESTS),
     pytest_targets=(*ASSEMBLY_TESTS, "tests/test_figure_layout.py", "tests/test_figure_grammar.py",
                     "tests/test_mcp_server.py", "tests/test_cli_surface.py",
