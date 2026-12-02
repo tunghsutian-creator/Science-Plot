@@ -104,9 +104,8 @@ def run_mechanical_batch(path: Path, wire: dict[str, Any]) -> dict[str, Any]:
             # A new experiment gets its own specimen IDs, conditions, order and display labels.
             for key in ("category_order","condition_order","include_categories","category_aliases"):
                 binding.pop(key, None)
-        missing=old["missing_values"]
         candidate=build_archive_request({"request":{"source":str(source)},"task_dir":str(path),
-            "categorical_choice":binding,"scientific_presentation":{"missing_values":missing}})
+            "categorical_choice":binding}, missing_values=old["missing_values"])
         model=candidate["data_binding"]
         _,now,_=resolve_replicates(model["data_sources"][0],model["provenance"][RULE])
         previous = {(g["sample"],g["condition"]): g for g in prior["groups"]}
