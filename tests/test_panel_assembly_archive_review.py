@@ -500,7 +500,7 @@ def test_saved_preview_is_current_native_pdf_and_immutable_daily_image(manuscrip
             assert result["native"]["source_currentness"] == "exact_saved_bindings"
             assert result["pdf_sha256"] == receipt["pdf_sha256"]
             blob = base64.b64decode(resource.contents[0].blob)
-            assert blob.startswith(b"\x89PNG") and resource.contents[0].mimeType == "image/png"
+            assert blob.startswith(b"\x89PNG") and resource.contents[0].mime_type == "image/png"
             assert sha256(blob).hexdigest() == result["preview"]["sha256"] == receipt["preview"]["sha256"]
 
     with capsys.disabled():
