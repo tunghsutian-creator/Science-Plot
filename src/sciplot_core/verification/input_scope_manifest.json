@@ -10029,7 +10029,8 @@
         "tests/test_changed_verification.py::test_integration_gaps_route_to_precise_behavior_without_admitting_unknowns",
         "tests/test_input_scope.py::test_compact_manifest_preserves_scope_selection_and_rejects_ambiguous_nodes",
         "tests/test_plot_typed_intent.py::test_atomic_presentation_batch_admission_resolves_compare_and_reject_collisions",
-        "tests/test_project_file.py::test_streamed_save_matches_directory_bundle_and_rejects_a_changed_member"
+        "tests/test_project_file.py::test_streamed_save_matches_directory_bundle_and_rejects_a_changed_member",
+        "tests/test_plot_transforms.py::test_dense_dataset_admission_matches_retained_transform_v1"
       ],
       "comprehensive": [
         "tests/test_annotation_operations_native.py::test_initial_crop_can_be_reviewed_and_exported_without_regeneration",
