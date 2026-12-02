@@ -350,7 +350,7 @@ def test_native_original_workbench_capture_offline_named_save_and_publication(tm
 
 
 @pytest.mark.comprehensive
-def test_existing_editor_reviews_exact_old_source_and_daily_approves_same_ticket(tmp_path, capsys, monkeypatch):
+def test_existing_editor_reviews_exact_old_source_and_daily_approves_same_ticket(tmp_path, monkeypatch):
     from contextlib import closing
 
     import anyio
@@ -474,7 +474,7 @@ def test_existing_editor_reviews_exact_old_source_and_daily_approves_same_ticket
         workbench.reject()
 
     async def approved_by_daily():
-        async with Client(_parameters(cli=True, profile="daily")) as client:
+        async with Client(_parameters(cli=True, profile="daily"), read_timeout_seconds=80) as client:
             request = tickets[0]
             args = {"target": str(archive), "request": request}
             name = "sciplot_project_file_replace_series_source"
@@ -506,10 +506,7 @@ def test_existing_editor_reviews_exact_old_source_and_daily_approves_same_ticket
         assert window.summary["revision_token"].to_payload() in result["modified"]
         replay = tmp_path / "lookup.json"
         replay.write_text(json.dumps({**tickets[0], "mode": "lookup"}))
-        from sciplot_core.cli import main
-
-        assert main(["plot", "replace-series-source", str(archive), "--request", str(replay), "--direct", "--json"]) == 0
-        receipt = json.loads(capsys.readouterr().out)
+        receipt, _ = _run("plot", "replace-series-source", archive, "--request", replay, "--direct")
         assert receipt["status"] == "already_saved" and receipt["modified"] == result["modified"]
         assert all(token["revision"] == 2 for token in result["modified"]) and archive.read_bytes() == corrected_bytes
 
