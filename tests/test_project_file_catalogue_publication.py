@@ -57,7 +57,7 @@ def test_catalogue_publication_uses_exact_order_and_same_native_paper_receipt(tm
     expected_names = [
         "001_F01.pdf", "001_F01_300dpi.tiff", "001_F01_Source Data.csv",
         "002_F02.pdf", "002_F02_300dpi.tiff", "002_F02_Source Data.csv",
-        "003_F03_data_001.csv", "003_F03_data_002.csv",
+        "003_F03_data_001.csv", "003_F03_data_002.csv", "003_F03_data_003.csv",
     ]
     monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", lambda *_a, **_k: (str(output), ""))
     buttons = QtWidgets.QDialogButtonBox.StandardButton
@@ -229,7 +229,7 @@ def test_catalogue_publication_uses_exact_order_and_same_native_paper_receipt(tm
             assert {row["source_sha256"] for row in rows} == {original_hashes[name]}
             assert {row["pdf_sha256"] for row in rows} == {sha256(pdf_path.read_bytes()).hexdigest()}
             assert all("page_id" not in row for row in rows)
-        for data_name in expected_names[-2:]:
+        for data_name in expected_names[-3:]:
             assert len((target / data_name).read_text().splitlines()) == 4
     finally:
         w.close()
