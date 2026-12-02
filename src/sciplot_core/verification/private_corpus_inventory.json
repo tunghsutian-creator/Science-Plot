@@ -9,7 +9,7 @@
     "static_review_complete": true,
     "nodeid_count": 10782,
     "nodeids_sha256": "de9c34d7f57f57cdf81cdf19c0a0d6150deea9d21e9a41267f4d95f9c4deace6",
-    "test_sources_sha256": "a2c83773718bb5362f9ff83c271ab8d4fdffc66b5c4d1adeca05f870d1da8b18",
+    "test_sources_sha256": "878b261c900da881adb71b892708ec21cd4b84440500a2a8d375f3ab43f06676",
     "test_source_count": 700,
     "candidate_nodeids": [
       "tests/test_evidence_reports.py::test_directory_fixture_requires_all_declared_fixture_members",

@@ -405,11 +405,13 @@ def test_saved_receipt_delivers_previous_revision_without_replaying_edit(tmp_pat
     try:
         menu = window.menuBar().actions()[0].menu()
         assert window.summary["revision"] == 2 and not window.export_saved.isEnabled()
-        assert menu.actions() == [window.export_pdf, window.export_tiff]
+        pdf, tiff, dual = menu.actions()
+        assert [pdf, tiff] == [window.export_pdf, window.export_tiff]
+        assert "PDF + 300 dpi TIFF" in dual.text()
         window._show_archive_unconfirmed(original)
         window._confirm_archive()
         assert window.summary["revision"] == 2 and window.export_saved.isEnabled()
-        assert menu.actions() == [window.export_pdf, window.export_tiff, window.export_saved]
+        assert menu.actions() == [pdf, tiff, dual, window.export_saved]
         qt_pdf = tmp_path / "native-recovered.pdf"
         monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", lambda *_a, **_kw: (str(qt_pdf), ""))
         window.export_saved.trigger()
