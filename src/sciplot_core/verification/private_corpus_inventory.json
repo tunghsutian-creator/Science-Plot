@@ -7,11 +7,12 @@
   "collection_audit": {
     "version": 1,
     "static_review_complete": true,
-    "nodeid_count": 10674,
-    "nodeids_sha256": "ed2fe0dae3c6413a6bfde798414a31764ba2e523fb77413e73cc3e9fcf32356b",
-    "test_sources_sha256": "bf0ccae2cb58527c9e2d7afb0c43ba732d0d63df0fda987ffb144fbf6a3ef8e7",
+    "nodeid_count": 10675,
+    "nodeids_sha256": "4fcb74239591e235bdffa1171defa5b38e2050ef77a72a3bc2a90c125e048c40",
+    "test_sources_sha256": "883bfdf310c579374581e534dd4261f53d239d128ba016e088c7ed38f65bd0cc",
     "test_source_count": 682,
     "candidate_nodeids": [
+      "tests/test_intake_review_recovery.py::test_preview_does_not_turn_numeric_measurements_into_column_names",
       "tests/test_plot_template_native.py::test_legacy_paired_template_reauthored_as_managed_preserves_data_and_styles",
       "tests/test_plot_template_creation.py::test_public_explicit_legacy_creation_is_recovery_only",
       "tests/test_ai_transport_lifecycle.py::test_actual_wire_size_bounds_are_unchanged_and_cleanup_still_runs[event]",
@@ -5993,6 +5994,10 @@
       "tests/test_publication_visual_artifact_ownership.py::test_scalar_raster_requires_the_bound_figure_and_field_geometry"
     ],
     "synthetic_candidates": [
+      {
+        "nodeid": "tests/test_intake_review_recovery.py::test_preview_does_not_turn_numeric_measurements_into_column_names",
+        "reason": "Generated delimited intake preview controls keep the first measurement row for wholly numeric tables and still identify ordinary textual headers. No retained private data."
+      },
       {
         "nodeid": "tests/test_plot_template_native.py::test_legacy_paired_template_reauthored_as_managed_preserves_data_and_styles",
         "reason": "Real Managed renderer consumes a generated paired UV-vis CSV and explicitly reauthored bindings and styles. No original private science fixture or golden is read."

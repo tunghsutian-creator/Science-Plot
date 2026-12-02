@@ -78,6 +78,26 @@ def test_stale_or_missing_worksheet_confirmation_fails_closed(tmp_path: Path) ->
         )
 
 
+def test_preview_does_not_turn_numeric_measurements_into_column_names() -> None:
+    for width in (2, 3, 6):
+        rows = [[str(10 * i + j) for j in range(width)] for i in range(4)]
+        content = "\n".join(",".join(row) for row in rows).encode()
+        result = preview_table_payload(name="measurements.csv", content=content)
+        assert result["header_row"] is None
+        assert [col["name"] for col in result["columns"]] == [
+            f"Column {i + 1}" for i in range(width)
+        ]
+        assert all(col["numeric"] == len(rows) for col in result["columns"])
+
+    for header in ("time,first,second", "time,100,200"):
+        result = preview_table_payload(
+            name="named.csv", content=(header + "\n0,1,2\n1,3,4\n").encode()
+        )
+        assert result["header_row"] == 1
+        assert [col["name"] for col in result["columns"]] == header.split(",")
+        assert all(col["numeric"] == 2 for col in result["columns"])
+
+
 def test_preview_keeps_original_column_indices_and_literal_na_labels(monkeypatch) -> None:
     from sciplot_core.intake import table_preview
 

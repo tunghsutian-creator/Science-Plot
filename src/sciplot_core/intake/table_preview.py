@@ -198,6 +198,8 @@ def _preview_header_score(frame: pd.DataFrame, row_index: int) -> int:
     if len(non_empty) < 2:
         return 0
     text_cells = sum(1 for value in non_empty if not _preview_is_number(value))
+    if not text_cells:
+        return 0  # Numeric measurements are not evidence of a header.
     numeric_after = 0
     for column_index, header in enumerate(row):
         if not header:
