@@ -225,7 +225,7 @@ def read_curated_mechanical_workbooks(source: Path, *, rule_id: str) -> tuple[Cu
         if not path.is_file() or path.suffix.casefold() not in _WORKBOOK_SUFFIXES:
             continue
         original = path.read_bytes()
-        with pd.ExcelFile(BytesIO(original)) as workbook:
+        with BytesIO(original) as stream, pd.ExcelFile(stream) as workbook:
             names = _SHEETS.intersection(workbook.sheet_names)
             if not names:
                 unrelated.append(path.name)
