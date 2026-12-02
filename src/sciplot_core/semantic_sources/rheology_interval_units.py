@@ -24,6 +24,7 @@ def _explicit_interval_units(
     columns: tuple[int, ...],
     expected_units: dict[int, str],
     stop: int,
+    accepted_literals: dict[int, frozenset[str]] | None = None,
 ) -> dict[int, tuple[str, int]]:
     """Resolve one unambiguous explicit unit per selected interval column."""
 
@@ -39,7 +40,10 @@ def _explicit_interval_units(
         if any(value is not None for value in numeric):
             break
         for column in columns:
-            unit = _whole_unit_cell(values[column], expected=expected_units[column])
+            literals = (accepted_literals or {}).get(column, frozenset())
+            unit = values[column] if values[column] in literals else _whole_unit_cell(
+                values[column], expected=expected_units[column]
+            )
             if unit:
                 evidence[column].append((unit, row_index))
 

@@ -37,7 +37,8 @@ def normalized_header_identity(header: object) -> tuple[str, str, str] | None:
     return (sample, *identity) if identity is not None else None
 
 
-def read_normalized_wide(source: Path, raw: pd.DataFrame) -> list[CurveSeriesPayload] | None:
+def read_normalized_wide(source: Path, raw: pd.DataFrame, *,
+                         pair_indices: tuple[int, ...] | None = None) -> list[CurveSeriesPayload] | None:
     """Read independently ragged pairs; interior holes and partial pairs fail closed."""
     if raw.empty:
         return None
@@ -48,8 +49,13 @@ def read_normalized_wide(source: Path, raw: pd.DataFrame) -> list[CurveSeriesPay
     if len(headers) % 2:
         raise StressSourceBindingError(source.name, len(headers) - 1,
                                        "adjacent t_s/sigma_over_sigma0 pair", headers[-1])
+    pair_indices = tuple(range(len(headers) // 2)) if pair_indices is None else pair_indices
+    if any(index >= len(headers) // 2 for index in pair_indices):
+        raise StressSourceBindingError(source.name, len(headers) - 1,
+                                       "a selected original column-pair index", pair_indices)
     result = []
-    for column in range(0, len(headers), 2):
+    for pair_index in pair_indices:
+        column = pair_index * 2
         x, y = identities[column:column + 2]
         if x is None or y is None or x[1] != "Time" or y[1] != "Normalized stress" or x[0] != y[0]:
             raise StressSourceBindingError(source.name, column,

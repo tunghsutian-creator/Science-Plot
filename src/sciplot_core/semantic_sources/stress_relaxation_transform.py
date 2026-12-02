@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
 
 from sciplot_core.semantic_sources.models import CurveSeriesPayload
@@ -17,6 +18,7 @@ from sciplot_core.semantic_sources.stress_relaxation_contract import (
     _diagnostic_source_strings,
     _stress_relaxation_contract,
 )
+from sciplot_core.semantic_sources.stress_relaxation_protocol import normalization_protocol
 from sciplot_core.semantic_sources.stress_relaxation_sources import (
     _read_stress_relaxation_series_list,
 )
@@ -27,10 +29,19 @@ def resolve_stress_relaxation_transform(
     *,
     series_order: object = None,
     xscale: str = "log",
+    normalization: object = None,
+    sample_indices: Sequence[int] | None = None,
 ) -> ResolvedScientificTransform:
     """Read and transform once, then expose the same series to preview and prepare."""
 
-    series_list = _read_stress_relaxation_series_list(source, xscale=xscale)
+    if sample_indices is not None and (not sample_indices
+            or any(type(index) is not int or index < 0 for index in sample_indices)
+            or len(set(sample_indices)) != len(sample_indices)):
+        raise ValueError("Choose unique zero-based original sample indexes.")
+    series_list = _read_stress_relaxation_series_list(
+        source, xscale=xscale, sample_indices=tuple(sample_indices) if sample_indices is not None else None,
+        protocol=normalization_protocol(normalization) if normalization is not None else None,
+    )
     explicit_order = bool(_series_order_map(series_order))
     if explicit_order:
         series_list = _order_curve_series(series_list, series_order)

@@ -219,8 +219,9 @@ def plan_task(root: Path, state: dict[str, Any]) -> PlanPreviewResolution | None
     plan_request = mapped_plan_request(state) if mapping_choice else dict(selected)
     if "worksheet" in request:
         plan_request["sheet"] = request["worksheet"]
-    if "xscale" in request:
-        plan_request["xscale"] = request["xscale"]
+    for option in ("xscale", "normalization"):
+        if option in request:
+            plan_request[option] = request[option]
     if request.get("summary_statistic") == "raw_only" and selected["rule_id"] == "impact_metric":
         plan_request["summary_statistic"] = "raw_only"
     if request.get("summary_statistic") == "mean_sample_sd_n" and selected["rule_id"] == "impact_metric":

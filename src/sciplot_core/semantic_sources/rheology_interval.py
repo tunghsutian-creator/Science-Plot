@@ -33,6 +33,9 @@ def _read_rheology_interval_series(
     y_unit: str,
     preferred_result_tokens: tuple[str, ...] = (),
     raw: pd.DataFrame | None = None,
+    permitted_y_units: frozenset[str] | None = None,
+    selected_result_index: int | None = None,
+    trace_rows: bool = False,
 ) -> CurveSeriesPayload:
     raw = (_read_raw_table_normalized(source) if raw is None else raw.copy()).dropna(
         axis=1, how="all"
@@ -69,6 +72,8 @@ def _read_rheology_interval_series(
     result_candidates: list[dict[str, Any]] = []
     first_separator_error: ValueError | None = None
     for result_index, (start, stop, result_label) in enumerate(spans, start=1):
+        if selected_result_index is not None and result_index != selected_result_index:
+            continue
         result_headers = [
             header_index
             for header_index in header_indexes
@@ -99,6 +104,7 @@ def _read_rheology_interval_series(
                 columns=(x_index, y_index),
                 expected_units={x_index: "s", y_index: y_unit},
                 stop=interval_stop,
+                accepted_literals={y_index: permitted_y_units} if permitted_y_units is not None else None,
             )
             x_unit = _identity_interval_unit(
                 units[x_index][0],
@@ -106,13 +112,13 @@ def _read_rheology_interval_series(
                 header=headers[x_index],
                 source=source,
             )
-            selected_y_unit = _identity_interval_unit(
-                units[y_index][0],
-                y_unit,
-                header=headers[y_index],
-                source=source,
-            )
+            selected_y_unit = units[y_index][0]
+            if permitted_y_units is None or selected_y_unit not in permitted_y_units:
+                selected_y_unit = _identity_interval_unit(
+                    selected_y_unit, y_unit, header=headers[y_index], source=source,
+                )
             points: list[tuple[float, float]] = []
+            point_rows: list[int] = []
             numeric_x_rows = candidate_rows = pair_count = 0
             selected_rows = range(header_index + 1, interval_stop)
             try:
@@ -139,6 +145,8 @@ def _read_rheology_interval_series(
                         numeric_x_rows += 1
                         if y_value is not None and math.isfinite(y_value):
                             points.append((x_value, y_value))
+                            if trace_rows:
+                                point_rows.append(int(raw.index[row_index]))
                 pair_count = len(points)
             if pair_count:
                 intervals.append(
@@ -146,15 +154,16 @@ def _read_rheology_interval_series(
                         "interval_index": interval_index,
                         "header_index": header_index,
                         "source_header_index": int(raw.index[header_index]),
-                        "x_column_index": x_index,
+                        "x_column_index": int(raw.columns[x_index]) if trace_rows else x_index,
                         "x_column_header": headers[x_index],
-                        "y_column_index": y_index,
+                        "y_column_index": int(raw.columns[y_index]) if trace_rows else y_index,
                         "y_column_header": headers[y_index],
                         "x_unit_row_index": int(raw.index[units[x_index][1]]),
                         "y_unit_row_index": int(raw.index[units[y_index][1]]),
                         "x_unit": x_unit,
                         "y_unit": selected_y_unit,
                         "points": tuple(points),
+                        "point_rows": point_rows,
                         "pair_count": pair_count,
                         "numeric_x_rows": numeric_x_rows,
                         "candidate_rows": candidate_rows,
@@ -270,6 +279,8 @@ def _read_rheology_interval_series(
             for interval in selected_intervals
             for _point in interval["points"]
         ],
+        **({"selected_point_rows": [row for interval in selected_intervals for row in interval["point_rows"]]}
+           if trace_rows else {}),
         "selected_point_count": len(selected_points),
         "selected_y_coverage_fraction": round(float(selected["coverage"]), 6),
         "x_direction": x_direction,

@@ -136,7 +136,7 @@ def accept_column_response(root: Path, state: dict[str, Any], response: dict[str
     seed = {
         "input": state["request"]["source"], "output": str(attempt / "run"),
         **question["selection"], "exports": ["pdf", "tiff_300"],
-        **({"xscale": state["request"]["xscale"]} if "xscale" in state["request"] else {}),
+        **{option: state["request"][option] for option in ("xscale", "normalization") if option in state["request"]},
         **({"summary_statistic": "raw_only"} if question.get("mapping_shape") == "replicates" else {}),
     }
     if request_path.exists():

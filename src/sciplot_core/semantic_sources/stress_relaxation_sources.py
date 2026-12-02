@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
+from typing import Any
 import pandas as pd
 
 from sciplot_core.foundation.text_values import token as _token
@@ -10,6 +12,7 @@ from sciplot_core.foundation.text_values import token as _token
 from sciplot_core.semantic_sources.stress_relaxation_projection import (
     _project_stress_relaxation_time,
 )
+from sciplot_core.semantic_sources.stress_relaxation_protocol import STRAIN_UNITS
 from sciplot_core.semantic_sources.stress_relaxation_wide import (
     StressSourceBindingError, read_normalized_wide,
 )
@@ -79,14 +82,16 @@ def _read_strain_controlled_stress_relaxation_series(
     source: Path,
     *,
     raw: pd.DataFrame | None = None,
+    protocol: dict[str, Any] | None = None,
 ) -> CurveSeriesPayload:
+    result = protocol.get("result") if protocol is not None else None
     response = _read_rheology_interval_series(
         source,
         y_candidates=("shearstress", "stress", "应力"),
         y_label="Shear stress",
         y_unit="Pa",
         preferred_result_tokens=("stress relaxation", "relaxation"),
-        raw=raw,
+        raw=raw, trace_rows=True, selected_result_index=result,
     )
     control = _read_rheology_interval_series(
         source,
@@ -94,47 +99,44 @@ def _read_strain_controlled_stress_relaxation_series(
         y_label="Shear strain",
         y_unit="%",
         preferred_result_tokens=("stress relaxation", "relaxation"),
-        raw=raw,
+        raw=raw, trace_rows=True, selected_result_index=result,
+        permitted_y_units=STRAIN_UNITS if protocol is not None else None,
     )
-    return _normalize_strain_controlled_hold(response, control)
+    return _normalize_strain_controlled_hold(response, control, protocol=protocol)
 
 
-def _read_stress_relaxation_source_series(source: Path, *, xscale: str = "log") -> list[CurveSeriesPayload]:
+def _read_stress_relaxation_source_series(
+    source: Path, *, xscale: str = "log", protocol: dict[str, Any] | None = None,
+    sample_indices: tuple[int, ...] | None = None,
+) -> list[CurveSeriesPayload]:
     fallback = _source_display_sample(source)
     raw = _read_raw_table_normalized(source)
-    compact = read_normalized_wide(source, raw)
+    compact = read_normalized_wide(source, raw, pair_indices=sample_indices)
     if compact is not None:
+        if protocol is not None:
+            raise _StressRelaxationHoldError("Already normalized source pairs cannot take a new strain baseline.")
         return [_project_stress_relaxation_time(series, xscale=xscale,
                     require_positive_anchor=False) for series in compact]
     raw = raw.dropna(axis=1, how="all")
     sections = _rheology_test_sections(raw, fallback=fallback)
+    if sample_indices is not None:
+        if any(index >= len(sections) for index in sample_indices):
+            raise ValueError("Choose an original stress-relaxation test index from the reviewed source.")
+        sections = [sections[index] for index in sample_indices]
     parsed: list[CurveSeriesPayload] = []
     section_errors: list[str] = []
     for sample, block in sections:
         try:
             normalized = _read_strain_controlled_stress_relaxation_series(
                 source,
-                raw=block,
+                raw=block, protocol=protocol,
             )
-            normalized = _project_stress_relaxation_time(normalized, xscale=xscale)
-            parsed.append(
-                _with_series_sample(
-                    CurveSeriesPayload(
-                        sample=normalized.sample,
-                        x_label=normalized.x_label,
-                        x_unit=normalized.x_unit,
-                        y_label=normalized.y_label,
-                        y_unit=normalized.y_unit,
-                        points=normalized.points,
-                        diagnostics={
-                            **(normalized.diagnostics or {}),
-                            "source_file": str(source),
-                            "source_test_label": sample,
-                        },
-                    ),
-                    sample,
-                )
+            normalized = _project_stress_relaxation_time(
+                normalized, xscale=xscale, require_positive_anchor=protocol is None,
             )
+            parsed.append(replace(normalized, sample=sample, diagnostics={
+                **(normalized.diagnostics or {}), "source_file": str(source), "source_test_label": sample,
+            }))
         except _StressRelaxationHoldError:
             raise
         except ValueError as exc:
@@ -157,6 +159,9 @@ def _read_stress_relaxation_source_series(source: Path, *, xscale: str = "log") 
             f"{'; '.join(section_errors[:3])}."
         )
 
+    if protocol is not None or sample_indices is not None:
+        raise _StressRelaxationHoldError("An explicit strain origin or sample selection needs the exact paired or measured-control source contract.")
+
     try:
         series_list = _read_wide_stress_relaxation_series(source, xscale=xscale)
     except ValueError as exc:
@@ -166,21 +171,8 @@ def _read_stress_relaxation_source_series(source: Path, *, xscale: str = "log") 
             "Relaxation modulus G(t) needs a separate G/G0 axis and metric "
             "contract and is not relabeled as sigma/sigma0."
         ) from exc
-    series_list = [
-        CurveSeriesPayload(
-            sample=series.sample,
-            x_label=series.x_label,
-            x_unit=series.x_unit,
-            y_label=series.y_label,
-            y_unit=series.y_unit,
-            points=series.points,
-            diagnostics={
-                **(series.diagnostics or {}),
-                "source_file": str(source),
-            },
-        )
-        for series in series_list
-    ]
+    series_list = [replace(series, diagnostics={**(series.diagnostics or {}), "source_file": str(source)})
+                   for series in series_list]
     if (len(series_list) == 1 and (series_list[0].diagnostics or {}).get(
         "source_sample_detection") == "fallback_from_source_table"
     ):
@@ -188,14 +180,19 @@ def _read_stress_relaxation_source_series(source: Path, *, xscale: str = "log") 
     return series_list
 
 
-def _read_stress_relaxation_series_list(source: Path, *, xscale: str = "log") -> list[CurveSeriesPayload]:
+def _read_stress_relaxation_series_list(
+    source: Path, *, xscale: str = "log", protocol: dict[str, Any] | None = None,
+    sample_indices: tuple[int, ...] | None = None,
+) -> list[CurveSeriesPayload]:
     if not source.is_dir():
-        return _read_stress_relaxation_source_series(source, xscale=xscale)
+        return _read_stress_relaxation_source_series(source, xscale=xscale, protocol=protocol, sample_indices=sample_indices)
+    if sample_indices is not None:
+        raise ValueError("Original sample indexes must address one reviewed input file.")
     series_list: list[CurveSeriesPayload] = []
     errors: list[str] = []
     for candidate in _sweep_source_files(source):
         try:
-            series_list.extend(_read_stress_relaxation_source_series(candidate, xscale=xscale))
+            series_list.extend(_read_stress_relaxation_source_series(candidate, xscale=xscale, protocol=protocol))
         except StressSourceBindingError:
             raise  # Preserve actionable columns/rows; never return partial curves.
         except _StressRelaxationHoldError as exc:
@@ -222,7 +219,10 @@ def _read_stress_relaxation_series_list(source: Path, *, xscale: str = "log") ->
         list[str],
     ] = {}
     for series in series_list:
-        key = (series.sample, series.x_unit, series.y_unit, series.points)
+        measurement = series.relaxation_measurement
+        points = (tuple((point.time_s, point.normalized_stress) for point in measurement.points)
+                  if measurement is not None else series.points)
+        key = (series.sample, series.x_unit, series.y_unit, points)
         source_file = str((series.diagnostics or {}).get("source_file") or "")
         if key not in unique:
             unique[key] = series
@@ -238,15 +238,5 @@ def _read_stress_relaxation_series_list(source: Path, *, xscale: str = "log") ->
         diagnostics["deduplication_policy"] = (
             "same internal test label, units, and exact normalized points"
         )
-        deduplicated.append(
-            CurveSeriesPayload(
-                sample=series.sample,
-                x_label=series.x_label,
-                x_unit=series.x_unit,
-                y_label=series.y_label,
-                y_unit=series.y_unit,
-                points=series.points,
-                diagnostics=diagnostics,
-            )
-        )
+        deduplicated.append(replace(series, diagnostics=diagnostics))
     return deduplicated

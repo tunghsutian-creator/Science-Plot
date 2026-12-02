@@ -148,7 +148,7 @@ def _resolve_stress_relaxation_scientific_source(
         transform = resolve_stress_relaxation_transform(
             source,
             series_order=request.get("series_order"),
-            **({"xscale": request["xscale"]} if "xscale" in request else {}),
+            **{key: request[key] for key in ("xscale", "normalization") if key in request},
         )
     except (OSError, ValueError) as exc:
         error = ScientificSourceResolutionError("stress_relaxation_transform_invalid", str(exc))

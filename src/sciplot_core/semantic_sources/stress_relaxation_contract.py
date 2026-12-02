@@ -314,6 +314,8 @@ def _uniform_series_value(
 
 
 def _normalizer_operation(diagnostics: dict[str, Any]) -> str:
+    if "normalization_protocol" in diagnostics:
+        return "divide_by_first_measured_strain_target_response"
     fallback = str(diagnostics.get("normalization_fallback") or "")
     if fallback == "already_normalized_source_preserved":
         return "preserve_source_normalized_response"
@@ -364,6 +366,9 @@ def _anchor_selection(
         "retained": anchor_point is not None,
         "output_point": list(anchor_point) if anchor_point is not None else None,
     }
+    if "normalization_protocol" in diagnostics:
+        payload["normalization_protocol"] = diagnostics["normalization_protocol"]
+        payload["source_row_index"] = diagnostics["normalization_baseline_source_row_index"]
     baseline = diagnostics.get(
         "normalization_baseline_value", diagnostics.get("baseline_response")
     )

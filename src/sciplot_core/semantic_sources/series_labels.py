@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 from sciplot_core.semantic_sources.models import (
@@ -20,15 +21,7 @@ def _source_display_sample(source: Path) -> str:
 
 
 def _with_series_sample(series: CurveSeriesPayload, sample: str) -> CurveSeriesPayload:
-    return CurveSeriesPayload(
-        sample=sample,
-        x_label=series.x_label,
-        x_unit=series.x_unit,
-        y_label=series.y_label,
-        y_unit=series.y_unit,
-        points=series.points,
-        diagnostics=series.diagnostics,
-    )
+    return replace(series, sample=sample)
 
 
 def _intake_group_name(sample: str) -> str | None:

@@ -958,3 +958,128 @@ def test_scientific_named_recipe_with_plan_fails_before_materialization(
     assert unexpected_calls == []
     assert transform_steps == []
     assert not output_dir.exists()
+
+
+def _measured_strain_source(path, *, strain_unit="%", sign=1, values=None, response=None):
+    import csv
+
+    from sciplot_core.semantic_contract_probe import _stress_interval_rows
+
+    observations = [0, 0.25, 0.6, 0.9, 1, 1, 1, 1, 1] if values is None else values
+    factor = sign * (0.01 if strain_unit == "fraction" else 1)
+    source_rows = _stress_interval_rows(strain=[value * factor for value in observations],
+                                       response=response if response is not None else [1000, 800, 600, 400, 100, 80, 60, 40, 25])
+    source_rows[6][3] = f"[{strain_unit}]"
+    with path.open("w", newline="") as handle:
+        csv.writer(handle).writerows(source_rows)
+    return path
+
+
+def _first_target(*, unit="%", target=1, interval=1):
+    return {"mode": "first_reaches_strain", "target": target, "unit": unit, "interval": interval}
+
+
+def test_explicit_stress_uses_measured_target_row_in_original_declared_units(tmp_path):
+    from sciplot_core.semantic_sources.stress_relaxation_transform import resolve_stress_relaxation_transform
+
+    percent = _measured_strain_source(tmp_path / "percent.csv")
+    fraction = _measured_strain_source(tmp_path / "fraction.csv", strain_unit="fraction", sign=-1)
+    before = [path.read_bytes() for path in (percent, fraction)]
+    measured = resolve_stress_relaxation_transform(percent, xscale="linear", normalization=_first_target(unit="fraction", target=.01))
+    signed = resolve_stress_relaxation_transform(fraction, xscale="linear", normalization=_first_target(target=-1))
+    default = resolve_stress_relaxation_transform(percent, xscale="linear")
+    s, negative, old = measured.series[0], signed.series[0], default.series[0]
+    assert [path.read_bytes() for path in (percent, fraction)] == before
+    assert s.points == negative.points == ((5, 1), (6, .8), (7, .6), (8, .4), (9, .25))
+    assert old.points[:2] == ((1, 1), (2, .8)) and old.diagnostics["normalization_baseline_value"] == 1000
+    for item, strain, unit in ((s, 1, "%"), (negative, -0.01, "fraction")):
+        evidence = item.relaxation_measurement
+        assert evidence.origin_s == 5 and evidence.time_reference == "first_measured_strain_target"
+        assert evidence.anchor_index == 0 and evidence.display_indices == (0, 1, 2, 3, 4)
+        points = evidence.points
+        assert [point.row_index for point in points] == [11, 12, 13, 14, 15]
+        assert [point.adjacent_to_previous for point in points] == [False, True, True, True, True]
+        assert points[0].source_stress == 100 and points[0].source_strain == strain
+        assert item.diagnostics["source_control_unit"] == unit
+        assert item.diagnostics["source_x_column_index"] == 2 and item.diagnostics["source_y_column_index"] == 4
+    anchor = measured.contract.to_payload()["anchor"]["selections"][0]
+    assert anchor["source_row_index"] == 11 and anchor["response_value"] == 100
+    assert anchor["selector"] == "first_measured_strain_target_response"
+
+
+def test_stress_explicit_target_refuses_unobserved_anchor_and_marks_post_anchor_gaps(tmp_path):
+    from sciplot_core.semantic_sources.stress_relaxation_transform import resolve_stress_relaxation_transform
+
+    source = _measured_strain_source(tmp_path / "synthetic.csv")
+    cases = [
+        (source, _first_target(interval=2), "declared interval"),
+        (source, _first_target(target=2), "not reached"),
+        (_measured_strain_source(tmp_path / "started-over.csv", values=[1.2] * 9), _first_target(), "starts beyond"),
+        (_measured_strain_source(tmp_path / "missing-stress.csv",
+                                 response=[1000, 800, 600, 400, None, 80, 60, 40, 25]), _first_target(), "matching stress"),
+        (_measured_strain_source(tmp_path / "zero-stress.csv",
+                                 response=[1000, 800, 600, 400, 0, 80, 60, 40, 25]), _first_target(), "stress is zero"),
+    ]
+    for original, protocol, reason in cases:
+        with pytest.raises(ValueError, match=reason):
+            resolve_stress_relaxation_transform(original, xscale="linear", normalization=protocol)
+    post_start = _measured_strain_source(tmp_path / "later-gap.csv",
+                                         response=[1000, 800, 600, 400, 100, 80, None, 40, 25])
+    series = resolve_stress_relaxation_transform(post_start, xscale="linear", normalization=_first_target()).series[0]
+    assert [(point.row_index, point.adjacent_to_previous) for point in series.relaxation_measurement.points] == [
+        (11, False), (12, True), (14, False), (15, True)]
+
+
+def test_paired_stress_pre_display_measurement_keeps_exact_zero_and_pair_selection(tmp_path):
+    from sciplot_core.semantic_sources.stress_relaxation_transform import resolve_stress_relaxation_transform
+
+    source = tmp_path / "paired.csv"
+    source.write_text("Alpha|t_s,Alpha|sigma_over_sigma0,Beta|t_s,Beta|sigma_over_sigma0\n"
+                      "0,1,0,1\n1,.51,1,.31\n2,.4,2,.2\n3,.3,3,.15\n4,.2,,\n")
+    logarithmic = resolve_stress_relaxation_transform(source, xscale="log", sample_indices=[1, 0])
+    linear = resolve_stress_relaxation_transform(source, xscale="linear", sample_indices=[1, 0])
+    assert [s.sample for s in logarithmic.series] == ["Beta", "Alpha"]
+    for log, lin in zip(logarithmic.series, linear.series, strict=True):
+        actual, unprojected = log.relaxation_measurement, lin.relaxation_measurement
+        assert actual.points == unprojected.points and actual.time_reference == "supplied_clock_zero"
+        assert actual.origin_s == 0 and actual.anchor_index is None
+        assert actual.points[0].row_index == 1 and actual.points[0].time_s == 0
+        assert actual.display_indices == tuple(range(1, len(unprojected.points)))
+        assert log.points == lin.points[1:] and len(lin.points) == len(unprojected.points)
+    with pytest.raises(ValueError, match="cannot take a new strain baseline"):
+        resolve_stress_relaxation_transform(source, xscale="linear", normalization=_first_target())
+
+
+@pytest.mark.comprehensive
+def test_explicit_stress_public_task_freezes_measured_anchor_and_native_pdf(tmp_path, capfd):
+    import csv
+    from hashlib import sha256
+    import pymupdf
+
+    from sciplot_core.cli import main
+
+    source = _measured_strain_source(tmp_path / "instrument.csv")
+    before = sha256(source.read_bytes()).hexdigest()
+    protocol = _first_target()
+    request = tmp_path / "command.json"
+    request.write_text(json.dumps({"version": 1, "action": "create", "source": str(source),
+                                   "rule_id": "rheology_stress_relaxation", "xscale": "linear",
+                                   "normalization": protocol, "out": str(tmp_path / "published")}))
+    status = main(["task", "start", "--request", str(request), "--task-dir", str(tmp_path / "task"), "--json"])
+    receipt = capfd.readouterr()
+    assert status == 0, receipt.out + receipt.err
+    result = json.loads(receipt.out)
+    assert result["status"] == "complete"
+    assert sha256(source.read_bytes()).hexdigest() == before
+    raw_plan = json.loads((tmp_path / "task" / "plan.json").read_text())
+    assert raw_plan["source_options"]["normalization"] == protocol
+    published = result["next_step"]["publication"]
+    pdf = next(item for item in published["figures"][0]["exports"] if item["format"] == "pdf")
+    with pymupdf.open(pdf["path"]) as document:
+        page = document[0]
+        assert len(page.get_drawings()) >= 8 and "Time (s)" in page.get_text() and not page.get_images()
+    projected = Path(published["manifest"]).parent / "studio" / "processed" / "instrument_stress_relaxation_curve.csv"
+    with projected.open() as handle:
+        values = list(csv.reader(handle))
+    assert tuple(map(float, values[3][:2])) == (5.0, 1.0)
+    assert tuple(map(float, values[-1][:2])) == (9.0, .25)

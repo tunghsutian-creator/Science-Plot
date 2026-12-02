@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 
-_ORDINARY_KEYS = frozenset({"sheet", "xscale", "summary_statistic", "replicate_summary_disclosure", "performance_selection"})
+_ORDINARY_KEYS = frozenset({"sheet", "xscale", "normalization", "summary_statistic", "replicate_summary_disclosure", "performance_selection"})
 _CATEGORICAL_KEYS = frozenset({"categorical_binding", "missing_values", "render_options", "summary_statistic", "replicate_summary_disclosure"})
 SOURCE_OPTION_KEYS = _ORDINARY_KEYS | _CATEGORICAL_KEYS
 
@@ -30,6 +30,12 @@ def validate_source_options(source: Path, request: dict[str, Any], *, rule_id: s
         options["performance_selection"] = parse_performance_selection(options["performance_selection"])
     if "xscale" in options and (rule_id != "rheology_stress_relaxation" or options["xscale"] not in ("log", "linear")):
         raise ValueError("Explicit xscale is supported only for stress-relaxation log/linear time.")
+    if "normalization" in options:
+        from sciplot_core.semantic_sources.stress_relaxation_protocol import normalization_protocol
+
+        if rule_id != "rheology_stress_relaxation":
+            raise ValueError("Measured strain-target normalization applies only to stress relaxation.")
+        options["normalization"] = normalization_protocol(options["normalization"])
     if "summary_statistic" in options:
         summary = options["summary_statistic"]
         if rule_id != "impact_metric" or not (

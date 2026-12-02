@@ -9,6 +9,27 @@ from typing import Any
 
 
 @dataclass(frozen=True)
+class StressRelaxationObservation:
+    row_index: int | None
+    time_s: float
+    normalized_stress: float
+    source_stress: float | None
+    source_strain: float | None
+    adjacent_to_previous: bool
+
+
+@dataclass(frozen=True)
+class StressRelaxationMeasurement:
+    """Observed science before display filtering; times retain the source clock."""
+
+    points: tuple[StressRelaxationObservation, ...]
+    origin_s: float
+    time_reference: str
+    display_indices: tuple[int, ...]
+    anchor_index: int | None
+
+
+@dataclass(frozen=True)
 class CurveSeriesPayload:
     sample: str
     x_label: str
@@ -17,6 +38,7 @@ class CurveSeriesPayload:
     y_unit: str
     points: tuple[tuple[float, float], ...]
     diagnostics: Mapping[str, Any] | None = None
+    relaxation_measurement: StressRelaxationMeasurement | None = None
 
 
 @dataclass(frozen=True)

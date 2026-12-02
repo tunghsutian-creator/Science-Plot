@@ -547,6 +547,18 @@ zero-time pair. A supplied (0,1) therefore appears as (0,1) on linear but is not
 visible on log. The original SHA-bound source still contains the complete arrays;
 the active log table does not claim to contain its excluded zero row.
 
+To use the measured stress on the first original row that reaches a strain
+target, add this option to a JSON create request for
+rheology_stress_relaxation and use task start:
+{"normalization":{"mode":"first_reaches_strain","target":1,"unit":"%","interval":1}}.
+Use the observed 1-based instrument interval, and supply result explicitly if
+the test has multiple results. The optional protocol only applies to an
+instrument table with both strain and stress. It does not re-normalize
+pre-normalized data. Source units must explicitly be % or fraction, and the
+signed target and time of the measured anchor are recorded. A missing stress
+value on the first target row is not substituted by the next ratio point.
+Already saved and default interval-boundary work keep their original policy.
+
 The ordinary stress template does not add a user-requested `1/e` reference or
 sample annotation automatically. Continue the returned saved project through the
 existing reviewed annotation task; no mathematical CSV is needed. Read the

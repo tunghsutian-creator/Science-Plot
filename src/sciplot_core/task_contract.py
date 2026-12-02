@@ -9,7 +9,7 @@ from sciplot_core.task_choice_schema import annotation_response_schema, column_m
 from sciplot_core.task_errors import TaskControlError as TaskControlError
 
 _FIELDS = {
-    "create": {"source", "worksheet", "rule_id", "template", "out", "profile", "choose_columns", "mapping", "xscale", "curve_display", "summary_statistic", "missing_values"},
+    "create": {"source", "worksheet", "rule_id", "template", "out", "profile", "choose_columns", "mapping", "xscale", "normalization", "curve_display", "summary_statistic", "missing_values"},
     "edit": {"project", "figure_id", "expected_document_sha256", "operations", "export"},
     "export": {"project"},
     "update_source": {"project", "source", "worksheet", "choose_columns"},
@@ -47,11 +47,13 @@ def task_request_schema(*, selected_formats: bool = True) -> dict[str, Any]:
             }
             properties["operations"] = annotation_operation_capabilities()["operations_schema"]
         if action == "create":
+            from sciplot_core.semantic_sources.stress_relaxation_protocol import normalization_protocol_schema
             from sciplot_core.task_scientific_presentation import presentation_requirement_properties
 
             properties.update(presentation_requirement_properties())
             properties["missing_values"] = {"enum": ["exclude"], "description": "Explicit scientific instruction to exclude missing replicates and disclose valid n; never fills cells."}
             properties["mapping"] = initial_mapping_schema()
+            properties["normalization"] = normalization_protocol_schema()
             properties["xscale"] = {"enum": ["log", "linear"],
                 "description": "Explicit stress-relaxation time display; normalization uses the original source before domain projection."}
         variant: dict[str, Any] = {
@@ -61,6 +63,7 @@ def task_request_schema(*, selected_formats: bool = True) -> dict[str, Any]:
         }
         if action == "create":
             variant["dependentSchemas"] = {"mapping": {"required": ["rule_id"], "not": {"required": ["profile"]}},
+                "normalization": {"required": ["rule_id"], "properties": {"rule_id": {"const": "rheology_stress_relaxation"}}},
                 "missing_values": {"required": ["summary_statistic"], "properties": {"summary_statistic": {"const": "mean_sample_sd_n"}}}}
         variants.append(variant)
     from sciplot_core.task_semantic_contract import semantic_request_schema
@@ -173,7 +176,7 @@ def validate_task_request(value: dict[str, Any]) -> dict[str, Any]:
         unsupported = sorted(set(value) - allowed)
         raise TaskControlError("invalid_task_fields", f"{action} 请求缺少字段：{missing}；不支持字段：{unsupported}。"
                                f"允许字段：{sorted(allowed)}。保留其他合法字段（如 out）。")
-    for key in (_FIELDS[action] | {"task_dir"}) & set(value) - {"operations", "export", "choose_columns", "mapping"}:
+    for key in (_FIELDS[action] | {"task_dir"}) & set(value) - {"operations", "export", "choose_columns", "mapping", "normalization"}:
         if not isinstance(value[key], str) or not value[key].strip():
             raise TaskControlError("invalid_task_field", f"{key} 必须是非空字符串。")
     if action == "edit":
@@ -197,6 +200,15 @@ def validate_task_request(value: dict[str, Any]) -> dict[str, Any]:
         raise TaskControlError("invalid_missing_values_policy", "missing_values=exclude requires an explicit mean_sample_sd_n replicate summary.")
     if "xscale" in value and value["xscale"] not in {"log", "linear"}:
         raise TaskControlError("invalid_source_option", "xscale must be log or linear.")
+    if "normalization" in value:
+        from sciplot_core.semantic_sources.stress_relaxation_protocol import normalization_protocol
+
+        try:
+            if value.get("rule_id") != "rheology_stress_relaxation":
+                raise ValueError("Measured strain-target normalization requires the explicit stress-relaxation rule.")
+            normalization_protocol(value["normalization"])
+        except ValueError as exc:
+            raise TaskControlError("invalid_source_option", str(exc)) from exc
     if "mapping" in value:
         from jsonschema import Draft202012Validator
 
