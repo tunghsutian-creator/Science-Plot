@@ -261,3 +261,86 @@ def test_stacked_ftir_publishes_science_and_native_display_coordinates(tmp_path,
     assert plotted["narrow", "B"] == pytest.approx([71.952, 74.952, 72.952])
     assert plotted["narrow", "A"] == plotted["wide", "A"]
     assert plotted["narrow", "B"] == plotted["wide", "B"]
+
+
+@pytest.mark.comprehensive
+def test_pchip_publication_separates_audited_native_coordinates_from_measurements(tmp_path, capsys):
+    import ast
+    import math
+
+    from sciplot_core.plot_backends.native_primitives import display_dataset_name
+
+    def cli(*args):
+        status = main([*map(str, args), "--json"])
+        result = json.loads(capsys.readouterr().out)
+        assert status == 0, result
+        return result
+
+    source = tmp_path / "pchip.csv"
+    source.write_text("Temperature,Heat Flow\nC,W/g\nSample P,Sample P\n"
+                      "51,0.01\n61,0.12\n66,0.03\n75,\n81,-0.02\n89,0.05\n")
+    source_sha = _sha(source)
+    project = tmp_path / "pchip.sciplot"
+    figure = cli("task", "create", source, "--x", "temperature", "--y", "heat_flow", "--interpolation", "pchip",
+                 "--interpolation-subdivisions", 4, "--project-file", project, "--task-dir", tmp_path / "task")["result"]
+    pid = figure["plot_id"]
+    source.unlink()
+    info = cli("plot", "open", project, "--figure", pid, "--direct")
+    token = tmp_path / "token.json"
+    token.write_text(json.dumps(info["revision_token"]))
+    native = cli("plot", "export", project, "--plot-id", pid, "--revision", 0, "--revision-token", token,
+                 "--editable-vsz", "--output-dir", tmp_path / "native", "--direct")
+    scientific = cli("plot", "export", project, "--plot-id", pid, "--revision", 0, "--revision-token", token,
+                     "--plotted-csv", "--output-dir", tmp_path / "scientific", "--direct")
+    original, = scientific["exports"]
+    assert original["row_count"] == 6 and original["layers"][0]["display_curve"] is True
+    native_file, = (Path(item["path"]) for item in native["exports"])
+    diagram = ast.parse(native_file.read_text())
+    native_arrays, painted_data = {}, set()
+    for statement in diagram.body:
+        call = getattr(statement, "value", None)
+        if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Name):
+            continue
+        if call.func.id == "ImportString":
+            column = call.args[0].value.removesuffix("(numeric)")
+            if column.startswith("display_"):
+                native_arrays[column] = [float(x) for x in call.args[1].value.split()]
+        if (call.func.id == "Set" and call.args[0].value in {"xData", "yData"}
+                and isinstance(call.args[1], ast.Constant)):
+            painted_data.add(call.args[1].value)
+
+    ops = [{"op": "create_page", "name": "PCHIP", "rows": 1, "columns": 1, "width_mm": 120, "height_mm": 100},
+           {"op": "add_figure", "id": "scan", "plot_id": pid, "row": 0, "column": 0}]
+    cli("compose", "archive-apply", project, "--page", "main", "--operations", json.dumps(ops))
+    before = _sha(project)
+    receipt = cli("compose", "archive-export-source-data", project, "--page", "main", "--expected-revision", 0,
+                  "--out", tmp_path / "submission")
+    assert _sha(project) == before
+    assert _sha(Path(receipt["pdf"])) == receipt["pdf_sha256"]
+    with Path(receipt["source_data"]).open(newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    assert len(rows) == 42 == receipt["data_rows"]
+    assert {r["pdf_sha256"] for r in rows} == {receipt["pdf_sha256"]}
+    assert {r["scientific_hash"] for r in rows} == {figure["scientific_hash"]}
+    measured = [r for r in rows if r["record"] == "coordinate"]
+    assert len(measured) == 12 and {r["source_sha256"] for r in measured} == {source_sha}
+    y = [r for r in measured if r["quantity"] == "y"]
+    assert [r["raw_value"] for r in y] == [r["mapped_value"] for r in y] == ["0.01","0.12","0.03","","-0.02","0.05"]
+    assert [r["row_0"] for r in y] == ["3","4","5","6","7","8"]
+    assert all(r["plotted_value"] == "" and r["display_point_index"] == "" and r["display_policy"] == "pchip" for r in measured)
+    displayed = [r for r in rows if r["record"] == "display_coordinate"]
+    assert all(not r[key] for r in displayed for key in ("raw_value", "raw_unit", "row_0", "column_0",
+                                                         "point_index", "source_sha256", "mapped_value", "mapped_unit"))
+    mark, = {r["mark_id"] for r in displayed}
+    for axis, unit in (("x", "C"), ("y", "W/g")):
+        chosen = [r for r in displayed if r["quantity"] == axis]
+        column = display_dataset_name(mark, axis)
+        assert column in painted_data and len(chosen) == 15
+        coords = native_arrays[column]
+        assert [int(r["display_point_index"]) for r in chosen] == list(range(15))
+        assert {r["plotted_unit"] for r in chosen} == {unit}
+        assert [float(r["plotted_value"]) if r["plotted_value"] else None for r in chosen] == [
+            None if math.isnan(value) else value for value in coords]
+        assert all(json.loads(r["operation"])["boundary"] == "preserve_gaps" for r in chosen)
+    gap, = [r for r in displayed if r["quantity"] == "y" and not r["plotted_value"]]
+    assert gap["display_point_index"] == "9" and "Display gap" in gap["notes"]

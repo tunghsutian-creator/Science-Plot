@@ -21,10 +21,10 @@ from .errors import AssemblyError
 FIELDS = ("project_id page_id page_revision pdf_sha256 panel_id panel_label plot_id plot_revision "
           "scientific_hash layer_id series_label sample condition record quantity point_index source_sha256 "
           "sheet row_0 column_0 source_label raw_value raw_unit mapped_value mapped_unit plotted_value plotted_unit display_policy statistic_value statistic_unit "
-          "operation citation_doi notes").split()
+          "operation citation_doi notes mark_id display_point_index").split()
 
 
-def _curve_rows(trace: dict, stack: dict | None) -> Iterator[dict]:
+def _curve_rows(trace: dict, stack: dict | None, interpolated: bool) -> Iterator[dict]:
     tts = trace.get("prepared_tts")
     if tts:
         yield {"record": "supplied_plan", "quantity": tts["role"], "source_sha256": tts["plan"]["sha256"],
@@ -45,19 +45,21 @@ def _curve_rows(trace: dict, stack: dict | None) -> Iterator[dict]:
             raw, mapped = origin["original"], origin["mapped"]
             value = point["original"][axis]
             mapped_value = point["mapped"][axis]
-            plotted_value = mapped_value if stack is None else stack[axis][point["point_index"]]
+            plotted_value = mapped_value if stack is None else stack["curve"][axis][point["point_index"]]
             notes = []
             if value["value"] is None:
                 notes.append("Missing source value.")
             if stack is not None and axis == "y":
                 notes.append("Display-only baseline and vertical offset; mapped_value retains the scientific response.")
+            if interpolated:
+                notes.append("Scientific point; interpolated line coordinates are listed separately.")
             yield {**common, "record": "coordinate", "quantity": axis, "source_sha256": raw["sha256"],
                    "sheet": raw["table_selection"]["sheet"], "row_0": value["row_index"],
                    "column_0": raw["column_index"], "source_label": raw["column_label"],
                    "raw_value": value["value"], "raw_unit": raw["unit"],
                    "mapped_value": mapped_value, "mapped_unit": mapped["unit"],
-                   "plotted_value": plotted_value, "plotted_unit": mapped["unit"],
-                   "display_policy": stack["policy"] if stack is not None else None,
+                   **({} if interpolated else {"plotted_value": plotted_value, "plotted_unit": mapped["unit"]}),
+                   "display_policy": stack["stack"] if stack is not None else "pchip" if interpolated else None,
                    "operation": json.dumps(mapped["transforms"], ensure_ascii=False),
                    "notes": " ".join(notes)}
         if point.get("temperature_C") is not None:
@@ -67,6 +69,20 @@ def _curve_rows(trace: dict, stack: dict | None) -> Iterator[dict]:
             yield {**common, "record": "supplied_uncertainty", "quantity": "y_error",
                    "plotted_value": point["supplied_y_error"], "plotted_unit": trace["coordinates"]["y"]["mapped"]["unit"],
                    "notes": "Supplied symmetric uncertainty; not inferred to be SD."}
+
+
+def _interpolated_rows(context: dict, projection: dict) -> Iterator[dict]:
+    settings = projection["interpolation"]
+    operation = json.dumps(settings, ensure_ascii=False)
+    common = {**context, "record": "display_coordinate", "mark_id": projection["mark_id"],
+              "display_policy": settings["method"], "operation": operation}
+    curve = projection["curve"]
+    for index, point in enumerate(zip(curve["x"], curve["y"], strict=True)):
+        gap = None in point
+        for axis, value in zip(("x", "y"), point, strict=True):
+            yield {**common, "quantity": axis, "display_point_index": index, "plotted_value": value,
+                   "plotted_unit": projection["units"][axis],
+                   "notes": "Display gap; not an observation." if gap else "Display coordinate; not an observation."}
 
 
 def _replicate_rows(evidence: dict, group: dict) -> Iterator[dict]:
@@ -85,7 +101,7 @@ def _replicate_rows(evidence: dict, group: dict) -> Iterator[dict]:
                "operation": definition}
 
 
-def _figure_rows(session: Any, owner: Any, document: dict, stack_curves: dict) -> Iterator[dict]:
+def _figure_rows(session: Any, owner: Any, document: dict, display_curves: dict) -> Iterator[dict]:
     layers = [layer for view in figure_spec(document)["views"] for layer in view["layers"]
               if layer.get("visible", True)]
     if not layers:
@@ -110,22 +126,29 @@ def _figure_rows(session: Any, owner: Any, document: dict, stack_curves: dict) -
                        "plotted_value": value, "plotted_unit": column["unit"]}
         return
     for layer in layers:
-        stack = stack_curves.get(layer["id"])
+        curves = display_curves.get(layer["id"], ())
+        stack = next((curve for curve in curves if curve["stack"] is not None), None)
+        interpolations = [curve for curve in curves if curve["interpolation"] is not None]
+        context = {"layer_id": layer["id"], "series_label": layer["label"]}
         try:
             trace = read_curve_trace(session, owner, document, {"target": layer["id"]}, all_points=True)
         except EngineError as exc:
             if exc.reason_code != "project_file_curve_trace_unsupported":
                 raise
-            yield {"layer_id": layer["id"], "record": "missing_source_data",
-                   "display_policy": stack["policy"] if stack is not None else None,
+            yield {**context, "record": "missing_source_data",
+                   "display_policy": stack["stack"] if stack is not None else "pchip" if interpolations else None,
                    "notes": "No exact stored constituent-observation trace for this layer."}
         else:
-            for row in _curve_rows(trace, stack):
-                yield {"layer_id": layer["id"], "series_label": layer["label"], **row}
+            for row in _curve_rows(trace, stack, bool(interpolations)):
+                yield {**context, **row}
+        if interpolations:
+            sample = document["scientific"]["mappings"][layer["id"]]["sample"]
+            for projection in interpolations:
+                yield from _interpolated_rows({**context, "sample": sample}, projection)
 
 
 def _write_csv(path: Path, session: Any, document: dict, page_id: str, selected: dict, digest: str,
-               panel_labels: dict[str, str], stack_curves: dict) -> int:
+               panel_labels: dict[str, str], display_curves: dict) -> int:
     count = 0
     with path.open("x", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=FIELDS)
@@ -145,7 +168,7 @@ def _write_csv(path: Path, session: Any, document: dict, page_id: str, selected:
                 base.update(plot_id=binding["plot_id"], plot_revision=binding["revision"],
                             scientific_hash=binding["scientific_hash"])
                 owner, figure = selected[binding["plot_id"]]
-                rows = _figure_rows(session, owner, figure, stack_curves.get(panel["id"], {}))
+                rows = _figure_rows(session, owner, figure, display_curves.get(panel["id"], {}))
             for row in rows:
                 writer.writerow({**base, **row})
                 count += 1
@@ -163,13 +186,13 @@ def publish_page(session: Any, document: dict, page_id: str, selected: dict, out
         stage = Path(scratch) / "publication"
         stage.mkdir()
         pdf, data = stage / "Figure.pdf", stage / "Source Data.csv"
-        stack_curves = {}
-        result = render(str(pdf), stack_curves)
+        display_curves = {}
+        result = render(str(pdf), display_curves)
         digest = file_sha256(pdf)
         # Labels in the PDF receipt come from the solved page, including auto
         # letters and intentional blanks. Saved labels have not been resolved.
         panel_labels = {panel["id"]: panel["label"] for panel in result["panels"]}
-        count = _write_csv(data, session, document, page_id, selected, digest, panel_labels, stack_curves)
+        count = _write_csv(data, session, document, page_id, selected, digest, panel_labels, display_curves)
         data_digest = file_sha256(data)
         if not session.matches_path(session.path):
             raise AssemblyError("assembly_archive_changed", "The saved project changed while preparing its Source Data.")

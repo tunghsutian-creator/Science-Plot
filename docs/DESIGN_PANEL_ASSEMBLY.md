@@ -179,7 +179,11 @@ creates **Figure.pdf** and **Source Data.csv** together in a new folder. The CSV
 panel, plot revision, scientific hash and SHA-256 of the actual PDF. It includes only the selected page:
 ordinary measured curves give original zero-based row/column, values and units. For stacked FTIR
 curves, `mapped_value` is the unchanged scientific response and `plotted_value` is the exact native
-coordinate after the recorded display-only baseline and offset (`display_policy`); supported
+coordinate after the recorded display-only baseline and offset (`display_policy`). For PCHIP,
+`coordinate` rows retain the original and scientifically mapped values; the exact native line
+instead appears in separate `display_coordinate` rows with the mark ID and zero-based display
+index, including gaps. These rows aren't measurements and have no original row/column or source
+hash. The figure-level `--plotted-csv` export still gives the bound scientific columns. Supported
 replicate groups distinguish observations, excluded missing cells, mean, sample SD and n. Prepared TTS
 rows use the saved shifts, not a new fit. Unrecorded provenance is marked missing, never read from pixels.
 For an external panel the CSV gives its embedded asset digest and type. An optional `citation_doi` in
