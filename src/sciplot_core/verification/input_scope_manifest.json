@@ -10678,7 +10678,12 @@
         "tests/test_project_file_relaxation.py::test_portable_relaxation_offline_native_and_selected_workbench",
         "tests/test_scientific_source_pipeline.py::test_explicit_stress_public_task_freezes_measured_anchor_and_native_pdf",
         "tests/test_stress_relaxation_inspector.py::test_native_relaxation_inspector_and_offline_peers_read_the_same_sealed_curve",
-        "tests/test_stress_relaxation_metrics.py::test_live_native_linear_log_use_same_complete_measurements_without_rereading_display_csv"
+        "tests/test_stress_relaxation_metrics.py::test_live_native_linear_log_use_same_complete_measurements_without_rereading_display_csv",
+        "tests/test_project_file_handoff.py::test_cold_historical_science_exports_exact_native_formats_without_writing_archive",
+        "tests/test_project_file_reviewed_correction.py::test_reviewed_shared_source_saves_audited_overlay_without_repeating_science",
+        "tests/test_project_file_source_correction.py::test_shared_correction_reuses_exact_sealed_workbook_without_host_copy",
+        "tests/test_project_file_source_editor.py::test_existing_editor_reviews_exact_old_source_and_daily_approves_same_ticket",
+        "tests/test_project_file_summary.py::test_exact_historical_curve_observation_reopens_offline_through_cli_and_daily_mcp"
       ]
     },
     "private": {
