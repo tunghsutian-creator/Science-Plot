@@ -11,15 +11,18 @@ for each selected figure. Copy the common `project_file` and
 `expected_project_id` from those selections to the request root, alongside
 `version: 1`, `title`, and `out` (a new output directory). In each `items`
 entry, include the returned `plot_id` and `expected_revision`, a unique ASCII
-`label`, and only the wanted `formats` from `pdf`, `tiff_300`, `plotted_csv`.
+`label`, and only the wanted `formats` from `pdf`, `tiff_300`, `plotted_csv`,
+and `source_data`. The last option requires PDF and is available for supported
+named DSC/FTIR figures. It adds an original-row CSV tied to that figure's
+exact PDF, not all rows or sheets from the workbook.
 
 The items array is the paper order; exports are numbered to match. The
 checkpoint is separate from the output, project file and original locations.
-Only selected files appear in the output directory. Plotted CSVs are layer
-inputs, not original source files or the raw Source Data of an assembled page.
-The archive and originals stay unchanged. If an exact publication is missing,
-SciPlot uses the existing archive figure exporter against its sealed data,
-without needing the original paths. Repeat the same request or use
+Only requested files appear, and the complete set is installed once. Plotted
+CSVs are scientific layer inputs, not raw source files. Data-only delivery
+from verified sealed layer data does not claim a native print review. The
+archive and originals stay unchanged. Printable figures use the existing
+native exporter against sealed data, even without the original paths. Repeat the same request or use
 `task paper inspect` / `task paper resume`. Choosing a different order,
 figure or revision needs a new checkpoint and output. An intact delivery with
 advanced originals is historical, and changed delivery files are never replaced.

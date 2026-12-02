@@ -23,7 +23,9 @@ from sciplot_core.task_contract import TaskControlError
 from sciplot_core.task_paper_archive import (
     ARCHIVE_PAPER, execute_archive_paper, inspect_archive_paper, require_archive_paper_locations,
 )
-from sciplot_core.task_paper_contract import normalize_archive_paper_request, normalize_paper_request, paper_stem, paper_request_schema
+from sciplot_core.task_paper_contract import (
+    ARCHIVE_PAPER_FORMATS, normalize_archive_paper_request, normalize_paper_request, paper_stem, paper_request_schema,
+)
 from sciplot_core.task_paper_delivery import assert_sealed_item, publish_paper
 from sciplot_core.task_paper_sources import capture_selection, assert_selection_current
 from sciplot_core.task_paper_publication import capture_publication, assert_publication_current
@@ -93,8 +95,10 @@ def paper_capabilities(*, project: Path | None = None, figure_id: str | None = N
                               "output_policy": "New caller-selected directory; never replace existing output.",
                               "publication_policy": "Consume complete current sealed PDF/TIFF; never render/export for packaging.",
                               "group_start": "task paper start --group GROUP --out NEW_OUTPUT --paper-dir NEW_CHECKPOINT",
-                              "archive_selection": {"project": ".sciplot", "formats": ["pdf", "tiff_300", "plotted_csv"],
-                                                    "publication": "Ordered exact current revisions; only selected formats."}}
+                              "archive_selection": {"project": ".sciplot", "formats": list(ARCHIVE_PAPER_FORMATS),
+                                                    "publication": "Ordered exact current revisions; only selected formats.",
+                                                    "source_data": "PDF-bound raw row evidence for supported named DSC/FTIR; requires PDF.",
+                                                    "plotted_csv": "Scientific layer data; does not claim native QA for data-only output."}}
     if project is not None:
         if figure_id is None:
             raise TaskControlError("paper_figure_required", "Specify an exact registered figure_id to read its version.")

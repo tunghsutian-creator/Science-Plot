@@ -668,3 +668,154 @@ def test_archive_paper_cli_and_daily_mcp_preserve_exact_moved_figure_set(tmp_pat
     assert drift["blocker"]["reason_code"] == "paper_delivery_changed" and "result" not in drift
     assert {p.name: file_sha256(p) for p in out.iterdir()} == before
     assert all((held / figure / "figure.csv").read_bytes() == data for figure, data in originals.items())
+
+
+@pytest.mark.comprehensive
+def test_archive_paper_named_evidence_and_mixed_data_publish_once_after_aborted_stage(tmp_path, monkeypatch, capsys):
+    import csv
+    from contextlib import closing, contextmanager
+
+    import pymupdf
+    from PIL import Image
+
+    from sciplot_core.cli import main
+    from sciplot_core.delivery import native_snapshot
+    from sciplot_core.plot_engine.service import PlotService
+    from sciplot_core.task_paper_archive import prepare_project_file_handoff
+    from sciplot_core.task_papers import inspect_paper
+
+    root = tmp_path.resolve()
+    original = root / "Original scientific collection.sciplot"
+    saved = []
+    raw_hashes = {}
+    for label, rule, x, y, data in (
+        ("DSC", "dsc_curve", "temperature", "heat_flow",
+         "Temperature,Heat Flow\nC,W/g\nCooling,Cooling\n66,-0.023\n61,0.008\n61,\n53,-0.016\n"),
+        ("FTIR", "ftir_spectrum", "wavenumber", "absorbance",
+         "Wavenumber,Absorbance,Wavenumber,Absorbance\ncm^-1,a.u.,cm^-1,a.u.\nA,A,B,B\n1500,0.2,1300,0.5\n400,0.3,500,0.6\n1000,0.4,1100,0.7\n"),
+        ("Reference", "ordinary_xy", "time", "force",
+         "Time,Force\ns,N\nReference,Reference\n0,1\n1,4\n2,2\n"),
+    ):
+        file = root / (label + ".csv")
+        file.write_text(data)
+        raw_hashes[label] = file_sha256(file)
+        flags = (["--append-to", str(original), "--expected-generation", saved[-1]["generation"]]
+                 if saved else ["--project-file", str(original)])
+        if rule == "ftir_spectrum":
+            flags += ["--x-direction", "descending", "--curve-display", "raw_overlay"]
+        assert main(["task", "create", str(file), "--rule", rule, "--x", x, "--y", y, *flags,
+                     "--task-dir", str(root / f"internal {label}"), "--full", "--json"]) == 0
+        saved.append(json.loads(capsys.readouterr().out)["result"])
+        assert saved[-1]["status"] == "saved"
+        file.unlink()
+    archive = original.rename(root / "Physical archive moved.sciplot")
+    before = file_sha256(archive)
+    output, checkpoint = root / "New paper", root / "Paper checkpoint"
+    order = [("FTIR", saved[1], ["tiff_300", "source_data", "pdf", "plotted_csv"]),
+             ("Reference", saved[2], ["plotted_csv"]),
+             ("DSC", saved[0], ["pdf", "source_data"])]
+    request = {"version": 1, "title": "Frozen scientific set", "out": str(output),
+               "project_file": str(archive), "expected_project_id": saved[0]["project_id"],
+               "items": [{"plot_id": receipt["plot_id"], "expected_revision": receipt["revision_token"],
+                          "label": label, "formats": formats} for label, receipt, formats in order]}
+
+    @contextmanager
+    def observed_stage(*, abort=False):
+        copied, installed, prepared = [], [], []
+        original_copy, original_install = native_snapshot.copy_sealed_file, native_snapshot.install.install_new_delivery
+
+        def copy(source, target, expected):
+            copied.append((source, target))
+            return original_copy(source, target, expected)
+
+        def install(stage, target):
+            installed.append((stage, target))
+            return original_install(stage, target)
+
+        def prepare(service, selection, handoff, stage, *, name_for):
+            assert not output.exists(), "No partial paper or virtual paper handoff is published."
+            result = prepare_project_file_handoff(service, selection, handoff, stage, name_for=name_for)
+            prepared.append((handoff["plot_id"], stage))
+            if abort and len(prepared) == 2:
+                raise OSError("Interrupted after a real private preparation")
+            return result
+
+        with monkeypatch.context() as patch:
+            patch.setattr(native_snapshot, "copy_sealed_file", copy)
+            patch.setattr(native_snapshot.install, "install_new_delivery", install)
+            patch.setattr("sciplot_core.task_paper_archive.prepare_project_file_handoff", prepare)
+            yield copied, installed, prepared
+
+    missing_pdf = {**request, "items": [{**request["items"][0], "formats": ["source_data"]}]}
+    with pytest.raises(ValueError, match="contain"):
+        start_paper(missing_pdf, paper_dir=checkpoint)
+    assert not output.exists() and not checkpoint.exists()
+
+    with observed_stage(abort=True) as (_, installed, prepared):
+        first = start_paper(request, paper_dir=checkpoint)
+        assert first["status"] == "blocked" and not first["ready_to_use"]
+        assert not installed and len(prepared) == 2 and not prepared[0][1].exists()
+        assert not output.exists() and file_sha256(archive) == before
+
+    with observed_stage() as (copied, installed, prepared):
+        complete = resume_paper(checkpoint)
+        assert complete["status"] == "complete" and complete["ready_to_use"], complete
+        assert [plot for plot, _ in prepared] == [receipt["plot_id"] for _, receipt, _ in order]
+        stage, = {path for _, path in prepared}
+        assert installed == [(stage, output)] and not stage.exists()
+        assert all(target.parent == stage for _, target in copied), "Visual bytes never go through a throwaway installed directory."
+        assert inspect_paper(checkpoint)["result"] == complete["result"]
+    exported = complete["result"]["items"]
+    assert [item["label"] for item in exported] == [label for label, _, _ in order]
+    assert file_sha256(archive) == before
+    assert exported[1]["data_authority"] == "sealed_plot_ir"
+    assert {file.name for file in output.iterdir()} == {
+        "001_FTIR.pdf", "001_FTIR_300dpi.tiff", "001_FTIR_Source Data.csv", "001_FTIR_data_001.csv",
+        "001_FTIR_data_002.csv", "002_Reference_data_001.csv", "003_DSC.pdf", "003_DSC_Source Data.csv",
+    }
+    assert [record["format"] for record in exported[0]["exports"]] == [
+        "tiff_300", "source_data", "pdf", "plotted_csv", "plotted_csv"]
+    for item in exported:
+        for record in item["exports"]:
+            assert record["relative_path"] == Path(record["path"]).name
+            assert file_sha256(Path(record["path"])) == record["sha256"]
+        if "pdf" not in item["formats"]:
+            continue
+        pdf_record = next(record for record in item["exports"] if record["format"] == "pdf")
+        raw_record = next(record for record in item["exports"] if record["format"] == "source_data")
+        with pymupdf.open(pdf_record["path"]) as pdf:
+            assert len(pdf) == 1 and pdf[0].get_drawings() and not pdf[0].get_images()
+            assert ("Temperature" if item["label"] == "DSC" else "Wavenumber") in pdf[0].get_text()
+        with Path(raw_record["path"]).open(newline="") as csv_file:
+            rows = [row for row in csv.DictReader(csv_file) if row["record"] == "coordinate"]
+        assert len(rows) == item["data_rows"]
+        assert {row["pdf_sha256"] for row in rows} == {item["pdf_sha256"]} == {pdf_record["sha256"]}
+        assert {row["source_sha256"] for row in rows} == {raw_hashes[item["label"]]}
+        if item["label"] == "DSC":
+            values = [row["raw_value"] for row in rows if row["quantity"] == "y"]
+            assert [float(value) if value else None for value in values] == [-.023, .008, None, -.016]
+    with Image.open(output / "001_FTIR_300dpi.tiff") as tiff:
+        assert tiff.size == (708, 649) and tiff.info["dpi"] == (300.0, 300.0)
+
+    newer_output = root / "Do not publish stale"
+    publish = native_snapshot.publish_snapshot
+
+    def advance_selected_revision(stage, destination, **options):
+        token = saved[2]["revision_token"]
+        with closing(PlotService()) as service:
+            target = next(key for key, value in service.open(archive, token["plot_id"])["edit_targets"].items()
+                          if value["kind"] == "axis")
+            changed = service.intent(archive, {"mode": "apply", "plot_id": token["plot_id"],
+                "base_revision": token["revision"], "idempotency_key": "legitimate concurrent author",
+                "property": "axis.label", "target_id": target, "value": "Later axis title (s)"})
+            assert changed["saved"] and changed["revision"] == token["revision"] + 1
+        return publish(stage, destination, **options)
+
+    outputs_before = {path.name: file_sha256(path) for path in output.iterdir()}
+    with monkeypatch.context() as race:
+        race.setattr(native_snapshot, "publish_snapshot", advance_selected_revision)
+        competing = start_paper({**request, "out": str(newer_output), "items": [request["items"][1]]},
+                                paper_dir=root / "Competing revision checkpoint")
+    assert competing["blocker"]["reason_code"] == "paper_selection_changed"
+    assert not newer_output.exists() and file_sha256(archive) != before
+    assert {path.name: file_sha256(path) for path in output.iterdir()} == outputs_before

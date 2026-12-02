@@ -1,6 +1,7 @@
 """Deliver an explicit ordered set from one already-sealed standalone archive."""
 from collections.abc import Callable
 from contextlib import closing
+from functools import partial
 from pathlib import Path
 from stat import S_ISDIR
 from tempfile import TemporaryDirectory
@@ -12,12 +13,12 @@ from sciplot_core.project_lifecycle.attached_repository import AttachedProjectRe
 from sciplot_core.project_lifecycle.contracts import RevisionToken
 from sciplot_core.project_lifecycle.managed_application import managed_task_application
 from sciplot_core.project_lifecycle.project_file import ProjectFileSession
-from sciplot_core.project_lifecycle.project_file_handoff import project_file_handoff
+from sciplot_core.project_lifecycle.project_file_handoff import prepare_project_file_handoff
 from sciplot_core.project_lifecycle.project_file_summary import (
     project_file_read_session, saved_project_file_entries, saved_project_file_figure,
 )
 from sciplot_core.task_contract import TaskControlError
-from sciplot_core.task_paper_contract import paper_stem
+from sciplot_core.task_paper_contract import archive_paper_artifact_name, paper_stem
 
 ARCHIVE_PAPER = "sciplot_task_paper_archive_selection"
 _SelectedFigure = tuple[tuple[ProjectFileSession, AttachedProjectRepository, dict[str, Any]], dict[str, Any]]
@@ -108,30 +109,28 @@ def inspect_archive_paper(root: Path, state: dict[str, Any], *, current: bool | 
             "model_calls_by_sciplot": 0, "journal_acceptance_evaluated": False}
 
 
-def _stage_figures(stage: Path, work: Path, selected: list[_SelectedFigure], out: Path,
+def _stage_figures(stage: Path, selected: list[_SelectedFigure], out: Path,
                    project_id: str) -> list[dict[str, Any]]:
     results = []
     with closing(managed_task_application()) as service:
         for selection, item in selected:
-            session, _owner, _document = selection
-            stem, token = item["stem"], item["revision_token"]
-            formats = item["formats"]
-            visual = [value for value in formats if value != "plotted_csv"]
-            artifacts = {}
-            for subset in ([visual] if visual else []) + ([["plotted_csv"]] if "plotted_csv" in formats else []):
-                handoff = project_file_handoff(service, session.path,
-                    {"output_dir": str(work / f"{stem}-{subset[0]}"), "plot_id": token["plot_id"],
-                     "revision": token["revision"], "expected_project_id": project_id,
-                     "expected_revision": token, "formats": subset}, selection=selection)
-                if {record["format"] for record in handoff["exports"]} != set(subset):
-                    raise TaskControlError("paper_export_incomplete", "The archive exporter did not deliver the selected formats.")
-                for record in handoff["exports"]:
-                    source = Path(record["path"])
-                    kind = record["format"]
-                    name = stem + (".pdf" if kind == "pdf" else "_300dpi.tiff" if kind == "tiff_300" else f"_data_{source.name}")
-                    native_snapshot.copy_sealed_file(source, stage / name, record["sha256"])
-                    artifacts.setdefault(kind, []).append({**record, "path": str(out / name), "relative_path": name})
-            results.append({**item, "exports": [record for fmt in formats for record in artifacts[fmt]]})
+            stem, token, formats = item["stem"], item["revision_token"], item["formats"]
+            handoff = prepare_project_file_handoff(service, selection,
+                {"output_dir": str(out), "plot_id": token["plot_id"], "revision": token["revision"],
+                 "expected_project_id": project_id, "expected_revision": token, "formats": formats}, stage,
+                name_for=partial(archive_paper_artifact_name, stem))
+            exports = handoff["exports"]
+            kinds = [record["format"] for record in exports]
+            if (set(kinds) != set(formats) or any(kinds.count(kind) != 1 for kind in formats if kind != "plotted_csv")
+                    or any(Path(record["path"]).parent != out for record in exports)):
+                raise TaskControlError("paper_export_incomplete", "The archive exporter did not prepare the exact selected formats.")
+            result = {**item, "exports": [{**record, "relative_path": Path(record["path"]).name}
+                                          for kind in formats for record in exports if record["format"] == kind]}
+            if "source_data" in formats:
+                result.update(data_rows=handoff["data_rows"], pdf_sha256=handoff["pdf_sha256"])
+            if "data_authority" in handoff:
+                result["data_authority"] = handoff["data_authority"]
+            results.append(result)
     return results
 
 
@@ -154,14 +153,17 @@ def execute_archive_paper(root: Path, state: dict[str, Any], *, checkpoint: Call
         checkpoint()
         out.parent.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(prefix=".sciplot-paper-", dir=out.parent) as temporary:
-            work = Path(temporary)
-            candidate = work / "figures"
+            candidate = Path(temporary) / "figures"
             candidate.mkdir()
-            items = _stage_figures(candidate, work, selected, out, session.project_id)
+            items = _stage_figures(candidate, selected, out, session.project_id)
             result = {"path": str(out), "project_id": session.project_id, "project_file": str(archive), "items": items,
                       "plotted_csv_scope": "Scientific layer inputs; not original raw source files."}
 
+            assembled = {record["relative_path"]: record["sha256"] for item in items for record in item["exports"]}
+
             def freeze(files: dict[str, str]) -> None:
+                if files != assembled or len(assembled) != sum(len(item["exports"]) for item in items):
+                    raise TaskControlError("paper_export_incomplete", "The prepared delivery differs from the selected artifact list.")
                 state["publication"] = {"path": str(candidate), "directory_identity": _directory_identity(candidate),
                                         "files": files, "result": result}
                 checkpoint()
@@ -171,7 +173,6 @@ def execute_archive_paper(root: Path, state: dict[str, Any], *, checkpoint: Call
                 if not session.matches_path(archive):
                     _current(request, root)
 
-            assembled = {record["relative_path"]: record["sha256"] for item in items for record in item["exports"]}
             native_snapshot.publish_snapshot(candidate, out, assembled=assembled, freeze=freeze, validate=validate)
     state["status"] = "complete"
     checkpoint()

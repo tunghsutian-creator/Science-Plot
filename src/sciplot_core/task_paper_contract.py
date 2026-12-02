@@ -17,6 +17,9 @@ from sciplot_core.delivery.paper_stem import group_paper_stem
 from sciplot_core.task_contract import TaskControlError
 
 
+ARCHIVE_PAPER_FORMATS = ("pdf", "tiff_300", "plotted_csv", "source_data")
+
+
 def paper_request_schema() -> dict[str, Any]:
     return {"oneOf": [_paper_request_schema(current_group=False), archive_paper_request_schema()]}
 
@@ -31,7 +34,9 @@ def archive_paper_request_schema() -> dict[str, Any]:
         "items": {"type": "array", "minItems": 1, "maxItems": 32, "items": object_schema({
             "plot_id": IDENTIFIER, "label": label, "expected_revision": project_file_revision_schema(),
             "formats": {"type": "array", "minItems": 1, "uniqueItems": True,
-                        "items": {"enum": ["pdf", "tiff_300", "plotted_csv"]}},
+                        "items": {"enum": list(ARCHIVE_PAPER_FORMATS)},
+                        "if": {"contains": {"const": "source_data"}},
+                        "then": {"contains": {"const": "pdf"}}},
         }, ["plot_id", "label", "expected_revision", "formats"])},
     }, ["version", "title", "project_file", "expected_project_id", "out", "items"])
 
@@ -113,3 +118,10 @@ def paper_stem(index: int, item: dict[str, Any]) -> str:
     if "group_item_id" in item:
         return group_paper_stem(index, item["group_item_id"], item["figure_id"])
     return f"{index:03d}_{item['label']}"
+
+
+def archive_paper_artifact_name(stem: str, format: str, original_name: str = "") -> str:
+    """Publish one exact staged artifact using the selected paper stem."""
+    if format == "plotted_csv" and original_name:
+        return f"{stem}_data_{original_name}"
+    return stem + {"pdf": ".pdf", "tiff_300": "_300dpi.tiff", "source_data": "_Source Data.csv"}[format]
