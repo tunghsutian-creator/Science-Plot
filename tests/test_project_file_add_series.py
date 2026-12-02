@@ -107,7 +107,7 @@ def test_public_add_series_can_select_one_same_sheet_instrument_block(tmp_path, 
     assert accepted["selection"]["physical_region"]["test_name"] == facts[1]["test_name"]
     apply = accepted["apply_request"]
     assert apply["block_id"] == selected["block_id"]
-    schemas = {tool.name: tool.input_schema["properties"]["request"]["properties"]
+    schemas = {tool.name: tool.input_schema["properties"]["request"]["oneOf"][0]["properties"]
                for tool in tool_definitions("daily") if tool.name in {
                    "sciplot_project_file_add_series", "sciplot_project_file_replace_series_source"}}
     assert "block_id" in schemas["sciplot_project_file_add_series"]
