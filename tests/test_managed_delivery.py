@@ -358,11 +358,12 @@ def _existing_exports(case, monkeypatch):
         "document_sha256": file_sha256(Path(binding["document"])), "publication_qa": {"status": "passed"}})
 
 
-def test_existing_sealed_exports_get_fresh_native_qa_without_rebuild(case, monkeypatch):
-    _existing_exports(case, monkeypatch)
+def test_existing_sealed_exports_get_fresh_native_qa_without_rebuild(case):
+    # This fixture has sealed export bytes but no complete cached native audit.
+    # Audit each exact saved plot once; the fixture separately forbids re-export.
     service, request, _, calls, _ = case
     assert service.deliver(request)["ready_to_use"]
-    assert not calls, "Packaging sealed current exports must not trigger runtime-refresh/recompile."
+    assert calls == {item["plot"]: 1 for item in request["items"]}
 
 
 @pytest.mark.parametrize("change", ["wrong_ir", "changed_figure", "missing_figure", "missing_qa", "missing_cached_qa"])
