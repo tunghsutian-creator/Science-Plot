@@ -7,11 +7,12 @@
   "collection_audit": {
     "version": 1,
     "static_review_complete": true,
-    "nodeid_count": 10614,
-    "nodeids_sha256": "d1594eebb8e01e49eda4e1640f77c136efa39247fcb73f454e7f2153b0d15ea6",
-    "test_sources_sha256": "750ed039bd2c81c08dbe76af99d2f4c89394d4fdc6476dd498df566685989d69",
+    "nodeid_count": 10615,
+    "nodeids_sha256": "c4b599d60d3b7f57fb883854180df34c1352bf02cac3affcf86856af7204d2b7",
+    "test_sources_sha256": "b2115a35994812f6c4e62ccea838ee446f7aa4f75574047284ccbcb6121a681a",
     "test_source_count": 679,
     "candidate_nodeids": [
+      "tests/test_document_style_transfer.py::test_exact_native_data_audit_rejects_changed_inputs_before_issuing_receipt",
       "tests/test_plot_template_native.py::test_legacy_paired_template_reauthored_as_managed_preserves_data_and_styles",
       "tests/test_plot_template_creation.py::test_public_explicit_legacy_creation_is_recovery_only",
       "tests/test_ai_transport_lifecycle.py::test_actual_wire_size_bounds_are_unchanged_and_cleanup_still_runs[event]",
@@ -5933,6 +5934,10 @@
       "tests/test_macos_distribution.py::test_build_refuses_metadata_version_mismatch_before_creating_app"
     ],
     "synthetic_candidates": [
+      {
+        "nodeid": "tests/test_document_style_transfer.py::test_exact_native_data_audit_rejects_changed_inputs_before_issuing_receipt",
+        "reason": "A generated native figure and synthetic data/spec revisions exercise exact local audit receipts with actual Veusz; no private data or historical visual golden."
+      },
       {
         "nodeid": "tests/test_plot_template_native.py::test_legacy_paired_template_reauthored_as_managed_preserves_data_and_styles",
         "reason": "Real Managed renderer consumes a generated paired UV-vis CSV and explicitly reauthored bindings and styles. No original private science fixture or golden is read."

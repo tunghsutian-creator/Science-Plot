@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from hashlib import sha256
 import json
 from importlib import import_module
 from pathlib import Path
@@ -41,7 +42,10 @@ def audit_spec_data(
         raise FileNotFoundError(f"Veusz document not found: {resolved_document}")
     if not resolved_spec.is_file():
         raise FileNotFoundError(f"Veusz specification not found: {resolved_spec}")
-    spec = json.loads(resolved_spec.read_text(encoding="utf-8"))
+    spec_bytes = resolved_spec.read_bytes()
+    spec = json.loads(spec_bytes.decode("utf-8"))
+    spec_sha256 = sha256(spec_bytes).hexdigest()
+    document_sha256 = file_sha256(resolved_document)
     if not isinstance(spec, dict):
         raise ValueError(f"Expected JSON object: {resolved_spec}")
 
@@ -101,6 +105,10 @@ def audit_spec_data(
             _widgets, ordered = _iter_widgets(loaded_document)
             states, _pages = collect_page_geometry(loaded_document, import_module("veusz.document.painthelper").PaintHelper)
             layout["segmented_legend_geometry"] = collect_segmented_legend_geometry(ordered, states)
+        if file_sha256(resolved_document) != document_sha256:
+            raise ValueError("The Veusz document changed during its data audit.")
+        if file_sha256(resolved_spec) != spec_sha256:
+            raise ValueError("The Veusz specification changed during its data audit.")
         return {
             "kind": "sciplot_veusz_spec_data_audit",
             "version": 1,
@@ -110,11 +118,11 @@ def audit_spec_data(
             else "current_scientific_data",
             "document": {
                 "path": str(resolved_document),
-                "sha256": file_sha256(resolved_document),
+                "sha256": document_sha256,
             },
             "spec": {
                 "path": str(resolved_spec),
-                "sha256": file_sha256(resolved_spec),
+                "sha256": spec_sha256,
             },
             "units": inventory.units,
             "unit_count": len(inventory.units),
