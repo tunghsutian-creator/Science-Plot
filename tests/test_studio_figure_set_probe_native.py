@@ -32,3 +32,24 @@ def test_figure_set_probe_preserves_rollback_and_missing_metric_source_history(t
         assert all(child.poll() is not None for child in children)
         (tmp_path / 'figure-set-probe-workers.json').write_text(json.dumps(
             [{'pid': child.pid, 'returncode': child.returncode} for child in children], indent=2))
+
+
+@pytest.mark.parametrize(("blocker", "accepted"), [(None, True), ("", True), ([], False), ({}, False)])
+def test_full_figure_set_scope_treats_malformed_blocker_as_invalid(blocker, accepted):
+    from sciplot_core.studio_figure_set_contract import is_full_figure_set_export_scope
+
+    value = {
+        "kind": "sciplot_figure_set_export_scope",
+        "status": "full_figure_set_exact_current",
+        "scope": "full_figure_set_project_delivery",
+        "secondary_receipt_scope": "same_project_delivery",
+        "full_figure_set_delivery_complete": True,
+        "primary_figure_id": "main",
+        "supported_figure_ids": ["main"],
+        "planned_figure_ids": ["main"],
+        "blocked_figure_ids": [],
+        "available_figure_ids": ["main"],
+        "unavailable_figure_ids": [],
+        "blocker": blocker,
+    }
+    assert is_full_figure_set_export_scope(value) is accepted

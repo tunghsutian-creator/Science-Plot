@@ -87,6 +87,40 @@ def test_changed_or_missing_original_source_is_not_reported_current(source, tmp_
     assert found["matches"][0]["recorded_source_sha256"] == expected
 
 
+@pytest.mark.parametrize("after", ["unchanged", "modified", "missing", "unreadable"])
+def test_find_compares_real_semantic_receipt_and_legacy_tree_receipt(source, tmp_path, monkeypatch, after):
+    from sciplot_core.foundation.file_hashing import file_sha256
+    from sciplot_core.task_control import start_task
+
+    root = tmp_path / "history"
+    raw = file_sha256(source)
+    tree = source_tree_sha256(source)
+    record(root, "legacy", source)
+    created = start_task({"version": 1, "action": "create", "sources": [str(source)],
+                          "intent": {"x": {"quantity": "time"}, "y": {"quantity": "mass"}}},
+                         task_dir=root / "semantic")
+    assert created["status"] in {"needs_input", "blocked"}
+    if after == "modified":
+        source.write_text(source.read_text() + "550,2\n")
+    elif after == "missing":
+        source.unlink()
+    elif after == "unreadable":
+        def denied(_path):
+            raise PermissionError("source unreadable")
+        monkeypatch.setattr(discovery, "inspect_runtime_source_file", denied)
+        monkeypatch.setattr(discovery, "inspect_runtime_source_tree", denied)
+    found = discovery.find_tasks(source, tasks_root=root)
+    assert found["scan_complete"]
+    results = {Path(match["task_dir"]).name: match for match in found["matches"]}
+    expected = None if after == "unreadable" else after == "unchanged"
+    assert results["legacy"]["source_current"] is expected
+    assert results["semantic"]["source_current"] is expected
+    assert results["legacy"]["recorded_source_sha256"] == tree
+    assert results["semantic"]["recorded_source_sha256"] == raw
+    if after == "unchanged":
+        assert found["source_sha256"] == tree
+
+
 def test_directory_source_uses_the_same_tree_identity_as_creation(tmp_path):
     source = tmp_path / "data"
     source.mkdir()

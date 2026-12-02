@@ -140,9 +140,6 @@ from sciplot_core.studio_render.metric_columns import (
 from sciplot_core.studio_render.series_transforms import (
     _apply_template_series_transforms as _apply_template_series_transforms,
 )
-from sciplot_core.studio_figure_set_contract import (
-    is_primary_figure_set_export_scope as _is_primary_figure_set_export_scope,  # noqa: F401
-)
 from sciplot_core.studio_core.persistence import (
     _standalone_export_artifact_root as _standalone_export_artifact_root,
     _validate_staged_veusz_document as _validate_staged_veusz_document,
