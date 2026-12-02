@@ -62,11 +62,11 @@ def read_tts_blocks(
                 len(raw),
             )
             interval = raw.iloc[i:stop]
-            match = re.fullmatch(r"FS\s+(-?\d+(?:\.\d+)?)\s*°C", result)
+            match = re.fullmatch(r"FS\s+(-?\d+(?:[.,]\d+)?)\s*°C", result)
             block: dict[str, Any] = {
                 "source": str(path), "test": test, "result": result, "header_row": i,
                 "declared_point_count": None,
-                "nominal_temperature_C": float(match.group(1)) if match else None,
+                "nominal_temperature_C": float(match.group(1).replace(",", ".")) if match else None,
             }
             regions = None
             try:
@@ -165,6 +165,7 @@ def _read_tts_interval(
         default_x_unit="rad/s",
         metrics=_RHEOLOGY_SWEEP_METRICS[:2],
         tts_point_column=indices["pointno"],
+        tts_auxiliary_columns=tuple(indices[key] for key in ("pointno", *optional_units) if key in indices),
     )
     data_indices = sample.source_rows
     if declared_count is not None and len(data_indices) != declared_count:
@@ -179,12 +180,14 @@ def _read_tts_interval(
         )
     ):
         raise ValueError(f"Ambiguous TTS frequency or modulus columns at row {i + 1} in {path}.")
+    x_conversion = dict(sample.x_conversion or {})
+    decimal_comma = x_conversion.pop("decimal_comma")
     points: list[dict[str, Any]] = []
     for j, row in zip(data_indices, sample.rows, strict=True):
         original_cells = interval.loc[j]
         point: dict[str, Any] = {
             "source_row": j,
-            "point_no": _float(original_cells.iloc[indices["pointno"]]),
+            "point_no": _float(original_cells.iloc[indices["pointno"]], decimal_comma=decimal_comma),
             "omega_rad_s": row["x"],
             "storage_modulus_Pa": row["storage_modulus"],
             "loss_modulus_Pa": row["loss_modulus"],
@@ -199,7 +202,7 @@ def _read_tts_interval(
             ("lossfactor", "instrument_loss_factor"),
         ):
             if original in indices:
-                value = _float(original_cells.iloc[indices[original]])
+                value = _float(original_cells.iloc[indices[original]], decimal_comma=decimal_comma)
                 if value is None or not math.isfinite(value):
                     raise ValueError(
                         f"Invalid original {original} at row {j} in {path}."
@@ -227,7 +230,7 @@ def _read_tts_interval(
             for k, v in enumerate(units)
             if clean_text(v)
         },
-        "x_conversion": sample.x_conversion,
+        "x_conversion": x_conversion,
         "metric_conversions": metric_conversions,
         "points": points,
     }

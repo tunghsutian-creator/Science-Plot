@@ -10454,7 +10454,11 @@
       "tests/test_task_groups.py::test_cli_group_resume_reports_committed_work_when_overview_replace_fails",
       "tests/test_task_saved_work.py::test_standalone_saved_work_finds_bound_source_without_selecting_unrelated_figures",
       "tests/test_task_semantic_creation.py::test_ordinary_xy_keeps_exact_data_for_line_only_sparse_and_default_markers",
-      "tests/test_tensile_workbook_directory.py::test_curated_tensile_summary_does_not_substitute_yield_or_choose_duplicates"
+      "tests/test_tensile_workbook_directory.py::test_curated_tensile_summary_does_not_substitute_yield_or_choose_duplicates",
+      "tests/test_scientific_input_separators.py::test_locale_preserves_measurements_and_thousands_grouping[ftir]",
+      "tests/test_scientific_input_separators.py::test_locale_preserves_measurements_and_thousands_grouping[torque]",
+      "tests/test_scientific_input_separators.py::test_locale_preserves_measurements_and_thousands_grouping[interval]",
+      "tests/test_scientific_input_separators.py::test_tts_measured_temperature_and_torque_share_frequency_interval_locale"
     ],
     "private": [
       "tests/test_delivery_recovery_native.py::test_visible_native_style_recovery_then_normal_project_delivery",
@@ -20689,7 +20693,11 @@
       "tests/test_task_groups.py::test_cli_group_resume_reports_committed_work_when_overview_replace_fails",
       "tests/test_task_saved_work.py::test_standalone_saved_work_finds_bound_source_without_selecting_unrelated_figures",
       "tests/test_task_semantic_creation.py::test_ordinary_xy_keeps_exact_data_for_line_only_sparse_and_default_markers",
-      "tests/test_tensile_workbook_directory.py::test_curated_tensile_summary_does_not_substitute_yield_or_choose_duplicates"
+      "tests/test_tensile_workbook_directory.py::test_curated_tensile_summary_does_not_substitute_yield_or_choose_duplicates",
+      "tests/test_scientific_input_separators.py::test_locale_preserves_measurements_and_thousands_grouping[ftir]",
+      "tests/test_scientific_input_separators.py::test_locale_preserves_measurements_and_thousands_grouping[torque]",
+      "tests/test_scientific_input_separators.py::test_locale_preserves_measurements_and_thousands_grouping[interval]",
+      "tests/test_scientific_input_separators.py::test_tts_measured_temperature_and_torque_share_frequency_interval_locale"
     ],
     "comprehensive": [
       "tests/test_annotation_operations_native.py::test_initial_crop_can_be_reviewed_and_exported_without_regeneration",

@@ -11,6 +11,7 @@ from sciplot_core.foundation.text_values import clean_text as _clean_text
 from sciplot_core.foundation.text_values import token as _token
 from sciplot_core.materials_rules.unit_formatting import format_unit_label
 from sciplot_core.semantic_sources.models import CurveSeriesPayload
+from sciplot_core.semantic_sources.numeric_separators import selected_rows_use_decimal_comma
 from sciplot_core.semantic_sources.paired_curve_table_metadata import (
     explicit_header_unit as _explicit_header_unit,
     looks_like_unit as _looks_like_unit,
@@ -189,10 +190,11 @@ def _read_rheology_interval_series(
             points: list[tuple[float, float]] = []
             numeric_x_rows = 0
             candidate_rows = 0
-            for row_index in range(header_index + 1, interval_stop):
-                row = raw.iloc[row_index].tolist()
-                x_value = _float(row[x_index] if x_index < len(row) else None)
-                y_value = _float(row[y_index] if y_index < len(row) else None)
+            selected_rows = range(header_index + 1, interval_stop)
+            decimal_comma = selected_rows_use_decimal_comma(raw, rows=selected_rows, columns=(x_index, y_index))
+            for row_index in selected_rows:
+                x_value = _float(raw.iat[row_index, x_index], decimal_comma=decimal_comma)
+                y_value = _float(raw.iat[row_index, y_index], decimal_comma=decimal_comma)
                 if x_value is not None or y_value is not None:
                     candidate_rows += 1
                 if x_value is not None and math.isfinite(x_value):
