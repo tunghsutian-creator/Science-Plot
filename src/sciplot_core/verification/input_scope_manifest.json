@@ -10537,7 +10537,9 @@
       "tests/test_ordinary_xy_axis_policy.py::test_constant_axis_policy_is_relative_only_for_new_version[0.0-new_bounds2]",
       "tests/test_ordinary_xy_axis_policy.py::test_constant_axis_policy_is_relative_only_for_new_version[1e-08-new_bounds0]",
       "tests/test_ordinary_xy_axis_policy.py::test_native_ordinary_xy_flags_and_json_share_zoom_and_preserve_source",
-      "tests/test_figure_display.py::test_legend_marker_anchors_match_native_stride_restart_and_transparency"
+      "tests/test_figure_display.py::test_legend_marker_anchors_match_native_stride_restart_and_transparency",
+      "tests/test_explicit_ordinary_creation.py::test_ordinary_cli_and_daily_mcp_share_explicit_archive_separate_from_delivery",
+      "tests/test_explicit_ordinary_creation.py::test_raw_file_target_without_xy_preserves_path_and_requests_coordinates"
     ],
     "private": [
       "tests/test_delivery_recovery_native.py::test_visible_native_style_recovery_then_normal_project_delivery",
@@ -20837,7 +20839,8 @@
       "tests/test_figure_display.py::test_legend_observes_projected_runs_without_inventing_bridges_or_dropping_visible_segments[points1-samples1]",
       "tests/test_ordinary_xy_axis_policy.py::test_constant_axis_policy_is_relative_only_for_new_version[-1e-08-new_bounds1]",
       "tests/test_ordinary_xy_axis_policy.py::test_constant_axis_policy_is_relative_only_for_new_version[0.0-new_bounds2]",
-      "tests/test_ordinary_xy_axis_policy.py::test_constant_axis_policy_is_relative_only_for_new_version[1e-08-new_bounds0]"
+      "tests/test_ordinary_xy_axis_policy.py::test_constant_axis_policy_is_relative_only_for_new_version[1e-08-new_bounds0]",
+      "tests/test_explicit_ordinary_creation.py::test_raw_file_target_without_xy_preserves_path_and_requests_coordinates"
     ],
     "comprehensive": [
       "tests/test_annotation_operations_native.py::test_initial_crop_can_be_reviewed_and_exported_without_regeneration",
@@ -21408,7 +21411,8 @@
       "tests/test_archive_publication_source_data.py::test_pchip_publication_separates_audited_native_coordinates_from_measurements",
       "tests/test_figure_display.py::test_native_ordinary_legend_avoids_the_displayed_pchip_curve",
       "tests/test_ordinary_xy_axis_policy.py::test_native_ordinary_xy_flags_and_json_share_zoom_and_preserve_source",
-      "tests/test_figure_display.py::test_legend_marker_anchors_match_native_stride_restart_and_transparency"
+      "tests/test_figure_display.py::test_legend_marker_anchors_match_native_stride_restart_and_transparency",
+      "tests/test_explicit_ordinary_creation.py::test_ordinary_cli_and_daily_mcp_share_explicit_archive_separate_from_delivery"
     ]
   },
   "private_failure_responsibilities": [
