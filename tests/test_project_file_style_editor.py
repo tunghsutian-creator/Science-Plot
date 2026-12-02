@@ -137,7 +137,11 @@ def test_catalogue_style_cohort_reviews_native_images_then_exports_exact_mixed_s
     from sciplot_core.panel_assembly.service import compose
     from sciplot_core.plot_editor import PlotEditor
     from sciplot_core.plot_editor_catalog import CatalogDialog
+    from sciplot_core.plot_editor_dialogs import archive_review_image
     from sciplot_core.plot_editor_style_cohort import CohortReview
+    from sciplot_core.plot_backends.managed import ManagedVeuszCompiler
+    from sciplot_core.project_lifecycle import project_file_style_cohort as cohort_owner
+    from sciplot_core.project_lifecycle.errors import EngineError
     from sciplot_core.plot_engine.measured_curve_style import supported_curve_styles
     from sciplot_core.plot_engine.service import PlotService
 
@@ -172,6 +176,16 @@ def test_catalogue_style_cohort_reviews_native_images_then_exports_exact_mixed_s
     window.show()
     [entry] = [button for button in window.findChildren(QtWidgets.QPushButton) if button.text() == "管理项目图目录…"]
     save_count, errors, perceived = [], [], []
+    observed = []
+    cohort = cohort_owner.project_file_style_cohort
+
+    def capture(*args, **kwargs):
+        result = cohort(*args, **kwargs)
+        if result["status"] == "needs_review":
+            observed.append(result["apply_request"])
+        return result
+
+    monkeypatch.setattr(cohort_owner, "project_file_style_cohort", capture)
     real_save = ProjectFileSession.save
 
     def lose_reply(session, **kwargs):
@@ -181,8 +195,8 @@ def test_catalogue_style_cohort_reviews_native_images_then_exports_exact_mixed_s
 
     monkeypatch.setattr(ProjectFileSession, "save", lose_reply)
 
-    def click(widget, *, modifiers=QtCore.Qt.KeyboardModifier.NoModifier, at=QtCore.QPoint()):
-        QtTest.QTest.mouseClick(widget, QtCore.Qt.MouseButton.LeftButton, modifiers, at)
+    def click(widget, *, modifiers=QtCore.Qt.KeyboardModifier.NoModifier, at=None):
+        QtTest.QTest.mouseClick(widget, QtCore.Qt.MouseButton.LeftButton, modifiers, at or QtCore.QPoint())
 
     def callback(action):
         def run():
@@ -201,8 +215,18 @@ def test_catalogue_style_cohort_reviews_native_images_then_exports_exact_mixed_s
         assert not dialog.save.isEnabled()
         for index in range(dialog.choices.count()):
             dialog.choices.setCurrentIndex(index)
-            if index == 0:  # First request is produced by the initial display, not a second rendering.
-                assert dialog.before.pixmap() is not None and not dialog.before.pixmap().isNull()
+            if index == 0:
+                def forbid_repeat(*_args, **_kwargs):
+                    pytest.fail("The existing selected native review must not render twice.")
+
+                with monkeypatch.context() as gate:
+                    gate.setattr(ManagedVeuszCompiler, "compile_ir", forbid_repeat)
+                    retained = cohort(archive, {"mode": "preview", "approval": observed[-1],
+                                                "plot_id": dialog.choices.currentData()})
+                for pane, file in ((dialog.before, retained["before_preview"]), (dialog.after, retained["preview"])):
+                    exact = archive_review_image(file).scaled(
+                        425, 330, QtCore.Qt.AspectRatioMode.KeepAspectRatio, QtCore.Qt.TransformationMode.SmoothTransformation)
+                    assert not pane.pixmap().isNull() and pane.pixmap().toImage() == exact.toImage()
             assert all(pane.pixmap() is not None and not pane.pixmap().isNull() for pane in (dialog.before, dialog.after))
             assert dialog.before.pixmap().toImage() != dialog.after.pixmap().toImage()
             assert "数据点颜色" in dialog.detail.toPlainText() and "E0" in dialog.detail.toPlainText()
@@ -228,6 +252,9 @@ def test_catalogue_style_cohort_reviews_native_images_then_exports_exact_mixed_s
         callback(lambda review_widget: review(review_widget, accept=False))
         click(dialog.style_review)
         assert "已取消" in dialog.feedback.text() and archive.read_bytes() == original and not save_count
+        with pytest.raises(EngineError) as gone:
+            cohort(archive, {"mode": "preview", "approval": observed[-1], "plot_id": ids["dsc"]})
+        assert gone.value.repair["action"] == "review_again"
         callback(lambda review_widget: review(review_widget, accept=True))
         click(dialog.style_review)
 

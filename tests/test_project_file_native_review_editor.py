@@ -124,6 +124,8 @@ def test_native_typed_review_dismiss_expiry_and_restore_with_official_lookup(tmp
                 assert archive.read_bytes() == original_bytes and _state(archive)[0] == sequence
                 assert draft.pending.count() == 1 and draft.review.isEnabled()
                 assert editor.archive_request is None
+            if action == "dismiss":
+                refuse_discarded(plans["typed"][-1]["apply_request"], "intent", original_bytes)
             if action == "expire":
                 assert "预览已失效" in draft.message.text() and "重新核对" in draft.message.text()
             if action == "save":
