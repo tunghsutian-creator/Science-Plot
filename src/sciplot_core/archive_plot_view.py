@@ -127,6 +127,10 @@ def archive_plot_view(service: PlotService, session: ProjectFileSession, figure_
     exact_scalar_grid = any(mark["type"] == "scalar_grid" for view in spec["views"] for layer in view["layers"]
                             for mark in layer["marks"])
     summary = _summarize(session, document)
+    from sciplot_core.panel_assembly.archive_flexural_rows import flexural_source_role
+
+    flexural = flexural_source_role(document, spec, [layer for view in spec["views"] for layer in view["layers"]
+                                                     if layer.get("visible", True)])
     return ({"project_id": session.project_id, "project_file": str(session.path), "figures": choices,
             "figure_count": len(entries),
             **{key: document[key] for key in ("plot_id", "revision", "scientific_hash", "presentation_hash")},
@@ -135,6 +139,7 @@ def archive_plot_view(service: PlotService, session: ProjectFileSession, figure_
                if key in summary},
             "axis_ticks": ticks, "domain_semantics": spec.get("domain_semantics"), "native_export_view": view,
             "supports_figure_source_data": _standalone_source_delivery(document),
+            **({"flexural_source_role": flexural} if flexural else {}),
             **({"exact_scalar_grid": True} if exact_scalar_grid else {})}, native, build["document_sha256"])
 
 
