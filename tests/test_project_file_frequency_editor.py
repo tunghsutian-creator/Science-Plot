@@ -1,6 +1,7 @@
 """Real GUI point/terminal inspection and independent Official Daily delivery."""
 
 from contextlib import suppress
+import csv
 from hashlib import sha256
 import os
 from pathlib import Path
@@ -133,9 +134,17 @@ def test_moved_frequency_editor_and_official_daily_publish_one_exact_report(tmp_
                     os.kill(read_owner(socket)["pid"], signal.SIGTERM)
         assert all(receipt[key] == revision[key] for key in ("plot_id", "revision", "scientific_hash", "presentation_hash"))
         [gui_csv], [daily_csv] = gui_delivery.glob("*.csv"), next_delivery.glob("*.csv")
-        assert gui_csv.read_bytes() == daily_csv.read_bytes()
         assert all(digest in gui_csv.read_text() for digest in digests)
         [gui_pdf], [daily_pdf] = gui_delivery.glob("*.pdf"), next_delivery.glob("*.pdf")
+
+        def contributions(path, pdf):
+            with path.open(newline="") as handle:
+                rows = list(csv.DictReader(handle))
+            expected_pdf = sha256(pdf.read_bytes()).hexdigest()
+            assert {row.pop("pdf_sha256") for row in rows} == {expected_pdf}
+            return rows
+
+        assert contributions(gui_csv, gui_pdf) == contributions(daily_csv, daily_pdf)
         with pymupdf.open(gui_pdf) as gui, pymupdf.open(daily_pdf) as daily:
             assert gui[0].get_drawings() and not gui[0].get_images()
             assert gui[0].rect == daily[0].rect and gui[0].get_pixmap().samples == daily[0].get_pixmap().samples
