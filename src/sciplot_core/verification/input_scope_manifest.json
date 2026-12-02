@@ -10073,7 +10073,9 @@
         "tests/test_measured_peak_native.py::test_old_annotation_without_peak_fields_retains_original_projection_and_placement",
         "tests/test_project_file_observed_peaks.py::test_strict_indices_do_not_join_missing_values_plateaus_or_reversed_order",
         "tests/test_project_file_peak_intent.py::test_peak_wire_contains_choice_not_user_coordinates",
-        "tests/test_project_file_peak_source_guard.py::test_peak_dependency_selects_original_version_and_source_id_not_digest_alone"
+        "tests/test_project_file_peak_source_guard.py::test_peak_dependency_selects_original_version_and_source_id_not_digest_alone",
+        "tests/test_project_file_frequency_campaign.py::test_frequency_campaign_request_is_closed_and_preserves_prior_raw_requests",
+        "tests/test_project_file_frequency_terminal.py::test_terminal_observation_matches_legacy_finite_pair_and_stable_tie"
       ],
       "comprehensive": [
         "tests/test_annotation_operations_native.py::test_initial_crop_can_be_reviewed_and_exported_without_regeneration",
@@ -10696,7 +10698,14 @@
         "tests/test_project_file_observed_peaks.py::test_public_exact_peaks_cli_mcp_never_substitutes_the_current_science",
         "tests/test_project_file_peak_editor.py::test_native_peak_editor_and_official_daily_share_one_saved_anchor",
         "tests/test_project_file_peak_intent.py::test_actual_reviewed_peak_lifecycle_preserves_native_axes_and_existing_writer",
-        "tests/test_project_file_peak_source_guard.py::test_current_peak_blocks_single_and_shared_host_or_sealed_replacement"
+        "tests/test_project_file_peak_source_guard.py::test_current_peak_blocks_single_and_shared_host_or_sealed_replacement",
+        "tests/test_frequency_selected_handoff.py::test_selected_frequency_native_delivery_keeps_exact_originals_after_relocation",
+        "tests/test_project_file_frequency_campaign.py::test_frequency_campaign_atomic_failure_and_unconfirmed_retry_without_originals",
+        "tests/test_project_file_frequency_campaign.py::test_frequency_campaign_rechecks_original_before_the_group_becomes_visible",
+        "tests/test_project_file_frequency_campaign.py::test_real_frequency_campaign_cli_projects_exact_four_figures_and_daily_same_receipt",
+        "tests/test_project_file_frequency_editor.py::test_moved_frequency_editor_and_official_daily_publish_one_exact_report",
+        "tests/test_project_file_frequency_terminal.py::test_legacy_bundled_frequency_report_current_and_historical_cli_daily",
+        "tests/test_project_file_frequency_trace.py::test_standard_frequency_curves_keep_offline_contributors_for_each_metric_and_revision"
       ]
     },
     "private": {

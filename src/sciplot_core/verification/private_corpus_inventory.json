@@ -7,10 +7,10 @@
   "collection_audit": {
     "version": 1,
     "static_review_complete": true,
-    "nodeid_count": 10854,
-    "nodeids_sha256": "cae7a538009c15538d05e62e29754866fe1c56ef3b74f45b7c3974e14905fc6d",
-    "test_sources_sha256": "7d1904f99e0458917de0a47f378f83be65ea61d8c7b2087d09622eb8586b7cf3",
-    "test_source_count": 720,
+    "nodeid_count": 10863,
+    "nodeids_sha256": "6a65ec8a369f87485b8cced31f6a6c9a282e4aafe8a71e730ed44ec083413fe7",
+    "test_sources_sha256": "67b46bf9cadb4992c008c560bff524a982a72cb39dead4e6cdc1b537bb9d0585",
+    "test_source_count": 725,
     "candidate_nodeids": [
       "tests/test_evidence_reports.py::test_directory_fixture_requires_all_declared_fixture_members",
       "tests/test_intake_review_recovery.py::test_preview_does_not_turn_numeric_measurements_into_column_names",
@@ -6175,7 +6175,16 @@
       "tests/test_project_file_peak_intent.py::test_actual_reviewed_peak_lifecycle_preserves_native_axes_and_existing_writer",
       "tests/test_project_file_peak_intent.py::test_peak_wire_contains_choice_not_user_coordinates",
       "tests/test_project_file_peak_source_guard.py::test_current_peak_blocks_single_and_shared_host_or_sealed_replacement",
-      "tests/test_project_file_peak_source_guard.py::test_peak_dependency_selects_original_version_and_source_id_not_digest_alone"
+      "tests/test_project_file_peak_source_guard.py::test_peak_dependency_selects_original_version_and_source_id_not_digest_alone",
+      "tests/test_frequency_selected_handoff.py::test_selected_frequency_native_delivery_keeps_exact_originals_after_relocation",
+      "tests/test_project_file_frequency_campaign.py::test_frequency_campaign_atomic_failure_and_unconfirmed_retry_without_originals",
+      "tests/test_project_file_frequency_campaign.py::test_frequency_campaign_rechecks_original_before_the_group_becomes_visible",
+      "tests/test_project_file_frequency_campaign.py::test_frequency_campaign_request_is_closed_and_preserves_prior_raw_requests",
+      "tests/test_project_file_frequency_campaign.py::test_real_frequency_campaign_cli_projects_exact_four_figures_and_daily_same_receipt",
+      "tests/test_project_file_frequency_editor.py::test_moved_frequency_editor_and_official_daily_publish_one_exact_report",
+      "tests/test_project_file_frequency_terminal.py::test_legacy_bundled_frequency_report_current_and_historical_cli_daily",
+      "tests/test_project_file_frequency_terminal.py::test_terminal_observation_matches_legacy_finite_pair_and_stable_tie",
+      "tests/test_project_file_frequency_trace.py::test_standard_frequency_curves_keep_offline_contributors_for_each_metric_and_revision"
     ],
     "synthetic_candidates": [
       {
@@ -30173,6 +30182,42 @@
       {
         "nodeid": "tests/test_project_file_peak_source_guard.py::test_peak_dependency_selects_original_version_and_source_id_not_digest_alone",
         "reason": "In-memory or synthetic original tables verify source version and physical on-disk peak guards."
+      },
+      {
+        "nodeid": "tests/test_frequency_selected_handoff.py::test_selected_frequency_native_delivery_keeps_exact_originals_after_relocation",
+        "reason": "Generated UTF-16 instrument source tests selected actual native output and original-cell disclosure."
+      },
+      {
+        "nodeid": "tests/test_project_file_frequency_campaign.py::test_frequency_campaign_atomic_failure_and_unconfirmed_retry_without_originals",
+        "reason": "Synthetic instrument cohorts verify exact metric arrays, native-free save, and atomic/recovery behavior."
+      },
+      {
+        "nodeid": "tests/test_project_file_frequency_campaign.py::test_frequency_campaign_rechecks_original_before_the_group_becomes_visible",
+        "reason": "Synthetic instrument cohorts verify exact metric arrays, native-free save, and atomic/recovery behavior."
+      },
+      {
+        "nodeid": "tests/test_project_file_frequency_campaign.py::test_frequency_campaign_request_is_closed_and_preserves_prior_raw_requests",
+        "reason": "Synthetic instrument cohorts verify exact metric arrays, native-free save, and atomic/recovery behavior."
+      },
+      {
+        "nodeid": "tests/test_project_file_frequency_campaign.py::test_real_frequency_campaign_cli_projects_exact_four_figures_and_daily_same_receipt",
+        "reason": "Synthetic instrument cohorts verify exact metric arrays, native-free save, and atomic/recovery behavior."
+      },
+      {
+        "nodeid": "tests/test_project_file_frequency_editor.py::test_moved_frequency_editor_and_official_daily_publish_one_exact_report",
+        "reason": "Generated moved archive verifies real desktop inspect and selected publication via Official Daily."
+      },
+      {
+        "nodeid": "tests/test_project_file_frequency_terminal.py::test_legacy_bundled_frequency_report_current_and_historical_cli_daily",
+        "reason": "Generated old instrument cohort and pure series verify exact endpoint and consistent tie across CLI and Official Daily."
+      },
+      {
+        "nodeid": "tests/test_project_file_frequency_terminal.py::test_terminal_observation_matches_legacy_finite_pair_and_stable_tie",
+        "reason": "Generated old instrument cohort and pure series verify exact endpoint and consistent tie across CLI and Official Daily."
+      },
+      {
+        "nodeid": "tests/test_project_file_frequency_trace.py::test_standard_frequency_curves_keep_offline_contributors_for_each_metric_and_revision",
+        "reason": "Generated instrument originals with missing and unequal x probe exact sealed trial rows for all metrics, current and historical."
       }
     ],
     "review_method": "2026-11-10: actual unfiltered collect-only confirmed 10236 unique nodes, 9740 focused and 496 comprehensive, zero test reports and unchanged Python inputs. Thirty-six added storage lifecycle and changed-runner controls use generated data only and are public-focused. Eighteen unchanged registered Python fixture helpers were adopted by original SHA; no raw or golden data was copied. All 165 private cases, 210 dependencies, 23 directory roles, 111 historical duties and remaining full/scientific access obligations are retained. Static disposition is not full execution or scientific acceptance. 2026-11-10 storage closure: actual zero-body unfiltered10342-node collection,81 additive generated public-focused cases, original tiers/private dependencies/duties retained. Synthetic host providers isolate unit paths; production has no test-environment placement exemption. Static review is not full/private scientific acceptance. 2026-11-10 CI workspace correction: original10342 full collection plus complete11-node policy-module collection gives10345, three additive generated focused allocator controls. The actual unchanged12-node staged native preflight must freshly confirm full scope before any body; no historical node, tier or scientific duty removed. 2026-11-10 callback migration closure: complete50-node collection for four consumer modules remains exact (49 original focused bodies PASS,one original comprehensive deselected). Five test doubles explicitly accept their real namespace parameter and check containment; no production code,scientific assertion,node,tier,dependency or duty change. Only current test-byte binding changes; earlier c29112-node receipt remains historical under its own SHA. 2026-11-10 public capture carrier consumer: the actual guarded child now receives build_check_spec prepared environment; dropping only the workspace carrier is explicitly refused in the same original node. Thirty unchanged module node IDs, no production guard,scientific assertion,scope classification or dependency change. Previous5299705 successful bodies and one failure remain historical,not a new-SHA pass. 2026-11-11 targeted correctness remediation: actual unfiltered 10370-node collection, zero executed bodies, 25 additive generated public-focused controls. Original private cases, dependencies, tiers, and responsibilities remain unchanged. Static test-byte binding only; no new full-suite or scientific acceptance claim. 2026-11-16: unfiltered collect-only confirmed 10372 nodes, zero bodies, two new generated public-focused worksheet controls. Existing tiers, private dependencies and scientific responsibilities unchanged. 2026-12-02 E operations audit: actual unfiltered collect-only confirmed 10616 unique nodes with two generated public-focused controls for Mac dependency constraints and archive extraction cleanup. All baseline node IDs, tiers and private dependencies remain unchanged; no release or private access claim. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 3 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 0 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 17 fixture-scoped public cases; old declarations and private data duties retained. Core plotting 2026-12-02 unfiltered collect-only: 9 synthetic public tests added; 10 nodes exclusive to retired preview removed, private declarations unchanged. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 1 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 2 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 3 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 15 fixture-scoped public cases; old declarations and private data duties retained. Retired the disconnected direct-writer stub test; equivalent no-legacy-write invariant is covered in test_cold_decision_and_reply_loss_never_repeat_native alongside the active publication path. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 2 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 5 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 2 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 0 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 0 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 5 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 2 fixture-scoped public cases; old declarations and private data duties retained.",
