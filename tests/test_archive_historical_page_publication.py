@@ -55,7 +55,7 @@ def test_exact_saved_page_publication_scopes_two_families_and_distinct_revisions
 
     def save_task(name, source, rule, *args):
         task = tmp_path / name
-        coordinates = ("--x", "temperature", "--y", "heat_flow") if rule == "dsc_curve" else ()
+        coordinates = ("--x", "temperature", "--y", "heat_flow") if rule != "ftir_spectrum" else ()
         result = cli("task", "create", source, "--rule", rule, "--task-dir", task, "--full", *coordinates, *args)
         if result["status"] == "needs_input":
             assert result["question"]["field"] == "semantic_plan", result
@@ -69,7 +69,7 @@ def test_exact_saved_page_publication_scopes_two_families_and_distinct_revisions
     dsc_sha, corrected_sha = file_sha256(old_dsc), file_sha256(new_dsc)
     old_ftir = spectral_source(tmp_path / "Retained FTIR.csv", 2, 31)
     ftir_sha = file_sha256(old_ftir)
-    dsc = save_task("DSC", old_dsc, "dsc_curve", "--project-file", archive)
+    dsc = save_task("DSC", old_dsc, "ordinary_xy", "--project-file", archive)
     project_id = dsc["project_id"]
     stack = save_task("FTIR", old_ftir, "ftir_spectrum", "--curve-display", "stacked_offset",
                       "--append-to", archive, "--expected-project-id", project_id,
@@ -127,6 +127,13 @@ def test_exact_saved_page_publication_scopes_two_families_and_distinct_revisions
     approval = requested["apply_request"]
     current = cli(*current_source, "--apply", "--plan-id", approval["plan_id"], "--source-sha256", approval["source_sha256"])
     assert current["revision"] == 1
+    spectra_start = cli("plot", "open", archive, "--figure", stack["plot_id"], "--direct")
+    caption = "Revised spectra title"
+    spectra_edit = {"mode": "apply", "plot_id": stack["plot_id"], "base_revision": 0,
+                    "expected_project_id": project_id, "expected_revision": spectra_start["revision_token"],
+                    "property": "axis.label", "target_id": "axis:x", "value": caption, "idempotency_key": "changed FTIR caption"}
+    spectra_current = cli("plot", "intent", archive, "--request", wire("FTIR caption", spectra_edit), "--direct")
+    assert spectra_current["revision"] == 1 and spectra_current["scientific_hash"] == spectra_start["scientific_hash"]
     # A mixed saved plate must not look up old vs new twice through one plot ID.
     rebind = {"op": "rebind_figure", "id": "dsc-second", "expected_plot_revision": current["revision"]}
     assert compose("response", [rebind], previous=0)["revision"] == 1
@@ -144,7 +151,8 @@ def test_exact_saved_page_publication_scopes_two_families_and_distinct_revisions
                 ("dsc-first", 0), ("dsc-second", 1)}
     assert (file_sha256(archive), archive.stat().st_ino) == before_mixed
     rebind["id"] = "dsc-first"
-    assert compose("response", [rebind], previous=1)["revision"] == 2
+    new_caption = {**rebind, "id": "selected-spectra", "expected_plot_revision": spectra_current["revision"]}
+    assert compose("response", [rebind, new_caption], previous=1)["revision"] == 2
     gen = cli("plot", "open", archive, "--figure", dsc["plot_id"], "--direct")["generation"]
     fence = file_sha256(archive), archive.stat().st_ino
 
@@ -177,6 +185,7 @@ def test_exact_saved_page_publication_scopes_two_families_and_distinct_revisions
     new_rows, new_pdf = _triplet(rebound)
     assert before_pdf == old_pdf
     assert old_pdf[0] == new_pdf[0] and old_pdf[2] != new_pdf[2]
+    assert caption not in old_pdf[1] and caption in new_pdf[1]
     assert {(row["page_id"], row["page_revision"]) for row in old_rows} == {("paper", "0")}
     assert {(row["page_id"], row["page_revision"]) for row in new_rows} == {("response", "2")}
     dsc_layers = {"dsc-first", "dsc-second"}
@@ -191,6 +200,7 @@ def test_exact_saved_page_publication_scopes_two_families_and_distinct_revisions
             assert float(rows[0]["raw_value"]) == expected_y and rows[6]["raw_value"] == ""
         spectra = [r for r in emitted if r["panel_id"] == "selected-spectra" and r["quantity"] == "y"]
         assert len(spectra) == 62 and {s["display_policy"] for s in spectra} == {"spectral_stack_v1"}
+        assert {s["plot_revision"] for s in spectra} == {expected_revision}
         assert float(spectra[0]["raw_value"]) == pytest.approx(float(spectra[0]["mapped_value"]))
         assert abs(float(spectra[0]["mapped_value"]) - float(spectra[0]["plotted_value"])) > 1.
         assert all(unselected["plot_id"] != r["plot_id"] and r["sample"] != "Private unselected" for r in emitted)
