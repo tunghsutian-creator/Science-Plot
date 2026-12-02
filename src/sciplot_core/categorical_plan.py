@@ -32,7 +32,7 @@ def categorical_source_options(binding: dict[str, Any], *, missing_values: str |
     return options
 
 
-def build_categorical_preview(source: Path, *, request: dict[str, Any], current_identity: bool = True, archive_values: bool = False) -> PlanPreviewPayload:
+def build_categorical_preview(source: Path, *, request: dict[str, Any], current_identity: bool = True) -> PlanPreviewPayload:
     """Validate exact coordinates before project creation; no rule is inferred."""
     if request.get("rule_id"):
         raise StudioPreparationBlocked("categorical_rule_conflict", "An ordinary categorical binding does not declare a registered experiment.")
@@ -54,15 +54,15 @@ def build_categorical_preview(source: Path, *, request: dict[str, Any], current_
     frame = read_categorical_frame(source, binding)
     if binding.get("source_identity_version") == 1:
         from sciplot_core.studio_render.categorical_bound_series import bound_categorical_series
-        from sciplot_core.studio_render.categorical_source_identity import freeze_categorical_styles
+        from sciplot_core.mapping_contract.categorical_identity import freeze_categorical_styles
+        from sciplot_core.studio_render.categorical_source_identity import categorical_style_candidates
 
-        series, info = bound_categorical_series([frame], missing_values=chosen_missing, allow_given_gaps=archive_values)
-        binding = freeze_categorical_styles(binding, series=series, identities=info["source_bindings"], allow_labels=current_identity)
+        series, info = bound_categorical_series([frame], missing_values=chosen_missing)
+        candidates = categorical_style_candidates(series, info["source_bindings"])
+        binding = freeze_categorical_styles(binding, candidates=candidates, allow_labels=current_identity)
         frame.frame.attrs["categorical_binding"] = binding
         options = categorical_source_options(binding, missing_values=chosen_missing)
-    render_request = {"template": template, **options}
-    if not archive_values:
-        _series_from_frame_records(render_request, frames=[frame])
+    _series_from_frame_records({"template": template, **options}, frames=[frame])
     if binding["mode"] == "mean_sample_sd_n":
         from sciplot_core.categorical_disclosure import categorical_disclosure
 

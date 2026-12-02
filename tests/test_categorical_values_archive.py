@@ -132,3 +132,37 @@ def test_given_archive_only_breaks_explicit_physical_missing_cells(tmp_path):
     assert [(row["sample"],row["row_0"],row["raw_value"]) for row in rows] == [("01","1","1.25"),("1","2",""),("2","3","8.5")]
     assert "line remains broken" in rows[1]["notes"]
     assert file_sha256(target) == before
+
+
+@pytest.mark.focused
+def test_given_values_archive_plans_once_from_the_managed_original_binding(tmp_path, monkeypatch):
+    from sciplot_core import task_categorical_archive, task_categorical_creation
+    from sciplot_core.foundation.source_tree import source_tree_sha256
+
+    source = tmp_path / "styled.csv"
+    source.write_text("Sample,Condition,Strength (MPa)\nA,wet,5\nB,wet,7\nA,dry,1\nB,dry,2\n")
+    binding = _binding(source, series_styles=[{"label": "dry", "marker": "triangle", "color": "#215977"}])
+    state = {"task_dir": str(tmp_path / "task"), "source_sha256": source_tree_sha256(source),
+             "request": {"source": str(source), "project_file": str(tmp_path / "new.sciplot"),
+                         "categorical": binding}}
+    original = task_categorical_archive.resolve_values
+    calls = []
+
+    def resolve(source_ref, reference):
+        calls.append((source_ref["sha256"], reference["missing_values"]))
+        return original(source_ref, reference)
+
+    def legacy(*args, **kwargs):
+        pytest.fail("A complete single-file categorical request must not project a legacy preview.")
+
+    monkeypatch.setattr(task_categorical_archive, "resolve_values", resolve)
+    monkeypatch.setattr(task_categorical_creation, "build_categorical_preview", legacy)
+    monkeypatch.setattr(task_categorical_creation, "categorical_table_facts", legacy)
+    request = task_categorical_creation.plan_categorical_task(state)
+    assert calls == [(binding["source_sha256"], "none_present")]
+    assert "categorical_plan" not in state
+    [style] = request["data_binding"]["provenance"]["categorical_values"]["categorical"]["series_styles"]
+    assert style["label"] == "dry" and style["series_id"] == request["data_binding"]["slots"]["layer:group:1"]["sample"]
+    wet, dry = request["template_definition"]["figure_spec"]["views"][0]["layers"]
+    assert wet["marks"][1]["style"].get("marker") is None
+    assert dry["marks"][1]["style"] == {"marker": "triangle", "marker_color": "#215977"}

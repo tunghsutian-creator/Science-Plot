@@ -2,6 +2,7 @@
 from typing import Any
 
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
+from sciplot_core.mapping_contract.categorical_identity import freeze_categorical_styles
 from sciplot_core.plot_document.replicates import RULE, VALUES_RULE
 from sciplot_core.plot_grammar.current_view import resolve_current_view
 from sciplot_core.plot_grammar.domain_values import CURRENT_VIEW_V2
@@ -14,7 +15,7 @@ from sciplot_core.task_errors import TaskControlError
 from sciplot_core.task_semantic_axes import ordinary_axis
 
 
-def build_archive_request(state: dict[str, Any]) -> dict[str, Any]:
+def build_archive_request(state: dict[str, Any], *, missing_values: str) -> dict[str, Any]:
     categorical = state["categorical_choice"]
     given = categorical["mode"] == "given_values"
     if (not given and (categorical.get("series_styles") or categorical.get("yscale", "linear") != "linear")
@@ -24,9 +25,13 @@ def build_archive_request(state: dict[str, Any]) -> dict[str, Any]:
     rule = VALUES_RULE if given else RULE
     source = {"source_id": "raw:measurements", "path": state["request"]["source"],
               "sha256": categorical["source_sha256"], "table_selection": categorical["table_selection"]}
-    ref = {"categorical": categorical, "missing_values": state["scientific_presentation"]["missing_values"]}
+    ref = {"categorical": categorical, "missing_values": missing_values}
     datasets, evidence, info = (resolve_values if given else resolve_replicates)(source, ref)
     groups = evidence["members" if given else "groups"]
+    if given:
+        candidates = [(group["series_id"], group["label"], group["condition"]) for group in groups]
+        categorical = freeze_categorical_styles(categorical, candidates=candidates, allow_labels=True)
+        ref["categorical"] = categorical
     unit = groups[0]["mapped_unit" if given else "unit"]
     quantities = {group["quantity"] for group in groups}
     quantity = next(iter(quantities)) if len(quantities) == 1 else "value"
@@ -91,6 +96,7 @@ def build_archive_request(state: dict[str, Any]) -> dict[str, Any]:
                          "order":[],"labels":{},"visible":given or bool(conditions),"location":corner,"columns":categorical.get("legend_columns",1),"style":{}}]}
     if given:
         figure = resolve_current_view(figure, datasets)
+    state["categorical_choice"] = categorical
     return {"idempotency_key":"task:"+canonical_json_sha256([state["task_dir"], ref]),"rule_id":rule,"storage":"project_store_v2",
             "template_definition":{"kind":"sciplot_figure_template","schema_version":2,"template_id":rule,"figure_spec":figure},
             "data_binding":{"kind":"sciplot_binding","schema_version":1,"template_id":rule,"data_sources":[source],

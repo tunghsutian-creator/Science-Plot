@@ -102,9 +102,7 @@ def run_creation(root: Path, state: dict[str, Any]) -> None:
         save_task(root, state)
         return
     if target:
-        from sciplot_core.task_categorical_archive import build_archive_request
-
-        state["managed_request"] = build_archive_request(state)
+        state["managed_request"] = plan
         _phase(root, state, "creating")
         save_archive_task(root, state, target)
         return

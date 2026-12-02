@@ -170,10 +170,11 @@ def categorical_style_request(request: dict[str, Any], *, series: list[StudioSer
     """Expand declared condition styles over existing grouped series identities."""
     styles = request["categorical_binding"].get("series_styles", [])
     if axis_info.get("source_bindings"):
-        from sciplot_core.studio_render.categorical_source_identity import freeze_categorical_styles
+        from sciplot_core.mapping_contract.categorical_identity import freeze_categorical_styles
+        from sciplot_core.studio_render.categorical_source_identity import categorical_style_candidates
 
-        frozen = freeze_categorical_styles(request["categorical_binding"], series=series,
-            identities=axis_info["source_bindings"], allow_labels=False)
+        candidates = categorical_style_candidates(series, axis_info["source_bindings"])
+        frozen = freeze_categorical_styles(request["categorical_binding"], candidates=candidates, allow_labels=False)
         return {**request, "render_options": {**request.get("render_options", {}), "series_styles": frozen.get("series_styles", [])}}
     labels = {item.label for item in series}
     grouped = axis_info["presentation_kind"] == "categorical_grouped_replicates"

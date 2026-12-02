@@ -46,29 +46,5 @@ def bind_categorical_identities(series: list[StudioSeries], *, source: StudioSou
     return result, identities
 
 
-def freeze_categorical_styles(binding: dict[str, Any], *, series: list[StudioSeries],
-                              identities: dict[str, Any], allow_labels: bool) -> dict[str, Any]:
-    """Resolve creation selectors once; saved styles retain only ID authority."""
-    by_id = {identities[item.x_name]["source_id"]: item for item in series}
-    result = []
-    seen: set[str] = set()
-    for style in binding.get("series_styles", []):
-        if "series_id" in style:
-            selected = [by_id[style["series_id"]]] if style["series_id"] in by_id else []
-        elif allow_labels:
-            conditions = [item for item in series if identities[item.x_name]["condition"] == style["label"]]
-            labels = [item for item in series if item.label == style["label"]]
-            if len(labels) > 1 or (conditions and labels and set(item.x_name for item in labels) != set(item.x_name for item in conditions)):
-                raise ValueError("A creation style selector is ambiguous; use an advertised exact series_id.")
-            selected = conditions or labels
-        else:
-            raise ValueError("Saved current categorical styles require their frozen series_id.")
-        if not selected:
-            raise ValueError("A categorical style selector does not identify a retained source group.")
-        for item in selected:
-            group_id = identities[item.x_name]["source_id"]
-            if group_id in seen:
-                raise ValueError("A retained source group has duplicate categorical style declarations.")
-            seen.add(group_id)
-            result.append({**style, "label": item.label, "series_id": group_id})
-    return {**binding, **({"series_styles": result} if "series_styles" in binding else {})}
+def categorical_style_candidates(series: list[StudioSeries], identities: dict[str, Any]) -> list[tuple[str, str, str | None]]:
+    return [(identities[item.x_name]["source_id"], item.label, identities[item.x_name]["condition"]) for item in series]

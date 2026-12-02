@@ -52,3 +52,30 @@ def validate_categorical_correspondence(spec: dict[str, Any]) -> None:
             raise ValueError("Categorical group and series source correspondence differ.")
         if group.get("sample_label") != binding["sample"] or group.get("condition_label") != binding["condition"]:
             raise ValueError("Categorical sample/condition facts differ from their source binding.")
+
+
+def freeze_categorical_styles(binding: dict[str, Any], *, candidates: list[tuple[str, str, str | None]],
+                              allow_labels: bool) -> dict[str, Any]:
+    """Resolve creation selectors once; saved styles retain only ID authority."""
+    by_id = {target[0]: target for target in candidates}
+    result = []
+    seen: set[str] = set()
+    for style in binding.get("series_styles", []):
+        if "series_id" in style:
+            selected = [by_id[style["series_id"]]] if style["series_id"] in by_id else []
+        elif allow_labels:
+            conditions = [target for target in candidates if target[2] == style["label"]]
+            labels = [target for target in candidates if target[1] == style["label"]]
+            if len(labels) > 1 or (conditions and labels and set(labels) != set(conditions)):
+                raise ValueError("A creation style selector is ambiguous; use an advertised exact series_id.")
+            selected = conditions or labels
+        else:
+            raise ValueError("Saved current categorical styles require their frozen series_id.")
+        if not selected:
+            raise ValueError("A categorical style selector does not identify a retained source group.")
+        for group_id, label, _ in selected:
+            if group_id in seen:
+                raise ValueError("A retained source group has duplicate categorical style declarations.")
+            seen.add(group_id)
+            result.append({**style, "label": label, "series_id": group_id})
+    return {**binding, **({"series_styles": result} if "series_styles" in binding else {})}
