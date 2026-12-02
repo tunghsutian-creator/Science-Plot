@@ -396,3 +396,62 @@ def test_other_spectral_rules_keep_quantitative_native_axes(tmp_path, rule):
         "Absorbance (a.u.)" if rule == "uvvis_spectrum" else "Log intensity (a.u.)"
     )
     assert source.read_bytes() == original
+
+
+def test_ftir_reference_guides_follow_scientific_coordinates_on_both_axis_directions(tmp_path):
+    import pymupdf
+
+    from sciplot_core.studio import prepare_studio_document
+    from sciplot_core.studio_core.document_edit_state import run_document_worker
+    from sciplot_core.studio_core.registry_state import _veusz_spec_path
+
+    source = tmp_path / "generated_ftir.csv"
+    original = b"Wavenumber (cm-1),Transmittance (%)\n4000,94\n3100,86\n1800,91\n1250,52\n900,95\n400,89\n"
+    source.write_bytes(original)
+    paint = {}
+    for reverse in (False, True):
+        project = tmp_path / ("descending" if reverse else "ascending")
+        project.mkdir()
+        request = project / "plot_request.json"
+        options = {
+            "reverse_x": reverse, "x_min": 400, "x_max": 4000,
+            "reference_guides": [
+                {"axis": "x", "start": 1200, "end": 1300, "color": "#E517AB"},
+                {"kind": "line", "axis": "x", "value": 1250, "color": "#098B4B"},
+                {"kind": "line", "axis": "x", "value": 4500},
+            ],
+        }
+        request.write_text(json.dumps({"input": str(source), "rule_id": "ftir_spectrum",
+            "template": "stacked_curve", "output": str(project / "runs" / "run_001"),
+            "render_options": options, "explicit_render_option_keys": list(options)}))
+        prepared = prepare_studio_document(request, _new_creation=True)
+        document = Path(prepared["document"])
+        spec_path = _veusz_spec_path(document)
+        spec = json.loads(spec_path.read_text())
+        assert list(zip(spec["series"][0]["x_values"], spec["series"][0]["y_values"], strict=True)) == [
+            (4000, 94), (3100, 86), (1800, 91), (1250, 52), (900, 95), (400, 89)]
+        state = _capture(document, project / "native.json",
+            axis_paths={"x": "/page1/graph1/x", "band": "/page1/graph1/reference_guide_1",
+                        "line": "/page1/graph1/reference_guide_2"})
+        lower, upper = (4000, 400) if reverse else (400, 4000)
+        assert (state["axes"]["x"]["min"], state["axes"]["x"]["max"]) == (lower, upper)
+        band, line = state["axes"]["band"], state["axes"]["line"]
+        assert band["xPos"] == line["xPos"] == line["xPos2"] == [1250]
+        assert band["width"] == pytest.approx([100 / 3600])
+        assert band["height"] == [1]
+        assert "reference_guide_3" not in document.read_text()
+        output = project / "export"
+        run_document_worker("export-document", document, "--out", output,
+                                     "--audit-spec", spec_path, "--formats", "pdf")
+        with pymupdf.open(next(output.glob("*.pdf"))) as pdf:
+            drawings = pdf[0].get_drawings()
+            def color(byte_values, key, *, drawings=drawings):
+                target = tuple(value / 255 for value in byte_values)
+                return [d["rect"] for d in drawings if d.get(key) == pytest.approx(target, abs=0.002)]
+            [band_ink] = color((229, 23, 171), "fill")
+            [line_ink] = color((9, 139, 75), "fill")
+            assert band_ink.width > 0 and line_ink.height > 0
+            assert (band_ink.x0 + band_ink.x1) / 2 == pytest.approx((line_ink.x0 + line_ink.x1) / 2, abs=0.25)
+            paint[reverse] = (line_ink.x0 + line_ink.x1) / 2
+    assert paint[True] > paint[False] + 20
+    assert source.read_bytes() == original

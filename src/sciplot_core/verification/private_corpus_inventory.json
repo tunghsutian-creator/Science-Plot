@@ -7,9 +7,9 @@
   "collection_audit": {
     "version": 1,
     "static_review_complete": true,
-    "nodeid_count": 10667,
-    "nodeids_sha256": "ac108de108ea5125759d2ae87752358dc4abbd59475055188d6293ec1b08bd3e",
-    "test_sources_sha256": "4f2b26dc328f84755cd5e8efbc694d090eb9d38b617276cfe903b57bd5927134",
+    "nodeid_count": 10668,
+    "nodeids_sha256": "053aa1fd1361f0ef3bf5a27e752edb7f0a3a32991b48a1c835398793267357cd",
+    "test_sources_sha256": "beed362b0624657dbfa3879591f59adc2425150f823659437c8ed2c14bf8298d",
     "test_source_count": 681,
     "candidate_nodeids": [
       "tests/test_plot_template_native.py::test_legacy_paired_template_reauthored_as_managed_preserves_data_and_styles",
@@ -4583,6 +4583,7 @@
       "tests/test_spectral_axis_display_native.py::test_explicit_xrd_native_controls_remain_quantitative[log]",
       "tests/test_spectral_axis_display_native.py::test_explicit_xrd_native_controls_remain_quantitative[readout_domain]",
       "tests/test_spectral_axis_display_native.py::test_explicit_xrd_native_controls_remain_quantitative[show_true]",
+      "tests/test_spectral_axis_display_native.py::test_ftir_reference_guides_follow_scientific_coordinates_on_both_axis_directions",
       "tests/test_spectral_axis_display_native.py::test_ordinary_xrd_default_native_lifecycle_preserves_frozen_display",
       "tests/test_spectral_axis_display_native.py::test_other_spectral_rules_keep_quantitative_native_axes[saxs_log]",
       "tests/test_spectral_axis_display_native.py::test_other_spectral_rules_keep_quantitative_native_axes[uvvis_absorbance]",
@@ -12125,6 +12126,10 @@
       {
         "nodeid": "tests/test_spectral_axis_display_native.py::test_explicit_xrd_native_controls_remain_quantitative[show_true]",
         "reason": "Generated paired XRD CSVs and the real canonical request schema cover explicit True, numeric readout window/manual ticks or log Y. Actual native creation/capture/export and scientific array/unit/hash audits use only those generated sources, never private raw/golden baselines."
+      },
+      {
+        "nodeid": "tests/test_spectral_axis_display_native.py::test_ftir_reference_guides_follow_scientific_coordinates_on_both_axis_directions",
+        "reason": "Generated FTIR source plus exact rendered vector reference bands and lines on both numeric directions; no retained private inputs or historical golden."
       },
       {
         "nodeid": "tests/test_spectral_axis_display_native.py::test_ordinary_xrd_default_native_lifecycle_preserves_frozen_display",

@@ -37,8 +37,7 @@ def _axis_interval_geometry(
 ) -> tuple[float, float] | None:
     """Return data-space midpoint and occupied fraction for one axis interval."""
 
-    minimum = float(axis_spec["min"])
-    maximum = float(axis_spec["max"])
+    minimum, maximum = sorted((float(axis_spec["min"]), float(axis_spec["max"])))
     clipped_start = max(start, minimum)
     clipped_end = min(end, maximum)
     if clipped_end <= clipped_start:
@@ -350,14 +349,14 @@ def _reference_guide_line_contracts(spec: dict[str, Any]) -> list[dict[str, Any]
         axis = str(guide.get("axis") or "x")
         value = float(guide["start"])
         if axis == "x":
-            if not x_min <= value <= x_max:
+            if not min(x_min, x_max) <= value <= max(x_min, x_max):
                 continue
             x_pos = [value]
             y_pos = [y_min]
             x_pos_2 = [value]
             y_pos_2 = [y_max]
         else:
-            if not y_min <= value <= y_max:
+            if not min(y_min, y_max) <= value <= max(y_min, y_max):
                 continue
             x_pos = [x_min]
             y_pos = [value]
