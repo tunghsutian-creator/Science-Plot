@@ -70,9 +70,23 @@ def test_archive_asset_plans_embeds_once_moves_without_original_and_prunes(archi
         _save(renamed, [impostor], revision=1)
     assert renamed.read_bytes() == before_reject
 
+    request = {"action": "archive-apply", "project_file": str(renamed), "page_id": "si"}
+    assert compose({**request, "expected_revision": None, "operations": [
+        {"op": "create_page", "name": "补充材料", "rows": 1, "columns": 1, "width_mm": 100, "height_mm": 80},
+        {"op": "add_asset", "id": "shared", "source": stored, "row": 0, "column": 0},
+    ]})["name"] == "补充材料"
+
     replacement = tmp_path / "replacement.jpg"
     Image.new("RGB", (12, 15), "red").save(replacement)
     assert _save(renamed, [_import(replacement, replacement.read_bytes())], revision=1)["revision"] == 2
+    with open_project_file(renamed) as session:
+        assert session.store.observe_members((member,), projection=False).members[member].data == payload
+    before_conflict = renamed.read_bytes()
+    with pytest.raises(AssemblyError, match="revision differs"):
+        compose({**request, "expected_revision": 1, "operations": [{"op": "remove_panel", "id": "shared"}]})
+    assert renamed.read_bytes() == before_conflict
+    assert compose({**request, "expected_revision": 0,
+                    "operations": [{"op": "remove_panel", "id": "shared"}]})["revision"] == 1
     with open_project_file(renamed) as session:
         observation = session.store.observe_members((member,), projection=False)
         assert observation.members[member].kind == "missing"

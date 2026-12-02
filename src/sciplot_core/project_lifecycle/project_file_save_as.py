@@ -9,8 +9,9 @@ from typing import Any
 
 from sciplot_core.foundation.research_destination import require_data_destination
 from sciplot_core.panel_assembly.archive_assets import ASSET_PREFIX, asset_issues
-from sciplot_core.panel_assembly.document import archive_figure_binding, validate_and_resolve
-from sciplot_core.panel_assembly.schema import ARCHIVE_LAYOUT_MEMBER
+from sciplot_core.panel_assembly.archive_pages import decode_page, encode_page, page_member, page_members
+from sciplot_core.panel_assembly.document import archive_figure_binding
+from sciplot_core.panel_assembly.schema import ARCHIVE_LAYOUT_MEMBER, ARCHIVE_PAGE_PREFIX
 from sciplot_core.plot_backends.figure_plan import capability_profile
 from sciplot_core.plot_engine.content_store import capture_document_content
 from sciplot_core.plot_ir.figure_document import is_figure
@@ -34,7 +35,7 @@ _BUILTIN_CACHE = re.compile(r"transform-cache/([a-f0-9]{64})\.(result|started)\.
 _STORE_STATE = re.compile(
     r"commands/[a-f0-9]{64}\.json|generations/[a-f0-9]{32,64}\.json|objects/[a-f0-9]{2}/[a-f0-9]{64}"
     r"|drafts/[a-f0-9]{64}/[a-f0-9]{64}(?:\.json|/writes/(?:\.sciplot_semantic/.+|"
-    + re.escape(ARCHIVE_LAYOUT_MEMBER) + r"))"
+    + re.escape(ARCHIVE_LAYOUT_MEMBER) + "|" + re.escape(ARCHIVE_PAGE_PREFIX) + r"[a-z0-9][a-z0-9_-]{0,63}\.json))"
 )
 _STORE_DESCRIPTORS = {"head.json", "local_locations.json", "local_resource_roots.json", "local_sources.json", "relocation.json"}
 _DERIVED_STATE = re.compile(r"state/(?:ir/[a-f0-9]{64}\.json|export-cache\.json)")
@@ -152,7 +153,7 @@ def _check_archive_inventory(session: ProjectFileSession, snapshot: dict[str, An
 
 
 def _read_members(session: ProjectFileSession, snapshot: dict[str, Any], index: dict[str, Any],
-                  recorded_edits: list[_RecordedEdit], assets: dict[str, bytes],
+                  recorded_edits: list[_RecordedEdit], assets: dict[str, bytes], layout_members: set[str],
                   commands: tuple[dict[str, Any], ...]) -> list[tuple[dict[str, Any], _Captured]]:
     if (not index["attachments"] or session.store.locations or set(snapshot["locators"]) != {""}
             or any(snapshot.get(key) for key in ("history_resources", "input_resources", "retired_namespace_prefixes"))
@@ -161,7 +162,7 @@ def _read_members(session: ProjectFileSession, snapshot: dict[str, Any], index: 
         raise _unsupported("Use an archive containing committed, internally owned figures only; finish any pending work first.")
     names: dict[str, list[str]] = defaultdict(list)
     for file in snapshot["files"]:
-        if file in {INDEX, ARCHIVE_LAYOUT_MEMBER} or file in assets:
+        if file == INDEX or file in layout_members or file in assets:
             continue
         namespace, sep, name = file.removeprefix(".sciplot_semantic/").partition("/")
         if not file.startswith(".sciplot_semantic/") or not sep or namespace not in index["attachments"]:
@@ -197,35 +198,38 @@ def _read_members(session: ProjectFileSession, snapshot: dict[str, Any], index: 
     return result
 
 
-def _read_layout(source: ProjectFileSession, snapshot: dict[str, Any]
-                 ) -> tuple[dict[str, Any] | None, dict[str, bytes]]:
-    if ARCHIVE_LAYOUT_MEMBER not in snapshot["files"]:
-        return None, {}
-    try:
-        raw = source.store.read_bytes(ARCHIVE_LAYOUT_MEMBER, generation=source.opened_generation)
-        layout, _ = validate_and_resolve(json.loads(raw), archive=True)
-    except (TypeError, ValueError) as exc:
-        raise _unsupported("The archive layout is not valid.") from exc
+def _read_layouts(source: ProjectFileSession, snapshot: dict[str, Any]
+                  ) -> tuple[dict[str, tuple[str, dict[str, Any]]], dict[str, bytes]]:
+    layouts = {}
     assets: dict[str, bytes] = {}
     try:
-        if asset_issues(source.store, layout["panels"], snapshot["files"], {},
-                        verified=assets, generation=source.opened_generation):
-            raise ValueError("Invalid archived panel asset.")
-    except (OSError, ValueError) as exc:
-        raise _unsupported("A layout panel asset is missing or does not match its saved binding.") from exc
-    return layout, assets
+        members = page_members(snapshot["files"])
+        observed = source.store.observe_members(tuple(members.values()), generation=source.opened_generation,
+                                               projection=False).members if members else {}
+        for page_id, member in members.items():
+            raw = observed[member].data
+            if raw is None:
+                raise ValueError("The layout is not a file.")
+            name, document, _ = decode_page(raw, page_id)
+            if asset_issues(source.store, document["panels"], snapshot["files"], assets,
+                            verified=assets, generation=source.opened_generation):
+                raise ValueError("Invalid archived panel asset.")
+            layouts[page_id] = (name, document)
+    except (OSError, TypeError, ValueError) as exc:
+        raise _unsupported("The archive layout is not valid or an embedded panel asset is missing or changed.") from exc
+    return layouts, assets
 
 
 def _publish_fork(source: ProjectFileSession, path: Path) -> dict[str, Any]:
     old = source.store.snapshot()
     commands = source.store.commands()
-    layout, assets = _read_layout(source, old)
+    layouts, assets = _read_layouts(source, old)
     recorded_edits: list[_RecordedEdit] = []
-    members = _read_members(source, old, read_index(source.store, old), recorded_edits, assets, commands)
+    members = _read_members(source, old, read_index(source.store, old), recorded_edits, assets, {page_member(page_id) for page_id in layouts}, commands)
     _check_archive_inventory(source, old, members, recorded_edits, commands)
-    if layout is not None:
-        current_bindings = {entry["plot_id"]: archive_figure_binding(source.project_id, captured.document)
-                            for entry, captured in members}
+    current_bindings = {entry["plot_id"]: archive_figure_binding(source.project_id, captured.document)
+                        for entry, captured in members} if layouts else {}
+    for _, layout in layouts.values():
         for panel in layout["panels"]:
             ref = panel["source"]
             bound = ref["binding"]
@@ -267,14 +271,14 @@ def _publish_fork(source: ProjectFileSession, path: Path) -> dict[str, Any]:
                 "open_arguments": {"target": str(path), "figure_id": document["plot_id"], "description": {"scope": "summary"}},
             })
         writes[INDEX] = encode(index)
-        if layout is not None:
+        for page_id, (name, layout) in layouts.items():
             layout["revision"] = 0
             for panel in layout["panels"]:
                 source_ref = panel["source"]
                 if source_ref["kind"] == "archive_figure":
                     source_ref["binding"] = bindings[source_ref["binding"]["plot_id"]]
-            writes[ARCHIVE_LAYOUT_MEMBER] = encode(layout)
-            writes.update(assets)
+            writes[page_member(page_id)] = encode_page(page_id, name, layout)
+        writes.update(assets)
         mutation = PreparedMutation.from_values(writes, {"figures": figures}, prepared_sources=sources)
         command = ProjectCommand.create("semantic_record", "project-file-save-as", project_id=fresh["project_id"],
             expected_generation=fresh["generation"], read_set=dict.fromkeys(writes), write_set=sorted(writes),

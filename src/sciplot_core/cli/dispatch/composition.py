@@ -17,11 +17,15 @@ def _archive_request(args: Any) -> dict[str, Any]:
     from sciplot_core.panel_assembly.errors import AssemblyError
 
     request = {"action": args.compose_action, "project_file": str(args.project_file)}
+    if getattr(args, "page", None) is not None:
+        request["page_id"] = args.page
     if args.compose_action == "archive-save":
         spec = _json_argument(args.spec)
         if not isinstance(spec, dict) or set(spec) != {"grid", "panels"}:
             raise AssemblyError("assembly_request_invalid", "The layout spec must contain exactly grid and panels.")
         request.update(spec, expected_revision=args.expected_revision, plan_only=args.plan)
+    elif args.compose_action == "archive-apply":
+        request.update(expected_revision=args.expected_revision, operations=_json_argument(args.operations))
     elif args.compose_action == "archive-export-pdf":
         request.update(expected_revision=args.expected_revision, out=str(args.out))
     return request

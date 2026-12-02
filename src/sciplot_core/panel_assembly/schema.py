@@ -13,6 +13,9 @@ CROP = {"oneOf": [{"type": "null"}, {"type": "array", "minItems": 4, "maxItems":
     "items": {"type": "number", "minimum": 0, "maximum": 1}}]}
 
 
+PAGE_ID = {"type": "string", "pattern": r"^[a-z0-9][a-z0-9_-]{0,63}(?![\s\S])"}
+PAGE_NAME = {"type": "string", "minLength": 1, "maxLength": 80, "pattern": r"^[^\u0000-\u001f\u007f]*$"}
+ARCHIVE_PAGE_PREFIX = ".sciplot_assembly/pages/"
 ARCHIVE_LAYOUT_MEMBER = ".sciplot_assembly/layout.json"
 ARCHIVE_FIGURE_FIELDS = ("project_id", "plot_id", "revision", "scientific_hash", "presentation_hash")
 ASSET_MEDIA = ("application/pdf", "image/png", "image/jpeg", "image/tiff")
@@ -69,8 +72,12 @@ def archive_requests(path: dict[str, Any]) -> list[dict[str, Any]]:
             "expected_revision": expected, "plan_only": {"type": "boolean"}}
     return [
         closed({"action": {"const": "archive-save"}, **edit}, ["action", *project, "grid", "panels", "expected_revision"]),
-        closed({"action": {"const": "archive-inspect"}, **project}),
-        closed({"action": {"const": "archive-export-pdf"}, **project, "out": path, "expected_revision": REVISION}),
+        closed({"action": {"const": "archive-list"}, **project}),
+        closed({"action": {"const": "archive-inspect"}, **project, "page_id": PAGE_ID}, ["action", *project]),
+        closed({"action": {"const": "archive-apply"}, **project, "page_id": PAGE_ID, "expected_revision": expected,
+                "operations": archive_operations_schema()}),
+        closed({"action": {"const": "archive-export-pdf"}, **project, "out": path, "expected_revision": REVISION, "page_id": PAGE_ID},
+               ["action", *project, "out", "expected_revision"]),
     ]
 
 
@@ -88,3 +95,29 @@ def operations_schema() -> dict[str, Any]:
     return {"type": "array", "minItems": 1, "maxItems": 1024, "items": {"oneOf": [
         closed({"op": {"const": name}, **fields}, ["op", *[key for key in fields if key != "swap"]])
         for name, fields in branches.items()]}}
+
+
+def archive_operations_schema() -> dict[str, Any]:
+    schema = operations_schema()
+    schema["maxItems"] = 128
+    reusable = {"move_panel", "remove_panel", "set_span", "set_label", "set_spacing", "set_grid", "set_page"}
+    panels = {"id": IDENTIFIER, "row": INDEX, "column": INDEX,
+              "row_span": COUNT, "column_span": COUNT, "label": LABEL}
+    grid = layout_schema()["properties"]
+    branches = [
+        branch for branch in schema["items"]["oneOf"]
+        if branch["properties"]["op"]["const"] in reusable
+    ]
+    branches.extend((
+        closed({"op": {"const": "create_page"}, "name": PAGE_NAME, **grid},
+               ["op", "name", "rows", "columns", "width_mm", "height_mm"]),
+        closed({"op": {"const": "add_figure"}, **panels, "plot_id": IDENTIFIER,
+                "expected_plot_revision": REVISION},
+               ["op", "id", "row", "column", "plot_id"]),
+        closed({"op": {"const": "add_asset"}, **panels,
+                "source": {"oneOf": source_schema(archive=True, asset_import=True)["oneOf"][1:]}},
+               ["op", "id", "row", "column", "source"]),
+        closed({"op": {"const": "rebind_figure"}, "id": IDENTIFIER, "expected_plot_revision": REVISION}),
+    ))
+    schema["items"]["oneOf"] = branches
+    return schema

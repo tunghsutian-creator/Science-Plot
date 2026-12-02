@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import json
+from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
 from sciplot_core.foundation.writer_lease import WriterLeaseBusy, WriterLeaseChanged
 from sciplot_core.project_commands import PreparedMutation, ProjectCommand, ProjectCommands
-from sciplot_core.project_lifecycle.attachment_index import encode
 from sciplot_core.project_lifecycle.attached_repository import AttachedProjectRepository
 from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.project_lifecycle.project_file import ProjectFileSaveUnconfirmed, ProjectFileSession
@@ -22,14 +21,19 @@ from sciplot_core.project_store.errors import ProjectConflict
 from .archive_assets import asset_issues, prepare_assets, stored_asset_names
 from .document import archive_figure_binding, new_document, validate_and_resolve
 from .errors import AssemblyError
-from .schema import ARCHIVE_LAYOUT_MEMBER as _LAYOUT
+from .archive_pages import decode_page, encode_page, page_member, page_members
+from .operations import apply_batch
 
 
-def _selections(session: ProjectFileSession, panels: list[dict[str, Any]]) -> tuple[
+def _selections(session: ProjectFileSession, panels: list[dict[str, Any]], *,
+                entries: list[dict[str, Any]] | None = None,
+                selected: dict[str, tuple[AttachedProjectRepository, dict[str, Any]]] | None = None) -> tuple[
     dict[str, tuple[AttachedProjectRepository, dict[str, Any]]], list[dict[str, Any]],
 ]:
-    entries = saved_project_file_entries(session)
-    selected: dict[str, tuple[AttachedProjectRepository, dict[str, Any]]] = {}
+    if entries is None:
+        entries = saved_project_file_entries(session)
+    if selected is None:
+        selected = {}
     mismatches = []
     for panel in panels:
         if panel["source"]["kind"] != "archive_figure":
@@ -49,7 +53,10 @@ def _selections(session: ProjectFileSession, panels: list[dict[str, Any]]) -> tu
                 current = archive_figure_binding(session.project_id, document)
         if current != bound:
             mismatches.append({"code": "assembly_archive_source_stale", "panel_id": panel["id"],
-                               "plot_id": plot_id, "bound_revision": bound["revision"], "current_source": current})
+                               "plot_id": plot_id, "bound_revision": bound["revision"], "current_source": current,
+                               "change": ("missing" if current is None else "scientific"
+                                          if current["scientific_hash"] != bound["scientific_hash"] else "presentation"
+                                          if current["presentation_hash"] != bound["presentation_hash"] else "revision")})
     return selected, mismatches
 
 
@@ -61,13 +68,13 @@ def _require_current(mismatches: list[dict[str, Any]]) -> None:
 
 
 def _write_layout(session: ProjectFileSession, document: dict[str, Any], files: dict[str, Any],
-                  assets: dict[str, bytes], removed: set[str]) -> None:
+                  assets: dict[str, bytes], removed: set[str], *, page_id: str, name: str) -> None:
     try:
-        writes: dict[str, bytes | None] = {_LAYOUT: encode(document), **assets}
+        writes: dict[str, bytes | None] = {page_member(page_id): encode_page(page_id, name, document), **assets}
         writes.update({name: None for name in removed if name in files})
         mutation = PreparedMutation.from_values(writes, {"layout_revision": document["revision"]})
         command = ProjectCommand.create(
-            "semantic_record", f"archive-assembly:{document['revision']}:{mutation.prepared_digest}",
+            "semantic_record", f"archive-assembly:{page_id}:{document['revision']}:{mutation.prepared_digest}",
             project_id=session.project_id, expected_generation=session.opened_generation,
             read_set={name: files.get(name, {}).get("sha256") for name in writes}, write_set=sorted(writes),
             request={"prepared_digest": mutation.prepared_digest, "layout_revision": document["revision"]},
@@ -85,9 +92,9 @@ def _write_layout(session: ProjectFileSession, document: dict[str, Any], files: 
 
 
 def _summary(session: ProjectFileSession, document: dict[str, Any], solved: dict[str, Any], *,
-             status: str, mismatches: list[dict[str, Any]]) -> dict[str, Any]:
+             status: str, mismatches: list[dict[str, Any]], page_id: str, name: str) -> dict[str, Any]:
     return {"kind": "sciplot_project_file_assembly", "version": 1, "status": status,
-            "project_file": str(session.path), "project_id": session.project_id,
+            "project_file": str(session.path), "project_id": session.project_id, "page_id": page_id, "name": name,
             "layout": document["layout"], "revision": document["revision"], "panels": document["panels"],
             "resolved_layout": solved, "source_validation": "stale" if mismatches else "current",
             "source_issues": mismatches}
@@ -152,43 +159,139 @@ def _export(session: ProjectFileSession, document: dict[str, Any], solved: dict[
     return {**result, "revision": document["revision"], "project_file": str(session.path), "project_id": session.project_id}
 
 
+_PANEL_DEFAULTS = {"row_span": 1, "column_span": 1, "label": None, "crop": None}
+
+
+def _new_layout(grid: dict[str, Any]) -> dict[str, Any]:
+    document = new_document(**{key: grid[key] for key in ("rows", "columns", "width_mm", "height_mm")})
+    document["layout"].update(grid)
+    return document
+
+
+def _apply_layout(session: ProjectFileSession, before: dict[str, Any] | None, name: str,
+                  operations: list[dict[str, Any]]) -> tuple[str, dict[str, Any]]:
+    create = operations[0] if operations[0]["op"] == "create_page" else None
+    if before is None:
+        if create is None:
+            raise AssemblyError("assembly_archive_layout_not_found", "Use create_page first for a new page.")
+        name = create["name"].strip()
+        if not name:
+            raise AssemblyError("assembly_request_invalid", "A page needs a visible name.")
+        document = _new_layout({key: value for key, value in create.items() if key not in {"op", "name"}})
+        operations = operations[1:]
+    else:
+        document = deepcopy(before)
+        document["revision"] += 1
+
+    entries = None
+    bindings: dict[str, dict[str, Any]] = {}
+    for operation in operations:
+        op = operation["op"]
+        if op == "create_page":
+            raise AssemblyError("assembly_request_invalid", "Create a page only once, in the first operation.")
+        if op not in {"add_figure", "rebind_figure", "add_asset"}:
+            apply_batch(document, [operation])
+            continue
+        fields = {key: value for key, value in operation.items()
+                  if key in {"id", "row", "column", "row_span", "column_span", "label"}}
+        if op == "add_asset":
+            source = operation["source"]
+            if source["kind"] not in {"archive_asset_import", "archive_asset"}:
+                raise AssemblyError("assembly_request_invalid", "Use add_figure for a native plot.")
+        else:
+            if op == "rebind_figure":
+                original = next((panel["source"] for panel in document["panels"]
+                                 if panel["id"] == operation["id"]), None)
+                if original is None or original["kind"] != "archive_figure":
+                    raise AssemblyError("assembly_panel_missing", "Rebind requires an existing scientific panel.")
+                plot_id = original["binding"]["plot_id"]
+            else:
+                plot_id = operation["plot_id"]
+            if plot_id not in bindings:
+                if entries is None:
+                    entries = saved_project_file_entries(session)
+                _, current = saved_project_file_figure(session, plot_id, exact_plot_id=True, entries=entries)
+                bindings[plot_id] = archive_figure_binding(session.project_id, current)
+            binding = bindings[plot_id]
+            if operation.get("expected_plot_revision", binding["revision"]) != binding["revision"]:
+                raise AssemblyError("assembly_archive_source_stale", "The selected plot changed. Inspect it before binding.")
+            source = {"kind": "archive_figure", "binding": binding}
+        if op == "rebind_figure":
+            apply_batch(document, [{"op": "replace_panel", "id": operation["id"], "source": source}])
+        else:
+            apply_batch(document, [{"op": "add_panel", "panel": {**_PANEL_DEFAULTS, **fields, "source": source}}])
+    return name, document
+
+
+def _load_pages(session: ProjectFileSession, members: dict[str, str]) -> dict[
+    str, tuple[str, dict[str, Any], dict[str, Any]],
+]:
+    if not members:
+        return {}
+    observed = session.store.observe_members(tuple(members.values()), generation=session.opened_generation,
+                                             projection=False).members
+    pages = {}
+    for key, member in members.items():
+        raw = observed[member].data
+        if raw is None:
+            raise AssemblyError("assembly_archive_layout_invalid", "A saved page is not a file.")
+        pages[key] = decode_page(raw, key)
+    return pages
+
+
 def compose_archive(request: dict[str, Any]) -> dict[str, Any]:
     action = request["action"]
+    page_id = request.get("page_id", "default")
     with project_file_read_session(Path(request["project_file"])) as session:
-        observed = session.store.observe_members((_LAYOUT,), projection=False)
-        member = observed.members[_LAYOUT]
-        files = observed.selected["files"]
-        if member.kind == "missing":
-            before = None
-            before_solved = None
-        else:
-            try:
-                if member.data is None:
-                    raise ValueError("The layout member is not a file.")
-                before, before_solved = validate_and_resolve(json.loads(member.data), archive=True)
-            except (ValueError, TypeError) as exc:
-                raise AssemblyError("assembly_archive_layout_invalid", "This project’s saved layout is not valid.") from exc
+        generation = session.opened_generation
+        files = session.store.observe_members(generation=generation, projection=False).selected["files"]
+        members = page_members(files)
+        all_pages = action == "archive-list"
+        pages = _load_pages(session, members if all_pages else
+                            {page_id: members[page_id]} if page_id in members else {})
+        if all_pages:
+            entries = saved_project_file_entries(session) if pages else None
+            selected = {}
+            summaries, issues = [], []
+            for key, (name, document, _) in pages.items():
+                _, stale = _selections(session, document["panels"], entries=entries, selected=selected)
+                summaries.append({"page_id": key, "name": name, "revision": document["revision"],
+                                  "panel_count": len(document["panels"])})
+                issues.extend({"page_id": key, **issue} for issue in stale)
+            return {"kind": "sciplot_project_file_assembly_pages", "version": 1, "status": "ready",
+                    "project_file": str(session.path), "project_id": session.project_id,
+                    "pages": summaries, "source_issues": issues}
+        name, before, solved = pages.get(page_id, ("Default", None, None))
         revision = before["revision"] if before is not None else None
-        if action == "archive-save":
+        if action in {"archive-save", "archive-apply"}:
             if revision != request["expected_revision"]:
                 raise AssemblyError("assembly_revision_conflict", "The layout revision differs. Inspect the project file before saving.")
-            grid = request["grid"]
-            document = new_document(**{key: grid[key] for key in ("rows", "columns", "width_mm", "height_mm")})
-            document["layout"].update(grid)
-            document["revision"] = 0 if revision is None else revision + 1
-            document["panels"] = [{"row_span": 1, "column_span": 1, "label": None, "crop": None, **panel}
-                                  for panel in request["panels"]]
+            if action == "archive-save":
+                document = _new_layout(request["grid"])
+                document["revision"] = 0 if revision is None else revision + 1
+                document["panels"] = [{**_PANEL_DEFAULTS, **panel} for panel in request["panels"]]
+            else:
+                if page_id == "default" and before is None:
+                    raise AssemblyError("assembly_request_invalid", "Use a distinct page ID or archive-save for the default page.")
+                name, document = _apply_layout(session, before, name, request["operations"])
             assets, document["panels"] = prepare_assets(document["panels"], files=files)
             document, solved = validate_and_resolve(document, archive=True)
             _, mismatches = _selections(session, document["panels"])
-            _require_current(mismatches + asset_issues(session.store, document["panels"], files, assets))
+            bad_assets = asset_issues(session.store, document["panels"], files, assets, generation=generation)
+            _require_current(mismatches + bad_assets if action == "archive-save" else bad_assets)
             planned = request.get("plan_only", False)
             if not planned:
-                prior_assets = stored_asset_names(before["panels"]) if before else set()
-                _write_layout(session, document, files, assets, prior_assets - stored_asset_names(document["panels"]))
-            return _summary(session, document, solved, status="planned" if planned else "saved", mismatches=[])
-        if before is None or before_solved is None:
-            raise AssemblyError("assembly_archive_layout_not_found", "This project file has no saved layout. Use archive-save to create it.")
+                removed = stored_asset_names(before["panels"]) - stored_asset_names(document["panels"]) if before else set()
+                if removed:
+                    # Collect an asset only when no other current page still references it.
+                    others = _load_pages(session, {key: member for key, member in members.items() if key != page_id})
+                    for _, other, _ in others.values():
+                        removed.difference_update(stored_asset_names(other["panels"]))
+                _write_layout(session, document, files, assets, removed, page_id=page_id, name=name)
+            return _summary(session, document, solved, status="planned" if planned else "saved",
+                            mismatches=mismatches, page_id=page_id, name=name)
+        if before is None or solved is None:
+            raise AssemblyError("assembly_archive_layout_not_found", "This project file has no such saved layout.")
         if action == "archive-export-pdf":
             if revision != request["expected_revision"]:
                 raise AssemblyError("assembly_revision_conflict", "The layout revision differs. Inspect the project file before exporting.")
@@ -196,9 +299,10 @@ def compose_archive(request: dict[str, Any]) -> dict[str, Any]:
                 raise AssemblyError("assembly_empty", "Add at least one panel before exporting.")
         selected, mismatches = _selections(session, before["panels"])
         verified: dict[str, bytes] = {}
-        mismatches.extend(asset_issues(session.store, before["panels"], files, {},
+        mismatches.extend(asset_issues(session.store, before["panels"], files, {}, generation=generation,
                                       verified=verified if action == "archive-export-pdf" else None))
         if action == "archive-inspect":
-            return _summary(session, before, before_solved, status="ready", mismatches=mismatches)
+            return _summary(session, before, solved, status="ready", mismatches=mismatches, page_id=page_id, name=name)
         _require_current(mismatches)
-        return _export(session, before, before_solved, selected, request["out"], assets=verified)
+        return {**_export(session, before, solved, selected, request["out"], assets=verified),
+                "page_id": page_id, "name": name}

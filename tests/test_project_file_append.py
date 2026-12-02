@@ -644,6 +644,44 @@ def test_saved_same_archive_assembly_exports_exact_native_figures(ordinary_archi
     assert not rejected.exists() and output.read_bytes() == pdf_bytes
 
 
+    si = {"action": "archive-apply", "project_file": str(moved), "page_id": "si", "expected_revision": None,
+          "operations": [
+              {"op": "create_page", "name": "Supporting Information", "rows": 1, "columns": 1,
+               "width_mm": 116, "height_mm": 94},
+              {"op": "add_figure", "id": "freq", "plot_id": second["plot_id"], "row": 0, "column": 0},
+          ]}
+    async def apply_si():
+        result = await Adapter().call("sciplot_compose", {"request": si})
+        assert not result.is_error
+        return result.structured_content
+    saved_si = anyio.run(apply_si)
+    assert saved_si["page_id"] == "si" and saved_si["revision"] == 0
+    assert saved_si["panels"][0]["source"] == rebound["panels"][1]["source"]
+    si_output = moved.with_suffix(".si.pdf")
+    code, si_result = cli("compose", "archive-export-pdf", str(moved), "--page", "si",
+                          "--expected-revision", "0", "--out", str(si_output), "--json")
+    assert code == 0 and si_result["width_mm"] == 116
+    assert si_result["panels"][0]["evidence"]["scientific_data_preserved"]
+
+    _save_axis_revision(moved, second["plot_id"], "Newest source axis")
+    code, impact = cli("compose", "archive-list", str(moved), "--json")
+    assert code == 0 and [(item["page_id"], item["change"]) for item in impact["source_issues"]] == [
+        ("default", "presentation"), ("si", "presentation")]
+    current = impact["source_issues"][0]["current_source"]
+    ops = [{"op": "rebind_figure", "id": "panel:1", "expected_plot_revision": current["revision"]}]
+    code, rebound_default = cli("compose", "archive-apply", str(moved), "--page", "default",
+                                "--expected-revision", "1", "--operations", json.dumps(ops), "--json")
+    assert code == 0 and rebound_default["revision"] == 2
+    assert rebound_default["panels"][0] == rebound["panels"][0]
+    assert rebound_default["panels"][1]["source"]["binding"] == current
+    code, result = cli("compose", "archive-export-pdf", str(moved), "--expected-revision", "2",
+                       "--out", str(moved.with_suffix(".updated.pdf")), "--json")
+    assert code == 0 and result["page_id"] == "default"
+    code, stale_si = cli("compose", "archive-inspect", str(moved), "--page", "si", "--json")
+    assert code == 0 and stale_si["source_validation"] == "stale" and stale_si["revision"] == 0
+    assert output.read_bytes() == pdf_bytes and si_output.is_file()
+
+
 def test_public_append_from_unused_archived_worksheet_after_move(tmp_path, monkeypatch, capsys):
     from jsonschema import Draft202012Validator
     from openpyxl import Workbook
