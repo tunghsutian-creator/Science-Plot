@@ -12,6 +12,34 @@ from sciplot_core.veusz_worker.widget_bindings import (
 )
 
 
+def _legacy_tick_only_bar(path: str, node: Any, inventory: SpecAuditInventory) -> bool:
+    """Preserve the inert boxplot tick provider, not an extra measured series."""
+    if (
+        path != "/page1/graph1/category_axis_tick_label_provider"
+        or inventory.categorical_kind not in {"box", "box_strip"}
+        or not inventory.allowed_boxplot_records
+    ):
+        return False
+    settings = node.settings
+    data = inventory.loaded_document.data
+    labels = "category_axis_display_labels" if "category_axis_display_labels" in data else "category_axis_labels"
+    # These datasets already passed the public categorical position/text audit.
+    return (
+        settings.direction == "vertical"
+        and settings.mode == "grouped"
+        and settings.xAxis == "x"
+        and settings.yAxis == "y"
+        and settings.posn == "category_axis_x"
+        and settings.labels == labels
+        and list(settings.lengths) in ([], ["category_axis_y"])
+        and settings.barfill == 0
+        and not any(settings.keys)
+        and settings.errorstyle == "none"
+        and all(row[2] for row in settings.BarFill.fills)
+        and all(row[3] for row in settings.BarLine.lines)
+    )
+
+
 def audit_closed_document_inventory(
     inventory: SpecAuditInventory,
     *,
@@ -117,12 +145,9 @@ def audit_closed_document_inventory(
 
     def inspect_widget(path: str, node: Any) -> None:
         widget_type = str(getattr(node, "typename", ""))
-        if (
-            widget_type == "bar"
-            and str(getattr(node, "name", "")) == "category_axis_tick_label_provider"
+        if widget_type == "bar" and (
+            str(path) in allowed_bar_paths or _legacy_tick_only_bar(path, node, inventory)
         ):
-            return
-        if widget_type == "bar" and str(path) in allowed_bar_paths:
             return
         if not _node_is_visible(node):
             return

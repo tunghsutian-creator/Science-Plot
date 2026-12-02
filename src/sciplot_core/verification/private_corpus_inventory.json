@@ -7,9 +7,9 @@
   "collection_audit": {
     "version": 1,
     "static_review_complete": true,
-    "nodeid_count": 10614,
-    "nodeids_sha256": "d1594eebb8e01e49eda4e1640f77c136efa39247fcb73f454e7f2153b0d15ea6",
-    "test_sources_sha256": "750ed039bd2c81c08dbe76af99d2f4c89394d4fdc6476dd498df566685989d69",
+    "nodeid_count": 10615,
+    "nodeids_sha256": "ce493b811708664230f15bc09f8d4ac6fcd4ae4f288f4fa40f23656345bfe4f5",
+    "test_sources_sha256": "f036bb092de36e5258f75078837a5bb0ae35d71747b44740bf779978435eddf9",
     "test_source_count": 679,
     "candidate_nodeids": [
       "tests/test_plot_template_native.py::test_legacy_paired_template_reauthored_as_managed_preserves_data_and_styles",
@@ -4665,6 +4665,7 @@
       "tests/test_study_artifact_locations.py::test_terminal_outcome_producers_share_one_literal_plan_and_strict_artifact_gate[True]",
       "tests/test_study_model_artifact_binding.py::test_registered_single_curve_plan_replaces_the_generic_study_queue",
       "tests/test_study_model_artifact_binding.py::test_uvvis_recommendation_uses_the_resolved_plan_task_identity",
+      "tests/test_style_template_contract.py::test_legacy_native_tick_provider_contributes_labels_but_no_bar_marks",
       "tests/test_style_transfer_projection.py::test_existing_slots_preserve_science_and_do_not_promote_opaque_native_state",
       "tests/test_style_transfer_projection.py::test_failed_pair_validation_or_install_preserves_both_files[second_install]",
       "tests/test_style_transfer_projection.py::test_failed_pair_validation_or_install_preserves_both_files[staged_audit]",
@@ -12084,6 +12085,10 @@
       {
         "nodeid": "tests/test_spectral_axis_display_native.py::test_other_spectral_rules_keep_quantitative_native_axes[uvvis_absorbance]",
         "reason": "Generated paired UVVis or SAXS data traverse actual ordinary task creation and native capture/scientific audit, retaining quantitative/log readout. The shared rendering helper contributes settings/painting functions only; no profile/golden loader or measured fixture is called."
+      },
+      {
+        "nodeid": "tests/test_style_template_contract.py::test_legacy_native_tick_provider_contributes_labels_but_no_bar_marks",
+        "reason": "Generated categorical box native plot and reconstructed exact tick-only scaffold verify label data, unchanged rendered pixels, and rejection of visible extra bars. No retained private data or historical golden."
       },
       {
         "nodeid": "tests/test_style_transfer_projection.py::test_existing_slots_preserve_science_and_do_not_promote_opaque_native_state",
