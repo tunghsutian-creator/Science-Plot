@@ -59,7 +59,7 @@ def test_legacy_bundled_frequency_report_current_and_historical_cli_daily(tmp_pa
 
     task = tmp_path / "legacy-task"
     result = cli("task", "create", source, "--rule", "rheology_frequency_sweep",
-                 "--out", task, "--json", use_renderer=True)
+                 "--out", task, "--full", "--json", use_renderer=True)
     managed = result["result"]
     storage, loss, *_ = managed["figures"]
     store = FileProjectStore(Path(managed["project_dir"]))
