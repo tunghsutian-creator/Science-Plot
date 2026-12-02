@@ -168,9 +168,16 @@ def test_plan_is_read_only_and_apply_delegates_to_patch(tmp_path: Path, monkeypa
 
     captured = []
     monkeypatch.setattr(service_module, "external_project_session", lambda _: nullcontext())
-    monkeypatch.setattr(service, "_patch", lambda _root, patch: captured.append(patch.to_payload()) or {"status": "complete"})
+    monkeypatch.setattr(service, "_patch", lambda _root, patch, **options:
+                        captured.append((patch.to_payload(), options)) or {"status": "complete"})
     assert service.intent(root, _request(mode="apply"))["status"] == "complete"
-    assert captured == [result["patch_request"]]
+    assert captured == [(result["patch_request"], {"defer_export": False, "explicit_alias": False})]
+    assert service._apply_intent(root, _request(mode="apply"), defer_export=True)["status"] == "complete"
+    assert captured[-1] == (result["patch_request"], {"defer_export": True, "explicit_alias": False})
+    alias = _request(mode="apply", property="series.display_label", target_id="layer:modulus", value="Updated label")
+    del alias["target_label"]
+    assert service.intent(root, alias)["status"] == "complete"
+    assert captured[-1][1] == {"defer_export": False, "explicit_alias": True}
 
 
 def test_unsupported_plan_never_fingerprints_or_launches_native(tmp_path: Path,

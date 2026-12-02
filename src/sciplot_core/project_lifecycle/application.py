@@ -161,18 +161,15 @@ class ProjectApplication(ManagedPlotApplication, CommandDispatch):
             patch = admit_patch(command.business_request)
             from sciplot_core.plot_engine.typed_intent import DISPLAY_LABEL
 
-            explicit_alias = request["property"] == DISPLAY_LABEL
-            if defer_export or explicit_alias:
-                from .patch_execution import execute_patch
+            return self._patch(root, patch, defer_export=defer_export,
+                               explicit_alias=request["property"] == DISPLAY_LABEL)
 
-                return execute_patch(root, patch, self.backend, defer_export=defer_export,
-                                     explicit_alias=explicit_alias)
-            return self._patch(root, patch)
-
-    def _patch(self, root: Path, request: RequestInput, *, rollback_request: dict[str, Any] | None = None) -> dict[str, Any]:
+    def _patch(self, root: Path, request: RequestInput, *, rollback_request: dict[str, Any] | None = None,
+               defer_export: bool = False, explicit_alias: bool = False) -> dict[str, Any]:
         from .patch_execution import execute_patch
 
-        return execute_patch(root, request, self.backend, rollback_request=rollback_request)
+        return execute_patch(root, request, self.backend, rollback_request=rollback_request,
+                             defer_export=defer_export, explicit_alias=explicit_alias)
 
     @usecase
     def decide(self, plot: Path, request: dict[str, Any]) -> dict[str, Any]:
