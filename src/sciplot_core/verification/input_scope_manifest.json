@@ -10583,7 +10583,12 @@
         "tests/test_managed_stroke_footprints.py::test_native_annotation_qa_counts_only_drawn_marker_anchors[True]",
         "tests/test_project_file_intent.py::test_archive_presentation_batch_from_raw_source_commits_once_and_exports_exact_revision",
         "tests/test_plot_editor_paper_pages.py::test_editor_pins_reviewed_figure_content_and_keeps_invalid_move_selection",
-        "tests/test_managed_curve_project_creation.py::test_project_create_reuses_the_same_confirmed_raw_mapping_as_task"
+        "tests/test_managed_curve_project_creation.py::test_project_create_reuses_the_same_confirmed_raw_mapping_as_task",
+        "tests/test_project_file_add_series.py::test_edit_curves_using_sealed_versions_with_no_live_original",
+        "tests/test_project_file_add_series.py::test_rebind_one_curve_to_a_historical_version_of_the_same_original",
+        "tests/test_project_file_editor.py::test_native_saved_figure_batches_marker_line_and_axis_without_changing_science",
+        "tests/test_project_file_handoff.py::test_saved_receipt_delivers_previous_revision_without_replaying_edit",
+        "tests/test_task_groups_native.py::test_verified_ordinary_preset_group_does_not_build_parallel_native_plots"
       ]
     },
     "private": {
