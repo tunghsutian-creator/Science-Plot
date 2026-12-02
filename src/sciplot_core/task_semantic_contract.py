@@ -62,6 +62,11 @@ def intent_schema() -> dict[str, Any]:
                    "temperature_source": {"type": "integer", "minimum": 0, "maximum": 31}}, ["x", "y"])
 
 
+def archive_group_parent(state: dict[str, Any]) -> str | None:
+    entry = state.get("entry_intent") or {}
+    return entry.get("group") if entry.get("kind") == "sciplot_archive_group_preparation" else None
+
+
 def archive_task_target(request: dict[str, Any]) -> str | None:
     return request.get("project_file") or request.get("append_to")
 

@@ -9,6 +9,7 @@ from typing import Any
 from sciplot_core.studio_core.project_query import inspect_project
 from sciplot_core.studio_core.project_session import external_project_session
 from sciplot_core.task_contract import TaskControlError
+from sciplot_core.task_archive_group import admit_batch, batch_target, publish_ready_batch
 from sciplot_core.task_semantic_owner import managed_task_call
 from sciplot_core.task_control import resume_task, start_native_compatibility_creation, start_task
 from sciplot_core.task_group_contract import group_responses_schema, normalize_group_request, validate_shape
@@ -95,6 +96,9 @@ def _advance(root: Path, state: dict[str, Any], item: dict[str, Any]) -> None:
                     # Existing checkpoint keeps the original native route.
                     start_native_compatibility_creation(step["request"], task_dir=Path(step["task_dir"]),
                                                         owned_namespace=root, reason="native_group_sample_style_preset")
+                elif "archive_batch" in state:
+                    start_task(step["request"], task_dir=Path(step["task_dir"]), _owned_namespace=root,
+                               entry_intent={"kind": "sciplot_archive_group_preparation", "group": str(root)})
                 else:
                     start_task(step["request"], task_dir=Path(step["task_dir"]), _owned_namespace=root)
                 child = step_state(step)
@@ -104,7 +108,7 @@ def _advance(root: Path, state: dict[str, Any], item: dict[str, Any]) -> None:
                 continue_preset(step, step["managed_decision"])
                 save_group(root, state)
                 child = step_state(step)
-            elif child["status"] == "running":
+            elif child["status"] == "running" and child["phase"] != "awaiting_archive_group":
                 # The existing owner retains bounded uncertain-outcome recovery.
                 resume_task(Path(step["task_dir"]), {"retry": True})
                 child = step_state(step)
@@ -136,6 +140,10 @@ def _advance(root: Path, state: dict[str, Any], item: dict[str, Any]) -> None:
 
 
 def _run(root: Path, state: dict[str, Any], retry_items: set[str] | None = None) -> None:
+    active_batch = state.get("archive_batch")
+    if active_batch is not None and "frozen_request" in active_batch:
+        _publish_batch(root, state)
+        return
     for item in state["items"]:
         if item.get("blocker") and item["id"] not in (retry_items or set()):
             continue
@@ -146,13 +154,26 @@ def _run(root: Path, state: dict[str, Any], retry_items: set[str] | None = None)
                 "reason_code": getattr(exc, "reason_code", "group_item_failed"), "message": str(exc),
             })
         save_group(root, state)
+    if active_batch is not None:
+        _publish_batch(root, state)
+
+
+def _publish_batch(root: Path, state: dict[str, Any]) -> None:
+    batch = state["archive_batch"]
+    try:
+        publish_ready_batch(root, state)
+    except (ValueError, OSError, RuntimeError, TimeoutExpired) as exc:
+        batch["blocker"] = {"reason_code": getattr(exc, "reason_code", "group_archive_save_failed"),
+                            "message": str(exc), **({"repair": exc.repair} if getattr(exc, "repair", None) else {})}
+        save_group(root, state)
 
 
 @managed_task_call
 def start_group(request: dict[str, Any], *, group_dir: Path, base_dir: Path | None = None) -> dict[str, Any]:
     request = normalize_group_request(request, base_dir=base_dir)
     root = group_path(group_dir)
-    validate_group_location(root, request)
+    archive = batch_target(request)
+    validate_group_location(root, request, archive_batch=archive is not None)
     if not root.exists():
         from sciplot_core.foundation.research_destination import require_data_destination
         require_data_destination(root)
@@ -163,6 +184,7 @@ def start_group(request: dict[str, Any], *, group_dir: Path, base_dir: Path | No
             if state["request"] != request:
                 raise TaskControlError("group_already_exists", "实验组目录已用于另一份清单。")
         else:
+            admission = None if archive is None else admit_batch(archive, request)
             root.mkdir(mode=0o700)
             state = {"kind": "sciplot_task_group", "version": 1, "group_dir": str(root), "request": request,
                      "items": [{"id": item["id"], "label": item["label"], "status": "pending",
@@ -171,6 +193,8 @@ def start_group(request: dict[str, Any], *, group_dir: Path, base_dir: Path | No
                                 "steps": [{**_step(root, item["id"], "initial", item["request"]),
                                            **({"defer_creation_export": True} if item.get("presentation") else {})}]}
                                for item in request["items"]]}
+            if admission is not None:
+                state["archive_batch"] = admission
             save_group(root, state)
             _run(root, state)
         return group_overview(root, state)
@@ -190,6 +214,8 @@ def resume_group(group: Path, responses: list[dict[str, Any]] | None = None) -> 
     root = group_path(group)
     with external_project_session(root):
         state = load_group(root)
+        if "frozen_request" in state.get("archive_batch", {}) and responses:
+            raise TaskControlError("group_archive_request_frozen", "Resume the frozen archive save without supplying another response.")
         entries = {item["id"]: item for item in state["items"]}
         seen = set()
         for response in responses:

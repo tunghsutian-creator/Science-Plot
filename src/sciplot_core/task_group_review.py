@@ -22,6 +22,7 @@ from sciplot_core.task_group_storage import original_source_current, active_step
 from sciplot_core.task_group_gallery import write_group_gallery as _write_gallery
 from sciplot_core.task_review_html import attach_overview
 from sciplot_core.task_next_step import task_next_step
+from sciplot_core.task_semantic_contract import archive_group_parent
 
 
 def _valid_image(image: dict[str, Any]) -> bool:
@@ -114,6 +115,14 @@ def _item_overview(root: Path, item: dict[str, Any]) -> dict[str, Any]:
             result["task"]["review_path"] = child["preview"]["review_path"]
             result["task"]["changes"] = child["preview"]["changes"]
             result["task"]["scientific_audit_status"] = child["preview"]["scientific_audit"]["status"]
+        if archive_group_parent(child) and child["status"] == "complete":
+            member = child["result"]
+            result.update(project=member["project_file"], document_authority="managed_plot", ready_to_use=False,
+                          sources=child["request"]["sources"], figures=[{
+                              "scope": "saved", "figure_id": member["plot_id"], "plot": member["project_file"],
+                              **{key: member[key] for key in ("plot_id", "revision", "revision_token")}
+                          }])
+            return result
     first = step_state(item["steps"][0])
     original = item["steps"][0]["request"]
     if original["action"] == "create":
@@ -237,7 +246,7 @@ def group_overview(root: Path, state: dict[str, Any]) -> dict[str, Any]:
     result["ordered_figures"] = [
         {"item_id": item["id"], "item_label": item["label"], "project": item["project"],
          "figure_id": figure["figure_id"], "ready_to_use": item.get("ready_to_use"),
-         **{key: figure[key] for key in ("document_sha256", "plot", "plot_id", "revision") if key in figure}}
+         **{key: figure[key] for key in ("document_sha256", "plot", "plot_id", "revision", "revision_token") if key in figure}}
         for item in items if "project" in item for figure in item["figures"]
     ]
     if complete:
@@ -264,5 +273,15 @@ def group_overview(root: Path, state: dict[str, Any]) -> dict[str, Any]:
                                   "--responses", "RESPONSES_JSON_FILE", "--json"],
             "message": "Review every candidate image and scientific audit, then answer the bound items together. Keep unanswered scientific questions and rejected candidates pending; no automatic acceptance.",
         }
+    if (batch := state.get("archive_batch")) is not None:
+        result["archive_batch"] = {key: batch[key] for key in ("project_file", "project_id", "expected_generation", "saved", "blocker")
+                                   if key in batch}
+        if "saved" in batch:
+            result["next_step"] = {"action": "open_saved_figures",
+                                   "message": "All selected figures were saved in one file; nothing was exported."}
+        elif "blocker" in batch:
+            blocker = batch["blocker"]
+            result["next_step"] = {"action": blocker.get("repair", {}).get("action", "inspect_archive_batch"),
+                                   "group": str(root), "blocker": blocker, "message": blocker["message"]}
     attach_overview(root, result, _write_gallery)
     return result

@@ -120,6 +120,17 @@ edits do not require new analysis, inventory scripts or development tests.
    native document hash. The completed group's paper command template delegates
    ordered selection and version capture to the existing paper owner.
 
+   To add several ordinary XY figures from original tables to **one existing
+   .sciplot**, use the same group route. Give each item its own ID (used as the
+   stable identifier of that figure in the batch) and a `create` request with
+   `sources`, `intent`, `append_to`, and the same `expected_generation` from
+   `plot open`; omit native presentations and group presets. Resolve any
+   source-bound questions through `task group resume`. The original file stays
+   unchanged until every item is prepared; then one generation saves all the
+   figures. After an uncertain save, resume the same group without re-answering.
+   Its `archive_batch.saved` and `ordered_figures` identify the saved revisions,
+   not exported PDFs.
+
    To compare alternatives for the same Managed figure, use `task compare start`
    with its exact plot handle, ID and revision, and 2–8 labelled presentation patch
    batches (`version:2`). The saved figure and its live edit transaction are not

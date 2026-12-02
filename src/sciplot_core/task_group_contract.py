@@ -74,6 +74,10 @@ def normalize_group_request(value: dict[str, Any], *, base_dir: Path | None = No
         for key in ("source", "project", "out", "profile"):
             if key in task:
                 task[key] = absolute(task[key])
+        for key in ("append_to", "project_file"):
+            if key in task:
+                path = Path(task[key]).expanduser()
+                task[key] = str(path if path.is_absolute() else (base / path).absolute())
         if "sources" in task:
             from sciplot_core.task_semantic_creation import normalize_sources
 

@@ -257,3 +257,152 @@ def test_verified_ordinary_preset_group_does_not_build_parallel_native_plots(tmp
             assert any(d.get("fill") == pytest.approx(expected) or d.get("color") == pytest.approx(expected)
                        for d in page.get_drawings())
     assert not list(tmp_path.rglob("plot_request.json"))
+
+
+@pytest.mark.comprehensive
+def test_same_archive_group_reviews_six_originals_then_saves_once_and_recovers_reply(tmp_path, monkeypatch, capsys):
+    from contextlib import closing
+    from sciplot_core.cli import main
+    from sciplot_core.foundation.file_hashing import file_sha256
+    from sciplot_core.panel_assembly.service import compose
+    from sciplot_core.plot_engine.service import PlotService
+    from sciplot_core.project_lifecycle.project_file import ProjectFileSaveUnconfirmed, ProjectFileSession
+    from sciplot_core.project_lifecycle.project_file_summary import project_file_figure, project_file_read_session, saved_project_file_entries
+    from sciplot_core.task_groups import resume_group
+    from test_project_file_append import _coordinates
+
+    monkeypatch.setattr("platformdirs.user_state_path", lambda _: tmp_path / "state")
+
+    def invoke(*args, exit_code=0):
+        code = main([*map(str, args), "--json"])
+        payload = json.loads(capsys.readouterr().out)
+        assert code == exit_code, payload
+        return payload
+
+    def write_json(name, payload):
+        path = tmp_path / name
+        path.write_text(json.dumps(payload))
+        return path
+
+    first = tmp_path / "first.csv"
+    first.write_text("Time,Mass\ns,%\n0,90\n1,89\n2,88\n")
+    archive = tmp_path / "paper study.sciplot"
+    old = invoke("task", "create", first, "--x", "time", "--y", "mass", "--project-file", archive)["result"]
+    page = {"action": "archive-inspect", "page_id": "paper", "project_file": str(archive)}
+    compose({**page, "action": "archive-apply", "expected_revision": None, "operations": [
+        {"op": "create_page", "name": "Original", "rows": 1, "columns": 2, "width_mm": 235, "height_mm": 100},
+        {"op": "add_figure", "id": "first", "plot_id": old["plot_id"], "row": 0, "column": 0}]})
+    first.unlink()
+    with closing(PlotService()) as service:
+        selected = service.open(archive, old["plot_id"])
+    original_page = compose(page)["panels"]
+    before = file_sha256(archive)
+    items, originals = [], []
+    for index in range(6):
+        raw = tmp_path / f"raw {index}.csv"
+        body = (b"Time,Mass,Weight\ns,%,%\n0,100,98\n1,99,97\n1,98,96\n3,97,95\n"
+                if index == 2 else f"Time,Mass\ns,%\n0,{89-index}\n1,{88-index}\n1,\n3,{87-index}\n".encode())
+        raw.write_bytes(body)
+        originals.append((raw, body))
+        items.append({"id": f"panel-{index}", "label": f"Selection {index}", "request": {
+            "version": 1, "action": "create", "sources": [str(raw)], "append_to": str(archive),
+            "expected_generation": selected["generation"], "intent": {"x": {"quantity": "time"}, "y": {"quantity": "mass"}},
+        }})
+    request = {"version": 1, "title": "Six original curves for one paper", "items": items}
+    group = tmp_path / "group"
+    start = invoke("task", "group", "start", "--request", write_json("group.json", request), "--group-dir", group, exit_code=0)
+    assert start["counts"] == {"running": 5, "needs_input": 1}, start
+    assert "saved" not in start["archive_batch"] and file_sha256(archive) == before
+    [response] = start["next_step"]["responses_template"]
+    assert response["item_id"] == "panel-2"
+    response["response"]["choices"] = {"y_header": "Weight"}
+    wrong = [{**response, "response": {**response["response"], "expected_question_id": "a"*64}}]
+    failed = invoke("task", "group", "resume", group, "--responses", write_json("wrong.json", wrong), exit_code=1)
+    assert failed["reason_code"] == "stale_task_question" and file_sha256(archive) == before
+    assert "saved" not in resume_group(group)["archive_batch"]
+
+    real_save = ProjectFileSession.save
+    calls = []
+    with monkeypatch.context() as fault:
+        def save_then_lose_reply(self, *, expected_generation):
+            receipt = real_save(self, expected_generation=expected_generation)
+            calls.append(receipt)
+            raise ProjectFileSaveUnconfirmed(receipt)
+
+        fault.setattr(ProjectFileSession, "save", save_then_lose_reply)
+        interrupted = resume_group(group, [response])
+    assert interrupted["archive_batch"]["blocker"]["reason_code"] == "project_file_save_unconfirmed", interrupted
+    assert "saved" not in interrupted["archive_batch"] and len(calls) == 1
+    changed = file_sha256(archive)
+    assert changed != before
+    for raw, body in originals:
+        assert raw.read_bytes() == body
+        raw.unlink()
+
+    with monkeypatch.context() as check:
+        def never_save(*_args, **_kwargs):
+            pytest.fail("Batch save recovery performed a second archive write.")
+
+        check.setattr(ProjectFileSession, "save", never_save)
+        finished = resume_group(group)
+        assert finished["archive_batch"]["saved"]["status"] == "already_saved"
+        assert resume_group(group)["archive_batch"] == finished["archive_batch"]
+    assert finished["counts"] == {"complete": 6} and not finished["previews"]
+    assert file_sha256(archive) == changed
+    receipt = finished["archive_batch"]["saved"]
+    assert receipt["generation"] == calls[0].generation
+    assert [fig["item_id"] for fig in finished["ordered_figures"]] == [i["id"] for i in items]
+    with project_file_read_session(archive) as session:
+        assert session.opened_generation == receipt["generation"]
+        assert len(saved_project_file_entries(session)) == 7
+        snap = session.store.snapshot()
+        commands = [key for key in snap["commands"] if key.startswith("project-file-append-group:")]
+        assert len(commands) == 1 and all(not raw.exists() for raw, _ in originals)
+    for index, figure in enumerate(finished["ordered_figures"]):
+        with project_file_figure(archive, figure["plot_id"], exact_plot_id=True) as (session, owner, document):
+            observed = _coordinates(owner, document)
+            assert observed["x"] == [0., 1., 1., 3.]
+            assert observed["y"] == ([98., 97., 96., 95.] if index == 2 else [89.-index, 88.-index, None, 87.-index])
+            source = document["scientific"]["data_sources"][0]
+            assert source["path"] == str(originals[index][0]) and source["sha256"] == __import__("hashlib").sha256(originals[index][1]).hexdigest()
+    assert compose(page)["panels"] == original_page and file_sha256(archive) == changed
+
+
+@pytest.mark.comprehensive
+def test_same_archive_group_preserves_an_intervening_save(tmp_path, monkeypatch, capsys):
+    from sciplot_core.cli import main
+    from sciplot_core.project_lifecycle.project_file_summary import project_file_read_session, saved_project_file_entries
+    from sciplot_core.task_groups import resume_group, start_group
+
+    monkeypatch.setattr("platformdirs.user_state_path", lambda _: tmp_path / "state")
+    basic, competing, ambiguous = (tmp_path / name for name in ("simple.csv", "other.csv", "ambiguous.csv"))
+    basic.write_text("Time,Mass\ns,%\n0,90\n1,89\n")
+    competing.write_text("Time,Mass\ns,%\n0,95\n1,94\n")
+    ambiguous.write_text("Time,Mass,Weight\ns,%,%\n0,91,21\n1,90,20\n")
+    archive = tmp_path / "study.sciplot"
+
+    def create(raw, *mode):
+        args = [str(x) for x in ("task", "create", raw, "--x", "time", "--y", "mass", *mode, "--json")]
+        assert main(args) == 0
+        return json.loads(capsys.readouterr().out)["result"]
+
+    generation = create(basic, "--project-file", archive)["generation"]
+    request = {"version": 1, "title": "Stale archive", "items": [
+        {"id": identifier, "label": identifier, "request": {
+            "version": 1, "action": "create", "sources": [str(raw)], "append_to": str(archive),
+            "expected_generation": generation, "intent": {"x": {"quantity": "time"}, "y": {"quantity": "mass"}},
+        }} for identifier, raw in (("simple", basic), ("question", ambiguous))]}
+    group_dir = tmp_path / "group"
+    staged = start_group(request, group_dir=group_dir)
+    assert staged["counts"] == {"running": 1, "needs_input": 1}
+    [response] = staged["next_step"]["responses_template"]
+    response["response"]["choices"] = {"y_header": "Weight"}
+    external = create(competing, "--append-to", archive, "--expected-generation", generation)
+    assert external["generation"] != generation
+    before = file_sha256(archive)
+    finished = resume_group(group_dir, [response])
+    assert finished["archive_batch"]["blocker"]["reason_code"] == "project_file_generation_conflict"
+    assert not finished["ordered_figures"] and file_sha256(archive) == before
+    with project_file_read_session(archive) as session:
+        assert session.opened_generation == external["generation"]
+        assert len(saved_project_file_entries(session)) == 2

@@ -8,7 +8,7 @@ from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.foundation.canonical_paths import canonical_path
 from sciplot_core.task_errors import TaskControlError
-from sciplot_core.task_semantic_contract import archive_task_target
+from sciplot_core.task_semantic_contract import archive_group_parent, archive_task_target
 from sciplot_core.task_storage import save_task, task_summary
 
 
@@ -173,11 +173,13 @@ def run_creation(root: Path, state: dict[str, Any]) -> None:
         state["managed_request"] = build_managed_request(state)
         state.setdefault("creation_attempts", []).append({"intent_revision": state["intent_revision"],
             "idempotency_key": state["managed_request"]["idempotency_key"], "request": deepcopy(state["managed_request"])})
-    state.update(status="running", phase="creating")
+    group_preparation = archive_target is not None and archive_group_parent(state) is not None
+    state.update(status="running", phase="awaiting_archive_group" if group_preparation else "creating")
     state.pop("blocker", None)
     save_task(root, state)
     if archive_target:
-        save_archive_task(root, state, archive_target)
+        if not group_preparation:
+            save_archive_task(root, state, archive_target)
         return
     _finish_managed_creation(root, state)
 

@@ -22,7 +22,7 @@ def group_path(path: Path) -> Path:
     return path.parent if path.name == "group.json" else path
 
 
-def validate_group_location(root: Path, request: dict[str, Any]) -> None:
+def validate_group_location(root: Path, request: dict[str, Any], *, archive_batch: bool = False) -> None:
     destinations: list[tuple[str, Path]] = []
     sources = []
     for item in request["items"]:
@@ -31,6 +31,8 @@ def validate_group_location(root: Path, request: dict[str, Any]) -> None:
         if task["action"] == "create":
             inputs = [Path(value) for value in task["sources"]] if "sources" in task else [Path(task["source"])]
             sources.extend(inputs)
+            if archive_batch:
+                continue  # A shared archive publishes no source-relative output.
             source = inputs[0]  # Matches the single task's default output naming only.
             layout = resolve_user_output_layout(source, requested_delivery_root=task.get("out"))
             destinations.extend((item["id"], path) for path in (layout.workspace_root, layout.delivery_root))

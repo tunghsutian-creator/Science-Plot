@@ -6,9 +6,11 @@ from tempfile import TemporaryDirectory
 from typing import Any
 
 from sciplot_core.foundation.research_destination import require_data_destination
+from sciplot_core.foundation.writer_lease import WriterLeaseBusy, WriterLeaseChanged
 from sciplot_core.plot_engine.contracts import validate_create
 from sciplot_core.project_commands import PreparedMutation, PreparedSource, ProjectCommand, ProjectCommands
 from sciplot_core.project_store.io import STORE
+from sciplot_core.project_store.errors import ProjectConflict
 from sciplot_core.project_store.repository import FileProjectStore
 from sciplot_core.project_store.save_as_sources import FILE_MANAGED_GROUP_ADAPTER, bind_staged_source_copies
 from sciplot_core.source_tables.read_session import table_read_session
@@ -16,11 +18,12 @@ from sciplot_core.source_tables.read_session import table_read_session
 from .attached_repository import AttachedProjectRepository
 from .attachment_import import entry_for
 from .attachment_index import Attachment, INDEX, OWNER, attachment_id, encode, owner_marker, read_index, register_entry
-from .attachment_sources import prepared_source_views
+from .attachment_sources import _read_source, prepared_source_views, prepared_sources
 from .context import digest, repository_scope
+from .contracts import RevisionToken
 from .errors import EngineError
 from .managed_creation import bind_managed_member, new_managed_member
-from .project_file import ProjectFileSaveUnconfirmed, _path, create_project_file
+from .project_file import ProjectFileSaveUnconfirmed, ProjectFileSession, _path, create_project_file
 from .project_file_summary import project_file_read_session
 
 
@@ -47,37 +50,37 @@ def _destination_exists() -> EngineError:
                        action="choose_project_file")
 
 
-def _replay(path: Path, key: str, request_sha256: str, figure_ids: tuple[str, ...]) -> dict[str, Any]:
-    with project_file_read_session(path) as session:
-        publication = ProjectCommands(session.store).query(key)
-        if publication is None:
-            raise _destination_exists()
-        request = publication["metadata"]["request"]
-        admitted = request.get("managed_group", {})
-        if (request.get("adapter") != FILE_MANAGED_GROUP_ADAPTER
-                or admitted.get("request_sha256") != request_sha256 or admitted.get("figure_ids") != list(figure_ids)):
-            raise EngineError("document_idempotency_conflict", "This group key belongs to a different original request.",
-                              action="use_original_request")
-        if publication["phase"] != "complete":
-            raise EngineError("project_file_save_unconfirmed", "The saved file does not identify a complete group.",
-                              action="inspect_project_file")
-        snapshot = session.store.observe_members((), generation=publication["generation"], projection=False).selected
-        index = read_index(session.store, snapshot)
-        actual = []
-        for figure_id in figure_ids:
-            identity = attachment_id(session.project_id, _member_key(key, figure_id))
-            entry = index["attachments"].get(identity)
-            if entry is None or entry["figure_id"] != figure_id:
-                break
-            owner = AttachedProjectRepository(Attachment(session.store, entry))
-            document = owner.load_revision(owner.attachment.root, 0)["document"]
-            if document["plot_id"] != entry["plot_id"]:
-                break
-            actual.append(_figure_result(figure_id, document))
-        if len(actual) != len(figure_ids) or publication["result"]["figures"] != actual:
-            raise EngineError("project_file_save_unconfirmed", "The saved file does not confirm the requested original figures.",
-                              action="inspect_project_file")
-        return _result(path, publication, status="already_saved")
+def _saved_group(session: ProjectFileSession, key: str, request_sha256: str,
+                 figure_ids: tuple[str, ...]) -> dict[str, Any] | None:
+    publication = ProjectCommands(session.store).query(key)
+    if publication is None:
+        return None
+    request = publication["metadata"]["request"]
+    admitted = request.get("managed_group", {})
+    if (request.get("adapter") != FILE_MANAGED_GROUP_ADAPTER
+            or admitted.get("request_sha256") != request_sha256 or admitted.get("figure_ids") != list(figure_ids)):
+        raise EngineError("document_idempotency_conflict", "This group key belongs to a different original request.",
+                          action="use_original_request")
+    if publication["phase"] != "complete":
+        raise EngineError("project_file_save_unconfirmed", "The saved file does not identify a complete group.",
+                          action="inspect_project_file")
+    snapshot = session.store.observe_members((), generation=publication["generation"], projection=False).selected
+    index = read_index(session.store, snapshot)
+    actual = []
+    for figure_id in figure_ids:
+        identity = attachment_id(session.project_id, _member_key(key, figure_id))
+        entry = index["attachments"].get(identity)
+        if entry is None or entry["figure_id"] != figure_id:
+            break
+        owner = AttachedProjectRepository(Attachment(session.store, entry))
+        document = owner.load_revision(owner.attachment.root, 0)["document"]
+        if document["plot_id"] != entry["plot_id"]:
+            break
+        actual.append(_figure_result(figure_id, document))
+    if len(actual) != len(figure_ids) or publication["result"]["figures"] != actual:
+        raise EngineError("project_file_save_unconfirmed", "The saved file does not confirm the requested original figures.",
+                          action="inspect_project_file")
+    return _result(session.path, publication, status="already_saved")
 
 
 def _copy_sources(sources: tuple[PreparedSource, ...], project_id: str) -> tuple[PreparedSource, ...]:
@@ -151,7 +154,11 @@ def project_file_create_managed_group(
     request_sha256 = digest(request_identity)
     if target.exists() or target.is_symlink():
         try:
-            return _replay(target, key, request_sha256, figure_ids)
+            with project_file_read_session(target) as session:
+                saved = _saved_group(session, key, request_sha256, figure_ids)
+            if saved is None:
+                raise _destination_exists()
+            return saved
         except EngineError as exc:
             if exc.reason_code in {"project_file_invalid", "path_not_found"}:
                 raise _destination_exists() from exc
@@ -181,3 +188,65 @@ def project_file_create_managed_group(
             raise EngineError("project_file_save_unconfirmed", "Retry the same request to confirm the saved group.",
                               action="retry_same_request", project_file=str(target)) from exc
     return _result(target, publication, status="saved")
+
+
+def append_managed_group(path: Path, *, project_id: str, expected_generation: str,
+                         group_key: str, requests: dict[str, dict[str, Any]],
+                         capabilities: dict[str, Any] | None) -> dict[str, Any]:
+    """Commit all independently admitted original figures to one existing file."""
+    figure_ids = tuple(requests)
+    if not 2 <= len(requests) <= 32 or any(r.get("rule_id") != "ordinary_xy" for r in requests.values()):
+        raise EngineError("project_file_group_member_invalid", "One archive batch requires 2–32 ordinary XY figures.")
+    key = "project-file-append-group:" + digest(group_key)
+    identity = digest({"project_id": project_id, "expected_generation": expected_generation, "items": list(requests.items())})
+    with project_file_read_session(path) as session:
+        if session.project_id != project_id:
+            raise EngineError("project_file_identity_conflict", "Open the original project chosen for this archive batch.")
+        saved = _saved_group(session, key, identity, figure_ids)
+        if saved is not None:
+            return saved
+        snapshot = session.store.snapshot()
+        if session.opened_generation != expected_generation:
+            raise EngineError("project_file_generation_conflict", "The archive changed; review a new batch against its current generation.",
+                              action="review_new_archive_generation", current_generation=session.opened_generation)
+        existing = {entry["figure_id"] for entry in read_index(session.store, snapshot)["attachments"].values()}
+        if existing.intersection(figure_ids):
+            raise EngineError("project_file_group_figure_conflict", "Choose unused figure IDs for the new group.",
+                              figure_ids=sorted(existing.intersection(figure_ids)))
+        sources = [source for r in requests.values() for source in r["data_binding"]["data_sources"]]
+        pins = frozenset((source["path"], source["sha256"]) for source in sources)
+        sealed = {(entry["locator"], version) for versions in snapshot["sources"].values() for version, entry in versions.items()}
+        # A live-source task never silently substitutes a sealed original.
+        # The normal capture below reads new sources; recheck only reused pins.
+        for literal, version in sorted(pins & sealed):
+            _read_source(Path(literal), version)
+        captured = prepared_sources(session.store, sources, snapshot=snapshot, force=pins)
+        mutation = _prepare_group(session.store, snapshot, key, figure_ids, requests, captured, capabilities=capabilities)
+        command = ProjectCommand.create("semantic_record", key, project_id=project_id,
+            expected_generation=expected_generation,
+            read_set={name: snapshot["files"].get(name, {}).get("sha256") for name in mutation.writes},
+            write_set=sorted(mutation.writes), request={"adapter": FILE_MANAGED_GROUP_ADAPTER,
+              "prepared_digest": mutation.prepared_digest, "managed_group": {
+                  "request_sha256": identity, "figure_ids": list(figure_ids), "destination": str(session.path)}})
+        try:
+            # Unlike Save As, fresh raw sources are checked by the normal
+            # publisher, not admitted as copies from a new empty project.
+            publication = ProjectCommands(session.store).publish_prepared(command, mutation)
+            if publication["phase"] != "complete":
+                raise EngineError("project_file_group_incomplete", "The batch has no complete prepared publication.")
+            session.save(expected_generation=publication["generation"])
+        except ProjectFileSaveUnconfirmed as exc:
+            raise EngineError("project_file_save_unconfirmed", "Retry this unchanged group to check its exact saved figures.") from exc
+        except (ProjectConflict, WriterLeaseBusy, WriterLeaseChanged) as exc:
+            raise EngineError("project_file_group_conflict", "The archive or original inputs changed; no batch replaced the file.") from exc
+        return _result(session.path, publication, status="saved")
+
+
+def archive_group_member(receipt: dict[str, Any], figure: dict[str, Any]) -> dict[str, Any]:
+    """Project the group receipt as the existing per-task saved figure contract."""
+    fields = {key: figure[key] for key in ("plot_id", "revision", "scientific_hash", "presentation_hash")}
+    token = RevisionToken.from_payload({**fields, "authority": "managed"})
+    return {"kind": "sciplot_project_file_append", "version": 1, "status": receipt["status"],
+            **{key: receipt[key] for key in ("project_file", "project_id", "generation")},
+            "revision_token": token.to_payload(), **fields,
+            "next_step": {"action": "project.open", "arguments": figure["open_arguments"]}}

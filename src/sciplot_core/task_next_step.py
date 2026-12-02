@@ -3,7 +3,7 @@
 from typing import Any
 
 from sciplot_core.task_recovery_policy import recovery_action, refresh_context_argv
-from sciplot_core.task_semantic_contract import archive_task_target
+from sciplot_core.task_semantic_contract import archive_group_parent, archive_task_target
 
 
 def task_next_step(state: dict[str, Any]) -> dict[str, Any]:
@@ -46,6 +46,9 @@ def task_next_step(state: dict[str, Any]) -> dict[str, Any]:
     if state.get("defer_creation_export") is True and phase == "prepared" and status == "complete":
         return {"action": "continue_template_creation", "task": task,
                 "message": "The exact native project is prepared but has not been published; its semantic creation owner must continue styling/export."}
+    if phase == "awaiting_archive_group":
+        return {"action": "continue_archive_group", "group": archive_group_parent(state),
+                "message": "This figure was prepared, not saved. Continue the original group to save all its reviewed figures together."}
     if archive_task_target(state["request"]):
         if status == "complete":
             return {**state["result"]["next_step"],
