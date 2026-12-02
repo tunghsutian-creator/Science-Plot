@@ -297,7 +297,9 @@ def test_rpc_cli_mcp_parity(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cap
         prop = tool.input_schema["$defs"][prop["$ref"].split("/")[-1]]
     assert prop["enum"] == [
         "axis.label", "axis.ticks", "annotation.text", "style.line.color", "style.line.width_pt", "series.display_label",
-        "style.point.color", "style.point.marker", "style.point.marker_thin_factor", "style.point.marker_opacity", "scale.domain"]
+        "style.point.color", "style.point.marker", "style.point.marker_thin_factor", "style.point.marker_opacity", "scale.domain",
+        "annotation.peak",
+    ]
     point_color = {**request, "property": "style.point.color", "value": "#A13679", "target_id": "layer:modulus"}
     del point_color["target_label"]
     assert validate_intent(point_color, standalone=True) == point_color
