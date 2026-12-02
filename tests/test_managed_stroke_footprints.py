@@ -177,3 +177,55 @@ def test_native_xy_stroke_width_and_clipping_without_guessing_dash_phase(tmp_pat
             assert ink["annotation:0"] > 0 == ink["annotation:1"]
     finally:
         compiler.close()
+
+
+@pytest.mark.comprehensive
+@pytest.mark.parametrize("with_line", [False, True])
+def test_native_annotation_qa_counts_only_drawn_marker_anchors(tmp_path, with_line):
+    import pymupdf
+
+    spec, data = _fixture()
+    view = spec["views"][0]
+    view["layers"] = view["layers"][:1]
+    base = view["layers"][0]
+    point = {"id": "mark:point", "type": "point", "style": {
+        "marker": "circle", "marker_color": "#167744", "marker_size_pt": 3., "marker_thin_factor": 2}}
+    if with_line:
+        base["marks"][0]["style"]["line_opacity"] = 0.
+    else:
+        base["marks"] = []
+    base["marks"].append(point)
+    hidden = deepcopy(base)
+    hidden.update(id="layer:hidden", z_order=1, marks=[{**point, "id": "mark:hidden",
+                  "style": {**point["style"], "marker_thin_factor": 1, "marker_opacity": 0.}}])
+    view["layers"].append(hidden)
+    spec["guides"] = []
+    template = spec["annotations"][0]
+    spec["annotations"] = [{**template, "id": f"annotation:{name}", "x": x / 10, "y": .5,
+                            "style": {"font_size_pt": 7., "align_h": "center", "align_v": "center"}}
+                           for name, x in (("first", 1), ("thinned_first", 4), ("restart", 6), ("thinned_restart", 9))]
+    ir = resolve(resolve_current_view(spec, data), data)
+    assert ir["datasets"] == data
+    compiler = ManagedVeuszCompiler()
+    try:
+        artifact = compiler.compile_ir(ir, tmp_path / "native")
+        qa = artifact["publication_qa"]
+        collisions = {item["semantic_id"]: item["overlapping_point_count"] for item in qa["soft"]
+                      if item["code"] == "text_data_collision"}
+        compiler.export_ir(ir, Path(artifact["document"]), tmp_path / "export", formats=("pdf",))
+        path, = (tmp_path / "export").glob("*.pdf")
+        painted = set()
+        with pymupdf.open(path) as doc:
+            for item in qa["observations"]:
+                if item["role"] != "annotation":
+                    continue
+                x, y, w, h = item["bounds_mm"]
+                rect = pymupdf.Rect(*(v * 72 / 25.4 for v in (x, y, x + w, y + h)))
+                pixels = doc[0].get_pixmap(dpi=600, clip=rect, alpha=False).samples
+                if any(g > r + 15 and g > b + 15 for r, g, b in zip(pixels[::3], pixels[1::3], pixels[2::3], strict=True)):
+                    painted.add(item["semantic_id"])
+        expected = {"annotation:first", "annotation:restart"}
+        assert painted == expected
+        assert collisions == dict.fromkeys(expected, 1)
+    finally:
+        compiler.close()

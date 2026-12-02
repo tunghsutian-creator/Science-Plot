@@ -31,7 +31,7 @@ from sciplot_core.task_repair import normalize_task_location, request_repair, re
 from sciplot_core.task_recovery_policy import recovery_action
 from sciplot_core.task_result_projection import current_task_result
 from sciplot_core.task_output_choice import accept_output_response, creation_output
-from sciplot_core.task_request_paths import normalize_task_paths
+from sciplot_core.task_request_paths import bind_archive_creation_sources, normalize_task_paths
 from sciplot_core.task_storage import (
     load_task, save_task, task_location, task_path, task_summary,
 )
@@ -134,23 +134,7 @@ def _start_task(
                 raise TaskControlError("task_already_exists", "此任务目录已用于其他请求。")
             return _current_result(state) if state["status"] == "complete" else task_summary(state)
         if archive_target is not None:
-            from sciplot_core.task_semantic_creation import normalize_sources
-
-            target = Path(archive_target)
-            if "append_to" in request:
-                if not target.is_file():
-                    raise TaskControlError("path_not_found", "Append needs an existing .sciplot file; no project was created.")
-            else:
-                if target.exists():
-                    raise TaskControlError("project_file_destination_exists", "Choose a new .sciplot filename. The existing destination was not changed.")
-                if not target.parent.is_dir():
-                    raise TaskControlError("path_not_found", "Choose a .sciplot filename in an existing folder.")
-            if "sources" in request:
-                source_hashes = normalize_sources(request)
-            elif "heatmap" in request:
-                source_hashes = normalize_sources({"sources": [request["source"]]})
-            elif digest is None:
-                raise TaskControlError("source_not_found", "Select the original table.")
+            source_hashes = bind_archive_creation_sources(request, Path(archive_target), digest)
         root.mkdir(parents=True, mode=0o700)
         state = {
             "kind": "sciplot_task", "version": 1, "task_dir": str(root),

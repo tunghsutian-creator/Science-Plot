@@ -8,13 +8,16 @@ from weakref import ref
 
 from sciplot_core.plot_backends.figure_marks import coordinates, fraction
 from sciplot_core.plot_backends.figure_plan import drawing_plan
-from sciplot_core.plot_grammar.mark_geometry import Geometry, Point, mark_data_geometry, polygon_appearance, visible_mark
+from sciplot_core.plot_grammar.mark_geometry import (
+    Geometry, Point, mark_data_geometry, polygon_appearance, visible_mark,
+)
 from sciplot_core.plot_layout.decorations import PT_MM
 from sciplot_core.rendering_contract.registry import CURRENT_HOUSE_CONTRACT_ID
 from sciplot_core.style_values import physical_size_points
 
 
 _PATH_MARKS = {"line", "bar", "band", "errorbar"}
+_NATIVE_MARKS = _PATH_MARKS | {"point"}
 
 
 def native_publication_qa(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
@@ -72,29 +75,32 @@ def native_publication_qa(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
     panels = {panel["view_id"]: panel for panel in ir["layout"].get("panels", ())}
     drawn_marks: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {}
     current = ir.get("rendering_contract", {}).get("contract_id") == CURRENT_HOUSE_CONTRACT_ID
-    for view in ir["views"]:
+    has_targets = any(item["role"] in {"annotation", "legend"} for item in observations)
+    for view in ir["views"] if has_targets else ():
         panel = panels[view["id"]]
         x0, y0, width, height = panel["plot_mm"]
         for layer in view["layers"]:
             if not layer.get("visible", True):
                 continue
-            marks = [mark for mark in layer["marks"] if mark["type"] in _PATH_MARKS] if current else []
+            marks = [mark for mark in layer["marks"] if mark["type"] in _NATIVE_MARKS] if current else []
             if marks:
-                drawn_marks.update({mark["id"]: (layer, mark) for mark in marks if visible_mark(mark["type"], mark["style"])})
-                if len(marks) == len(layer["marks"]):
-                    continue  # A paired source coordinate is not a separate point.
-                # Any remaining point marks use their actual source centers,
-                # not the line's interpolated display vertices.
-                paired = coordinates(ir, layer)
-                vertices = zip(paired["x"], paired["y"], strict=True)
-            else:
-                vertices = _displayed_vertices(ir, layer)
+                for mark in marks:
+                    kind = mark["type"]
+                    style = mark["style"]
+                    if not visible_mark(kind, style):
+                        continue
+                    if kind == "point":
+                        points.extend(_native_marker_centers(ir, view["id"], layer, scales, panel["plot_mm"],
+                                                            style["marker_thin_factor"]))
+                    else:
+                        drawn_marks[mark["id"]] = layer, mark
+                continue
+            vertices = _displayed_vertices(ir, layer)
             for x, y in vertices:
                 if x is not None and y is not None:
                     points.append({"view_id": view["id"], "x_mm": x0 + fraction(x, scales[layer["x_scale"]]) * width,
                                    "y_mm": y0 + (1 - fraction(y, scales[layer["y_scale"]])) * height})
-    geometry, patterned = (_native_mark_geometry(ir, nodes, scales, panels, drawn_marks)
-                           if any(item["role"] in {"annotation", "legend"} for item in observations) else ({}, False))
+    geometry, patterned = _native_mark_geometry(ir, nodes, scales, panels, drawn_marks)
     result: dict[str, Any] = check(ir["layout"], observations, expected_text_ids=expected_ids, data_points=points,
                                    **({"data_geometry": geometry} if geometry else {}))
     if patterned:
@@ -103,6 +109,25 @@ def native_publication_qa(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
     result["renderer"] = "veusz.native-text-bounds"
     result["dpi"] = dpi
     return result
+
+
+def _native_marker_centers(ir: dict[str, Any], view: str, layer: dict[str, Any], scales: dict[str, Any],
+                           plot: list[float], stride: int) -> Iterator[dict[str, Any]]:
+    # Veusz thins each finite run before clipping to the viewport.
+    px, py, width, height = plot
+    x_scale, y_scale = scales[layer["x_scale"]], scales[layer["y_scale"]]
+    columns = ir["datasets"][layer["dataset_id"]]["columns"]
+    xs, ys = (columns[layer["mappings"][key]]["values"] for key in ("x", "y"))
+    index = 0
+    for x, y in zip(xs, ys, strict=True):
+        if x is None or y is None:
+            index = 0
+            continue
+        if index % stride == 0:
+            fx, fy = fraction(x, x_scale), fraction(y, y_scale)
+            if 0 <= fx <= 1 and 0 <= fy <= 1:
+                yield {"view_id": view, "x_mm": px + fx * width, "y_mm": py + (1 - fy) * height}
+        index += 1
 
 
 def _native_mark_geometry(ir: dict[str, Any], nodes: list[dict[str, Any]], scales: dict[str, Any],

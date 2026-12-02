@@ -25,13 +25,13 @@ def coordinates(ir: dict[str, Any], layer: dict[str, Any]) -> dict[str, list[Any
 
 def mark_geometry(ir: dict[str, Any], view: dict[str, Any], layer: dict[str, Any], mark: dict[str, Any]) -> list[dict[str, Any]]:
     """Explicit mark geometry retains original source ordering and missing breaks."""
-    data = coordinates(ir, layer)
     kind = mark["type"]
     if kind == "line" and ("interpolation" in mark or mark["id"] in ir.get("display_curves", {})):
         return [{"xData": display_dataset_name(mark["id"], "x"), "yData": display_dataset_name(mark["id"], "y")}]
     if kind in {"line", "point"}:
         return [{"xData": dataset_name(layer["dataset_id"], layer["mappings"]["x"]),
                  "yData": dataset_name(layer["dataset_id"], layer["mappings"]["y"])}]
+    data = coordinates(ir, layer)
     scales = {scale["id"]: scale for scale in ir["scales"]}
     x_scale, y_scale = scales[layer["x_scale"]], scales[layer["y_scale"]]
     result: list[dict[str, Any]] = []

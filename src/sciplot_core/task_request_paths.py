@@ -47,3 +47,26 @@ def normalize_task_paths(request: dict[str, Any]) -> tuple[str | None, dict[str,
         if key in request:
             request[key] = str(canonical_path(Path(request[key])))
     return archive_target, source_hashes, digest
+
+
+def bind_archive_creation_sources(
+    request: dict[str, Any], target: Path, digest: str | None,
+) -> dict[str, str] | None:
+    """Check the destination and bind input bytes for a new task under its session."""
+    from sciplot_core.task_semantic_creation import normalize_sources
+
+    if "append_to" in request:
+        if not target.is_file():
+            raise TaskControlError("path_not_found", "Append needs an existing .sciplot file; no project was created.")
+    else:
+        if target.exists():
+            raise TaskControlError("project_file_destination_exists", "Choose a new .sciplot filename. The existing destination was not changed.")
+        if not target.parent.is_dir():
+            raise TaskControlError("path_not_found", "Choose a .sciplot filename in an existing folder.")
+    if "sources" in request:
+        return normalize_sources(request)
+    if "heatmap" in request:
+        return normalize_sources({"sources": [request["source"]]})
+    if digest is None:
+        raise TaskControlError("source_not_found", "Select the original table.")
+    return None

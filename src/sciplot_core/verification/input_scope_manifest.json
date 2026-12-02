@@ -10570,7 +10570,9 @@
       "tests/test_managed_stroke_footprints.py::test_native_strokes_fill_and_baseline_cover_only_their_actual_marks",
       "tests/test_managed_stroke_footprints.py::test_native_xy_stroke_width_and_clipping_without_guessing_dash_phase[dotted-unsupported]",
       "tests/test_managed_stroke_footprints.py::test_native_xy_stroke_width_and_clipping_without_guessing_dash_phase[graph-edge-bleed]",
-      "tests/test_managed_stroke_footprints.py::test_native_xy_stroke_width_and_clipping_without_guessing_dash_phase[width-only]"
+      "tests/test_managed_stroke_footprints.py::test_native_xy_stroke_width_and_clipping_without_guessing_dash_phase[width-only]",
+      "tests/test_managed_stroke_footprints.py::test_native_annotation_qa_counts_only_drawn_marker_anchors[False]",
+      "tests/test_managed_stroke_footprints.py::test_native_annotation_qa_counts_only_drawn_marker_anchors[True]"
     ],
     "private": [
       "tests/test_delivery_recovery_native.py::test_visible_native_style_recovery_then_normal_project_delivery",
@@ -21474,7 +21476,9 @@
       "tests/test_managed_stroke_footprints.py::test_native_strokes_fill_and_baseline_cover_only_their_actual_marks",
       "tests/test_managed_stroke_footprints.py::test_native_xy_stroke_width_and_clipping_without_guessing_dash_phase[dotted-unsupported]",
       "tests/test_managed_stroke_footprints.py::test_native_xy_stroke_width_and_clipping_without_guessing_dash_phase[graph-edge-bleed]",
-      "tests/test_managed_stroke_footprints.py::test_native_xy_stroke_width_and_clipping_without_guessing_dash_phase[width-only]"
+      "tests/test_managed_stroke_footprints.py::test_native_xy_stroke_width_and_clipping_without_guessing_dash_phase[width-only]",
+      "tests/test_managed_stroke_footprints.py::test_native_annotation_qa_counts_only_drawn_marker_anchors[False]",
+      "tests/test_managed_stroke_footprints.py::test_native_annotation_qa_counts_only_drawn_marker_anchors[True]"
     ]
   },
   "private_failure_responsibilities": [

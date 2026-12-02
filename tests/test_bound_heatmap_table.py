@@ -5,7 +5,8 @@ import pytest
 
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.plot_transforms import validate_dataset
-from sciplot_core.source_tables.heatmap_tables import load_heatmap_source, project_heatmap_grid
+from sciplot_core.plot_engine.bound_heatmap_source import load_heatmap_source
+from sciplot_core.source_tables.heatmap_tables import project_heatmap_grid
 
 
 _ROWS = ["0,,20,ignore,2", "10,,10,ignore,0", ",,30,ignore,1", "-4,,10,ignore,2", "7,,30,ignore,0"]
