@@ -7,6 +7,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
+from mcp import Client
 
 from sciplot_core.plot_document import seal_document
 from sciplot_core.plot_engine.content_store import resolve_document_content
@@ -448,7 +449,6 @@ def test_public_append_uses_observed_generation_and_opens_new_plot(ordinary_arch
     import sys
 
     import anyio
-    from mcp import Client
     from socket_fixture_helpers import socket_directory
     from test_mcp_stdio import _call, _parameters
 
@@ -948,12 +948,10 @@ def test_saved_dsc_and_ftir_keep_native_science_after_originals_move(tmp_path, c
 
 
 @pytest.mark.comprehensive
-def test_daily_mcp_ftir_standalone_pending_choice_saves_only_approved_blocks(tmp_path, monkeypatch):
+def test_daily_mcp_ftir_standalone_pending_choice_saves_only_approved_blocks(tmp_path):
     import anyio
-    from mcp import Client
     from test_mcp_stdio import _call, _parameters
 
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "local-state"))
     source = tmp_path / "spectra.csv"
     source.write_text("Wavenumber,Absorbance,Wavenumber,Absorbance,Wavenumber,Absorbance\n"
                       "cm^-1,a.u.,cm^-1,a.u.,cm^-1,a.u.\nA,A,B,B,C,C\n"
@@ -969,7 +967,7 @@ def test_daily_mcp_ftir_standalone_pending_choice_saves_only_approved_blocks(tmp
             capabilities = await _call(client, "sciplot_task_capabilities", {"section": "request", "name": "create"})
             supported = capabilities["scientific_presentation"]["saved_scientific_curves"]["rule_ids"]
             assert {"dsc_curve", "ftir_spectrum"} <= set(supported) and "tga_curve" not in supported
-            draft = await _call(client, "sciplot_task_start", {"request": request})
+            draft = await _call(client, "sciplot_task_start", {"request": request, "task_dir": str(tmp_path / "checkpoint")})
             assert draft["status"] == "needs_input" and not archived.exists()
             question = draft["question"]
             decision, = question["plan"]["decisions"]
