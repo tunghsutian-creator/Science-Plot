@@ -13,16 +13,17 @@ from sciplot_core.plot_document.schema import figure_handoff_schema
 from sciplot_core.plot_document.validation import validate_wire
 from sciplot_core.plot_engine.cache_identity import build_key
 from sciplot_core.plot_engine.export_status import export_cache_record, sealed_publication
+from sciplot_core.project_store.io import STORE
 from sciplot_core.project_store.runtime import project_runtime
 
 from .attached_repository import AttachedProjectRepository
 from .context import repository_scope, transaction_path
 from .contracts import RevisionToken
 from .errors import EngineError
-from .figure_handoff import _missing_formats, _supplement_publication
+from .figure_handoff import HistoricalFigure, _missing_formats, _supplement_publication
 from .journal_identity import is_archive_series_command, saved_command
 from .project_file import ProjectFileSession
-from .project_file_summary import project_file_figure
+from .project_file_summary import observe_project_file_revision, project_file_figure
 
 if TYPE_CHECKING:
     from .managed_application import ManagedPlotApplication
@@ -134,10 +135,10 @@ def _project_file_handoff(service: "ManagedPlotApplication", path: Path, request
     request["formats"] = [fmt for fmt in formats if fmt not in {"source_data", "plotted_csv"}] or ["plotted_csv"]
     if archived and (expected_project_id is None or expected_revision is None):
         raise EngineError("figure_handoff_saved_receipt_required",
-                          "Read the saved edit receipt; use its exact project ID and revision token.", action="plot.resume")
+                          "Use the exact project ID and revision token from the saved revision or edit receipt.", action="project.open")
     if archived and not set(request["formats"]) <= {"pdf", "tiff_300"}:
         raise EngineError("figure_handoff_saved_format_unsupported",
-                          "Saved-receipt export supports PDF and 300 dpi TIFF, with optional traced Source Data for PDF.")
+                          "Saved-revision export supports PDF and 300 dpi TIFF, with optional traced Source Data for PDF.")
     if type(request["revision"]) is not int:
         raise EngineError("figure_handoff_invalid_request", "Use the integer revision from project.open.")
     target = (project_file_figure(path, request["plot_id"], exact_plot_id=True) if selection is None
@@ -150,9 +151,28 @@ def _project_file_handoff(service: "ManagedPlotApplication", path: Path, request
         root = owner.attachment.root
         document = observed
         current_revision = observed["revision"]
-        if archived and request["revision"] < current_revision:
-            with owner.query_scope(root):
-                document = owner.load_revision(root, request["revision"])["document"]
+        historical = None
+        if archived:
+            if (request["plot_id"], request["revision"]) != (expected_revision.plot_id, expected_revision.revision):
+                raise EngineError("figure_handoff_revision_conflict", "The request does not match the saved revision token.",
+                                  action="project.open", **locator)
+            try:
+                head = observe_project_file_revision(session, owner, observed, expected_project_id=expected_project_id,
+                                                     expected_revision=expected_revision)
+            except EngineError as exc:
+                if exc.reason_code == "project_file_revision_conflict":
+                    raise EngineError("figure_handoff_revision_conflict", "The figure does not match the saved revision token.",
+                                      action="project.open", **locator) from exc
+                raise
+            document, binding = head["document"], head["binding"]
+            store_root = session.store.root / STORE
+            inventory = session.opened_member_hashes()
+            ir_path = Path(binding["ir_path"])
+            ir_sha = (inventory.get(ir_path.relative_to(store_root).as_posix())
+                      if ir_path == owner.attachment.cache / "state" / "ir" / (binding["ir_hash"] + ".json") else None)
+            native = Path(binding["document"])
+            native_sha = inventory.get(native.relative_to(store_root).as_posix()) if native.is_relative_to(store_root) else None
+            historical = HistoricalFigure(head, ir_sha, native_sha)
         if ((document["plot_id"], document["revision"]) != (request["plot_id"], request["revision"])
                 or (expected_revision is not None and RevisionToken.of(document) != expected_revision)):
             raise EngineError("figure_handoff_revision_conflict",
@@ -204,10 +224,10 @@ def _project_file_handoff(service: "ManagedPlotApplication", path: Path, request
             with project_runtime(session.store):
                 result = service.handoff_figure(root, request, rebuild_missing=None if archived else rebuild_missing,
                                                 render_missing_formats=archived,
-                                                selected_revision=expected_revision if archived else None,
+                                                historical=historical,
                                                 source_data=source_data,
                                                 plotted_data=read_plotted_data if include_plotted else None,
-                                                confirm_archive=confirm_archive if stage is None and (source_data_requested or include_plotted) else None,
+                                                confirm_archive=confirm_archive if stage is None and (archived or source_data_requested or include_plotted) else None,
                                                 stage=stage, name_for=name_for)
         except EngineError as exc:
             raise EngineError(exc.reason_code, str(exc), action="inspect_project_file_handoff", **locator) from exc

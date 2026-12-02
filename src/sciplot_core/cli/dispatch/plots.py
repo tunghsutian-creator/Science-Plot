@@ -40,7 +40,7 @@ def dispatch_plot(args: Any, argv: list[str] | None = None) -> int | None:
         serve(args.socket, idle_timeout=args.idle_timeout, request_timeout=args.request_timeout)
         return 0
     selected_export = action == "export" and (args.tiff or args.tiff_only or args.plotted_csv
-        or args.editable_vsz or args.source_data or any(value is not None for value in (
+        or args.editable_vsz or args.source_data or args.saved_revision or any(value is not None for value in (
             args.output_dir, args.plot_id, args.revision, args.project_id, args.revision_token, args.saved_receipt)))
     params: dict[str, Any] = {}
     if action in {"open", "append", "add-series", "replace-series-source"}:
@@ -126,6 +126,8 @@ def dispatch_plot(args: Any, argv: list[str] | None = None) -> int | None:
                 params["handoff"]["expected_project_id"] = args.project_id
             if args.revision_token is not None:
                 params["handoff"]["expected_revision"] = _request(args.revision_token)
+            if args.saved_revision:
+                params["handoff"]["saved_revision"] = True
     method = {"open": "project.open", "append": "project.file-append", "add-series": "project.file-add-series",
               "replace-series-source": "project.file-replace-series-source"}.get(action, f"plot.{action}")
     try:

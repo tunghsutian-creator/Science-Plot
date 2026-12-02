@@ -72,8 +72,11 @@ def register_plot_commands(subparsers: Any) -> None:
             action.add_argument("--project-id", help="Exact archive project ID from plot open, required for current Source Data.")
             action.add_argument("--revision-token", type=Path, metavar="JSON_FILE",
                                 help="For a .sciplot export, the exact revision_token object from plot open.")
-            action.add_argument("--saved-receipt", type=Path, metavar="JSON_FILE",
-                                help="Export the exact saved revision from a confirmed .sciplot edit receipt, even if newer edits exist.")
+            saved = action.add_mutually_exclusive_group()
+            saved.add_argument("--saved-receipt", type=Path, metavar="JSON_FILE",
+                               help="Export the exact saved revision from a confirmed .sciplot edit receipt, even if newer edits exist.")
+            saved.add_argument("--saved-revision", action="store_true",
+                               help="Export the sealed revision identified by --project-id and --revision-token.")
             formats = action.add_mutually_exclusive_group()
             formats.add_argument("--tiff", action="store_true", help="Export the audited PDF and 300 dpi TIFF.")
             formats.add_argument("--tiff-only", action="store_true", help="Export only the audited 300 dpi TIFF.")

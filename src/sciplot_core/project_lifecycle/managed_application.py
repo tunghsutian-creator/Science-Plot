@@ -21,7 +21,7 @@ from .recovery import project_recovery
 from .targets import ManagedCreationLocation
 
 if TYPE_CHECKING:
-    from .figure_handoff import FigureInstall
+    from .figure_handoff import FigureInstall, HistoricalFigure
     from sciplot_core.plot_engine.managed_delivery_data import PlotData
 
 
@@ -58,7 +58,7 @@ class ManagedPlotApplication:
                        installed: "FigureInstall | None" = None,
                        rebuild_missing: Callable[[str], bool] | None = None,
                        render_missing_formats: bool = False,
-                       selected_revision: RevisionToken | None = None,
+                       historical: "HistoricalFigure | None" = None,
                        source_data: Callable[[Path, str], int] | None = None,
                        plotted_data: "Callable[[], PlotData | None] | None" = None,
                        confirm_archive: Callable[[], None] | None = None,
@@ -69,7 +69,7 @@ class ManagedPlotApplication:
         with getattr(self.backend, "native_scope", nullcontext)():
             return handoff_figure(canonical_path(plot), request, self.backend,
                                   before_install=before_install, installed=installed, rebuild_missing=rebuild_missing,
-                                  render_missing_formats=render_missing_formats, selected_revision=selected_revision,
+                                  render_missing_formats=render_missing_formats, historical=historical,
                                   source_data=source_data, plotted_data=plotted_data,
                                   confirm_archive=confirm_archive, stage=stage, name_for=name_for)
 

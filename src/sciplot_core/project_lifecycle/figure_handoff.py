@@ -25,7 +25,7 @@ from sciplot_core.plot_ir.figure_document import is_figure
 from sciplot_core.project_store.source_resolver import ProjectSourceResolver
 from sciplot_core.studio_core.source_update_files import reject_symlink_path
 
-from .context import active, exists, has_head, load_head, load_revision, project_query
+from .context import active, exists, has_head, load_head, project_query
 from .contracts import RevisionToken
 from .errors import EngineError
 from sciplot_core.foundation.canonical_paths import canonical_path
@@ -36,6 +36,13 @@ class FigureInstall(TypedDict):
     directory_identity: list[int]
     revision_token: dict[str, Any]
     result: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class HistoricalFigure:
+    head: dict[str, Any]
+    ir_sha256: str | None
+    native_sha256: str | None
 
 
 @dataclass(frozen=True)
@@ -78,22 +85,21 @@ def _installed_matches(out: Path, token: RevisionToken, result: dict[str, Any], 
 def _publication(root: Path, out: Path, request: dict[str, Any],
                  backend: PlotBackend, *, cold_export: bool = False,
                  private_publication: dict[str, Any] | None = None,
-                 selected_revision: RevisionToken | None = None,
+                 historical: HistoricalFigure | None = None,
                  plotted: bool = False,
                  sealed_data_only: bool = False) -> tuple[RevisionToken, list[dict[str, str]] | _EditableSeal, _PlottedSeal | None]:
     with project_query(root):
         if not has_head(root):
             raise EngineError("figure_handoff_managed_required", "Select an exact current Managed v2 plot.")
-        head = load_head(root) if selected_revision is None else load_revision(root, selected_revision.revision)
+        head = historical.head if historical is not None else load_head(root)
         document, binding = head["document"], head["binding"]
         if document.get("plot_type") != "ManagedPlot" or not is_figure(document):
             raise EngineError("figure_handoff_managed_required", "Selected-file handoff requires a Managed v2 figure.")
         token = RevisionToken.of(document)
-        if ((token.plot_id, token.revision) != (request["plot_id"], request["revision"])
-                or (selected_revision is not None and token != selected_revision)):
+        if (token.plot_id, token.revision) != (request["plot_id"], request["revision"]):
             raise EngineError("figure_handoff_revision_conflict", "This figure ID or revision is no longer current.",
                               action="plot.describe", plot=str(root))
-        pending = active(root) if selected_revision is None else None
+        pending = active(root) if historical is None else None
         if pending and pending["phase"] not in {"complete", "rejected"}:
             raise EngineError("document_transaction_pending", "Finish or reject the current plot operation before handing off its figure.")
         resolver = selected_source_resolver()
@@ -106,9 +112,11 @@ def _publication(root: Path, out: Path, request: dict[str, Any],
             # The standalone data owner checked the exact source and archived IR without the renderer.
             return token, [], None
         require_current(backend, binding)
-        if (selected_revision is not None and private_publication is None
+        if (historical is not None and private_publication is None
                 or cold_export and not exists(root / "export-cache.json")):
             raise EngineError("figure_handoff_cache_missing", "This committed figure has no disposable export cache.")
+        if historical is not None and private_publication is not None:
+            head = {**head, "binding": {**binding, "document": private_publication["native_document"]}}
         publication = (verify_publication(private_publication, head) if private_publication is not None
                        else sealed_publication(root, head)) or {}
         if publication.get("ready_to_use") is True:
@@ -145,13 +153,12 @@ def _supplement_publication(exported: dict[str, Any], expected: tuple[str, ...],
 
 
 def _render_missing_formats(root: Path, backend: PlotBackend, request: dict[str, Any],
-                            output: Path, *, extend: bool, selected_revision: RevisionToken | None) -> dict[str, Any]:
+                            output: Path, *, extend: bool, historical: HistoricalFigure | None) -> dict[str, Any]:
     with project_query(root):
-        head = load_head(root) if selected_revision is None else load_revision(root, selected_revision.revision)
+        head = historical.head if historical is not None else load_head(root)
         binding = head["binding"]
         token = RevisionToken.of(head["document"])
-        if ((token.plot_id, token.revision) != (request["plot_id"], request["revision"])
-                or (selected_revision is not None and token != selected_revision)):
+        if (token.plot_id, token.revision) != (request["plot_id"], request["revision"]):
             raise EngineError("figure_handoff_publication_changed", "The selected revision changed before export.")
         existing = []
         if extend:
@@ -161,15 +168,33 @@ def _render_missing_formats(root: Path, backend: PlotBackend, request: dict[str,
             existing = cached["exports"]
         missing = _missing_formats(request["formats"], existing)
         render = getattr(backend, "export_selected", None)
-        if render is None or (selected_revision is None and not Path(binding["document"]).is_file()):
+        if render is None or (historical is None and not Path(binding["document"]).is_file()):
             raise EngineError("figure_handoff_publication_unready", "The selected saved native figure is not available for rendering.")
+        options = {}
+        if historical is not None:
+            if historical.ir_sha256 is None:
+                raise EngineError("figure_handoff_historical_ir_unavailable", "This saved revision has no sealed PlotIR for a native export.")
+            try:
+                options["frozen_ir"] = capture_plot_data(Path(binding["ir_path"]), sha256=historical.ir_sha256,
+                    expected={"ir_hash": binding["ir_hash"], "scientific_hash": token.scientific_hash,
+                              "presentation_hash": token.presentation_hash}).ir
+            except (OSError, ValueError) as exc:
+                raise EngineError("figure_handoff_historical_ir_unavailable",
+                                  "This saved revision's PlotIR does not match its sealed evidence.") from exc
+            native = Path(binding["document"])
+            if (historical.native_sha256 is None or not native.is_file()
+                    or file_sha256(native) != historical.native_sha256):
+                binding = {**binding, "document": str(output / "compiled" / "document.vsz")}
         try:
-            exported = render(binding, output, missing)
+            exported = render(binding, output, missing, **options)
         except NativeRuntimeChanged:
             raise
         except (OSError, ValueError, RuntimeError) as exc:
             raise EngineError("figure_handoff_publication_unready", "The selected native figure did not pass export checks.") from exc
-        return _supplement_publication(exported, missing, existing)
+        publication = _supplement_publication(exported, missing, existing)
+        if historical is not None:
+            publication["native_document"] = binding["document"]
+        return publication
 
 
 def _handoff_location(request: dict[str, Any], *, allow_existing: bool) -> Path:
@@ -192,7 +217,7 @@ def handoff_figure(root: Path, request: dict[str, Any], backend: PlotBackend, *,
                    installed: FigureInstall | None = None,
                    rebuild_missing: Callable[[str], bool] | None = None,
                    render_missing_formats: bool = False,
-                   selected_revision: RevisionToken | None = None,
+                   historical: HistoricalFigure | None = None,
                    source_data: Callable[[Path, str], int] | None = None,
                    plotted_data: Callable[[], PlotData | None] | None = None,
                    confirm_archive: Callable[[], None] | None = None,
@@ -219,7 +244,7 @@ def handoff_figure(root: Path, request: dict[str, Any], backend: PlotBackend, *,
 
             def selected(*, cold_export: bool = False):
                 return _publication(root, out, request, backend, cold_export=cold_export,
-                                    private_publication=publication, selected_revision=selected_revision,
+                                    private_publication=publication, historical=historical,
                                     plotted=native_plotted, sealed_data_only=data_only)
 
             try:
@@ -228,7 +253,7 @@ def handoff_figure(root: Path, request: dict[str, Any], backend: PlotBackend, *,
                 if render_missing_formats and exc.reason_code in {"figure_handoff_cache_missing", "figure_handoff_format_missing"}:
                     temporary = Path(cleanup.enter_context(TemporaryDirectory(prefix=".sciplot-render-", dir=stage_root)))
                     publication = _render_missing_formats(root, backend, request, temporary,
-                        extend=exc.reason_code == "figure_handoff_format_missing", selected_revision=selected_revision)
+                        extend=exc.reason_code == "figure_handoff_format_missing", historical=historical)
                 elif not (rebuild_missing is not None and exc.reason_code in {
                         "figure_handoff_cache_missing", "figure_handoff_format_missing", "figure_handoff_publication_unready"}
                         and rebuild_missing(exc.reason_code)):
@@ -236,6 +261,8 @@ def handoff_figure(root: Path, request: dict[str, Any], backend: PlotBackend, *,
                 token, evidence, plotted = selected()
             result = {"kind": "sciplot_figure_handoff", "version": 1, "status": "exported", "ready_to_use": True,
                       "plot": str(root), "plot_id": token.plot_id, "revision": token.revision, "output_dir": str(out)}
+            if historical is not None:
+                result.update(ir_hash=historical.head["binding"]["ir_hash"], ir_sha256=historical.ir_sha256)
             if installed is not None:
                 if isinstance(evidence, list) and plotted is None:
                     result["exports"] = [{**record, "path": str(out / Path(record["path"]).name)} for record in evidence]
@@ -290,7 +317,7 @@ def handoff_figure(root: Path, request: dict[str, Any], backend: PlotBackend, *,
             if confirm_archive is not None:
                 confirm_archive()
             if work is not None:
-                if source_data is not None or (data is not None and plotted is None):
+                if historical is not None or source_data is not None or (data is not None and plotted is None):
                     native_snapshot.require_inventory(stage, {
                         Path(record["path"]).name: record["sha256"] for record in result["exports"]})
                 install_new_delivery(stage, out)

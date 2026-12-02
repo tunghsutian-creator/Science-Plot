@@ -38,6 +38,22 @@ verified exports when available and renders only the requested PDF or TIFF
 formats that are missing. An unverified publication is refused, not replaced. For a directory-backed plot,
 finish `plot export PLOT` before handoff if its publication is missing.
 
+## Export an exact earlier saved revision
+
+For an earlier `.sciplot` figure, use its exact historical token and the
+original project ID, not the current head. With the token saved as JSON:
+
+```bash
+skill/scripts/sciplot plot export FILE.sciplot --saved-revision --plot-id PLOT_ID --revision REVISION --project-id PROJECT_ID --revision-token TOKEN_JSON --output-dir NEW_DIR --tiff --json
+```
+
+For MCP, set `handoff.saved_revision: true` alongside the exact project ID,
+token, and plot/revision. The returned token and sealed PlotIR hash identify
+the export; `current_revision` reports the head separately. If the original
+native derivative is absent but the exact scientific evidence remains sealed,
+SciPlot rebuilds it privately without writing to the archive. A missing
+historical PlotIR is reported, never replaced by a current curve.
+
 ## Export an archived DSC or FTIR figure with its traced Source Data
 
 For plain archived DSC/FTIR measurement curves, select the exact plot with

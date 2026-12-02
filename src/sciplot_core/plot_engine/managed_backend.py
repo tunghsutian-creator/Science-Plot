@@ -321,10 +321,17 @@ class ManagedBackend:
         """Produce the same reopened/audited VSZ, without an unused review image."""
         self._ensure(binding, verify_existing=False, preview=False)
 
-    def export_selected(self, binding: dict[str, Any], output: Path, formats: tuple[str, ...]) -> dict[str, Any]:
-        """Audit the current native bytes, creating a derivative only when none was saved."""
+    def export_selected(self, binding: dict[str, Any], output: Path, formats: tuple[str, ...], *,
+                        frozen_ir: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Audit the exact native bytes; a frozen cold revision uses only private scratch."""
         native = Path(binding["document"])
-        if native.exists():
+        if frozen_ir is not None:
+            ir = frozen_ir
+            if ir["ir_hash"] != binding["ir_hash"]:
+                raise EngineError("managed_ir_conflict", "The historical PlotIR does not match the exact saved binding.")
+            if not native.exists():
+                self.compiler.compile_ir(ir, native.parent, preview=False)
+        elif native.exists():
             canonical = read_canonical(binding)
             require_inputs(canonical)
             ir = resolved_ir(Path(binding["root"]), canonical)

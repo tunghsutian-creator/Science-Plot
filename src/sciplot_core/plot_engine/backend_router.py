@@ -58,7 +58,10 @@ class BackendRouter:
     def export(self, binding: dict[str, Any]) -> dict[str, Any]:
         return dict(self._owner(binding).export(binding))
 
-    def export_selected(self, binding: dict[str, Any], output: Path, formats: tuple[str, ...]) -> dict[str, Any]:
+    def export_selected(self, binding: dict[str, Any], output: Path, formats: tuple[str, ...], *,
+                        frozen_ir: dict[str, Any] | None = None) -> dict[str, Any]:
+        if frozen_ir is not None:
+            return self.managed.export_selected(binding, output, formats, frozen_ir=frozen_ir)
         return self.managed.export_selected(binding, output, formats)
 
     def materialize_native_view(self, binding: dict[str, Any]) -> None:
