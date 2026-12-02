@@ -80,13 +80,13 @@ def _physical_changes(literal: Path, old: Path, old_sha: str, incoming: Path, ne
     result = {}
     for column in columns:
         before, after = (frame.iloc[start:end, column] for frame in (old_frame, new_frame))
-        present = before.map(_normalize_missing).notna()
-        if present.tolist() != after.map(_normalize_missing).notna().tolist():
+        present_mask = before.map(_normalize_missing).notna()
+        if present_mask.tolist() != after.map(_normalize_missing).notna().tolist():
             raise EngineError("project_file_shared_source_relayout", "A corrected column cannot move the original missing measurements.",
                               column_index=column, sheet=selection["sheet"])
         sample: list[dict[str, Any]] = []
         count = 0
-        for row, (a, b, present) in enumerate(zip(before, after, present, strict=True), start):
+        for row, (a, b, present) in enumerate(zip(before, after, present_mask, strict=True), start):
             if present and a != b:
                 count += 1
                 if len(sample) < 4:
