@@ -68,9 +68,10 @@ def resume_from_data(parent: QWidget, open_current: Callable[[dict[str, Any], st
     result = continue_saved_work(source, search_roots=roots, target=project)
     if result["status"] == "needs_selection":
         figures = result.get("next_step", {}).get("figures", [])
-        if not figures:
+        available = [row for row in figures if row["continuation_available"]]
+        if not available:
             raise ValueError("没有可安全选择的已保存图。请重新查找。")
-        picked = _choose(parent, "选择匹配的已保存图", _source_note(result["selected"]), figures, _figure_label)
+        picked = _choose(parent, "选择匹配的已保存图", _source_note(result["selected"]), available, _figure_label)
         if picked is None:
             return
         selected = picked["open_arguments"]
@@ -81,10 +82,12 @@ def resume_from_data(parent: QWidget, open_current: Callable[[dict[str, Any], st
             # revalidate its match rather than submitting an ambiguous plot ID.
             latest = continue_saved_work(source, search_roots=roots, target=project)
             choices = latest.get("next_step", {}).get("figures", [])
-            if not any(row.get("open_arguments") == selected for row in choices):
-                raise ValueError("候选修订已变化，请重新查找。")
+            exact_choice = next((row for row in choices if row["open_arguments"] == selected and
+                                 row["match_kind"] == picked["match_kind"] and row["continuation_available"]), None)
+            if latest["status"] != "needs_selection" or exact_choice is None:
+                raise ValueError("候选修订已变化或有未完成操作，请重新查找。")
             note = _source_note(latest["selected"])
-            if picked.get("match_kind") == "current":
+            if exact_choice["match_kind"] == "current":
                 from sciplot_core.project_lifecycle.project_file_summary import project_file_summary
 
                 exact = project_file_summary(project, ident, selected["description"])
@@ -95,6 +98,8 @@ def resume_from_data(parent: QWidget, open_current: Callable[[dict[str, Any], st
                 _show_history(parent, selected, note)
             return
         result = continue_saved_work(source, search_roots=roots, target=project, figure_id=ident)
+        if (result["status"] != picked["match_kind"] or result.get("next_step", {}).get("arguments") != selected):
+            raise ValueError("候选修订已变化或有未完成操作，请重新查找。")
     if result["status"] not in {"current", "historical"} or result["next_step"]["action"] != "project.open":
         raise ValueError(result.get("message") or "项目无法按已匹配的修订继续。请重新查找。")
     note = _source_note(result["selected"])
@@ -127,6 +132,5 @@ def same_current_view(window: Any, observed: dict[str, Any]) -> bool:
     session = window._archive_session
     return (window.viewer is not None and session is not None and session.matches_path(window.plot)
             and not window._has_archive_draft()
-            and token is not None and token.to_payload() == observed["revision_token"]
-            and all(summary.get(key) == observed[key] for key in (
-                "project_id", "generation", "plot_id", "revision", "scientific_hash", "presentation_hash")))
+            and session.project_id == observed["project_id"] and session.opened_generation == observed["generation"]
+            and token is not None and token.to_payload() == observed["revision_token"])

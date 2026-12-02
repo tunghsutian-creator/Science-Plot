@@ -156,3 +156,49 @@ def test_welcome_resumes_exact_current_or_read_only_historical_native_view(tmp_p
             window.deleteLater()
         parent.close()
         app.processEvents()
+
+
+@pytest.mark.parametrize("same_lineage", [False, True])
+def test_resume_refuses_a_figure_changed_or_made_pending_during_selection(tmp_path, monkeypatch, same_lineage):
+    from copy import deepcopy
+    from PyQt6 import QtWidgets
+
+    from sciplot_core import plot_editor_resume as resume
+
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    parent = QtWidgets.QWidget()
+    project = str(tmp_path / "Work.sciplot")
+    match = {"target": project, "kind": "project_file", "continuation_available": True}
+    first = {"figure_id": "plot:one", "target": project, "description": {
+        "scope": "summary", "expected_project_id": "same",
+        "expected_revision": {"plot_id": "plot:one", "revision": 1}}}
+    second = deepcopy(first)
+    if same_lineage:
+        second["description"]["expected_revision"]["revision"] = 0
+    else:
+        second["figure_id"] = second["description"]["expected_revision"]["plot_id"] = "plot:two"
+    picked = {"open_arguments": first, "continuation_available": True, "match_kind": "current"}
+    another = {"open_arguments": second, "continuation_available": True,
+               "match_kind": "historical" if same_lineage else "current"}
+    choices = {"status": "needs_selection", "selected": match, "next_step": {"figures": [picked, another]}}
+    updated = deepcopy(choices)
+    if same_lineage:
+        updated["next_step"]["figures"][0]["continuation_available"] = False
+    else:
+        changed = deepcopy(first)
+        changed["description"]["expected_revision"]["revision"] = 2
+        updated = {"status": "current", "selected": match, "current": {"revision": 2},
+                   "next_step": {"action": "project.open", "arguments": changed}}
+    answers = iter([choices, updated])
+    monkeypatch.setattr(QtWidgets.QInputDialog, "getText", lambda *a: (str(tmp_path / "source.csv"), True))
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getExistingDirectory", lambda *a: str(tmp_path))
+    monkeypatch.setattr(QtWidgets.QInputDialog, "getItem", lambda *_a, **_kw: (_a[3][0], True))
+    monkeypatch.setattr(resume, "find_saved_work", lambda *_a, **_kw: {"matches": [match], "has_more_matches": False})
+    monkeypatch.setattr(resume, "continue_saved_work", lambda *_a, **_kw: next(answers))
+    monkeypatch.setattr(resume, "_show_history", lambda *_a: pytest.fail("Not safe to open an altered/pending choice."))
+    try:
+        with pytest.raises(ValueError, match="候选修订已变化或有未完成操作"):
+            resume.resume_from_data(parent, lambda *_a: pytest.fail("Unexpected new editor."))
+    finally:
+        parent.close()
+        app.processEvents()
