@@ -99,3 +99,17 @@ def test_public_omitted_sample_does_not_block_native_but_absent_or_selected_iden
         refused, result = create(name, row)
         assert result["status"] == "needs_input" and not refused.exists(), result
         assert result["question"]["reason_code"] == "incomplete_categorical_identity"
+
+
+@pytest.mark.focused
+def test_legacy_planner_reuses_its_admitted_rows_for_count_disclosure(tmp_path, monkeypatch):
+    from sciplot_core import categorical_disclosure as disclosure_owner
+    from sciplot_core.categorical_plan import build_categorical_preview
+
+    source, binding = _source(tmp_path)
+    monkeypatch.setattr(disclosure_owner, "read_bound_replicates",
+                        lambda *_a, **_kw: pytest.fail("Count disclosure reread an already admitted source."))
+    plan = build_categorical_preview(source, request={"categorical_binding": binding, "missing_values": "exclude"})
+    groups = plan["source_options"]["replicate_summary_disclosure"]["groups"]
+    assert [(g["sample"], g["condition"], g["valid_n"], g["missing_cells"]) for g in groups] == [
+        ("00", "Wet", 2, []), ("00", "Dry", 2, []), ("0", "Wet", 2, [[6, 2]]), ("0", "Dry", 2, [])]

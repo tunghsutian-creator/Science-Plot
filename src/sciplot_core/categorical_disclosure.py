@@ -29,8 +29,9 @@ def categorical_replicate_evidence(source: Path, binding: dict[str, Any], *,
             "original_source": str(source.resolve()), "groups": groups}
 
 
-def categorical_disclosure(source: Path, binding: dict[str, Any], *, policy: str | None) -> dict[str, Any]:
-    evidence = categorical_replicate_evidence(source, binding)
+def categorical_disclosure(source: Path, binding: dict[str, Any], *, policy: str | None,
+                           prepared: BoundCategoricalTable | None = None) -> dict[str, Any]:
+    evidence = categorical_replicate_evidence(source, binding, prepared=prepared)
     expected = "exclude" if any(group["missing_count"] for group in evidence["groups"]) else "none_present"
     if expected == "exclude" and policy != "exclude":
         raise ValueError("Categorical missing replicates require an explicit exclusion policy.")

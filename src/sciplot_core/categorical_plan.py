@@ -62,11 +62,11 @@ def build_categorical_preview(source: Path, *, request: dict[str, Any], current_
         binding = freeze_categorical_styles(binding, candidates=candidates, allow_labels=current_identity)
         frame.frame.attrs["categorical_binding"] = binding
         options = categorical_source_options(binding, missing_values=chosen_missing)
-    _series_from_frame_records({"template": template, **options}, frames=[frame])
+    series, info = _series_from_frame_records({"template": template, **options}, frames=[frame])
     if binding["mode"] == "mean_sample_sd_n":
         from sciplot_core.categorical_disclosure import categorical_disclosure
 
-        disclosure = categorical_disclosure(source, binding, policy=request.get("missing_values"))
+        disclosure = categorical_disclosure(source, binding, policy=chosen_missing, prepared=(frame, series, info))
         if ("replicate_summary_disclosure" in request and
                 canonical_json_sha256(request["replicate_summary_disclosure"], allow_nan=False)
                 != canonical_json_sha256(disclosure, allow_nan=False)):
