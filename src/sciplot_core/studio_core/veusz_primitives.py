@@ -190,90 +190,8 @@ def _add_veusz_scalar_field(interface: Any, scalar: dict[str, Any]) -> None:
     if scalar.get("show_colorbar") is True:
         interface.Add("colorbar", name="field_colorbar", autoadd=False)
         interface.To("field_colorbar")
-        # Veusz WidgetChoice stores the sibling widget name, not an absolute
-        # object-tree path.  An absolute path silently leaves the colorbar
-        # detached and falls back to a synthetic 0--1 scale.
-        interface.Set("widgetName", "field_image")
-        # Keep the colorbar numerically identical to the image even though the
-        # colorbar is created first to satisfy Veusz's reverse paint order.
-        interface.Set("min", float(scalar["z_min"]))
-        interface.Set("max", float(scalar["z_max"]))
-        direction = (
-            str(scalar.get("colorbar_direction") or "horizontal").strip().casefold()
-        )
-        if direction not in {"horizontal", "vertical"}:
-            direction = "horizontal"
-        interface.Set("direction", direction)
-        if scalar.get("colorbar_manual_position") is True:
-            interface.Set("horzPosn", "manual")
-            interface.Set("vertPosn", "manual")
-            interface.Set("horzManual", float(scalar["colorbar_horz_manual"]))
-            interface.Set("vertManual", float(scalar["colorbar_vert_manual"]))
-        elif direction == "horizontal":
-            interface.Set("horzPosn", "right")
-            interface.Set("vertPosn", "top")
-        else:
-            interface.Set("horzPosn", "manual")
-            interface.Set("vertPosn", "manual")
-            interface.Set("horzManual", float(scalar["colorbar_horz_manual"]))
-            interface.Set("vertManual", float(scalar["colorbar_vert_manual"]))
-        interface.Set("width", _cm_from_mm(float(scalar["colorbar_width_mm"])))
-        interface.Set("height", _cm_from_mm(float(scalar["colorbar_height_mm"])))
-        interface.Set(
-            "label",
-            _veusz_axis_label(str(scalar.get("z_label") or "Z")),
-        )
-        interface.Set("autoMirror", False)
-        interface.Set("outerticks", True)
-        foreground_color = str(
-            scalar.get("colorbar_foreground_color") or UNIFIED_FOREGROUND_COLOR
-        )
-        interface.Set("Line/color", foreground_color)
-        interface.Set("Line/width", _pt(float(scalar["colorbar_line_width_pt"])))
-        interface.Set("Line/hide", False)
-        interface.Set("Line/transparency", 0)
-        interface.Set("Border/color", foreground_color)
-        interface.Set("Border/width", _pt(float(scalar["colorbar_border_width_pt"])))
-        interface.Set("Border/hide", False)
-        interface.Set("Border/transparency", 0)
-        interface.Set(
-            "MajorTicks/width",
-            _pt(float(scalar["colorbar_major_tick_width_pt"])),
-        )
-        interface.Set(
-            "MajorTicks/length",
-            _pt(float(scalar["colorbar_major_tick_length_pt"])),
-        )
-        interface.Set("MajorTicks/hide", False)
-        interface.Set("MajorTicks/transparency", 0)
-        interface.Set(
-            "MinorTicks/width",
-            _pt(float(scalar["colorbar_minor_tick_width_pt"])),
-        )
-        interface.Set(
-            "MinorTicks/length",
-            _pt(float(scalar["colorbar_minor_tick_length_pt"])),
-        )
-        interface.Set("MinorTicks/hide", False)
-        interface.Set("MinorTicks/transparency", 0)
-        interface.Set(
-            "Label/size",
-            _pt(float(scalar["colorbar_label_size_pt"])),
-        )
-        interface.Set("Label/color", foreground_color)
-        interface.Set("Label/hide", False)
-        interface.Set(
-            "TickLabels/size",
-            _pt(float(scalar["colorbar_tick_label_size_pt"])),
-        )
-        interface.Set("TickLabels/color", foreground_color)
-        interface.Set("TickLabels/hide", False)
-        interface.Set("TickLabels/format", str(scalar.get("z_tick_format") or "Auto"))
-        z_ticks = (
-            scalar.get("z_ticks") if isinstance(scalar.get("z_ticks"), list) else []
-        )
-        if 1 < len(z_ticks) <= 12:
-            interface.Set("MajorTicks/manualTicks", [float(value) for value in z_ticks])
+        for key, value in scalar_colorbar_settings(scalar, image_name="field_image").items():
+            interface.Set(key, value)
         interface.To("..")
     background_color = str(scalar.get("colorbar_background_color") or "").strip()
     if scalar.get("show_colorbar") is True and background_color:
@@ -301,16 +219,106 @@ def _add_veusz_scalar_field(interface: Any, scalar: dict[str, Any]) -> None:
         interface.To("..")
     interface.Add("image", name="field_image", autoadd=False)
     interface.To("field_image")
-    interface.Set("data", data_name)
-    interface.Set("min", float(scalar["z_min"]))
-    interface.Set("max", float(scalar["z_max"]))
-    interface.Set("colorScaling", str(scalar["zscale"]))
-    interface.Set("colorMap", colormap_name)
-    interface.Set("colorInvert", bool(scalar.get("color_invert")))
-    interface.Set("mapping", str(scalar.get("field_mapping") or "bounds"))
-    interface.Set("drawMode", str(scalar.get("field_draw_mode") or "rectangles"))
-    interface.Set(
-        "transparency",
-        int(scalar.get("field_transparency") or 0),
-    )
+    for key, value in scalar_image_settings(scalar).items():
+        interface.Set(key, value)
     interface.To("..")
+
+
+def scalar_image_settings(scalar: dict[str, Any]) -> dict[str, Any]:
+    return {"data": str(scalar["data_name"]),
+            "min": float(scalar["z_min"]), "max": float(scalar["z_max"]),
+            "colorScaling": str(scalar["zscale"]), "colorMap": str(scalar["colormap_name"]),
+            "colorInvert": bool(scalar.get("color_invert")),
+            "mapping": str(scalar.get("field_mapping") or "bounds"),
+            "drawMode": str(scalar.get("field_draw_mode") or "rectangles"),
+            "transparency": int(scalar.get("field_transparency") or 0)}
+
+
+def scalar_colorbar_settings(scalar: dict[str, Any], *, image_name: str) -> dict[str, Any]:
+    settings: dict[str, Any] = {}
+    setting = settings.__setitem__
+    # Veusz WidgetChoice stores the sibling widget name, not an absolute
+    # object-tree path.  An absolute path silently leaves the colorbar
+    # detached and falls back to a synthetic 0--1 scale.
+    setting("widgetName", image_name)
+    # Keep the colorbar numerically identical to the image even though the
+    # colorbar is created first to satisfy Veusz's reverse paint order.
+    setting("min", float(scalar["z_min"]))
+    setting("max", float(scalar["z_max"]))
+    direction = (
+        str(scalar.get("colorbar_direction") or "horizontal").strip().casefold()
+    )
+    if direction not in {"horizontal", "vertical"}:
+        direction = "horizontal"
+    setting("direction", direction)
+    if scalar.get("colorbar_manual_position") is True:
+        setting("horzPosn", "manual")
+        setting("vertPosn", "manual")
+        setting("horzManual", float(scalar["colorbar_horz_manual"]))
+        setting("vertManual", float(scalar["colorbar_vert_manual"]))
+    elif direction == "horizontal":
+        setting("horzPosn", "right")
+        setting("vertPosn", "top")
+    else:
+        setting("horzPosn", "manual")
+        setting("vertPosn", "manual")
+        setting("horzManual", float(scalar["colorbar_horz_manual"]))
+        setting("vertManual", float(scalar["colorbar_vert_manual"]))
+    setting("width", _cm_from_mm(float(scalar["colorbar_width_mm"])))
+    setting("height", _cm_from_mm(float(scalar["colorbar_height_mm"])))
+    setting(
+        "label",
+        _veusz_axis_label(str(scalar.get("z_label") or "Z")),
+    )
+    setting("autoMirror", False)
+    setting("outerticks", True)
+    foreground_color = str(
+        scalar.get("colorbar_foreground_color") or UNIFIED_FOREGROUND_COLOR
+    )
+    setting("Line/color", foreground_color)
+    setting("Line/width", _pt(float(scalar["colorbar_line_width_pt"])))
+    setting("Line/hide", False)
+    setting("Line/transparency", 0)
+    setting("Border/color", foreground_color)
+    setting("Border/width", _pt(float(scalar["colorbar_border_width_pt"])))
+    setting("Border/hide", False)
+    setting("Border/transparency", 0)
+    setting(
+        "MajorTicks/width",
+        _pt(float(scalar["colorbar_major_tick_width_pt"])),
+    )
+    setting(
+        "MajorTicks/length",
+        _pt(float(scalar["colorbar_major_tick_length_pt"])),
+    )
+    setting("MajorTicks/hide", False)
+    setting("MajorTicks/transparency", 0)
+    setting(
+        "MinorTicks/width",
+        _pt(float(scalar["colorbar_minor_tick_width_pt"])),
+    )
+    setting(
+        "MinorTicks/length",
+        _pt(float(scalar["colorbar_minor_tick_length_pt"])),
+    )
+    setting("MinorTicks/hide", False)
+    setting("MinorTicks/transparency", 0)
+    setting(
+        "Label/size",
+        _pt(float(scalar["colorbar_label_size_pt"])),
+    )
+    setting("Label/color", foreground_color)
+    setting("Label/hide", False)
+    setting(
+        "TickLabels/size",
+        _pt(float(scalar["colorbar_tick_label_size_pt"])),
+    )
+    setting("TickLabels/color", foreground_color)
+    setting("TickLabels/hide", False)
+    setting("TickLabels/format", str(scalar.get("z_tick_format") or "Auto"))
+    z_ticks = (
+        scalar.get("z_ticks") if isinstance(scalar.get("z_ticks"), list) else []
+    )
+    if 1 < len(z_ticks) <= 12:
+        setting("MajorTicks/manualTicks", [float(value) for value in z_ticks])
+    return settings

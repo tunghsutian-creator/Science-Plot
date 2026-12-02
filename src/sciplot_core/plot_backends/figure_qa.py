@@ -60,7 +60,7 @@ def native_publication_qa(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
     finally:
         utils.Renderer = original
         live_renderers.clear()
-    expected_ids = sorted({node["semantic_id"] for node in nodes if node["type"] in {"label", "axis", "key"} and "semantic_id" in node})
+    expected_ids = sorted({node["semantic_id"] for node in nodes if node["type"] in {"label", "axis", "key", "colorbar"} and "semantic_id" in node})
     scales = {scale["id"]: scale for scale in ir["scales"]}
     points = []
     for view in ir["views"]:
@@ -88,6 +88,8 @@ def _displayed_vertices(ir: dict[str, Any], layer: dict[str, Any]) -> Iterator[t
     if curves:
         return chain.from_iterable(zip(curve["x"], curve["y"], strict=True) for curve in curves)
     data = coordinates(ir, layer)
+    if "z" in data:
+        return ((x, y) for x, y, z in zip(data["x"], data["y"], data["z"], strict=True) if z is not None)
     if "y" in data:
         return zip(data["x"], data["y"], strict=True)
     # Validated band-only layers have bounds, not a center curve.

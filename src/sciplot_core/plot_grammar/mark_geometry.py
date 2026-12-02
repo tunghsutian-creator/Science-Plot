@@ -48,6 +48,12 @@ def mark_data_geometry(data: dict[str, list[Any]], mark: dict[str, Any], *,
     """
     result: list[Geometry] = []
     kind = mark["type"]
+    if kind == "scalar_grid":
+        from .scalar_grids import scalar_grid_edges
+
+        left, right = scalar_grid_edges(mark["grid"]["x_values"])
+        bottom, top = scalar_grid_edges(mark["grid"]["y_values"])
+        return [Geometry("polygon", ((left, bottom), (right, bottom), (right, top), (left, top)))]
     if kind == "band":
         for run in _runs(zip(data["x"], data["y_low"], data["y_high"], strict=True)):
             if len(run) >= 2:

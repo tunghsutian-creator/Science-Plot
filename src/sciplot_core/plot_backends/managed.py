@@ -135,8 +135,12 @@ class ManagedVeuszCompiler:
         output = output.expanduser().resolve()
         if formats:
             arguments = ["export-document", str(document), "--formats", ",".join(formats), "--out", str(output)]
+            scalar_grid = bool(ir.get("scalar_grids"))
+            if scalar_grid:
+                arguments.append("--exact-scalar-grid")
             with self.native_scope(), artifact_scope(arguments, inputs={"document": document}):
-                result = export_studio_document(document, formats=list(formats), output_dir=output)
+                result = export_studio_document(document, formats=list(formats), output_dir=output,
+                    **({"exact_scalar_grid": True} if scalar_grid else {}))
         else:
             # A data or editable-source handoff needs the exact native audit,
             # not raster/vector companions. Seal the native document itself.

@@ -46,6 +46,10 @@ def scale_schema(*, resolved: bool = False) -> dict[str, Any]:
     return closed(fields, ["id", "dimension", "transform", "domain", "unit", "quantity", "direction"])
 
 
+def scalar_centres_schema() -> dict[str, Any]:
+    return closed({axis + "_values": {"type": "array", "items": NUMBER, "minItems": 2} for axis in ("x", "y")})
+
+
 def mark_schema(*, resolved: bool = False) -> dict[str, Any]:
     branches = []
     for kind in MARK_TYPES:
@@ -58,6 +62,9 @@ def mark_schema(*, resolved: bool = False) -> dict[str, Any]:
                 "purpose": {"const": "display"}, "boundary": {"const": "preserve_gaps"}})
         elif kind == "rule":
             fields["orientation"] = {"enum": ["vertical", "horizontal"]}
+        elif kind == "scalar_grid":
+            fields["grid"] = scalar_centres_schema()
+            fields["color_range"] = PAIR
         elif kind == "text":
             fields["text"] = {"type": "string", "minLength": 1, "maxLength": 500}
         branches.append(closed(fields, [key for key in fields if key != "interpolation"]))
@@ -87,7 +94,7 @@ def axis_schema(*, resolved: bool = False) -> dict[str, Any]:
 
 def layer_schema(*, resolved: bool = False) -> dict[str, Any]:
     fields = {"id": IDENTIFIER, "dataset_id": IDENTIFIER,
-        "mappings": closed({name: IDENTIFIER for name in ("x", "y", "y_low", "y_high")}, ["x"]),
+        "mappings": closed({name: IDENTIFIER for name in ("x", "y", "z", "y_low", "y_high")}, ["x"]),
         "mapping_semantics": closed({"x": TEXT, "y": TEXT}), "x_scale": IDENTIFIER, "y_scale": IDENTIFIER,
         "marks": {"type": "array", "minItems": 1, "items": mark_schema(resolved=resolved)},
         "role": {"type": "string", "minLength": 1}, "label": TEXT,

@@ -103,6 +103,11 @@ def mark_nodes(ir: dict[str, Any], view: dict[str, Any], layer: dict[str, Any], 
     kind, style = mark["type"], mark["style"]
     base: dict[str, Any] = {"hide": not layer.get("visible", True), "xAxis": scale_name(layer["x_scale"]),
                             "yAxis": scale_name(layer["y_scale"])}
+    if kind == "scalar_grid":
+        from sciplot_core.plot_backends.scalar_grid import scalar_nodes
+
+        return scalar_nodes(ir, view, mark, mark_path(view["id"], layer["id"], mark["id"]),
+                            x_axis=base["xAxis"], y_axis=base["yAxis"])
     native_type = {"line": "xy", "point": "xy", "bar": "polygon", "band": "polygon",
                    "rule": "line", "errorbar": "line", "text": "label"}[kind]
     if kind in {"line", "point"}:

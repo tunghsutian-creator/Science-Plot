@@ -7,10 +7,11 @@ from sciplot_core.studio_core.native_export_adapter import (
 
 
 def export_studio_document(document_path: Path, *, formats: list[str], output_dir: Path | None = None,
-                           audit_spec_path: Path | None = None) -> dict[str, Any]:
+                           audit_spec_path: Path | None = None, exact_scalar_grid: bool = False) -> dict[str, Any]:
     from sciplot_core.studio_core.context import _project_context_for_document
-    if output_dir is None and _project_context_for_document(document_path) is not None:
+    if output_dir is None and not exact_scalar_grid and _project_context_for_document(document_path) is not None:
         from sciplot_core.studio_core.native_export_commands import export_saved_native
         return export_saved_native(document_path, formats=formats, audit_spec_path=audit_spec_path)
     from sciplot_core.studio_core.native_export_adapter import export_studio_document as export_private
-    return export_private(document_path, formats=formats, output_dir=output_dir, audit_spec_path=audit_spec_path)
+    return export_private(document_path, formats=formats, output_dir=output_dir, audit_spec_path=audit_spec_path,
+                          **({"exact_scalar_grid": True} if exact_scalar_grid else {}))

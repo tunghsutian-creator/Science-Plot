@@ -9,6 +9,7 @@ from sciplot_core.plot_layout.grid import validate_grid_cells
 
 from .domain_values import CURRENT_VIEW_VERSIONS
 from .schema import figure_spec_schema, figure_layout_schema
+from .scalar_grids import validate_scalar_scope
 from .styles import STYLE_FIELDS
 
 
@@ -20,6 +21,8 @@ def _check(condition: bool, code: str, message: str, path: str) -> None:
 def mark_mappings_match(layer: dict[str, Any]) -> bool:
     kinds = {mark["type"] for mark in layer["marks"]}
     channels = set(layer["mappings"])
+    if "scalar_grid" in kinds:
+        return kinds == {"scalar_grid"} and channels == {"x", "y", "z"} and len(set(layer["mappings"].values())) == 3
     bounds = {"x", "y_low", "y_high"}
     if kinds == {"band"} and channels == bounds:
         return True  # An independent envelope has no measured centre.
@@ -214,6 +217,7 @@ def validate_figure_spec(value: Any, *, pending_domains: bool = False) -> dict[s
                     styles(item)
         styles(spec)
     _identities(spec)
+    validate_scalar_scope(spec)
     scales = {scale["id"]: scale for scale in spec["scales"]}
     views = {view["id"]: view for view in spec["views"]}
     used: set[str] = set()
@@ -235,7 +239,8 @@ def validate_figure_spec(value: Any, *, pending_domains: bool = False) -> dict[s
                 used.add(name)
                 bound.add(name)
             _check(mark_mappings_match(layer), "figure_mark_mappings",
-                "Bounds require y_low and y_high at the same original x. Only a band-only layer may omit y; unused mappings are rejected.",
+                "Scalar grids require distinct x, y and z columns." if any(mark["type"] == "scalar_grid" for mark in layer["marks"])
+                else "Bounds require y_low and y_high at the same original x. Only a band-only layer may omit y; unused mappings are rejected.",
                 "/views/layers/mappings")
         sides = [axis["side"] for axis in view["axes"]]
         _check(len(sides) == len(set(sides)), "figure_axis_stack_unsupported", "This grammar version supports one axis guide per view side.", "/views/axes")
@@ -290,6 +295,8 @@ def validate_bound_data(spec: dict[str, Any], datasets: dict[str, dict[str, Any]
             for channel, column_id in layer["mappings"].items():
                 _check(column_id in dataset["columns"], "figure_missing_mapped_data", "Mapped columns must exist in the immutable dataset.", "/views/layers/mappings")
                 column = dataset["columns"][column_id]
+                if channel == "z":
+                    continue  # The physical color scale uses the bound Z column's own unit.
                 dimension = "x" if channel == "x" else "y"
                 scale = scales[layer[dimension + "_scale"]]
                 _check(column["unit"] == scale["unit"], "figure_shared_scale_unit_conflict",

@@ -77,7 +77,8 @@ def native_state(loaded: Any) -> dict[str, Any]:
                        "dimensions": int(data.dimensions), "data": _value(data.data),
                        "serr": _value(getattr(data, "serr", None)),
                        "perr": _value(getattr(data, "perr", None)),
-                       "nerr": _value(getattr(data, "nerr", None))}
+                       "nerr": _value(getattr(data, "nerr", None)),
+                       **({"centres": _value(data.getPixelCentres())} if int(data.dimensions) == 2 else {})}
                 for name, data in loaded.data.items()}
     return {"widgets": nodes, "setting_bindings": bindings, "datasets": datasets, "customs": {name: _value(getattr(loaded.evaluate, name)) for name in
             ("def_imports", "def_definitions", "def_colors", "def_colormaps")}}

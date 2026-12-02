@@ -5,7 +5,7 @@ from typing import Any
 
 from sciplot_core.plot_backends.native_primitives import native_datasets, native_name
 from sciplot_core.plot_backends.figure_marks import graph_path, scale_name, mark_path, mark_geometry
-from sciplot_core.veusz_worker.numeric_evidence import dataset_evidence
+from sciplot_core.veusz_worker.numeric_evidence import dataset_evidence, scalar_grid_evidence
 
 
 def _same(actual: Any, expected: Any) -> bool:
@@ -23,15 +23,25 @@ def scientific_audit(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
 
     loaded._sciplot_exact_1d = True
     arrays = native_datasets(ir)
-    if set(loaded.data) != set(arrays):
+    grids = ir.get("scalar_grids", {})
+    if grids:
+        from sciplot_core.plot_backends.scalar_grid import grid_dataset_name, native_grid_values, scalar_nodes
+
+    expected_grids = {grid_dataset_name(mark_id) for mark_id in grids}
+    if set(loaded.data) != set(arrays) | expected_grids:
         raise ValueError("Managed Figure has undeclared or missing native datasets.")
-    for dataset in loaded.data.values():
+    for name in arrays:
+        dataset = loaded.data[name]
         if (type(dataset).__module__, type(dataset).__name__) != ("veusz.datasets.oned", "Dataset") or getattr(dataset, "linked", None) is not None:
             raise ValueError("Managed Figure datasets must be plain numeric arrays without native expressions or links.")
         if any(getattr(dataset, field, None) is not None for field in ("serr", "nerr", "perr")):
             raise ValueError("Managed Figure native datasets must not contain hidden uncertainty channels.")
     datasets = [dataset_evidence(loaded, dataset_name=name, expected_values=values, dimensions=1)
                 for name, values in arrays.items()]
+    for mark_id, grid in grids.items():
+        evidence = scalar_grid_evidence(loaded, dataset_name=grid_dataset_name(mark_id), expected_z=native_grid_values(grid),
+                                        expected_x_centres=grid["x_values"], expected_y_centres=grid["y_values"])
+        datasets.append({**evidence, "unit": grid["z_unit"]})
     scale_records = {item["id"]: item for item in ir["scales"]}
     layers = []
     for view in ir["views"]:
@@ -50,6 +60,20 @@ def scientific_audit(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
             marks = []
             for mark in layer["marks"]:
                 base_path = mark_path(view["id"], layer["id"], mark["id"])
+                if mark["type"] == "scalar_grid":
+                    nodes = scalar_nodes(ir, view, mark, base_path,
+                                         x_axis=scale_name(layer["x_scale"]), y_axis=scale_name(layer["y_scale"]))
+                    for expected in nodes:
+                        widget = loaded.resolveWidgetPath(None, expected["path"])
+                        if widget.typename != expected["type"] or any(
+                            not _same(loaded.resolveSettingPath(widget, key).get(), value)
+                            for key, value in expected["settings"].items()
+                        ):
+                            raise ValueError(f"Managed scalar grid {mark['id']} changed its image or bound colorbar settings.")
+                    marks.append({"id": mark["id"], "type": "scalar_grid", "native_primitive_count": 1,
+                                  "geometry_hash": content_hash(nodes), "geometry_checked": True,
+                                  "color_range": grids[mark["id"]]["color_range"]})
+                    continue
                 base_name = native_name("mark", layer["id"] + "/" + mark["id"])
                 geometry = mark_geometry(ir, view, layer, mark)
                 actual_nodes = [child for child in graph.children if child.name == base_name or child.name.startswith(base_name + "_")]

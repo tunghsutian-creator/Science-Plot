@@ -15,6 +15,7 @@ from .validation import validate_bound_data, validate_figure_spec
 from .display import resolve_display_curves, stack_labels
 from .current_view import _apply_domains, _geometries, _viewport_warnings, is_current_view
 from .mark_geometry import Geometry
+from .scalar_grids import COLORBAR_RIGHT_MARGIN_MM, resolve_scalar_grids
 
 
 def _fraction(value: float, scale: dict[str, Any]) -> float:
@@ -80,13 +81,13 @@ def _data_qa(spec: dict[str, Any], datasets: dict[str, dict[str, Any]]) -> list[
         for layer in view["layers"]:
             if not layer.get("visible", True):
                 continue
-            if "y" not in layer["mappings"]:
+            if "y" not in layer["mappings"] or layer["marks"][0]["type"] == "scalar_grid":
                 from .mark_geometry import layer_geometry, window_intersects
 
                 geometry = layer_geometry(layer, datasets)
                 inside = [window_intersects(mark, scales[layer["x_scale"]], scales[layer["y_scale"]]) for mark in geometry]
                 if not any(inside):
-                    fail("figure_empty_visible_layer", "The band does not intersect its current window.",
+                    fail("figure_empty_visible_layer", "The visible mark does not intersect its current window.",
                          "/views/layers", "visible_data", layer_id=layer["id"])
                 if not all(inside):
                     warnings.append({"code": "geometry_outside_current_domain", "semantic_id": layer["id"],
@@ -212,6 +213,9 @@ def _compile_projected(spec: dict[str, Any], datasets: dict[str, dict[str, Any]]
         views.append(result)
     guides = _guides(spec, views, scopes, resolver)
     layout_input, panel_margins = resolved_layout_input(spec)
+    scalar_grids = resolve_scalar_grids(views, datasets)
+    if scalar_grids:
+        panel_margins = {**panel_margins, "right": panel_margins["right"] + COLORBAR_RIGHT_MARGIN_MM}
     layout = solve_layout({**spec["composition"], **layout_input}, spec["views"], flat_axes, guides,
                           panel_margins_mm=panel_margins, secondary_axis_policy=spec.get("axis_layout_policy"))
     if resolver.binding is not None:
@@ -262,7 +266,8 @@ def _compile_projected(spec: dict[str, Any], datasets: dict[str, dict[str, Any]]
         resolver.trace["figure:layout"] = {key: {"value": value, "source": "figure override" if key in spec["layout"]
             else "composition policy" if "composition_policy" in spec else "RenderingStyleContract"}
             for key, value in layout_input.items()}
-        resolver.trace["figure:panel_margins_mm"] = {"value": panel_margins, "source": "RenderingStyleContract"}
+        resolver.trace["figure:panel_margins_mm"] = {"value": panel_margins, "source": "RenderingStyleContract",
+            **({"colorbar_right_reservation_mm": COLORBAR_RIGHT_MARGIN_MM} if scalar_grids else {})}
         additional = []
         assert panel_margins is not None  # A bound house layout has explicit physical margins.
         for panel in layout["panels"] if spec.get("axis_layout_policy") == "decorated_secondary_sides_v1" else []:
@@ -282,6 +287,7 @@ def _compile_projected(spec: dict[str, Any], datasets: dict[str, dict[str, Any]]
                                                   for scale in spec["scales"]], "views": views,
         "layout": layout, "guides": guides, "annotations": annotations, "layout_qa": qa,
         **({"display_curves": display} if display else {}),
+        **({"scalar_grids": scalar_grids} if scalar_grids else {}),
         **({"rendering_contract": resolver.binding, "style_provenance": resolver.trace,
             **({"composition_policy": spec["composition_policy"]} if "composition_policy" in spec else {})}
-           if resolver.binding is not None else {})}, display)
+           if resolver.binding is not None else {})}, display, scalar_grids)

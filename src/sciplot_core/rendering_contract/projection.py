@@ -20,6 +20,7 @@ STYLE_PROPERTIES: dict[str, dict[str, str]] = {
     "rule": {"line_width_pt": "line.width_pt"},
     "errorbar": {"line_width_pt": "line.width_pt", "cap_width_pt": "errorbar.adapter_cap_width_pt"},
     "bar": {"border_width_pt": "bar.border_width_pt"},
+    "scalar_grid": {},
     "band": {key: "band." + key for key in ("fill_color", "fill_opacity", "border_color", "border_width_pt")},
 }
 _FONT = {"font_family": "font.family", "font_size_pt": "font.size_pt", "font_weight": "font.weight",

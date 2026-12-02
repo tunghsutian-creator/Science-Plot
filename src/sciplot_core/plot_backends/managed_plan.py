@@ -102,6 +102,10 @@ def drawing_plan(ir: dict[str, Any]) -> list[dict[str, Any]]:
 def apply_plan(interface: Any, ir: dict[str, Any]) -> None:
     for name, values in native_datasets(ir).items():
         interface.SetData(name, values)
+    if ir.get("scalar_grids"):
+        from sciplot_core.plot_backends.scalar_grid import bind_scalar_grids
+
+        bind_scalar_grids(interface, ir)
     for node in drawing_plan(ir):
         path = node["path"]
         if path != "/":

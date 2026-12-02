@@ -44,6 +44,7 @@ def _build_parser() -> argparse.ArgumentParser:
     export_document_parser.add_argument("--formats", default="pdf,tiff_300")
     export_document_parser.add_argument("--out", type=Path)
     export_document_parser.add_argument("--audit-spec", type=Path)
+    export_document_parser.add_argument("--exact-scalar-grid", action="store_true")
     audit_parser = subparsers.add_parser(
         "audit-documents", help="Audit exact current Veusz documents."
     )
@@ -176,6 +177,7 @@ def _execute(argv: list[str] | None = None) -> int:
             formats=_split_formats(args.formats),
             output_dir=args.out,
             **({"audit_spec_path": args.audit_spec} if args.audit_spec is not None else {}),
+            **({"exact_scalar_grid": True} if args.exact_scalar_grid else {}),
         )
     elif args.command == "audit-documents":
         payload = audit_documents(args.documents)

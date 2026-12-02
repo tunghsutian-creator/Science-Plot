@@ -9,7 +9,7 @@ from sciplot_core.plot_backends.figure_marks import graph_path, scale_name, mark
 
 
 def grammar_capabilities() -> dict[str, Any]:
-    return {"marks": ["line", "point", "bar", "errorbar", "band", "rule", "text"],
+    return {"marks": ["line", "point", "bar", "errorbar", "band", "rule", "text", "scalar_grid"],
             "scale_transforms": ["linear", "log"], "multi_view": True, "multiple_scales": True}
 
 

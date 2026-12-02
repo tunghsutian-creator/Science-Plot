@@ -12,8 +12,9 @@ from sciplot_core.plot_transforms.datasets import dataset_schema
 from sciplot_core.rendering_contract import HOUSE_CONTRACT_ID, require_binding, resolved_style_defaults
 from sciplot_core.rendering_contract.registry import CURRENT_HOUSE_CONTRACT_ID
 
-from .schema import rendering_binding_schema, annotation_schema, axis_schema, guide_schema, layer_schema, scale_schema
-from .styles import COLOR, style_schema
+from .schema import PAIR, TEXT, rendering_binding_schema, annotation_schema, axis_schema, guide_schema, layer_schema, scale_schema, scalar_centres_schema
+from .styles import COLOR, NUMBER, style_schema
+from .scalar_grids import require_visible_scalar_cells, resolve_scalar_grids, validate_scalar_scope
 from .validation import mark_mappings_match, validate_bound_data, validate_axis_presentation, scale_quantity_matches, validate_quantity_members
 from .display import resolve_display_curves, validate_stack_view
 
@@ -40,14 +41,23 @@ def ir_schema_v2() -> dict[str, Any]:
         "composition_policy": rendering_binding_schema("sciplot-figure-composition-v1"),
         "style_provenance": {"type": "object"}}
     fields["display_curves"] = {"type": "object", "propertyNames": IDENTIFIER, "additionalProperties": {"type": "object"}}
-    return closed(fields, [key for key in fields if key not in {"ir_hash", "rendering_contract", "composition_policy", "style_provenance", "display_curves"}])
+    grid_dim = {"type": "integer", "minimum": 2}
+    scalar = closed({**scalar_centres_schema()["properties"], "z_values": {"type": "array", "minItems": 2,
+        "items": {"type": "array", "minItems": 2, "items": {"anyOf": [NUMBER, {"type": "null"}]}}},
+        "grid_shape": {"type": "array", "items": grid_dim, "minItems": 2, "maxItems": 2},
+        "z_label": TEXT, "z_unit": TEXT, "color_range": PAIR, "colormap_name": IDENTIFIER,
+        "colormap_colors": {"type": "array", "minItems": 2, "items": COLOR}})
+    fields["scalar_grids"] = {"type": "object", "propertyNames": IDENTIFIER, "additionalProperties": scalar}
+    return closed(fields, [key for key in fields if key not in {"ir_hash", "rendering_contract", "composition_policy",
+                                                               "style_provenance", "display_curves", "scalar_grids"}])
 
 
 def _invalid(message: str, path: str, **details: Any) -> None:
     fail("figure_ir_reference", message, path, "resolved_reference", **details)
 
 
-def _validate(value: Any, *, verify: bool, compiled_display: dict[str, Any] | None = None) -> dict[str, Any]:
+def _validate(value: Any, *, verify: bool, compiled_display: dict[str, Any] | None = None,
+              compiled_scalar_grids: dict[str, Any] | None = None) -> dict[str, Any]:
     validate_wire(value, ir_schema_v2(), code="figure_ir_invalid")
     assert isinstance(value, dict)
     result = deepcopy(value)
@@ -149,7 +159,15 @@ def _validate(value: Any, *, verify: bool, compiled_display: dict[str, Any] | No
                 if annotation[dimension + "_scale"] not in {layer[dimension + "_scale"] for layer in views[annotation["view_id"]]["layers"]}:
                     _invalid("Data annotations require explicit scales belonging to their view.", "/annotations")
     validate_quantity_members(result["scales"], result["views"])
+    validate_scalar_scope(result)
     validate_bound_data(result, result["datasets"])
+    expected_scalar = (resolve_scalar_grids(result["views"], result["datasets"])
+                       if compiled_scalar_grids is None else compiled_scalar_grids)
+    if result.get("scalar_grids", {}) != expected_scalar:
+        fail("figure_scalar_grid_binding", "Scalar cells and missing values must exactly derive from their bound original arrays.",
+             "/scalar_grids", "exact_scalar_projection")
+    if expected_scalar:
+        require_visible_scalar_cells(result["views"], scales, expected_scalar)
     expected_display = (resolve_display_curves(result["views"], result["datasets"])
                         if compiled_display is None else compiled_display)
     if result.get("display_curves", {}) != expected_display:
@@ -172,6 +190,6 @@ def seal_ir_v2(value: Any) -> dict[str, Any]:
     return _validate(value, verify=False)
 
 
-def _seal_compiled_figure(value: Any, display: dict[str, Any]) -> dict[str, Any]:
-    """Seal compiler-owned display evidence; external IR always replays its derivation."""
-    return _validate(value, verify=False, compiled_display=display)
+def _seal_compiled_figure(value: Any, display: dict[str, Any], scalar_grids: dict[str, Any]) -> dict[str, Any]:
+    """Seal compiler-owned geometry; external IR always replays its derivation."""
+    return _validate(value, verify=False, compiled_display=display, compiled_scalar_grids=scalar_grids)

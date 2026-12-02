@@ -24,6 +24,15 @@ faceting/repetition, polar/3D and arbitrary native widgets are not this slice.
 Linear/log are initial native capabilities; unsupported transforms such as symlog
 must fail capability negotiation before native compilation.
 
+The rectangular scalar mark uses three distinct columns, explicit regular X/Y
+centres and a separate continuous Z color range. A declared cell can be missing
+without becoming a measurement: the original long table is immutable, sealed
+PlotIR maps it to a Y-by-X matrix with null cells, and native VSZ embeds that
+matrix on its exact spatial centres. A linear color change alters presentation,
+not the science. Its one colorbar is bound to the native image widget in
+reserved space outside the data view. This does not admit screenshots, contour
+options or an arbitrary native widget grammar.
+
 ## Source and identity boundary
 
 FigureSpec v2 has closed versioned schemas. Its scientific projection contains

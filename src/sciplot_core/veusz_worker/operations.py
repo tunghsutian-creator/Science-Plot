@@ -51,6 +51,7 @@ def export_document(
     formats: list[str],
     output_dir: Path | None = None,
     audit_spec_path: Path | None = None,
+    exact_scalar_grid: bool = False,
 ) -> dict[str, Any]:
     """Export the exact current VSZ without regenerating it."""
 
@@ -63,6 +64,7 @@ def export_document(
         if output_dir is not None
         else None,
         **({"audit_spec_path": audit_spec_path} if audit_spec_path is not None else {}),
+        **({"exact_scalar_grid": True} if exact_scalar_grid else {}),
     )
 
 

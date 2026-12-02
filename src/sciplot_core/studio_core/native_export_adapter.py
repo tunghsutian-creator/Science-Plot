@@ -74,6 +74,7 @@ def export_studio_document(
     formats: list[str],
     output_dir: Path | None = None,
     audit_spec_path: Path | None = None,
+    exact_scalar_grid: bool = False,
 ) -> dict[str, Any]:
     from sciplot_core.source_coverage.native_file_snapshots import observed_native_document
 
@@ -82,13 +83,16 @@ def export_studio_document(
         arguments.extend(["--out", str(output_dir.expanduser().resolve())])
     if audit_spec_path is not None:
         arguments.extend(["--audit-spec", str(audit_spec_path)])
+    if exact_scalar_grid:
+        arguments.append("--exact-scalar-grid")
     with observed_native_document(arguments, document_path):
-        return _export_studio_document(document_path, formats=formats, output_dir=output_dir, audit_spec_path=audit_spec_path)
+        return _export_studio_document(document_path, formats=formats, output_dir=output_dir,
+                                       audit_spec_path=audit_spec_path, exact_scalar_grid=exact_scalar_grid)
 
 
 def _export_studio_document(
     document_path: Path, *, formats: list[str], output_dir: Path | None,
-    audit_spec_path: Path | None,
+    audit_spec_path: Path | None, exact_scalar_grid: bool = False,
 ) -> dict[str, Any]:
     from sciplot_core.veusz_runtime import (
         needs_veusz_worker_process,
@@ -115,6 +119,8 @@ def _export_studio_document(
             command.extend(["--out", str(resolved_output_dir)])
         if audit_spec_path is not None:
             command.extend(["--audit-spec", str(audit_spec_path)])
+        if exact_scalar_grid:
+            command.append("--exact-scalar-grid")
         result = run_worker(
             command,
             text=True,
@@ -152,6 +158,7 @@ def _export_studio_document(
             app = existing_app or QtWidgets.QApplication([])
             try:
                 doc = document.Document()
+                doc._sciplot_exact_scalar_grid = exact_scalar_grid
                 doc.load(str(document_path))
                 interface = CommandInterface(doc)
                 export_dir.mkdir(parents=True, exist_ok=True)

@@ -28,6 +28,10 @@ def _text(value: str) -> str:
 
 
 def native_datasets(ir: dict[str, Any]) -> dict[str, list[float]]:
+    if ir.get("scalar_grids"):
+        # The single scalar layer draws only the sealed 2D grid. Do not
+        # duplicate its original long table inside the native derivative.
+        return {}
     result = {dataset_name(identity, column): [float("nan") if value is None else float(value)
                                             for value in record["values"]]
             for identity, dataset in ir["datasets"].items() for column, record in dataset["columns"].items()}
