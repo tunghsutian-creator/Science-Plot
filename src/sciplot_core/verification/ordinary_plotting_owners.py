@@ -225,6 +225,7 @@ CATEGORICAL_SOURCE_OWNER = ChangedOwner(
             "src/sciplot_core/studio_render/legend_placement.py",
             "src/sciplot_core/studio_render/legend_visibility.py",
             "src/sciplot_core/studio_render/readability_defaults.py",
+            "src/sciplot_core/studio_render/label_density.py",
             "src/sciplot_core/studio_render/series_option_context.py",
             "src/sciplot_core/studio_core/project_receipt.py",
             "src/sciplot_core/studio_core/project_query_evidence.py",
