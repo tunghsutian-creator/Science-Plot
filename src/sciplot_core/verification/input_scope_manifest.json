@@ -10563,7 +10563,9 @@
       "tests/test_bound_heatmap_archive.py::test_editor_reopens_scalar_centers_exactly_without_changing_archive",
       "tests/test_bound_heatmap_archive.py::test_heatmap_request_and_planner_keep_bound_originals_and_explicit_color_contract",
       "tests/test_scalar_figure_core.py::test_default_60mm_scalar_colorbar_text_stays_outside_field",
-      "tests/test_scalar_figure_core.py::test_scalar_witness_cannot_be_resealed_with_changed_zero_sign"
+      "tests/test_scalar_figure_core.py::test_scalar_witness_cannot_be_resealed_with_changed_zero_sign",
+      "tests/test_managed_uncertainty_geometry.py::test_native_line_only_key_avoids_visible_band_omitted_from_legend",
+      "tests/test_managed_uncertainty_geometry.py::test_native_uncertainty_legend_right_axis_and_text_use_drawn_shapes"
     ],
     "private": [
       "tests/test_delivery_recovery_native.py::test_visible_native_style_recovery_then_normal_project_delivery",
@@ -21460,7 +21462,9 @@
       "tests/test_scalar_figure_core.py::test_managed_scalar_grid_produces_native_vsz_and_pdf_from_same_sealed_projection",
       "tests/test_bound_heatmap_archive.py::test_bound_heatmap_cli_daily_mcp_reopen_and_exact_selected_pdf_csv",
       "tests/test_bound_heatmap_archive.py::test_editor_reopens_scalar_centers_exactly_without_changing_archive",
-      "tests/test_scalar_figure_core.py::test_default_60mm_scalar_colorbar_text_stays_outside_field"
+      "tests/test_scalar_figure_core.py::test_default_60mm_scalar_colorbar_text_stays_outside_field",
+      "tests/test_managed_uncertainty_geometry.py::test_native_line_only_key_avoids_visible_band_omitted_from_legend",
+      "tests/test_managed_uncertainty_geometry.py::test_native_uncertainty_legend_right_axis_and_text_use_drawn_shapes"
     ]
   },
   "private_failure_responsibilities": [
