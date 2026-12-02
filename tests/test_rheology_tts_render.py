@@ -501,6 +501,13 @@ def test_native_batch_matches_separate_exact_exports_and_keeps_saved_edits(tmp_p
     for (path, _, _), actual, reference in zip(entries, results, references, strict=True):
         assert before[path] == file_sha256(path) == actual["document_sha256"] == reference["document_sha256"]
         assert actual["native_audit"] == reference["native_audit"]
+        expected_formats = {"pdf", "png_300", "tiff_300"}
+        for result in (actual, reference):
+            assert len(result["exports"]) == len(expected_formats)
+            assert {item["format"] for item in result["exports"]} == expected_formats
+            pdf = next(item for item in result["exports"] if item["format"] == "pdf")
+            assert Path(pdf["path"]).read_bytes().startswith(b"%PDF-")
+            assert file_sha256(Path(pdf["path"])) == pdf["sha256"]
         for image_format in ("png_300", "tiff_300"):
             actual_path = next(item["path"] for item in actual["exports"] if item["format"] == image_format)
             reference_path = next(item["path"] for item in reference["exports"] if item["format"] == image_format)
