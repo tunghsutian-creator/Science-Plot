@@ -12,6 +12,7 @@ from sciplot_core.plot_document.prepared_tts import PREPARED_TTS_RULE
 from sciplot_core.plot_engine.description_scope import (
     FREQUENCY_TERMINAL_SCOPE, GROUPED_REPLICATES_SCOPE, OBSERVED_PEAKS_SCOPE, RELAXATION_SCOPE, SCALAR_CELLS_SCOPE, edit_target_summary,
 )
+from sciplot_core.plot_engine.curve_visibility import SERIES_VISIBLE, series_visibility_targets
 from sciplot_core.plot_engine.figure_updates import figure_property_names
 from sciplot_core.plot_engine.legend_intent import LEGEND_PROPERTIES, legend_targets
 from sciplot_core.plot_engine.scalar_color import SCALAR_COLOR_RANGE, scalar_color_context
@@ -32,7 +33,7 @@ from .project_file_prepared_handoff import prepared_archive_handoff
 
 
 PROJECT_FILE_AXIS_PROPERTIES = {"axis.label", "axis.ticks"}
-PROJECT_FILE_EDIT_PROPERTIES = PROJECT_FILE_AXIS_PROPERTIES | {"annotation.text", SCALE_DOMAIN, DISPLAY_LABEL, SCALAR_COLOR_RANGE, *LEGEND_PROPERTIES, *LINE_STYLE_PROPERTIES, *POINT_STYLE_PROPERTIES}
+PROJECT_FILE_EDIT_PROPERTIES = PROJECT_FILE_AXIS_PROPERTIES | {"annotation.text", SCALE_DOMAIN, DISPLAY_LABEL, SCALAR_COLOR_RANGE, SERIES_VISIBLE, *LEGEND_PROPERTIES, *LINE_STYLE_PROPERTIES, *POINT_STYLE_PROPERTIES}
 
 
 @contextmanager
@@ -351,7 +352,12 @@ def _summarize(session: ProjectFileSession, document: dict[str, Any], *, owner: 
     targets.update({target: [SCALE_DOMAIN] for target in viewports})
     legends = legend_targets(document, spec)
     targets.update({target: list(LEGEND_PROPERTIES) for target in legends})
+    visibility = series_visibility_targets(document, spec)
+    for target in visibility:
+        targets[target].append(SERIES_VISIBLE)
     edits = edit_target_summary(objects, targets, {})
+    for target, context in visibility.items():
+        edits[target]["series_visibility"] = context
     for target, context in legends.items():
         edits[target]["legend"] = context
     for mark_id, scalar in scalar_colors.items():
