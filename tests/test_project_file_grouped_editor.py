@@ -83,6 +83,7 @@ def test_moved_native_group_inspection_and_daily_selected_package(tmp_path, monk
     [(target, selected)] = [(layer, item) for layer, item in observations if item["group"]["condition"] == "Dry"]
     assert selector["expected_revision"] == pins["expected_revision"]
     assert selected["group"]["sample"] == "00" and selected["group"]["condition"] == "Dry"
+    assert selected["group"]["category_label"] == "Control" and selected["group"]["label"] == "Dry"
     assert selected["group"]["n"] == repeats - 1 and selected["group"]["missing_n"] == 1
     assert selected["group"]["mean"] > 0 > selected["group"]["plotted"]["low"]
     assert [point["value"] for point in selected["points"]] == [.85, .04, None, 0.]
@@ -111,7 +112,7 @@ def test_moved_native_group_inspection_and_daily_selected_package(tmp_path, monk
                 assert dialog.group.count() == groups * 2
                 dialog.group.setCurrentIndex(dialog.group.findData(target))
                 details = dialog.details.toPlainText()
-                for item in ("00", "Dry", "图例：Dry", f"n={repeats - 1}", "排除缺测 1", "ddof=1", "MPa", digest,
+                for item in ("00", "Dry", "图例：Dry", "分类轴标签：Control", f"n={repeats - 1}", "排除缺测 1", "ddof=1", "MPa", digest,
                              "行 3，列 2：缺测", str(selected["group"]["plotted"]["low"])):
                     assert item in details, details
                 assert ": 4029" not in details and "PRIVATE-R17" not in details

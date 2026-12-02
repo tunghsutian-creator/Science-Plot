@@ -96,6 +96,7 @@ def _group_text(result: dict[str, Any]) -> str:
     sheet = source["sheet"] or "原始文本表"
     lines = [
         f"实际样品 ID：{group['sample']} · 条件：{group['condition']} · 图例：{group['label']}",
+        f"分类轴标签：{group['category_label']}",
         f"{group['quantity']} · 有效 n={group['n']}，排除缺测 {group['missing_n']}",
         f"均值 {group['mean']} {unit} · 样本标准差 {group['sample_sd']} {unit}（ddof={group['ddof']}）",
         f"图中均值与误差线端点：{bounds['mean']}；[{bounds['low']}, {bounds['high']}] {unit}",
