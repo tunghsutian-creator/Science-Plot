@@ -123,8 +123,8 @@ def test_live_native_linear_log_use_same_complete_measurements_without_rereading
     points = {}
     for scale in ("linear", "log"):
         out = tmp_path / f"exports-{scale}"
-        args = ["task", "create", str(source), "--rule", "rheology_stress_relaxation", "--x", "time",
-                "--xscale", scale, "--y", "normalized_stress", "--task-dir", str(tmp_path / f"task-{scale}"),
+        args = ["task", "create", str(source), "--rule", "rheology_stress_relaxation",
+                "--xscale", scale, "--task-dir", str(tmp_path / f"task-{scale}"),
                 "--out", str(out), "--full", "--json"]
         assert main(args) == 0, capsys.readouterr()
         result = json.loads(capsys.readouterr().out)
