@@ -12,7 +12,7 @@ from sciplot_core.source_coverage.file_snapshots import _stable_file_snapshot
 from sciplot_core.source_coverage.managed_documents import _verify_prepared_data
 from sciplot_core.source_coverage.replicate_disclosure import verify_published_replicate_disclosures
 from sciplot_core.studio_render import derive_terminal_render_data_contract
-from sciplot_core.task_replicate_summary import wide_replicate_evidence
+from sciplot_core.semantic_sources.impact_replicate_disclosure import wide_replicate_evidence
 
 
 def _spec(source):

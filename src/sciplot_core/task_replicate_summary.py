@@ -5,10 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from sciplot_core.semantic_sources.impact_replicate_disclosure import (
-    validate_replicate_disclosure as validate_replicate_disclosure,
-    wide_replicate_evidence as wide_replicate_evidence,
-)
+from sciplot_core.semantic_sources.impact_replicate_disclosure import wide_replicate_evidence
 from sciplot_core.task_missing_values import require_missing_policy
 
 

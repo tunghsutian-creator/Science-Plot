@@ -11,7 +11,8 @@ from sciplot_core import task_control as control, task_execution as execution
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.foundation.source_tree import source_tree_sha256
 from sciplot_core.task_contract import TaskControlError, task_request_schema, task_response_schema, validate_task_request
-from sciplot_core.task_replicate_summary import prepare_replicate_disclosure, wide_replicate_evidence
+from sciplot_core.semantic_sources.impact_replicate_disclosure import wide_replicate_evidence
+from sciplot_core.task_replicate_summary import prepare_replicate_disclosure
 
 
 def _source(tmp_path, *, data="1,2\n2,\n10,8\n"):
