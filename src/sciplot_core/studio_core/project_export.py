@@ -5,10 +5,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 import json
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from sciplot_core.foundation.json_values import json_safe
 from sciplot_core.studio_core.request_paths import _canonical_publish_paths
+
+if TYPE_CHECKING:
+    from sciplot_core.semantic_sources.scientific_source_models import ResolvedScientificSource
 
 
 @dataclass(frozen=True)
@@ -42,6 +45,7 @@ def export_project_document(
     request_path: Path | None = None,
     document_path: Path | None = None,
     expected_binding: dict[str, Any] | None = None,
+    _stress_relaxation_source: ResolvedScientificSource | None = None,
 ) -> ProjectExportResult:
     """Publish the saved current document once, without regenerating its data."""
 
@@ -53,7 +57,9 @@ def export_project_document(
     from sciplot_core.studio_core.project_publication_commands import publish_project_exports
 
     run = publish_project_exports(project_dir=project, request_path=request,
-                                  document_path=document, formats=formats, expected_binding=expected_binding)
+                                  document_path=document, formats=formats, expected_binding=expected_binding,
+                                  **({"_stress_relaxation_source": _stress_relaxation_source}
+                                     if _stress_relaxation_source is not None else {}))
     exported = {"kind": "sciplot_studio_export", "document": str(document),
                 "document_sha256": run["document_sha256"],
                 "exports": run["exports"]}

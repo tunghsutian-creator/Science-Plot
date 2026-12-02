@@ -12,7 +12,7 @@ import shutil
 import stat
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
@@ -30,6 +30,10 @@ from sciplot_core.data_mapping.execution_loading import load_data_mapping_execut
 from sciplot_core.studio_core.publication_candidates import (
     relocate_candidate as relocate_candidate, _stage_tree as _stage_tree,
 )
+
+
+if TYPE_CHECKING:
+    from sciplot_core.semantic_sources.scientific_source_models import ResolvedScientificSource
 
 
 def _publication_store(project: Path) -> FileProjectStore:
@@ -135,7 +139,8 @@ def publish_project_exports(*, project_dir: Path, request_path: Path, document_p
                             export_document_sha256: str | None = None,
                             formats: list[str] | None = None,
                             expected_binding: dict[str, Any] | None = None,
-                            primary_native_audit: dict[str, Any] | None = None) -> dict[str, Any]:
+                            primary_native_audit: dict[str, Any] | None = None,
+                            _stress_relaxation_source: ResolvedScientificSource | None = None) -> dict[str, Any]:
     """Render privately, then CAS all run/delivery/registry/snapshot bytes together."""
     from sciplot_core.project_manifest import read_intake_project_manifest, stage_intake_project_manifest
     from sciplot_core.studio_core.native_export_adapter import export_studio_document
@@ -243,7 +248,8 @@ def publish_project_exports(*, project_dir: Path, request_path: Path, document_p
             exports=exports, export_document_sha256=native_hash, primary_native_audit=primary_native_audit,
             output_dir=run, secondary_output_dir=secondary, delivery_dir=delivery, delivery_root=delivery_root,
             delivery_namespace=delivery_namespace,
-            **({"previous_delivery": previous_delivery} if previous_delivery is not None else {}))
+            **({"previous_delivery": previous_delivery} if previous_delivery is not None else {}),
+            **({"_stress_relaxation_source": _stress_relaxation_source} if _stress_relaxation_source is not None else {}))
         payload["document_sha256"] = native_hash
         payload["figure_set"] = {"primary_figure_id": primary_figure_id, "figures": selected_figures}
         delivery_complete = payload["delivery_package"].get("complete") is True

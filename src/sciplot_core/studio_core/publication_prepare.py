@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sciplot_core.source_coverage.managed_documents import (
     verify_managed_document_sources,
@@ -32,6 +32,10 @@ from sciplot_core.studio_core.publish_sources import (
     prepare_studio_run_sources,
     verify_studio_run_source_binding,
 )
+
+
+if TYPE_CHECKING:
+    from sciplot_core.semantic_sources.scientific_source_models import ResolvedScientificSource
 
 
 def _snapshot_native_audit(
@@ -71,6 +75,7 @@ def prepare_studio_export_run(
     delivery_root: Path,
     previous_delivery: dict[str, Any] | None = None,
     delivery_namespace: Path | None = None,
+    _stress_relaxation_source: ResolvedScientificSource | None = None,
 ) -> dict[str, Any]:
     """Validate, archive, assess, package, and register one Studio run."""
 
@@ -88,6 +93,11 @@ def prepare_studio_export_run(
         output_dir=inventory.output_dir,
         figure_set_export_scope=inventory.figure_set_export_scope,
     )
+    if _stress_relaxation_source is not None:
+        plan = inventory.resolved_figure_plan
+        if (plan is None or plan.rule_id != "rheology_stress_relaxation"
+                or plan.source_sha256 != _stress_relaxation_source.source_sha256):
+            raise ValueError("The in-memory stress relaxation measurements do not match the saved FigurePlan.")
     sources = prepare_studio_run_sources(
         request=inventory.request,
         rule_readiness=inventory.rule_readiness,
@@ -99,6 +109,8 @@ def prepare_studio_export_run(
         document_path=inventory.document_path,
         output_dir=inventory.output_dir,
         veusz_documents=inventory.veusz_documents,
+        **({"_stress_relaxation_transform": _stress_relaxation_source.transform}
+           if _stress_relaxation_source is not None else {}),
     )
     verify_studio_run_source_binding(inventory.resolved_figure_plan, sources)
     _snapshot_studio_directory(

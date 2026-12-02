@@ -17,6 +17,7 @@ from sciplot_core.materials_rules.metric_tables import (
 from sciplot_core.materials_rules.mechanical_metrics import (
     _mechanical_strength_summary_metrics,
     _stress_relaxation_metrics,
+    stress_relaxation_legacy_metrics,
     _creep_metrics,
     _tensile_metrics,
     _torque_metrics,
@@ -96,8 +97,9 @@ def compute_analysis_metrics(
             if resolved_transform is not None and processed is not None
             else _single_curve_metrics(canonical_source, semantic)
         )
-    elif rule_id == "rheology_stress_relaxation" and processed is not None:
-        rows = _stress_relaxation_metrics(processed)
+    elif rule_id == "rheology_stress_relaxation" and (resolved_transform is not None or processed is not None):
+        known = stress_relaxation_legacy_metrics(resolved_transform.series) if resolved_transform is not None else None
+        rows = known if known is not None else _stress_relaxation_metrics(processed) if processed is not None else []
     elif rule_id == "rheology_creep" and processed is not None:
         rows = _creep_metrics(processed)
     elif rule_id == "tensile_curve" and processed is not None:

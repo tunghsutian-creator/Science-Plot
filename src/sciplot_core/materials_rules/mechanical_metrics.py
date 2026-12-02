@@ -7,6 +7,14 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+# Existing imports retain the legacy metric entry; the analysis itself has one owner.
+from sciplot_core.materials_rules.stress_relaxation_metrics import (
+    _interpolated_threshold_time as _interpolated_threshold_time,
+    _stress_relaxation_metrics as _stress_relaxation_metrics,
+    stress_relaxation_analysis as stress_relaxation_analysis,
+    stress_relaxation_legacy_metrics as stress_relaxation_legacy_metrics,
+)
+
 from sciplot_core.materials_rules.models import (
     ELONGATION_AT_BREAK_METRIC,
     LEGACY_STRAIN_AT_BREAK_METRIC,
@@ -19,100 +27,6 @@ from sciplot_core.materials_rules.metric_tables import (
     _read_paired_curve_table,
     tensile_curve_metric_values,
 )
-
-
-def _interpolated_threshold_time(
-    data: pd.DataFrame, threshold: float = 0.5
-) -> float | None:
-    below = data[data["y"] <= threshold]
-    if below.empty:
-        return None
-    index = int(below.index[0])
-    if index == 0:
-        return float(data.loc[index, "x"])
-    x0, y0 = float(data.loc[index - 1, "x"]), float(data.loc[index - 1, "y"])
-    x1, y1 = float(data.loc[index, "x"]), float(data.loc[index, "y"])
-    if y1 == y0:
-        return x1
-    return x0 + (threshold - y0) * (x1 - x0) / (y1 - y0)
-
-
-def _stress_relaxation_metrics(processed_source: Path) -> list[dict[str, Any]]:
-    series = _read_labeled_paired_curve_table(
-        processed_source,
-        y_tokens=("normalized stress", "normalized modulus", "stress", "modulus"),
-    )
-    if not series:
-        return [
-            _metric(
-                "final_normalized_value",
-                None,
-                "sigma/sigma0",
-                "skipped",
-                "No normalized curve found.",
-            )
-        ]
-    rows: list[dict[str, Any]] = []
-    multiple = len(series) > 1
-    for sample, data in series:
-        finite = (
-            data.replace([np.inf, -np.inf], np.nan)
-            .dropna()
-            .sort_values("x", kind="stable")
-            .drop_duplicates(subset="x", keep="last")
-            .reset_index(drop=True)
-        )
-        suffix = f"[{sample}]" if multiple else ""
-        if finite.empty:
-            reason = "No finite normalized values found in this canonical pair."
-            rows.append(
-                _metric(
-                    f"final_normalized_value{suffix}",
-                    None,
-                    "sigma/sigma0",
-                    "skipped",
-                    reason,
-                )
-            )
-            rows.append(_metric(f"t50_s{suffix}", None, "s", "skipped", reason))
-            continue
-        final_value = float(finite["y"].iloc[-1])
-        peak_index = int(finite["y"].idxmax())
-        post_peak = finite.iloc[peak_index:].reset_index(drop=True)
-        post_peak_values = post_peak["y"].to_numpy(dtype=float)
-        threshold_sides = post_peak_values > 0.5
-        threshold_crossing_count = int(
-            np.count_nonzero(threshold_sides[:-1] != threshold_sides[1:])
-        )
-        t50 = (
-            _interpolated_threshold_time(post_peak, 0.5)
-            if threshold_crossing_count == 1
-            else None
-        )
-        rows.append(
-            _metric(f"final_normalized_value{suffix}", final_value, "sigma/sigma0")
-        )
-        if threshold_crossing_count == 0:
-            t50_reason = "Post-maximum curve has no unique crossing of 0.5."
-        elif threshold_crossing_count > 1:
-            t50_reason = (
-                "Post-maximum curve crosses 0.5 more than once; t50 is "
-                "not reported for a noisy or non-monotonic trace."
-            )
-        elif t50 is None:
-            t50_reason = "Post-maximum curve never reached 0.5."
-        else:
-            t50_reason = ""
-        rows.append(
-            _metric(
-                f"t50_s{suffix}",
-                t50,
-                "s",
-                "ok" if t50 is not None else "skipped",
-                t50_reason,
-            )
-        )
-    return rows
 
 
 def _creep_metrics(processed_source: Path) -> list[dict[str, Any]]:

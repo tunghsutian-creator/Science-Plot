@@ -36,12 +36,14 @@ def require_new_layout(layout: UserOutputLayout) -> None:
         require_data_destination(path)
 
 
-def _publish(payload: dict[str, Any]) -> dict[str, Any]:
+def _publish(payload: dict[str, Any], *,
+             _stress_relaxation_source: ResolvedScientificSource | None = None) -> dict[str, Any]:
     published = export_project_document(
         project_dir=Path(payload["project_dir"]),
         request_path=Path(payload["request"]),
         document_path=Path(payload["document"]),
         formats=["pdf", "tiff_300"],
+        **({"_stress_relaxation_source": _stress_relaxation_source} if _stress_relaxation_source is not None else {}),
     )
     run = published.run_payload
     payload = {**payload, "studio_run": run}
@@ -131,6 +133,8 @@ def create_project(
                 "ready_to_use": False, "export_performed": False}
     if layout.delivery_root.exists():
         raise ValueError("The requested new delivery was occupied during private preparation.")
+    if verified["rule_id"] == "rheology_stress_relaxation" and observed.scientific_source is not None:
+        return _publish(payload, _stress_relaxation_source=observed.scientific_source)
     return _publish(payload)
 
 

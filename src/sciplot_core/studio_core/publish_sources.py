@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sciplot_core.data_mapping.plan_binding import resolve_mapping_plan_request
 from sciplot_core.figure_plan import (
@@ -41,6 +41,10 @@ from sciplot_core.studio_core.source_snapshots import (
 )
 
 
+if TYPE_CHECKING:
+    from sciplot_core.semantic_sources.scientific_transform import ResolvedScientificTransform
+
+
 @dataclass(frozen=True)
 class StudioRunSources:
     """Archived input, snapshots, semantic metadata, and analysis metrics."""
@@ -68,6 +72,7 @@ def prepare_studio_run_sources(
     document_path: Path,
     output_dir: Path,
     veusz_documents: list[Path] | None = None,
+    _stress_relaxation_transform: ResolvedScientificTransform | None = None,
 ) -> StudioRunSources:
     """Snapshot request/input lineage and derive metrics without mutating source."""
 
@@ -156,6 +161,7 @@ def prepare_studio_run_sources(
             semantic=semantic,
             output_dir=output_dir,
             summary_statistic=request.get("summary_statistic"),
+            resolved_transform=_stress_relaxation_transform,
         )
         if metric_source is not None and semantic.get("rule_id")
         else []
