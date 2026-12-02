@@ -138,12 +138,19 @@ def test_cohort_reuses_selected_inspected_review_and_one_archive_save(tmp_path, 
         legacy["plan_id"] = approval_digest(legacy)
         assert run(legacy, code=1)["reason_code"] == "project_file_style_cohort_review_unavailable"
         assert run({"mode": "lookup", "approval": legacy})["status"] == "not_saved"
-        corrupt = stage / f"member-{count - 1}" / "before.png"
+        corrupt = stage / "member-0" / "before.png"
         bytes_before = corrupt.read_bytes()
         corrupt.write_bytes(bytes_before + b" forgery")
-        assert run(view, code=1)["reason_code"] == "project_file_style_cohort_review_unavailable"
+        assert run(approval, code=1)["reason_code"] == "project_file_style_cohort_review_unavailable"
+        corrupt.unlink()
+        assert run(approval, code=1)["repair"]["action"] == "review_again"
         corrupt.write_bytes(bytes_before)
-        assert not events
+        viewed = stage / f"member-{count - 1}" / "before.png"
+        bytes_before = viewed.read_bytes()
+        viewed.write_bytes(bytes_before + b" forgery")
+        assert run(view, code=1)["reason_code"] == "project_file_style_cohort_review_unavailable"
+        viewed.write_bytes(bytes_before)
+        assert not events and (file_sha256(archive), archive.stat().st_ino) == fence
         binary = stage / f"member-{count - 1}" / "document.vsz"
         original = binary.read_bytes()
         binary.write_bytes(original + b"\n# different approved native")

@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING, Any
 from sciplot_core.foundation.writer_lease import WriterLeaseBusy, WriterLeaseChanged
 from sciplot_core.native_process import runtime_proof_scope
 from sciplot_core.panel_assembly.archive_pages import decode_page, page_members
+from sciplot_core.panel_assembly.archive_review_storage import _directory as require_private_directory, read_review_file
+from sciplot_core.panel_assembly.errors import AssemblyError
 from sciplot_core.plot_backends.managed import ManagedVeuszCompiler
 from sciplot_core.project_commands import MembershipRead, PreparedMutation, ProjectCommand, ProjectCommands
 from sciplot_core.project_store.errors import ProjectConflict
@@ -139,6 +141,14 @@ def _publish(session: ProjectFileSession, app: ProjectCommands, key: str, reques
     review = request["review"]
     if [r["plot_id"] for r in review] != [m.proposal["plot_id"] for m in changed]:
         raise EngineError("project_file_style_cohort_approval_changed", "The changed targets and their order must match the exact reviewed cohort.")
+    for index, retained in enumerate(members):
+        directory = stage / f"member-{index}"
+        try:
+            require_private_directory(directory)
+            read_review_file(directory / "before.png", expected=retained["pin"]["before"]["png_sha256"])
+        except (AssemblyError, OSError) as exc:
+            raise EngineError(_REVIEW_UNAVAILABLE, "An exact before image changed or disappeared. Review the cohort again.",
+                              action="review_again") from exc
     writes: dict[str, bytes | None] = {}
     reads = {name: snapshot["files"][name]["sha256"] for name in [INDEX, *page_files]}
     directories: set[str] = set()
@@ -229,11 +239,11 @@ def project_file_style_cohort(path: Path, request: dict[str, Any], *,
 
     chosen = validate_request(request)
     key = "project-file-style-cohort:" + digest(chosen["idempotency_key"])
-    with project_file_read_session(path) as session:
+    mode = request["mode"]
+    with project_file_read_session(path, logical=mode == "preview") as session:
         if session.project_id != chosen["expected_project_id"]:
             raise EngineError("project_file_identity_conflict", "Open the original project selected for this style cohort.")
         app = ProjectCommands(session.store)
-        mode = request["mode"]
         if mode in {"lookup", "apply", "cancel"}:
             prior = _saved(session, app, key, chosen)
             if prior is not None:
