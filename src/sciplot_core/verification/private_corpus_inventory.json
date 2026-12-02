@@ -7,9 +7,9 @@
   "collection_audit": {
     "version": 1,
     "static_review_complete": true,
-    "nodeid_count": 10746,
-    "nodeids_sha256": "f61313341f9cbf5f66a343b1b30e2f319cb65cf51ec227a2c484edaded1fd660",
-    "test_sources_sha256": "10f06ea9de2fd62c54661d5546a869a33a8f6eb2ce5d052e74875d56645af1ea",
+    "nodeid_count": 10760,
+    "nodeids_sha256": "297dad1fc26eb35cda79c6778ef497b1b127bdefb692883fe2ba45d78619659f",
+    "test_sources_sha256": "0094438cded64a26d9b6d9e54381fe7d49a174978a6f5bb6f5d1c0f69415e567",
     "test_source_count": 695,
     "candidate_nodeids": [
       "tests/test_evidence_reports.py::test_directory_fixture_requires_all_declared_fixture_members",
@@ -6067,7 +6067,21 @@
       "tests/test_project_file_add_series.py::test_rebind_one_curve_to_a_historical_version_of_the_same_original",
       "tests/test_project_file_editor.py::test_native_saved_figure_batches_marker_line_and_axis_without_changing_science",
       "tests/test_project_file_handoff.py::test_saved_receipt_delivers_previous_revision_without_replaying_edit",
-      "tests/test_task_groups_native.py::test_verified_ordinary_preset_group_does_not_build_parallel_native_plots"
+      "tests/test_task_groups_native.py::test_verified_ordinary_preset_group_does_not_build_parallel_native_plots",
+      "tests/test_bundled_runtime.py::test_worker_deduplicates_only_its_source_root_without_reordering_other_imports",
+      "tests/test_macos_distribution.py::test_app_source_omits_only_exact_checkout_manifests",
+      "tests/test_macos_distribution.py::test_installed_verify_routes_to_checkout_without_touching_evidence",
+      "tests/test_managed_compile_publication.py::test_generated_panel_paints_only_the_audited_reloaded_native[None]",
+      "tests/test_managed_compile_publication.py::test_generated_panel_paints_only_the_audited_reloaded_native[ir_drift]",
+      "tests/test_managed_compile_publication.py::test_generated_panel_paints_only_the_audited_reloaded_native[layout]",
+      "tests/test_managed_compile_publication.py::test_generated_panel_paints_only_the_audited_reloaded_native[native_drift]",
+      "tests/test_managed_compile_publication.py::test_generated_panel_paints_only_the_audited_reloaded_native[occupied]",
+      "tests/test_managed_compile_publication.py::test_generated_panel_paints_only_the_audited_reloaded_native[paint]",
+      "tests/test_managed_compile_publication.py::test_generated_panel_paints_only_the_audited_reloaded_native[save]",
+      "tests/test_managed_compile_publication.py::test_generated_panel_paints_only_the_audited_reloaded_native[scientific]",
+      "tests/test_native_artifact_runtime.py::test_generated_pdf_admits_only_exact_ir_and_a_new_pdf_path",
+      "tests/test_project_file_editor.py::test_editor_leaves_pending_only_after_explicit_current_absence",
+      "tests/test_task_comparisons_native.py::test_native_comparison_selects_once_in_the_same_portable_archive"
     ],
     "synthetic_candidates": [
       {
@@ -29633,6 +29647,62 @@
       {
         "nodeid": "tests/test_task_groups_native.py::test_verified_ordinary_preset_group_does_not_build_parallel_native_plots",
         "reason": "Two generated DSC table originals using authentic reviewed sample binding and exact same Managed writer/paper delivery."
+      },
+      {
+        "nodeid": "tests/test_bundled_runtime.py::test_worker_deduplicates_only_its_source_root_without_reordering_other_imports",
+        "reason": "Generated environment path strings check order and exact duplicate-root handling."
+      },
+      {
+        "nodeid": "tests/test_macos_distribution.py::test_app_source_omits_only_exact_checkout_manifests",
+        "reason": "Synthetic Mac source/package layout, exact-path preservation and checkout-only payload role."
+      },
+      {
+        "nodeid": "tests/test_macos_distribution.py::test_installed_verify_routes_to_checkout_without_touching_evidence",
+        "reason": "Simulated installed wrapper only; real CLI diagnostic with no source checkout evidence access."
+      },
+      {
+        "nodeid": "tests/test_managed_compile_publication.py::test_generated_panel_paints_only_the_audited_reloaded_native[None]",
+        "reason": "Generated IR/figure worker fixtures exercise reload audit and atomic PDF output; result None."
+      },
+      {
+        "nodeid": "tests/test_managed_compile_publication.py::test_generated_panel_paints_only_the_audited_reloaded_native[ir_drift]",
+        "reason": "Generated IR/figure worker fixtures exercise reload audit and atomic PDF output; result ir_drift."
+      },
+      {
+        "nodeid": "tests/test_managed_compile_publication.py::test_generated_panel_paints_only_the_audited_reloaded_native[layout]",
+        "reason": "Generated IR/figure worker fixtures exercise reload audit and atomic PDF output; result layout."
+      },
+      {
+        "nodeid": "tests/test_managed_compile_publication.py::test_generated_panel_paints_only_the_audited_reloaded_native[native_drift]",
+        "reason": "Generated IR/figure worker fixtures exercise reload audit and atomic PDF output; result native_drift."
+      },
+      {
+        "nodeid": "tests/test_managed_compile_publication.py::test_generated_panel_paints_only_the_audited_reloaded_native[occupied]",
+        "reason": "Generated IR/figure worker fixtures exercise reload audit and atomic PDF output; result occupied."
+      },
+      {
+        "nodeid": "tests/test_managed_compile_publication.py::test_generated_panel_paints_only_the_audited_reloaded_native[paint]",
+        "reason": "Generated IR/figure worker fixtures exercise reload audit and atomic PDF output; result paint."
+      },
+      {
+        "nodeid": "tests/test_managed_compile_publication.py::test_generated_panel_paints_only_the_audited_reloaded_native[save]",
+        "reason": "Generated IR/figure worker fixtures exercise reload audit and atomic PDF output; result save."
+      },
+      {
+        "nodeid": "tests/test_managed_compile_publication.py::test_generated_panel_paints_only_the_audited_reloaded_native[scientific]",
+        "reason": "Generated IR/figure worker fixtures exercise reload audit and atomic PDF output; result scientific."
+      },
+      {
+        "nodeid": "tests/test_native_artifact_runtime.py::test_generated_pdf_admits_only_exact_ir_and_a_new_pdf_path",
+        "reason": "Synthetic worker inputs and immutable output role; verifies exact IR/PDF admission."
+      },
+      {
+        "nodeid": "tests/test_project_file_editor.py::test_editor_leaves_pending_only_after_explicit_current_absence",
+        "reason": "Generated raw CSV and real native Qt archive; pending lookup and explicit exit never submit and preserve known saved or unknown cases."
+      },
+      {
+        "nodeid": "tests/test_task_comparisons_native.py::test_native_comparison_selects_once_in_the_same_portable_archive",
+        "reason": "Synthetic original curve/portable archive, genuine native alternatives/approval/no replay, no private sources."
       }
     ],
     "review_method": "2026-11-10: actual unfiltered collect-only confirmed 10236 unique nodes, 9740 focused and 496 comprehensive, zero test reports and unchanged Python inputs. Thirty-six added storage lifecycle and changed-runner controls use generated data only and are public-focused. Eighteen unchanged registered Python fixture helpers were adopted by original SHA; no raw or golden data was copied. All 165 private cases, 210 dependencies, 23 directory roles, 111 historical duties and remaining full/scientific access obligations are retained. Static disposition is not full execution or scientific acceptance. 2026-11-10 storage closure: actual zero-body unfiltered10342-node collection,81 additive generated public-focused cases, original tiers/private dependencies/duties retained. Synthetic host providers isolate unit paths; production has no test-environment placement exemption. Static review is not full/private scientific acceptance. 2026-11-10 CI workspace correction: original10342 full collection plus complete11-node policy-module collection gives10345, three additive generated focused allocator controls. The actual unchanged12-node staged native preflight must freshly confirm full scope before any body; no historical node, tier or scientific duty removed. 2026-11-10 callback migration closure: complete50-node collection for four consumer modules remains exact (49 original focused bodies PASS,one original comprehensive deselected). Five test doubles explicitly accept their real namespace parameter and check containment; no production code,scientific assertion,node,tier,dependency or duty change. Only current test-byte binding changes; earlier c29112-node receipt remains historical under its own SHA. 2026-11-10 public capture carrier consumer: the actual guarded child now receives build_check_spec prepared environment; dropping only the workspace carrier is explicitly refused in the same original node. Thirty unchanged module node IDs, no production guard,scientific assertion,scope classification or dependency change. Previous5299705 successful bodies and one failure remain historical,not a new-SHA pass. 2026-11-11 targeted correctness remediation: actual unfiltered 10370-node collection, zero executed bodies, 25 additive generated public-focused controls. Original private cases, dependencies, tiers, and responsibilities remain unchanged. Static test-byte binding only; no new full-suite or scientific acceptance claim. 2026-11-16: unfiltered collect-only confirmed 10372 nodes, zero bodies, two new generated public-focused worksheet controls. Existing tiers, private dependencies and scientific responsibilities unchanged. 2026-12-02 E operations audit: actual unfiltered collect-only confirmed 10616 unique nodes with two generated public-focused controls for Mac dependency constraints and archive extraction cleanup. All baseline node IDs, tiers and private dependencies remain unchanged; no release or private access claim. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 3 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 0 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 17 fixture-scoped public cases; old declarations and private data duties retained. Core plotting 2026-12-02 unfiltered collect-only: 9 synthetic public tests added; 10 nodes exclusive to retired preview removed, private declarations unchanged. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 1 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 2 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 3 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 15 fixture-scoped public cases; old declarations and private data duties retained. Retired the disconnected direct-writer stub test; equivalent no-legacy-write invariant is covered in test_cold_decision_and_reply_loss_never_repeat_native alongside the active publication path. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 2 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 5 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 2 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 0 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 0 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 5 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 2 fixture-scoped public cases; old declarations and private data duties retained.",

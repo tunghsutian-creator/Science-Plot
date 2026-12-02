@@ -10030,7 +10030,19 @@
         "tests/test_input_scope.py::test_compact_manifest_preserves_scope_selection_and_rejects_ambiguous_nodes",
         "tests/test_plot_typed_intent.py::test_atomic_presentation_batch_admission_resolves_compare_and_reject_collisions",
         "tests/test_project_file.py::test_streamed_save_matches_directory_bundle_and_rejects_a_changed_member",
-        "tests/test_plot_transforms.py::test_dense_dataset_admission_matches_retained_transform_v1"
+        "tests/test_plot_transforms.py::test_dense_dataset_admission_matches_retained_transform_v1",
+        "tests/test_bundled_runtime.py::test_worker_deduplicates_only_its_source_root_without_reordering_other_imports",
+        "tests/test_macos_distribution.py::test_app_source_omits_only_exact_checkout_manifests",
+        "tests/test_macos_distribution.py::test_installed_verify_routes_to_checkout_without_touching_evidence",
+        "tests/test_managed_compile_publication.py::test_generated_panel_paints_only_the_audited_reloaded_native[None]",
+        "tests/test_managed_compile_publication.py::test_generated_panel_paints_only_the_audited_reloaded_native[ir_drift]",
+        "tests/test_managed_compile_publication.py::test_generated_panel_paints_only_the_audited_reloaded_native[layout]",
+        "tests/test_managed_compile_publication.py::test_generated_panel_paints_only_the_audited_reloaded_native[native_drift]",
+        "tests/test_managed_compile_publication.py::test_generated_panel_paints_only_the_audited_reloaded_native[occupied]",
+        "tests/test_managed_compile_publication.py::test_generated_panel_paints_only_the_audited_reloaded_native[paint]",
+        "tests/test_managed_compile_publication.py::test_generated_panel_paints_only_the_audited_reloaded_native[save]",
+        "tests/test_managed_compile_publication.py::test_generated_panel_paints_only_the_audited_reloaded_native[scientific]",
+        "tests/test_native_artifact_runtime.py::test_generated_pdf_admits_only_exact_ir_and_a_new_pdf_path"
       ],
       "comprehensive": [
         "tests/test_annotation_operations_native.py::test_initial_crop_can_be_reviewed_and_exported_without_regeneration",
@@ -10588,7 +10600,9 @@
         "tests/test_project_file_add_series.py::test_rebind_one_curve_to_a_historical_version_of_the_same_original",
         "tests/test_project_file_editor.py::test_native_saved_figure_batches_marker_line_and_axis_without_changing_science",
         "tests/test_project_file_handoff.py::test_saved_receipt_delivers_previous_revision_without_replaying_edit",
-        "tests/test_task_groups_native.py::test_verified_ordinary_preset_group_does_not_build_parallel_native_plots"
+        "tests/test_task_groups_native.py::test_verified_ordinary_preset_group_does_not_build_parallel_native_plots",
+        "tests/test_project_file_editor.py::test_editor_leaves_pending_only_after_explicit_current_absence",
+        "tests/test_task_comparisons_native.py::test_native_comparison_selects_once_in_the_same_portable_archive"
       ]
     },
     "private": {
