@@ -273,8 +273,9 @@ def test_native_original_workbench_capture_offline_named_save_and_publication(tm
 
         async def peer():
             async with Client(_parameters(cli=True, profile="daily"), read_timeout_seconds=80) as client:
+                generation = _state(archive)[1]
                 source = await peer_call(client, "sciplot_project_file_sources", {"target": str(archive), "query": {
-                    "expected_project_id": manual["project_id"], "expected_generation": _state(archive)[1],
+                    "expected_project_id": manual["project_id"], "expected_generation": generation,
                     "source_id": book_id, "sha256": book_sha, "sheet": "FTIR original", "windows": [
                         {"row_start": 3, "row_end": 5}, {"row_start": 6, "row_end": 8}]}})
                 assert source["windows"][0]["rows"][0]["row_index"] == 3
@@ -284,9 +285,30 @@ def test_native_original_workbench_capture_offline_named_save_and_publication(tm
                 [use] = used["uses"]
                 assert use["revision_token"] == manual["revision_token"] and use["rule_id"] == "ftir_spectrum"
 
+                dsc = await peer_call(client, "sciplot_project_file_sources", {"target": str(archive), "query": {
+                    "expected_project_id": manual["project_id"], "expected_generation": generation,
+                    "source_id": book_id, "sha256": book_sha, "sheet": "DSC original",
+                    "windows": [{"row_start": 3, "row_end": 7}]}})
+                blocks = [{"table_id": block["candidate_id"], "block_id": block["block_id"],
+                           "x_column_index": block["columns"][0]["index"], "y_column_index": block["columns"][1]["index"]}
+                          for block in dsc["blocks"]]
+                assert len(blocks) == 2
+                options = {"target": str(archive), "expected_generation": generation}
+                command = {"mode": "plan", "expected_project_id": manual["project_id"], "idempotency_key": "peer-dsc-owned",
+                           "rule_id": "dsc_curve", "archived_source": {"source_id": book_id, "sha256": book_sha},
+                           "blocks": blocks, "x": {"quantity": "temperature"}, "y": {"quantity": "heat_flow"}}
+                plan = await peer_call(client, "sciplot_project_file_append", {**options, "request": command})
+                assert plan["status"] == "needs_review" and [row["sample"] for row in plan["blocks"]] == ["E2", "E3"]
+                return await peer_call(client, "sciplot_project_file_append", {**options, "request": plan["apply_request"]})
+
         started = monotonic()
-        anyio.run(peer)
+        dsc = anyio.run(peer)
+        assert dsc["status"] == "saved" and dsc["plot_id"] != w.figure_id
+        with project_file_figure(archive, dsc["plot_id"]) as (_session, _owner, document):
+            assert document["scientific"]["provenance"]["managed"]["rule_id"] == "dsc_curve"
         peer_seconds = monotonic() - started
+        click(w.refresh)
+        assert w.summary["revision_token"].to_payload() == manual["revision_token"]
         bytes_after = archive.read_bytes()
         [file_menu] = [item.menu() for item in w.menuBar().actions() if item.text() == "文件"]
         [source_delivery] = [item for item in file_menu.actions() if "本图原始行" in item.text()]
