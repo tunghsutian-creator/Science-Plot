@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import stat
 from pathlib import Path
 from typing import Any
 
@@ -14,12 +15,12 @@ from sciplot_core.study_model.run_artifacts import (
 )
 
 
-def _source_exists(path: Path) -> bool:
+def _source_exists(path: Path, *, allow_directory: bool = False) -> bool:
     try:
-        resolve_source_path(path).stat()
+        mode = resolve_source_path(path).stat().st_mode
     except FileNotFoundError:
         return False
-    return True
+    return stat.S_ISREG(mode) or (allow_directory and stat.S_ISDIR(mode))
 
 
 def build_output_package_contract(
@@ -66,7 +67,7 @@ def build_output_package_contract(
         {
             "id": artifact_id,
             "path": str(path),
-            "exists": _source_exists(path),
+            "exists": _source_exists(path, allow_directory=artifact_id == "raw_archive"),
         }
         for artifact_id, path in required
     ]
