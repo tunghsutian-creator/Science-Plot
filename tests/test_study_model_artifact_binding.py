@@ -45,13 +45,17 @@ def test_uvvis_recommendation_uses_the_resolved_plan_task_identity(
     task = plan.tasks[0]
     artifact = tmp_path / f"{task.artifact_stem}.pdf"
     artifact.write_bytes(b"figure")
+    tiff = tmp_path / f"{task.artifact_stem}_300dpi.tiff"
+    tiff.write_bytes(b"paired figure")
+    native = tmp_path / f"{task.document_stem}.vsz"
+    native.write_bytes(b"editable native figure")
     completed = merge_figure_outcomes(
         plan,
         (
             FigureOutcome(
                 figure_id=task.figure_id,
                 status="ready",
-                artifacts=(str(artifact),),
+                artifacts=(str(artifact), str(tiff), str(native)),
             ),
         ),
     )
@@ -59,14 +63,14 @@ def test_uvvis_recommendation_uses_the_resolved_plan_task_identity(
     updated = attach_run_artifacts_to_study_model(
         model,
         output_dir=tmp_path,
-        figures=[str(artifact)],
+        figures=[str(artifact), str(tiff)],
         resolved_figure_plan=completed.to_payload(),
     )
 
     queue_item = updated["figure_queue"][0]
     assert queue_item["id"] == task.figure_id
     assert queue_item["status"] == "rendered"
-    assert [item["path"] for item in queue_item["artifacts"]] == [str(artifact)]
+    assert [item["path"] for item in queue_item["artifacts"]] == [str(artifact), str(tiff), str(native)]
     assert updated["run"]["unbound_figure_artifacts"] == []
 
 
@@ -98,13 +102,17 @@ def test_registered_single_curve_plan_replaces_the_generic_study_queue(
     assert isinstance(binding, CartesianMetricBinding)
     artifact = tmp_path / f"{task.artifact_stem}.pdf"
     artifact.write_bytes(b"figure")
+    tiff = tmp_path / f"{task.artifact_stem}_300dpi.tiff"
+    tiff.write_bytes(b"paired figure")
+    native = tmp_path / f"{task.document_stem}.vsz"
+    native.write_bytes(b"editable native figure")
     completed = merge_figure_outcomes(
         plan,
         (
             FigureOutcome(
                 figure_id=task.figure_id,
                 status="ready",
-                artifacts=(str(artifact),),
+                artifacts=(str(artifact), str(tiff), str(native)),
             ),
         ),
     )
@@ -112,7 +120,7 @@ def test_registered_single_curve_plan_replaces_the_generic_study_queue(
     updated = attach_run_artifacts_to_study_model(
         model,
         output_dir=tmp_path,
-        figures=[str(artifact)],
+        figures=[str(artifact), str(tiff)],
         resolved_figure_plan=completed.to_payload(),
     )
 
@@ -132,7 +140,9 @@ def test_registered_single_curve_plan_replaces_the_generic_study_queue(
                     "path": str(artifact),
                     "name": artifact.name,
                     "format": "pdf",
-                }
+                },
+                {"path": str(tiff), "name": tiff.name, "format": "tiff"},
+                {"path": str(native), "name": native.name, "format": "vsz"},
             ],
         }
     ]

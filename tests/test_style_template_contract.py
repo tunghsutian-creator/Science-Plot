@@ -691,6 +691,8 @@ def test_ftir_stacked_defaults_keep_source_extent_and_auto_ticks() -> None:
 def test_autoplot_writes_a_canonical_default_render_request(
     tmp_path, monkeypatch
 ) -> None:
+    from sciplot_core.workflow import one_step_entry
+
     captured: dict[str, object] = {}
 
     def fake_run_request(request_path: Path, *, _new_creation: bool = False) -> dict[str, object]:
@@ -698,9 +700,11 @@ def test_autoplot_writes_a_canonical_default_render_request(
         captured.update(json.loads(request_path.read_text(encoding="utf-8")))
         return {"state": "ready", "one_step": {}}
 
-    monkeypatch.setattr(workflow, "run_request", fake_run_request)
+    monkeypatch.setattr(one_step_entry, "run_request", fake_run_request)
+    source = tmp_path / "input.csv"
+    source.write_text("x,y\n1,2\n")
     result = workflow.run_one_step(
-        tmp_path / "input.csv",
+        source,
         output_root=tmp_path / "outputs",
         project_name="canonical_request",
     )
@@ -717,6 +721,8 @@ def test_autoplot_writes_a_canonical_default_render_request(
 def test_autoplot_preserves_an_explicit_rule_and_supported_presentation_template(
     tmp_path, monkeypatch
 ) -> None:
+    from sciplot_core.workflow import one_step_entry
+
     captured: dict[str, object] = {}
 
     def fake_run_request(request_path: Path, *, _new_creation: bool = False) -> dict[str, object]:
@@ -724,9 +730,11 @@ def test_autoplot_preserves_an_explicit_rule_and_supported_presentation_template
         captured.update(json.loads(request_path.read_text(encoding="utf-8")))
         return {"state": "ready", "one_step": {}}
 
-    monkeypatch.setattr(workflow, "run_request", fake_run_request)
+    monkeypatch.setattr(one_step_entry, "run_request", fake_run_request)
+    source = tmp_path / "impact.csv"
+    source.write_text("Sample,Impact strength\nA,4\nB,5\n")
     result = workflow.run_one_step(
-        tmp_path / "impact.xlsx",
+        source,
         output_root=tmp_path / "outputs",
         project_name="impact_bar",
         rule_id="impact_metric",

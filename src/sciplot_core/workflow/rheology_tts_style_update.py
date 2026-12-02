@@ -309,7 +309,7 @@ def preview_suite_style(workspace: Path, *, presentation_plan: Path | None = Non
                 check_snapshot({binding["path"]: binding["sha256"]}, label="external presentation plan")
                 # This is an intent dependency, never a suite scientific source.
                 review["presentation_plan"] = binding
-                candidate = replace(candidate, review=review, sources=[*(candidate.sources or ()), *source_versions(store, [binding])])
+                candidate = replace(candidate, review=review, sources=[*(candidate.sources or ()), *source_versions(store.snapshot(), [binding])])
             return candidate
         record = app.preview(command, prepare)
     if record["result"].get("status") == "no_change":

@@ -105,9 +105,9 @@ def _coordinate_decisions(sources: list[dict[str, Any]], intent: dict[str, Any],
                         eligible = [column for column in eligible if column["quantity"] == coordinate["quantity"]]
                     if not eligible and derived and not has_selector:
                         eligible = [derived]
-                    if len(eligible) == 1 and "method" not in eligible[0]:
+                    if not unresolved and len(eligible) == 1 and "method" not in eligible[0]:
                         bindings[index]["coordinates"][role] = _coordinate_binding(eligible[0], coordinate, role, adapter=adapter)
-                    elif len(eligible) == 1 and derived is not None:
+                    elif not unresolved and len(eligible) == 1 and derived is not None:
                         from sciplot_core.semantic_sources.rheology_frequency_metrics import validate_complex_viscosity_units
                         from sciplot_core.plot_transforms.units import canonical_unit_token
 
