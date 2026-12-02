@@ -10151,7 +10151,15 @@
         "tests/test_archive_saved_page_selection.py::test_saved_page_grid_uses_one_logical_index_selected_assets_and_unique_heads[2]",
         "tests/test_project_file_save_as.py::test_selected_page_save_as_checks_late_source_race_no_clobber_and_unconfirmed_receipt",
         "tests/test_plot_editor_resume.py::test_resume_refuses_a_figure_changed_or_made_pending_during_selection[False]",
-        "tests/test_plot_editor_resume.py::test_resume_refuses_a_figure_changed_or_made_pending_during_selection[True]"
+        "tests/test_plot_editor_resume.py::test_resume_refuses_a_figure_changed_or_made_pending_during_selection[True]",
+        "tests/test_bound_heatmap_table.py::test_bound_heatmap_refuses_nonmeasured_workbook_cells[boolean]",
+        "tests/test_bound_heatmap_table.py::test_bound_heatmap_refuses_nonmeasured_workbook_cells[cached-formula]",
+        "tests/test_bound_heatmap_table.py::test_bound_heatmap_refuses_nonmeasured_workbook_cells[date]",
+        "tests/test_bound_heatmap_table.py::test_bound_heatmap_refuses_nonmeasured_workbook_cells[error]",
+        "tests/test_bound_heatmap_table.py::test_bound_heatmap_refuses_nonmeasured_workbook_cells[formula]",
+        "tests/test_bound_heatmap_table.py::test_bound_heatmap_refuses_nonmeasured_workbook_cells[numeric-text]",
+        "tests/test_bound_heatmap_table.py::test_bound_heatmap_selects_one_literal_sheet_without_fallback",
+        "tests/test_bound_heatmap_table.py::test_bound_heatmap_strict_workbook_preserves_typed_physical_xyz_and_observed_blanks"
       ],
       "comprehensive": [
         "tests/test_annotation_operations_native.py::test_initial_crop_can_be_reviewed_and_exported_without_regeneration",
@@ -10854,7 +10862,17 @@
         "tests/test_task_saved_work_portable_evidence.py::test_portable_continuation_refuses_a_change_after_selecting_exact_summary[archive_identity]",
         "tests/test_task_saved_work_portable_evidence.py::test_portable_continuation_refuses_a_change_after_selecting_exact_summary[original_appeared]",
         "tests/test_task_saved_work_portable_evidence.py::test_portable_match_reports_existing_pending_journal_without_authorizing_continuation",
-        "tests/test_task_saved_work_portable_evidence.py::test_portable_source_match_is_logical_pinned_and_never_falls_back_from_live_bytes"
+        "tests/test_task_saved_work_portable_evidence.py::test_portable_source_match_is_logical_pinned_and_never_falls_back_from_live_bytes",
+        "tests/test_bound_heatmap_xlsx_native.py::test_bound_heatmap_original_workbook_cli_create_append_and_native_reopen[scale]",
+        "tests/test_bound_heatmap_xlsx_native.py::test_bound_heatmap_original_workbook_cli_create_append_and_native_reopen[small]",
+        "tests/test_project_file_scalar_cells.py::test_exact_scalar_cells_stay_physical_offline_and_do_not_write[scale]",
+        "tests/test_project_file_scalar_cells.py::test_exact_scalar_cells_stay_physical_offline_and_do_not_write[small]",
+        "tests/test_project_file_scalar_cells.py::test_scalar_cells_can_observe_saved_revision_but_reject_forged_token",
+        "tests/test_project_file_scalar_color_review.py::test_scalar_color_range_keeps_exact_approved_native_and_raw_grid[4-3]",
+        "tests/test_project_file_scalar_color_review.py::test_scalar_color_range_keeps_exact_approved_native_and_raw_grid[41-31]",
+        "tests/test_project_file_scalar_delivery.py::test_selected_scalar_exact_pdf_tiff_source_and_renderer_free_csv[4-3]",
+        "tests/test_project_file_scalar_delivery.py::test_selected_scalar_exact_pdf_tiff_source_and_renderer_free_csv[41-31]",
+        "tests/test_scalar_cell_editor.py::test_workbook_scalar_editor_review_and_exact_offline_cell_inspection"
       ]
     },
     "private": {
