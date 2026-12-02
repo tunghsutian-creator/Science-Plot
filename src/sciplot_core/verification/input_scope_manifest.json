@@ -10539,7 +10539,10 @@
       "tests/test_ordinary_xy_axis_policy.py::test_native_ordinary_xy_flags_and_json_share_zoom_and_preserve_source",
       "tests/test_figure_display.py::test_legend_marker_anchors_match_native_stride_restart_and_transparency",
       "tests/test_explicit_ordinary_creation.py::test_ordinary_cli_and_daily_mcp_share_explicit_archive_separate_from_delivery",
-      "tests/test_explicit_ordinary_creation.py::test_raw_file_target_without_xy_preserves_path_and_requests_coordinates"
+      "tests/test_explicit_ordinary_creation.py::test_raw_file_target_without_xy_preserves_path_and_requests_coordinates",
+      "tests/test_categorical_values_archive.py::test_given_archive_cli_mcp_and_legacy_agree_on_exact_original_values",
+      "tests/test_categorical_values_archive.py::test_given_archive_only_breaks_explicit_physical_missing_cells",
+      "tests/test_scalar_field_rendering.py::test_managed_scalar_native_round_trip_preserves_centres_values_and_mask"
     ],
     "private": [
       "tests/test_delivery_recovery_native.py::test_visible_native_style_recovery_then_normal_project_delivery",
@@ -21412,7 +21415,10 @@
       "tests/test_figure_display.py::test_native_ordinary_legend_avoids_the_displayed_pchip_curve",
       "tests/test_ordinary_xy_axis_policy.py::test_native_ordinary_xy_flags_and_json_share_zoom_and_preserve_source",
       "tests/test_figure_display.py::test_legend_marker_anchors_match_native_stride_restart_and_transparency",
-      "tests/test_explicit_ordinary_creation.py::test_ordinary_cli_and_daily_mcp_share_explicit_archive_separate_from_delivery"
+      "tests/test_explicit_ordinary_creation.py::test_ordinary_cli_and_daily_mcp_share_explicit_archive_separate_from_delivery",
+      "tests/test_categorical_values_archive.py::test_given_archive_cli_mcp_and_legacy_agree_on_exact_original_values",
+      "tests/test_categorical_values_archive.py::test_given_archive_only_breaks_explicit_physical_missing_cells",
+      "tests/test_scalar_field_rendering.py::test_managed_scalar_native_round_trip_preserves_centres_values_and_mask"
     ]
   },
   "private_failure_responsibilities": [
