@@ -57,7 +57,7 @@ def render_archive_page(session: ProjectFileSession, document: dict[str, Any], s
                 raise AssemblyError("assembly_archive_source_stale", "The panel no longer matches its saved figure.")
             generation = head["binding"].get("_semantic_project_generation")
             with project_runtime(session.store, generation), repository_scope(owner, capabilities=COMPATIBILITY_CAPABILITIES), owner.query_scope(root):
-                require_inputs(head["document"])
+                require_inputs(sealed, observe_bound_sources=session.store.observation_only)
                 display = None if display_curves is None else display_curves.setdefault(panel["id"], {})
                 evidence = _reflow_managed_head(root, head, folder, width, height, pdf_only=True,
                                                 display_curves=display, frozen_ir=frozen_ir)

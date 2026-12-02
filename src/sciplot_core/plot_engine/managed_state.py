@@ -71,9 +71,21 @@ def input_files(document: dict[str, Any]) -> dict[str, str]:
     return _input_files(document, authenticate=True)
 
 
-def require_inputs(document: dict[str, Any]) -> None:
-    changed = [path for path, sha in input_files(document).items()
-               if existing_file_sha256(source_input_path(document, path, sha)) != sha]
+def require_inputs(document: dict[str, Any], *, observe_bound_sources: bool = False) -> None:
+    from sciplot_core.project_store.runtime import inspect_runtime_source_file
+
+    groups = source_groups(document) if observe_bound_sources else {}
+
+    def changed_input(path: str, sha: str) -> bool:
+        if path not in groups:
+            return existing_file_sha256(source_input_path(document, path, sha)) != sha
+        for source in groups[path]:
+            fact = inspect_runtime_source_file(source["path"], expected_sha256=sha, source_id=source["source_id"])
+            if fact.physical is not None or fact.sha256 != sha:
+                return True
+        return False
+
+    changed = [path for path, sha in input_files(document).items() if changed_input(path, sha)]
     if changed:
         raise EngineError("managed_inputs_changed", "Only explicitly bound current scientific inputs may be compiled.",
                           action="refresh_scientific_binding", changed=changed)
