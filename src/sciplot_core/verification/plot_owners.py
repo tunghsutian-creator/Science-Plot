@@ -122,6 +122,7 @@ PLOT_TEST_PATHS = (
     "tests/test_frequency_selected_handoff.py",
     "tests/test_project_file_frequency_terminal.py",
     "tests/test_project_file_frequency_trace.py",
+    "tests/test_project_file_logical_queries.py",
     "tests/test_measured_peak_native.py",
     "tests/test_project_file_peak_intent.py",
     "tests/test_project_file_peak_source_guard.py",
