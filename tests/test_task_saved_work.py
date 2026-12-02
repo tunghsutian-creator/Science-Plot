@@ -1035,7 +1035,7 @@ def test_explicit_target_must_belong_to_discovered_candidates(managed, tmp_path,
     assert str(source) in capsys.readouterr().out
 
 
-def test_standalone_saved_work_finds_bound_source_without_selecting_unrelated_figures(tmp_path):
+def test_standalone_saved_work_finds_bound_source_without_selecting_unrelated_figures(tmp_path, monkeypatch):
     from test_figure_document import request_for_figure
     from test_attached_semantic_repository import application
     from sciplot_core._paths import REPO_ROOT
@@ -1085,7 +1085,7 @@ def test_standalone_saved_work_finds_bound_source_without_selecting_unrelated_fi
     assert [figure["plot_id"] for figure in item["figures"]] == [matching["plot_id"]]
     assert work.find_saved_work(moved_source)["match_count"] == 0  # No widening of default roots.
     assert work.find_saved_work(wrong_source, search_roots=[projects])["match_count"] == 0
-    assert work.continue_saved_work(moved_source, search_roots=[projects])["status"] == "needs_selection"
+    assert work.continue_saved_work(moved_source, search_roots=[projects])["status"] == "current"
     wrong = work.continue_saved_work(moved_source, search_roots=[projects], figure_id=unrelated["plot_id"])
     assert wrong["reason_code"] == "project_file_figure_not_found"
     selected = work.continue_saved_work(moved_source, search_roots=[projects], figure_id=matching["plot_id"])
@@ -1093,6 +1093,60 @@ def test_standalone_saved_work_finds_bound_source_without_selecting_unrelated_fi
     assert selected["current"]["scientific_hash"] == matching["scientific_hash"]
     assert selected["next_step"]["action"] == "project.open"
     assert selected["next_step"]["arguments"] == item["figures"][0]["open_arguments"]
+    assert inventory(tmp_path) == before
+
+    from sciplot_core import task_saved_work_portable as evidence, task_saved_work_portable_continuation as direct
+
+    observed = []
+    real_session = evidence.project_file_read_session
+
+    def observe(path, *, logical=False):
+        observed.append((path, logical))
+        return real_session(path, logical=logical)
+
+    outside = tmp_path / "outside.sciplot"
+    shutil.copyfile(saved, outside)
+    alias = projects / "alias.sciplot"
+    alias.symlink_to(saved)
+    nested = projects / "owned" / "child"
+    nested.mkdir(parents=True)
+    (nested.parent / "head.json").write_text("{}")
+    nested_copy = nested / "same.sciplot"
+    shutil.copyfile(saved, nested_copy)
+    with monkeypatch.context() as checks:
+        checks.setattr(work, "scan_candidates", lambda *_a, **_k: pytest.fail("Direct selection restarted discovery."))
+        checks.setattr(evidence, "project_file_read_session", observe)
+        direct_result = work.continue_saved_work(moved_source, search_roots=[projects], target=saved)
+        assert direct_result["status"] == "current" and "search" not in direct_result
+        assert direct_result["current"]["revision_token"] == selected["current"]["revision_token"]
+        direct_step = direct_result["next_step"]
+        assert direct_step["cli_files"]["REVISION_TOKEN.json"] == direct_result["current"]["revision_token"]
+        assert direct_step["arguments"]["description"]["expected_revision"] == direct_result["current"]["revision_token"]
+        for refused in (outside, alias, nested_copy):
+            blocked = work.continue_saved_work(moved_source, search_roots=[projects], target=refused)
+            assert blocked["reason_code"] == "selected_target_not_discovered" and "current" not in blocked
+        assert observed == [(saved, True)]
+
+        source_bytes = moved_source.read_bytes()
+        racing_source = tmp_path / "same data before race.csv"
+        racing_source.write_bytes(source_bytes)
+        real_evidence = direct.project_file_continuation_evidence
+
+        def replace_source(*args, **kwargs):
+            receipt = real_evidence(*args, **kwargs)
+            racing_source.write_bytes(source_bytes + b"\nchanged after selected archive observation")
+            return receipt
+
+        checks.setattr(direct, "project_file_continuation_evidence", replace_source)
+        try:
+            changed = work.continue_saved_work(racing_source, search_roots=[projects], target=saved)
+            assert changed["reason_code"] == "source_changed_during_continuation" and "current" not in changed
+        finally:
+            racing_source.unlink()
+        assert observed == [(saved, True), (saved, True)]
+    outside.unlink()
+    alias.unlink()
+    shutil.rmtree(nested.parent)
     assert inventory(tmp_path) == before
 
     copy = projects / "copy.sciplot"
