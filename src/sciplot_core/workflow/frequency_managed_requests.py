@@ -27,6 +27,7 @@ class PreparedFrequencyRequests(NamedTuple):
 
 def prepare_frequency_requests(
     domain: ResolvedRheologySweepDomain, plan: ResolvedFigurePlan, *, task_root: Path,
+    project_file: Path | None = None,
 ) -> PreparedFrequencyRequests:
     """Reuse semantic composition over the common measured/derived replicate DAG."""
     rule = domain.rule_id
@@ -100,7 +101,8 @@ def prepare_frequency_requests(
         for coordinate in axes.values():
             if coordinate["scale"] == "log":
                 coordinate["empty_log_ticks"] = "extend_to_anchors_v1"
-        state = {"request": {"intent": intent}, "intent_revision": 1, "task_dir": str(task_root / task.figure_id),
+        state = {"request": {"intent": intent, **({"project_file": str(project_file)} if project_file is not None else {})},
+                 "intent_revision": 1, "task_dir": str(task_root / task.figure_id),
                  "semantic_plan": {"resolved_rule_id": rule, "resolved_axes": axes, "resolved_bindings": []}}
         request = _compose(state, records, sources, recipes, values, "")
         layers = request["template_definition"]["figure_spec"]["views"][0]["layers"]

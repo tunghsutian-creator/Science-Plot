@@ -11,6 +11,7 @@ from typing import Any, Literal
 from sciplot_core.output_contract import resolve_user_output_layout
 from sciplot_core.project_lifecycle.legacy_public_policy import require_public_editable
 from sciplot_core.source_tables.read_session import with_table_reads
+from sciplot_core.task_semantic_contract import archive_task_target
 from sciplot_core.task_semantic_owner import managed_task_call
 from sciplot_core.task_timing import timed_task_call, finish_timing, observe_phase
 from sciplot_core.studio_core.annotation_schema import AnnotationOperationError, validate_operation_batch
@@ -189,7 +190,7 @@ def _resume(root: Path, state: dict[str, Any], response: dict[str, Any], *, _pub
 
         resume(root, state, response)
         return
-    if {"heatmap", "relaxation"} & state["request"].keys():
+    if archive_task_target(state["request"]) and "categorical" not in state["request"]:
         if state["status"] in {"complete", "cancelled"}:
             return
         if response != {"retry": True} or response.get("retry") is not True:

@@ -71,11 +71,13 @@ def task_request_schema(*, selected_formats: bool = True) -> dict[str, Any]:
     from sciplot_core.task_bound_heatmap import heatmap_request_schema
 
     from sciplot_core.task_relaxation import relaxation_request_schema
+    from sciplot_core.task_frequency_campaign import frequency_campaign_schema
 
     semantic = semantic_request_schema()
     if not selected_formats:
         semantic["properties"].pop("formats")
-    return {"oneOf": [*variants, semantic, categorical_request_schema(), heatmap_request_schema(), relaxation_request_schema()]}
+    return {"oneOf": [*variants, semantic, categorical_request_schema(), heatmap_request_schema(), relaxation_request_schema(),
+                       frequency_campaign_schema()]}
 
 
 def task_response_schema() -> dict[str, Any]:
@@ -145,6 +147,10 @@ def validate_task_request(value: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise TaskControlError("invalid_task_request", "任务请求必须是 JSON 对象。")
     action = value.get("action")
+    if action == "create" and value.get("rule_id") == "rheology_frequency_sweep" and "project_file" in value and "source" in value:
+        from sciplot_core.task_frequency_campaign import validate_frequency_campaign
+
+        return validate_frequency_campaign(value)
     if action == "create" and "heatmap" in value:
         from sciplot_core.task_bound_heatmap import validate_heatmap_request
 

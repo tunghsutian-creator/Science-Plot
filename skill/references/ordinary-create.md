@@ -475,6 +475,22 @@ edit one figure; do not regenerate the whole group for a local edit. The
 explicit-coordinate route below creates a particular requested view instead
 of the automatic mean figure group.
 
+To save that same standard four-figure mean suite as one portable editable
+project instead of generating a directory delivery, give the original
+instrument folder, explicit rule, and a new project filename:
+
+```bash
+skill/scripts/sciplot task create /original/frequency-data --rule rheology_frequency_sweep --project-file '/research/Frequency.sciplot' --json
+```
+
+In Daily MCP use `sciplot_task_start` with
+`request: {"version":1,"action":"create","rule_id":"rheology_frequency_sweep","source":"/original/frequency-data","project_file":"/research/Frequency.sciplot"}`.
+The saved result lists the four figure IDs and their open arguments in order.
+The four figures and complete original instrument files are saved together;
+there are no automatic exports. The directory mean workflow and one-response
+coordinate workflow are unchanged. Use a new filename, outside the original
+folder. A lost save reply can be checked by resuming the same task unchanged.
+
 For complex-viscosity magnitude from an original instrument frequency table:
 
 ```bash

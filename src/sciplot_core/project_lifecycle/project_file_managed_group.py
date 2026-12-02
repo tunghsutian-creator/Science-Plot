@@ -8,7 +8,7 @@ from typing import Any
 from sciplot_core.foundation.research_destination import require_data_destination
 from sciplot_core.foundation.writer_lease import WriterLeaseBusy, WriterLeaseChanged
 from sciplot_core.plot_engine.contracts import validate_create
-from sciplot_core.project_commands import PreparedMutation, PreparedSource, ProjectCommand, ProjectCommands
+from sciplot_core.project_commands import PreparedMutation, PreparedSource, ProjectCommand, ProjectCommands, SourceTreeRead
 from sciplot_core.project_store.io import STORE
 from sciplot_core.project_store.errors import ProjectConflict
 from sciplot_core.project_store.repository import FileProjectStore
@@ -150,13 +150,17 @@ def _prepare_group(
 
 def project_file_create_managed_group(
     path: Path, *, idempotency_key: str, request_identity: dict[str, Any], figure_ids: tuple[str, ...],
-    prepare: Callable[[], tuple[dict[str, dict[str, Any]], tuple[PreparedSource, ...]]],
+    prepare: Callable[[], tuple[dict[str, dict[str, Any]], tuple[PreparedSource, ...]] | dict[str, dict[str, Any]]],
     capabilities: dict[str, Any] | None,
+    source_tree: SourceTreeRead | None = None,
+    catalog_names: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Admit an exact command, then prepare and pack all members or leave no file.
 
     The caller provides the immutable preparation inputs in `request_identity`.
     `prepare` is only called when there is no saved destination to recover.
+    Live requests provide an exact source tree; previously sealed inputs supply
+    immutable byte copies instead.
     """
     target = _path(path)
     require_data_destination(target)
@@ -178,14 +182,24 @@ def project_file_create_managed_group(
     with TemporaryDirectory(prefix="sciplot-group-create-") as staging:
         store = FileProjectStore(Path(staging).resolve())
         snapshot = store.snapshot(import_legacy=True)
-        requests, captured = prepare()
-        sources = _copy_sources(captured, snapshot["project_id"])
-        mutation = _prepare_group(store, snapshot, key, figure_ids, requests, sources, capabilities=capabilities)
+        prepared = prepare()
+        if isinstance(prepared, dict):
+            if source_tree is None:
+                raise EngineError("project_file_group_sources_invalid", "A live group needs its exact original source tree.")
+            requests = prepared
+            declarations = [source for request in requests.values() for source in request["data_binding"]["data_sources"]]
+            sources = prepared_sources(store, declarations, snapshot=snapshot)
+        else:
+            requests, captured = prepared
+            sources = _copy_sources(captured, snapshot["project_id"])
+        mutation = _prepare_group(store, snapshot, key, figure_ids, requests, sources, capabilities=capabilities,
+                                  catalog_names=catalog_names)
         context = {"request_sha256": request_sha256, "figure_ids": list(figure_ids), "destination": str(store.root)}
         command = ProjectCommand.create("semantic_record", key, project_id=snapshot["project_id"],
             expected_generation=snapshot["generation"], read_set=dict.fromkeys(mutation.writes),
             write_set=sorted(mutation.writes), request={"adapter": FILE_MANAGED_GROUP_ADAPTER,
-                "prepared_digest": mutation.prepared_digest, "managed_group": context})
+                "prepared_digest": mutation.prepared_digest, "managed_group": context},
+            source_trees=(source_tree,) if source_tree is not None else ())
         app = ProjectCommands(store)
         draft = app.stage_prepared(command, mutation)
         bind_staged_source_copies(store, command)
