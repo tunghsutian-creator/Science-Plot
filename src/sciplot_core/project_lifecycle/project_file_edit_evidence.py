@@ -1,10 +1,12 @@
-"""Historical native edit evidence for standalone archive Save As."""
+"""Physical Store inventory and exact historical native evidence for archive Save As."""
 
 from pathlib import Path
 import re
 from typing import Any, NamedTuple
 
 from sciplot_core.foundation.json_io import read_json_object
+from sciplot_core.panel_assembly.archive_assets import ASSET_PREFIX
+from sciplot_core.panel_assembly.schema import ARCHIVE_LAYOUT_MEMBER, ARCHIVE_PAGE_PREFIX
 from sciplot_core.plot_engine.typed_intent import intent_edits
 from sciplot_core.plot_ir import validate_ir
 
@@ -14,6 +16,17 @@ from .contracts import RevisionToken
 from .journal_identity import is_archive_series_command, saved_command
 from .project_file import ProjectFileSession
 from .project_file_summary import PROJECT_FILE_EDIT_PROPERTIES
+
+
+_STORE_STATE = re.compile(
+    r"commands/[a-f0-9]{64}\.json|generations/[a-f0-9]{32,64}\.json|objects/[a-f0-9]{2}/[a-f0-9]{64}"
+    r"|drafts/[a-f0-9]{64}/[a-f0-9]{64}(?:\.json|/writes/(?:\.sciplot_semantic/.+|"
+    + re.escape(ARCHIVE_LAYOUT_MEMBER) + "|" + re.escape(ARCHIVE_PAGE_PREFIX) + r"[a-z0-9][a-z0-9_-]{0,63}\.json))"
+)
+_STORE_DESCRIPTORS = {"head.json", "local_locations.json", "local_resource_roots.json", "local_sources.json", "relocation.json"}
+_DERIVED_STATE = re.compile(r"state/(?:ir/[a-f0-9]{64}\.json|export-cache\.json)")
+_CURRENT_OUTPUTS = {"build.json", "compile-intent.json", "document.vsz", "preview.png",
+                    "exports/document.pdf", "exports/document_300dpi.tiff"}
 
 
 class _RecordedEdit(NamedTuple):
@@ -117,3 +130,40 @@ def _recorded_artifacts(session: ProjectFileSession, members: dict[str, str], ed
     except (OSError, ValueError, KeyError, TypeError):
         return set()
     return paths
+
+
+def archive_inventory_recognized(session: ProjectFileSession, snapshot: dict[str, Any],
+                                 current_ir: dict[str, str], recorded_edits: list[_RecordedEdit],
+                                 commands: tuple[dict[str, Any], ...]) -> bool:
+    """Recognize only sealed Store records and exact compiler products, outside logical members."""
+    views = {f"sources/{identity}/{version}/{Path(row['locator']).name}": version
+             for identity, versions in snapshot["sources"].items()
+             for version, row in versions.items() if row.get("locator")}
+    inventory = session.opened_member_hashes()
+    previews = {edit.preview: edit.preview_sha256 for edit in recorded_edits}
+    current = {f"semantic-derived/{identity}/output/artifacts/{ir}" for identity, ir in current_ir.items()}
+    past = {path for edit in recorded_edits if edit.artifact not in current
+            for path in _recorded_artifacts(session, inventory, edit)}
+    # Save As itself can leave sealed staging views for its committed writes.
+    # Match those exact receipt paths, not arbitrary files in the asset namespace.
+    staged_assets = {
+        Path(path).relative_to(session.store.root / ".sciplot_store").as_posix(): match[1]
+        for command in commands
+        for logical, path in command.get("staged_paths", {}).items()
+        if (match := re.fullmatch(re.escape(ASSET_PREFIX) + r"([a-f0-9]{64})", logical))
+    }
+    for name, sha in inventory.items():
+        if (name in _STORE_DESCRIPTORS or _STORE_STATE.fullmatch(name) or views.get(name) == sha
+                or previews.get(name) == sha or staged_assets.get(name) == sha or name in past):
+            continue
+        if name.startswith("semantic-derived/"):
+            identity, _, rest = name.removeprefix("semantic-derived/").partition("/")
+            if ir := current_ir.get(identity):
+                # These are disposable, regenerable products of the unchanged
+                # IR, not registered user assets or old export authorizations.
+                prefix = f"output/artifacts/{ir}/"
+                outputs = _CURRENT_OUTPUTS | {f"plot-ir-{ir}.json"}
+                if _DERIVED_STATE.fullmatch(rest) or (rest.startswith(prefix) and rest.removeprefix(prefix) in outputs):
+                    continue
+        return False
+    return True

@@ -8,10 +8,9 @@ from tempfile import TemporaryDirectory
 from typing import Any
 
 from sciplot_core.foundation.research_destination import require_data_destination
-from sciplot_core.panel_assembly.archive_assets import ASSET_PREFIX, asset_issues
+from sciplot_core.panel_assembly.archive_assets import asset_issues
 from sciplot_core.panel_assembly.archive_pages import decode_page, encode_page, page_member, page_members
 from sciplot_core.panel_assembly.document import archive_figure_binding
-from sciplot_core.panel_assembly.schema import ARCHIVE_LAYOUT_MEMBER, ARCHIVE_PAGE_PREFIX
 from sciplot_core.plot_backends.figure_plan import capability_profile
 from sciplot_core.plot_document.schema import DIGEST, closed, project_file_revision_schema
 from sciplot_core.plot_document.validation import validate_wire
@@ -29,20 +28,11 @@ from .errors import EngineError
 from .head_observation import observe_plot_head
 from .project_file import ProjectFileSaveUnconfirmed, ProjectFileSession, _path, create_project_file
 from .project_file_summary import project_file_read_session
-from .project_file_edit_evidence import _RecordedEdit, _recorded_artifacts, _recorded_before_edit, _recorded_edit
+from .project_file_edit_evidence import _RecordedEdit, _recorded_before_edit, _recorded_edit, archive_inventory_recognized
 from .save_as import _Captured, prepare_forked_member
 
 _TERMINAL = {"complete", "rejected"}
 _BUILTIN_CACHE = re.compile(r"transform-cache/([a-f0-9]{64})\.(result|started)\.json")
-_STORE_STATE = re.compile(
-    r"commands/[a-f0-9]{64}\.json|generations/[a-f0-9]{32,64}\.json|objects/[a-f0-9]{2}/[a-f0-9]{64}"
-    r"|drafts/[a-f0-9]{64}/[a-f0-9]{64}(?:\.json|/writes/(?:\.sciplot_semantic/.+|"
-    + re.escape(ARCHIVE_LAYOUT_MEMBER) + "|" + re.escape(ARCHIVE_PAGE_PREFIX) + r"[a-z0-9][a-z0-9_-]{0,63}\.json))"
-)
-_STORE_DESCRIPTORS = {"head.json", "local_locations.json", "local_resource_roots.json", "local_sources.json", "relocation.json"}
-_DERIVED_STATE = re.compile(r"state/(?:ir/[a-f0-9]{64}\.json|export-cache\.json)")
-_CURRENT_OUTPUTS = {"build.json", "compile-intent.json", "document.vsz", "preview.png",
-                    "exports/document.pdf", "exports/document_300dpi.tiff"}
 _HISTORY_FILE = re.compile(r"models/([a-f0-9]{64})\.json|revisions/[0-9]{8}\.json|transactions/[a-f0-9]{64}/transaction\.json")
 
 
@@ -124,43 +114,6 @@ def _require_known_members(session: ProjectFileSession, entry: dict[str, Any], m
                 or set(result) != {"key", "dataset", "sha256", "status"} or result["status"] != "complete"
                 or result["key"] != key or result["sha256"] != digest(result["dataset"])):
             raise _unsupported("A transform cache entry is not a known complete builtin result.")
-
-
-def _check_archive_inventory(session: ProjectFileSession, snapshot: dict[str, Any],
-                             members: list[tuple[dict[str, Any], _Captured]], recorded_edits: list[_RecordedEdit],
-                             commands: tuple[dict[str, Any], ...]) -> None:
-    """Rule out hidden native runs and assets outside the logical generation."""
-    current_ir = {entry["id"]: captured.ir_hash for entry, captured in members}
-    views = {f"sources/{identity}/{version}/{Path(row['locator']).name}": version
-             for identity, versions in snapshot["sources"].items()
-             for version, row in versions.items() if row.get("locator")}
-    inventory = session.opened_member_hashes()
-    previews = {edit.preview: edit.preview_sha256 for edit in recorded_edits}
-    current = {f"semantic-derived/{identity}/output/artifacts/{ir}" for identity, ir in current_ir.items()}
-    past = {path for edit in recorded_edits if edit.artifact not in current
-            for path in _recorded_artifacts(session, inventory, edit)}
-    # Save As itself can leave sealed staging views for its committed writes.
-    # Match those exact receipt paths, not arbitrary files in the asset namespace.
-    staged_assets = {
-        Path(path).relative_to(session.store.root / ".sciplot_store").as_posix(): match[1]
-        for command in commands
-        for logical, path in command.get("staged_paths", {}).items()
-        if (match := re.fullmatch(re.escape(ASSET_PREFIX) + r"([a-f0-9]{64})", logical))
-    }
-    for name, sha in inventory.items():
-        if (name in _STORE_DESCRIPTORS or _STORE_STATE.fullmatch(name) or views.get(name) == sha
-                or previews.get(name) == sha or staged_assets.get(name) == sha or name in past):
-            continue
-        if name.startswith("semantic-derived/"):
-            identity, _, rest = name.removeprefix("semantic-derived/").partition("/")
-            if ir := current_ir.get(identity):
-                # These are disposable, regenerable products of the unchanged
-                # IR, not registered user assets or old export authorizations.
-                prefix = f"output/artifacts/{ir}/"
-                outputs = _CURRENT_OUTPUTS | {f"plot-ir-{ir}.json"}
-                if _DERIVED_STATE.fullmatch(rest) or (rest.startswith(prefix) and rest.removeprefix(prefix) in outputs):
-                    continue
-        raise _unsupported("The portable Store contains an unhandled native workspace, run asset or derived file.")
 
 
 def _capture_member(session: ProjectFileSession, entry: dict[str, Any], names: list[str],
@@ -291,7 +244,9 @@ def _publish_fork(source: ProjectFileSession, path: Path, *, revisions: list[Rev
         layouts, assets = _read_layouts(source, old)
         recorded_edits: list[_RecordedEdit] = []
         members = _read_members(source, old, read_index(source.store, old), recorded_edits, assets, {page_member(page_id) for page_id in layouts}, commands)
-        _check_archive_inventory(source, old, members, recorded_edits, commands)
+        current_ir = {entry["id"]: captured.ir_hash for entry, captured in members}
+        if not archive_inventory_recognized(source, old, current_ir, recorded_edits, commands):
+            raise _unsupported("The portable Store contains an unhandled native workspace, run asset or derived file.")
         current_bindings = {entry["plot_id"]: archive_figure_binding(source.project_id, captured.document)
                             for entry, captured in members} if layouts else {}
         for _, layout in layouts.values():
