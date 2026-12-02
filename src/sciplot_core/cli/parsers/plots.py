@@ -63,11 +63,14 @@ def register_plot_commands(subparsers: Any) -> None:
             action.add_argument("--peak-min", type=float, help="Low end of the observed_peaks X window.")
             action.add_argument("--peak-max", type=float, help="High end of the observed_peaks X window.")
             action.add_argument("--peak-unit", help="Exact mapped X unit, including an empty string for unitless data.")
+            action.add_argument("--cell-window", type=int, nargs=4,
+                                metavar=("ROW_START", "ROW_END", "COL_START", "COL_END"),
+                                help="Read up to 100 cells in half-open, zero-based scalar_cells bounds.")
             action.add_argument("--polarity", choices=("maximum", "minimum"), help="Observed extremum to inspect.")
         if name in {"create", "append", "patch", "resume", "intent", "rollback", "decide", "deliver"}:
             action.add_argument("--request", type=Path, required=True, metavar="JSON_FILE",
                                 help="JSON file with a frozen Managed request or one archived ordinary XY source selection." if name == "append"
-                                else "JSON request file. .sciplot supports atomic edits and reviewed scale.domain (stable scale ID from plot open). Use apply_request unchanged."
+                                else "JSON request file. .sciplot supports atomic edits and reviewed scale.domain or scalar.color_range (selected exact IDs). Use apply_request unchanged."
                                 if name == "intent" else None)
         if name == "export":
             action.add_argument("--output-dir", type=Path, help="Put only selected files in a fresh directory (requires exact plot ID and revision).")

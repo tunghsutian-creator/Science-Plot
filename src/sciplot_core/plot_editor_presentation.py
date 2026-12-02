@@ -12,6 +12,7 @@ from uuid import uuid4
 from PyQt6 import QtCore, QtWidgets
 
 from sciplot_core.plot_document import DocumentError
+from sciplot_core.plot_engine.scalar_color import SCALAR_COLOR_RANGE
 from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.plot_engine.typed_intent import (
     DISPLAY_LABEL, LINE_COLOR, LINE_STYLE_PROPERTIES, LINE_WIDTH, POINT_COLOR, POINT_MARKER,
@@ -27,12 +28,12 @@ EDIT_LABELS = {
     "axis.label": "坐标轴标题", "axis.ticks": "主刻度", SCALE_DOMAIN: "显示范围", "annotation.text": "图上文字",
     DISPLAY_LABEL: "曲线显示名", LINE_COLOR: "曲线颜色", LINE_WIDTH: "线宽（pt）",
     POINT_COLOR: "数据点颜色", POINT_MARKER: "数据点形状", POINT_MARKER_THIN_FACTOR: "数据点间隔",
-    POINT_MARKER_OPACITY: "数据点不透明度",
+    POINT_MARKER_OPACITY: "数据点不透明度", SCALAR_COLOR_RANGE: "标量颜色范围",
 }
 
 
 def has_presentation_styles(targets: dict[str, Any]) -> bool:
-    return any(prop in (SCALE_DOMAIN, *LINE_STYLE_PROPERTIES, *POINT_STYLE_PROPERTIES)
+    return any(prop in (SCALE_DOMAIN, SCALAR_COLOR_RANGE, *LINE_STYLE_PROPERTIES, *POINT_STYLE_PROPERTIES)
                for edit in targets.values() for prop in edit["properties"])
 
 
@@ -148,9 +149,10 @@ class ArchivePresentationDraft(QtWidgets.QDialog):
         target, prop = self.target.currentData(), self.prop.currentData()
         self._value_editor.setCurrentWidget(self.markers if prop == POINT_MARKER else self.value)
         self.value.clear()
-        self.viewport.setVisible(prop == SCALE_DOMAIN)
+        self.viewport.setVisible(prop in (SCALE_DOMAIN, SCALAR_COLOR_RANGE))
         self.value.setPlaceholderText({
             SCALE_DOMAIN: "最小值, 最大值；auto 为自动，zero 为非负时从 0 起",
+            SCALAR_COLOR_RANGE: "最小值, 最大值；保持原 Z 单位",
             "axis.ticks": "例如 0, 5, 10；留空恢复自动刻度" if self._summary.get("domain_semantics")
                           else "例如 0, 5, 10；留空隐藏主刻度",
             LINE_COLOR: "例如 #2878B5", POINT_COLOR: "例如 #2878B5", LINE_WIDTH: "例如 0.8",
@@ -161,6 +163,11 @@ class ArchivePresentationDraft(QtWidgets.QDialog):
             low, high = viewport["domain"]
             self.viewport.setText(f"当前实际范围：{low:g} 至 {high:g} {viewport['unit']}。只改变视窗，不删原始数据。")
             self.value.setText(_viewport_value(viewport["domain_rule"]))
+        elif prop == SCALAR_COLOR_RANGE:
+            color = self._targets[target]["scalar_color"]
+            low, high = color["range"]
+            self.viewport.setText(f"当前色标：{low:g} 至 {high:g} {color['unit']}。只改变颜色映射，不改原值或缺测点。")
+            self.value.setText(edit_value_text(color["range"]))
         elif prop == POINT_MARKER and prop in self._targets[target].get("style_values", {}):
             self.markers.setCurrentText(self._targets[target]["style_values"][prop])
         elif prop in self._targets[target].get("style_values", {}):
@@ -181,6 +188,10 @@ class ArchivePresentationDraft(QtWidgets.QDialog):
                 value = parse_major_ticks(raw, automatic=bool(self._summary.get("domain_semantics")))
             elif prop == SCALE_DOMAIN:
                 value = _parse_viewport(raw)
+            elif prop == SCALAR_COLOR_RANGE:
+                value = parse_major_ticks(raw, automatic=False)
+                if len(value) != 2 or value[0] >= value[1]:
+                    raise ValueError("Color limits must be finite and increasing")
             elif prop in (LINE_WIDTH, POINT_MARKER_OPACITY):
                 value = float(raw)
                 if not isfinite(value):
@@ -199,6 +210,11 @@ class ArchivePresentationDraft(QtWidgets.QDialog):
                      if (row := self.pending.item(index)).data(QtCore.Qt.ItemDataRole.UserRole)["target_id"] == target
                      and row.data(QtCore.Qt.ItemDataRole.UserRole)["property"] == prop), None)
         if item is None:
+            if self.pending.count() and (prop == SCALAR_COLOR_RANGE or any(
+                    self.pending.item(index).data(QtCore.Qt.ItemDataRole.UserRole)["property"] == SCALAR_COLOR_RANGE
+                    for index in range(self.pending.count()))):
+                self.message.setText("请单独核对并保存标量颜色范围；先移除其他草稿修改。")
+                return
             item = QtWidgets.QListWidgetItem(self.pending)
         item.setData(QtCore.Qt.ItemDataRole.UserRole, {"property": prop, "target_id": target, "value": value})
         item.setText(f"{self._targets[target]['label']} ({target}) · {EDIT_LABELS[prop]} → {edit_value_text(value)}")

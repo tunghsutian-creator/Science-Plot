@@ -10,6 +10,7 @@ from PyQt6 import QtCore, QtWidgets
 
 from sciplot_core.plot_editor_dialogs import archive_review_image, confirm
 from sciplot_core.plot_editor_page_review import _pdf_picture
+from sciplot_core.plot_editor_scalar import inspect_scalar_cells
 from sciplot_core.plot_editor_presentation import editor_intent_address, release_native_approval
 from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.project_lifecycle.project_file_handoff import project_file_handoff
@@ -31,6 +32,11 @@ class ArchiveHistoryObservation(QtWidgets.QDialog):
         current = scope["current_revision"]["revision"]
         facts = QtWidgets.QLabel(f"正在核对历史 r{self._token['revision']}；当前图为 r{current}。此处只读。")
         layout.addWidget(facts)
+        if scope.get("scalar_cell_report"):
+            self.scalar_cells = QtWidgets.QPushButton("读取此历史标量图的封存单元格…")
+            self.scalar_cells.clicked.connect(lambda: inspect_scalar_cells(
+                self, scope, lambda selector: service.open(path, self._token["plot_id"], description=selector)))
+            layout.addWidget(self.scalar_cells)
         self.curves = QtWidgets.QComboBox()
         self.curves.setAccessibleName("历史图中的原始测量曲线")
         for layer, item in scope.get("curve_trace_targets", {}).items():
