@@ -140,8 +140,7 @@ def test_reviewed_shared_source_saves_audited_overlay_without_repeating_science(
     # Competing editions invalidate the exact reviewed generation without a native rerun.
     rival = root / "other edition.sciplot"
     rival.write_bytes(archive.read_bytes())
-    cli("compose", "archive-apply", rival, "--page", "main", "--operations",
-        json.dumps([{"op": "set_label", "id": "a", "label": "(B)"}]))
+    cli("compose", "archive-apply", rival, "--page", "race", "--operations", json.dumps([page[0]]))
     rival_bytes = rival.read_bytes()
     archive.write_bytes(rival_bytes)
     assert correction(approval, success=False)["reason_code"] == "project_file_generation_conflict"
