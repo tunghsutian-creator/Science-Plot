@@ -14,6 +14,7 @@ def test_welcome_resumes_exact_current_or_read_only_historical_native_view(tmp_p
     from PyQt6 import QtCore, QtTest, QtWidgets
 
     from sciplot_core import plot_editor_resume
+    from sciplot_core.panel_assembly.service import compose
     from sciplot_core.plot_editor import PlotEditor
     from sciplot_core.plot_editor_history import ArchiveHistoryObservation
     from sciplot_core.plot_editor_resume import resume_from_data, same_current_view
@@ -35,6 +36,11 @@ def test_welcome_resumes_exact_current_or_read_only_historical_native_view(tmp_p
                       "--x", "temperature", "--y", "heat_flow", "--project-file", archive)
     figure = created["result"]
     plot = figure["plot_id"]
+    compose({"action": "archive-apply", "project_file": str(archive), "page_id": "submitted",
+             "expected_revision": None, "operations": [
+                 {"op": "create_page", "name": "Submitted exact figure", "rows": 1, "columns": 1,
+                  "width_mm": 150, "height_mm": 110},
+                 {"op": "add_figure", "id": "old", "plot_id": plot, "row": 0, "column": 0}]})
     opened, _ = _run("plot", "open", archive, "--figure", plot, "--direct")
     layer, = (key for key, value in opened["edit_targets"].items() if value["kind"] == "layer")
     rec = ["plot", "replace-series-source", archive, new, "--plot-id", plot, "--revision", 0,
