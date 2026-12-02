@@ -1,14 +1,15 @@
 # Original categorical tables
 
 Use the ordinary `task start` request for categorical data without assigning an
-experimental rule. It uses the existing Studio native project, audit, edit and
-export lifecycle. The program reads original cells; do not transcribe arrays,
+experimental rule. Choose a new editable `project_file` or append using
+`append_to` with the current `expected_generation`. Explicit `out` or a saved
+directory task continues to use the compatibility delivery. The program reads original cells; do not transcribe arrays,
 prepare another table or construct a FigureTemplate.
 
 Start with known intent and the original file:
 
 ```json
-{"version":1,"action":"create","source":"/absolute/original.xlsx","categorical":{"mode":"given_values"}}
+{"version":1,"action":"create","source":"/absolute/original.xlsx","project_file":"/absolute/Figure.sciplot","categorical":{"mode":"given_values"}}
 ```
 
 ```sh
@@ -34,13 +35,19 @@ replicate aggregation. For repeated long-form measurements select
 `mean_sample_sd` or `mean_sample_sd_n`: the existing bar template calculates
 arithmetic mean and sample SD (ddof=1), requiring at least two valid values in
 each group. The `_n` mode also delivers the source-bound audited summary CSV.
-No count or statistic is inferred from a display label.
+No count or statistic is inferred from a display label. The separate
+`compose archive-export-source-data` operation reports the real measured cells
+for an archived categorical panel. Saving the file itself does not export.
 
 Missing replicate values require an explicit `missing_values:"exclude"`
 instruction on the first request, or the returned source-bound missing-values
 answer. Blank cells are never filled with zero. Nonnumeric text, nonfinite
 values, incomplete identities and ambiguous given-value duplicates require
-correction or clarification.
+correction or clarification. For standalone given-value point-lines only,
+explicit `missing_values:"exclude"` lets a physically present blank cell break
+its line and suppress its marker. The blank's source row and column remain
+traceable. A completely absent sample/condition row still needs correction;
+the software does not fill missing combinations or interpolate across gaps.
 
 `include_categories` explicitly selects original sample IDs. `category_order`
 orders every included ID and never implicitly excludes a sample.
@@ -53,7 +60,9 @@ existing layout for one to three conditions.
 condition label. Given-value point-lines support hex `color`, `marker` and
 `marker_fill_mode` (`filled` or `open`). Repeated-measurement bars support
 explicit `color` only; marker and fill-mode requests are rejected because
-summary bars have no visible raw-point markers.
+summary bars have no visible raw-point markers. Use explicit directory
+delivery for hollow given-value markers or custom replicate bar colors; this
+standalone slice does not migrate those styles.
 Given-value point-lines accept `yscale:"linear"` or `"log"`; every original value
 on a log axis must be strictly positive. Summary bars retain their existing
 linear axis and visible zero baseline. A summary log request is rejected before
@@ -67,9 +76,10 @@ Repeated-measurement bars retain
 their existing fixed categorical legend and reject explicit key columns or
 non-`auto` corner placement before plotting.
 
-Read the returned final TIFF, then deliver the package. Cold export uses the
-same public task request with `action:"export"` and the saved `project`, or the
-existing saved-work continuation. Retry a lost reply with the same task and
+For a standalone file, open its exact saved figure and export that revision
+separately. For the compatibility directory route, read the returned final
+TIFF; cold export uses `action:"export"` and the saved `project`, or the existing
+saved-work continuation. Retry a lost reply with the same task and
 request; do not create a replacement project.
 For a later alias or style request, keep this saved project and use the
 [categorical display edit route](categorical-presentation-edit.md); do not fold

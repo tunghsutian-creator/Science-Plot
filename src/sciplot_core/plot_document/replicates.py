@@ -5,20 +5,29 @@ from sciplot_core.mapping_contract.categorical import validate_categorical_bindi
 from .errors import fail
 
 RULE = "categorical_replicates"
+VALUES_RULE = "categorical_values"
+CATEGORICAL_OUTPUT_PREFIX = {RULE: "replicate:", VALUES_RULE: "given:"}
 
 
-def replicate_outputs(binding: dict[str, Any]) -> set[str]:
-    ref = binding["provenance"].get(RULE)
-    if ref is None:
+def categorical_outputs(binding: dict[str, Any]) -> set[str]:
+    provenance = binding["provenance"]
+    found = [key for key in CATEGORICAL_OUTPUT_PREFIX if key in provenance]
+    if not found:
         return set()
-    if not isinstance(ref,dict) or set(ref) != {"categorical","missing_values"} or ref["missing_values"] not in ("exclude", "none_present"):
-        fail("categorical_binding_invalid","Supply an original categorical binding and its explicit missing-value rule.",
+    if len(found) != 1:
+        fail("categorical_binding_invalid", "Choose one categorical interpretation.", "/provenance", "categorical_binding")
+    rule = found[0]
+    ref = provenance[rule]
+    if not isinstance(ref, dict) or set(ref) != {"categorical", "missing_values"} or ref["missing_values"] not in ("exclude", "none_present"):
+        fail("categorical_binding_invalid", "Supply an original categorical binding and its explicit missing-value rule.",
              "/provenance", "categorical_binding")
-    validate_categorical_binding(ref["categorical"], complete=True)
+    selection = ref["categorical"]
+    validate_categorical_binding(selection, complete=True)
     originals = binding["data_sources"]
-    if (len(originals) != 1 or binding["transforms"] or ref["categorical"]["mode"] == "given_values"
-            or ref["categorical"]["source_sha256"] != originals[0]["sha256"]
-            or ref["categorical"]["table_selection"] != originals[0]["table_selection"]):
-        fail("categorical_source_mismatch", "Replicate statistics need the declared exact original selection.",
+    if (len(originals) != 1 or binding["transforms"] or (selection["mode"] == "given_values") != (rule == VALUES_RULE)
+            or (rule == VALUES_RULE and selection.get("source_identity_version") != 1)
+            or selection["source_sha256"] != originals[0]["sha256"]
+            or selection["table_selection"] != originals[0]["table_selection"]):
+        fail("categorical_source_mismatch", "Categorical values need the declared exact original selection.",
              "/data_sources", "source_binding")
-    return {"replicate:" + str(i) for i in range(len(binding["slots"]))}
+    return {CATEGORICAL_OUTPUT_PREFIX[rule] + str(i) for i in range(len(binding["slots"]))}

@@ -68,9 +68,9 @@ def validate_binding(binding: Any) -> dict[str, Any]:
     ids = [slot["series_id"] for slot in binding["slots"].values()]
     if len(sources) != len(set(sources)) or len(ids) != len(set(ids)):
         fail("document_binding_duplicate", "Source IDs and bound series IDs must be unique.", "/slots", "unique_ids")
-    from .replicates import replicate_outputs
+    from .replicates import categorical_outputs
 
-    outputs.extend(replicate_outputs(binding))
+    outputs.extend(categorical_outputs(binding))
     prepared = validate_prepared_tts_reference(binding)
     if prepared is not None:
         outputs.extend(item["dataset_id"] for item in prepared["curves"].values())

@@ -25,18 +25,18 @@ def validate_managed(document: Any) -> dict[str, Any]:
     scientific = result["scientific"]
     binding_provenance = scientific["provenance"].get("binding", {})
     prepared = prepared_tts_reference(binding_provenance)
-    from sciplot_core.plot_document.replicates import RULE
+    from sciplot_core.plot_document.replicates import CATEGORICAL_OUTPUT_PREFIX
 
-    categorical = binding_provenance.get(RULE)
+    categorical = {key: binding_provenance[key] for key in CATEGORICAL_OUTPUT_PREFIX if key in binding_provenance}
     rule = marker.get("rule_id")
-    if rule == RULE and categorical is None or categorical is not None and rule not in (None, RULE):
-        fail("categorical_source_mismatch", "Use the categorical owner for replicate data.", "/scientific/provenance", "rule")
+    if (rule in CATEGORICAL_OUTPUT_PREFIX and rule not in categorical) or (categorical and rule is not None and rule not in categorical):
+        fail("categorical_source_mismatch", "Use the exact categorical data owner.", "/scientific/provenance", "rule")
     if rule == PREPARED_TTS_RULE and prepared is None or prepared is not None and rule not in (None, PREPARED_TTS_RULE):
         fail("prepared_tts_reference_invalid", "Prepared TTS authority must match its exact reference.",
              "/scientific/provenance/managed", "prepared_rule")
     validate_binding({"kind": "sciplot_binding", "schema_version": 1, "template_id": marker["template_id"],
         "data_sources": scientific["data_sources"], "slots": scientific["mappings"], "transforms": scientific["transforms"],
-        "guards": scientific["guards"], "provenance": {k: v for k, v in (("prepared_tts", prepared), (RULE, categorical)) if v is not None}})
+        "guards": scientific["guards"], "provenance": {**categorical, **({"prepared_tts": prepared} if prepared is not None else {})}})
     sorted_nodes = ordered_nodes(scientific["transforms"], [source["source_id"] for source in scientific["data_sources"]])
     if scientific["guards"]:
         fail("managed_guard_unsupported", "Custom scientific guards require an implemented executor.", "/scientific/guards", "supported_guards")
@@ -48,7 +48,7 @@ def validate_managed(document: Any) -> dict[str, Any]:
             fail("managed_unused_transform", "Managed documents cannot retain unreferenced scientific transforms.", "/scientific/transforms", "used_dependency")
         needed.update(node["inputs"])
     unused = [source["source_id"] for source in scientific["data_sources"] if source["source_id"] not in needed]
-    if prepared is None and categorical is None and unused:
+    if prepared is None and not categorical and unused:
         fail("managed_unused_source", "Only sources used by the plot's dependency graph may be bound.", "/scientific/data_sources", "used_dependency", unused=unused)
     if prepared is None and any("table_selection" not in source for source in scientific["data_sources"]):
         fail("managed_table_selection_required", "Managed sources require explicit original table regions.", "/scientific/data_sources", "explicit_region")

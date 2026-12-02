@@ -56,21 +56,27 @@ def plan_categorical_task(state: dict[str, Any]) -> dict[str, Any] | None:
         return None
     try:
         missing = state["request"].get("missing_values")
+        archive_values = binding["mode"] == "given_values" and bool(state["request"].get("project_file") or state["request"].get("append_to"))
+        declaration = state.get("categorical_missing_declaration", {})
+        current_declaration = (declaration.get("binding_sha256") == canonical_json_sha256(binding, allow_nan=False)
+                               and declaration.get("source_sha256") == state["source_sha256"])
         if binding["mode"] != "given_values":
             from sciplot_core.categorical_disclosure import categorical_replicate_evidence
 
             evidence = categorical_replicate_evidence(source, binding)
-            declaration = state.get("categorical_missing_declaration", {})
-            if (declaration.get("binding_sha256") == canonical_json_sha256(binding, allow_nan=False)
-                    and declaration.get("source_sha256") == state["source_sha256"]):
+            if current_declaration:
                 state["missing_value_confirmation"] = {"missing_values": "exclude",
                     "source_sha256": state["source_sha256"], "question_id": declaration["question_id"],
                     "evidence_sha256": canonical_json_sha256(evidence, allow_nan=False)}
             missing = require_missing_policy(state, evidence)
             if missing is None:
                 return None
+        elif archive_values and current_declaration:
+            missing = "exclude"
         plan = build_categorical_preview(source, request={"categorical_binding": binding,
-            **({"missing_values": missing} if missing is not None else {})})
+            **({"missing_values": missing} if missing is not None else {})}, archive_values=archive_values)
+        if archive_values:
+            state["categorical_choice"] = plan["source_options"]["categorical_binding"]
     except (StudioPreparationBlocked, ValueError) as exc:
         _question(state, binding=binding, evidence=facts, code=getattr(exc, "reason_code", "categorical_binding_invalid"), message=str(exc))
         return None

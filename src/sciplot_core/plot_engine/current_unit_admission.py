@@ -8,6 +8,7 @@ from sciplot_core.plot_transforms import ordered_nodes
 from sciplot_core.plot_transforms.unit_relations import requires_unit_context
 from sciplot_core.plot_document.requests import PatchRequest, admit_patch
 from sciplot_core.plot_document.prepared_tts import PREPARED_TTS_RULE
+from sciplot_core.plot_document.replicates import CATEGORICAL_OUTPUT_PREFIX, VALUES_RULE
 from sciplot_core.source_tables.read_session import with_table_reads
 
 from .content_store import resolve_document_content, resolve_provenance_value
@@ -53,10 +54,12 @@ def admit_current_units(root: Path, document: dict[str, Any], *, previous: dict[
     document = resolve_document_content(root, document)
     require_inputs(document)
     science = document["scientific"]
-    if science["provenance"]["managed"]["rule_id"] == "categorical_replicates":
+    rule = science["provenance"]["managed"]["rule_id"]
+    if rule in CATEGORICAL_OUTPUT_PREFIX:
         from .categorical_replicates import resolve_document_replicates
+        from .categorical_values import resolve_document_values
 
-        resolve_document_replicates(science)
+        (resolve_document_values if rule == VALUES_RULE else resolve_document_replicates)(science)
         return
     if science["provenance"]["managed"]["rule_id"] == PREPARED_TTS_RULE:
         if previous is not None:

@@ -6,6 +6,7 @@ from typing import Any
 
 from sciplot_core.plot_document import seal_document
 from sciplot_core.plot_document.prepared_tts import PREPARED_TTS_RULE
+from sciplot_core.plot_document.replicates import CATEGORICAL_OUTPUT_PREFIX, VALUES_RULE
 from sciplot_core.plot_transforms import ExternalExecutor, resolve_transforms
 from sciplot_core.plot_transforms.graph import dependency_graph
 
@@ -21,12 +22,15 @@ def resolve_science(root: Path, document: dict[str, Any]) -> tuple[dict[str, Any
     document = resolve_document_content(root, document)
     require_inputs(document)
     marker = document["scientific"]["provenance"]["managed"]
-    if marker["rule_id"] == "categorical_replicates":
+    if marker["rule_id"] in CATEGORICAL_OUTPUT_PREFIX:
         from .categorical_replicates import resolve_document_replicates
+        from .categorical_values import resolve_document_values
 
         science = document["scientific"]
-        datasets, evidence, _ = resolve_document_replicates(science)
-        science["provenance"].update(datasets=datasets, replicate_evidence=evidence, transform_execution=[])
+        given = marker["rule_id"] == VALUES_RULE
+        datasets, evidence, _ = (resolve_document_values if given else resolve_document_replicates)(science)
+        science["provenance"].update(datasets=datasets, transform_execution=[],
+            **{("categorical_value_evidence" if given else "replicate_evidence"): evidence})
         canonical = intern_document(root, seal_document(document))
         return canonical, {"executed": [], "reused": [], "graph": dependency_graph(canonical, datasets)}
     if marker["rule_id"] == PREPARED_TTS_RULE:

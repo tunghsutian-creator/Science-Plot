@@ -4,6 +4,7 @@ from typing import Any
 
 from sciplot_core.plot_document.dependency import validate_dependency_graph
 from sciplot_core.plot_document.prepared_tts import prepared_tts_reference
+from sciplot_core.plot_document.replicates import RULE, VALUES_RULE
 
 from .datasets import dataset_hash
 from .schema import ordered_nodes
@@ -13,16 +14,18 @@ def dependency_graph(document: dict[str, Any], datasets: dict[str, dict[str, Any
     sources = document["scientific"]["data_sources"]
     owners = {source["source_id"]: "source:" + source["source_id"] for source in sources}
     prepared = prepared_tts_reference(document["scientific"]["provenance"].get("binding", {}))
-    if "categorical_replicates" in document["scientific"]["provenance"].get("binding", {}):
+    provenance = document["scientific"]["provenance"].get("binding", {})
+    if RULE in provenance or VALUES_RULE in provenance:
+        measured = VALUES_RULE in provenance
         source, = sources
         raw = owners[source["source_id"]]
         nodes = [{"id": raw, "kind": "source", "dependencies": [], "parameters": {"table_selection": source["table_selection"]},
                   "version": "original-bytes-1", "content_hash": source["sha256"]}]
         for name, dataset in datasets.items():
-            owners[name] = "summary:" + name
+            owners[name] = ("supplied:" if measured else "summary:") + name
             nodes.append({"id": owners[name], "kind": "transform", "dependencies": [raw],
-                          "parameters": {"operation": "arithmetic_mean_sample_sd_ddof_1"},
-                          "version": "categorical-replicates-1", "content_hash": dataset_hash(dataset)})
+                          "parameters": {"operation": "read_original_categorical_values" if measured else "arithmetic_mean_sample_sd_ddof_1"},
+                          "version": "categorical-values-1" if measured else "categorical-replicates-1", "content_hash": dataset_hash(dataset)})
     elif prepared is None:
         nodes = [{"id": owners[source["source_id"]], "kind": "source", "dependencies": [],
                   "parameters": {"source_sha256": source["sha256"], "table_selection": source["table_selection"]},

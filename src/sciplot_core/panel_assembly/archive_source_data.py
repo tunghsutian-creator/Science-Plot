@@ -2,7 +2,7 @@
 
 import csv
 import json
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -17,6 +17,7 @@ from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.project_lifecycle.project_file_curve_trace import read_curve_trace
 
 from .errors import AssemblyError
+from sciplot_core.plot_document.replicates import VALUES_RULE
 
 FIELDS = ("project_id page_id page_revision pdf_sha256 panel_id panel_label plot_id plot_revision "
           "scientific_hash layer_id series_label sample condition record quantity point_index source_sha256 "
@@ -24,7 +25,7 @@ FIELDS = ("project_id page_id page_revision pdf_sha256 panel_id panel_label plot
           "operation citation_doi notes mark_id display_point_index").split()
 
 
-def _curve_rows(trace: dict, stack: dict | None, interpolated: bool) -> Iterator[dict]:
+def _curve_rows(trace: dict[str, Any], stack: dict[str, Any] | None, interpolated: bool) -> Iterator[dict[str, Any]]:
     tts = trace.get("prepared_tts")
     if tts:
         yield {"record": "supplied_plan", "quantity": tts["role"], "source_sha256": tts["plan"]["sha256"],
@@ -71,7 +72,7 @@ def _curve_rows(trace: dict, stack: dict | None, interpolated: bool) -> Iterator
                    "notes": "Supplied symmetric uncertainty; not inferred to be SD."}
 
 
-def _interpolated_rows(context: dict, projection: dict) -> Iterator[dict]:
+def _interpolated_rows(context: dict[str, Any], projection: dict[str, Any]) -> Iterator[dict[str, Any]]:
     settings = projection["interpolation"]
     operation = json.dumps(settings, ensure_ascii=False)
     common = {**context, "record": "display_coordinate", "mark_id": projection["mark_id"],
@@ -85,7 +86,7 @@ def _interpolated_rows(context: dict, projection: dict) -> Iterator[dict]:
                    "notes": "Display gap; not an observation." if gap else "Display coordinate; not an observation."}
 
 
-def _replicate_rows(evidence: dict, group: dict) -> Iterator[dict]:
+def _replicate_rows(evidence: dict[str, Any], group: dict[str, Any]) -> Iterator[dict[str, Any]]:
     common = {"source_sha256": evidence["sha256"], "sheet": evidence["sheet"], "sample": group["sample"],
               "condition": group["condition"], "quantity": group["quantity"]}
     for observation in group["observations"]:
@@ -101,11 +102,28 @@ def _replicate_rows(evidence: dict, group: dict) -> Iterator[dict]:
                "operation": definition}
 
 
-def _figure_rows(session: Any, owner: Any, document: dict, display_curves: dict) -> Iterator[dict]:
+def _figure_rows(session: Any, owner: Any, document: dict[str, Any], display_curves: dict[str, Any]) -> Iterator[dict[str, Any]]:
     layers = [layer for view in figure_spec(document)["views"] for layer in view["layers"]
               if layer.get("visible", True)]
     if not layers:
         yield {"record": "no_visible_layers"}
+        return
+    if document["scientific"]["provenance"]["managed"].get("rule_id") == VALUES_RULE:
+        root = owner.attachment.root
+        with repository_scope(owner), owner.query_scope(root):
+            evidence = resolve_provenance_value(root, document, "categorical_value_evidence")
+        by_dataset = {item["dataset_id"]: item for item in evidence["members"]}
+        for layer in layers:
+            member = by_dataset[layer["dataset_id"]]
+            for index, cell in enumerate(member["observations"]):
+                value = cell["value"]
+                yield {"layer_id": layer["id"], "series_label": layer["label"], "record": "coordinate",
+                       "quantity": member["quantity"], "point_index": index, "sample": cell["sample"],
+                       "condition": cell["condition"], "source_sha256": evidence["sha256"], "sheet": evidence["sheet"],
+                       "row_0": cell["row_index"], "column_0": cell["column_index"], "source_label": member["quantity"],
+                       "raw_value": value, "mapped_value": value, "plotted_value": value,
+                       "raw_unit": member["unit"], "mapped_unit": member["mapped_unit"], "plotted_unit": member["mapped_unit"],
+                       "notes": "Original missing value; line remains broken." if value is None else ""}
         return
     if document["scientific"]["provenance"]["managed"].get("rule_id") == "categorical_replicates":
         root = owner.attachment.root
@@ -147,8 +165,8 @@ def _figure_rows(session: Any, owner: Any, document: dict, display_curves: dict)
                 yield from _interpolated_rows({**context, "sample": sample}, projection)
 
 
-def _write_csv(path: Path, session: Any, document: dict, page_id: str, selected: dict, digest: str,
-               panel_labels: dict[str, str], display_curves: dict) -> int:
+def _write_csv(path: Path, session: Any, document: dict[str, Any], page_id: str, selected: dict[str, Any], digest: str,
+               panel_labels: dict[str, str], display_curves: dict[str, Any]) -> int:
     count = 0
     with path.open("x", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=FIELDS)
@@ -158,6 +176,7 @@ def _write_csv(path: Path, session: Any, document: dict, page_id: str, selected:
             binding = source["binding"]
             base = {"project_id": session.project_id, "page_revision": document["revision"], "page_id": page_id,
                     "pdf_sha256": digest, "panel_id": panel["id"], "panel_label": panel_labels[panel["id"]]}
+            rows: Iterable[dict[str, Any]]
             if source["kind"] == "archive_asset":
                 doi = binding.get("citation_doi", "")
                 rows = ({"record": "external_asset", "source_sha256": binding["sha256"],
@@ -175,8 +194,8 @@ def _write_csv(path: Path, session: Any, document: dict, page_id: str, selected:
     return count
 
 
-def publish_page(session: Any, document: dict, page_id: str, selected: dict, out: str,
-                 render: Callable[[str, dict], dict]) -> dict:
+def publish_page(session: Any, document: dict[str, Any], page_id: str, selected: dict[str, Any], out: str,
+                 render: Callable[[str, dict[str, Any]], dict[str, Any]]) -> dict[str, Any]:
     destination = Path(out).expanduser().absolute()
     if destination.exists() or destination.is_symlink():
         raise AssemblyError("assembly_output_exists", "Choose a new folder for the PDF and its Source Data.")
@@ -186,7 +205,7 @@ def publish_page(session: Any, document: dict, page_id: str, selected: dict, out
         stage = Path(scratch) / "publication"
         stage.mkdir()
         pdf, data = stage / "Figure.pdf", stage / "Source Data.csv"
-        display_curves = {}
+        display_curves: dict[str, Any] = {}
         result = render(str(pdf), display_curves)
         digest = file_sha256(pdf)
         # Labels in the PDF receipt come from the solved page, including auto

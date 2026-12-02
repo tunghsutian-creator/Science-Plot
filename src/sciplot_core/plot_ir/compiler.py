@@ -38,8 +38,11 @@ def compile_document(document: Any, datasets: dict[str, dict[str, Any]] | None =
         expected_ids.update(node["output"] for node in science["transforms"])
     else:
         expected_ids = {item["dataset_id"] for item in prepared["curves"].values()}
-    if science["provenance"]["managed"].get("rule_id") == "categorical_replicates":
-        expected_ids = {"replicate:" + str(i) for i in range(len(science["mappings"]))}
+    from sciplot_core.plot_document.replicates import CATEGORICAL_OUTPUT_PREFIX
+
+    prefix = CATEGORICAL_OUTPUT_PREFIX.get(science["provenance"]["managed"].get("rule_id"))
+    if prefix is not None:
+        expected_ids = {prefix + str(i) for i in range(len(science["mappings"]))}
     if prepared is not None:
         for layer_id, item in prepared["curves"].items():
             if "y_error" in datasets.get(item["dataset_id"], {}).get("columns", {}):

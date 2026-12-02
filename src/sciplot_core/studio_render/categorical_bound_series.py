@@ -33,7 +33,7 @@ def _ordered(actual: list[str], selected: Any, *, name: str) -> list[str]:
 
 
 def bound_categorical_series(frames: list[StudioSourceFrame], *,
-                             missing_values: str | None = None) -> tuple[list[StudioSeries], dict[str, Any]]:
+                             missing_values: str | None = None, allow_given_gaps: bool = False) -> tuple[list[StudioSeries], dict[str, Any]]:
     if len(frames) != 1:
         raise StudioPreparationBlocked("categorical_source_ambiguous", "An explicit categorical binding selects one original file and table.")
     source = frames[0]
@@ -90,10 +90,10 @@ def bound_categorical_series(frames: list[StudioSourceFrame], *,
     if not set(aliases) <= set(samples) or len(set(aliases.get(sample, sample) for sample in samples)) != len(samples):
         raise StudioPreparationBlocked("invalid_categorical_aliases", "Display aliases must address included original sample IDs and remain unique.")
     if binding["mode"] == "given_values":
-        if missing:
+        if missing and not (allow_given_gaps and missing_values == "exclude"):
             raise StudioPreparationBlocked("incomplete_categorical_given_values", "Given-value point-lines require one provided value for every selected sample/condition/column. Select an explicit complete region; missing values are not invented or interpolated.")
         series = _given_series(records, source=source, samples=samples, conditions=conditions,
-                               fields=fields, value_facts=value_facts, aliases=aliases)
+                               fields=fields, value_facts=value_facts, aliases=aliases, missing=missing)
         kind = CATEGORICAL_POINT_LINE_KIND
     else:
         if missing and missing_values != "exclude":
@@ -137,10 +137,15 @@ def bound_categorical_series(frames: list[StudioSourceFrame], *,
 
 def _given_series(records: list[tuple[str, str, int, float, int]], *, source: StudioSourceFrame,
                   samples: list[str], conditions: list[str], fields: list[dict[str, Any]],
-                  value_facts: list[dict[str, Any]], aliases: dict[str, str]) -> list[StudioSeries]:
+                  value_facts: list[dict[str, Any]], aliases: dict[str, str],
+                  missing: list[dict[str, Any]]) -> list[StudioSeries]:
     grouped: dict[tuple[str, str, int], list[float]] = {}
     for sample, condition, column, value, _ in records:
         grouped.setdefault((sample, condition, column), []).append(value)
+    indices = {field["column_index"]: index for index, field in enumerate(fields)}
+    for cell in missing:
+        key = (cell["sample"], cell["condition"], indices[cell["column_index"]])
+        grouped.setdefault(key, []).append(float("nan"))
     expected = {(sample, condition, column) for sample in samples for condition in conditions for column in range(len(fields))}
     if set(grouped) != expected or any(len(values) != 1 for values in grouped.values()):
         raise StudioPreparationBlocked("categorical_given_values_ambiguous", "Given-value mode requires exactly one original value per sample/condition/selected column; choose repeat statistics explicitly for repeated measurements.")
