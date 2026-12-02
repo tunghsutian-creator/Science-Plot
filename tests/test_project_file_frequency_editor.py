@@ -96,11 +96,13 @@ def test_moved_frequency_editor_and_official_daily_publish_one_exact_report(tmp_
             next_condition = choose_index(dialog.condition, "150")
             if dialog.condition.currentIndex() != next_condition:
                 dialog.condition.setCurrentIndex(next_condition)
-                assert reader_calls[-1] == ("page", 0, 20)
+                assert reader_calls == [("page", 0, 20)] * 2
             assert not archive_opens
             assert dialog.points.count() == 16, dialog.details.toPlainText()
             assert "n = 1" in dialog.details.toPlainText() and digests[0] in dialog.details.toPlainText()
+            before_condition = list(reader_calls)
             dialog.condition.setCurrentIndex(choose_index(dialog.condition, "210"))
+            assert reader_calls == [*before_condition, ("page", 0, 20)] and not archive_opens
             before_point = list(reader_calls)
             dialog.points.setCurrentIndex(choose_index(dialog.points, "6.25"))
             assert reader_calls == before_point and not archive_opens
@@ -202,6 +204,7 @@ def test_moved_frequency_editor_and_official_daily_publish_one_exact_report(tmp_
                 relocated = archive.rename(archive.with_name("externally moved again.sciplot"))
                 with pytest.raises(ValueError, match="当前图或项目已更改"):
                     held.require_current_observation(relocated, project_id, source_token)
+                shutil.copyfile(relocated, archive)  # Same project, revision and bytes, different file identity.
                 dialog.points.setCurrentIndex(2)
                 assert "已更改" in dialog.details.toPlainText() and "515.0" not in dialog.details.toPlainText()
                 click(dialog.terminal)
@@ -209,7 +212,7 @@ def test_moved_frequency_editor_and_official_daily_publish_one_exact_report(tmp_
                 change_condition = (dialog.condition.currentIndex() + 1) % dialog.condition.count()
                 dialog.condition.setCurrentIndex(change_condition)
                 assert dialog.points.count() == 0 and "已更改" in dialog.details.toPlainText()
-                assert not archive_opens and not archive.exists() and relocated.read_bytes() == original_bytes
+                assert not archive_opens and archive.read_bytes() == relocated.read_bytes() == original_bytes
             except Exception as error:
                 errors.append(error)
             finally:
