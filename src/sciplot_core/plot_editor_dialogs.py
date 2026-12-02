@@ -13,6 +13,7 @@ from PyQt6 import QtCore, QtGui, QtWidgets
 
 from sciplot_core.archive_plot_view import export_archive_figure
 from sciplot_core.plot_engine.service import PlotService
+from sciplot_core.plot_editor_frequency import archive_frequency_action
 from sciplot_core.plot_editor_presentation import EDIT_LABELS, edit_value_text, parse_major_ticks
 from sciplot_core.plot_editor_relaxation import archive_relaxation_action
 from sciplot_core.plot_engine.typed_intent import LINE_COLOR, SCALE_DOMAIN
@@ -259,8 +260,16 @@ def archive_export_actions(window: QtWidgets.QMainWindow, plot: Path, status: Qt
 
     update_analysis = archive_relaxation_action(window, plot, current, service=service)
 
+    def publish_frequency() -> str:
+        previous = status.text()
+        plot_data.trigger()
+        return status.text() if status.text() != previous else ""
+
+    update_frequency = archive_frequency_action(window, plot, current, service=service, publish=publish_frequency)
+
     def update_current(summary: dict[str, Any]) -> None:
         update_analysis(summary)
+        update_frequency(summary)
         for action in (*actions[:2], both):
             action.setEnabled(bool(summary))
         available = summary.get("supports_figure_source_data", False)
