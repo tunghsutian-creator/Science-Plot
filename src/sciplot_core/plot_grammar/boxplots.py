@@ -30,4 +30,3 @@ def box_summary(values: list[float]) -> BoxSummary:
     # uses an exclusive upper bound, so the archive artist receives these values.
     within = [value for value in ordered if q1 - twice <= value <= q3 + twice]
     return BoxSummary(ordered[0], q1, median, q3, ordered[-1], within[0], within[-1])
-
