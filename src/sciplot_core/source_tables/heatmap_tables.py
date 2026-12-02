@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
+import math
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
 
 from sciplot_core.source_tables.models import HeatmapTable
 from sciplot_core.source_tables.parsing import (
     coerce_axis_series,
+    coerce_numeric_series,
     drop_fully_empty_columns,
     ensure_header_row_content,
     ensure_minimum_rows,
@@ -146,4 +150,134 @@ def _load_heatmap_matrix(raw: pd.DataFrame) -> HeatmapTable:
     )
 
 
-__all__ = ["load_heatmap_table", "load_heatmap_table_from_frame"]
+def _regular_centers(values: Sequence[float], role: str) -> list[float]:
+    if any(type(value) not in {int, float} or not math.isfinite(value) for value in values):
+        raise ValueError(f"Declare finite numeric {role.upper()} cell centers.")
+    centers = sorted(map(float, values))
+    if len(centers) < 2 or len(set(centers)) != len(centers):
+        raise ValueError(f"Declare at least two distinct {role.upper()} cell centers.")
+    step = (centers[-1] - centers[0]) / (len(centers) - 1)
+    if not math.isfinite(step) or step <= 0 or any(
+        not math.isclose(right - left, step, rel_tol=1e-9)
+        for left, right in zip(centers, centers[1:], strict=False)
+    ):
+        raise ValueError(f"The declared {role.upper()} centers must have a regular spacing.")
+    return centers
+
+
+def load_heatmap_source(
+    path: str | Path, *, source_id: str, sha256: str, table_selection: dict[str, Any],
+    column_indices: dict[str, int], read_path: Path | None = None,
+) -> dict[str, Any]:
+    """Bind physical XYZ columns without inferring roles or projecting a grid.
+
+    Unit and header rows use the existing zero-based source selection. Every
+    selected record survives in the ordinary source dataset.
+    """
+    from sciplot_core.data_mapping.original_tables import read_original_table
+    from sciplot_core.foundation.source_locations import resolve_source_path
+    from sciplot_core.plot_document.validation import validate_wire
+    from sciplot_core.plot_transforms.versions.v1.selection import table_selection_schema
+
+    validate_wire(table_selection, table_selection_schema(), code="heatmap_table_selection")
+    if (set(table_selection) != {"sheet", "header_rows", "unit_row", "data_start_row", "data_end_row"}
+            or table_selection["unit_row"] is None):
+        raise ValueError("Select exact original header and unit rows, sheet, and data bounds for the heatmap.")
+    roles = ("x", "y", "z")
+    if (set(column_indices) != set(roles) or any(type(index) is not int or index < 0 for index in column_indices.values())
+            or len(set(column_indices.values())) != len(roles)):
+        raise ValueError("Bind X, Y and Z to three different zero-based original columns.")
+    original = Path(path).expanduser()
+    sheet = table_selection["sheet"]
+    if original.suffix.casefold() in {".xlsx", ".xls", ".xlsm"}:
+        if not sheet:
+            raise ValueError("Select the exact original heatmap worksheet name.")
+    elif original.suffix.casefold() not in {".csv", ".tsv"} or sheet is not None:
+        raise ValueError("Bind a CSV/TSV without a sheet or an Excel table with the exact worksheet name.")
+    actual = read_path if read_path is not None else resolve_source_path(original, expected_sha256=sha256, source_id=source_id)
+    frame = read_original_table(original, sheet, sha256, read_path=actual)
+    start, end = table_selection["data_start_row"], table_selection["data_end_row"]
+    header_rows, unit_row = table_selection["header_rows"], table_selection["unit_row"]
+    if (not max(*header_rows, unit_row) < start < end <= len(frame)
+            or max(column_indices.values()) >= frame.shape[1]):
+        raise ValueError("Heatmap metadata must precede the nonempty data rows; select bounds within the original table.")
+
+    columns: dict[str, dict[str, Any]] = {}
+    for role in roles:
+        index = column_indices[role]
+        cells = frame.iloc[start:end, index]
+        values: list[float | None] = []
+        for row, raw, number in zip(range(start, end), cells, coerce_numeric_series(cells), strict=True):
+            if role == "z" and not has_content(raw):
+                values.append(None)
+            elif isinstance(raw, bool) or not math.isfinite(number):
+                raise ValueError(f"Expected a finite {role.upper()} value at original row {row}, column {index}.")
+            else:
+                values.append(float(number))
+        columns[role] = {"label": " ".join(normalize_cell(frame.iat[row, index]) for row in header_rows).strip(),
+                         "unit": normalize_cell(frame.iat[unit_row, index]), "values": values}
+
+    return {"id": source_id, "columns": columns, "provenance": {"sources": [{
+        "source_id": source_id, "sha256": sha256, "table_selection": dict(table_selection),
+        "column_indices": dict(column_indices), "rows": list(range(start, end)),
+    }], "transforms": []}}
+
+
+def project_heatmap_grid(
+    x_values: Sequence[float], y_values: Sequence[float],
+    columns: Mapping[str, Sequence[float | None]], *, original_rows: Sequence[int] | None = None,
+) -> dict[str, Any]:
+    """Project declared regular centers and exact cells once, yielding Y rows × X columns.
+
+    When source rows are known, an integer row beside a null Z is an explicit
+    null observation; a null source row is an unobserved grid combination.
+    """
+    axes = {"x": _regular_centers(x_values, "x"), "y": _regular_centers(y_values, "y")}
+    roles = ("x", "y", "z")
+    if set(columns) != set(roles) or len({len(values) for values in columns.values()}) != 1:
+        raise ValueError("A heatmap grid requires equal-length X, Y and Z arrays.")
+    if original_rows is not None and (
+        len(original_rows) != len(columns["x"]) or any(type(row) is not int or row < 0 for row in original_rows)
+        or list(original_rows) != sorted(set(original_rows))
+    ):
+        raise ValueError("Heatmap source row references must match the original ordered arrays.")
+    allowed_x, allowed_y = set(axes["x"]), set(axes["y"])
+    seen_x: set[float] = set()
+    seen_y: set[float] = set()
+    points: dict[tuple[float, float], tuple[int, float | None]] = {}
+    location = "original row" if original_rows is not None else "dataset row"
+    z_min: float | None = None
+    z_max: float | None = None
+    for index, (x, y, z) in enumerate(zip(*(columns[role] for role in roles), strict=True)):
+        row = index if original_rows is None else original_rows[index]
+        if isinstance(x, bool) or isinstance(y, bool) or x not in allowed_x or y not in allowed_y or x is None or y is None:
+            raise ValueError(f"{location.capitalize()} {row} does not match the declared X/Y centers.")
+        if (x, y) in points:
+            earlier = points[x, y][0]
+            raise ValueError(f"Duplicate X/Y pair at {location}s {earlier} and {row}; resolve repeats explicitly.")
+        if z is not None:
+            if isinstance(z, bool) or not math.isfinite(z):
+                raise ValueError(f"Expected a finite Z value at {location} {row}.")
+            z_min = z if z_min is None else min(z_min, z)
+            z_max = z if z_max is None else max(z_max, z)
+        points[x, y] = (row, z)
+        seen_x.add(x)
+        seen_y.add(y)
+    for role, seen in (("x", seen_x), ("y", seen_y)):
+        if missing := set(axes[role]) - seen:
+            raise ValueError(f"No original row records {role.upper()} center {min(missing):g}; whole axis positions cannot be inferred.")
+    if z_min is None:
+        raise ValueError("At least one original Z value must be finite.")
+    grid: list[list[float | None]] = []
+    rows: list[list[int | None]] = []
+    for y in axes["y"]:
+        pairs = [points.get((x, y), (None, None)) for x in axes["x"]]
+        if original_rows is not None:
+            rows.append([row for row, _ in pairs])
+        grid.append([value for _, value in pairs])
+    return {"x_values": axes["x"], "y_values": axes["y"], "z_values": grid,
+            "grid_shape": [len(axes["y"]), len(axes["x"])], "z_data_min": z_min, "z_data_max": z_max,
+            **({"source_rows": rows} if original_rows is not None else {})}
+
+
+__all__ = ["load_heatmap_table", "load_heatmap_table_from_frame", "load_heatmap_source", "project_heatmap_grid"]
