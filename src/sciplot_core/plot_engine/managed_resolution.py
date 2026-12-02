@@ -14,7 +14,7 @@ from sciplot_core.project_lifecycle.errors import EngineError
 from .managed_sources import load_sources
 from .managed_state import require_inputs, scientific_binding
 from .storage import digest, persist, read, write
-from sciplot_core.project_lifecycle.context import exists, json_members
+from sciplot_core.project_lifecycle.context import exists
 
 
 def resolve_science(root: Path, document: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -32,13 +32,17 @@ def resolve_science(root: Path, document: dict[str, Any]) -> tuple[dict[str, Any
         canonical = intern_document(root, seal_document(document))
         return canonical, {"executed": [], "reused": [], "graph": dependency_graph(canonical, datasets)}
     registry = {name: ExternalExecutor.from_dict(value) for name, value in marker.get("executors", {}).items()}
-    cache = {}
     cache_root = root / "transform-cache"
-    for path in json_members(cache_root, "*.result.json"):
+
+    def read_cached_result(key: str) -> dict[str, Any] | None:
+        path = cache_root / (key + ".result.json")
+        if not exists(path):
+            return None
         record = read(path)
-        if record["sha256"] != digest(record["dataset"]):
+        dataset = record.get("dataset")
+        if record.get("key") != key or not isinstance(dataset, dict) or record.get("sha256") != digest(dataset):
             raise EngineError("managed_transform_cache_corrupt", "Persisted scientific output no longer matches its content identity.")
-        cache[record["key"]] = record["dataset"]
+        return dataset
 
     def before_execute(node: dict[str, Any], key: str) -> None:
         # An external process may have finished before its response was durably
@@ -59,7 +63,7 @@ def resolve_science(root: Path, document: dict[str, Any]) -> tuple[dict[str, Any
     from sciplot_core.host_grants import execution_context
 
     with execution_context(document["scientific"]["data_sources"]):
-        result = resolve_transforms(document, load_sources(document, marker["rule_id"]), cache=cache,
+        result = resolve_transforms(document, load_sources(document, marker["rule_id"]), read_cached_result=read_cached_result,
                                     external_executors=registry, before_execute=before_execute, on_result=on_result)
     from sciplot_core.plot_grammar.current_view import is_current_view, resolve_current_view
     from sciplot_core.plot_ir.figure_document import figure_spec, is_figure, store_spec

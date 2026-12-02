@@ -38,9 +38,11 @@ def execute_node(node: Any, inputs: dict[str, dict[str, Any]], *,
 
 def resolve_transforms(document: Any, datasets: dict[str, dict[str, Any]], *,
                        cache: dict[str, dict[str, Any]] | None = None,
+                       read_cached_result: Callable[[str], dict[str, Any] | None] | None = None,
                        external_executors: dict[str, ExternalExecutor] | None = None,
                        before_execute: Callable[[dict[str, Any], str], None] | None = None,
                        on_result: Callable[[str, dict[str, Any]], None] | None = None) -> dict[str, Any]:
+    """Resolve the graph; a durable cache reader sees only selected execution keys."""
     document = validate_document(document)
     sources = document["scientific"]["data_sources"]
     source_ids = [source["source_id"] for source in sources]
@@ -72,6 +74,8 @@ def resolve_transforms(document: Any, datasets: dict[str, dict[str, Any]], *,
         input_hashes = [dataset_hash(values[name]) for name in node["inputs"]]
         key = digest({"node": node, "inputs": input_hashes})
         candidate = saved.get(key)
+        if candidate is None and read_cached_result is not None:
+            candidate = read_cached_result(key)
         if candidate is not None:
             candidate = validate_dataset(candidate)
             history = candidate["provenance"]["transforms"]
@@ -88,10 +92,10 @@ def resolve_transforms(document: Any, datasets: dict[str, dict[str, Any]], *,
                 before_execute(deepcopy(node), key)
             candidate, actual = execute_node(node, values, external_executors=external_executors)
             assert actual == key
-            saved[key] = candidate
             if on_result is not None:
                 on_result(key, deepcopy(candidate))
             executed.append(node["id"])
+        saved[key] = candidate
         values[node["output"]] = candidate
         records.append({"node_id": node["id"], "status": "complete", "determinism": node["determinism"],
                         "cache_key": key, "output_dataset": node["output"], "content_hash": dataset_hash(candidate),
