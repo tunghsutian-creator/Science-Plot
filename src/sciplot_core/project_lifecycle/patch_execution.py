@@ -11,6 +11,7 @@ from sciplot_core.plot_engine.backend import PlotBackend
 from sciplot_core.plot_engine.current import require_current
 from sciplot_core.plot_engine.export_status import cached_export
 from sciplot_core.plot_engine.peak_intent import PEAK_EDIT
+from sciplot_core.plot_engine.scalar_color import SCALAR_COLOR_RANGE
 
 from .context import digest, exists, load_head, persist, read, transaction_path, validate_saved_command
 from .contracts import RevisionToken
@@ -28,6 +29,9 @@ def execute_patch(root: Path, request: RequestInput, backend: PlotBackend,
     anchored = any(change["property"] == PEAK_EDIT for change in request["changes"])
     if anchored and (comparison is None or "peak_review_id" not in comparison):
         raise EngineError("plot_intent_peak_archive_required", "Use the standalone observed peak review before publishing an annotation.")
+    if (any(change["property"] == SCALAR_COLOR_RANGE for change in request["changes"])
+            and (comparison is None or "operation_id" not in comparison)):
+        raise EngineError("plot_intent_scalar_color_archive_required", "Use the reviewed standalone scalar edit.")
     saved = transaction_path(root, request["idempotency_key"])
     if exists(saved):
         from sciplot_core.project_lifecycle.publication_repair import prepare_saved

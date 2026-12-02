@@ -20,6 +20,7 @@ from sciplot_core.plot_ir.figure_document import figure_spec, is_figure
 from sciplot_core.project_lifecycle.errors import EngineError
 from .figure_updates import current_edit_value, patch_capabilities
 from .peak_intent import PEAK_EDIT, peak_edit_schema
+from .scalar_color import SCALAR_COLOR_RANGE, require_scalar_color_range, scalar_color_marks
 from .measured_curve_style import (
     CURVE_STYLE_FIELDS, CurveStyle, LINE_COLOR as LINE_COLOR, LINE_WIDTH as LINE_WIDTH,
     LINE_STYLE_PROPERTIES as LINE_STYLE_PROPERTIES, POINT_COLOR as POINT_COLOR,
@@ -61,7 +62,7 @@ def viewport_domain_schema() -> dict[str, Any]:
 def intent_schema(*, standalone: bool = True) -> dict[str, Any]:
     """Closed request used identically by the service, RPC, CLI, and MCP."""
     properties = [prop for prop in EDIT_KINDS if standalone or prop != POINT_COLOR]
-    fields = {"property": {"enum": [*properties, *([SCALE_DOMAIN, PEAK_EDIT] if standalone else [])]}, "target_id": IDENTIFIER,
+    fields = {"property": {"enum": [*properties, *([SCALE_DOMAIN, PEAK_EDIT, SCALAR_COLOR_RANGE] if standalone else [])]}, "target_id": IDENTIFIER,
               "target_label": {"type": "string", "minLength": 1, "maxLength": 4096}, "value": {}}
     required = ["mode", "plot_id", "base_revision", "idempotency_key"]
     request = closed({
@@ -81,6 +82,7 @@ def intent_schema(*, standalone: bool = True) -> dict[str, Any]:
     if standalone:
         values[SCALE_DOMAIN] = viewport_domain_schema()
         values[PEAK_EDIT] = peak_edit_schema()
+        values[SCALAR_COLOR_RANGE] = PAIR
     field_values = [
         *([{"if": {"properties": {"property": {"const": POINT_COLOR}}},
             "then": {"properties": {"value": COLOR}}}] if standalone else []),
@@ -92,7 +94,8 @@ def intent_schema(*, standalone: bool = True) -> dict[str, Any]:
     if standalone:
         request["properties"]["edits"] = {
             "type": "array", "minItems": 2, "maxItems": 100,
-            "items": {**closed(fields, ["property", "value"]), "allOf": field_values},
+            "items": {**closed({**fields, "property": {"enum": [*properties, SCALE_DOMAIN, PEAK_EDIT]}},
+                                ["property", "value"]), "allOf": field_values},
         }
         from .contracts import native_review_schema
 
@@ -120,7 +123,7 @@ def validate_intent(request: Any, *, standalone: bool = False) -> dict[str, Any]
                               action="choose_target", allowed=["target_id", "target_label"])
         if edit["property"] == PEAK_EDIT and "edits" in request:
             raise EngineError("plot_intent_peak_batch", "Review one observed peak annotation edit at a time.")
-        if edit["property"] in (PEAK_EDIT, SCALE_DOMAIN, DISPLAY_LABEL, *POINT_STYLE_PROPERTIES) and "target_id" not in edit:
+        if edit["property"] in (PEAK_EDIT, SCALE_DOMAIN, SCALAR_COLOR_RANGE, DISPLAY_LABEL, *POINT_STYLE_PROPERTIES) and "target_id" not in edit:
             raise EngineError("plot_intent_target_required", "Choose the stable target ID shown in the current figure.",
                               action="choose_target", allowed=["target_id"])
     return deepcopy(request)
@@ -132,7 +135,7 @@ def intent_edits(request: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def compile_intent(document: dict[str, Any], request: dict[str, Any], *,
-                   reviewed_ftir_stack: bool = False) -> tuple[PatchRequest, dict[str, Any]]:
+                   reviewed_ftir_stack: bool = False, reviewed_scalar_color: bool = False) -> tuple[PatchRequest, dict[str, Any]]:
     """Resolve against one frozen revision and validate through the existing editor."""
     if document.get("plot_type") != "ManagedPlot" or not is_figure(document):
         raise EngineError("plot_intent_v2_required", "This edit requires a managed FigureSpec v2 plot.",
@@ -152,6 +155,8 @@ def compile_intent(document: dict[str, Any], request: dict[str, Any], *,
     entries = intent_edits(request)
     if any(edit["property"] == PEAK_EDIT for edit in entries):
         raise EngineError("plot_intent_peak_archive_required", "An observed peak edit requires its reviewed standalone project owner.")
+    if any(edit["property"] == SCALAR_COLOR_RANGE for edit in entries) and not reviewed_scalar_color:
+        raise EngineError("plot_intent_scalar_color_archive_required", "Use the reviewed standalone scalar edit.")
     styles = (supported_curve_styles(document, spec, include_ftir_stack=reviewed_ftir_stack)
               if any(edit["property"] in CURVE_STYLE_FIELDS for edit in entries) else {})
     for edit in entries:
@@ -185,11 +190,15 @@ def compile_intent(document: dict[str, Any], request: dict[str, Any], *,
 def _compile_edit(document: dict[str, Any], spec: dict[str, Any],
                   request: dict[str, Any], styles: dict[str, dict[str, CurveStyle]]) -> tuple[dict[str, Any], dict[str, Any]]:
     prop = request["property"]
-    kind = "scale" if prop == SCALE_DOMAIN else EDIT_KINDS[prop]
+    kind = "scale" if prop == SCALE_DOMAIN else "mark" if prop == SCALAR_COLOR_RANGE else EDIT_KINDS[prop]
     objects = document["presentation"]["objects"]
     if prop == SCALE_DOMAIN:
         contexts = viewport_targets(spec)
         candidates = list(contexts)
+    elif prop == SCALAR_COLOR_RANGE:
+        marks = scalar_color_marks(document, spec)
+        candidates = list(marks)
+        contexts = {identifier: {"layer_id": layer["id"]} for identifier, (layer, _) in marks.items()}
     elif prop in CURVE_STYLE_FIELDS:
         candidates = [target for target, props in styles.items() if prop in props]
         contexts = {target: {"view_id": styles[target][prop].view_id, "mark_id": styles[target][prop].mark["id"]}
@@ -229,6 +238,11 @@ def _compile_edit(document: dict[str, Any], spec: dict[str, Any],
         before = current_edit_value(spec, target, prop)
         target_context = contexts[target]
         risk = "scientific"  # The generic patch still requires this explicit intent.
+    elif prop == SCALAR_COLOR_RANGE:
+        before = marks[target][1]["color_range"]
+        after = patch_value = require_scalar_color_range(after)
+        target_context = contexts[target]
+        risk = "presentation"
     elif prop in CURVE_STYLE_FIELDS:
         current = styles[target][prop]
         mark = current.mark

@@ -10,6 +10,7 @@ from sciplot_core.plot_document import DocumentError
 from sciplot_core.plot_document.ftir_stack import ftir_stack_layers
 from sciplot_core.plot_engine.contracts import archive_intent_lookup_request, validate_resume
 from sciplot_core.plot_engine.peak_intent import PEAK_EDIT
+from sciplot_core.plot_engine.scalar_color import SCALAR_COLOR_RANGE
 from sciplot_core.plot_engine.typed_intent import LINE_STYLE_PROPERTIES, SCALE_DOMAIN, compile_intent, intent_edits, validate_intent
 from sciplot_core.plot_ir.figure_document import figure_spec
 from sciplot_core.project_store.errors import ProjectConflict
@@ -151,9 +152,12 @@ def _typed_native_preview(service: "ProjectApplication", owner: AttachedProjectR
         ticket = store_native_review(stage, {"scope": _typed_review_scope(session, apply),
                                              "review": proof, "patch_digest": patch.digest,
                                              "assets": native["assets"]})
-    clipped = ({"clipped_geometry": [warning for warning in ir["layout_qa"]["soft"]
+    details: dict[str, Any] = ({"clipped_geometry": [warning for warning in ir["layout_qa"]["soft"]
                                     if warning["code"] == "geometry_outside_current_domain"]} if viewport else {})
-    return {"status": "needs_review", "changes": changes, **clipped,
+    if apply.get("property") == SCALAR_COLOR_RANGE:
+        grid = ir["scalar_grids"][apply["target_id"]]
+        details["colorbar"] = {"label": grid["z_label"], "unit": grid["z_unit"], "range": grid["color_range"]}
+    return {"status": "needs_review", "changes": changes, **details,
             "preview": native["preview"], "review": {**proof, "review_id": ticket}}
 
 
@@ -188,9 +192,12 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
     request = validate_intent(request, standalone=True)
     viewport = any(edit["property"] == SCALE_DOMAIN for edit in intent_edits(request))
     peak = request.get("property") == PEAK_EDIT
+    scalar_color = request.get("property") == SCALAR_COLOR_RANGE
     possible_stack_style = any(edit["property"] in LINE_STYLE_PROPERTIES for edit in intent_edits(request))
     addressed_request = request.copy()
     expected_project_id, expected_revision = _edit_guards(request)
+    if scalar_color and (expected_project_id is None or expected_revision is None):
+        raise EngineError("plot_intent_scalar_color_project_required", "Choose the exact current project and full figure revision token.")
     if peak and (expected_project_id is None or expected_revision is None):
         raise EngineError("plot_intent_peak_project_required", "Choose the exact current project and full figure revision token.")
     if not peak and any(edit["property"] not in PROJECT_FILE_EDIT_PROPERTIES for edit in intent_edits(request)):
@@ -209,7 +216,8 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
         _require_project(session, expected_project_id)
         owner, before = saved_project_file_figure(session, request["plot_id"], exact_plot_id=True)
         stack_style = possible_stack_style and bool(ftir_stack_layers(before, figure_spec(before)))
-        reviewed = viewport or peak or stack_style
+        reviewed = viewport or peak or stack_style or scalar_color
+        intent_options = {"reviewed_ftir_stack": True} if stack_style else {"reviewed_scalar_color": True} if scalar_color else {}
         _require_review_request(addressed_request, peak=peak, reviewed=reviewed)
         locator = {"project_file": str(session.path), "project_id": session.project_id,
                    "plot_id": before["plot_id"], "idempotency_key": request["idempotency_key"]}
@@ -239,10 +247,8 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
             if peak:
                 patch = peak_patch(session, owner, before, request)
                 plan = {"kind": "sciplot_plot_intent_plan", "version": 1, "property": PEAK_EDIT, "target_id": request["target_id"]}
-            elif stack_style:
-                patch, plan = compile_intent(before, request, reviewed_ftir_stack=True)
             else:
-                patch, plan = compile_intent(before, request)
+                patch, plan = compile_intent(before, request, **intent_options)
             apply = {**request, "mode": "apply", "expected_project_id": session.project_id,
                      "expected_revision": current_revision.to_payload()}
             if reviewed:
@@ -273,8 +279,7 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
                                   "This unfinished edit has no retained native review. Review it again.", action="review_again")
             stage, record = approved.enter_context(hold_native_review(ticket))
             proof = {key: value for key, value in submitted.items() if key != "review_id"}
-            prepared, _ = (compile_intent(before, request, reviewed_ftir_stack=True)
-                           if stack_style else compile_intent(before, request))
+            prepared, _ = compile_intent(before, request, **intent_options)
             if (record["scope"] != _typed_review_scope(session, addressed_request)
                     or record["review"] != proof or record["patch_digest"] != prepared.digest):
                 raise EngineError("project_file_native_review_changed",
