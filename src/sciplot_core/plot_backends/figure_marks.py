@@ -4,7 +4,7 @@ from typing import Any
 
 from sciplot_core.plot_backends.native_primitives import dataset_name, display_dataset_name, native_name, number_unit, _text
 from sciplot_core.style_values import marker_transparency, normalize_line_style
-from sciplot_core.plot_grammar.mark_geometry import data_coordinates, error_caps, fraction as fraction, mark_data_geometry
+from sciplot_core.plot_grammar.mark_geometry import data_coordinates, error_caps, fraction as fraction, mark_data_geometry, polygon_borders
 
 
 def graph_path(view_id: str) -> str:
@@ -40,8 +40,7 @@ def mark_geometry(ir: dict[str, Any], view: dict[str, Any], layer: dict[str, Any
             if kind == "bar" and mark["style"].get("baseline_border_visible") is False and mark["style"]["border_width_pt"] > 0:
                 # Separate three-sided outlines preserve the absence of a baseline
                 # stroke. Put them before the fill for native reverse paint order.
-                for a, b in ((0, 3), (1, 2), (3, 2)):
-                    (x1, y1), (x2, y2) = item.points[a], item.points[b]
+                for (x1, y1), (x2, y2) in polygon_borders(item.points, mark):
                     result.append({"xPos": [x1], "yPos": [y1], "xPos2": [x2], "yPos2": [y2]})
             result.append({"xPos": [x for x, _ in item.points], "yPos": [y for _, y in item.points]})
         elif kind == "errorbar":

@@ -8,8 +8,11 @@ from weakref import ref
 
 from sciplot_core.plot_backends.figure_marks import coordinates, fraction
 from sciplot_core.plot_backends.figure_plan import drawing_plan
-from sciplot_core.plot_grammar.mark_geometry import Geometry, Point, band_appearance, mark_data_geometry, visible_mark
+from sciplot_core.plot_grammar.mark_geometry import Geometry, Point, mark_data_geometry, polygon_appearance, visible_mark
 from sciplot_core.rendering_contract.registry import CURRENT_HOUSE_CONTRACT_ID
+
+
+_PATH_MARKS = {"line", "bar", "band", "errorbar"}
 
 
 def native_publication_qa(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
@@ -65,7 +68,7 @@ def native_publication_qa(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
     scales = {scale["id"]: scale for scale in ir["scales"]}
     points = []
     panels = {panel["view_id"]: panel for panel in ir["layout"].get("panels", ())}
-    uncertainty: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {}
+    drawn_marks: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {}
     current = ir.get("rendering_contract", {}).get("contract_id") == CURRENT_HOUSE_CONTRACT_ID
     for view in ir["views"]:
         panel = panels[view["id"]]
@@ -73,16 +76,23 @@ def native_publication_qa(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
         for layer in view["layers"]:
             if not layer.get("visible", True):
                 continue
-            marks = [mark for mark in layer["marks"] if mark["type"] in {"band", "errorbar"}] if current else []
+            marks = [mark for mark in layer["marks"] if mark["type"] in _PATH_MARKS] if current else []
             if marks:
-                uncertainty.update({mark["id"]: (layer, mark) for mark in marks if visible_mark(mark["type"], mark["style"])})
-                if all(mark["type"] in {"band", "errorbar"} for mark in layer["marks"]):
-                    continue  # A center channel is not a drawn point by itself.
-            for x, y in _displayed_vertices(ir, layer):
+                drawn_marks.update({mark["id"]: (layer, mark) for mark in marks if visible_mark(mark["type"], mark["style"])})
+                if len(marks) == len(layer["marks"]):
+                    continue  # A paired source coordinate is not a separate point.
+                # Any remaining point marks use their actual source centers,
+                # not the line's interpolated display vertices.
+                paired = coordinates(ir, layer)
+                vertices = zip(paired["x"], paired["y"], strict=True)
+            else:
+                vertices = _displayed_vertices(ir, layer)
+            for x, y in vertices:
                 if x is not None and y is not None:
                     points.append({"view_id": view["id"], "x_mm": x0 + fraction(x, scales[layer["x_scale"]]) * width,
                                    "y_mm": y0 + (1 - fraction(y, scales[layer["y_scale"]])) * height})
-    geometry = _native_uncertainty_geometry(nodes, scales, panels, uncertainty)
+    geometry = (_native_mark_geometry(ir, nodes, scales, panels, drawn_marks)
+                if any(item["role"] in {"annotation", "legend"} for item in observations) else {})
     result: dict[str, Any] = check(ir["layout"], observations, expected_text_ids=expected_ids, data_points=points,
                                    **({"data_geometry": geometry} if geometry else {}))
     result["observations"] = observations
@@ -91,32 +101,47 @@ def native_publication_qa(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
     return result
 
 
-def _native_uncertainty_geometry(nodes: list[dict[str, Any]], scales: dict[str, Any], panels: dict[str, Any],
-                                 uncertainty: dict[str, tuple[dict[str, Any], dict[str, Any]]]) -> dict[str, list[Geometry]]:
-    """Use the actual lowered native operands, including cap scale and width."""
+def _native_mark_geometry(ir: dict[str, Any], nodes: list[dict[str, Any]], scales: dict[str, Any],
+                          panels: dict[str, Any], drawn_marks: dict[str, tuple[dict[str, Any], dict[str, Any]]],
+                          ) -> dict[str, list[Geometry]]:
+    """Project lowered shapes and exact native XY operand runs, never the raw centers alone."""
     result: dict[str, list[Geometry]] = {}
-    for node in nodes if uncertainty else ():
+    for node in nodes if drawn_marks else ():
         identity = node.get("semantic_id")
-        if identity not in uncertainty:
+        if identity not in drawn_marks:
             continue
-        layer, mark = uncertainty[identity]
+        layer, mark = drawn_marks[identity]
         view = node["view_id"]
         px, py, width, height = panels[view]["plot_mm"]
         settings = node["settings"]
-        points: tuple[Point, ...]
-        if mark["type"] == "errorbar":
-            kind = "path"
-            points = ((settings["xPos"][0], settings["yPos"][0]), (settings["xPos2"][0], settings["yPos2"][0]))
+        x_scale, y_scale = scales[layer["x_scale"]], scales[layer["y_scale"]]
+
+        if node["type"] == "xy":
+            # Native XY references the sealed display arrays, or original paired
+            # arrays when there is no display-only transformation.
+            columns = ir["datasets"][layer["dataset_id"]]["columns"]
+            paired = {role: columns[layer["mappings"][role]]["values"] for role in ("x", "y")}
+            display = ir.get("display_curves", {}).get(identity, {}).get("curve")
+            parts = mark_data_geometry(paired, mark, display=display)
+        elif node["type"] == "line":
+            points: tuple[Point, ...] = (
+                (settings["xPos"][0], settings["yPos"][0]), (settings["xPos2"][0], settings["yPos2"][0]))
+            parts = [Geometry("path", points, identity)]
         else:
-            kind = "polygon"
+            if settings["Fill/transparency"] == 100 and settings["Line/hide"]:
+                continue  # A transparent bar's native polygon has no drawn border.
             points = tuple(zip(settings["xPos"], settings["yPos"], strict=True))
-        if settings["positioning"] == "axes":
-            x_scale, y_scale = scales[layer["x_scale"]], scales[layer["y_scale"]]
-            points = tuple((fraction(x, x_scale), fraction(y, y_scale)) for x, y in points)
-        physical = tuple((px + x * width, py + (1 - y) * height) for x, y in points)
-        result.setdefault(view, []).append(
-            band_appearance(physical, mark) if kind == "polygon" else Geometry(kind, physical, identity))
+            parts = polygon_appearance(points, mark)
+
+        for part in parts:
+            if settings.get("positioning") == "relative":
+                physical = tuple((px + x * width, py + (1 - y) * height) for x, y in part.points)
+            else:
+                physical = tuple((px + fraction(x, x_scale) * width, py + (1 - fraction(y, y_scale)) * height)
+                                 for x, y in part.points)
+            result.setdefault(view, []).append(Geometry(part.kind, physical, identity))
     return result
+
 
 def _displayed_vertices(ir: dict[str, Any], layer: dict[str, Any]) -> Iterator[tuple[Any, Any]]:
     """Text collision checks consume the exact line arrays used by native lowering."""

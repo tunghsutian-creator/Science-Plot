@@ -9,8 +9,11 @@ from sciplot_core.style_values import marker_transparency
 from .domain_values import CURRENT_VIEW_V2
 from .house import StyleResolver, require_legacy_semantics
 from .mark_geometry import (
-    Geometry, Point, band_appearance, error_caps, fraction, geometry_intersects_box, layer_geometry, visible_mark,
+    Geometry, Point, error_caps, fraction, geometry_intersects_box, layer_geometry, polygon_appearance, visible_mark,
 )
+
+
+_FOOTPRINT_MARKS = {"bar", "band", "errorbar"}
 
 
 def resolve_house_legends(spec: dict[str, Any], guides: list[dict[str, Any]], datasets: dict[str, Any],
@@ -38,12 +41,15 @@ def resolve_house_legends(spec: dict[str, Any], guides: list[dict[str, Any]], da
                 guide["location"] = "bottom-right"
                 continue
             current = resolver.current and spec.get("domain_semantics") == CURRENT_VIEW_V2
-            if current and any(mark["type"] in {"band", "errorbar"} and visible_mark(mark["type"], mark["style"])
-                    for layer in view["layers"] if layer.get("visible", True) for mark in layer["marks"]):
-                # An uncertainty overlay stays an obstacle even when omitted
-                # from the key. Use the active guide's own corner budget.
-                guide["location"] = _uncertainty_corner(guide, view, scales, layout, geometry)
-                resolver.trace[f"{guide['id']}:inside_best"] = {"geometry_policy": "uncertainty_paths_v1",
+            footprint_types = {mark["type"] for layer in view["layers"] if layer.get("visible", True)
+                               for mark in layer["marks"] if mark["type"] in _FOOTPRINT_MARKS
+                               and visible_mark(mark["type"], mark["style"])} if current else set()
+            if footprint_types:
+                # A drawn area stays an obstacle even when omitted from the
+                # key. Use the active guide's own corner budget.
+                guide["location"] = _occupied_corner(guide, view, scales, layout, geometry)
+                resolver.trace[f"{guide['id']}:inside_best"] = {"geometry_policy": "mark_footprints_v1"
+                    if "bar" in footprint_types else "uncertainty_paths_v1",
                     "rendering_contract": resolver.binding}
                 continue
             if any((layer["x_scale"], layer["y_scale"]) != (selected[0]["x_scale"], selected[0]["y_scale"])
@@ -79,14 +85,14 @@ def resolve_house_legends(spec: dict[str, Any], guides: list[dict[str, Any]], da
                                  "lower_right": "bottom-right", "lower_left": "bottom-left"}[placement["position"]]
 
 
-def _uncertainty_corner(guide: dict[str, Any], view: dict[str, Any], scales: dict[str, Any],
-                        layout: dict[str, Any], geometry: dict[str, list[Geometry]]) -> str:
+def _occupied_corner(guide: dict[str, Any], view: dict[str, Any], scales: dict[str, Any],
+                     layout: dict[str, Any], geometry: dict[str, list[Geometry]]) -> str:
     px, py, width, height = next(panel["plot_mm"] for panel in layout["panels"] if panel["view_id"] == view["id"])
     occupied: list[Geometry] = []
     for layer in view["layers"]:
         if not layer.get("visible", True):
             continue
-        marks = {mark["id"]: mark for mark in layer["marks"] if mark["type"] in {"line", "point", "errorbar", "band"}
+        marks = {mark["id"]: mark for mark in layer["marks"] if mark["type"] in _FOOTPRINT_MARKS | {"line", "point"}
                  and visible_mark(mark["type"], mark["style"])}
         x_scale, y_scale = scales[layer["x_scale"]], scales[layer["y_scale"]]
         for item in geometry[layer["id"]]:
@@ -94,7 +100,10 @@ def _uncertainty_corner(guide: dict[str, Any], view: dict[str, Any], scales: dic
             if mark is None or (mark["type"] == "point" and item.run_index % mark["style"]["marker_thin_factor"]):
                 continue
             points = tuple((fraction(x, x_scale), fraction(y, y_scale)) for x, y in item.points)
-            occupied.append(band_appearance(points, mark) if mark["type"] == "band" else Geometry(item.kind, points))
+            if item.kind == "polygon":
+                occupied.extend(polygon_appearance(points, mark))
+            else:
+                occupied.append(Geometry(item.kind, points))
             if mark["type"] == "errorbar":
                 occupied.extend(Geometry("path", cap) for cap in error_caps(points, mark["style"]["cap_width_pt"], width))
 

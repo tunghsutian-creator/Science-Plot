@@ -51,15 +51,22 @@ def error_caps(points: tuple[Point, ...], cap_width_pt: float, plot_width_mm: fl
     return tuple(((x - half_cap, y), (x + half_cap, y)) for x, y in points)
 
 
-def band_appearance(points: tuple[Point, ...], mark: dict[str, Any]) -> Geometry:
+def polygon_borders(points: tuple[Point, ...], mark: dict[str, Any]) -> tuple[tuple[Point, ...], ...]:
+    if mark["type"] == "bar" and mark["style"].get("baseline_border_visible") is False:
+        # Keep the lowered native draw order, excluding the baseline edge.
+        return tuple((points[left], points[right]) for left, right in ((0, 3), (1, 2), (3, 2)))
+    return ((*points, points[0]),)
+
+
+def polygon_appearance(points: tuple[Point, ...], mark: dict[str, Any]) -> list[Geometry]:
     if round((1 - mark["style"]["fill_opacity"]) * 100) < 100:
-        return Geometry("polygon", points, mark["id"])
-    return Geometry("path", (*points, points[0]), mark["id"])
+        return [Geometry("polygon", points, mark["id"])]
+    return [Geometry("path", border, mark["id"]) for border in polygon_borders(points, mark)]
 
 
 def visible_mark(kind: str, style: dict[str, Any]) -> bool:
     """Ignore fully transparent drawings, not hidden original observations."""
-    if kind == "band":
+    if kind in {"band", "bar"}:
         return round((1 - style["fill_opacity"]) * 100) < 100 or style["border_width_pt"] > 0
     if kind == "point":
         return style["marker"] != "none" and marker_transparency(style["marker_opacity"]) < 100
@@ -106,7 +113,7 @@ def mark_data_geometry(data: dict[str, list[Any]], mark: dict[str, Any], *,
                 continue
             if kind == "bar":
                 half, baseline = mark["width_data"] / 2, mark["baseline"]
-                result.append(Geometry("polygon", ((x-half, baseline), (x+half, baseline), (x+half, y), (x-half, y))))
+                result.append(Geometry("polygon", ((x-half, baseline), (x+half, baseline), (x+half, y), (x-half, y)), mark.get("id")))
             elif kind == "errorbar":
                 low, high = data["y_low"][index], data["y_high"][index]
                 if low is not None and high is not None:
@@ -155,13 +162,12 @@ def geometry_intersects_box(item: Geometry, box: list[float]) -> bool:
     points = item.points
     if any(x0 <= x <= x1 and y0 <= y <= y1 for x, y in points):
         return True
-    edges = list(zip(points, points[1:], strict=False))
-    if item.kind == "polygon":
-        edges.append((points[-1], points[0]))
-    if any(clip_segment(a, b, box) is not None for a, b in edges):
+    if any(clip_segment(a, b, box) is not None for a, b in zip(points, points[1:], strict=False)):
         return True
-    return item.kind == "polygon" and any(_in_polygon(point, points) for point in
-        ((x0, y0), (x0, y1), (x1, y0), (x1, y1)))
+    return item.kind == "polygon" and (
+        clip_segment(points[-1], points[0], box) is not None or any(_in_polygon(point, points) for point in
+            ((x0, y0), (x0, y1), (x1, y0), (x1, y1)))
+    )
 
 
 def window_intersects(item: Geometry, x_scale: dict[str, Any], y_scale: dict[str, Any]) -> bool:
