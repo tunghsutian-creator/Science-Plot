@@ -9,8 +9,7 @@ from typing import TYPE_CHECKING
 from distribution.macos.welcome import FIRST_FIGURE_CSV
 
 if TYPE_CHECKING:
-    from distribution.macos.first_figure import FirstFigure
-    from distribution.macos.mcp_probe import ToolCall
+    from distribution.macos.mcp_probe import FirstFigure, ToolCall
 
 
 _FORMATS = ("pdf", "tiff_300", "source_data")
