@@ -74,13 +74,14 @@ class PaperPages(QtWidgets.QDialog):
         self.update_panel = QtWidgets.QPushButton("更新所选面板…")
         self.update_sources = QtWidgets.QPushButton("核对并更新多个来源…")
         self.export_page = QtWidgets.QPushButton("导出版面…")
+        self.review_page = QtWidgets.QPushButton("编辑并预审印刷版面…")
         self.refresh = QtWidgets.QPushButton("读取最新版本")
         self.back = QtWidgets.QPushButton("返回原图")
         for button in (self.new_page, self.add_figure, self.move_panel, self.update_panel, self.update_sources):
             buttons.addWidget(button)
         delivery = QtWidgets.QHBoxLayout()
         layout.addLayout(delivery)
-        for button in (self.export_page, self.refresh, self.back):
+        for button in (self.review_page, self.export_page, self.refresh, self.back):
             delivery.addWidget(button)
         self.pages.currentIndexChanged.connect(self.load_page)
         self.grid.itemSelectionChanged.connect(self._selection_changed)
@@ -89,6 +90,7 @@ class PaperPages(QtWidgets.QDialog):
         self.move_panel.clicked.connect(self._move)
         self.update_panel.clicked.connect(self._rebind)
         self.update_sources.clicked.connect(self._rebind_many)
+        self.review_page.clicked.connect(self._review_page)
         self.export_page.clicked.connect(self._export)
         self.refresh.clicked.connect(self.reload)
         self.back.clicked.connect(self.accept)
@@ -126,6 +128,7 @@ class PaperPages(QtWidgets.QDialog):
             with QtCore.QSignalBlocker(self.pages):
                 self.pages.clear()
             self.new_page.setEnabled(False)
+            self.review_page.setEnabled(False)
             self.status.setText("同一路径的项目已被替换。请关闭窗口，重新打开项目。")
         else:
             self.status.setText(f"操作未确认：{exc} 请读取最新版本。")
@@ -152,6 +155,7 @@ class PaperPages(QtWidgets.QDialog):
                                                known_generation=known_generation)
         except (OSError, ValueError, RuntimeError) as exc:
             self.new_page.setEnabled(False)
+            self.review_page.setEnabled(False)
             self._show_failure(exc)
             return
         self._page_generation = view["generation"]
@@ -165,6 +169,7 @@ class PaperPages(QtWidgets.QDialog):
                     self.pages.addItem(row["name"] + ("（有待更新面板）" if key in stale else ""), key)
                 self.pages.setCurrentIndex(self.pages.findData(page["page_id"]) if page else -1)
         self.new_page.setEnabled(True)
+        self.review_page.setEnabled(page is None or not page["source_issues"])
         if page is None:
             self.status.setText("项目里还没有保存的版面。可新建版面并添加项目里的原图。")
             return
@@ -230,19 +235,9 @@ class PaperPages(QtWidgets.QDialog):
         return box
 
     def _entry_form(self, title: str, fields: list[tuple[str, QtWidgets.QWidget]]) -> bool:
-        dialog = QtWidgets.QDialog(self)
-        dialog.setWindowTitle(title)
-        form = QtWidgets.QFormLayout(dialog)
-        for label, field in fields:
-            form.addRow(label, field)
-        buttons = QtWidgets.QDialogButtonBox(
-            QtWidgets.QDialogButtonBox.StandardButton.Save | QtWidgets.QDialogButtonBox.StandardButton.Cancel)
-        buttons.accepted.connect(dialog.accept)
-        buttons.rejected.connect(dialog.reject)
-        form.addRow(buttons)
-        saved = dialog.exec() == QtWidgets.QDialog.DialogCode.Accepted
-        dialog.deleteLater()
-        return saved
+        from sciplot_core.plot_editor_page_draft import page_entry_form
+
+        return page_entry_form(self, title, fields)
 
     @staticmethod
     def _cells(page: dict[str, Any], *, allow_swap: bool = False) -> dict[str, tuple[int, int, bool]]:
@@ -362,6 +357,18 @@ class PaperPages(QtWidgets.QDialog):
         if self._entry_form(f"核对来源修订 · {page['name']}", [("选择本次更新的面板", choices)]):
             self._apply_bindings(page, [issue for idx, issue in enumerate(issues)
                                         if choices.item(idx).checkState() == QtCore.Qt.CheckState.Checked])
+
+    def _review_page(self) -> None:
+        from sciplot_core.plot_editor_page_draft import edit_page_draft
+
+        if self._page_generation is not None:
+            result = edit_page_draft(self, self.page, self._selected()[0], project=self.project_id,
+                generation=self._page_generation, path=str(self.path), new_name=f"版面 {self.pages.count() + 1}",
+                formats=_EXPORT_FORMATS, figures=self._figure_box, bind=self._binding)
+            if result:
+                self.reload(selected=result["page_id"])
+                state = "；已交付审核版" if result.get("delivery") else "；未交付" if result.get("delivery_error") else ""
+                self.status.setText(f"已确认保存修订 {result['revision']}{state}。{self.status.text()}")
 
     def _export(self) -> None:
         page = self.page
