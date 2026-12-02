@@ -125,3 +125,80 @@ def test_public_dense_component_labels_remain_blocked_in_fixed_frame(tmp_path):
         "--task-dir", tmp_path / "task", success=False)
     assert result["status"] == "blocked", result
     assert not (tmp_path / "dense_SciPlot").exists() and file_sha256(source) == original
+
+
+@pytest.mark.comprehensive
+@pytest.mark.parametrize("sample_count", [2, 10])
+def test_public_signed_grouped_bars_keep_native_zero_fills_and_sd(tmp_path, sample_count):
+    from statistics import fmean, stdev
+
+    import numpy as np
+    from PIL import Image
+    import pymupdf
+
+    from sciplot_core.veusz_audit.segmented_legend_geometry import _painted_box
+    from sciplot_core.veusz_worker.document_edit import loaded_native_document
+    from veusz.document.painthelper import PaintHelper
+
+    source = tmp_path / "signed.csv"
+    conditions = ["Dry", "Wet"]
+    samples = [f"{i:02}" for i in range(sample_count)]
+    values = {(sample, condition): [float(index + 1), float(index + 1.2), float(index + 1.4)]
+              for index, sample in enumerate(samples) for condition in conditions}
+    values[(samples[0], "Dry")] = [.85, .04, 0.]
+    values[(samples[1], "Wet")] = [-.85, -.04, 0.]
+    source.write_text("Sample,Condition,Strength (MPa)\n" + "".join(
+        f"{sample},{condition},{str(value) if value is not None else ''}\n"
+        for (sample, condition), assigned in values.items() for value in [*assigned, None]))
+    before = file_sha256(source)
+    binding = _binding(source, "mean_sample_sd_n", category_order=samples, condition_order=conditions,
+                       category_aliases={"00": "Control"})
+    out = tmp_path / "published"
+    request = _request(tmp_path, source, binding, missing_values="exclude", out=str(out))
+    created = _cli("task", "start", "--request", request, "--task-dir", tmp_path / "task", "--full")
+    assert created["status"] == "complete", created
+    project, spec_path, spec = _document(created)
+    groups = spec["categorical"]["groups"]
+    assert len(groups) == 2 * sample_count
+    assert spec["axes"]["y"]["min"] < 0 < spec["axes"]["y"]["max"]
+    target_group = next(group for group in groups if group["sample_label"] == "00" and group["condition_label"] == "Dry")
+    assert target_group["bar_mean"] > 0 > target_group["bar_mean"] - target_group["bar_error"]
+    negative_group = next(group for group in groups if group["sample_label"] == "01" and group["condition_label"] == "Wet")
+    assert negative_group["bar_mean"] < 0 < negative_group["bar_mean"] + negative_group["bar_error"]
+    with loaded_native_document(project) as loaded:
+        dpi = (72., 72.)
+        paint = PaintHelper(loaded, loaded.pageSize(0, dpi=dpi, integer=False), dpi=dpi)
+        loaded.paintTo(paint, 0)
+        graph = loaded.resolveWidgetPath(None, "/page1/graph1")
+        x_axis, y_axis = graph.getChild("x"), graph.getChild("y")
+        bounds = paint.widgetBounds(graph)
+        data_width = spec["categorical"]["visual_style"]["bar_width_fraction"]
+        for index, group in enumerate(groups, start=1):
+            original = values[(group["sample_label"], group["condition_label"])]
+            expected_mean, expected_sd = fmean(original), stdev(original)
+            assert group["bar_mean"] == pytest.approx(expected_mean)
+            assert group["bar_error"] == pytest.approx(expected_sd)
+            assert group["replicate_count"] == len(original) == 3
+            assert group["raw_values"] == original
+            fill = graph.getChild(f"categorical_bar_fill_{index}")
+            bar = _painted_box(fill, {"helper": paint})
+            x_left, x_right = sorted(x_axis.dataToPlotterCoords(bounds,
+                np.asarray([group["position"] - data_width/2, group["position"] + data_width/2])))
+            y_top, y_bottom = sorted(y_axis.dataToPlotterCoords(bounds, np.asarray([0., expected_mean])))
+            assert bar == pytest.approx([value*25.4/72 for value in (x_left, y_top, x_right, y_bottom)], abs=1e-7)
+            error = graph.getChild(f"categorical_bar_error_{index}_1")
+            [stroke] = paint.getControlGraph(error)
+            endpoints = sorted([stroke.line[1], stroke.line[3]])
+            target = sorted(y_axis.dataToPlotterCoords(bounds, np.asarray([expected_mean-expected_sd, expected_mean+expected_sd])))
+            assert endpoints == pytest.approx(target)
+            assert bounds[1] <= endpoints[0] <= endpoints[1] <= bounds[3]
+    assert run_document_worker("audit-spec-data", project, spec_path)["status"] == "passed"
+    (pdf,) = out.rglob("*.pdf")
+    with pymupdf.open(pdf) as document:
+        assert not document[0].get_images() and document[0].get_drawings()
+        assert "Control" in document[0].get_text() and "MPa" in document[0].get_text()
+    (tif,) = out.rglob("*.tiff")
+    with Image.open(tif) as image:
+        assert tuple(map(float, image.info["dpi"])) == (300., 300.)
+        assert image.size == (708 if sample_count == 2 else 2125, 649)
+    assert file_sha256(source) == before

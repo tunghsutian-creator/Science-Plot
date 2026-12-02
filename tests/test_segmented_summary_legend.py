@@ -195,3 +195,40 @@ def test_generated_summary_layout_is_admitted_before_preparation_publication(tmp
     assert source.read_bytes() == original
     assert store.snapshot()["generation"] == before["generation"] and not store.commands()
     assert {name: (project / name).read_bytes() for name in before["files"]} == members
+
+
+@pytest.mark.parametrize("case", ["signed", "negative", "zero_top", "reversed", "positive_whisker"])
+def test_grouped_bar_rectangles_use_signed_bounds_at_a_visible_zero(case):
+    from sciplot_core.studio_core.legend_contracts import categorical_grouped_bar_fill_rect_contracts
+
+    domain, mean = {
+        "signed": ((-1.1, 2.), -.45), "negative": ((-3., 0.), -1.4),
+        "zero_top": ((-2., 1.), 0.), "reversed": ((5., -2.), -1.), "positive_whisker": ((-.2, 2.), .15)
+    }[case]
+    spec = {"axes": {"x": {"min": .5, "max": 1.5, "scale": "linear"},
+                     "y": {"min": domain[0], "max": domain[1], "scale": "linear"}},
+            "categorical": {"presentation_kind": "grouped_bar_error", "visual_style": {"bar_width_fraction": .2},
+                            "groups": [{"position": 1., "bar_mean": mean, "fill_color": "#204060"}]}}
+    rect, = categorical_grouped_bar_fill_rect_contracts(spec)
+    assert rect["yPos"] == [mean / 2.]
+    assert rect["height"] == [abs(mean) / abs(domain[1] - domain[0])]
+    assert rect["width"] == [.2] and rect["clip"] is True
+    assert rect["geometry"] == {"left": .9, "right": 1.1, "bottom": min(0., mean), "top": max(0., mean)}
+
+
+@pytest.mark.parametrize("axis,limits,scale", [
+    ("y", (1e-15, 2.), "linear"), ("y", (-2., -.01), "linear"),
+    ("y", (0., 2.), "log"), ("x", (.5, 1.5), "log"),
+    ("y", (-float("inf"), 2.), "linear"), ("x", (float("nan"), 1.5), "linear"),
+    ("y", (0., 0.), "linear"), ("x", (1., 1.), "linear"),
+])
+def test_grouped_bar_rectangles_still_refuse_hidden_zero_or_invalid_axes(axis, limits, scale):
+    from sciplot_core.studio_core.legend_contracts import categorical_grouped_bar_fill_rect_contracts
+    from sciplot_core.studio_render.models import StudioPreparationBlocked
+
+    spec = {"axes": {"x": {"min": .5, "max": 1.5}, "y": {"min": 0., "max": 1.}},
+            "categorical": {"presentation_kind": "grouped_bar_error",
+                            "groups": [{"position": 1., "bar_mean": .6, "fill_color": "#204060"}]}}
+    spec["axes"][axis] = {"min": limits[0], "max": limits[1], "scale": scale}
+    with pytest.raises(StudioPreparationBlocked, match="visible y=0"):
+        categorical_grouped_bar_fill_rect_contracts(spec)
