@@ -19,7 +19,7 @@ from sciplot_core.project_store.repository import FileProjectStore
 def test_archive_window_owns_only_its_native_service(tmp_path, monkeypatch):
     from types import SimpleNamespace
     from PyQt6 import QtWidgets
-    from sciplot_core import plot_editor
+    from sciplot_core import plot_editor, plot_editor_presentation
 
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
@@ -51,7 +51,7 @@ def test_archive_window_owns_only_its_native_service(tmp_path, monkeypatch):
         return {"saved": True, "idempotency_key": request["idempotency_key"], "revision": 4}
 
     monkeypatch.setattr(plot_editor, "archive_plot_view", view)
-    monkeypatch.setattr(plot_editor, "project_file_intent", intent)
+    monkeypatch.setattr(plot_editor_presentation, "project_file_intent", intent)
     monkeypatch.setattr(plot_editor, "approve_edit", lambda *_: True)
     first_path, second_path = tmp_path / "one.sciplot", tmp_path / "two.sciplot"
     first = plot_editor.PlotEditor(first_path, socket_path=None, timeout=1)
