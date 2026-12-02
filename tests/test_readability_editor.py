@@ -1,14 +1,18 @@
 """One coherent native readability edit with preserved measured observations."""
 
 import base64
+from contextlib import suppress
 import json
+import os
+import signal
 import sys
 
 import pytest
+from socket_fixture_helpers import audited_socket_directory  # noqa: F401
 
 
 @pytest.mark.comprehensive
-def test_native_readability_editor_and_official_daily_same_saved_figure(tmp_path, monkeypatch):
+def test_native_readability_editor_and_official_daily_same_saved_figure(tmp_path, monkeypatch, audited_socket_directory):  # noqa: F811
     import anyio
     from mcp import Client
     from mcp.client.stdio import stdio_client
@@ -16,9 +20,12 @@ def test_native_readability_editor_and_official_daily_same_saved_figure(tmp_path
     from sciplot_core import plot_editor_presentation as presentation
     from sciplot_core.plot_editor import PlotEditor
     from sciplot_core.plot_editor_dialogs import NativePairReview, archive_review_image
+    from sciplot_core.plot_protocol.paths import read_owner
     from test_mcp_stdio import _call, _parameters
     from test_project_file_source_editor import _run
 
+    socket = audited_socket_directory / "engine.sock"
+    monkeypatch.setenv("SCIPLOT_ENGINE_SOCKET", str(socket))
     monkeypatch.setenv("HOME", str(tmp_path / "h"))
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "c"))
     raw = tmp_path / "raw"
@@ -137,6 +144,8 @@ def test_native_readability_editor_and_official_daily_same_saved_figure(tmp_path
             "--output-dir", tmp_path / "output", "--direct")
         assert {item["format"] for item in exported["exports"]} == {"pdf", "source_data"}
     finally:
+        with suppress(OSError, TypeError, KeyError):
+            os.kill(read_owner(socket)["pid"], signal.SIGTERM)
         editor.close()
         editor.deleteLater()
         QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
