@@ -243,9 +243,9 @@ def read_curve_trace(session: ProjectFileSession, owner: AttachedProjectReposito
     return result
 
 
-def read_dma_selected_traces(session: ProjectFileSession, owner: AttachedProjectRepository, document: dict[str, Any],
+def read_selected_pair_traces(session: ProjectFileSession, owner: AttachedProjectRepository, document: dict[str, Any],
                              layers: Sequence[dict[str, Any]]) -> Iterator[dict[str, Any]]:
-    """Reuse the selected figure's sealed point data once across all requested layers."""
+    """Reuse one selected figure's sealed point data for all requested original pairs."""
     content = _sealed_pair_content(owner, document)
     for layer in layers:
         yield read_curve_trace(session, owner, document, {"target": layer["id"]}, all_points=True, _paired=content)

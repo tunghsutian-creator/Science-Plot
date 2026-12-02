@@ -3,8 +3,10 @@
 from collections.abc import Iterator
 from typing import Any
 
+from sciplot_core.dma_temperature_contract import dma_temperature_curve_targets
 from sciplot_core.plot_document.ftir_stack import ftir_stack_layers
-from sciplot_core.project_lifecycle.project_file_curve_trace import read_ftir_stack_traces
+from sciplot_core.project_lifecycle.errors import EngineError
+from sciplot_core.project_lifecycle.project_file_curve_trace import read_ftir_stack_traces, read_selected_pair_traces
 from sciplot_core.project_lifecycle.project_file_replicate_evidence import replicate_source_targets as replicate_source_targets
 
 from .archive_curve_rows import _curve_rows
@@ -24,9 +26,73 @@ def figure_ftir_rows(session: Any, owner: Any, document: dict[str, Any], layers:
             yield {**context, **row}
 
 
+# The ordinary author lowers one selected original block through this exact
+# unchanged-value aliasing chain; appending a pair needs only the select node.
+_ORIGINAL_PAIR_PATHS = ((), ("select",), ("select", "row_slice", "rename"))
+
+
+def _original_pair_path(output: str, direct: set[str], nodes: dict[str, Any]) -> bool:
+    steps = []
+    while output not in direct:
+        node = nodes.get(output)
+        if node is None or len(node["inputs"]) != 1 or len(steps) == 3:
+            return False
+        steps.append(node["kind"])
+        output = node["inputs"][0]
+    return tuple(reversed(steps)) in _ORIGINAL_PAIR_PATHS
+
+
+def supports_ordinary_xy_source_data(document: dict[str, Any], spec: dict[str, Any], layers: list[dict[str, Any]]) -> bool:
+    """Offer only one ordinary measured XY view with original-value source paths."""
+    science = document["scientific"]
+    if (science["provenance"]["managed"].get("rule_id") != "ordinary_xy" or not layers or len(spec["views"]) != 1
+            or "display_stack" in spec["views"][0]):
+        return False
+    direct = {source["source_id"] for source in science["data_sources"]}
+    nodes = {node["output"]: node for node in science["transforms"]}
+    for layer in layers:
+        if (layer["role"] != "measurement" or set(layer["mappings"]) != {"x", "y"} or not layer["marks"]
+                or any(mark["type"] not in {"line", "point"} or "interpolation" in mark for mark in layer["marks"])):
+            return False
+        mapping = science["mappings"][layer["id"]]
+        if not all(_original_pair_path(mapping[axis]["source_id"], direct, nodes) for axis in ("x", "y")):
+            return False
+    return True
+
+
+def _strict_pair(trace: dict[str, Any]) -> None:
+    axes = trace["coordinates"]
+    x, y = (axes[axis]["original"] for axis in ("x", "y"))
+    shared = ("source_id", "sha256", "table_selection", "row_start", "row_end")
+    if (any(x[key] != y[key] for key in shared) or x["column_index"] == y["column_index"]
+            or (x["row_start"], x["row_end"]) != (x["table_selection"]["data_start_row"], x["table_selection"]["data_end_row"])
+            or any(tuple(axes[axis]["mapped"]["transforms"]) not in _ORIGINAL_PAIR_PATHS or
+                   axes[axis]["mapped"]["unit"] != axes[axis]["original"]["unit"] for axis in ("x", "y"))
+            or any(point["mapped"][axis] != point["original"][axis]["value"]
+                   for point in trace["points"] for axis in ("x", "y"))):
+        raise EngineError("figure_handoff_source_data_unready",
+                          "The ordinary figure needs original same-table X/Y pairs without changed values or units.")
+
+
+def _physical_pair_rows(session: Any, owner: Any, document: dict[str, Any], layers: list[dict[str, Any]], *,
+                        ordinary: bool) -> Iterator[dict[str, Any]]:
+    for layer, trace in zip(layers, read_selected_pair_traces(session, owner, document, layers), strict=True):
+        if ordinary:
+            _strict_pair(trace)
+        gaps = {point["point_index"] for point in trace["points"] if None in point["mapped"].values()}
+        for row in _curve_rows(trace, None, False):
+            if row["point_index"] in gaps:
+                row.update(plotted_value=None, notes=(row["notes"] + " No plotted point at this observed gap.").strip())
+            yield {"layer_id": layer["id"], "series_label": layer["label"],
+                   "source_id": trace["coordinates"][row["quantity"]]["original"]["source_id"], **row}
+
+
 def selected_figure_evidence(session: Any, owner: Any, document: dict[str, Any], spec: dict[str, Any],
                              layers: list[dict[str, Any]]) -> tuple[tuple[str, ...], Iterator[dict[str, Any]]] | None:
     """One row format for each proven exact selected figure family."""
+    ordinary = supports_ordinary_xy_source_data(document, spec, layers)
+    if ordinary or dma_temperature_curve_targets(document, spec):
+        return ("presentation_hash", "source_id"), _physical_pair_rows(session, owner, document, layers, ordinary=ordinary)
     if ftir_stack_layers(document, spec):
         return ("presentation_hash", "source_id"), figure_ftir_rows(session, owner, document, layers)
     if replicate_source_targets(document, spec):

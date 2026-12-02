@@ -17,7 +17,7 @@ from sciplot_core.plot_engine.content_store import resolve_provenance_value
 from sciplot_core.plot_ir.figure_document import figure_spec
 from sciplot_core.project_lifecycle.context import repository_scope
 from sciplot_core.project_lifecycle.errors import EngineError
-from sciplot_core.project_lifecycle.project_file_curve_trace import read_curve_trace, read_dma_selected_traces
+from sciplot_core.project_lifecycle.project_file_curve_trace import read_curve_trace
 from sciplot_core.project_lifecycle.project_file_frequency_trace import frequency_proof_check
 
 from .errors import AssemblyError
@@ -27,6 +27,7 @@ from .archive_replicate_rows import _replicate_rows as _replicate_rows, figure_r
 from .archive_scalar_rows import SCALAR_FIELDS, figure_scalar_rows, scalar_figure
 from .archive_selected_rows import (
     figure_ftir_rows, flexural_source_role, frequency_source_metric, replicate_source_targets, selected_figure_evidence,
+    supports_ordinary_xy_source_data,
 )
 from sciplot_core.plot_document.replicates import RULE as REPLICATES, VALUES_RULE
 from sciplot_core.plot_document.stress_relaxation import EVIDENCE as RELAXATION_EVIDENCE, RULE as RELAXATION
@@ -192,7 +193,7 @@ def supports_figure_source_data(document: dict[str, Any]) -> bool:
     frequency = len(views) == 1 and frequency_source_metric(document, spec, layers) is not None
     if (flexural_source_role(document, spec, layers) or replicate_source_targets(document, spec)
             or dma_temperature_curve_targets(document, spec) or ftir_stack_layers(document, spec)
-            or scalar_figure(document, spec)):
+            or scalar_figure(document, spec) or supports_ordinary_xy_source_data(document, spec, layers)):
         return True
     return ((known or frequency) and bool(layers) and all("display_stack" not in view for view in views)
             and all(layer["role"] == "measurement" and layer["marks"] and all(
@@ -223,18 +224,6 @@ def write_figure_source_data(path: Path, digest: str, *, session: Any, owner: An
         if count == 0:
             raise EngineError("figure_handoff_source_data_unready", "The selected figure has no traceable contributors.")
         return count
-
-    if dma_temperature_curve_targets(document, spec):
-        def measured() -> Iterator[dict[str, Any]]:
-            for layer, trace in zip(layers, read_dma_selected_traces(session, owner, document, layers), strict=True):
-                for row in _curve_rows(trace, None, False):
-                    if trace["points"][row["point_index"]].get("missing_coordinates"):
-                        row.update(plotted_value=None, notes=(row["notes"] + " No plotted point at this observed gap.").strip())
-                    yield {**base, "presentation_hash": document["presentation_hash"], "layer_id": layer["id"],
-                           "series_label": layer["label"],
-                           "source_id": trace["coordinates"][row["quantity"]]["original"]["source_id"], **row}
-
-        return _write_evidence(path, [*fields, "presentation_hash", "source_id"], measured())
 
     if scalar_figure(document, spec):
         fields.extend(SCALAR_FIELDS)
