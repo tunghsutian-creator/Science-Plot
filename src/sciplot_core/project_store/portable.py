@@ -9,9 +9,9 @@ from pathlib import Path
 import re
 import stat
 from tempfile import TemporaryDirectory
-from collections.abc import Callable, Mapping
-from contextlib import AbstractContextManager
-from typing import Any, Protocol, TypeVar
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import AbstractContextManager, contextmanager
+from typing import Any, BinaryIO, Protocol, TypeVar
 
 from .errors import ProjectConflict, ProjectStoreError
 from .io import STORE, StoreIO, _identity, digest, directory, install, parts, read_file
@@ -47,11 +47,15 @@ def _members(fd: int, prefix: str = "") -> set[str]:
     return files
 
 
-def _copy_member(source: int, target: int, name: str, *, mode: int | None = None) -> dict[str, Any]:
+# Both portable envelopes capture the same complete, byte-verified Store.
+MemberSink = Callable[[str, int, int], AbstractContextManager[BinaryIO]]
+
+
+def _stream_member(source: int, name: str, sink: MemberSink, *, mode: int | None = None) -> dict[str, Any]:
     components = parts(name)
     if mode is not None and (type(mode) is not int or not 0 <= mode <= 0o777):
         raise ProjectStoreError("Portable project files require ordinary permission bits.")
-    with directory(source, components[:-1]) as origin, directory(target, components[:-1], create=True) as dest:
+    with directory(source, components[:-1]) as origin:
         filename = components[-1]
         descriptor = os.open(filename, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=origin)
         with os.fdopen(descriptor, "rb") as incoming:
@@ -64,20 +68,30 @@ def _copy_member(source: int, target: int, name: str, *, mode: int | None = None
             identity = _identity(info)
             hash_bytes = hashlib.sha256()
             count = 0
-            output = os.open(filename, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, permissions, dir_fd=dest)
-            with os.fdopen(output, "wb") as copied:
+            with sink(name, permissions, info.st_size) as copied:
                 while chunk := incoming.read(1024 * 1024):
                     copied.write(chunk)
                     hash_bytes.update(chunk)
                     count += len(chunk)
-                os.fchmod(copied.fileno(), permissions)
-                copied.flush()
-                os.fsync(copied.fileno())
             if (count != info.st_size or _identity(os.fstat(incoming.fileno())) != identity
                     or _identity(os.stat(filename, dir_fd=origin, follow_symlinks=False)) != identity):
                 raise ProjectConflict("A project member changed during the portable copy.")
-        os.fsync(dest)
     return {"sha256": hash_bytes.hexdigest(), "size": count, "mode": permissions}
+
+
+def _directory_sink(target: int) -> MemberSink:
+    @contextmanager
+    def sink(name: str, mode: int, _size: int) -> Iterator[BinaryIO]:
+        components = parts(name)
+        with directory(target, components[:-1], create=True) as dest:
+            output = os.open(components[-1], os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, mode, dir_fd=dest)
+            with os.fdopen(output, "wb") as copied:
+                yield copied
+                os.fchmod(copied.fileno(), mode)
+                copied.flush()
+                os.fsync(copied.fileno())
+            os.fsync(dest)
+    return sink
 
 
 def _closure(io: StoreIO, current: dict[str, Any], paths: set[str]) -> tuple[set[str], dict[str, int]]:
@@ -136,37 +150,42 @@ def _target(destination: Path) -> Path:
     return target.parent.resolve(strict=True) / target.name
 
 
-def export_bundle(store: BundleStore, destination: Path) -> Path:
-    target = _target(destination)
+@contextmanager
+def exporting_bundle(store: BundleStore, sink: MemberSink) -> Iterator[bytes]:
+    """Stream a complete inventory under the same Store lease for both envelopes."""
+    from .namespace_transfers import reject_pending_bundle
+    from .root_bindings import require
     with store._locked() as (io, current):
-        from .namespace_transfers import reject_pending_bundle
-        from .root_bindings import require
-
         reject_pending_bundle(io, current)
         require(io, current)
         paths = _members(io.fd)
         members, blobs = _closure(io, current, paths)
-        with TemporaryDirectory(prefix=".sciplot-bundle-", dir=target.parent) as temporary:
-            candidate = Path(temporary) / "bundle"
-            candidate.mkdir(mode=0o700)
-            descriptor = os.open(candidate, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-            try:
-                with directory(descriptor, ("store",), create=True) as folder:
-                    checks = {name: _copy_member(io.fd, folder, name) for name in sorted(members)}
-                for name, size in blobs.items():
-                    if (checks[name]["sha256"], checks[name]["size"]) != (Path(name).name, size):
-                        raise ProjectConflict("A referenced project blob changed during the portable copy.")
-                if _members(io.fd) != paths:
-                    raise ProjectConflict("Project file membership changed during portable export.")
-                require(io, current)
-                header = {"kind": "sciplot_project_bundle", "version": 1,
-                          "project_id": current["project_id"], "generation": current["generation"],
-                          "location_ids": sorted(store.locations), "location_members": store.location_members, "members": checks}
-                install(descriptor, "bundle.json", (json.dumps(header, sort_keys=True,
-                        ensure_ascii=False, allow_nan=False) + "\n").encode(), exclusive=True)
-            finally:
-                os.close(descriptor)
-            install_new_delivery(candidate, target)
+        checks = {name: _stream_member(io.fd, name, sink) for name in sorted(members)}
+        for name, size in blobs.items():
+            if (checks[name]["sha256"], checks[name]["size"]) != (Path(name).name, size):
+                raise ProjectConflict("A referenced project blob changed during the portable copy.")
+        if _members(io.fd) != paths:
+            raise ProjectConflict("Project file membership changed during portable export.")
+        require(io, current)
+        header = {"kind": "sciplot_project_bundle", "version": 1,
+                  "project_id": current["project_id"], "generation": current["generation"],
+                  "location_ids": sorted(store.locations), "location_members": store.location_members, "members": checks}
+        yield (json.dumps(header, sort_keys=True, ensure_ascii=False, allow_nan=False) + "\n").encode()
+
+
+def export_bundle(store: BundleStore, destination: Path) -> Path:
+    target = _target(destination)
+    with TemporaryDirectory(prefix=".sciplot-bundle-", dir=target.parent) as temporary:
+        candidate = Path(temporary) / "bundle"
+        candidate.mkdir(mode=0o700)
+        descriptor = os.open(candidate, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            with directory(descriptor, ("store",), create=True) as folder:
+                with exporting_bundle(store, _directory_sink(folder)) as raw:
+                    install(descriptor, "bundle.json", raw, exclusive=True)
+                    install_new_delivery(candidate, target)
+        finally:
+            os.close(descriptor)
     return target
 
 
@@ -194,8 +213,9 @@ def _capture_bundle(source: Path, candidate: Path) -> dict[str, Any]:
             with directory(source_fd, ("store",)) as store_fd, directory(root_fd, (STORE,), create=True) as copied:
                 if _members(store_fd) != set(expected):
                     raise ProjectConflict("The portable bundle file membership changed.")
+                sink = _directory_sink(copied)
                 for name, entry in sorted(expected.items()):
-                    if _copy_member(store_fd, copied, name, mode=entry["mode"]) != entry:
+                    if _stream_member(store_fd, name, sink, mode=entry["mode"]) != entry:
                         raise ProjectConflict("Portable project bytes differ from their complete bundle inventory.")
                 if _members(store_fd) != set(expected):
                     raise ProjectConflict("The portable bundle file membership changed during copy.")

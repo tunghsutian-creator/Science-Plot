@@ -209,7 +209,7 @@ def test_archive_restores_declared_member_modes_without_directory_recapture(tmp_
     def no_second_capture(*_args, **_kwargs):
         pytest.fail("The private ZIP extraction already captured this Store member.")
 
-    monkeypatch.setattr(portable, "_copy_member", no_second_capture)
+    monkeypatch.setattr(portable, "_stream_member", no_second_capture)
     extract_member = project_file._extract_member
 
     def no_private_sync(*_args):
@@ -231,6 +231,48 @@ def test_archive_restores_declared_member_modes_without_directory_recapture(tmp_
         assert stat.S_IMODE((session.store.root / STORE).stat().st_mode) == 0o700
         assert stat.S_IMODE(session.store.root.stat().st_mode) == 0o700
     assert not list(workspace.iterdir()) and file_sha256(archive) == before
+
+
+def test_streamed_save_matches_directory_bundle_and_rejects_a_changed_member(tmp_path, monkeypatch):
+    from sciplot_core.project_store import portable
+
+    root = tmp_path / "project"
+    root.mkdir()
+    (root / "intake_manifest.json").write_bytes(b'{"version":1}')
+    raw = root / "raw" / "source.csv"
+    raw.parent.mkdir()
+    raw.write_bytes(b"x,y\r\n1,2\r\n")
+    raw.chmod(0o640)
+    store = FileProjectStore(root)
+    generation = store.snapshot(import_legacy=True)["generation"]
+    directory = store.export_bundle(tmp_path / "directory")
+    path = tmp_path / "direct.sciplot"
+    # The ordinary file must not first materialize another directory bundle.
+    monkeypatch.setattr(portable, "_directory_sink", lambda *_: pytest.fail("unexpected intermediate directory"))
+    create_project_file(path, store, expected_generation=generation)
+    with ZipFile(path) as archive:
+        header = archive.read("bundle.json")
+        assert header == (directory / "bundle.json").read_bytes()
+        members = json.loads(header)["members"]
+        assert set(archive.namelist()) == {"bundle.json", *("store/" + key for key in members)}
+        for name, entry in members.items():
+            key = "store/" + name
+            assert archive.read(key) == (directory / key).read_bytes()
+            assert stat.S_IMODE(archive.getinfo(key).external_attr >> 16) == entry["mode"]
+
+    original = path.read_bytes()
+    with open_project_file(path) as session:
+        write = ZipFile.open
+        def change_during_write(archive, name, mode="r", *args, **kwargs):
+            if mode == "w" and getattr(name, "filename", None) == "store/head.json":
+                member = session.store.root / ".sciplot_store" / "head.json"
+                member.write_bytes(member.read_bytes() + b" ")
+            return write(archive, name, mode, *args, **kwargs)
+
+        monkeypatch.setattr(ZipFile, "open", change_during_write)
+        with pytest.raises(ProjectConflict, match="member changed"):
+            session.save(expected_generation=generation)
+    assert path.read_bytes() == original and not list(tmp_path.glob(".sciplot-save-*"))
 
 
 def test_publication_failure_before_and_after_replace(tmp_path, monkeypatch):

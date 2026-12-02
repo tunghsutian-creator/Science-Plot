@@ -20,14 +20,14 @@ import re
 import stat
 from tempfile import TemporaryDirectory, mkstemp
 from typing import IO, Any, BinaryIO
-from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile
+from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile, ZipInfo
 
 from sciplot_core.delivery.install import install_new_delivery
 from sciplot_core.foundation.research_destination import require_data_destination
 from sciplot_core.foundation.writer_lease import DirectoryWriterLease, WriterLeaseBusy, WriterLeaseChanged
 from sciplot_core.project_store.errors import ProjectConflict, ProjectRecoveryRequired, ProjectStoreError
 from sciplot_core.project_store.io import STORE, directory, parts
-from sciplot_core.project_store.portable import import_captured_bundle
+from sciplot_core.project_store.portable import exporting_bundle, import_captured_bundle
 from sciplot_core.project_store.repository import FileProjectStore
 
 from .project_file_metadata import _FileIdentity, _identity, _preserve_finder_tags, _preserve_permissions
@@ -216,27 +216,30 @@ class _Candidate:
 def _candidate(
     store: FileProjectStore, path: Path, generation: str, *, project_id: str | None = None
 ) -> Iterator[tuple[Path, _Candidate]]:
-    with TemporaryDirectory(prefix="sciplot-capture-") as temporary:
-        bundle = store.export_bundle(Path(temporary) / "bundle")
-        raw = (bundle / _HEADER).read_bytes()
-        manifest, _ = _manifest(raw)
-        if manifest.generation != generation or project_id not in (None, manifest.project_id):
-            raise ProjectConflict("The captured Store does not match the accepted project and generation.")
-        fd, name = mkstemp(prefix=".sciplot-save-", dir=path.parent)
-        stage = Path(name)
-        try:
-            with os.fdopen(fd, "w+b") as output:
-                with ZipFile(output, "w", compression=ZIP_DEFLATED, allowZip64=True) as archive:
+    fd, name = mkstemp(prefix=".sciplot-save-", dir=path.parent)
+    stage = Path(name)
+    try:
+        with os.fdopen(fd, "w+b") as output:
+            with ZipFile(output, "w", compression=ZIP_DEFLATED, allowZip64=True) as archive:
+                def member(relative: str, mode: int, size: int) -> BinaryIO:
+                    info = ZipInfo("store/" + relative)
+                    info.compress_type = ZIP_DEFLATED
+                    info.external_attr = (stat.S_IFREG | mode) << 16
+                    info.file_size = size
+                    return archive.open(info, "w")
+
+                with exporting_bundle(store, member) as raw:
+                    manifest, _ = _manifest(raw)
+                    if manifest.generation != generation or project_id not in (None, manifest.project_id):
+                        raise ProjectConflict("The captured Store does not match the accepted project and generation.")
                     archive.writestr(_HEADER, raw)
-                    for name in sorted(manifest.members):
-                        archive.write(bundle / name, name)
-                output.flush()
-                _read_archive(output, expected_header=raw)
-                os.fsync(output.fileno())
-                version = _fingerprint(output)
-                yield stage, _Candidate(ProjectFileSave(manifest.project_id, generation, version.sha256), version)
-        finally:
-            stage.unlink(missing_ok=True)
+            output.flush()
+            _read_archive(output, expected_header=raw)
+            os.fsync(output.fileno())
+            version = _fingerprint(output)
+            yield stage, _Candidate(ProjectFileSave(manifest.project_id, generation, version.sha256), version)
+    finally:
+        stage.unlink(missing_ok=True)
 
 
 def _publish(path: Path, stage: Path, candidate: _Candidate, baseline: _FileVersion | None) -> _FileVersion:
