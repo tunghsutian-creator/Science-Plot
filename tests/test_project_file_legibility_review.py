@@ -10,7 +10,8 @@ from sciplot_core.foundation.file_hashing import file_sha256
 
 
 @pytest.mark.comprehensive
-def test_ordinary_alias_review_binds_one_saved_native_candidate(tmp_path, capfd):
+@pytest.mark.parametrize("combined", [False, True], ids=["alias", "legend-and-visibility"])
+def test_ordinary_alias_review_binds_one_saved_native_candidate(tmp_path, capfd, combined):
     """A previously unreviewed ordinary alias now requires the native ticket."""
     def cli(*parts, code=0):
         status = main([*map(str, parts), "--json"])
@@ -30,7 +31,12 @@ def test_ordinary_alias_review_binds_one_saved_native_candidate(tmp_path, capfd)
     original = b"Time,Force\ns,N\nActual,Actual\n0,1\n1,3\n2,2\n"
     source.write_bytes(original)
     archive = tmp_path / "Figure.sciplot"
-    cli("task", "create", source, "--rule", "ordinary_xy", "--x", "time", "--y", "force",
+    source_args = [source]
+    if combined:
+        retained = tmp_path / "Retained.csv"
+        retained.write_text("Time,Force\ns,N\nRetained,Retained\n0,40\n1,80\n2,60\n")
+        source_args = ["--source", source, "--source", retained]
+    cli("task", "create", *source_args, "--rule", "ordinary_xy", "--x", "time", "--y", "force",
         "--project-file", archive, "--task-dir", tmp_path / "task", "--full")
     opened = cli("plot", "open", archive, "--direct")
     layer = next(key for key, value in opened["edit_targets"].items()
@@ -39,10 +45,24 @@ def test_ordinary_alias_review_binds_one_saved_native_candidate(tmp_path, capfd)
                "expected_project_id": opened["project_id"], "expected_revision": opened["revision_token"],
                "idempotency_key": "ordinary-native-alias", "property": "series.display_label", "target_id": layer,
                "value": "Reviewed visible alias"}
+    if combined:
+        matching = [key for key, value in opened["edit_targets"].items()
+                    if "series.visible" in value.get("properties", ()) and key != layer]
+        hidden, = matching
+        legend, = [key for key, value in opened["edit_targets"].items()
+                   if "legend.columns" in value.get("properties", ())]
+        request["edits"] = [{key: request.pop(key) for key in ("property", "target_id", "value")},
+                            {"property": "series.visible", "target_id": hidden, "value": False},
+                            {"property": "legend.columns", "target_id": legend, "value": 2},
+                            {"property": "legend.location", "target_id": legend, "value": "top-left"}]
     before = signature()
     plan = cli("plot", "intent", archive, "--request", wire("plan.json", request), "--direct")
     apply = plan["apply_request"]
     assert plan["status"] == "needs_review" and apply["review"]["review_id"] and plan["preview"]["sha256"]
+    assert plan["before_preview"]["sha256"] != plan["preview"]["sha256"]
+    if combined:
+        assert plan["appearance"]["before"]["axes"]["y"]["domain"] != plan["appearance"]["after"]["axes"]["y"]["domain"]
+        assert sum(row["visible"] for row in plan["appearance"]["after"]["layers"]) == 1
     assert not plan["saved"] and signature() == before
     code = cli("plot", "intent", archive, "--request", wire("unapproved.json",
         {key: value for key, value in apply.items() if key not in {"review", "plan_id", "expected_generation"}}),
@@ -55,6 +75,8 @@ def test_ordinary_alias_review_binds_one_saved_native_candidate(tmp_path, capfd)
     replay = cli("plot", "intent", archive, "--request", approved, "--direct")
     assert replay["saved"] and replay["revision"] == 1 and signature() == original_save
     source.unlink()
+    if combined:
+        retained.unlink()
     delivery = cli("plot", "export", archive, "--plot-id", saved["plot_id"], "--revision", 1,
                    "--project-id", opened["project_id"], "--revision-token", wire("token.json", saved["revision_token"]),
                    "--source-data", "--tiff", "--output-dir", tmp_path / "Output", "--direct")
@@ -67,4 +89,16 @@ def test_ordinary_alias_review_binds_one_saved_native_candidate(tmp_path, capfd)
         rows = list(csv.DictReader(stream))
     assert len(rows) == 6 and {row["pdf_sha256"] for row in rows} == {file_sha256(pdf)}
     assert {row["series_label"] for row in rows} == {"Reviewed visible alias"}
-    assert "omitted_hidden_layers" not in delivery and signature() == original_save
+    if combined:
+        assert delivery["omitted_hidden_layers"] == [{"layer_id": hidden, "label": "Retained"}]
+        assert all(row["layer_id"] == layer for row in rows)
+        archive_old = cli("plot", "export", archive, "--plot-id", opened["plot_id"], "--revision", 0,
+                          "--project-id", opened["project_id"], "--revision-token", wire("old.json", opened["revision_token"]),
+                          "--saved-revision", "--source-data", "--output-dir", tmp_path / "Historical", "--direct")
+        assert "omitted_hidden_layers" not in archive_old
+        data = next(row for row in archive_old["exports"] if row["format"] == "source_data")
+        with Path(data["path"]).open(newline="") as stream:
+            assert {row["series_label"] for row in csv.DictReader(stream)} == {"Actual", "Retained"}
+    else:
+        assert "omitted_hidden_layers" not in delivery
+    assert signature() == original_save
