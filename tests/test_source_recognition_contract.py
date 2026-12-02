@@ -168,3 +168,49 @@ def test_explicit_rule_short_circuits_source_inspection_and_auto_detection(
                 requested_rule_id=invalid_rule_id,
             )
     assert lookups == [ready_rule.rule_id, ready_rule.rule_id, "", "not_a_rule"]
+
+
+def test_source_inspection_reads_changed_bytes_at_the_same_path_and_mtime(tmp_path):
+    import os
+
+    from sciplot_core.source_inspection import inspect_input_file
+
+    source = tmp_path / "current.csv"
+    first = "Frequency,Storage Modulus\nHz,Pa\nA,A\n1,5\n2,9\n"
+    second = "Time,Absorbance\ns,1\nA,A\n1,5\n2,9\n"
+    # Preserve the same source path, size and mtime, as a same-stamp sync can.
+    second = second.replace("Time", "Time" + " " * (len(first) - len(second)), 1)
+    source.write_text(first)
+    original = source.stat()
+    assert inspect_input_file(source).model == "frequency_metric_sheet"
+    source.write_text(second)
+    os.utime(source, ns=(original.st_atime_ns, original.st_mtime_ns))
+    revised = source.stat()
+    assert revised.st_size == original.st_size and revised.st_mtime_ns == original.st_mtime_ns
+
+    observed = inspect_input_file(source)
+    assert observed.model == "curve_table"
+    assert observed.recommendations[0].inferred_mapping == {"x": "Time", "y": "Absorbance"}
+
+
+def test_source_inspection_repair_names_the_requested_unusable_alias(tmp_path):
+    from sciplot_core.source_inspection import SourceInputError, inspect_input_file
+
+    unavailable = tmp_path / "missing.csv"
+    alias = tmp_path / "requested.csv"
+    alias.symlink_to(unavailable)
+    with pytest.raises(SourceInputError) as failed:
+        inspect_input_file(alias)
+    assert failed.value.reason_code == "source_file_missing"
+    assert failed.value.repair["source"] == str(alias)
+
+    source_dir = tmp_path / "measurements"
+    source_dir.mkdir()
+    (source_dir / "a.tsv").write_text("Time\tMass\n0\t1\n")
+    dir_alias = tmp_path / "requested-directory"
+    dir_alias.symlink_to(source_dir, target_is_directory=True)
+    with pytest.raises(SourceInputError) as failed:
+        inspect_input_file(dir_alias)
+    assert failed.value.reason_code == "source_is_directory"
+    assert failed.value.repair["source"] == str(dir_alias)
+    assert failed.value.repair["files"] == [str(dir_alias / "a.tsv")]

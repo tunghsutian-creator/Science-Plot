@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from functools import lru_cache
 from pathlib import Path
 
 from sciplot_core.source_inspection.model_recognition import (
@@ -95,7 +94,15 @@ def _experiment_family(recognized: RecognizedSource) -> str | None:
     return None
 
 
-def _inspect_uncached(source: Path, sheet: str | int) -> InputInspection:
+def inspect_input_file(
+    input_path: Path,
+    sheet: str | int = 0,
+) -> InputInspection:
+    """Inspect one current source file and rank supported templates."""
+
+    source = Path(input_path)
+    require_source_file(source)
+    source = source.resolve()
     recognized = recognize_source(source, sheet)
     if recognized.model == "unbound_table":
         return InputInspection(
@@ -161,28 +168,4 @@ def _inspect_uncached(source: Path, sheet: str | int) -> InputInspection:
     )
 
 
-@lru_cache(maxsize=64)
-def _inspect_cached(
-    resolved_path: str,
-    _mtime_ns: int,
-    sheet: str | int,
-) -> InputInspection:
-    return _inspect_uncached(Path(resolved_path), sheet)
-
-
-def inspect_input_file(
-    input_path: Path,
-    sheet: str | int = 0,
-) -> InputInspection:
-    """Inspect one source file and rank only currently supported templates."""
-
-    source = Path(input_path)
-    require_source_file(source)
-    return _inspect_cached(str(source.resolve()), source.stat().st_mtime_ns, sheet)
-
-
-def clear_inspection_cache() -> None:
-    _inspect_cached.cache_clear()
-
-
-__all__ = ["clear_inspection_cache", "inspect_input_file"]
+__all__ = ["inspect_input_file"]

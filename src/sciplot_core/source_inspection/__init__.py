@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-from sciplot_core.source_inspection.inspection import (
-    clear_inspection_cache,
-    inspect_input_file,
-)
+from sciplot_core.source_inspection.inspection import inspect_input_file
 from sciplot_core.source_inspection.models import (
     InputInspection,
     SourceIntent,
@@ -19,6 +16,5 @@ __all__ = [
     "SourceIntent",
     "SourceInputError",
     "TemplateRecommendation",
-    "clear_inspection_cache",
     "inspect_input_file",
 ]

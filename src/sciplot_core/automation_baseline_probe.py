@@ -73,7 +73,6 @@ from sciplot_core.request_contract import normalize_render_options
 from sciplot_core.render.target_paths import (
     validated_terminal_worker_environment_base,
 )
-from sciplot_core.source_inspection import clear_inspection_cache
 from sciplot_core.veusz_runtime import veusz_worker_environment
 
 
@@ -288,7 +287,6 @@ def _ready_sample(
     sample_index: int,
 ) -> tuple[dict[str, Any], Path]:
     sample_root.mkdir(parents=True, exist_ok=True)
-    clear_inspection_cache()
     source_parent_before = _source_parent_snapshot(
         source,
         excluded_root=sample_root,
