@@ -1,5 +1,6 @@
 """Save admitted Managed figures through the standalone archive owner."""
 
+from collections.abc import Iterator
 from contextlib import contextmanager, nullcontext
 from hashlib import sha256
 from pathlib import Path
@@ -61,7 +62,7 @@ def _saved(store: FileProjectStore, entry: dict[str, Any], request: dict[str, An
 
 
 @contextmanager
-def _relaxation_original(store: FileProjectStore, source: dict[str, Any]):
+def _relaxation_original(store: FileProjectStore, source: dict[str, Any]) -> Iterator[Path]:
     path, version = Path(source["path"]), source["sha256"]
     try:
         data, _ = capture_source(path)
@@ -173,6 +174,8 @@ def project_file_append_xy(path: Path, request: dict[str, Any], *, expected_gene
         validate_wire(request, archived_append_schema(), code="project_file_archived_append_invalid")
     else:
         request = _admit_project_figure(request)
+        if request["rule_id"] == RELAXATION and expected_project_id is None:
+            raise EngineError("project_file_identity_conflict", "Measured relaxation append needs the exact project ID and generation.")
 
     with open_project_file(path) as session:
         store = session.store

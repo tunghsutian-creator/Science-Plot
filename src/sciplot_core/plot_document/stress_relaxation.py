@@ -19,7 +19,8 @@ SERIES = closed({"index": {"type": "integer", "minimum": 0}, "sample": TEXT})
 def relaxation_spec_schema() -> dict[str, Any]:
     return closed({"expected_source_sha256": DIGEST, "xscale": {"enum": ["linear", "log"]},
         "series": {"type": "array", "minItems": 1, "maxItems": 32, "items": SERIES},
-        "normalization": NORMALIZATION, "include_original": {"const": True}},
+        "normalization": NORMALIZATION, "include_original": {"const": True,
+            "description": "The complete original is stored once, including unselected rows and columns. Source Data delivers only selected observations."}},
         ["expected_source_sha256", "xscale", "series", "include_original"])
 
 

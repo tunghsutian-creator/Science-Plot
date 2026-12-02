@@ -10,7 +10,6 @@ from .attached_repository import AttachedProjectRepository
 from .context import repository_scope
 from .errors import EngineError
 from .project_file import ProjectFileSession
-from .project_file_sources import _sources
 
 
 def read_stress_relaxation_report(session: ProjectFileSession, owner: AttachedProjectRepository,
@@ -27,6 +26,8 @@ def read_stress_relaxation_report(session: ProjectFileSession, owner: AttachedPr
     if not layers or not set(layers) <= curves.keys() or len(set(layers)) != len(layers):
         raise EngineError("stress_relaxation_report_target_invalid", "Select exact saved relaxation layer IDs.",
                           layer_ids=list(curves))
+    from .project_file_sources import _sources
+
     raw, = document["scientific"]["data_sources"]
     matches = [identity for identity, versions in _sources(session).items()
                if (entry := versions.get(raw["sha256"])) is not None and entry.get("locator") == raw["path"]

@@ -32,8 +32,8 @@ def _single_series(source: dict[str, Any], member: dict[str, Any], curve: CurveS
     section = diagnostic.get("transform_source_columns")
     response = section["response"] if isinstance(section, dict) else {}
     header = response.get("header_row_index", diagnostic.get("source_header_row_index"))
-    rows = [point.row_index for point in measured.points]
-    if not {"x", "y"} <= columns.keys() or type(header) is not int or any(type(row) is not int for row in rows):
+    rows = [point.row_index for point in measured.points if point.row_index is not None]
+    if not {"x", "y"} <= columns.keys() or type(header) is not int or len(rows) != len(measured.points):
         raise EngineError("stress_relaxation_lineage_unsupported",
                           "This original relaxation layout does not identify both physical source columns and header.")
     table = {"sheet": None, "header_rows": [header], "data_start_row": min(rows), "data_end_row": max(rows) + 1}
@@ -76,7 +76,8 @@ def resolve_stress_relaxation(document: dict[str, Any]) -> tuple[dict[str, Any],
             observed = resolve_stress_relaxation_transform(path, xscale=spec["xscale"],
                 normalization=spec.get("normalization"), sample_indices=[item["index"] for item in selected])
     except (OSError, ValueError) as exc:
-        raise EngineError(getattr(exc, "reason_code", "stress_relaxation_source_invalid"), str(exc),
+        raise EngineError(getattr(exc, "reason_code", "stress_relaxation_source_invalid"),
+                          str(exc).replace(str(path), Path(source["path"]).name),
                           action="inspect_original_source") from exc
     if (len(observed.series) != len(selected) or any(
             curve.relaxation_measurement is None or curve.sample != item["sample"]
