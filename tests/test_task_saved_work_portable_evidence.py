@@ -1,0 +1,110 @@
+"""Portable work discovery matches actual admitted originals, not filename guesses."""
+from contextlib import contextmanager
+from hashlib import sha256
+import json
+
+import pytest
+
+from sciplot_core.cli import main
+from sciplot_core.native_process import PersistentWorker
+from sciplot_core.project_lifecycle.context import digest
+from sciplot_core.project_lifecycle.project_file_summary import project_file_read_session, saved_project_file_figure
+from sciplot_core.project_store import projection
+from sciplot_core.project_store.repository import FileProjectStore
+from sciplot_core import task_saved_work_portable as owner
+
+
+def _create(tmp_path, capsys):
+    current = tmp_path / "My measured force.csv"
+    sibling = tmp_path / "Other force.csv"
+    current.write_text("Time,Force\ns,N\n0,1\n1,3\n2,2\n3,5\n")
+    sibling.write_text("Time,Force\ns,N\n0,401\n1,621\n2,819\n3,772\n")
+    archive = tmp_path / "Original paper.sciplot"
+    cases = []
+    for raw in (current, sibling):
+        options = (["--project-file", str(archive)] if not cases else
+                   ["--append-to", str(archive), "--expected-generation", cases[-1]["generation"]])
+        assert main(["task", "create", str(raw), "--rule", "ordinary_xy", "--x", "time", "--y", "force",
+                     *options, "--json"]) == 0
+        cases.append(json.loads(capsys.readouterr().out)["result"])
+    moved = archive.rename(tmp_path / "Moved saved work.sciplot")
+    return moved, current, current.read_bytes(), cases
+
+
+@pytest.mark.comprehensive
+def test_portable_source_match_is_logical_pinned_and_never_falls_back_from_live_bytes(tmp_path, capsys, monkeypatch):
+    archive, literal, raw, (figure, sibling) = _create(tmp_path, capsys)
+    physical = literal.rename(tmp_path / "Renamed different basename.csv")
+    sha = sha256(raw).hexdigest()
+    base = archive.read_bytes(), archive.stat().st_ino
+    openings = []
+    selected_open = owner.project_file_read_session
+    selected_observe = FileProjectStore.observe_members
+
+    @contextmanager
+    def open_exact(path, **kwargs):
+        assert kwargs == {"logical": True}
+        with selected_open(path, **kwargs) as session:
+            openings.append(session.project_id)
+            yield session
+
+    def observe_logical(store, *args, **kwargs):
+        assert store.observation_only
+        assert kwargs.get("projection") is False and not kwargs.get("physical")
+        return selected_observe(store, *args, **kwargs)
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Discovery must not physically project, render or save a portable project.")
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(owner, "project_file_read_session", open_exact)
+        scoped.setattr(FileProjectStore, "observe_members", observe_logical)
+        scoped.setattr(projection, "install", forbidden)
+        scoped.setattr(PersistentWorker, "run", forbidden)
+
+        request = {"max_manifest_bytes": 1 << 20}
+        match, current = owner.project_file_continuation_evidence(archive, physical, sha, **request)
+        assert openings == [figure["project_id"]]
+        assert match is not None and current is not None
+        assert not match["figure_selection_required"] and match["source_status"] == "live"
+        [chosen] = match["figures"]
+        assert chosen["plot_id"] == figure["plot_id"] != sibling["plot_id"]
+        assert chosen["revision_token"] == current["revision_token"] == figure["revision_token"]
+        assert current["edit_targets"] and chosen["match_kind"] == "current" and not chosen["read_only"]
+        assert chosen["open_arguments"]["description"]["expected_revision"] == figure["revision_token"]
+        [witness] = chosen["source_matches"]
+        assert witness["recorded_source"] == str(literal) and witness["sha256"] == sha
+        assert witness["source_relation"] == match["source_relation"] == "same_content_other_path"
+
+        offline, offline_current = owner.project_file_continuation_evidence(archive, literal, None, offline=True, **request)
+        assert len(openings) == 2 and offline_current == current
+        assert offline is not None and offline["source_status"] == offline["source_relation"] == "recorded_offline"
+        assert offline["recorded_source"] == str(literal) and offline["recorded_source_sha256"] == sha
+        missing_same_basename = tmp_path / "otherfolder" / literal.name
+        assert owner.project_file_evidence(archive, missing_same_basename, None, offline=True, **request) is None
+        literal.write_bytes(raw.replace(b"1,3", b"1,99"))
+        mismatched = sha256(literal.read_bytes()).hexdigest()
+        assert owner.project_file_evidence(archive, literal, mismatched, **request) is None
+        assert owner.project_file_evidence(archive, literal, None, offline=True, **request) is None
+    assert (archive.read_bytes(), archive.stat().st_ino) == base
+
+
+@pytest.mark.comprehensive
+def test_portable_match_reports_existing_pending_journal_without_authorizing_continuation(tmp_path, capsys):
+    archive, literal, raw, (figure, _) = _create(tmp_path, capsys)
+    with project_file_read_session(archive) as session:
+        attached, _ = saved_project_file_figure(session, figure["plot_id"], exact_plot_id=True)
+        root = attached.attachment.root
+        # A real reserved member journal in this temporary synthetic archive.
+        request = {"idempotency_key": "finite pending saved-work test"}
+        with attached.lease(root):
+            attached.reserve(root, {"id": digest(request["idempotency_key"]), "request": request, "phase": "planned"})
+        session.save(expected_generation=session.store.snapshot()["generation"])
+    signature = archive.read_bytes(), archive.stat().st_ino
+    match, current = owner.project_file_continuation_evidence(
+        archive, literal, sha256(raw).hexdigest(), max_manifest_bytes=1 << 20)
+    assert match is not None and current is None
+    [choice] = match["figures"]
+    assert not match["continuation_available"] and not choice["continuation_available"]
+    assert match["state"] == "project_file_pending" and choice["pending"] == {"phase": "planned"}
+    assert (archive.read_bytes(), archive.stat().st_ino) == signature

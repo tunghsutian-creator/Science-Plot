@@ -133,14 +133,14 @@ def _read_archive(
         raise ProjectStoreError("Invalid or incomplete .sciplot archive.") from exc
 
 
-def project_file_has_member_hash(path: Path, sha256: str, *, max_manifest_bytes: int) -> bool:
+def project_file_has_member_hash(path: Path, sha256: str | None, *, max_manifest_bytes: int) -> bool:
     """Use the manifest as a discovery hint; only a verified session proves a match."""
     try:
         with _regular_file(_path(path)) as stream, ZipFile(stream) as archive:
             if archive.getinfo(_HEADER).file_size > max_manifest_bytes:
                 raise ProjectStoreError("The .sciplot manifest exceeds the saved-work read budget.")
             manifest, _ = _manifest(archive.read(_HEADER))
-            return any(sha256 == member_sha for member_sha, _ in manifest.members.values())
+            return sha256 is None or any(sha256 == member_sha for member_sha, _ in manifest.members.values())
     except (BadZipFile, KeyError, UnicodeError, json.JSONDecodeError, NotImplementedError, EOFError) as exc:
         raise ProjectStoreError("Invalid or incomplete .sciplot archive.") from exc
 
