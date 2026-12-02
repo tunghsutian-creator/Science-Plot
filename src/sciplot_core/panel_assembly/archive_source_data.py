@@ -21,7 +21,7 @@ from sciplot_core.project_lifecycle.project_file_curve_trace import read_curve_t
 from sciplot_core.project_lifecycle.project_file_frequency_trace import frequency_proof_check
 
 from .errors import AssemblyError
-from .archive_selection import EXACT_SAVED, PanelWitness
+from .archive_selection import EXACT_SAVED, PanelWitness, SelectedPage
 from .archive_curve_rows import _curve_rows, _interpolated_rows
 from .archive_replicate_rows import _replicate_rows as _replicate_rows, figure_replicate_rows
 from .archive_selected_rows import (
@@ -309,6 +309,24 @@ def publish_page(session: Any, document: dict[str, Any], page_id: str, selected:
         except FileExistsError as exc:
             raise AssemblyError("assembly_output_exists", "Choose a new folder for the selected page export.") from exc
     return publication_result(result, formats, details)
+
+
+def publish_saved_page(session: Any, page: SelectedPage, request: dict[str, Any], *,
+                       render_native: Callable[..., dict[str, Any]]) -> dict[str, Any]:
+    """Use the held panel witness for both physical rendering and selected evidence."""
+    def render(out: str, display_curves: dict[str, Any] | None = None) -> dict[str, Any]:
+        return render_native(session, page.document, page.solved, page.selected, out, assets=page.assets,
+                             display_curves=display_curves, source_policy=page.source_policy)
+
+    if request["action"] == "archive-export-source-data":
+        result = publish_page(session, page.document, page.page_id, page.selected, request["out"], render,
+                              formats=request.get("formats"), source_policy=page.source_policy)
+    else:
+        result = render(request["out"])
+    if page.source_policy == EXACT_SAVED:
+        result.update(source_policy=page.source_policy, source_currentness="saved_bindings_verified",
+                      generation=session.opened_generation)
+    return {**result, "page_id": page.page_id, "name": page.name}
 
 
 def publish_reviewed_page(out: str, proof: Path, record: dict[str, Any], *,

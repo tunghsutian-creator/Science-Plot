@@ -355,29 +355,13 @@ def prepare_archive_page(session: ProjectFileSession, request: dict[str, Any], f
     return PreparedPage(name, document, solved, selected, assets, verified, removed, mismatches, forked_from)
 
 
-def _publish_saved_page(request: dict[str, Any]) -> dict[str, Any]:
-    from .archive_source_data import publish_page
-
-    with read_selected_page(request) as (session, page):
-        def render(out: str, display_curves: dict[str, Any] | None = None) -> dict[str, Any]:
-            return _export(session, page.document, page.solved, page.selected, out, assets=page.assets,
-                           display_curves=display_curves, source_policy=page.source_policy)
-
-        if request["action"] == "archive-export-source-data":
-            result = publish_page(session, page.document, page.page_id, page.selected, request["out"], render,
-                                  formats=request.get("formats"), source_policy=page.source_policy)
-        else:
-            result = render(request["out"])
-        if page.source_policy == EXACT_SAVED:
-            result.update(source_policy=page.source_policy, source_currentness="saved_bindings_verified",
-                          generation=session.opened_generation)
-        return {**result, "page_id": page.page_id, "name": page.name}
-
-
 def compose_archive(request: dict[str, Any]) -> dict[str, Any]:
     action = request["action"]
     if action in {"archive-export-pdf", "archive-export-source-data"}:
-        return _publish_saved_page(request)
+        from .archive_source_data import publish_saved_page
+
+        with read_selected_page(request) as (session, page):
+            return publish_saved_page(session, page, request, render_native=_export)
     page_id = request.get("page_id", "default")
     logical = action in {"archive-list", "archive-inspect"}
     with project_file_read_session(Path(request["project_file"]), logical=logical) as session:
