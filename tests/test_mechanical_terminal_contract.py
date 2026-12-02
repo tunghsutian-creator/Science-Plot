@@ -27,12 +27,13 @@ from sciplot_core.studio_core.series_encoding_contract import (
 from sciplot_core.terminal_request import project_terminal_render_request
 from sciplot_core.terminal_source_binding import MaterializedTerminalSourceBinding
 from sciplot_core.workflow.mechanical_execution_evidence import _summary_groups
+from sciplot_core.workflow.mechanical_summary_validation import validate_mechanical_summary_spec
 from sciplot_core.workflow.mechanical_terminal_validation import (
     _request_matches_record,
     _terminal_request_projection,
-    _validate_summary_spec,
-    _validate_visual_encoding,
 )
+
+from sciplot_core.workflow.mechanical_visual_validation import validate_mechanical_visual_encoding
 
 
 def _singleton_summary_record() -> MechanicalTaskSource:
@@ -215,7 +216,7 @@ def test_singleton_summary_is_raw_only_with_exact_terminal_geometry() -> None:
     record = _singleton_summary_record()
     spec, series = _singleton_spec()
 
-    _validate_summary_spec(spec, series=series, record=record)
+    validate_mechanical_summary_spec(spec, series=series, record=record)
     evidence = _summary_groups(spec, record=record, series=series)
     assert evidence[0]["summary_status"] == "insufficient_replicates"
     assert evidence[0]["boxplot_visible"] is False
@@ -225,15 +226,15 @@ def test_singleton_summary_is_raw_only_with_exact_terminal_geometry() -> None:
         forged = deepcopy(spec)
         forged["categorical"]["groups"][0][field] = value
         with pytest.raises(ValueError, match="mechanical_terminal_evidence_mismatch"):
-            _validate_summary_spec(forged, series=series, record=record)
+            validate_mechanical_summary_spec(forged, series=series, record=record)
     hidden = deepcopy(series)
     hidden[0]["raw_points_visible"] = False
     with pytest.raises(ValueError, match="mechanical_terminal_evidence_mismatch"):
-        _validate_summary_spec(spec, series=hidden, record=record)
+        validate_mechanical_summary_spec(spec, series=hidden, record=record)
     shifted = deepcopy(series)
     shifted[0]["x_values"] = [999.0]
     with pytest.raises(ValueError, match="mechanical_terminal_evidence_mismatch"):
-        _validate_summary_spec(spec, series=shifted, record=record)
+        validate_mechanical_summary_spec(spec, series=shifted, record=record)
 
 
 def test_terminal_palette_requires_closed_encoding_and_exact_series_order() -> None:
@@ -258,11 +259,11 @@ def test_terminal_palette_requires_closed_encoding_and_exact_series_order() -> N
         "series_encoding_contract": series_encoding_contract_payload(series),
     }
 
-    _validate_visual_encoding(spec, series=series)
+    validate_mechanical_visual_encoding(spec, series=series)
     wrong_palette = deepcopy(spec)
     wrong_palette["palette_resolution"]["palette_id"] = "jama_editorial"
     with pytest.raises(ValueError, match="public palette resolution"):
-        _validate_visual_encoding(wrong_palette, series=series)
+        validate_mechanical_visual_encoding(wrong_palette, series=series)
     duplicate_color = deepcopy(spec)
     first = palette["colors"][0]
     duplicate_color["series"][1] = _encoded_series(2, first)
@@ -270,11 +271,11 @@ def test_terminal_palette_requires_closed_encoding_and_exact_series_order() -> N
         duplicate_color["series"]
     )
     with pytest.raises(ValueError, match="exact palette order"):
-        _validate_visual_encoding(duplicate_color, series=duplicate_color["series"])
+        validate_mechanical_visual_encoding(duplicate_color, series=duplicate_color["series"])
     malformed = deepcopy(spec)
     malformed["series"][0]["encoding"].pop("sources")
     with pytest.raises(ValueError, match="series encoding is invalid"):
-        _validate_visual_encoding(malformed, series=malformed["series"])
+        validate_mechanical_visual_encoding(malformed, series=malformed["series"])
 
 
 @pytest.mark.parametrize("field", ["palette_preset", "style_preset", "size"])

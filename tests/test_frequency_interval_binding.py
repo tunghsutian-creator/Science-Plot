@@ -312,7 +312,7 @@ def test_all_automatic_frequency_metrics_can_replay_individual_condition_data(tm
     from sciplot_core.semantic_sources.scientific_source import resolve_scientific_source
     from sciplot_core.task_semantic_creation import build_managed_request
     from sciplot_core.task_semantic_plan import prepare_plan
-    from sciplot_core.workflow.rheology_bundle import _sweep_metric_sources
+    from sciplot_core.workflow.rheology_task_sources import build_rheology_task_sources
 
     root = tmp_path / "raw"
     root.mkdir()
@@ -327,10 +327,10 @@ def test_all_automatic_frequency_metrics_can_replay_individual_condition_data(tm
     prepared = prepare_semantic_source(root, output_dir=tmp_path / "prepared", semantic=semantic,
                                        resolved_scientific_source=resolved)
     processed = tmp_path / prepared["processed_source"]
-    task_sources = _sweep_metric_sources(processed, output_dir=tmp_path / "bundle",
+    task_sources = build_rheology_task_sources(processed, output_dir=tmp_path / "bundle",
         request={"rule_id": rule, "template": "point_line", "resolved_figure_plan": plan.to_payload()})
     assert [task.y_metric for task in plan.tasks] == ["storage_modulus", "loss_modulus", "loss_factor", "complex_viscosity"]
-    assert [stem for stem, _, _ in task_sources] == [task.artifact_stem for task in plan.tasks]
+    assert [record.metric_id for record in task_sources] == [task.artifact_stem for task in plan.tasks]
 
     terminal_modulus = []
     for task in plan.tasks:

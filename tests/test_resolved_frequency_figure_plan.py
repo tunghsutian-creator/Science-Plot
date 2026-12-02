@@ -25,7 +25,7 @@ from sciplot_core.study_model import (
     STUDY_MODEL_VERSION,
     experiment_recommendation_payload,
 )
-from sciplot_core.workflow.rheology_bundle import _sweep_metric_sources
+from sciplot_core.workflow.rheology_task_sources import build_rheology_task_sources
 
 
 def _frequency_study_model() -> dict[str, object]:
@@ -135,14 +135,14 @@ def test_frequency_plan_keeps_explicitly_requested_complex_modulus(
         request,
         figure_plan=plan,
     )
-    workflow_sources = _sweep_metric_sources(
+    workflow_sources = build_rheology_task_sources(
         source,
         request=request,
         output_dir=tmp_path / "run",
     )
 
     assert [item["id"] for item in studio_queue] == list(plan.selected_figure_ids)
-    assert [item[0] for item in workflow_sources] == [
+    assert [record.metric_id for record in workflow_sources] == [
         "freq_storage_modulus",
         "freq_complex_viscosity",
         "freq_complex_modulus",

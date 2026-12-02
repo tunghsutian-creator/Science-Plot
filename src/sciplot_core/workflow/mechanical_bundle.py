@@ -16,7 +16,6 @@ from sciplot_core.figure_plan import (
     resolved_figure_plan_from_payload,
 )
 from sciplot_core.mechanical_figure_contract import (
-    MECHANICAL_FIGURE_CONTRACTS,
     MECHANICAL_RULE_IDS,
 )
 from sciplot_core.mechanical_task_sources import (
@@ -31,9 +30,6 @@ from sciplot_core.workflow.bundle_exports import _rename_metric_exports
 from sciplot_core.workflow.mechanical_execution_evidence import (
     build_mechanical_execution_evidence,
 )
-from sciplot_core.workflow.mechanical_summary_sources import (
-    _mechanical_summary_sources,
-)
 from sciplot_core.workflow.mechanical_terminal_validation import (
     validate_mechanical_render_payload,
 )
@@ -43,9 +39,6 @@ from sciplot_core.workflow.task_artifacts import (
     install_task_worker_tree,
     task_qa_reports,
 )
-
-
-_MECHANICAL_FIGURE_CONTRACTS = MECHANICAL_FIGURE_CONTRACTS
 
 
 def _render_veusz_mechanical_bundle(
@@ -366,7 +359,5 @@ def _rebase_paths(
 
 
 __all__ = [
-    "_MECHANICAL_FIGURE_CONTRACTS",
-    "_mechanical_summary_sources",
     "_render_veusz_mechanical_bundle",
 ]

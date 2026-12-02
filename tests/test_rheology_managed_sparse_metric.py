@@ -15,7 +15,7 @@ from sciplot_core.semantic_sources.scientific_source import resolve_scientific_s
 from sciplot_core.source_inspection.semantic_evidence import inspect_semantic_tables
 from sciplot_core.workflow.frequency_managed_grouping import resolve_mean_group_blocks
 from sciplot_core.workflow.frequency_managed_metrics import prepare_frequency_metric_group
-from sciplot_core.workflow.rheology_bundle import _sweep_metric_sources
+from sciplot_core.workflow.rheology_task_sources import build_rheology_task_sources
 from test_frequency_interval_binding import instrument_source, intent
 
 
@@ -80,9 +80,9 @@ def test_sparse_measured_replicate_keeps_union_x_without_fabricating_loss_column
     semantic = {"rule_id": rule, "semantic_family": "rheology_frequency", "axis_plan": {"y": {"canonical_unit": "Pa"}}}
     prepared = prepare_semantic_source(raw, output_dir=tmp_path / "prepared", semantic=semantic,
                                        resolved_scientific_source=resolved)
-    tasks = _sweep_metric_sources(Path(prepared["processed_source"]), output_dir=tmp_path / "terminal",
+    tasks = build_rheology_task_sources(Path(prepared["processed_source"]), output_dir=tmp_path / "terminal",
         request={"rule_id": rule, "template": "point_line", "resolved_figure_plan": plan.to_payload()})
-    output = next(path for stem, path, _ in tasks if stem == "freq_loss_modulus")
+    output = next(record.source for record in tasks if record.metric_id == "freq_loss_modulus")
     with output.open(newline="", encoding="utf-8") as stream:
         assert list(csv.reader(stream))[3][:2] == ["0.5", ""]
     with pytest.raises(ValueError, match="available measured or derived metric"):

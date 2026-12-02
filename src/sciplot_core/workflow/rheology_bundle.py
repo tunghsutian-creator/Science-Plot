@@ -37,30 +37,6 @@ from sciplot_core.workflow.task_artifacts import (
 )
 
 
-def _sweep_prefix_for_request(request: dict[str, Any]) -> str | None:
-    return sweep_prefix_for_request(request)
-
-
-def _sweep_metric_sources(
-    source: Path,
-    *,
-    request: dict[str, Any],
-    output_dir: Path,
-    source_attestation: PreparationSourceAttestation | None = None,
-    _resolved_figure_plan: ResolvedFigurePlan | None = None,
-) -> list[tuple[str, Path, dict[str, Any]]]:
-    return [
-        (record.metric_id, record.source, dict(record.render_options))
-        for record in build_rheology_task_sources(
-            source,
-            request=request,
-            output_dir=output_dir,
-            source_attestation=source_attestation,
-            _resolved_figure_plan=_resolved_figure_plan,
-        )
-    ]
-
-
 def _render_veusz_sweep_bundle(
     input_path: Path,
     *,
@@ -77,7 +53,7 @@ def _render_veusz_sweep_bundle(
     _resolved_figure_plan: ResolvedFigurePlan | None = None,
 ) -> dict[str, Any] | None:
     output_dir = output_dir.expanduser().resolve()
-    prefix = _sweep_prefix_for_request(request)
+    prefix = sweep_prefix_for_request(request)
     figure_plan = _resolved_figure_plan
     if figure_plan is None and request.get("resolved_figure_plan") is not None:
         figure_plan = resolved_figure_plan_from_payload(request["resolved_figure_plan"])

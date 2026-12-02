@@ -10,7 +10,9 @@ from sciplot_core.policy import DEFAULT_PALETTE_COLORS, mechanical_axis_labels
 from sciplot_core.semantic import prepare_semantic_source
 from sciplot_core.studio import _apply_domain_render_defaults
 from sciplot_core.study_model import experiment_recommendation_payload
-from sciplot_core.workflow.mechanical_bundle import _mechanical_summary_sources
+from sciplot_core.mechanical_task_sources import build_mechanical_task_sources
+from sciplot_core.semantic_sources.mechanical_fact_models import MechanicalSourceFacts
+from sciplot_core.semantic_sources.scientific_source import resolve_scientific_source
 
 
 def _write_curve(path: Path, *, stress_label: str, values: list[float]) -> None:
@@ -156,6 +158,10 @@ def test_compression_and_flexural_prepare_curve_and_strength_summary(
         source = tmp_path / f"{rule_id}.csv"
         _write_curve(source, stress_label=stress_label, values=values)
         output_dir = tmp_path / f"{rule_id}_out"
+        request = {"rule_id": rule_id, "template": "curve"}
+        resolved = resolve_scientific_source(source, rule_id=rule_id, template="curve",
+            study_model=experiment_recommendation_payload(rule_id=rule_id), request=request)
+        assert resolved is not None and resolved.figure_plan is not None
         prepared = prepare_semantic_source(
             source,
             output_dir=output_dir,
@@ -163,6 +169,7 @@ def test_compression_and_flexural_prepare_curve_and_strength_summary(
                 get_rule(rule_id),
                 confidence=1.0,
             ),
+            resolved_scientific_source=resolved,
         )
 
         processed = Path(prepared["processed_source"])
@@ -173,15 +180,17 @@ def test_compression_and_flexural_prepare_curve_and_strength_summary(
         summary = pd.read_csv(summary_path)
         assert summary[strength_metric].tolist() == [expected_strength]
 
-        sources = _mechanical_summary_sources(
-            processed,
-            request={"rule_id": rule_id},
-            output_dir=output_dir,
-            options={},
+        facts = resolved.require_domain(MechanicalSourceFacts)
+        records = build_mechanical_task_sources(
+            processed, raw_source=source, facts=facts,
+            source_attestation=prepared["source_attestation"],
+            figure_plan=resolved.figure_plan, output_dir=output_dir / "terminal_sources",
+            request=request, options={},
         )
-        assert len(sources) == 1
-        _figure_id, _metric_source, render_options = sources[0]
-        assert render_options["y_label_override"] == (
+        [strength] = [record for record in records if record.task_kind == "summary"]
+        assert strength.unit == "MPa"
+        assert [group.values for group in strength.groups] == [(expected_strength,)]
+        assert strength.render_options["y_label_override"] == (
             "Compressive strength (MPa)"
             if rule_id == "compression_curve"
             else "Flexural strength (MPa)"

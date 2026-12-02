@@ -25,10 +25,6 @@ from sciplot_core.workflow.mechanical_visual_validation import (
 
 
 _TERMINAL_MISMATCH = "mechanical_terminal_evidence_mismatch"
-_validate_summary_spec = validate_mechanical_summary_spec
-_validate_visual_encoding = validate_mechanical_visual_encoding
-
-
 def validate_mechanical_render_payload(
     payload: dict[str, Any],
     *,
@@ -98,9 +94,9 @@ def validate_mechanical_render_payload(
     ) or y_axis.get("label") != record.render_options.get("y_label_override"):
         _fail("terminal axis labels or display units")
     series = _series(spec.get("series"), record=record)
-    _validate_visual_encoding(spec, series=series)
+    validate_mechanical_visual_encoding(spec, series=series)
     if record.task_kind == "summary":
-        _validate_summary_spec(spec, series=series, record=record)
+        validate_mechanical_summary_spec(spec, series=series, record=record)
     else:
         _validate_curve_spec(series, record=record)
 

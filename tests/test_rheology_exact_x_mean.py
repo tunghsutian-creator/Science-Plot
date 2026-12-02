@@ -11,7 +11,7 @@ from sciplot_core.plot_transforms.schema import ordered_nodes
 from sciplot_core.semantic_sources.models import RheologySweepSample
 from sciplot_core.semantic_sources.rheology_replicates import _coalesce_replicate_sweep_samples
 from sciplot_core.semantic_sources.rheology_workbooks import _write_rheology_sweep_comparison_workbook
-from sciplot_core.workflow.rheology_bundle import _sweep_metric_sources
+from sciplot_core.workflow.rheology_task_sources import build_rheology_task_sources
 
 
 UNITS = {"x": "rad/s", "storage_modulus": "Pa", "loss_modulus": "Pa", "complex_viscosity": "mPa·s"}
@@ -75,15 +75,15 @@ def test_exact_x_mean_matches_original_grouping_metric_tables_and_analysis(tmp_p
     workbook = tmp_path / "prepared.xlsx"
     _write_rheology_sweep_comparison_workbook(old, workbook, comparison_sheet="Frequency_Comparison",
         metrics=tuple(item for item in _RHEOLOGY_FREQUENCY_OUTPUT_METRICS if item[0] in metric_units))
-    old_sources = _sweep_metric_sources(workbook, output_dir=tmp_path / "bundle",
+    old_sources = build_rheology_task_sources(workbook, output_dir=tmp_path / "bundle",
         request={"rule_id": "rheology_frequency_sweep", "template": "point_line"})
-    assert [stem for stem, _, _ in old_sources][:2] == ["freq_storage_modulus", "freq_loss_modulus"]
-    for stem, file, _options in old_sources:
-        with file.open(newline="", encoding="utf-8") as stream:
+    assert [record.metric_id for record in old_sources][:2] == ["freq_storage_modulus", "freq_loss_modulus"]
+    for record in old_sources:
+        with record.source.open(newline="", encoding="utf-8") as stream:
             table = list(csv.reader(stream))[3:]
         assert [float(row[0]) for row in table[:4]] == columns["x"]["values"]
         values = [float(row[1]) if row[1] else None for row in table[:4]]
-        assert values == columns[stem.removeprefix("freq_")]["values"]
+        assert values == columns[record.metric_id.removeprefix("freq_")]["values"]
     metrics = compute_analysis_metrics(source_path=workbook, processed_source=workbook,
         semantic={"rule_id": "rheology_frequency_sweep", "axis_plan": {"y": {"canonical_unit": "Pa"}}},
         output_dir=tmp_path / "analysis")

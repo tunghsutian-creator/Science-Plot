@@ -18,19 +18,8 @@ from sciplot_core.project_lifecycle.attachment_index import Attachment, encode, 
 from sciplot_core.project_lifecycle.capabilities import COMPATIBILITY_CAPABILITIES
 from sciplot_core.project_lifecycle.context import repository_scope
 from sciplot_core.project_store import FileProjectStore, state
-from sciplot_core.task_semantic_creation import build_managed_request
-from sciplot_core.task_semantic_plan import prepare_plan
-from sciplot_core.workflow.frequency_managed_grouping import group_frequency_request, resolve_mean_group_blocks
 from sciplot_core.workflow.frequency_managed_requests import prepare_frequency_requests
-from test_frequency_interval_binding import instrument_source, intent
-
-
-def _grouped_request(paths, domain, plan, task, units, task_root):
-    value = {**intent(), "y": {"quantity": task.y_metric, "unit": units[task.y_metric]}}
-    scientific_plan = prepare_plan(paths, value)
-    request = build_managed_request({"request": {"intent": value}, "semantic_plan": scientific_plan,
-        "semantic_choices": {}, "intent_revision": 1, "task_dir": str(task_root)})
-    return group_frequency_request(request, task, resolve_mean_group_blocks(domain, plan, scientific_plan["sources"]))
+from test_frequency_interval_binding import instrument_source
 
 
 def _mean_input(tmp_path):
@@ -256,13 +245,12 @@ def test_automatic_frequency_groups_bind_original_regions_not_condition_display_
     raw = tmp_path / "raw"
     raw.mkdir()
     first = instrument_source(raw / "one.csv", temperatures=(210,))
-    second = instrument_source(raw / "two.csv", temperatures=(170, 150))
+    instrument_source(raw / "two.csv", temperatures=(170, 150))
     rule = "rheology_frequency_sweep"
     resolved = resolve_scientific_source(raw, rule_id=rule, template="point_line", request={})
     assert resolved is not None and resolved.figure_plan is not None
     plan = resolved.figure_plan
-    spec = _grouped_request([first, second], resolved.domain, plan, plan.tasks[0],
-                            resolved.domain.prepared_samples[0].metric_units, tmp_path / "task")
+    spec = prepare_frequency_requests(resolved.domain, plan, task_root=tmp_path / "task").requests[0]
     layers = spec["template_definition"]["figure_spec"]["views"][0]["layers"]
     assert [layer["label"] for layer in layers] == ["Anonymous material · 210 °C",
         "Anonymous material · 170 °C", "Anonymous material · 150 °C"]
@@ -290,22 +278,31 @@ def test_frequency_group_binds_exact_files_and_metrics_even_if_local_ids_are_reo
     rule = "rheology_frequency_sweep"
     resolved = resolve_scientific_source(raw, rule_id=rule, template="point_line", request={})
     assert resolved is not None and resolved.figure_plan is not None
-    task = resolved.figure_plan.tasks[0]
-    value = {**intent(), "y": {"quantity": task.y_metric, "unit": "Pa"}}
-    local = prepare_plan(originals, value)
-    blocks = resolve_mean_group_blocks(resolved.domain, resolved.figure_plan, local["sources"])
+    plan, domain = resolved.figure_plan, resolved.domain
+    task = plan.tasks[0]
+    def modified_plan(**kwargs):
+        return replace(plan, tasks=(replace(task, **kwargs), *plan.tasks[1:]))
 
-    def request_for(intent_value, paths):
-        return build_managed_request({"request": {"intent": intent_value}, "semantic_plan": prepare_plan(paths, intent_value),
-            "semantic_choices": {}, "intent_revision": 1, "task_dir": str(tmp_path / "task")})
+    wrong_metric = modified_plan(y_metric="loss_modulus")
+    with pytest.raises(ValueError, match="canonical primary storage-modulus task in Pa"):
+        prepare_frequency_requests(domain, wrong_metric, task_root=tmp_path / "wrong-metric")
+    wrong_x = modified_plan(x_metric="frequency")
+    with pytest.raises(ValueError, match="non-Cartesian or unsupported frequency task"):
+        prepare_frequency_requests(domain, wrong_x, task_root=tmp_path / "wrong-x")
+    normal = prepare_frequency_requests(domain, plan, task_root=tmp_path / "normal").requests[0]
+    reordered = replace(domain, selected_sources=tuple(reversed(originals)))
+    swapped = prepare_frequency_requests(reordered, plan, task_root=tmp_path / "task").requests[0]
+    def bound_regions(request):
+        records = request["data_binding"]["provenance"]["frequency_mean_original_blocks"]
+        return {key: [(record["path"], record["source_id"], record["table_selection"]) for record in group]
+                for key, group in records.items()}
 
-    wrong = {**value, "y": {"quantity": "loss_modulus", "unit": "Pa"}}
-    with pytest.raises(ValueError, match="match the selected FigureTask metrics"):
-        group_frequency_request(request_for(wrong, originals), task, blocks)
-    hertz = {**value, "x": {"quantity": "angular_frequency", "unit": "Hz"}}
-    with pytest.raises(ValueError, match="coordinate units must match"):
-        group_frequency_request(request_for(hertz, originals), task, blocks)
-    swapped = group_frequency_request(request_for(value, list(reversed(originals))), task, blocks)
+    before, after = bound_regions(normal), bound_regions(swapped)
+    assert before.keys() == after.keys()
+    for key in before:
+        assert [(path, interval) for path, _, interval in after[key]] == [
+            (path, interval) for path, _, interval in before[key]]
+        assert all(a[1] != b[1] for a, b in zip(before[key], after[key], strict=True))
     document = create_managed_document(swapped["template_definition"], swapped["data_binding"], plot_id="physical-order")
     datasets = resolve_transforms(document, load_sources(document, rule))["datasets"]
     layers = swapped["template_definition"]["figure_spec"]["views"][0]["layers"]
