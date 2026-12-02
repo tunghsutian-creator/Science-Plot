@@ -75,6 +75,16 @@ def archive_requests(path: dict[str, Any]) -> list[dict[str, Any]]:
     expected = {"type": ["integer", "null"], "minimum": 0}
     edit = {**project, "grid": grid, "panels": {"type": "array", "minItems": 1, "maxItems": 256, "items": panel},
             "expected_revision": expected, "plan_only": {"type": "boolean"}}
+    export_fields = {**project, "out": path, "expected_revision": REVISION,
+                     "page_id": PAGE_ID, "expected_project_id": IDENTIFIER}
+    required_export = ["action", *project, "out", "expected_revision"]
+    page_export = closed({"action": {"const": "archive-export-source-data"}, **export_fields,
+                          "formats": {"type": "array", "minItems": 1, "maxItems": 3, "uniqueItems": True,
+                                      "items": {"enum": ["pdf", "tiff_300", "source_data"]}}}, required_export)
+    page_export.update({
+        "if": {"required": ["formats"], "properties": {"formats": {"contains": {"const": "source_data"}}}},
+        "then": {"properties": {"formats": {"contains": {"const": "pdf"}}}},
+    })
     return [
         closed({"action": {"const": "archive-save"}, **edit}, ["action", *project, "grid", "panels", "expected_revision"]),
         closed({"action": {"const": "archive-list"}, **project}),
@@ -82,8 +92,8 @@ def archive_requests(path: dict[str, Any]) -> list[dict[str, Any]]:
         closed({"action": {"const": "archive-apply"}, **project, "page_id": PAGE_ID, "expected_revision": expected,
                 "operations": archive_operations_schema(), "expected_project_id": IDENTIFIER},
                ["action", *project, "page_id", "expected_revision", "operations"]),
-        *[closed({"action": {"const": action}, **project, "out": path, "expected_revision": REVISION, "page_id": PAGE_ID, "expected_project_id": IDENTIFIER},
-               ["action", *project, "out", "expected_revision"]) for action in ("archive-export-pdf", "archive-export-source-data")],
+        closed({"action": {"const": "archive-export-pdf"}, **export_fields}, required_export),
+        page_export,
     ]
 
 

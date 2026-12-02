@@ -307,6 +307,20 @@ def _export_pdf(validated: dict[str, Any], solved: dict[str, Any], out: str | Pa
             "panels": receipts, "source_currentness": "passed"}
 
 
+def rasterize_page_tiff(pdf_path: Path, destination: Path, *, dpi: int) -> list[int]:
+    """Rasterize the full physical, already composed PDF page without resizing."""
+    pymupdf: Any = import_module("pymupdf")
+    from PIL import Image
+
+    with pymupdf.open(pdf_path) as pdf:
+        if len(pdf) != 1:
+            raise AssemblyError("assembly_export_failed", "The composed TIFF requires one complete PDF page.")
+        pixmap = pdf[0].get_pixmap(dpi=dpi, alpha=False, colorspace=pymupdf.csRGB)
+        image = Image.frombytes("RGB", (pixmap.width, pixmap.height), pixmap.samples)
+        image.save(destination, compression="tiff_lzw", dpi=(dpi, dpi))
+        return list(image.size)
+
+
 def export_document(document: dict[str, Any], out: str | Path, *, dpi: int = 300) -> dict[str, Any]:
     """Export a new complete package; failed staging never replaces an output."""
     if type(dpi) is not int or not 72 <= dpi <= 1200:
@@ -325,7 +339,6 @@ def export_document(document: dict[str, Any], out: str | Path, *, dpi: int = 300
     stage = Path(tempfile.mkdtemp(prefix=f".{destination.name}.assembly-", dir=destination.parent))
     try:
         pymupdf: Any = import_module("pymupdf")
-        from PIL import Image
 
         receipts = []
         originals = {panel["id"]: panel for panel in validated["panels"]}
@@ -356,11 +369,7 @@ def export_document(document: dict[str, Any], out: str | Path, *, dpi: int = 300
                                  "content_mm": panel["content_mm"], "package_path": f"panels/{index:03d}",
                                  "source_package": records, "evidence": evidence})
             composite.save(stage / "assembly.pdf", garbage=4, deflate=True, no_new_id=True)
-        with pymupdf.open(stage / "assembly.pdf") as pdf:
-            pixmap = pdf[0].get_pixmap(dpi=dpi, alpha=False, colorspace=pymupdf.csRGB)
-            image = Image.frombytes("RGB", (pixmap.width, pixmap.height), pixmap.samples)
-            image.save(stage / "assembly.tiff", compression="tiff_lzw", dpi=(dpi, dpi))
-            pixel_size = list(image.size)
+        pixel_size = rasterize_page_tiff(stage / "assembly.pdf", stage / "assembly.tiff", dpi=dpi)
         _json(stage / "layout.json", validated)
         for panel in validated["panels"]:
             assert_source_current(panel["source"])

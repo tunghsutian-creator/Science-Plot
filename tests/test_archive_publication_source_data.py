@@ -344,3 +344,97 @@ def test_pchip_publication_separates_audited_native_coordinates_from_measurement
         assert all(json.loads(r["operation"])["boundary"] == "preserve_gaps" for r in chosen)
     gap, = [r for r in displayed if r["quantity"] == "y" and not r["plotted_value"]]
     assert gap["display_point_index"] == "9" and "Display gap" in gap["notes"]
+
+
+@pytest.mark.comprehensive
+def test_page_tiff_is_the_audited_physical_pdf_and_delivers_only_the_requested_files(ordinary_archive, capsys, monkeypatch):
+    import pymupdf
+
+    from sciplot_core import native_process
+    from sciplot_core.panel_assembly import export as rendering
+
+    archive, first_id, incoming, request = ordinary_archive
+    with closing(PlotService()) as service:
+        first = service.open(archive, first_id)
+        second = service.append_project_file_xy(archive, request, expected_generation=first["generation"])
+    incoming.unlink()
+    def cli(*args):
+        status = main([str(arg) for arg in args] + ["--json"])
+        return status, json.loads(capsys.readouterr().out)
+
+    width, height = 202, 100
+    operations = [{"op": "create_page", "name": "Two native plots", "rows": 1, "columns": 2,
+                   "width_mm": width, "height_mm": height}]
+    operations += [{"op": "add_figure", "id": f"p{i}", "plot_id": plot["plot_id"], "row": 0, "column": i}
+                   for i, plot in enumerate((first, second))]
+    status, result = cli("compose", "archive-apply", archive, "--page", "main", "--operations", json.dumps(operations))
+    assert status == 0, result
+    baseline = _sha(archive)
+    commands = []
+    class ObservedWorker(native_process.PersistentWorker):
+        def run(self, command, **kwargs):
+            commands.append(command[3])
+            return super().run(command, **kwargs)
+
+    monkeypatch.setattr(native_process, "PersistentWorker", ObservedWorker)
+    def deliver(target, formats):
+        return cli("compose", "archive-export-source-data", archive, "--page", "main", "--expected-revision",
+                   0, "--project-id", first["project_id"], "--formats", formats, "--out", target)
+
+    invalid = archive.with_name("invalid")
+    for formats in ("source_data", "tiff_300,source_data", "tiff_300,tiff_300", "pdf,png_300"):
+        status, rejected = deliver(invalid, formats)
+        assert status == 1 and rejected["reason_code"] == "assembly_request_invalid" and not invalid.exists()
+    assert commands == []
+    out = archive.with_name("all-selected")
+    status, receipt = deliver(out, "pdf,tiff_300,source_data")
+    assert status == 0, receipt
+    assert receipt["formats"] == ["pdf", "tiff_300", "source_data"]
+    assert commands == ["render-panel-pdf", "render-panel-pdf"]
+    assert {p.name for p in out.iterdir()} == {"Figure.pdf", "Figure_300dpi.tiff", "Source Data.csv"}
+    pdf, tiff, data = (Path(receipt[name]) for name in ("pdf", "tiff", "source_data"))
+    assert receipt["pdf_sha256"] == receipt["tiff_source_pdf_sha256"] == _sha(pdf)
+    assert receipt["tiff_sha256"] == _sha(tiff) and receipt["source_data_sha256"] == _sha(data)
+    with pymupdf.open(pdf) as document:
+        assert len(document) == 1
+        page = document[0]
+        assert "Cooling" in page.get_text() and {"a", "b"} <= set(page.get_text().splitlines())
+        assert page.get_drawings() and not page.get_images()
+        raster = page.get_pixmap(dpi=300, alpha=False, colorspace=pymupdf.csRGB)
+    with Image.open(tiff) as image:
+        assert image.mode == "RGB" and image.format == "TIFF" and image.info["compression"] == "tiff_lzw"
+        assert image.info["dpi"] == pytest.approx((300, 300))
+        assert image.size == (raster.width, raster.height) == tuple(receipt["tiff_pixels"])
+        original_pixels = image.tobytes()
+        assert original_pixels == raster.samples
+    assert receipt["tiff_physical_size_mm"] == pytest.approx((width, height), abs=25.4 / 300)
+    with data.open(newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    assert len(rows) == 14 == receipt["data_rows"]
+    assert {row["pdf_sha256"] for row in rows} == {_sha(pdf)}
+    assert {row["panel_label"] for row in rows} == {"a", "b"}
+
+    tiff_only = archive.with_name("tiff-only")
+    status, single = deliver(tiff_only, "tiff_300")
+    assert status == 0, single
+    assert [p.name for p in tiff_only.iterdir()] == ["Figure_300dpi.tiff"]
+    assert not {"pdf", "source_data"} & single.keys()
+    assert "sciplot-publication-" not in json.dumps(single)
+    assert commands == ["render-panel-pdf"] * 4
+    with Image.open(single["tiff"]) as image:
+        assert image.tobytes() == original_pixels
+    status, occupied = deliver(tiff_only, "tiff_300")
+    assert status == 1 and occupied["reason_code"] == "assembly_output_exists"
+    assert commands == ["render-panel-pdf"] * 4
+
+    def interrupt(_pdf, path, *, dpi):
+        assert dpi == 300
+        path.write_bytes(b"incomplete TIFF")
+        raise OSError("interrupted TIFF conversion")
+
+    monkeypatch.setattr(rendering, "rasterize_page_tiff", interrupt)
+    failed = archive.with_name("unpublished")
+    status, error = deliver(failed, "pdf,tiff_300,source_data")
+    assert status == 1 and error["reason_code"] == "assembly_export_failed"
+    assert not failed.exists() and not list(archive.parent.glob(".sciplot-publication-*"))
+    assert _sha(archive) == baseline and receipt["pdf_sha256"] == _sha(pdf)

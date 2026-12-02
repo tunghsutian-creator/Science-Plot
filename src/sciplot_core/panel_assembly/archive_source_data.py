@@ -2,7 +2,7 @@
 
 import csv
 import json
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -195,30 +195,52 @@ def _write_csv(path: Path, session: Any, document: dict[str, Any], page_id: str,
 
 
 def publish_page(session: Any, document: dict[str, Any], page_id: str, selected: dict[str, Any], out: str,
-                 render: Callable[[str, dict[str, Any]], dict[str, Any]]) -> dict[str, Any]:
+                 render: Callable[[str, dict[str, Any] | None], dict[str, Any]], *,
+                 formats: Sequence[str] | None = None) -> dict[str, Any]:
+    """Publish exactly the selected files, all derived from one audited page."""
+    from .export import rasterize_page_tiff
+
+    chosen = ("pdf", "source_data") if formats is None else formats
     destination = Path(out).expanduser().absolute()
     if destination.exists() or destination.is_symlink():
-        raise AssemblyError("assembly_output_exists", "Choose a new folder for the PDF and its Source Data.")
+        raise AssemblyError("assembly_output_exists", "Choose a new folder for the selected page export.")
     destination = require_data_destination(destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=destination.parent, prefix=".sciplot-publication-") as scratch:
         stage = Path(scratch) / "publication"
         stage.mkdir()
-        pdf, data = stage / "Figure.pdf", stage / "Source Data.csv"
-        display_curves: dict[str, Any] = {}
+        pdf = (stage if "pdf" in chosen else stage.parent) / "Figure.pdf"
+        display_curves: dict[str, Any] | None = {} if "source_data" in chosen else None
         result = render(str(pdf), display_curves)
         digest = file_sha256(pdf)
-        # Labels in the PDF receipt come from the solved page, including auto
-        # letters and intentional blanks. Saved labels have not been resolved.
-        panel_labels = {panel["id"]: panel["label"] for panel in result["panels"]}
-        count = _write_csv(data, session, document, page_id, selected, digest, panel_labels, display_curves)
-        data_digest = file_sha256(data)
+        details: dict[str, Any] = {}
+        if "pdf" in chosen:
+            details.update(pdf=str(destination / pdf.name), pdf_sha256=digest)
+        if "tiff_300" in chosen:
+            tiff = stage / "Figure_300dpi.tiff"
+            try:
+                pixels = rasterize_page_tiff(pdf, tiff, dpi=300)
+            except (OSError, RuntimeError, ValueError) as exc:
+                raise AssemblyError("assembly_export_failed", "Could not rasterize the complete audited page at 300 dpi.") from exc
+            details.update(tiff=str(destination / tiff.name), tiff_sha256=file_sha256(tiff),
+                           dpi=300, tiff_pixels=pixels,
+                           tiff_physical_size_mm=[value / 300 * 25.4 for value in pixels],
+                           tiff_source_pdf_sha256=digest)
+        if display_curves is not None:
+            data = stage / "Source Data.csv"
+            # The solved PDF receipt supplies auto letters and intentional blanks.
+            labels = {panel["id"]: panel["label"] for panel in result["panels"]}
+            count = _write_csv(data, session, document, page_id, selected, digest, labels, display_curves)
+            details.update(source_data=str(destination / data.name), data_rows=count,
+                           source_data_sha256=file_sha256(data))
         if not session.matches_path(session.path):
-            raise AssemblyError("assembly_archive_changed", "The saved project changed while preparing its Source Data.")
+            raise AssemblyError("assembly_archive_changed", "The saved project changed while preparing the page export.")
         try:
             install_new_delivery(stage, destination)
         except FileExistsError as exc:
-            raise AssemblyError("assembly_output_exists", "Choose a new folder for the PDF and its Source Data.") from exc
-    return {**result, "kind": "sciplot_panel_assembly_source_data", "pdf": str(destination / pdf.name),
-            "source_data": str(destination / data.name), "data_rows": count,
-            "pdf_sha256": digest, "source_data_sha256": data_digest}
+            raise AssemblyError("assembly_output_exists", "Choose a new folder for the selected page export.") from exc
+    # The native render receipt points at a scratch PDF, not an offered file.
+    result.pop("pdf")
+    if formats is None:
+        return {**result, "kind": "sciplot_panel_assembly_source_data", **details}
+    return {**result, "kind": "sciplot_panel_assembly_page_export", "formats": list(chosen), **details}

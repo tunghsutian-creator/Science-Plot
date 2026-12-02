@@ -326,7 +326,7 @@ def compose_archive(request: dict[str, Any]) -> dict[str, Any]:
         if action == "archive-export-source-data":
             from .archive_source_data import publish_page
 
-            result = publish_page(session, before, page_id, selected, request["out"], render)
+            result = publish_page(session, before, page_id, selected, request["out"], render, formats=request.get("formats"))
         else:
             result = render(request["out"])
         return {**result, "page_id": page_id, "name": name}

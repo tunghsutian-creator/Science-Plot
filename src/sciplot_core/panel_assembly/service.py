@@ -66,7 +66,7 @@ def composition_capabilities() -> dict[str, Any]:
                 "apply": "archive-apply creates or edits a named page by operations at expected_revision. Rebinding a specific panel requires the current plot revision.",
                 "save": "archive-save plans or saves a full layout. Bind native panels to the exact plot summary. Import a whole PDF or image with its exact SHA256; re-use its saved asset binding when moving panels. "
                         "Pass expected_revision=null to create, or the inspected layout revision to replace.",
-                "export": "archive-export-pdf renders the selected saved page to PDF. archive-export-source-data publishes its PDF and Source Data.csv together in a new folder.",
+                "export": "archive-export-pdf renders the selected saved page to PDF. archive-export-source-data publishes selected page files to a new folder: PDF and Source Data.csv by default, or explicit formats pdf,tiff_300,source_data. source_data requires pdf. TIFF is rasterized from the same complete audited PDF.",
             },
             "scientific_resizing": "supported native reflow at target millimetres; never scaled PDF text"}
 
