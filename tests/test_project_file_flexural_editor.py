@@ -66,6 +66,10 @@ def test_reviewed_flexural_archive_uses_one_native_chooser_and_exact_daily_deliv
         assert {item["file_name"]: item["sha256"] for item in evidence["workbooks"]} == digests
         assert [item["specimens"]["valid_n"] for item in evidence["workbooks"]] == [3, 2]
         assert [item["representative"]["sheet"] for item in evidence["workbooks"]] == ["Representative_Curve"] * 2
+        first, second = evidence["workbooks"]
+        assert first["representative"]["omitted_rows"] == [7]
+        assert second["specimens"]["omitted_rows"] == [2]
+        assert all(item["specimens"]["strength"]["column_index"] == 2 for item in (first, second))
         assert "DO_NOT_EXPORT_R16" not in json.dumps(evidence) and "Yield strength" not in json.dumps(evidence)
         return result["question"]
 
@@ -93,7 +97,7 @@ def test_reviewed_flexural_archive_uses_one_native_chooser_and_exact_daily_deliv
     async def accepted(parameters):
         async with Client(stdio_client(parameters, errlog=sys.__stderr__), read_timeout_seconds=90) as client:
             stale = await client.call_tool("sciplot_task_resume", {"task": str(task), "response": {
-                "expected_question_id": "not-the-reviewed-question", "confirm_plan": True,
+                "expected_question_id": "0" * 64, "confirm_plan": True,
             }})
             assert stale.is_error and not target.exists() and not selected_delivery.exists()
             return await _call(client, "sciplot_task_resume", {"task": str(task), "response": {
