@@ -5,6 +5,7 @@ from __future__ import annotations
 from sciplot_core.studio_render.source_artifacts import literal_source_artifact
 
 import math
+from collections.abc import Mapping, Sequence
 from typing import Any
 import pandas as pd
 from sciplot_core.source_tables.parsing import coerce_frame_numeric_series
@@ -257,6 +258,17 @@ def grouped_series_from_records(
         key = (sample, condition)
         grouped.setdefault(key, []).append(value)
         artifacts.setdefault(key, set()).add(artifact)
+    return grouped_series_from_index(sample_order, condition_order, grouped, artifacts,
+                                     value_label=value_label, allow_single_condition=allow_single_condition)
+
+
+def grouped_series_from_index(
+    sample_order: list[str], condition_order: list[str],
+    grouped: Mapping[tuple[str, str], Sequence[float]],
+    artifacts: Mapping[tuple[str, str], Sequence[tuple[str, str]] | set[tuple[str, str]]], *,
+    value_label: str, allow_single_condition: bool = False,
+) -> tuple[list[StudioSeries], dict[str, Any]]:
+    """Project already ordered scientific groups without expanding and regrouping their readings."""
     if len(condition_order) < 2 and not allow_single_condition:
         raise StudioPreparationBlocked(
             "insufficient_grouped_bar_conditions",
@@ -270,7 +282,7 @@ def grouped_series_from_records(
     expected_conditions = set(condition_order)
     for sample in sample_order:
         actual_conditions = {
-            condition for item_sample, condition in grouped if item_sample == sample
+            condition for condition in condition_order if (sample, condition) in grouped
         }
         if actual_conditions != expected_conditions:
             raise StudioPreparationBlocked(
@@ -308,5 +320,5 @@ def grouped_series_from_records(
             float(index) for index in range(1, len(sample_order) + 1)
         ],
         "condition_labels": condition_order,
-        "raw_replicate_count": len(records),
+        "raw_replicate_count": sum(map(len, grouped.values())),
     }

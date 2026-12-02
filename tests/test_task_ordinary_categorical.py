@@ -72,7 +72,8 @@ def test_long_replicates_reuse_existing_sample_sd_with_unequal_n_and_missing_con
     assert contract["groups"][0]["bar_mean"] == 6.
     assert contract["groups"][0]["bar_error"] == pytest.approx(2 ** .5 * 2)
     assert axis["category_labels"] == ["Control", "B"]
-    assert len(axis["categorical_missing_cells"]) == 1
+    assert {key: group.excluded for key, group in axis["replicate_group_rows"].items()} == {
+        ("A", "low"): (8,), ("A", "high"): (), ("B", "low"): (), ("B", "high"): ()}
 
 
 @pytest.mark.parametrize("change,code", [

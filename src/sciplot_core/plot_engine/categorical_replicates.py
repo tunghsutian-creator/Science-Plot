@@ -16,20 +16,14 @@ def resolve_replicates(source: dict[str, Any], ref: dict[str, Any], *,
         info["style_candidates"] = categorical_style_candidates(series, info["source_bindings"])
     fact, = frame.frame.attrs["categorical_value_facts"]
     unit, quantity = fact["unit"], fact["header"]
-    observations: dict[tuple[str, str], list[dict[str, int]]] = {}
-    missing: dict[tuple[str, str], list[dict[str, int]]] = {}
-    for cells, index in [(info["categorical_source_rows"], observations), (info["categorical_missing_cells"], missing)]:
-        for cell in cells:
-            index.setdefault((cell["sample"], cell["condition"]), []).append({
-                key: cell[key] for key in ("row_index", "column_index")})
-    keys = [(sample, condition) for sample in info["source_category_ids"] for condition in info["condition_labels"] or [""]]
+    column = fact["index"]
     datasets, groups = {}, []
-    for i, ((sample, condition), item) in enumerate(zip(keys, series, strict=True)):
-        cells = [dict(cell, value=value) for cell, value in zip(observations[sample, condition], item.y_values, strict=True)]
+    for i, (((sample, condition), rows), item) in enumerate(zip(info["replicate_group_rows"].items(), series, strict=True)):
+        cells = [{"row_index": row, "column_index": column, "value": value} for row, value in rows.observations]
         mean, sd = _mean_and_sample_sd(item.y_values)
         assert sd is not None  # categorical owner requires >=2 valid replicates per group
         dataset = "replicate:" + str(i)
-        excluded = missing.get((sample, condition), [])
+        excluded = [{"row_index": row, "column_index": column} for row in rows.excluded]
         groups.append({"dataset_id": dataset, "sample": sample, "condition": condition, "quantity": quantity,
                        "unit": unit, "n": len(cells), "mean": mean, "sample_sd": sd,
                        "observations": cells, "excluded": excluded})

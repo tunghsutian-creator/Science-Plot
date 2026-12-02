@@ -16,21 +16,15 @@ def categorical_replicate_evidence(source: Path, binding: dict[str, Any], *,
         raise ValueError("Given values do not declare replicate statistics or valid-n summaries.")
     selection = binding["table_selection"]
     value = frame.frame.attrs["categorical_value_facts"][0]
-    conditions = info["condition_labels"] or [""]
-    groups = []
-    for sample in info["source_category_ids"]:
-        for condition in conditions:
-            valid = [cell for cell in info["categorical_source_rows"]
-                     if cell["sample"] == sample and cell["condition"] == condition]
-            missing = [cell for cell in info["categorical_missing_cells"]
-                       if cell["sample"] == sample and cell["condition"] == condition]
-            groups.append({"sample": sample, "condition": condition,
-                "metric": value["header"], "unit": value["unit"],
-                "valid_n": len(valid), "missing_count": len(missing),
-                "source_table": selection["sheet"] or source.name,
-                "source_columns": [value["index"]],
-                "missing_cells": [[cell["row_index"], cell["column_index"]] for cell in missing],
-                "data_start_row": selection["data_start_row"], "data_end_row": selection["data_end_row"]})
+    groups = [{
+        "sample": sample, "condition": condition,
+        "metric": value["header"], "unit": value["unit"],
+        "valid_n": len(rows.observations), "missing_count": len(rows.excluded),
+        "source_table": selection["sheet"] or source.name,
+        "source_columns": [value["index"]],
+        "missing_cells": [[row, value["index"]] for row in rows.excluded],
+        "data_start_row": selection["data_start_row"], "data_end_row": selection["data_end_row"],
+    } for (sample, condition), rows in info["replicate_group_rows"].items()]
     return {"version": 1, "source_sha256": source_tree_sha256(source, expected_file_sha256=binding["source_sha256"]),
             "original_source": str(source.resolve()), "groups": groups}
 

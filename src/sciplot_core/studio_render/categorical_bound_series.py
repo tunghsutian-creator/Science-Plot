@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from sciplot_core.studio_render.source_artifacts import literal_source_artifact
 
+from dataclasses import dataclass
 import math
 from pathlib import Path
 from typing import Any
@@ -11,7 +12,7 @@ from typing import Any
 import pandas as pd
 
 from sciplot_core.source_tables.parsing import coerce_frame_numeric_series
-from sciplot_core.studio_render.categorical_groups import grouped_series_from_records
+from sciplot_core.studio_render.categorical_groups import grouped_series_from_index
 from sciplot_core.studio_render.categorical_values import _clean_studio_cell
 from sciplot_core.studio_render.models import (
     CATEGORICAL_POINT_LINE_KIND, DEFAULT_PALETTE, StudioPreparationBlocked,
@@ -20,6 +21,14 @@ from sciplot_core.studio_render.models import (
 
 
 BoundCategoricalTable = tuple[StudioSourceFrame, list[StudioSeries], dict[str, Any]]
+
+
+@dataclass(frozen=True, slots=True)
+class ReplicateRows:
+    """Operation-local ordered cell index for the one bound replicate value column."""
+
+    observations: tuple[tuple[int, float], ...]
+    excluded: tuple[int, ...]
 
 
 def read_bound_replicates(source: Path, binding: dict[str, Any], *, missing_values: str) -> BoundCategoricalTable:
@@ -56,14 +65,24 @@ def bound_categorical_series(frames: list[StudioSourceFrame], *,
     fields = binding["value_columns"]
     value_facts = frame.attrs["categorical_value_facts"]
     numeric = {field["column_index"]: coerce_frame_numeric_series(frame.iloc[:, field["column_index"]], frame) for field in fields}
+    given = binding["mode"] == "given_values"
     records: list[tuple[str, str, int, float, int]] = []
-    samples: list[str] = []
-    conditions: list[str] = []
     missing: list[dict[str, Any]] = []
-    all_samples: list[str] = []
-    include = binding.get("include_categories")
+    replicate_rows: dict[tuple[str, str], list[tuple[int, float]]] = {}
+    excluded_rows: dict[tuple[str, str], list[int]] = {}
+    selected_samples: dict[str, None] = {}
+    selected_conditions: dict[str, None] = {}
+    all_samples: dict[str, None] = {}
+    include = set(binding["include_categories"]) if "include_categories" in binding else None
+    legacy_identity = "source_identity_version" not in binding
     for row in frame.index:
         sample = _clean_studio_cell(frame.at[row, sample_column])
+        if sample:
+            if legacy_identity and " || " in sample:
+                raise StudioPreparationBlocked("invalid_categorical_identity", "Original sample and condition IDs cannot contain the reserved factor separator ' || '.")
+            all_samples[sample] = None
+            if include is not None and sample not in include:
+                continue
         condition = (_clean_studio_cell(frame.at[row, condition_column])
                      if condition_column is not None else "")
         values = [_clean_studio_cell(frame.at[row, field["column_index"]]) for field in fields]
@@ -71,74 +90,83 @@ def bound_categorical_series(frames: list[StudioSourceFrame], *,
             continue
         if not sample or (condition_column is not None and not condition):
             raise StudioPreparationBlocked("incomplete_categorical_identity", f"Original row {row} needs a sample and, when selected, condition identity.")
-        if "source_identity_version" not in binding and (" || " in sample or " || " in condition):
+        if legacy_identity and " || " in condition:
             raise StudioPreparationBlocked("invalid_categorical_identity", "Original sample and condition IDs cannot contain the reserved factor separator ' || '.")
-        if sample not in all_samples:
-            all_samples.append(sample)
-        if include is not None and sample not in include:
-            continue
-        if sample not in samples:
-            samples.append(sample)
-        if condition not in conditions:
-            conditions.append(condition)
+        selected_samples[sample] = selected_conditions[condition] = None
+        key = (sample, condition)
         for value_index, field in enumerate(fields):
             column = field["column_index"]
             number: Any = numeric[column].at[row]
             if pd.isna(number):
                 if values[value_index]:
                     raise StudioPreparationBlocked("invalid_categorical_value", f"Original row {row}, column {column} contains nonnumeric text: {values[value_index]!r}.")
-                missing.append({"sample": sample, "condition": condition, "row_index": int(row), "column_index": column})
+                if given:
+                    missing.append({"sample": sample, "condition": condition, "row_index": int(row), "column_index": column})
+                else:
+                    excluded_rows.setdefault(key, []).append(int(row))
                 continue
             if not math.isfinite(float(number)):
                 raise StudioPreparationBlocked("invalid_categorical_value", f"Original row {row}, column {column} is not finite.")
-            records.append((sample, condition, value_index, float(number), int(row)))
-    if include is not None and not set(include) <= set(all_samples):
-        raise StudioPreparationBlocked("unknown_categorical_selection", f"include_categories contains unknown original sample IDs; observed {all_samples}.")
-    if not samples or not records:
+            if given:
+                records.append((sample, condition, value_index, float(number), int(row)))
+            else:
+                replicate_rows.setdefault(key, []).append((int(row), float(number)))
+    if include is not None and not include <= all_samples.keys():
+        raise StudioPreparationBlocked("unknown_categorical_selection", f"include_categories contains unknown original sample IDs; observed {list(all_samples)}.")
+    if not selected_samples or not (records or replicate_rows):
         raise StudioPreparationBlocked("empty_categorical_data", "No measured values remain in the explicitly selected category region.")
-    samples = _ordered(samples, binding.get("category_order"), name="category_order")
-    conditions = _ordered(conditions, binding.get("condition_order"), name="condition_order")
+    samples = _ordered(list(selected_samples), binding.get("category_order"), name="category_order")
+    conditions = _ordered(list(selected_conditions), binding.get("condition_order"), name="condition_order")
     aliases = binding.get("category_aliases", {})
     if not set(aliases) <= set(samples) or len(set(aliases.get(sample, sample) for sample in samples)) != len(samples):
         raise StudioPreparationBlocked("invalid_categorical_aliases", "Display aliases must address included original sample IDs and remain unique.")
-    if binding["mode"] == "given_values":
+    if given:
         if missing and not (allow_given_gaps and missing_values == "exclude"):
             raise StudioPreparationBlocked("incomplete_categorical_given_values", "Given-value point-lines require one provided value for every selected sample/condition/column. Select an explicit complete region; missing values are not invented or interpolated.")
         series = _given_series(records, source=source, samples=samples, conditions=conditions,
                                fields=fields, value_facts=value_facts, aliases=aliases, missing=missing)
         kind = CATEGORICAL_POINT_LINE_KIND
+        count = len(records)
+        witness = {"categorical_missing_cells": missing,
+                   "categorical_source_rows": [{"sample": sample, "condition": condition,
+                       "column_index": fields[column]["column_index"], "row_index": row}
+                       for sample, condition, column, _, row in records]}
     else:
-        if missing and missing_values != "exclude":
-            raise CategoricalMissingValues(missing)
-        groups = {(sample, condition): [value for row_sample, row_condition, _, value, _ in records
-                  if row_sample == sample and row_condition == condition]
-                  for sample in samples for condition in conditions}
-        insufficient = [f"{sample} / {condition}" for (sample, condition), values in groups.items() if len(values) < 2]
+        if excluded_rows and missing_values != "exclude":
+            column = fields[0]["column_index"]
+            raise CategoricalMissingValues(sorted(
+                ({"sample": sample, "condition": condition, "row_index": row, "column_index": column}
+                 for (sample, condition), indices in excluded_rows.items() for row in indices),
+                key=lambda cell: cell["row_index"]))
+        keys = [(sample, condition) for sample in samples for condition in conditions]
+        insufficient = [f"{sample} / {condition}" for sample, condition in keys
+                        if len(replicate_rows.get((sample, condition), ())) < 2]
         if insufficient:
             raise StudioPreparationBlocked("categorical_sample_sd_requires_replicates", "Sample SD requires at least two valid original replicates in every selected group: " + ", ".join(insufficient))
-        artifact = literal_source_artifact(source.path, source.sha256)
+        groups = {key: ReplicateRows(tuple(replicate_rows[key]), tuple(excluded_rows.get(key, ()))) for key in keys}
+        series_values = {key: tuple(value for _, value in group.observations) for key, group in groups.items()}
+        artifact = (literal_source_artifact(source.path, source.sha256),)
         if condition_column is not None:
-            ordered_records = [(sample, condition, value, artifact) for sample in samples for condition in conditions for value in groups[(sample, condition)]]
-            series, _ = grouped_series_from_records(ordered_records, value_label=value_facts[0]["output_header"], allow_single_condition=True)
+            series, _ = grouped_series_from_index(samples, conditions, series_values,
+                dict.fromkeys(keys, artifact), value_label=value_facts[0]["output_header"], allow_single_condition=True)
             kind = "categorical_grouped_replicates"
         else:
             series = [StudioSeries(sample, f"category_x_{index}", f"category_y_{index}",
-                      tuple(float(index) for _ in groups[(sample, "")]), tuple(groups[(sample, "")]),
+                      (float(index),) * len(values), values,
                       DEFAULT_PALETTE[(index - 1) % len(DEFAULT_PALETTE)],
                       presentation_kind="categorical_replicates", category_position=float(index),
-                      source_artifacts=(artifact,)) for index, sample in enumerate(samples, start=1)]
+                      source_artifacts=artifact)
+                      for index, ((sample, _), values) in enumerate(series_values.items(), start=1)]
             kind = "categorical_replicates"
+        count = sum(len(group.observations) for group in groups.values())
+        witness = {"replicate_group_rows": groups}
     value_label = (value_facts[0]["output_header"] if len({fact["header"] for fact in value_facts}) == 1
                    else f"Value ({value_facts[0]['unit']})")
     info: dict[str, Any] = {"x_label": "Sample", "y_label": value_label,
         "presentation_kind": kind, "category_labels": [aliases.get(sample, sample) for sample in samples],
         "category_positions": [float(index) for index in range(1, len(samples) + 1)],
         "condition_labels": conditions if condition_column is not None else [],
-        "raw_replicate_count": len(records), "source_category_ids": samples,
-        "categorical_missing_cells": missing,
-        "categorical_source_rows": [{"sample": sample, "condition": condition,
-            "column_index": fields[column]["column_index"], "row_index": row}
-            for sample, condition, column, _, row in records]}
+        "raw_replicate_count": count, "source_category_ids": samples, **witness}
     if binding.get("source_identity_version") == 1:
         from sciplot_core.studio_render.categorical_source_identity import bind_categorical_identities
 
