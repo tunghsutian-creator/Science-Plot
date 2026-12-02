@@ -13,6 +13,7 @@ from sciplot_core.foundation.file_hashing import existing_file_sha256
 from sciplot_core.foundation.json_values import json_safe
 from sciplot_core.qa import _span_text_role
 from sciplot_core.studio import prepare_studio_document
+from sciplot_core.studio_figure_set_contract import is_full_figure_set_export_scope
 from sciplot_core.studio_project_probe import _copy_project_fixture
 
 
@@ -291,7 +292,7 @@ def run_studio_figure_set_probe(
             )
             tampered_registry_results[attack_id] = {
                 "scope": scope,
-                "accepted": studio_module._is_primary_figure_set_export_scope(scope),
+                "accepted": is_full_figure_set_export_scope(scope),
             }
     finally:
         synthetic_registry_path.write_bytes(synthetic_registry_bytes)
@@ -307,7 +308,7 @@ def run_studio_figure_set_probe(
                 item["scope"] is None and item["accepted"] is False
                 for item in tampered_registry_results.values()
             )
-            and studio_module._is_primary_figure_set_export_scope(restored_scope),
+            and is_full_figure_set_export_scope(restored_scope),
             {
                 "attacks": tampered_registry_results,
                 "restored_scope": restored_scope,
@@ -336,7 +337,7 @@ def run_studio_figure_set_probe(
         "blocker": None,
     }
     partition_attacks: dict[str, bool] = {}
-    if studio_module._is_primary_figure_set_export_scope(complete_scope):
+    if is_full_figure_set_export_scope(complete_scope):
         primary_unavailable = json.loads(json.dumps(complete_scope))
         primary_unavailable["available_figure_ids"].remove(primary_id)
         primary_unavailable["unavailable_figure_ids"].append(primary_id)
@@ -355,7 +356,7 @@ def run_studio_figure_set_probe(
             ("available_unavailable_overlap", overlap),
         ):
             partition_attacks[attack_id] = (
-                studio_module._is_primary_figure_set_export_scope(scope)
+                is_full_figure_set_export_scope(scope)
             )
     checks.append(
         _check(
@@ -363,7 +364,7 @@ def run_studio_figure_set_probe(
             "A full figure-set receipt requires every planned figure to be available, supported, and in one complete disjoint partition",
             bool(partition_attacks)
             and not any(partition_attacks.values())
-            and studio_module._is_primary_figure_set_export_scope(complete_scope),
+            and is_full_figure_set_export_scope(complete_scope),
             {
                 "attack_acceptance": partition_attacks,
                 "complete_scope": complete_scope,
@@ -690,7 +691,7 @@ def run_studio_figure_set_probe(
             and export_contract.get("secondary_receipt_scope")
             == "same_project_delivery"
             and export_contract.get("full_figure_set_delivery_complete") is True
-            and studio_module._is_primary_figure_set_export_scope(restored_scope),
+            and is_full_figure_set_export_scope(restored_scope),
             export_contract,
         )
     )

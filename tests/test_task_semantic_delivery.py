@@ -9,7 +9,7 @@ from sciplot_core import task_semantic_creation as semantic, task_semantic_deliv
 from sciplot_core.task_storage import load_task, task_summary
 
 
-def _timed_semantic_backend(tmp_path, monkeypatch, *, decisions, fail_delivery=False):
+def _timed_semantic_backend(tmp_path, monkeypatch, *, decisions, fail_delivery=False, current_id="plot:timed"):
     """Account for known owner work without native runtime or wall-clock sleeps."""
     from sciplot_core import task_timing
     from sciplot_core import task_semantic_plan
@@ -51,7 +51,7 @@ def _timed_semantic_backend(tmp_path, monkeypatch, *, decisions, fail_delivery=F
         assert plot == tmp_path / "managed" and description == {"scope": "summary"}
         calls["describe"] += 1
         work(11)
-        return {"status": "current", "pending": None, **identity,
+        return {"status": "current", "pending": None, "plot_id": current_id, **identity,
                 "export_current": {"current": True, "byte_inventory_verified": True}}
     monkeypatch.setattr(semantic, "prepare_plan", plan)
     monkeypatch.setattr(task_semantic_plan, "selected_table_plan", select)
@@ -119,6 +119,18 @@ def test_semantic_call_timing_matches_saved_receipt_after_current_evidence(tmp_p
     assert result["local_timing"]["last_call_phases_seconds"]["checking_current_project"] == 11
     assert calls == {"create": 1, "delivery": 1, "describe": 1}
     assert owner_calls == [["create", "package", "describe", "closed"]]
+
+
+@pytest.mark.parametrize("replacement", ["plot:replaced", None])
+def test_legacy_delivery_does_not_certify_another_plot_with_identical_content(tmp_path, monkeypatch, replacement):
+    request, _, calls, _ = _timed_semantic_backend(tmp_path, monkeypatch, decisions=[], current_id=replacement)
+    task = tmp_path / "task"
+    result = start_task(request, task_dir=task)
+    assert load_task(task)["result"]["plot_id"] == "plot:timed"
+    assert calls == {"create": 1, "delivery": 1, "describe": 1}
+    assert result["native_delivery_current"] is True
+    assert result["ready_to_use"] is False
+    assert result["next_step"]["action"] == "resolve_current_evidence"
 
 
 def test_semantic_delivery_retry_timing_excludes_wait_and_inspect_is_read_only(tmp_path, monkeypatch):

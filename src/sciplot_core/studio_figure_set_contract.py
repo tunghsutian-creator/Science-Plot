@@ -25,7 +25,7 @@ def is_full_figure_set_export_scope(value: object) -> bool:
         or not re.fullmatch(r"[a-z0-9][a-z0-9_]*", primary_id)
         or not isinstance(planned_ids, list)
         or primary_id not in planned_ids
-        or value.get("blocker") not in {None, ""}
+        or value.get("blocker") not in (None, "")
     ):
         return False
     normalized_lists: dict[str, list[str]] = {}
@@ -61,16 +61,9 @@ def is_full_figure_set_export_scope(value: object) -> bool:
     )
 
 
-def is_primary_figure_set_export_scope(value: object) -> bool:
-    """Compatibility name for the complete figure-set contract."""
-
-    return is_full_figure_set_export_scope(value)
-
-
 __all__ = [
     "STUDIO_FIGURE_SET_KIND",
     "STUDIO_FIGURE_SET_LEGACY_VERSION",
     "STUDIO_FIGURE_SET_TASK_VERSION",
     "is_full_figure_set_export_scope",
-    "is_primary_figure_set_export_scope",
 ]

@@ -324,10 +324,13 @@ def current_result(state: dict[str, Any]) -> dict[str, Any]:
         summary["current_project"] = current
         exports = (state.get("result") or {}).get("exports", [])
         from sciplot_core.task_semantic_delivery import delivery_current
+        from sciplot_core.task_semantic_selected_delivery import IDENTITY_FIELDS
 
         native_delivery_current = delivery_current(state)
         exported = state.get("result") or {}
-        identities_match = all(current.get(key) == exported.get(key) for key in ("revision", "scientific_hash", "presentation_hash"))
+        identities_match = bool(exported.get("plot_id")) and all(
+            current.get(key) == exported.get(key) for key in IDENTITY_FIELDS
+        )
         export_current = current.get("export_current") or {}
         # Only the execution owner can compare its actual render recipe. The
         # client process has a different startup/environment identity.

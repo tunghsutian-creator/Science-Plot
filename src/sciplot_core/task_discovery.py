@@ -8,7 +8,7 @@ from typing import Any
 
 from sciplot_core.output_contract import resolve_user_output_layout
 from sciplot_core.foundation.source_locations import selected_source_resolver
-from sciplot_core.studio_core.project_query_evidence import _tree_hash
+from sciplot_core.project_store.runtime import inspect_runtime_source_file, inspect_runtime_source_tree
 from sciplot_core.foundation.canonical_paths import canonical_path
 from sciplot_core.task_contract import TaskControlError
 from sciplot_core.task_storage import load_task
@@ -27,6 +27,7 @@ def find_tasks(source: Path, *, tasks_root: Path | None = None, limit: int = 20)
     if root.exists() and not root.is_dir():
         raise TaskControlError("invalid_tasks_root", "请提供保存任务记录的目录。")
     matches: list[dict[str, Any]] = []
+    file_receipts: set[str] = set()
     issues: list[dict[str, str]] = []
     scanned, skipped, scan_complete = 0, 0, True
     records = chain([root / "task.json"] if (root / "task.json").is_file() else [], root.glob("*/task.json"))
@@ -52,11 +53,15 @@ def find_tasks(source: Path, *, tasks_root: Path | None = None, limit: int = 20)
                        for key in ("project", "updated_at", "source_sha256"))
             ):
                 raise TaskControlError("invalid_task", "任务摘要字段格式不匹配。")
+            source_hashes = state.get("source_hashes", {})
+            recorded_hash = source_hashes.get(str(source), state.get("source_sha256"))
+            if str(source) in source_hashes:
+                file_receipts.add(state["task_dir"])
             matches.append({
                 "task_dir": state["task_dir"], "status": state["status"], "phase": state["phase"],
                 "updated_at": state.get("updated_at"), "project": state.get("project"),
                 "rule_id": selected.get("rule_id") or request.get("rule_id"),
-                "recorded_source_sha256": state.get("source_hashes", {}).get(str(source), state.get("source_sha256")),
+                "recorded_source_sha256": recorded_hash,
             })
         except (OSError, ValueError, TypeError, KeyError) as exc:
             skipped += 1
@@ -68,7 +73,7 @@ def find_tasks(source: Path, *, tasks_root: Path | None = None, limit: int = 20)
     missing_original = False
     if matches:
         try:
-            current_hash = _tree_hash(source)
+            current_hash = inspect_runtime_source_tree(source)
         except (OSError, ValueError) as exc:
             source_error = str(exc)[:500]
             if selected_source_resolver() is None:
@@ -78,19 +83,28 @@ def find_tasks(source: Path, *, tasks_root: Path | None = None, limit: int = 20)
                     missing_original = True
                 except OSError:
                     pass  # Unreadable is unknown, not proof of a missing original.
+    current_file_hash, file_error = None, None
+    if file_receipts and not missing_original:
+        try:
+            current_file_hash = inspect_runtime_source_file(source).sha256
+        except (OSError, ValueError) as exc:
+            file_error = str(exc)[:500]
     for match in matches:
         expected = match["recorded_source_sha256"]
         current = None
         if expected:
             if missing_original:
                 current = False
+            elif match["task_dir"] in file_receipts:
+                if file_error is None:
+                    current = current_file_hash == expected
             elif source_error is None:
                 current = current_hash == expected
         match["source_current"] = current
     matches.sort(key=lambda item: (item["updated_at"] or "", item["task_dir"]), reverse=True)
     return {
         "kind": "sciplot_task_search", "version": 1, "status": "ok",
-        "source": str(source), "source_sha256": current_hash, "source_error": source_error,
+        "source": str(source), "source_sha256": current_hash, "source_error": source_error or file_error,
         "tasks_root": str(root), "tasks_root_exists": root.is_dir(),
         "scope": "Creation receipts in this root and its direct task directories; exact recorded source path only.",
         "scan_complete": scan_complete and skipped == 0, "scanned_records": scanned,
