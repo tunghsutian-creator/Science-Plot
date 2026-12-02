@@ -239,3 +239,104 @@ def test_image_only_page_opens_without_a_plot_and_refuses_a_replaced_project(tmp
     finally:
         window.close()
         app.processEvents()
+
+
+@pytest.mark.comprehensive
+def test_editor_pins_reviewed_figure_content_and_keeps_invalid_move_selection(tmp_path, monkeypatch, capsys):
+    from shutil import copyfile
+
+    from PyQt6 import QtWidgets
+    from sciplot_core import plot_editor_pages
+    from sciplot_core.cli import main
+    from sciplot_core.panel_assembly.service import compose
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.setattr("platformdirs.user_state_path", lambda _: tmp_path / "state")
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    source = tmp_path / "source.csv"
+    source.write_text("Time,Stress\ns,Pa\n0,0.1\n1,0.2\n")
+    archive, other = tmp_path / "Study.sciplot", tmp_path / "Divergent.sciplot"
+
+    def cli(*args):
+        assert main([*map(str, args), "--json"]) == 0
+        return json.loads(capsys.readouterr().out)
+
+    saved = cli("task", "create", source, "--x", "time", "--y", "stress", "--project-file", archive)["result"]
+    project_id, plot_id = saved["project_id"], saved["plot_id"]
+
+    def compose_here(action, **fields):
+        return compose({"action": action, "project_file": str(archive), **fields})
+
+    fixed_grid = {"op": "create_page", "name": "Main", "rows": 2, "columns": 2, "width_mm": 235, "height_mm": 100}
+    compose_here("archive-apply", page_id="paper", expected_revision=None, operations=[
+        fixed_grid, {"op": "add_figure", "id": "A", "row": 0, "column": 0, "column_span": 2, "plot_id": plot_id}])
+    parent = QtWidgets.QWidget()
+    dialog = plot_editor_pages.PaperPages(parent, archive, project_id)
+    try:
+        before = archive.read_bytes()
+        dialog.grid.setCurrentCell(0, 0)
+        monkeypatch.setattr(QtWidgets.QInputDialog, "getItem", lambda *_a, **_kw: ("第 2 行，第 2 列", True))
+        dialog._move()
+        assert "目标位置放不下面板" in dialog.status.text()
+        assert dialog.page["revision"] == 0 and dialog.grid.selectedItems()[0].column() == 0
+        assert archive.read_bytes() == before
+        monkeypatch.setattr(QtWidgets.QInputDialog, "getItem", lambda *_a, **_kw: ("第 2 行，第 1 列", True))
+        dialog._move()
+        assert dialog.page["revision"] == 1 and dialog.page["panels"][0]["row"] == 1
+
+        copyfile(archive, other)
+
+        def change_label(file, label, key):
+            request = tmp_path / f"{key}.json"
+            request.write_text(json.dumps({"mode": "apply", "plot_id": plot_id, "base_revision": 0,
+                                          "idempotency_key": key, "property": "axis.label",
+                                          "target_id": "axis:x", "value": label}))
+            return cli("plot", "intent", file, "--request", request, "--direct")
+
+        original = change_label(archive, "Reviewed time", "reviewed")
+        divergent = change_label(other, "Unreviewed time", "unreviewed")
+        assert original["revision"] == divergent["revision"] == 1
+        assert original["scientific_hash"] == divergent["scientific_hash"]
+        assert original["presentation_hash"] != divergent["presentation_hash"]
+        original_bytes, divergent_bytes = archive.read_bytes(), other.read_bytes()
+        dialog.reload()
+
+        def switch_archive(*_):
+            swap = tmp_path / "swap.sciplot"
+            swap.write_bytes(divergent_bytes)
+            swap.replace(archive)
+            return True
+
+        monkeypatch.setattr(dialog, "_entry_form", switch_archive)
+        dialog._add()
+        assert archive.read_bytes() == divergent_bytes and dialog.page is None
+        assert compose_here("archive-inspect", page_id="paper")["revision"] == 1
+
+        archive.write_bytes(original_bytes)
+        dialog.reload()
+        dialog.grid.setCurrentCell(1, 0)
+        monkeypatch.setattr(plot_editor_pages, "confirm", switch_archive)
+        dialog._rebind()
+        assert archive.read_bytes() == divergent_bytes and dialog.page is None
+        assert compose_here("archive-inspect", page_id="paper")["panels"][0]["source"]["binding"]["revision"] == 0
+
+        # Content observations are not a whole-archive generation fence:
+        # an unrelated page's legitimate creation does not revoke the confirmed plot selection.
+        archive.write_bytes(original_bytes)
+        dialog.reload()
+        dialog.grid.setCurrentCell(1, 0)
+
+        def create_unrelated_page(*_):
+            compose_here("archive-apply", page_id="other", expected_revision=None, operations=[
+                {**fixed_grid, "name": "Supporting"}])
+            return True
+
+        monkeypatch.setattr(plot_editor_pages, "confirm", create_unrelated_page)
+        dialog._rebind()
+        bound = dialog.page["panels"][0]["source"]["binding"]
+        assert dialog.page["revision"] == 2 and bound["presentation_hash"] == original["presentation_hash"]
+        assert compose_here("archive-inspect", page_id="other")["revision"] == 0
+    finally:
+        dialog.close()
+        parent.close()
+        app.processEvents()

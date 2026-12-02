@@ -23,12 +23,14 @@ CITATION_DOI = {"type": "string", "maxLength": 255, "pattern": r"^10\.[0-9]{4,9}
 REVISION = {"type": "integer", "minimum": 0}
 
 
+def archive_figure_binding_schema() -> dict[str, Any]:
+    return closed({"project_id": IDENTIFIER, "plot_id": IDENTIFIER, "revision": REVISION,
+                   "scientific_hash": DIGEST, "presentation_hash": DIGEST})
+
+
 def source_schema(*, archive: bool = False, asset_import: bool = False) -> dict[str, Any]:
     if archive:
-        figure = closed({"kind": {"const": "archive_figure"}, "binding": closed({
-            "project_id": IDENTIFIER, "plot_id": IDENTIFIER, "revision": REVISION,
-            "scientific_hash": DIGEST, "presentation_hash": DIGEST,
-        })})
+        figure = closed({"kind": {"const": "archive_figure"}, "binding": archive_figure_binding_schema()})
         asset = closed({"kind": {"const": "archive_asset"}, "binding": closed({
             "sha256": DIGEST, "media_type": {"enum": list(ASSET_MEDIA)}, "width": POSITIVE, "height": POSITIVE,
             "citation_doi": CITATION_DOI,
@@ -116,12 +118,13 @@ def archive_operations_schema() -> dict[str, Any]:
         closed({"op": {"const": "create_page"}, "name": PAGE_NAME, **grid},
                ["op", "name", "rows", "columns", "width_mm", "height_mm"]),
         closed({"op": {"const": "add_figure"}, **panels, "plot_id": IDENTIFIER,
-                "expected_plot_revision": REVISION},
+                "expected_plot_revision": REVISION, "expected_figure_binding": archive_figure_binding_schema()},
                ["op", "id", "row", "column", "plot_id"]),
         closed({"op": {"const": "add_asset"}, **panels,
                 "source": {"oneOf": source_schema(archive=True, asset_import=True)["oneOf"][1:]}},
                ["op", "id", "row", "column", "source"]),
-        closed({"op": {"const": "rebind_figure"}, "id": IDENTIFIER, "expected_plot_revision": REVISION}),
+        closed({"op": {"const": "rebind_figure"}, "id": IDENTIFIER, "expected_plot_revision": REVISION,
+                "expected_figure_binding": archive_figure_binding_schema()}, ["op", "id", "expected_plot_revision"]),
     ))
     schema["items"]["oneOf"] = branches
     return schema

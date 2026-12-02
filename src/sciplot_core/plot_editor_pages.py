@@ -89,13 +89,16 @@ class PaperPages(QtWidgets.QDialog):
                 raise AssemblyError("project_file_identity_conflict", "同一路径的项目已被替换。请重新打开原项目。")
             return result
         except (OSError, ValueError, RuntimeError, SubprocessError) as exc:
-            self._show_failure(exc)
+            self._show_failure(exc, placing=action == "archive-apply")
             return None
 
-    def _show_failure(self, exc: Exception) -> None:
+    def _show_failure(self, exc: Exception, *, placing: bool = False) -> None:
         code = exc.code if isinstance(exc, AssemblyError) else None
         if code == "assembly_output_exists":
             self.status.setText("目标已存在，未覆盖。请换一个名称再导出。")
+            return
+        if placing and code == "figure_layout_cell":
+            self.status.setText("目标位置放不下面板，版面未改。请选择其他位置。")
             return
         self._clear_page()
         if code == "project_file_identity_conflict":
@@ -189,7 +192,7 @@ class PaperPages(QtWidgets.QDialog):
             with project_file_read_session(self.path) as session:
                 if session.project_id != self.project_id:
                     raise AssemblyError("project_file_identity_conflict", "The project file changed.")
-                choices = figure_choices(session, saved_project_file_entries(session), include_revision=True)
+                choices = figure_choices(session, saved_project_file_entries(session), include_content=True)
         except (OSError, ValueError, RuntimeError) as exc:
             self._show_failure(exc)
             return []
@@ -239,10 +242,11 @@ class PaperPages(QtWidgets.QDialog):
                          expected_project_id=self.project_id, operations=operations) is not None:
             self.reload(selected=page_id)
 
-    @staticmethod
-    def _binding(figure: dict[str, Any], row: int, col: int) -> dict[str, Any]:
+    def _binding(self, figure: dict[str, Any], row: int, col: int) -> dict[str, Any]:
+        from sciplot_core.panel_assembly.document import archive_figure_binding
+
         return {"op": "add_figure", "id": "panel-" + uuid4().hex[:12], "row": row, "column": col,
-                "plot_id": figure["plot_id"], "expected_plot_revision": figure["revision"]}
+                "plot_id": figure["plot_id"], "expected_figure_binding": archive_figure_binding(self.project_id, figure)}
 
     def _create(self) -> None:
         figure = self._figure_box()
@@ -309,7 +313,8 @@ class PaperPages(QtWidgets.QDialog):
         if not confirm(self, "核对来源修订", f"{page['name']} · {issue['panel_id']}\n"
                        f"{issue['plot_id']}：由 r{issue['bound_revision']} 更新到 r{revision}。其他面板不变。"):
             return
-        self._apply([{"op": "rebind_figure", "id": issue["panel_id"], "expected_plot_revision": revision}],
+        self._apply([{"op": "rebind_figure", "id": issue["panel_id"], "expected_plot_revision": revision,
+                      "expected_figure_binding": issue["current_source"]}],
                     page_id=page["page_id"], expected_revision=page["revision"])
 
     def _export(self, *, with_sources: bool) -> None:

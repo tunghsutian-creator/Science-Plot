@@ -222,7 +222,8 @@ def _apply_layout(session: ProjectFileSession, before: dict[str, Any] | None, na
                 _, current = saved_project_file_figure(session, plot_id, exact_plot_id=True, entries=entries)
                 bindings[plot_id] = archive_figure_binding(session.project_id, current)
             binding = bindings[plot_id]
-            if operation.get("expected_plot_revision", binding["revision"]) != binding["revision"]:
+            if (operation.get("expected_plot_revision", binding["revision"]) != binding["revision"]
+                    or operation.get("expected_figure_binding", binding) != binding):
                 raise AssemblyError("assembly_archive_source_stale", "The selected plot changed. Inspect it before binding.")
             source = {"kind": "archive_figure", "binding": binding}
         if op == "rebind_figure":

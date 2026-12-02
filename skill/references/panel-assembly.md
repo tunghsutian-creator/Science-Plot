@@ -88,8 +88,12 @@ To create a named page, omit `--expected-revision` and begin the operation
 list with `create_page` and its name and physical grid. `add_figure` takes
 the exact local plot ID instead of making you copy the full revision binding.
 For a stale placement, use `rebind_figure` with its panel ID and the current
-plot revision. This updates only that placement and never silently updates
-another page using the same plot. Read the resulting page revision before
+plot revision. To pin the exact content you observed (including across
+copies with the same IDs and revision number), pass its
+`expected_figure_binding` with project and plot IDs, revision, scientific
+hash, and presentation hash to either operation. This updates only that
+placement and never silently updates another page using the same plot.
+Read the resulting page revision before
 exporting. Write a new PDF; do not overwrite an earlier delivery. A stale
 placement on a different page does not prevent exporting the selected current
 page. MCP uses the same actions through `sciplot_compose` with `page_id`

@@ -98,10 +98,10 @@ def _figure_choice_label(document: dict[str, Any]) -> str:
 
 
 def figure_choices(session: ProjectFileSession, entries: list[dict[str, Any]], *,
-                   selected: dict[str, Any] | None = None, include_revision: bool = False) -> list[dict[str, Any]]:
+                   selected: dict[str, Any] | None = None, include_content: bool = False) -> list[dict[str, Any]]:
     """Build menu labels from saved heads, never from raw sources or rendered plots."""
     choices = [{key: entry[key] for key in ("figure_id", "plot_id")} for entry in entries]
-    if len(choices) < 2 and not include_revision:
+    if len(choices) < 2 and not include_content:
         return choices
     with session.store._validation_window():
         for choice, entry in zip(choices, entries, strict=True):
@@ -109,8 +109,8 @@ def figure_choices(session: ProjectFileSession, entries: list[dict[str, Any]], *
                 document = (selected if selected is not None and choice["plot_id"] == selected["plot_id"]
                             else _read_saved_project_file_figure(session, entry)[1])
                 label = _figure_choice_label(document)
-                if include_revision:
-                    choice["revision"] = document["revision"]
+                if include_content:
+                    choice.update({key: document[key] for key in ("revision", "scientific_hash", "presentation_hash")})
             except (KeyError, ValueError):
                 # An unreadable sibling must not prevent the other figures being listed.
                 label = ""
