@@ -24,6 +24,7 @@ from sciplot_core.semantic_sources.models import (
     CurveSeriesPayload,
 )
 
+from sciplot_core.semantic_sources.paired_curve_table_metadata import header_quantity_text
 from sciplot_core.semantic_sources.table_scanning import (
     _float,
     _scan_curve_series_source,
@@ -58,6 +59,30 @@ def _curated_axis_label(label: str, axis: AxisSpec) -> str:
     if label and label.casefold() not in accepted:
         raise ValueError(f"Unrecognized {axis.canonical_label} header: {label!r}.")
     return axis.canonical_label
+
+
+# Plain labels are the historical All_Specimens contract, not substring aliases.
+_CURATED_SUMMARY_QUANTITIES = {
+    "strength_MPa": {"strength", "tensilestrength", "ultimatetensilestrength"},
+    "modulus_MPa": {"modulus", "tensilemodulus", "youngsmodulus"},
+    ELONGATION_AT_BREAK_METRIC: {"elongation", "elongationatbreak", "strainatbreak",
+                                 "tensilestrainatbreak"},
+}
+
+
+def _summary_columns(headers: list[object]) -> dict[str, int]:
+    columns: dict[str, int] = {}
+    for index, header in enumerate(headers):
+        quantity = _token(header_quantity_text(header))
+        for metric, accepted in _CURATED_SUMMARY_QUANTITIES.items():
+            if quantity not in accepted:
+                continue
+            if metric in columns:
+                raise ValueError(
+                    f"Ambiguous All_Specimens {metric}: {headers[columns[metric]]!r} and {header!r}."
+                )
+            columns[metric] = index
+    return columns
 
 
 def _read_tensile_workbook_directory(
@@ -147,20 +172,10 @@ def _read_tensile_workbook_directory(
                 )
             )
 
-            specimens = pd.read_excel(workbook_path, sheet_name="All_Specimens")
-            metric_columns: dict[str, object] = {}
-            for column in specimens.columns:
-                token = _token(column)
-                if "strength" in token and "strength_MPa" not in metric_columns:
-                    metric_columns["strength_MPa"] = column
-                elif "modulus" in token and "modulus_MPa" not in metric_columns:
-                    metric_columns["modulus_MPa"] = column
-                elif (
-                    "elongation" in token
-                    and ELONGATION_AT_BREAK_METRIC not in metric_columns
-                ):
-                    metric_columns[ELONGATION_AT_BREAK_METRIC] = column
-            for row_index, row in specimens.iterrows():
+            specimens = pd.read_excel(workbook_path, sheet_name="All_Specimens", header=None)
+            headers = specimens.iloc[0].tolist()
+            metric_columns = _summary_columns(headers)
+            for row_index, row in enumerate(specimens.iloc[1:].itertuples(index=False, name=None)):
                 metrics = {
                     metric: _float(row[column])
                     for metric, column in metric_columns.items()
@@ -172,7 +187,7 @@ def _read_tensile_workbook_directory(
                 }
                 if not metrics:
                     continue
-                replicate = _clean_text(row.iloc[0]) if len(row) else ""
+                replicate = _clean_text(row[0])
                 summary_rows.append(
                     {
                         "sample": sample,
@@ -182,7 +197,7 @@ def _read_tensile_workbook_directory(
                         "source_file": f"{workbook_path}:{replicate or row_index + 1}",
                         "reported_metric_headers": json.dumps(
                             {
-                                metric: str(column)
+                                metric: str(headers[column])
                                 for metric, column in metric_columns.items()
                             },
                             ensure_ascii=False,

@@ -65,6 +65,33 @@ def _curated_workbook(path, *, labels=("Strain", "Stress"), units=("%", "MPa")):
         ).to_excel(writer, sheet_name="All_Specimens", index=False)
 
 
+def test_curated_tensile_summary_does_not_substitute_yield_or_choose_duplicates(tmp_path):
+    from sciplot_core.semantic_sources.mechanical_facts import load_mechanical_source_facts
+
+    path = tmp_path / "A.xlsx"
+    _curated_workbook(path)
+    headers = ["Yield strength (MPa)", "Tensile strength (MPa)",
+               "Elongation at yield (%)", "Elongation at break (%)", "Modulus (MPa)"]
+    def replace_summary(names, values):
+        with pd.ExcelWriter(path, mode="a", engine="openpyxl", if_sheet_exists="replace") as writer:
+            pd.DataFrame([["specimen", *values]], columns=["Specimen", *names]).to_excel(
+                writer, sheet_name="All_Specimens", index=False)
+    for names, values in [(headers, [12, 42, 5, 70, 800]),
+                          (headers[::-1], [800, 70, 5, 42, 12])]:
+        replace_summary(names, values)
+        facts = load_mechanical_source_facts(tmp_path, rule_id="tensile_curve")
+        observed = facts.summary_rows[0]
+        assert observed.metric_value("strength_MPa") == 42
+        assert observed.metric_value("elongation_at_break_percent") == 70
+    replace_summary([headers[0], headers[2], headers[4]], [12, 5, 800])
+    observed = load_mechanical_source_facts(tmp_path, rule_id="tensile_curve").summary_rows[0]
+    assert observed.metric_value("strength_MPa") is None
+    assert observed.metric_value("elongation_at_break_percent") is None
+    replace_summary([headers[1], headers[1]], [41, 42])
+    with pytest.raises(ValueError, match="Ambiguous All_Specimens"):
+        _read_tensile_workbook_directory(tmp_path)
+
+
 @pytest.mark.parametrize("labels", [
     ("Tensile strain", "Tensile stress"), ("STRAIN", "stress"),
     ("拉伸应变", "拉伸应力"), ("strain", "σ"),
