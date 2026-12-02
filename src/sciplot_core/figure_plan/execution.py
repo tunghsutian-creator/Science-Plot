@@ -176,7 +176,7 @@ def outcomes_for_artifact_map(
             status="ready",
             artifacts=artifacts,
         )
-        if candidate.delivery_artifacts_complete:
+        if plan.outcome_ready(task, candidate):
             outcomes.append(candidate)
         else:
             outcomes.append(
@@ -187,7 +187,7 @@ def outcomes_for_artifact_map(
                     reason_code=missing_reason_code,
                     message=(
                         "The selected task does not have an editable VSZ and matching "
-                        "PDF/TIFF delivery pair."
+                        "PDF/TIFF delivery pair for its selected figure."
                     ),
                 )
             )
@@ -334,11 +334,7 @@ def figure_plan_gate(value: object) -> FigurePlanGatePayload | None:
         }
     if plan is None:
         return None
-    ready_ids = [
-        outcome.figure_id
-        for outcome in plan.outcomes
-        if outcome.status == "ready" and outcome.delivery_artifacts_complete
-    ]
+    ready_ids = list(plan.ready_figure_ids)
     return {
         "valid": True,
         "complete": plan.complete,

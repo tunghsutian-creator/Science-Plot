@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
+from sciplot_core.policy.frame_export import canonical_figure_stem
 from sciplot_core.json_contract import (
     reject_unknown_keys,
     require_json_int,
@@ -83,7 +84,11 @@ class FigureOutcome:
     @property
     def delivery_artifacts_complete(self) -> bool:
         """Require exactly one editable VSZ plus the standard PDF/TIFF pair."""
+        return self.delivery_pair_stem is not None
 
+    @property
+    def delivery_pair_stem(self) -> str | None:
+        """Report a single same-stem PDF/TIFF pair with an editable document."""
         vsz_paths = {
             path for path in self.artifacts if Path(path).suffix.casefold() == ".vsz"
         }
@@ -95,7 +100,11 @@ class FigureOutcome:
             for path in self.artifacts
             if Path(path).name.casefold().endswith("_300dpi.tiff")
         }
-        return len(vsz_paths) == 1 and len(pdf_paths) == 1 and len(tiff_paths) == 1
+        if len(vsz_paths) != 1 or len(pdf_paths) != 1 or len(tiff_paths) != 1:
+            return None
+        pdf, tiff = Path(next(iter(pdf_paths))), Path(next(iter(tiff_paths)))
+        stem = canonical_figure_stem(pdf)
+        return stem if stem and pdf.parent == tiff.parent and stem == canonical_figure_stem(tiff) else None
 
     @classmethod
     def from_payload(cls, value: object) -> FigureOutcome:

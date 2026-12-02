@@ -78,11 +78,7 @@ def plan_source_figure_ids(plan: ResolvedFigurePlan) -> dict[str, str]:
                 "Resolved PDF and TIFF artifacts must share one run-local "
                 f"figure directory: {outcome.figure_id}"
             )
-        allowed_stems = {
-            task.figure_id.casefold(),
-            task.artifact_stem.casefold(),
-            task.document_stem.casefold(),
-        }
+        allowed_stems = task.artifact_stems
         primary = outcome.figure_id == plan.primary_figure_id
         single = len(plan.tasks) == 1
         for role in set(role_paths) - {"vsz"}:
@@ -90,9 +86,7 @@ def plan_source_figure_ids(plan: ResolvedFigurePlan) -> dict[str, str]:
             if path.parent != pdf_path.parent:
                 raise ValueError("All rendered artifacts for a selected figure must share its run-local directory.")
             artifact_stem = canonical_figure_stem(path)
-            if artifact_stem not in allowed_stems and not (
-                artifact_stem == "document" and (primary or single)
-            ):
+            if not plan.accepts_rendered_stem(task, artifact_stem):
                 raise ValueError(
                     "Resolved figure artifact stem does not match its selected "
                     f"task: {outcome.figure_id}"
@@ -219,7 +213,7 @@ def _outcome_role_paths(artifacts: tuple[str, ...]) -> dict[str, set[str]]:
 def _vsz_path_matches_task(
     path: Path,
     *,
-    allowed_stems: set[str],
+    allowed_stems: frozenset[str],
     primary: bool,
     single: bool,
     run_root: Path,

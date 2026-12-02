@@ -95,6 +95,7 @@ def attach_run_artifacts_to_study_model(
                 for task in figure_plan.tasks
                 if task.figure_id not in queued_ids
             )
+        ready_ids = set(figure_plan.ready_figure_ids)
         for figure in queue:
             if not isinstance(figure, dict):
                 continue
@@ -102,7 +103,7 @@ def attach_run_artifacts_to_study_model(
             outcome = outcome_by_id.get(figure_id)
             if outcome is not None:
                 figure["status"] = (
-                    "rendered" if outcome.status == "ready" else "planned"
+                    "rendered" if figure_id in ready_ids else "planned"
                 )
                 figure["artifacts"] = _artifact_records(outcome.artifacts)
             elif impact_expansion and figure_id == "impact_strength_by_sample":

@@ -143,6 +143,10 @@ class FigureTask:
         object.__setattr__(self, "sample_order", sample_order)
         object.__setattr__(self, "replicate_counts", tuple(counts))
 
+    @property
+    def artifact_stems(self) -> frozenset[str]:
+        return frozenset({self.figure_id.casefold(), self.artifact_stem.casefold(), self.document_stem.casefold()})
+
     @classmethod
     def with_metric_binding(
         cls,
