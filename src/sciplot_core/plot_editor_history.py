@@ -97,9 +97,15 @@ class ArchiveHistoryObservation(QtWidgets.QDialog):
                 sheet = source["table_selection"]["sheet"] or "原始文本表"
                 lines.append(f"{axis.upper()}：{source['file_name']} / {sheet} · 列 {source['column_index']}"
                              f" · {source['unit']} · SHA-256 {source['sha256']}")
+            stack = trace.get("display_stack")
+            if stack:
+                unit = stack["units"]["y"]
+                lines.append(f"纵向错位仅用于绘图。图上 Y 位置单位：{unit}。原始实测值仍按上列单位解读。")
             lines.extend(" · ".join(f"{axis.upper()} 行 {value['row_index']}："
                                    + ("缺测" if value["value"] is None else str(value["value"]))
-                                   for axis, value in p["original"].items()) for p in trace["points"])
+                                   for axis, value in p["original"].items())
+                         + (f" · 图上 Y：{p['displayed']['y']}" if stack and p["displayed"]["y"] is not None
+                            else " · 图上断点" if stack else "") for p in trace["points"])
             self.rows.setPlainText("\n".join(lines))
         except (OSError, ValueError, RuntimeError, KeyError, SubprocessError) as exc:
             self.rows.setPlainText(f"未显示原始历史数据：{exc}")
