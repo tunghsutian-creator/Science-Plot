@@ -12,6 +12,7 @@ from uuid import uuid4
 from PyQt6 import QtCore, QtWidgets
 
 from sciplot_core.plot_document import DocumentError
+from sciplot_core.plot_editor_legibility import LEGIBILITY_LABELS, LegibilityControls, legibility_value_text
 from sciplot_core.plot_engine.scalar_color import SCALAR_COLOR_RANGE
 from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.plot_engine.typed_intent import (
@@ -25,6 +26,7 @@ from sciplot_core.project_lifecycle.project_file_intent import project_file_inte
 
 
 EDIT_LABELS = {
+    **LEGIBILITY_LABELS,
     "axis.label": "坐标轴标题", "axis.ticks": "主刻度", SCALE_DOMAIN: "显示范围", "annotation.text": "图上文字",
     DISPLAY_LABEL: "曲线显示名", LINE_COLOR: "曲线颜色", LINE_WIDTH: "线宽（pt）",
     POINT_COLOR: "数据点颜色", POINT_MARKER: "数据点形状", POINT_MARKER_THIN_FACTOR: "数据点间隔",
@@ -33,11 +35,13 @@ EDIT_LABELS = {
 
 
 def has_presentation_styles(targets: dict[str, Any]) -> bool:
-    return any(prop in (SCALE_DOMAIN, SCALAR_COLOR_RANGE, *LINE_STYLE_PROPERTIES, *POINT_STYLE_PROPERTIES)
+    return any(prop in (SCALE_DOMAIN, SCALAR_COLOR_RANGE, *LEGIBILITY_LABELS, *LINE_STYLE_PROPERTIES, *POINT_STYLE_PROPERTIES)
                for edit in targets.values() for prop in edit["properties"])
 
 
-def edit_value_text(value: Any) -> str:
+def edit_value_text(value: Any, prop: str | None = None) -> str:
+    if prop in LEGIBILITY_LABELS:
+        return legibility_value_text(prop, value)
     if isinstance(value, dict):
         return _viewport_value(value) if "minimum" in value else "自动刻度"
     if isinstance(value, list):
@@ -111,6 +115,8 @@ class ArchivePresentationDraft(QtWidgets.QDialog):
         self._value_editor = QtWidgets.QStackedWidget()
         self._value_editor.addWidget(self.value)
         self._value_editor.addWidget(self.markers)
+        self.legibility = LegibilityControls()
+        self._value_editor.addWidget(self.legibility)
         form.addRow(self.viewport)
         form.addRow("改为", self._value_editor)
         layout.addLayout(form)
@@ -147,6 +153,11 @@ class ArchivePresentationDraft(QtWidgets.QDialog):
 
     def _property_changed(self) -> None:
         target, prop = self.target.currentData(), self.prop.currentData()
+        if prop in LEGIBILITY_LABELS:
+            self._value_editor.setCurrentWidget(self.legibility)
+            self.viewport.setVisible(True)
+            self.viewport.setText(self.legibility.configure(prop, self._targets[target]))
+            return
         self._value_editor.setCurrentWidget(self.markers if prop == POINT_MARKER else self.value)
         self.value.clear()
         self.viewport.setVisible(prop in (SCALE_DOMAIN, SCALAR_COLOR_RANGE))
@@ -184,7 +195,9 @@ class ArchivePresentationDraft(QtWidgets.QDialog):
         raw = self.value.text()
         try:
             value: Any = raw
-            if prop == "axis.ticks":
+            if prop in LEGIBILITY_LABELS:
+                value = self.legibility.value(prop)
+            elif prop == "axis.ticks":
                 value = parse_major_ticks(raw, automatic=bool(self._summary.get("domain_semantics")))
             elif prop == SCALE_DOMAIN:
                 value = _parse_viewport(raw)
@@ -217,7 +230,7 @@ class ArchivePresentationDraft(QtWidgets.QDialog):
                 return
             item = QtWidgets.QListWidgetItem(self.pending)
         item.setData(QtCore.Qt.ItemDataRole.UserRole, {"property": prop, "target_id": target, "value": value})
-        item.setText(f"{self._targets[target]['label']} ({target}) · {EDIT_LABELS[prop]} → {edit_value_text(value)}")
+        item.setText(f"{self._targets[target]['label']} ({target}) · {EDIT_LABELS[prop]} → {edit_value_text(value, prop)}")
         self.pending.setCurrentItem(item)
         self.message.setText(f"待核对：{self.pending.count()} 项。")
         self._update_buttons()
