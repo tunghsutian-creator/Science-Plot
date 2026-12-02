@@ -122,11 +122,11 @@ def test_failed_native_preparation_never_seals_a_review(tmp_path, monkeypatch):
 def test_preexisting_peak_receipt_layout_remains_readable(tmp_path, monkeypatch):
     from sciplot_core.foundation.json_io import atomic_write_json
     from sciplot_core.panel_assembly.archive_review_storage import review_digest
-    from sciplot_core.project_lifecycle.contracts import RevisionToken
+    from sciplot_core.project_lifecycle.contracts import AuthorityMode, RevisionToken
     from sciplot_core.project_lifecycle.project_file_peak_intent import peak_selection
 
     monkeypatch.setenv("HOME", str(tmp_path))
-    baseline = RevisionToken("plot:measurement", "fixture", 0, "1" * 64, "2" * 64)
+    baseline = RevisionToken("plot:measurement", AuthorityMode.MANAGED, 0, "1" * 64, "2" * 64)
     session = SimpleNamespace(path=tmp_path / "dsc.sciplot", project_id="old", opened_sha256="3" * 64,
                               opened_generation="4" * 64)
     command = {"plot_id": baseline.plot_id, "base_revision": 0, "idempotency_key": "same",

@@ -113,6 +113,22 @@ def test_actual_reviewed_peak_lifecycle_preserves_native_axes_and_existing_write
     altered["plan_id"] = canonical_json_sha256(altered)
     assert wire("intent", altered, success=False)["reason_code"] == "plot_intent_peak_review_changed"
     assert archive.read_bytes() == raw_before
+    # A changed candidate cannot be replaced by another native paint during
+    # approval. Its exact bytes are still required by private adoption.
+    from sciplot_core.panel_assembly.archive_review_storage import review_root
+
+    stage = review_root(family="peak-reviews") / apply["peak_review_id"]
+    image_file = stage / "preview.png"
+    preview_bytes = image_file.read_bytes()
+    image_file.write_bytes(preview_bytes[:-1] + bytes([preview_bytes[-1] ^ 1]))
+    archive_identity = file_sha256(archive), archive.stat().st_ino
+    calls.clear()
+    failed = wire("intent", apply, success=False)
+    assert failed["reason_code"] == "project_file_edit_not_saved"
+    assert failed["repair"]["native_error"] == "comparison_candidate_changed"
+    assert "compile-plot-ir" not in calls
+    assert (file_sha256(archive), archive.stat().st_ino) == archive_identity
+    image_file.write_bytes(preview_bytes)
     calls.clear()
     save = ProjectFileSession.save
     saves = []
