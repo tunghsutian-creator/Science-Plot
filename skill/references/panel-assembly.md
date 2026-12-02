@@ -86,7 +86,7 @@ another page using the same plot. Read the resulting page revision before
 exporting. Write a new PDF; do not overwrite an earlier delivery. A stale
 placement on a different page does not prevent exporting the selected current
 page. MCP uses the same actions through `sciplot_compose` with `page_id`
-and `expected_revision: null` when creating a page.
+and `expected_revision: null` when creating a page. If you are resuming from an open or queued request, pass its `expected_project_id` (CLI `--project-id`) so a different file at the same path is rejected before saving or exporting.
 
 ## Native figures in the same .sciplot
 
