@@ -33,7 +33,7 @@ _DAILY_CONTRACTS: dict[str, tuple[str, dict[str, Any], str]] = {
     "sciplot_task_start": (
         "request",
         {"type": "object", "required": ["version", "action"]},
-        'For a new editable ordinary XY plot, use sources (original tables), intent (confirmed x/y quantities) and an explicit project_file (new .sciplot). For a regular scalar heatmap, use source and the exact heatmap binding instead. Save does not export. To add a figure use append_to with expected_generation from project_open. source-only experiment recognition and explicit out/formats remain separate preparation/delivery workflows. Get exact fields with task_capabilities(section="request", name=ACTION).',
+        'For a new editable XY, DSC or FTIR curve, use sources (original tables), intent (confirmed x/y quantities) and an explicit project_file (new .sciplot). For a regular scalar heatmap, use source and the exact heatmap binding instead. Save does not export. To add a figure use append_to with expected_generation from project_open. source-only experiment recognition and explicit out/formats remain separate preparation/delivery workflows. Get exact fields with task_capabilities(section="request", name=ACTION).',
     ),
     "sciplot_task_resume": (
         "response", {"type": "object", "minProperties": 1},
