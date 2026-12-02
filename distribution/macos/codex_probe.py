@@ -10,7 +10,7 @@ import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from distribution.macos.mcp_probe import ToolCall, read_connection, verify_first_figure
+from distribution.macos.mcp_probe import ToolCall, read_connection, training_preview_payload, verify_first_figure
 
 
 async def verify_codex(codex: Path, connection_directory: Path, command: Path, output: Path) -> dict:
@@ -60,6 +60,12 @@ async def verify_codex(codex: Path, connection_directory: Path, command: Path, o
                     payload = result.get("structuredContent")
                     if result.get("isError") or not isinstance(payload, dict):
                         raise RuntimeError(f"{tool} failed: {result.get('content')}")
+                    if tool == "sciplot_read_result" and payload.get("mimeType") == "image/png":
+                        images = [part["data"] for part in result["content"]
+                                  if part.get("type") == "image" and part.get("mimeType") == "image/png"]
+                        if len(images) != 1:
+                            raise RuntimeError("The training preview did not return the actual PNG resource")
+                        return training_preview_payload(payload, images[0])
                     return payload
 
                 return call
