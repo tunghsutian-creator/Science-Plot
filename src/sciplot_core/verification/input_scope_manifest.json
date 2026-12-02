@@ -10488,7 +10488,8 @@
       "tests/test_study_model_artifact_binding.py::test_legacy_artifact_binding_requires_a_unique_source_for_each_figure",
       "tests/test_study_model_artifact_binding.py::test_legacy_singleton_fallback_only_uses_named_figure_artifacts",
       "tests/test_source_recognition_contract.py::test_source_inspection_reads_changed_bytes_at_the_same_path_and_mtime",
-      "tests/test_source_recognition_contract.py::test_source_inspection_repair_names_the_requested_unusable_alias"
+      "tests/test_source_recognition_contract.py::test_source_inspection_repair_names_the_requested_unusable_alias",
+      "tests/test_panel_assembly_storage.py::test_loaded_layout_observations_follow_the_living_edit_session"
     ],
     "private": [
       "tests/test_delivery_recovery_native.py::test_visible_native_style_recovery_then_normal_project_delivery",
@@ -20757,7 +20758,8 @@
       "tests/test_study_model_artifact_binding.py::test_legacy_artifact_binding_requires_a_unique_source_for_each_figure",
       "tests/test_study_model_artifact_binding.py::test_legacy_singleton_fallback_only_uses_named_figure_artifacts",
       "tests/test_source_recognition_contract.py::test_source_inspection_reads_changed_bytes_at_the_same_path_and_mtime",
-      "tests/test_source_recognition_contract.py::test_source_inspection_repair_names_the_requested_unusable_alias"
+      "tests/test_source_recognition_contract.py::test_source_inspection_repair_names_the_requested_unusable_alias",
+      "tests/test_panel_assembly_storage.py::test_loaded_layout_observations_follow_the_living_edit_session"
     ],
     "comprehensive": [
       "tests/test_annotation_operations_native.py::test_initial_crop_can_be_reviewed_and_exported_without_regeneration",

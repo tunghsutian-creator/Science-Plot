@@ -36,14 +36,9 @@ class _Snapshot:
     digest: str
 
 
-_OBSERVED: dict[tuple[Path, str], _Snapshot] = {}
 # A permanent compatibility fence, never the owner of a v2 writer lease.
 # Atomic publication makes every crash state either absent or this exact value.
 _LEASE_FENCE = b"SciPlot panel writer lease v2: kernel directory flock\n"
-
-
-def _session_key(target: Path, document: dict[str, Any]) -> tuple[Path, str] | None:
-    return (target, document._session_token) if isinstance(document, _AssemblyDocument) else None
 
 
 def _identity(stat: os.stat_result) -> tuple[int, ...]:
@@ -75,9 +70,8 @@ def _read(path: Path) -> tuple[dict[str, Any], _Snapshot]:
 def load(path: Path) -> dict[str, Any]:
     target = _target(path)
     document, snapshot = _read(target)
-    key = _session_key(target, document)
-    assert key is not None
-    _OBSERVED[key] = snapshot
+    assert isinstance(document, _AssemblyDocument)
+    document._session.observations[target] = snapshot
     return document
 
 
@@ -88,11 +82,10 @@ def _check_existing(target: Path, document: dict[str, Any], expected_revision: i
         return None
     if expected_revision is None:
         raise AssemblyError("assembly_file_conflict", "Replacing a layout requires its expected saved revision.")
-    key = _session_key(target, document)
-    if key is None or key not in _OBSERVED:
+    if not isinstance(document, _AssemblyDocument) or target not in document._session.observations:
         raise AssemblyError("assembly_file_conflict", "Reopen the layout to bind this editing session before saving.")
     current, snapshot = _read(target)
-    if current["revision"] != expected_revision or _OBSERVED[key] != snapshot:
+    if current["revision"] != expected_revision or document._session.observations[target] != snapshot:
         raise AssemblyError("assembly_file_conflict", "The saved layout changed; reopen it before saving.")
     if document["revision"] <= current["revision"] and document != current:
         raise AssemblyError("assembly_file_conflict", "A changed layout must advance the saved revision.")
@@ -222,9 +215,8 @@ def save(document: dict[str, Any], path: Path, *, expected_revision: int | None)
             lease.verify()
             _current, snapshot = _read(target)
             lease.verify()
-            key = _session_key(target, document)
-            if key is not None:
-                _OBSERVED[key] = snapshot
+            if isinstance(document, _AssemblyDocument):
+                document._session.observations[target] = snapshot
             return target
     except WriterLeaseBusy as exc:
         raise AssemblyError("assembly_file_busy", "Another writer holds this directory's save lease.") from exc
