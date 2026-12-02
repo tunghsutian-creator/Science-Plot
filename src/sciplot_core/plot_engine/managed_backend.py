@@ -169,13 +169,13 @@ class ManagedBackend:
             write(ir_path, ir)
         return canonical, ir
 
-    def _ensure(self, binding: dict[str, Any], *, verify_existing: bool = True) -> tuple[dict[str, Any], Path]:
+    def _ensure(self, binding: dict[str, Any], *, verify_existing: bool = True, preview: bool = True) -> tuple[dict[str, Any], Path]:
         canonical, ir = self._bound_ir(binding)
-        native, _ = self._materialize_native(binding, canonical, ir, verify_existing=verify_existing)
+        native, _ = self._materialize_native(binding, canonical, ir, verify_existing=verify_existing, preview=preview)
         return ir, native
 
     def _materialize_native(self, binding: dict[str, Any], canonical: dict[str, Any],
-                            ir: dict[str, Any], *, verify_existing: bool) -> tuple[Path, dict[str, Any] | None]:
+                            ir: dict[str, Any], *, verify_existing: bool, preview: bool = True) -> tuple[Path, dict[str, Any] | None]:
         """Materialize or recover; render/export already inspect the existing artifact."""
         native = Path(binding["document"])
         marker = native.parent / "build.json"
@@ -219,7 +219,8 @@ class ManagedBackend:
                 # This exact byte-sealed, obsolete compiler product is disposable.
                 # The durable intent makes interruption before or after deletion recoverable.
                 native.unlink()
-            built = self.compiler.compile_ir(ir, native.parent)
+            built = (self.compiler.compile_ir(ir, native.parent) if preview
+                     else self.compiler.compile_ir(ir, native.parent, preview=False))
             write(marker, native_build_record(ir["ir_hash"], built, intent["compile_id"]))
         require_inputs(canonical)
         return native, built
@@ -316,6 +317,10 @@ class ManagedBackend:
         result["exports"].append({"path": str(native), "format": "vsz", "sha256": file_sha256(native)})
         return result
 
+    def materialize_native_view(self, binding: dict[str, Any]) -> None:
+        """Produce the same reopened/audited VSZ, without an unused review image."""
+        self._ensure(binding, verify_existing=False, preview=False)
+
     def export_selected(self, binding: dict[str, Any], output: Path, formats: tuple[str, ...]) -> dict[str, Any]:
         """Audit the current native bytes, creating a derivative only when none was saved."""
         native = Path(binding["document"])
@@ -324,7 +329,7 @@ class ManagedBackend:
             require_inputs(canonical)
             ir = resolved_ir(Path(binding["root"]), canonical)
         else:
-            ir, native = self._ensure(binding, verify_existing=False)
+            ir, native = self._ensure(binding, verify_existing=False, preview=False)
         if ir["ir_hash"] != binding["ir_hash"]:
             raise EngineError("managed_ir_conflict", "Canonical state does not reproduce the bound PlotIR identity.")
         result = self.compiler.export_ir(ir, native, output, formats=formats)

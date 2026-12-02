@@ -750,10 +750,12 @@ def test_multi_figure_editor_opens_only_the_explicitly_selected_saved_plot(tmp_p
         assert not window.axes.isEnabled() and not window.review.isEnabled()
         assert not window.summary and window.viewer is None
         assert not window.export_pdf.isEnabled() and not window.export_tiff.isEnabled()
-        [file_menu] = window.menuBar().actions()
-        assert file_menu.menu().actions() == [window.export_pdf, window.export_tiff]
-        assert [action.text() for action in file_menu.menu().actions()] == [
-            "导出当前图 PDF…", "导出当前图 300 dpi TIFF…"]
+        file_menu = next(action for action in window.menuBar().actions() if action.text() == "文件")
+        actions = file_menu.menu().actions()
+        assert actions[:2] == [window.export_pdf, window.export_tiff]
+        assert [action.text() for action in actions] == [
+            "导出当前图 PDF…", "导出当前图 300 dpi TIFF…", "导出当前图 PDF + 300 dpi TIFF 到新文件夹…"]
+        assert not actions[2].isEnabled()
         assert not window.presentation.isVisible()
         assert {window.figures.itemData(i) for i in range(window.figures.count())} == set(plots.values())
         assert "Frequency A (Hz)" in window.figures.itemText(window.figures.findData(plots["A"]))
@@ -1214,4 +1216,100 @@ def test_editor_leaves_pending_only_after_explicit_current_absence(tmp_path, mon
             assert archive.read_bytes() == other_bytes
     finally:
         window.close()
+        app.processEvents()
+
+
+@pytest.mark.comprehensive
+def test_open_native_view_only_reuses_exact_audited_archive_for_physical_export(tmp_path, monkeypatch):
+    import pymupdf
+    from PIL import Image
+    from PyQt6 import QtWidgets
+
+    from sciplot_core import archive_plot_view
+    from sciplot_core.cli import main
+    from sciplot_core.plot_backends import managed
+    from sciplot_core.plot_editor import PlotEditor
+
+    raw = b"Temperature (C),Force (N)\n53,2\n58,3\n60,4\n62,9\n"
+    source, archive = tmp_path / "raw.csv", tmp_path / "study.sciplot"
+    source.write_bytes(raw)
+    monkeypatch.setattr("platformdirs.user_state_path", lambda _: tmp_path / "state")
+    assert main(["task", "create", str(source), "--x", "temperature", "--y", "force",
+                 "--project-file", str(archive), "--task-dir", str(tmp_path / "task")]) == 0
+    untouched = archive.read_bytes()
+    calls = []
+    worker = managed.run_worker
+
+    def count_worker(argv, **kwargs):
+        calls.append((argv[3], "--preview" in argv))
+        return worker(argv, **kwargs)
+
+    monkeypatch.setattr(managed, "run_worker", count_worker)
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    w = PlotEditor(archive, socket_path=None, timeout=75)
+    w.show()
+    view = w.summary["native_export_view"]
+    handoffs = []
+    actual_handoff = archive_plot_view.project_file_handoff
+
+    def select(*args, **kwargs):
+        handoffs.append((args[2]["formats"], kwargs.get("selection")))
+        return actual_handoff(*args, **kwargs)
+
+    monkeypatch.setattr(archive_plot_view, "project_file_handoff", select)
+    out = tmp_path / "pair"
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", lambda *_a, **_kw: (str(out), ""))
+    try:
+        [pair] = [item for menu in w.menuBar().actions() if menu.text() == "文件" for item in menu.menu().actions()
+                  if "PDF + 300 dpi TIFF" in item.text()]
+        assert pair.isEnabled() and calls == [("compile-plot-ir", False)]
+        assert not list(view.session.store.root.rglob("preview*.png"))
+        pair.trigger()
+        assert {p.suffix for p in out.iterdir()} == {".pdf", ".tiff"}, w.status.text()
+        assert len(handoffs) == 1 and handoffs[0][0] == ["pdf", "tiff_300"]
+        assert handoffs[0][1][0] is view.session
+        assert calls == [("compile-plot-ir", False), ("inspect-plot-ir", False)]
+        [pdf_path] = out.glob("*.pdf")
+        with pymupdf.open(pdf_path) as pdf:
+            page = pdf[0]
+            assert "Temperature" in page.get_text() and page.get_drawings() and not page.get_images()
+            points = tuple(page.rect)[2:]
+        [tiff] = out.glob("*.tiff")
+        with Image.open(tiff) as image:
+            assert image.tag_v2[282] == image.tag_v2[283] == 300 and image.tag_v2[296] == 2
+            assert image.size == pytest.approx(tuple(p * 300 / 72 for p in points), abs=2)
+        stable_bytes = pdf_path.read_bytes()
+        out = tmp_path / "repeat.pdf"
+        w.export_pdf.trigger()
+        assert out.read_bytes() == stable_bytes and len(calls) == 2
+        exact = view.native.read_bytes()
+        view.native.write_bytes(exact + b"# externally changed private workspace\n")
+        out = tmp_path / "modified-prohibited.pdf"
+        w.export_pdf.trigger()
+        assert not out.exists() and "artifact changed" in w.status.text() and len(handoffs) == 2
+        assert view.native.read_bytes() != exact
+        view.native.write_bytes(exact)
+        staged = []
+
+        def concurrent_update(*args, **kwargs):
+            result = actual_handoff(*args, **kwargs)
+            with closing(PlotService()) as service:
+                saved = service.intent(archive, {
+                    "mode": "apply", "plot_id": w.summary["plot_id"], "base_revision": w.summary["revision"],
+                    "idempotency_key": "other-client", "property": "axis.label",
+                    "target_id": "axis:x", "value": "Concurrent axis",
+                })
+            assert saved["revision"] == w.summary["revision"] + 1
+            staged.append(archive.read_bytes())
+            return result
+
+        assert archive.read_bytes() == untouched and source.read_bytes() == raw
+        monkeypatch.setattr(archive_plot_view, "project_file_handoff", concurrent_update)
+        out = tmp_path / "stale-prohibited.pdf"
+        w.export_pdf.trigger()
+        assert not out.exists() and "图已更新" in w.status.text()
+        assert archive.read_bytes() == staged[0] and source.read_bytes() == raw
+        assert w.summary["revision_token"].revision == 0
+    finally:
+        w.close()
         app.processEvents()

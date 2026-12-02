@@ -132,7 +132,7 @@ def archive_export_actions(window: QtWidgets.QMainWindow, plot: Path, status: Qt
                            service: PlotService) -> tuple[QtGui.QAction, QtGui.QAction, QtGui.QAction]:
     menu = window.menuBar().addMenu("文件")
 
-    def add_action(export_format: Literal["pdf", "tiff_300"], label: str, suffixes: tuple[str, ...],
+    def add_action(export_format: Literal["pdf", "tiff_300", "pdf_and_tiff"], label: str, suffixes: tuple[str, ...],
                    file_filter: str, *, saved_revision: bool = False) -> QtGui.QAction:
         title = f"导出已确认修订 {label}" if saved_revision else f"导出当前图 {label}"
         action = QtGui.QAction(f"{title}…", menu)
@@ -155,23 +155,25 @@ def archive_export_actions(window: QtWidgets.QMainWindow, plot: Path, status: Qt
             revision = (RevisionToken.from_payload(summary["revision_token"]) if saved_revision
                         else summary["revision_token"])
             project_id = summary["project_id"]
-            proposed = plot.with_suffix(suffixes[0])
+            proposed = plot.with_suffix(suffixes[0] if suffixes else "")
             if saved_revision:
                 figure_key = sha256(revision.plot_id.encode()).hexdigest()[:8]
                 proposed = plot.with_name(f"{plot.stem} - {figure_key} r{revision.revision}{suffixes[0]}")
             elif summary["figure_count"] > 1:
                 figure_key = sha256(revision.plot_id.encode()).hexdigest()[:10]
-                proposed = plot.with_name(f"{plot.stem} - {figure_key}{suffixes[0]}")
+                proposed = plot.with_name(f"{plot.stem} - {figure_key}{suffixes[0] if suffixes else ''}")
             filename, _ = QtWidgets.QFileDialog.getSaveFileName(
                 window, title, str(proposed), file_filter,
                 options=QtWidgets.QFileDialog.Option.DontConfirmOverwrite)
             if not filename:
                 return
-            output = Path(filename if filename.lower().endswith(suffixes) else filename + suffixes[0])
+            output = Path(filename if not suffixes or filename.lower().endswith(suffixes) else filename + suffixes[0])
+            binding: dict[str, Any] = {"saved_revision": True} if saved_revision else {}
+            if not saved_revision and "native_export_view" in summary:
+                binding["view"] = summary["native_export_view"]
             try:
                 export_archive_figure(service, plot, output, export_format=export_format,
-                                      project_id=project_id, revision=revision,
-                                      **({"saved_revision": True} if saved_revision else {}))
+                                      project_id=project_id, revision=revision, **binding)
             except FileExistsError:
                 status.setText("未导出：目标文件已存在，请另选文件名。")
             except EngineError as exc:
@@ -199,6 +201,13 @@ def archive_export_actions(window: QtWidgets.QMainWindow, plot: Path, status: Qt
     actions = (add_action("pdf", "PDF", (".pdf",), "PDF (*.pdf)"),
                add_action("tiff_300", "300 dpi TIFF", (".tiff", ".tif"), "TIFF (*.tiff *.tif)"),
                add_action("pdf", "PDF", (".pdf",), "PDF (*.pdf)", saved_revision=True))
+    both = add_action("pdf_and_tiff", "PDF + 300 dpi TIFF 到新文件夹", (), "")
+
+    def enable_pair() -> None:
+        both.setEnabled(all(action.isEnabled() for action in actions[:2]))
+
+    for action in actions[:2]:
+        action.changed.connect(enable_pair)
     return actions
 
 

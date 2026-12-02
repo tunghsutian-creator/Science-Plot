@@ -179,12 +179,12 @@ def bound_native_artifacts(value: Any, argv: list[str], resolver: ProjectSourceR
             if resolver is None:
                 raise ProjectStoreError("Native metadata witnesses require their explicit project generation.")
             inputs, outputs = artifact_payload(value)
-            inspect_preview = len(argv) == 5 and argv[3] == "--preview"
-            if argv[:1] == ["inspect-plot-ir"] and len(argv) != 3 and not inspect_preview:
-                raise ProjectStoreError("A native inspection requires exact IR and document arguments, plus one optional preview.")
-            required = {"compile-plot-ir": ({"ir"}, {"document", "preview"}),
+            preview = len(argv) == 5 and argv[3] == "--preview"
+            if argv[:1] in (["compile-plot-ir"], ["inspect-plot-ir"]) and len(argv) != 3 and not preview:
+                raise ProjectStoreError("Native compile or inspection requires exact IR and document arguments, plus one optional preview.")
+            required = {"compile-plot-ir": ({"ir"}, {"document", "preview"} if preview else {"document"}),
                 "render-panel-pdf": ({"ir"}, {"pdf"}),
-                "inspect-plot-ir": ({"ir", "document"}, {"preview"} if inspect_preview else set()),
+                "inspect-plot-ir": ({"ir", "document"}, {"preview"} if preview else set()),
                 "preview-document": ({"document"}, {"out"}),
                 "export-document": ({"document"}, set()), "inspect-document-state": ({"document"}, set())}
             required["audit-spec-data"] = ({"document"}, set())

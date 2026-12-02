@@ -87,21 +87,26 @@ class ManagedVeuszCompiler:
             path.write_bytes(encoded)
         return path
 
-    def compile_ir(self, ir: dict[str, Any], output: Path) -> dict[str, Any]:
+    def compile_ir(self, ir: dict[str, Any], output: Path, *, preview: bool = True) -> dict[str, Any]:
         output = output.expanduser().resolve()
         ir_path = self._write_ir(ir, output)
-        preview = output / "preview.png"
-        if preview.exists():
-            preview = output / ("preview-" + uuid4().hex + ".png")
-        arguments = ["compile-plot-ir", str(ir_path), str(output / "document.vsz"), "--preview", str(preview)]
-        with artifact_scope(arguments, inputs={"ir": ir_path}, outputs={"document": output / "document.vsz", "preview": preview}):
+        document = output / "document.vsz"
+        arguments = ["compile-plot-ir", str(ir_path), str(document)]
+        artifacts = {"document": document}
+        if preview:
+            thumbnail = output / "preview.png"
+            if thumbnail.exists():
+                thumbnail = output / ("preview-" + uuid4().hex + ".png")
+            arguments.extend(("--preview", str(thumbnail)))
+            artifacts["preview"] = thumbnail
+        with artifact_scope(arguments, inputs={"ir": ir_path}, outputs=artifacts):
             result = self._run(arguments)
         if result["ir_hash"] != ir["ir_hash"] or result["scientific_hash"] != ir["scientific_hash"]:
             raise ValueError("Managed compiler response does not match its requested IR identity.")
         result["compiler_identity"] = compiler_identity()
-        result["evidence_files"] = {str(ir_path): file_sha256(ir_path),
-                                     result["document"]: result["document_sha256"],
-                                     result["preview"]["path"]: result["preview"]["sha256"]}
+        result["evidence_files"] = {str(ir_path): file_sha256(ir_path), result["document"]: result["document_sha256"]}
+        if preview:
+            result["evidence_files"][result["preview"]["path"]] = result["preview"]["sha256"]
         return result
 
     def render_panel_pdf(self, ir: dict[str, Any], destination: Path) -> dict[str, Any]:

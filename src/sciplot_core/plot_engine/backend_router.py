@@ -61,5 +61,8 @@ class BackendRouter:
     def export_selected(self, binding: dict[str, Any], output: Path, formats: tuple[str, ...]) -> dict[str, Any]:
         return self.managed.export_selected(binding, output, formats)
 
+    def materialize_native_view(self, binding: dict[str, Any]) -> None:
+        self.managed.materialize_native_view(binding)
+
     def render(self, binding: dict[str, Any], output: Path) -> dict[str, Any]:
         return dict(self._owner(binding).render(binding, output))

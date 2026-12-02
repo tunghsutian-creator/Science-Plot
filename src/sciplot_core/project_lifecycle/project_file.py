@@ -324,11 +324,15 @@ class ProjectFileSession:
         """Verified portable Store inventory from the opening snapshot."""
         return {name.removeprefix("store/"): info[0] for name, info in self._manifest.members.items()}
 
-    def matches_path(self, path: Path) -> bool:
-        """Cheap view-cache check only. Saves still verify the exact bytes."""
+    def matches_path(self, path: Path, *, exact: bool = False) -> bool:
+        """Check the open path; reusable delivery additionally observes all archive bytes."""
+        path = path.expanduser()
         try:
-            return not self._closed and self._version.identity == _identity(
-                path.expanduser().stat(follow_symlinks=False))
+            current = not self._closed and self._version.identity == _identity(path.stat(follow_symlinks=False))
+            if not current or not exact:
+                return current
+            with _regular_file(path) as stream:
+                return self._version == _fingerprint(stream) and self.matches_path(path)
         except FileNotFoundError:
             return False
 

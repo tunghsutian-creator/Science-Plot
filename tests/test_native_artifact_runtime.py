@@ -327,3 +327,30 @@ def test_generated_pdf_admits_only_exact_ir_and_a_new_pdf_path(tmp_path, monkeyp
             with native_artifact_runtime(argv, inputs=inputs, outputs=outputs):
                 pytest.fail("Cannot replace an existing PDF")
     assert pdf.read_bytes() == b"other publication" and store.snapshot() == before
+
+
+def test_view_compile_admits_exact_document_but_never_an_unrequested_preview(tmp_path, monkeypatch):
+    from sciplot_core.veusz_worker import cli, managed
+
+    store, before, ir, document, preview, with_preview, inputs, outputs = metadata_fixture(tmp_path)
+    argv = with_preview[:3]
+    calls = []
+
+    def compile_document(actual_ir, actual_document, actual_preview):
+        calls.append((actual_ir, actual_document, actual_preview))
+        assert resolve_source_path(store.root / "raw/same.csv").read_bytes() == b"x,y\n1,2\n"
+        actual_document.write_bytes(b"audited candidate placeholder")
+        return {"document": str(actual_document)}
+
+    monkeypatch.setattr(managed, "compile_plot_ir", compile_document)
+    with project_runtime(store):
+        with pytest.raises(ProjectStoreError, match="complete closed"):
+            with native_artifact_runtime(argv, inputs=inputs, outputs=outputs):
+                pytest.fail("Cannot authorize an unrequested preview")
+        with pytest.raises(ProjectStoreError, match="complete closed"):
+            with native_artifact_runtime(argv, inputs=inputs):
+                pytest.fail("The document output witness is required even with no preview")
+        with native_artifact_runtime(argv, inputs=inputs, outputs=outputs[:1]):
+            assert cli._execute(argv) == 0
+    assert calls == [(ir, document, None)] and not preview.exists()
+    assert store.snapshot() == before

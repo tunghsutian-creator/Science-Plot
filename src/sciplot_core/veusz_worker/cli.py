@@ -116,7 +116,7 @@ def _build_parser() -> argparse.ArgumentParser:
     managed_compile = subparsers.add_parser("compile-plot-ir")
     managed_compile.add_argument("ir", type=Path)
     managed_compile.add_argument("document", type=Path)
-    managed_compile.add_argument("--preview", type=Path, required=True)
+    managed_compile.add_argument("--preview", type=Path)
     panel = subparsers.add_parser("render-panel-pdf")
     panel.add_argument("ir", type=Path)
     panel.add_argument("pdf", type=Path)

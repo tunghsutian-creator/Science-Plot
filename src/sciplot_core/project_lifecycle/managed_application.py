@@ -84,6 +84,16 @@ class ManagedPlotApplication:
             native = Path(binding["document"])
             return native, binding["ir_hash"], not native.is_file()
 
+    @usecase
+    def materialize_native_view(self, root: Path) -> None:
+        from sciplot_core.plot_engine.current import require_current
+        from .context import external_project_session
+
+        with external_project_session(root):
+            binding = load_head(root)["binding"]
+            require_current(self.backend, binding)
+            self.backend.materialize_native_view(binding)
+
     def _describe(self, root: Path, *, description: dict[str, Any] | None = None) -> dict[str, Any]:
         head = load_head(root)
         document, binding = head["document"], head["binding"]

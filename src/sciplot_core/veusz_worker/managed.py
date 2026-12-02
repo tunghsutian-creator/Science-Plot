@@ -79,8 +79,8 @@ def _audited_candidate(ir: dict[str, Any], candidate: Path) -> Iterator[tuple[An
         yield loaded, result, audited_hash
 
 
-def compile_plot_ir(ir_path: Path, document: Path, preview: Path) -> dict[str, Any]:
-    if document.resolve() == preview.resolve():
+def compile_plot_ir(ir_path: Path, document: Path, preview: Path | None) -> dict[str, Any]:
+    if preview is not None and document.resolve() == preview.resolve():
         raise ValueError("A compile preview cannot overwrite its native document.")
     ir, ir_sha256 = _read_ir(ir_path)
     if document.exists():
@@ -94,9 +94,9 @@ def compile_plot_ir(ir_path: Path, document: Path, preview: Path) -> dict[str, A
         candidate = Path(staging) / "document.vsz"
         candidate_preview = Path(staging) / "preview.png"
         with _audited_candidate(ir, candidate) as (loaded, result, audited_hash):
-            image = _preview(loaded, candidate_preview)
+            image = _preview(loaded, candidate_preview) if preview is not None else None
         if file_sha256(candidate) != audited_hash:
-            raise ValueError("Managed native document changed between its compilation audit and preview.")
+            raise ValueError("Managed native document changed after its compilation audit.")
         with candidate.open("rb") as saved:
             os.fsync(saved.fileno())
         if file_sha256(ir_path) != ir_sha256:
@@ -106,14 +106,17 @@ def compile_plot_ir(ir_path: Path, document: Path, preview: Path) -> dict[str, A
         os.link(candidate, document)
         if file_sha256(document) != audited_hash:
             raise ValueError("Managed native document changed during canonical publication.")
-        preview.parent.mkdir(parents=True, exist_ok=True)
-        os.replace(candidate_preview, preview)
-        image = {**image, "path": str(preview)}
+        if preview is not None:
+            assert image is not None
+            preview.parent.mkdir(parents=True, exist_ok=True)
+            os.replace(candidate_preview, preview)
+            image = {**image, "path": str(preview)}
     return {"kind": "sciplot_managed_compile", "document": str(document),
             "document_sha256": audited_hash, "ir_path": str(ir_path),
             "ir_hash": ir["ir_hash"], "scientific_hash": ir["scientific_hash"],
             "native_state_hash": result["expected_native_state_hash"], "scientific_audit": result["scientific_audit"],
-            "preview": image, **({"publication_qa": result["publication_qa"]} if "publication_qa" in result else {})}
+            **({"preview": image} if image is not None else {}),
+            **({"publication_qa": result["publication_qa"]} if "publication_qa" in result else {})}
 
 
 def render_panel_pdf(ir_path: Path, destination: Path) -> dict[str, Any]:
