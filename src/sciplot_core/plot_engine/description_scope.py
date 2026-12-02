@@ -3,12 +3,14 @@
 import re
 from typing import Any
 
+from sciplot_core.plot_ir.observed_extrema import POLARITIES, PeakInputError, peak_bounds
 from sciplot_core.project_lifecycle.contracts import AuthorityMode, RevisionToken
 from sciplot_core.project_lifecycle.errors import EngineError
 
 _IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")
 CURVE_TRACE_MAX_POINTS = 100
 RELAXATION_SCOPE = "stress_relaxation"
+OBSERVED_PEAKS_SCOPE = "observed_peaks"
 RELAXATION_OBSERVATION_FIELDS = ("expected_project_id", "expected_generation")
 REVISION_OBSERVATION_FIELDS = ("expected_project_id", "expected_revision")
 
@@ -27,7 +29,7 @@ def selector_issues(value: Any, *, path: str = "/description",
     if not isinstance(value, dict):
         return [{"path": path, "constraint": "object"}]
     scope = value.get("scope")
-    scopes = ["summary", "edit", "curve_trace", RELAXATION_SCOPE] if allow_curve_trace else ["summary", "edit"]
+    scopes = ["summary", "edit", "curve_trace", RELAXATION_SCOPE, OBSERVED_PEAKS_SCOPE] if allow_curve_trace else ["summary", "edit"]
     if scope not in scopes:
         return [{"path": path + "/scope", "constraint": "enum", "allowed": scopes}]
     required = {"scope"} if scope == "summary" else {"scope", "target"}
@@ -35,9 +37,12 @@ def selector_issues(value: Any, *, path: str = "/description",
         required.add("property")
     if scope == RELAXATION_SCOPE:
         required.update(RELAXATION_OBSERVATION_FIELDS)
-    pinned = allow_curve_trace and scope in {"summary", "curve_trace"} and any(
+    peaks = scope == OBSERVED_PEAKS_SCOPE
+    if peaks:
+        required.update(("window", "polarity"))
+    pinned = peaks or (allow_curve_trace and scope in {"summary", "curve_trace"} and any(
         field in value for field in REVISION_OBSERVATION_FIELDS
-    )
+    ))
     if pinned:
         required.update(REVISION_OBSERVATION_FIELDS)
     allowed = required | {"point_start", "point_end"} if scope == "curve_trace" else required
@@ -68,6 +73,13 @@ def selector_issues(value: Any, *, path: str = "/description",
         start, end = value.get("point_start"), value.get("point_end")
         if type(start) is not int or type(end) is not int or not 0 <= start < end <= start + CURVE_TRACE_MAX_POINTS:
             issues.append({"path": path, "constraint": "bounded_half_open_point_range", "maximum_count": CURVE_TRACE_MAX_POINTS})
+    if peaks and "polarity" in value and value["polarity"] not in POLARITIES:
+        issues.append({"path": path + "/polarity", "constraint": "enum", "allowed": POLARITIES})
+    if peaks and "window" in value:
+        try:
+            peak_bounds(value["window"], "maximum")
+        except PeakInputError:
+            issues.append({"path": path + "/window", "constraint": "finite_increasing_bounds_with_unit"})
     return issues
 
 
@@ -80,7 +92,8 @@ def require_selector(value: dict[str, Any] | None, *, allow_curve_trace: bool = 
         if allow_curve_trace:
             message += (" For .sciplot: curve_trace reads original observations; stress_relaxation reads one "
                         "exact layer with its observed project ID and generation. Summary and curve_trace accept "
-                        "the project ID paired with an exact Managed revision token.")
+                        "the project ID paired with an exact Managed revision token. Observed peaks require "
+                        "both pins, an exact layer, a finite window with unit, and maximum or minimum.")
         error = EngineError("invalid_description_selector", message,
                             action="correct_description_selector")
         error.issues = issues

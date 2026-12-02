@@ -9,7 +9,7 @@ from typing import Any
 
 from sciplot_core.materials_rules.unit_formatting import format_unit_label
 from sciplot_core.plot_document.prepared_tts import PREPARED_TTS_RULE
-from sciplot_core.plot_engine.description_scope import RELAXATION_SCOPE, edit_target_summary
+from sciplot_core.plot_engine.description_scope import OBSERVED_PEAKS_SCOPE, RELAXATION_SCOPE, edit_target_summary
 from sciplot_core.plot_engine.figure_updates import figure_property_names
 from sciplot_core.plot_engine.typed_intent import (
     DISPLAY_LABEL, LINE_STYLE_PROPERTIES, POINT_STYLE_PROPERTIES, SCALE_DOMAIN,
@@ -272,6 +272,11 @@ def project_file_summary(path: Path, figure_id: str | None,
                 from .project_file_curve_trace import read_curve_trace
 
                 return {**read_curve_trace(session, owner, document, description), **revision_observation}
+            if description is not None and description["scope"] == OBSERVED_PEAKS_SCOPE:
+                from .project_file_observed_peaks import read_observed_peaks
+
+                return {**read_observed_peaks(session, owner, document, description),
+                        "current_revision": revision_observation["current_revision"]}
             return {**_summarize(session, document, observation_only=pinned), **revision_observation}
     except EngineError as exc:
         if exc.repair["action"] == "select_figure":
@@ -324,13 +329,18 @@ def _summarize(session: ProjectFileSession, document: dict[str, Any], *, observa
                 "project_file": str(session.path), "project_id": session.project_id, "generation": session.opened_generation,
                 "revision_token": RevisionToken.of(document).to_payload(),
                 **{key: document[key] for key in ("plot_id", "revision", "scientific_hash", "presentation_hash")}}
+    from .project_file_observed_peaks import observed_peak_targets
+
+    spec = figure_spec(document)
+    peaks = observed_peak_targets(document, spec)
+    if peaks:
+        identity["observed_peak_targets"] = peaks
     if observation_only:
         from .project_file_curve_trace import curve_trace_targets
 
         return {**identity, "curve_trace_targets": curve_trace_targets(document)}
 
     objects = document["presentation"]["objects"]
-    spec = figure_spec(document)
     targets = {target: [prop for prop in properties if prop in PROJECT_FILE_AXIS_PROPERTIES]
                for target, properties in figure_property_names(spec).items()
                if "axis.label" in properties and objects[target]["kind"] == "axis"}

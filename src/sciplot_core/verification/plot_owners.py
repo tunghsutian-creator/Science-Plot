@@ -118,6 +118,7 @@ PLOT_TEST_PATHS = (
     "tests/test_project_file_reviewed_correction.py",
     "tests/test_project_file_intent.py",
     "tests/test_project_file_summary.py",
+    "tests/test_project_file_observed_peaks.py",
     "tests/test_project_file_source_correction.py",
     "tests/test_plot_template_creation.py",
     "tests/test_plot_template_native.py",

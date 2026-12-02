@@ -8,6 +8,19 @@ from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.plot_transforms.display import interpolate_display
 
 
+def peak_layers(views: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """A plotted measurement must keep its stored coordinates unobscured by display transforms."""
+    if len(views) != 1:
+        return {}
+    view, = views
+    if "display_stack" in view:
+        return {}
+    return {layer["id"]: layer for layer in view["layers"]
+            if layer.get("visible", True) and layer["role"] == "measurement"
+            and set(layer["mappings"]) == {"x", "y"} and any(mark["type"] == "line" for mark in layer["marks"])
+            and all(mark["type"] in {"line", "point"} and "interpolation" not in mark for mark in layer["marks"])}
+
+
 def resolve_display_curves(views: list[dict[str, Any]], datasets: dict[str, dict[str, Any]]) -> dict[str, Any]:
     result = {}
     for view in views:

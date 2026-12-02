@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import Any
 
-from sciplot_core.plot_engine.description_scope import RELAXATION_SCOPE
+from sciplot_core.plot_engine.description_scope import OBSERVED_PEAKS_SCOPE, RELAXATION_SCOPE
 
 
 def register_plot_commands(subparsers: Any) -> None:
@@ -48,8 +48,8 @@ def register_plot_commands(subparsers: Any) -> None:
         elif name not in {"create", "deliver"}:
             action.add_argument("plot", type=Path)
         if name in {"open", "describe"}:
-            action.add_argument("--scope", choices=("summary", "edit", "curve_trace", RELAXATION_SCOPE) if name == "open" else ("summary", "edit"),
-                                help="For .sciplot, read summary, curve_trace or stress_relaxation; use plot intent for edits." if name == "open"
+            action.add_argument("--scope", choices=("summary", "edit", "curve_trace", RELAXATION_SCOPE, OBSERVED_PEAKS_SCOPE) if name == "open" else ("summary", "edit"),
+                                help="For .sciplot, read summary, curve_trace, stress_relaxation or observed_peaks; use plot intent for edits." if name == "open"
                                 else "Describe an attached figure or its edit targets.")
             action.add_argument("--target-id", help="Stable semantic target ID for an edit, curve trace or relaxation report.")
             action.add_argument("--property", help="Property name for --scope edit.")
@@ -60,6 +60,10 @@ def register_plot_commands(subparsers: Any) -> None:
             action.add_argument("--expected-generation", help="Archive generation from the summary for a sealed relaxation report.")
             action.add_argument("--point-start", type=int, help="First bound point index (zero-based, inclusive).")
             action.add_argument("--point-end", type=int, help="End bound point index (exclusive); provide both for up to 100 points.")
+            action.add_argument("--peak-min", type=float, help="Low end of the observed_peaks X window.")
+            action.add_argument("--peak-max", type=float, help="High end of the observed_peaks X window.")
+            action.add_argument("--peak-unit", help="Exact mapped X unit, including an empty string for unitless data.")
+            action.add_argument("--polarity", choices=("maximum", "minimum"), help="Observed extremum to inspect.")
         if name in {"create", "append", "patch", "resume", "intent", "rollback", "decide", "deliver"}:
             action.add_argument("--request", type=Path, required=True, metavar="JSON_FILE",
                                 help="JSON file with a frozen Managed request or one archived ordinary XY source selection." if name == "append"

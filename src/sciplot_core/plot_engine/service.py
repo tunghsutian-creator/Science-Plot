@@ -17,7 +17,7 @@ from sciplot_core.project_lifecycle.ports import ProjectRepository, ProjectTarge
 from sciplot_core.project_lifecycle.target_adapter import FilesystemProjectTargets, PublicFilesystemProjectTargets
 
 from .backend import PlotBackend
-from .description_scope import RELAXATION_SCOPE, require_selector
+from .description_scope import OBSERVED_PEAKS_SCOPE, RELAXATION_SCOPE, require_selector
 from sciplot_core.project_lifecycle.errors import EngineError
 from .prepared_routing import native_dispatch
 
@@ -66,8 +66,8 @@ class PlotService(ProjectApplication):
         if is_standalone_project(target):
             from sciplot_core.project_lifecycle.project_file_summary import project_file_summary
 
-            if description is not None and description["scope"] not in {"summary", "curve_trace", RELAXATION_SCOPE}:
-                raise EngineError("project_file_summary_only", "Open a .sciplot with summary, curve_trace or stress_relaxation; edit through plot.intent.",
+            if description is not None and description["scope"] not in {"summary", "curve_trace", RELAXATION_SCOPE, OBSERVED_PEAKS_SCOPE}:
+                raise EngineError("project_file_summary_only", "Open a .sciplot with summary, curve_trace, stress_relaxation or observed_peaks; edit through plot.intent.",
                                   action="project.open", target=str(target.absolute()), description={"scope": "summary"})
             return project_file_summary(target, figure_id, description)
         if description is not None and description["scope"] == "curve_trace":

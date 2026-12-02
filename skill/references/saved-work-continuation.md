@@ -371,6 +371,30 @@ targets without offering historical edit targets. The result reports
 `observation_revision` separately from `current_revision`; it never falls
 back to the current figure if the selected history is unavailable.
 
+### Find measured extrema on the selected archived curve
+
+The saved figure summary lists eligible `observed_peak_targets` with their
+exact mapped X units and current visible windows. Use a known figure and full
+revision token, even for the current figure. This reads original supported
+unstacked ordinary XY, DSC or FTIR measured line data from the archive.
+
+```bash
+sciplot plot open FILE.sciplot --figure PLOT_ID --scope observed_peaks \
+  --project-id PROJECT_ID --revision-token TOKEN.json --target-id LAYER_ID \
+  --peak-min 115 --peak-max 175 --peak-unit C --polarity maximum --json
+```
+
+In Daily MCP, use `sciplot_project_open` with
+`description: {"scope":"observed_peaks","target":"LAYER_ID","expected_project_id":"PROJECT_ID","expected_revision":TOKEN,"window":{"min":115,"max":175,"unit":"C"},"polarity":"maximum"}`,
+where TOKEN is the full revision object, not a revision number. Use
+`minimum` to inspect troughs. Each candidate has three adjacent measured
+rows, recorded original X/Y cells and the mapped plot values. Shared
+`coordinates` include source SHAs, worksheet/region, units and physical
+columns. No fitting, interpolation, smoothing or assignment is performed;
+gaps, plateaus and endpoints are not peaks. Duplicate or nonmonotone
+paired X values are refused; narrow the window if the result exceeds the
+candidate limit. This read does not render or change the project.
+
 ### Add one original curve to an existing figure
 
 For a saved ordinary XY figure in one `.sciplot`, open the exact figure first

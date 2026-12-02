@@ -62,6 +62,31 @@ def _coordinate(document: dict[str, Any], datasets: dict[str, Any], mapping: dic
         _unavailable()
 
 
+def sealed_pair_coordinates(owner: AttachedProjectRepository, document: dict[str, Any],
+                            layer: dict[str, Any]) -> dict[str, tuple[dict[str, Any], list[Any], list[Any], int]]:
+    """The one ordinary/named physical pair reader for trace and observed peaks."""
+    root = owner.attachment.root
+    with repository_scope(owner), owner.query_scope(root):
+        datasets = resolve_provenance_value(root, document, "datasets")
+        binding = resolve_provenance_value(root, document, "binding")
+    science = document["scientific"]
+    mapped = {**document, "scientific": {**science, "provenance": {"binding": binding}}}
+    mapping = science["mappings"][layer["id"]]
+    axes = {axis: _coordinate(mapped, datasets, mapping, layer, axis) for axis in ("x", "y")}
+    if len(axes["x"][2]) != len(axes["y"][2]):
+        _unavailable()
+    return axes
+
+
+def sealed_pair_point(axes: dict[str, tuple[dict[str, Any], list[Any], list[Any], int]],
+                      index: int) -> dict[str, Any]:
+    return {"point_index": index,
+            "original": {axis: {"row_index": info["original"]["row_start"] + index,
+                                "value": observed[offset + index]}
+                         for axis, (info, observed, _, offset) in axes.items()},
+            "mapped": {axis: values[index] for axis, (_, _, values, _) in axes.items()}}
+
+
 def _prepared_coordinates(document: dict[str, Any], datasets: dict[str, Any], layer_id: str,
                           evidence: dict[str, Any]) -> tuple[dict[str, Any], Callable[[int], dict[str, Any]], int, dict[str, Any]]:
     rows = evidence["ordered_rows"]
@@ -124,30 +149,20 @@ def read_curve_trace(session: ProjectFileSession, owner: AttachedProjectReposito
     layer = layers[layer_id]
     if not {"x", "y"} <= layer["mappings"].keys():
         _unavailable()
-    root = owner.attachment.root
-    with repository_scope(owner), owner.query_scope(root):
-        datasets = resolve_provenance_value(root, document, "datasets")
-        if rule == PREPARED_TTS_RULE:
+    mapping = document["scientific"]["mappings"][layer_id]
+    if rule == PREPARED_TTS_RULE:
+        root = owner.attachment.root
+        with repository_scope(owner), owner.query_scope(root):
+            datasets = resolve_provenance_value(root, document, "datasets")
             prepared = resolve_provenance_value(root, document, "prepared_tts_trace")
             coordinates, point, count, extra = _prepared_coordinates(document, datasets, layer_id, prepared[layer_id])
-        else:
-            binding = resolve_provenance_value(root, document, "binding")
-    science = document["scientific"]
-    mapping = science["mappings"][layer_id]
-    if rule != PREPARED_TTS_RULE:
-        coordinates_document = {**document, "scientific": {**science, "provenance": {"binding": binding}}}
-        axes = {axis: _coordinate(coordinates_document, datasets, mapping, layer, axis) for axis in ("x", "y")}
+    else:
+        axes = sealed_pair_coordinates(owner, document, layer)
         count = len(axes["x"][2])
-        if len(axes["y"][2]) != count:
-            _unavailable()
         coordinates, extra = {axis: record[0] for axis, record in axes.items()}, {}
 
         def point(index: int) -> dict[str, Any]:
-            return {"point_index": index,
-                    "original": {axis: {"row_index": info["original"]["row_start"] + index,
-                                        "value": observed[offset + index]}
-                                 for axis, (info, observed, _, offset) in axes.items()},
-                    "mapped": {axis: values[index] for axis, (_, _, values, _) in axes.items()}}
+            return sealed_pair_point(axes, index)
 
     result = {"kind": "sciplot_project_file_curve_trace", "version": 1, "read_only": True,
               "project_id": session.project_id, "generation": session.opened_generation,

@@ -77,6 +77,13 @@ def dispatch_plot(args: Any, argv: list[str] | None = None) -> int | None:
             ("expected_generation", getattr(args, "expected_generation", None))) if value is not None}
         if action == "open" and args.revision_token is not None:
             description["expected_revision"] = _request(args.revision_token)
+        if action == "open":
+            window = {key: getattr(args, flag) for key, flag in (
+                ("min", "peak_min"), ("max", "peak_max"), ("unit", "peak_unit")) if getattr(args, flag) is not None}
+            if window:
+                description["window"] = window
+            if args.polarity is not None:
+                description["polarity"] = args.polarity
         if description:
             params["description"] = description
     if action in {"create", "append", "patch", "resume", "intent", "rollback", "decide", "deliver"}:
