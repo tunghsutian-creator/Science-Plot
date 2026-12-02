@@ -22,6 +22,8 @@ Read the matching self-contained route once per session while its contract is un
 | Plot original data, or [save a new ordinary XY project file](references/saved-work-continuation.md#save-the-first-ordinary-xy-figure) | [Create](references/ordinary-create.md) |
 | Append an independent ordinary XY figure from external or sealed original data to an existing `.sciplot` project file | [Append a figure](references/saved-work-continuation.md#append-an-independent-ordinary-xy-figure) |
 | Reauthor a compatible legacy template for Managed creation | [Template migration](references/managed-template-migration.md) |
+| Correct saved measurements or repeat an analysis on a new batch | [Batch data](references/saved-work-continuation.md#correct-a-saved-batch-or-start-an-independent-batch) |
+
 | Add an original table to an existing Managed XY figure | [Source append](references/source-append.md) |
 | Explicit AI-prepared HDPE/LDPE UDC rheology/TTS suite | [Prepared rheology](references/rheology-prepared.md) |
 | Change or debug this project's implementation | [Development](references/development.md) |

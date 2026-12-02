@@ -428,3 +428,19 @@ and rebind its new revision. The layout does not edit the inside of an
 imported panel. Use `compose archive-export-pdf` to output the requested
 layout revision to a new PDF; vector artwork stays vector and photos stay
 images.
+
+## Correct a saved batch or start an independent batch
+
+Use `sciplot project batch-data PAPER.sciplot --request REQUEST.json --json`
+with the saved plot ID, revision, archive generation and absolute source path.
+Plan first; inspect the returned impact and use its confirmed continuation.
+A correction explicitly names the samples to revise. A new batch uses an
+unused output `.sciplot` path and does not modify the starting project.
+
+For mechanical repeats, a correction reseals the **whole** selected source
+table at its new digest. Unselected samples must retain their measurement-value
+multisets and missing counts; the plan reports when their actual source cells or
+values assigned to individual cells move. Inspect both the numerical changes
+and the provenance changes. If a unit or header needs manual confirmation, bind
+the confirmation to this replacement file, not the original table's digest.
+Only pages that reference the revised figure are reported as affected.
