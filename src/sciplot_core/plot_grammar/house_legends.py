@@ -99,7 +99,7 @@ def _uncertainty_corner(guide: dict[str, Any], view: dict[str, Any], scales: dic
                 occupied.extend(Geometry("path", cap) for cap in error_caps(points, mark["style"]["cap_width_pt"], width))
 
     def overlap(location: str) -> int:
-        candidate, = resolve_guides(layout, [{**guide, "location": location}])
+        candidate, = resolve_guides(layout, [{**guide, "location": location}], native_key_corner_budget=True)
         x, y, w, h = candidate["rect_mm"]
         box = [(x - px) / width, 1 - (y + h - py) / height, (x + w - px) / width, 1 - (y - py) / height]
         return sum(geometry_intersects_box(item, box) for item in occupied)

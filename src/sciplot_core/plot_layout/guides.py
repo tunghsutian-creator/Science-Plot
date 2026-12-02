@@ -58,11 +58,15 @@ def resolve_axis_text(layout: dict[str, Any], axes: list[dict[str, Any]],
     return result
 
 
-def resolve_guides(layout: dict[str, Any], guides: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def resolve_guides(layout: dict[str, Any], guides: list[dict[str, Any]], *,
+                   native_key_corner_budget: bool = False) -> list[dict[str, Any]]:
     panels = {panel["view_id"]: panel for panel in layout["panels"]}
     result = deepcopy(guides)
     for guide in result:
-        width, height, inset = guide_metrics(guide)
+        width, height, key_inset = guide_metrics(guide)
+        # The native key's real inset is relevant for placement estimates.
+        # Retain the established resolved layout for a fixed/final guide.
+        inset = key_inset if native_key_corner_budget else 1.0
         view_id = guide.get("view_id")
         if view_id is None:
             rectangle = layout["figure_guide_bounds_mm"]
