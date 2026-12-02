@@ -89,8 +89,10 @@ verify_root=$(mktemp -d "$HOME/SciPlot-verify.XXXXXX")
 ```
 
 首次放置应用后双击它，即可打开已有 .sciplot 项目或点「连接 AI」查看连接指南；或以 `Contents/MacOS/sciplot --welcome --no-open --out DIR`
-生成可审阅的中文说明、环境检查和两种 MCP 配置片段。移动应用后应重新生成配置路径。
-欢迎页默认只写入临时目录；不会安装配置、登录账户或调用付费模型。
+生成可审阅的中文说明、环境检查和两种 MCP 配置片段。移动应用后，若两份旧片段已保存在同一目录，
+可从**新位置**用 `Contents/MacOS/sciplot --welcome --check-connection DIR` 只读检查旧片段。
+此检查不启动 MCP，也不修改文件或客户端。请从新位置重新生成片段，手工更新客户端命令并重连，
+再实际调用 `sciplot_capabilities`。欢迎页默认只写入临时目录；不会安装配置、登录账户或调用付费模型。
 
 使用流程以应用生成的欢迎页为准。历史包内 launcher 仍可做静态识别和完整性检查，
 不再作为欢迎页的操作步骤。移动应用需要更新 MCP 路径；移动交付快照不是工程迁移。

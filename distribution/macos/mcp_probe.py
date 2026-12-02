@@ -4,25 +4,13 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
-import json
-import tomllib
 from pathlib import Path
 from time import monotonic
 
-from distribution.macos.welcome import DAILY_MCP_ARGS, FIRST_FIGURE_CSV, FIRST_FIGURE_NAME
+from distribution.macos.welcome import FIRST_FIGURE_CSV, FIRST_FIGURE_NAME, read_connection
 
 
 ToolCall = Callable[[str, dict], Awaitable[dict]]
-
-
-def read_connection(directory: Path, command: Path) -> tuple[str, list[str]]:
-    """Use the welcome page's actual snippets, bound to the relocated bundle."""
-    wire = json.loads((directory / "mcp-server.json").read_text(encoding="utf-8"))["mcpServers"]["sciplot"]
-    codex = tomllib.loads((directory / "codex-mcp.toml").read_text(encoding="utf-8"))["mcp_servers"]["sciplot"]
-    expected = {"command": str(command.resolve()), "args": list(DAILY_MCP_ARGS)}
-    if wire != expected or {key: codex.get(key) for key in expected} != expected:
-        raise ValueError("Welcome connection snippets must agree and use the relocated bundle's daily entrypoint")
-    return wire["command"], wire["args"]
 
 
 async def verify_first_figure(

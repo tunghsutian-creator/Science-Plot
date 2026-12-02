@@ -7,9 +7,11 @@ import hashlib
 import html
 import importlib.util
 import json
+import os
 import shlex
 import subprocess
 import tempfile
+import tomllib
 from pathlib import Path
 from urllib.parse import quote
 
@@ -82,6 +84,41 @@ def connection_files(command: Path) -> dict[str, str]:
     }
 
 
+class ConnectionSnippetError(ValueError):
+    def __init__(self, reason: str, message: str):
+        super().__init__(message)
+        self.reason = reason
+
+
+def read_connection(directory: Path, command: Path) -> tuple[str, list[str]]:
+    """Read only exported snippets; never execute their configured command."""
+    try:
+        wire = json.loads((directory / "mcp-server.json").read_text(encoding="utf-8"))["mcpServers"]["sciplot"]
+        codex = tomllib.loads((directory / "codex-mcp.toml").read_text(encoding="utf-8"))["mcp_servers"]["sciplot"]
+    except (OSError, KeyError, TypeError, ValueError) as exc:
+        raise ConnectionSnippetError("connection_snippets_unreadable", "Choose a folder containing both original Welcome snippets.") from exc
+    if (not isinstance(wire, dict) or set(wire) != {"command", "args"} or not isinstance(codex, dict)
+            or any(codex.get(key) != value for key, value in wire.items()) or wire["args"] != list(DAILY_MCP_ARGS)
+            or not isinstance(wire["command"], str) or not Path(wire["command"]).is_absolute()):
+        raise ConnectionSnippetError("connection_snippets_disagree", "Welcome connection snippets must agree on one absolute daily command.")
+    configured = Path(wire["command"])
+    if not configured.is_file() or not os.access(configured, os.X_OK):
+        raise ConnectionSnippetError("connection_command_unavailable", "The configured launcher is missing or not executable. If the app moved, regenerate the snippets from its relocated location.")
+    if wire["command"] != str(command.resolve()):
+        raise ConnectionSnippetError("connection_wrong_app", "These snippets point to a different executable, not this relocated app.")
+    return wire["command"], wire["args"]
+
+
+def connection_diagnostic(directory: Path, command: Path) -> dict:
+    result = {"kind": "sciplot_welcome_connection_check", "status": "ready", "mcp_connection_tested": False}
+    try:
+        read_connection(directory, command)
+    except ConnectionSnippetError as exc:
+        result.update(status="needs_fix", reason_code=exc.reason, message=str(exc),
+                      recovery="Regenerate both files from this app's Welcome. Update the command manually in your AI client, then reconnect and call sciplot_capabilities.")
+    return result
+
+
 def render_page(command: Path, doctor: dict, mcp_available: bool, status_path: Path, build: dict | None = None) -> str:
     ready = doctor.get("status") == "ready"
     status = "本地环境已就绪" if ready else "本地环境需要处理"
@@ -107,7 +144,10 @@ def render_page(command: Path, doctor: dict, mcp_available: bool, status_path: P
     mcp_setup = (
         f'''<p>在支持本地 STDIO MCP 的 AI 客户端添加名为 <b>sciplot</b> 的服务。命令填上方路径，三个参数分别是 <code>{"</code>、<code>".join(DAILY_MCP_ARGS)}</code>。<code>daily</code> 包含日常建图、找回、编辑与导出；需要完整工具目录时，把 <code>daily</code> 改成 <code>expert</code> 后重新连接。</p>
 <p><b>本机检测到 MCP 入口；你的 AI 客户端尚未验证。</b> 添加配置后，在实际客户端发送「请调用 SciPlot 的 <code>sciplot_capabilities</code>，告诉我调用是否成功。」看到实际工具调用和返回的 <code>mcp_stdio</code> 才算连通；仅看到工具名称或 AI 说「已连接」不算。这里不会自动连接或修改设置。</p>
-<p><a href="{codex_download}" download="codex-mcp.toml">下载 Codex 配置片段</a> · <a href="{mcp_download}" download="mcp-server.json">下载通用 MCP JSON</a> · <a href="https://learn.chatgpt.com/docs/extend/mcp?surface=cli">官方连接说明</a></p>'''
+<p><a href="{codex_download}" download="codex-mcp.toml">下载 Codex 配置片段</a> · <a href="{mcp_download}" download="mcp-server.json">下载通用 MCP JSON</a> · <a href="https://learn.chatgpt.com/docs/extend/mcp?surface=cli">官方连接说明</a></p>
+<details><summary>搬移应用后，检查旧配置片段</summary><p>把从旧欢迎页下载的两份配置片段放在同一个文件夹，然后用当前应用运行：</p>
+<p><code>{cli("--welcome", "--check-connection", "/absolute/exported-snippets-folder")}</code></p>
+<p>把示例末尾换成该文件夹路径。检查只读取这两份文件，不启动 MCP，也不会修改客户端设置。旧路径找不到或指向另一份应用时，请从当前欢迎页重新下载，在客户端手工更新路径，重连后调用 <code>sciplot_capabilities</code>。</p></details>'''
         if mcp_available else
         "<p>当前构建尚未提供 MCP 入口。若本地环境已就绪，可用下方命令行；也可向维护者取得支持 MCP 的构建。</p>"
     )
@@ -146,11 +186,17 @@ def render_page(command: Path, doctor: dict, mcp_available: bool, status_path: P
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--out", type=Path)
+    operation = parser.add_mutually_exclusive_group()
+    operation.add_argument("--out", type=Path)
+    operation.add_argument("--check-connection", type=Path, metavar="DIR")
     parser.add_argument("--no-open", action="store_true")
     args = parser.parse_args()
     resources = Path(__file__).resolve().parent
     command = resources.parent / "MacOS" / "sciplot"
+    if args.check_connection is not None:
+        result = connection_diagnostic(args.check_connection, command)
+        print(json.dumps(result, ensure_ascii=False))
+        return 0 if result["status"] == "ready" else 1
     token = hashlib.sha256(str(command).encode()).hexdigest()[:16]
     out = args.out or Path(tempfile.gettempdir()) / "SciPlot-connection" / token
     out.mkdir(parents=True, exist_ok=True)
