@@ -73,13 +73,14 @@ def project_file_rollback(service: "ProjectApplication", path: Path, request: di
     if mode == "apply" and request["plan_id"] != canonical_json_sha256(
             {key: value for key, value in request.items() if key != "plan_id"}, allow_nan=False):
         raise EngineError("project_file_restore_plan_changed", "Use the reviewed restore request unchanged.")
-    with project_file_figure(path, request["plot_id"], exact_plot_id=True) as (session, owner, document):
+    with project_file_figure(path, request["plot_id"], exact_plot_id=True, logical=mode == "history") as (session, owner, document):
         _require_project(session, request.get("expected_project_id"))
         root = owner.attachment.root
         current = RevisionToken.of(document)
         locator = {"project_file": str(session.path), "project_id": session.project_id, "plot_id": current.plot_id}
         if mode == "history":
-            return {**_history(owner, root, current, request), **locator, "generation": session.opened_generation}
+            with session.store._validation_window():
+                return {**_history(owner, root, current, request), **locator, "generation": session.opened_generation}
         locator["idempotency_key"] = request["idempotency_key"]
         baseline = RevisionToken.from_payload(request["expected_revision"])
         if mode == "apply":

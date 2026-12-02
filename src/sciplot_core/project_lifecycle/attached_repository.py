@@ -39,9 +39,11 @@ class _Batch:
 
 class AttachedProjectRepository(FileProjectRepository):
     """Reuse every semantic validation; replace bytes and coherent publication only."""
-    def __init__(self, attachment: Attachment, *, new_sources: tuple[dict[str, Any], ...] = ()) -> None:
+    def __init__(self, attachment: Attachment, *, new_sources: tuple[dict[str, Any], ...] = (),
+                 logical_members: bool = False) -> None:
         super().__init__()
         self.attachment, self._new_sources = attachment, new_sources
+        self._logical_members = logical_members
         self._batch: ContextVar[_Batch | None] = ContextVar("sciplot_attached_semantic_batch", default=None)
         self._source: ContextVar[AttachmentSourceResolver | None] = ContextVar("sciplot_attached_source_scope", default=None)
 
@@ -280,7 +282,7 @@ class AttachedProjectRepository(FileProjectRepository):
             else:
                 batch.reads.setdefault(logical, batch.snapshot["files"].get(logical, {}).get("sha256"))
             return member
-        return self.attachment.store.observe_members((logical,)).members[logical]
+        return self.attachment.store.observe_members((logical,), projection=not self._logical_members).members[logical]
 
     def _bytes(self, path: Path) -> bytes:
         member = self._member(self.attachment.logical(path))
@@ -374,9 +376,12 @@ class AttachedProjectRepository(FileProjectRepository):
         prefix = self.attachment.entry["namespace"] + "/" + relative.as_posix().rstrip(".").rstrip("/")
         prefix = prefix.rstrip("/") + "/"
         batch = self._batch.get()
+        store = self.attachment.store
         if batch is not None:
             batch.directories.add(prefix.rstrip("/"))
-        names = batch.names() if batch is not None else set(self.attachment.store.snapshot()["files"])
+            names = batch.names()
+        else:
+            names = set((store.observe_members(projection=False).selected if self._logical_members else store.snapshot())["files"])
         return sorted(self.attachment.root / Path(name).relative_to(self.attachment.entry["namespace"])
                       for name in names if name.startswith(prefix) and "/" not in name[len(prefix):]
                       and fnmatch(name[len(prefix):], pattern))

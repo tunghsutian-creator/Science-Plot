@@ -94,7 +94,7 @@ def _project_windows(literal: Path, version: str, read_path: Path, table: dict[s
 @with_table_reads
 def inspect_project_file_sources(path: Path, request: dict[str, Any]) -> dict[str, Any]:
     validate_wire(request, project_file_sources_schema(), code="project_file_sources_invalid_request")
-    with project_file_read_session(path) as session:
+    with project_file_read_session(path, logical=not request or request.get("usage") is True) as session:
         common = {"kind": "sciplot_project_file_sources", "version": 1, "read_only": True,
                   "project_id": session.project_id, "generation": session.opened_generation}
         if not request:
@@ -117,7 +117,8 @@ def inspect_project_file_sources(path: Path, request: dict[str, Any]) -> dict[st
             if entry is None:
                 raise EngineError("project_file_source_not_found", "Choose one exact source version listed in this project.")
             literal = _locator(entry)
-            matched, pages = project_source_usage(session, literal, version)
+            with session.store._validation_window():
+                matched, pages = project_source_usage(session, literal, version, logical=True)
             return {**common, "source_id": identity, "sha256": version, "file_name": literal.name,
                     "uses": [usage for _, _, usage in matched], "page_bindings": pages}
         with archived_source(session, identity, version) as (literal, read_path):

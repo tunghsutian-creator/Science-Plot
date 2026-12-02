@@ -19,13 +19,14 @@ def encode(value: dict[str, Any]) -> bytes:
     return (json.dumps(value, indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
 
 
-def read_index(store: FileProjectStore, snapshot: dict[str, Any] | None = None) -> dict[str, Any]:
+def read_index(store: FileProjectStore, snapshot: dict[str, Any] | None = None, *,
+               logical: bool = False) -> dict[str, Any]:
     if snapshot is not None and INDEX not in snapshot["files"]:
         current = snapshot
         data = None
     else:
         observation = store.observe_members((INDEX,), generation=snapshot["generation"] if snapshot else None,
-                                             projection=snapshot is None)
+                                             projection=snapshot is None and not logical)
         current = snapshot if snapshot is not None else observation.selected
         data = observation.members[INDEX].data
         if snapshot is not None and data is None:

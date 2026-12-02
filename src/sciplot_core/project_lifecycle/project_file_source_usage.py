@@ -49,16 +49,16 @@ def figure_source_usage(document: dict[str, Any], locator: Path, sha256: str) ->
                         for row in selected.values()]}
 
 
-def project_source_usage(session: ProjectFileSession, locator: Path, sha256: str) -> tuple[
+def project_source_usage(session: ProjectFileSession, locator: Path, sha256: str, *, logical: bool = False) -> tuple[
         list[tuple[Any, dict[str, Any], dict[str, Any]]], list[dict[str, Any]]]:
     from sciplot_core.panel_assembly.document import archive_figure_binding
     from sciplot_core.panel_assembly.archive_pages import page_members, decode_page
 
-    entries = saved_project_file_entries(session)
+    entries = saved_project_file_entries(session, logical=logical)
     observed = {}
     matched = []
     for entry in entries:
-        owner, document = saved_project_file_figure(session, entry["plot_id"], exact_plot_id=True, entries=entries)
+        owner, document = saved_project_file_figure(session, entry["plot_id"], exact_plot_id=True, entries=entries, logical=logical)
         observed[entry["plot_id"]] = (owner, document)
         usage = figure_source_usage(document, locator, sha256)
         if usage is not None:

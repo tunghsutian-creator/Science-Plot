@@ -70,6 +70,7 @@ class FrequencyCurve:
     x: list[float]
     y: list[float | None]
     point: Callable[[int], dict[str, Any]]
+    verify_points: Callable[[], None]
 
 
 @dataclass
@@ -81,7 +82,7 @@ class _Replicate:
     inputs: dict[str, str]
     operation: str
 
-    def contribution(self, row: int, x: float, metric: str, unit: str) -> dict[str, Any]:
+    def checked_observation(self, row: int, x: float, metric: str, unit: str) -> tuple[int, float | None]:
         raw_index, normalized_index = self.observations[row]
         if self.columns["x"]["values"][normalized_index] != x:
             _limited()
@@ -89,6 +90,13 @@ class _Replicate:
         value = metric_column["values"][normalized_index] if metric_column else None
         if metric_column and metric_column["unit"] != unit:
             _limited()
+        for column in self.inputs.values():
+            # The same leaf needed for a real selected delivery must exist
+            # even when the caller only needs proof, not its display dict.
+            self.raw["columns"][column]["values"][raw_index]
+        return raw_index, value
+
+    def contribution(self, row: int, raw_index: int, value: float | None, unit: str) -> dict[str, Any]:
         return {**self.original, "row_index": row, "contributes": value is not None, "operation": self.operation,
                 "value": value, "unit": unit,
                 "inputs": {quantity: {"column_index": self.raw["provenance"]["sources"][0]["column_indices"][column],
@@ -103,7 +111,7 @@ class FrequencyTraceReader:
 
     def __init__(self, owner: AttachedProjectRepository, document: dict[str, Any]) -> None:
         root = owner.attachment.root
-        with repository_scope(owner), owner.query_scope(root):
+        with repository_scope(owner), owner.query_scope(root), owner.attachment.store._validation_window():
             self.datasets = resolve_provenance_value(root, document, "datasets")
             self.binding = resolve_provenance_value(root, document, "binding")
             observed = resolve_provenance_value(root, document, "transform_execution")
@@ -193,7 +201,10 @@ class FrequencyTraceReader:
                 _limited()
         elif metric in self.datasets[identifier]["columns"]:
             _limited()
-        raw_rows = raw["provenance"]["sources"][0]["rows"]
+        witness, = raw["provenance"]["sources"]
+        if not set(inputs.values()) <= witness["column_indices"].keys():
+            _limited()
+        raw_rows = witness["rows"]
         table = original["table_selection"]
         if raw_rows != list(range(table["data_start_row"], table["data_end_row"])):
             _limited()
@@ -269,26 +280,38 @@ class FrequencyTraceReader:
                                           "unit": data[axis]["unit"], "quantity": layer["mapping_semantics"][axis]}}
                        for axis in ("x", "y")}
 
-        def point(index: int) -> dict[str, Any]:
+        unit = data["y"]["unit"]
+
+        def verified(index: int) -> list[tuple[_Replicate, int, int, float | None]]:
             if not 0 <= index < len(x):
                 raise EngineError("project_file_curve_trace_range_invalid", "Choose a point inside the bound curve.", point_count=len(x))
             try:
                 pairs = [(origin["source_id"], origin["row"]) for origin in origins[index]]
                 if not pairs or len(set(pairs)) != len(pairs) or not pooled and len(pairs) != 1:
                     _limited()
-                entries = [by_source[source_id].contribution(row, x[index], metric, data["y"]["unit"])
-                           for source_id, row in pairs]
-                count = sum(item["contributes"] for item in entries)
+                entries = [(member, row, *member.checked_observation(row, x[index], metric, unit))
+                           for source_id, row in pairs for member in (by_source[source_id],)]
+                count = sum(value is not None for _, _, _, value in entries)
                 expected = counts[index] if counts is not None else int(y[index] is not None)
                 if type(expected) is not int or count != expected or (count == 0) != (y[index] is None):
                     _limited()
-                return {"point_index": index, "mapped": {"x": x[index], "y": y[index]},
-                        "contributor_count": count, "contributors": entries}
+                return entries
             except (KeyError, TypeError, IndexError):
                 _limited()
 
+        def point(index: int) -> dict[str, Any]:
+            entries = verified(index)
+            return {"point_index": index, "mapped": {"x": x[index], "y": y[index]},
+                    "contributor_count": sum(value is not None for _, _, _, value in entries),
+                    "contributors": [member.contribution(row, raw_index, value, unit)
+                                     for member, row, raw_index, value in entries]}
+
+        def verify_points() -> None:
+            for index in range(len(x)):
+                verified(index)
+
         return FrequencyCurve(target, sample, metric, "pooled" if pooled else "singleton", coordinates,
-                              cast(list[float], x), cast(list[float | None], y), point)
+                              cast(list[float], x), cast(list[float | None], y), point, verify_points)
 
 
 def frequency_trace_reader(owner: AttachedProjectRepository, document: dict[str, Any]) -> FrequencyTraceReader:
@@ -333,3 +356,32 @@ def read_frequency_traces(session: ProjectFileSession, owner: AttachedProjectRep
                           layer_ids: Iterable[str]) -> list[dict[str, Any]]:
     reader = frequency_trace_reader(owner, document)
     return [_project(session, document, reader.curve(layer_id), {}, all_points=True) for layer_id in layer_ids]
+
+
+def read_frequency_page(session: ProjectFileSession, owner: AttachedProjectRepository, document: dict[str, Any], *,
+                        target: str, point_start: int, page_size: int) -> dict[str, Any]:
+    """Allow a short final page only for the inspector's private paging action."""
+    if owner.attachment.store is not session.store:
+        raise EngineError("project_file_identity_conflict", "The selected curve is not in this opened project.")
+    if not 1 <= page_size <= 100:
+        raise EngineError("project_file_curve_trace_range_invalid", "Choose a page size of 1 to 100 points.")
+    curve = frequency_curve(owner, document, target)
+    selector = {"target": target, "point_start": point_start, "point_end": min(len(curve.x), point_start + page_size)}
+    return _project(session, document, curve, selector, all_points=False)
+
+
+def frequency_proof_check(owner: AttachedProjectRepository, document: dict[str, Any],
+                          spec: dict[str, Any]) -> Callable[[str], bool]:
+    """Check each selected curve's proof without projecting its point/contribution dictionaries."""
+    targets = frequency_trace_targets(document, spec)
+    reader = None
+
+    def verify(target: str) -> bool:
+        nonlocal reader
+        if target not in targets:
+            return False
+        reader = reader or frequency_trace_reader(owner, document)
+        reader.curve(target).verify_points()
+        return True
+
+    return verify

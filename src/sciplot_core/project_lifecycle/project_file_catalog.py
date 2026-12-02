@@ -88,11 +88,12 @@ def _write_catalog(session: ProjectFileSession, request: dict[str, Any]) -> dict
 def project_file_catalog(path: Path, request: dict[str, Any] | None = None) -> dict[str, Any]:
     if request is not None:
         validate_wire(request, request_schema(), code="project_file_catalog_invalid_request")
-    with project_file_read_session(path) as session:
+    with project_file_read_session(path, logical=request is None) as session:
         if request is not None:
             return _write_catalog(session, request)
-        entries = saved_project_file_entries(session)
-        choices = figure_choices(session, entries)
+        with session.store._validation_window():
+            entries = saved_project_file_entries(session, logical=True)
+            choices = figure_choices(session, entries, logical=True)
         items = [{"plot_id": choice["plot_id"], "figure_id": choice["figure_id"], "name": choice.get("catalog_name"),
                   "label": choice.get("label", choice["figure_id"])} for choice in choices]
         return _result(session, "current", session.opened_generation, items)

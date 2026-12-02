@@ -23,7 +23,7 @@ from .attachment_index import Attachment, catalog_entries, read_index
 from .contracts import RevisionToken
 from .errors import EngineError
 from .head_observation import observe_plot_head
-from .project_file import ProjectFileSession, open_project_file
+from .project_file import ProjectFileSession, open_project_file, open_project_file_observation
 
 
 PROJECT_FILE_AXIS_PROPERTIES = {"axis.label", "axis.ticks"}
@@ -31,12 +31,12 @@ PROJECT_FILE_EDIT_PROPERTIES = PROJECT_FILE_AXIS_PROPERTIES | {"annotation.text"
 
 
 @contextmanager
-def project_file_read_session(path: Path) -> Iterator[ProjectFileSession]:
+def project_file_read_session(path: Path, *, logical: bool = False) -> Iterator[ProjectFileSession]:
     """Open a verified project file using the public read diagnostics."""
     public_path = str(path.expanduser().absolute())
     with ExitStack() as stack:
         try:
-            session = stack.enter_context(open_project_file(path))
+            session = stack.enter_context((open_project_file_observation if logical else open_project_file)(path))
         except FileNotFoundError as exc:
             raise EngineError("path_not_found", "The .sciplot file or its saved state was not found. If it was moved, open its new location.",
                               action="check_project_file", project_file=public_path) from exc
@@ -53,10 +53,10 @@ def project_file_read_session(path: Path) -> Iterator[ProjectFileSession]:
         yield session
 
 
-def saved_project_file_entries(session: ProjectFileSession) -> list[dict[str, Any]]:
+def saved_project_file_entries(session: ProjectFileSession, *, logical: bool = False) -> list[dict[str, Any]]:
     """Read the figure index of an already verified file session."""
     try:
-        return list(read_index(session.store)["attachments"].values())
+        return list(read_index(session.store, logical=logical)["attachments"].values())
     except FileNotFoundError as exc:
         raise EngineError("path_not_found", "The specified .sciplot file or its saved state was not found.",
                           action="check_project_file") from exc
@@ -99,10 +99,10 @@ def _figure_choice_label(document: dict[str, Any]) -> str:
 
 def figure_choices(session: ProjectFileSession, entries: list[dict[str, Any]], *,
                    selected: dict[str, Any] | None = None, include_content: bool = False,
-                   include_revision_tokens: bool = False) -> list[dict[str, Any]]:
+                   include_revision_tokens: bool = False, logical: bool = False) -> list[dict[str, Any]]:
     """Build menu labels from saved heads, never from raw sources or rendered plots."""
     entries = catalog_entries(entries)
-    choices = [{key: entry[key] for key in ("figure_id", "plot_id", "catalog_name") if key in entry} for entry in entries]
+    choices: list[dict[str, Any]] = [{key: entry[key] for key in ("figure_id", "plot_id", "catalog_name") if key in entry} for entry in entries]
     needs_document = include_content or include_revision_tokens
     if len(choices) < 2 and not needs_document and not any("catalog_name" in entry for entry in entries):
         return choices
@@ -114,7 +114,7 @@ def figure_choices(session: ProjectFileSession, entries: list[dict[str, Any]], *
                 continue
             try:
                 document = (selected if selected is not None and choice["plot_id"] == selected["plot_id"]
-                            else _read_saved_project_file_figure(session, entry)[1])
+                            else _read_saved_project_file_figure(session, entry, logical=logical)[1])
                 label = label or _figure_choice_label(document)
                 if include_content:
                     choice.update({key: document[key] for key in ("revision", "scientific_hash", "presentation_hash")})
@@ -140,11 +140,11 @@ def figure_choices(session: ProjectFileSession, entries: list[dict[str, Any]], *
 
 def saved_project_file_figure(
     session: ProjectFileSession, figure_id: str | None, *, exact_plot_id: bool = False,
-    entries: list[dict[str, Any]] | None = None,
+    entries: list[dict[str, Any]] | None = None, logical: bool = False,
 ) -> tuple[AttachedProjectRepository, dict[str, Any]]:
     """Select one committed figure from an already verified file session."""
     if entries is None:
-        entries = saved_project_file_entries(session)
+        entries = saved_project_file_entries(session, logical=logical)
     matches = [entry for entry in entries if figure_id in (None, entry["plot_id"])
                or (not exact_plot_id and figure_id == entry["figure_id"])]
     if len(matches) != 1:
@@ -156,16 +156,16 @@ def saved_project_file_figure(
             message = "Choose one exact saved plot or figure ID."
         raise EngineError(code, message, action="select_figure", project_id=session.project_id,
                           project_file=str(session.path), generation=session.opened_generation,
-                          figures=figure_choices(session, matches or entries))
+                          figures=figure_choices(session, matches or entries, logical=logical))
 
-    return _read_saved_project_file_figure(session, matches[0])
+    return _read_saved_project_file_figure(session, matches[0], logical=logical)
 
 
 def _read_saved_project_file_figure(
-    session: ProjectFileSession, entry: dict[str, Any],
+    session: ProjectFileSession, entry: dict[str, Any], *, logical: bool,
 ) -> tuple[AttachedProjectRepository, dict[str, Any]]:
     attachment = Attachment(session.store, entry)
-    owner = AttachedProjectRepository(attachment)
+    owner = AttachedProjectRepository(attachment, logical_members=logical)
     try:
         # The standalone file has already been verified into this private
         # Store. Group this finite pointer/envelope read, but still check
@@ -220,11 +220,11 @@ def observe_project_file_revision(
 
 
 @contextmanager
-def project_file_figure(path: Path, figure_id: str | None, *, exact_plot_id: bool = False) -> Iterator[
+def project_file_figure(path: Path, figure_id: str | None, *, exact_plot_id: bool = False, logical: bool = False) -> Iterator[
         tuple[ProjectFileSession, AttachedProjectRepository, dict[str, Any]]]:
     """Identify one sealed Managed v2 plot in a private file session."""
-    with project_file_read_session(path) as session:
-        owner, document = saved_project_file_figure(session, figure_id, exact_plot_id=exact_plot_id)
+    with project_file_read_session(path, logical=logical) as session:
+        owner, document = saved_project_file_figure(session, figure_id, exact_plot_id=exact_plot_id, logical=logical)
         yield session, owner, document
 
 
@@ -232,8 +232,8 @@ def project_file_summary(path: Path, figure_id: str | None,
                          description: dict[str, Any] | None = None) -> dict[str, Any]:
     """Report a sealed semantic record without rendering or exposing workspace paths."""
     try:
-        with project_file_read_session(path) as session:
-            entries = saved_project_file_entries(session)
+        with project_file_read_session(path, logical=True) as session, session.store._validation_window():
+            entries = saved_project_file_entries(session, logical=True)
             if not entries and figure_id is None and (description is None or description["scope"] == "summary"):
                 candidate = prepared_archive_handoff(session)
                 if candidate is not None:
@@ -251,7 +251,7 @@ def project_file_summary(path: Path, figure_id: str | None,
             if pinned and figure_id is None:
                 raise EngineError("project_file_revision_figure_required",
                                   "Pass the exact plot ID with the saved revision token.", action="project.open")
-            owner, document = saved_project_file_figure(session, figure_id, entries=entries, exact_plot_id=report or pinned)
+            owner, document = saved_project_file_figure(session, figure_id, entries=entries, exact_plot_id=report or pinned, logical=True)
             revision_observation = {}
             if pinned and description is not None:
                 current = RevisionToken.of(document)

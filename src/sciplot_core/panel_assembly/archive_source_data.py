@@ -16,6 +16,7 @@ from sciplot_core.plot_ir.figure_document import figure_spec
 from sciplot_core.project_lifecycle.context import repository_scope
 from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.project_lifecycle.project_file_curve_trace import read_curve_trace
+from sciplot_core.project_lifecycle.project_file_frequency_trace import frequency_proof_check
 
 from .errors import AssemblyError
 from .archive_frequency_rows import FREQUENCY_FIELDS, figure_frequency_rows, frequency_source_metric
@@ -112,8 +113,8 @@ def _replicate_rows(evidence: dict[str, Any], group: dict[str, Any]) -> Iterator
 
 
 def _figure_rows(session: Any, owner: Any, document: dict[str, Any], display_curves: dict[str, Any]) -> Iterator[dict[str, Any]]:
-    layers = [layer for view in figure_spec(document)["views"] for layer in view["layers"]
-              if layer.get("visible", True)]
+    spec = figure_spec(document)
+    layers = [layer for view in spec["views"] for layer in view["layers"] if layer.get("visible", True)]
     if not layers:
         yield {"record": "no_visible_layers"}
         return
@@ -164,23 +165,24 @@ def _figure_rows(session: Any, owner: Any, document: dict[str, Any], display_cur
                        "record": "plotted_summary", "quantity": quantity, "source_label": column["label"],
                        "plotted_value": value, "plotted_unit": column["unit"]}
         return
+    frequency_proof = frequency_proof_check(owner, document, spec)
     for layer in layers:
-        curves = display_curves.get(layer["id"], ())
+        target = layer["id"]
+        curves = display_curves.get(target, ())
         stack = next((curve for curve in curves if curve["stack"] is not None), None)
         interpolations = [curve for curve in curves if curve["interpolation"] is not None]
-        context = {"layer_id": layer["id"], "series_label": layer["label"]}
+        context = {"layer_id": target, "series_label": layer["label"]}
         try:
-            trace = read_curve_trace(session, owner, document, {"target": layer["id"]}, all_points=True)
+            frequency_verified = frequency_proof(target)
+            trace = None if frequency_verified else read_curve_trace(session, owner, document, {"target": target}, all_points=True)
         except EngineError as exc:
             if exc.reason_code not in {"project_file_curve_trace_unsupported", "project_file_frequency_trace_unavailable"}:
                 raise
-            trace = None
-        if trace is None or "frequency_sweep" in trace:
-            # The new contributor table is a selected figure publication, not
-            # a paired exact X/Y page-row projection.
+            trace, frequency_verified = None, False
+        if trace is None:
             yield {**context, "record": "missing_source_data",
                    "display_policy": stack["stack"] if stack is not None else "pchip" if interpolations else None,
-                   "notes": ("Use the selected standalone frequency figure delivery for exact contributors." if trace
+                   "notes": ("Use the selected standalone frequency figure delivery for exact contributors." if frequency_verified
                              else "No exact stored constituent-observation trace for this layer.")}
         else:
             for row in _curve_rows(trace, stack, bool(interpolations)):
