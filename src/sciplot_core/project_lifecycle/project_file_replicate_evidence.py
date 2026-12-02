@@ -38,6 +38,7 @@ class ReplicateGroup:
     layer: dict[str, Any]
     group: dict[str, Any]
     plotted: dict[str, ReplicateBoundValue]
+    category_label: str
 
 
 @dataclass(frozen=True)
@@ -118,7 +119,7 @@ def _cells(group: dict[str, Any], source: dict[str, Any], column_index: int) -> 
 
 
 def _group(layer: dict[str, Any], group: dict[str, Any], dataset: dict[str, Any], slot: dict[str, Any],
-           source: dict[str, Any], column_index: int) -> ReplicateGroup:
+           source: dict[str, Any], column_index: int, category_aliases: dict[str, str]) -> ReplicateGroup:
     rows = _cells(group, source, column_index)
     identity = group["dataset_id"]
     if (dataset["id"] != identity or layer["dataset_id"] != identity or dataset["provenance"]["transforms"]
@@ -143,7 +144,7 @@ def _group(layer: dict[str, Any], group: dict[str, Any], dataset: dict[str, Any]
     mean, sd = group["mean"], group["sample_sd"]
     if [plotted[q]["value"] for q in ("y", "y_low", "y_high")] != [mean, mean - sd, mean + sd]:
         _unready()
-    return ReplicateGroup(layer, group, plotted)
+    return ReplicateGroup(layer, group, plotted, category_aliases.get(group["sample"], group["sample"]))
 
 
 def read_replicate_evidence(session: ProjectFileSession, owner: AttachedProjectRepository, document: dict[str, Any],
@@ -171,12 +172,13 @@ def read_replicate_evidence(session: ProjectFileSession, owner: AttachedProjectR
         indexed = {group["dataset_id"]: group for group in evidence["groups"]}
         if len(indexed) != len(evidence["groups"]):
             _unready()
+        category_aliases = binding["categorical"].get("category_aliases", {})
         groups = []
         seen = set()
         for key in choices:
             layer = visible[key]
             data = layer["dataset_id"]
-            result = _group(layer, indexed[data], datasets[data], science["mappings"][key], declaration, column)
+            result = _group(layer, indexed[data], datasets[data], science["mappings"][key], declaration, column, category_aliases)
             pair = result.group["sample"], result.group["condition"]
             if pair in seen:
                 _unready()
