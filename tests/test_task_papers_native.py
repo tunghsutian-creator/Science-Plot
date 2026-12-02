@@ -819,3 +819,135 @@ def test_archive_paper_named_evidence_and_mixed_data_publish_once_after_aborted_
     assert competing["blocker"]["reason_code"] == "paper_selection_changed"
     assert not newer_output.exists() and file_sha256(archive) != before
     assert {path.name: file_sha256(path) for path in output.iterdir()} == outputs_before
+
+
+@pytest.mark.comprehensive
+def test_archive_paper_mixed_editable_snapshot_recovers_after_install_and_reopens_after_move(tmp_path, monkeypatch, capsys):
+    import csv
+
+    from sciplot_core.cli import main
+    from sciplot_core.delivery import native_snapshot
+    from sciplot_core.plot_engine.managed_backend import ManagedBackend
+    from sciplot_core.task_paper_native import _state
+    from sciplot_core.task_papers import inspect_paper
+    from sciplot_core.veusz_worker.document_edit import loaded_native_document
+
+    archive = tmp_path / "Original.sciplot"
+    receipts = []
+    input_shas = []
+    for label, rule, x, y, body in (
+        ("Cooling", "dsc_curve", "temperature", "heat_flow",
+         "Temperature,Heat Flow\nC,W/g\nCooling,Cooling\n70,0\n60,0.15\n50,-0.03\n"),
+        ("Reference", "ordinary_xy", "time", "force", "Time,Force\ns,N\nReference,Reference\n0,1\n1,4\n2,2\n"),
+        ("Not selected", "ordinary_xy", "time", "force", "Time,Force\ns,N\nArchive sibling,Archive sibling\n0,91\n1,93\n2,97\n"),
+    ):
+        source = tmp_path / f"{label}.csv"
+        source.write_text(body)
+        input_shas.append(file_sha256(source))
+        location = (["--append-to", str(archive), "--expected-generation", receipts[-1]["generation"]]
+                    if receipts else ["--project-file", str(archive)])
+        assert main(["task", "create", str(source), "--rule", rule, "--x", x, "--y", y, *location,
+                     "--task-dir", str(source.with_suffix("")), "--json", "--full"]) == 0
+        receipts.append(json.loads(capsys.readouterr().out)["result"])
+        source.unlink()
+    archive = archive.rename(tmp_path / "Moved source project.sciplot")
+    before = (archive.stat().st_ino, file_sha256(archive))
+    checkpoint, out = tmp_path / "Checkpoint", tmp_path / "Ordered output"
+    formats = (("Editable", ["tiff_300", "editable_vsz", "source_data", "plotted_csv", "pdf"]),
+               ("DataAndNative", ["editable_vsz", "plotted_csv"]))
+    request = {"version": 1, "project_file": str(archive), "expected_project_id": receipts[0]["project_id"],
+               "title": "Save exact selected figures", "out": str(out), "items": [
+                   {"plot_id": saved["plot_id"], "expected_revision": saved["revision_token"], "label": label, "formats": chosen}
+                   for saved, (label, chosen) in zip(receipts[:2], formats, strict=True)]}
+
+    selected, saves, durable = [], [], []
+    actual_export = ManagedBackend.export_selected
+    actual_snap = native_snapshot.stage_standalone_native
+    actual_publish = native_snapshot.publish_snapshot
+
+    def count_export(self, binding, output, formats, **options):
+        selected.append(formats)
+        return actual_export(self, binding, output, formats, **options)
+
+    def count_snapshot(source, target, scratch, **options):
+        assert scratch.parent == target.parent.parent and not out.exists()
+        saves.append((target, scratch))
+        return actual_snap(source, target, scratch, **options)
+
+    def lost_ack(candidate, target, **options):
+        inventory = actual_publish(candidate, target, **options)
+        durable.append((target.stat().st_ino, inventory))
+        raise RuntimeError("Synthetic missing acknowledgement after real atomic install")
+
+    with monkeypatch.context() as failure:
+        failure.setattr(ManagedBackend, "export_selected", count_export)
+        failure.setattr(native_snapshot, "stage_standalone_native", count_snapshot)
+        failure.setattr(native_snapshot, "publish_snapshot", lost_ack)
+        result = start_paper(request, paper_dir=checkpoint)
+        assert result["status"] == "complete" and result["recorded_status"] == "blocked"
+        retry = resume_paper(checkpoint)
+        explicit = start_paper(request, paper_dir=checkpoint)
+        assert result["result"] == retry["result"] == explicit["result"] == inspect_paper(checkpoint)["result"]
+        assert retry["recorded_status"] == "complete" and out.stat().st_ino == durable[0][0]
+    assert (archive.stat().st_ino, file_sha256(archive)) == before and len(durable) == 1
+    assert selected == [("pdf", "tiff_300"), ()] and len(saves) == 2
+    assert len({scratch for _, scratch in saves}) == 2 and not any(scratch.exists() for _, scratch in saves)
+    assert file_inventory(out) == durable[0][1]
+    expected = {
+        "001_Editable_300dpi.tiff", "001_Editable.vsz", "001_Editable_Source Data.csv",
+        "001_Editable_data_001.csv", "001_Editable.pdf", "002_DataAndNative.vsz", "002_DataAndNative_data_001.csv",
+    }
+    assert {path.name for path in out.iterdir()} == expected
+    assert {item["plot_id"] for item in retry["result"]["items"]} == {r["plot_id"] for r in receipts[:2]}
+    for delivered, (_, chosen) in zip(retry["result"]["items"], formats, strict=True):
+        assert [part["format"] for part in delivered["exports"]] == chosen
+        assert delivered["mode"] == "independent_native_snapshot" and delivered["managed_project_included"] is False
+    first = retry["result"]["items"][0]
+    with (out / "001_Editable_Source Data.csv").open() as stream:
+        rows = list(csv.DictReader(stream))
+    assert {row["pdf_sha256"] for row in rows} == {first["pdf_sha256"], file_sha256(out / "001_Editable.pdf")}
+    assert {row["source_sha256"] for row in rows} == {input_shas[0]}
+    assert [float(row["raw_value"]) for row in rows if row["quantity"] == "y"] == [0, 0.15, -0.03]
+    assert "Archive sibling" not in (out / "001_Editable_Source Data.csv").read_text()
+
+    relocated = out.rename(tmp_path / "Sent folder")
+    for item in retry["result"]["items"]:
+        vsz = next(part for part in item["exports"] if part["format"] == "editable_vsz")
+        file = relocated / vsz["relative_path"]
+        assert file_sha256(file) == vsz["sha256"]
+        with loaded_native_document(file) as doc:
+            assert _state(doc) == item["native_state_sha256"]
+            assert all(dataset.linked is None for dataset in doc.data.values())
+    shutil.copytree(relocated, out)
+    assert out.stat().st_ino != durable[0][0]
+    blocked = resume_paper(checkpoint)
+    assert blocked["status"] == "blocked" and blocked["blocker"]["reason_code"] == "paper_delivery_changed"
+    assert file_inventory(out) == durable[0][1]
+
+
+@pytest.mark.comprehensive
+def test_archive_paper_refuses_mixed_editable_heatmap_without_a_partial_delivery(tmp_path):
+    from sciplot_core.task_contract import TaskControlError
+    from test_bound_heatmap_archive import _fixture
+
+    original, creation = _fixture(tmp_path)
+    saved = start_task(creation, task_dir=tmp_path / "Heatmap task")["result"]
+    original.unlink()
+    archive = Path(creation["project_file"])
+    original_bytes = file_sha256(archive)
+    item = {"plot_id": saved["plot_id"], "expected_revision": saved["revision_token"],
+            "label": "CellCenters", "formats": ["pdf", "tiff_300", "editable_vsz"]}
+    output = tmp_path / "Not published"
+    request = {"version": 1, "project_file": str(archive), "expected_project_id": saved["project_id"],
+               "title": "Unverified portable format", "out": str(output), "items": [item]}
+    result = start_paper(request, paper_dir=tmp_path / "Blocked state")
+    assert result["status"] == "blocked", result
+    assert result["blocker"]["reason_code"] == "figure_handoff_vsz_unverified"
+    assert not output.exists() and file_sha256(archive) == original_bytes
+    occupied = tmp_path / "Occupied"
+    occupied.mkdir()
+    (occupied / "untouched").write_text("A foreign existing directory")
+    with pytest.raises(TaskControlError) as refused:
+        start_paper({**request, "out": str(occupied)}, paper_dir=tmp_path / "No new paper")
+    assert refused.value.reason_code == "paper_output_exists"
+    assert [p.name for p in occupied.iterdir()] == ["untouched"]
