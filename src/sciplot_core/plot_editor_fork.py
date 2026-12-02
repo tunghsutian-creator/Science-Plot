@@ -45,8 +45,8 @@ def save_selected_page_project(parent: QtWidgets.QWidget, source: Path, *, proje
 
 
 def _destination(parent: QtWidgets.QWidget, source: Path, title: str) -> Path | None:
-    path, _ = QtWidgets.QFileDialog.getSaveFileName(parent, title, str(source.parent), "SciPlot 项目 (*.sciplot)",
-                                                   options=QtWidgets.QFileDialog.Option.DontConfirmOverwrite)
+    path, _ = QtWidgets.QFileDialog.getSaveFileName(parent, title, str(source.parent), "SciPlot 项目 (*.sciplot)", "",
+                                                   QtWidgets.QFileDialog.Option.DontConfirmOverwrite)
     if not path:
         return None
     target = Path(path)
@@ -69,7 +69,7 @@ def _confirm_selected(parent: QtWidgets.QWidget, source: Path, target: Path,
                           for row in plan["complete_assets"]) or "无"
         extra = f"\n\n以下嵌入素材也会完整复制；裁切只影响显示，不会删除画面外内容：\n{media}"
     message = (f"{label}\n{figures}\n\n"
-               "以下原始文件会按原字节完整写入新项目，包括未选中的行、列及隐藏工作表，不做脱敏：\n"
+               "以下原始文件会按原字节完整写入新项目，包括未选中的工作表（也包括隐藏工作表）、列和行，不做脱敏：\n"
                f"{originals}{extra}\n\n不会复制其余图、页面及历史。原项目不改变。")
     if not confirm(parent, "确认复制完整原始文件和所选内容", message, scroll=True):
         return None

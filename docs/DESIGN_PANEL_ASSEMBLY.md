@@ -322,3 +322,29 @@ To keep the first plate while preparing a revision, start a normal
 Review and confirm the copy as usual; no source is refreshed implicitly.
 Fork from a page with current valid bindings. Later deliberate rebinds on
 one page do not update the other page or its selected output.
+
+### Copy just one stored page to an independent editable project
+
+This is separate from duplicating a page inside the open project and from
+exporting its PDF. In Paper Pages, select the stored page, then choose
+**将此已存版面另存为项目**. It copies only this page, its exact figure revisions
+as new editable figures, and the selected complete originals and embedded
+media. A crop does not remove bytes outside the visible region. Review the
+actual file disclosure before approving; there is no redaction or sharing.
+
+Use `archive-inspect` for the stored page ID, revision, project ID and
+generation. Use the existing Save As action to plan one local copy:
+
+```json
+{"page":{"page_id":"main","expected_revision":2}}
+```
+
+Pass that JSON file to `sciplot project save-as-file PROJECT.sciplot
+--project-id PROJECT_ID --expected-generation GENERATION --out NEW.sciplot
+--selection selection.json --json`. After reviewing the returned disclosure,
+repeat the same command with its `--approve-plan` ID. Official Daily uses
+the existing `sciplot_project_file_save_as` tool and exact `apply_request`.
+Current matching bindings are the default. Opt in with
+`source_policy: "exact_saved_bindings"` inside `page` (or the existing
+saved-binding checkbox in Paper Pages) to copy the retained original
+revisions explicitly. This does not rebind the source page.

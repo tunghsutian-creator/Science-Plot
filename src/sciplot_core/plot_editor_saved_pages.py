@@ -39,7 +39,7 @@ class SavedPageActions:
         self.copy_project.clicked.connect(self._copy_project)
         self.export = QtWidgets.QPushButton("导出版面…")
         self.export.clicked.connect(self._export)
-        self.saved = QtWidgets.QCheckBox("按版面保存的原图修订查看或交付或另存（不更新来源）")
+        self.saved = QtWidgets.QCheckBox("按版面保存的原图修订查看、交付或另存（不更新来源）")
         self.saved.toggled.connect(lambda: self.update(self.dialog.page, reset=False))
 
     def update(self, page: dict[str, Any] | None, *, reset: bool = True) -> None:
