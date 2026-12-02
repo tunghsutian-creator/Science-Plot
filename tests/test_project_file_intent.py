@@ -724,7 +724,7 @@ def test_archive_open_reports_missing_invalid_and_denied_as_distinct_actions(tmp
     def blocked(_path):
         raise PermissionError("/private/project temporary path")
 
-    monkeypatch.setattr(project_file_summary, "open_project_file", blocked)
+    monkeypatch.setattr(project_file_summary, "open_project_file_observation", blocked)
     with pytest.raises(RemoteError) as denied:
         call("project.open", params, direct=True)
     assert denied.value.reason_code == "project_file_access_denied"
@@ -734,6 +734,9 @@ def test_archive_open_reports_missing_invalid_and_denied_as_distinct_actions(tmp
 
 @pytest.mark.comprehensive
 def test_archive_presentation_batch_from_raw_source_commits_once_and_exports_exact_revision(tmp_path):
+    from base64 import b64decode
+    from hashlib import sha256
+
     import pymupdf
 
     from sciplot_core.archive_plot_view import archive_plot_view
@@ -780,8 +783,15 @@ def test_archive_presentation_batch_from_raw_source_commits_once_and_exports_exa
 
     assert edit({**request, "mode": "apply"}, 1)["reason_code"] == "plot_intent_plan_required"
     plan = edit(request)
-    assert plan["status"] == "ready" and not plan["saved"] and archive.read_bytes() == original
+    assert plan["status"] == "needs_review" and not plan["saved"] and archive.read_bytes() == original
     assert plan["apply_request"]["expected_revision"] == before["revision_token"]
+    assert plan["apply_request"]["expected_generation"] == before["generation"]
+    assert plan["apply_request"]["review"] == plan["review"] and plan["review"]["review_id"]
+    for preview in (plan["before_preview"], plan["preview"]):
+        image = b64decode(preview["base64"], validate=True)
+        assert preview["mime_type"] == "image/png" and image.startswith(b"\x89PNG\r\n\x1a\n")
+        assert sha256(image).hexdigest() == preview["sha256"]
+    assert plan["before_preview"]["sha256"] != plan["preview"]["sha256"]
     assert [(item["property"], item["after"]) for item in plan["edits"]] == [(item["property"], item["value"]) for item in request["edits"]]
     assert len(plan["patch_request"]["changes"]) == 4
     assert edit({**request, "edits": [*request["edits"], {
