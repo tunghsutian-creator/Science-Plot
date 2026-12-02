@@ -144,6 +144,7 @@ TASK_CONTROL_OWNERS = (
     ChangedOwner(
         owner_id="common_presentation_edit_entry",
         exact_paths=frozenset({"src/sciplot_core/task_common_edits.py",
+                              "src/sciplot_core/task_common_archive_edits.py",
                               "src/sciplot_core/task_series_edits.py",
                               "src/sciplot_core/cli/parsers/common_edits.py",
                               "src/sciplot_core/cli/dispatch/common_edits.py"}),
