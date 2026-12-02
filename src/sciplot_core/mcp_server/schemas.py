@@ -89,7 +89,8 @@ def discovery_tool(tool: Tool) -> Tool:
 
         outer = tool.input_schema
         request = composition_request_schema()
-        nested = {"archive-review": ("edit", "object"), "apply": ("operations", "array")}
+        nested = {"archive-review": ("edit", "object"), "apply": ("operations", "array"),
+                  "archive-apply": ("operations", "array")}
         for variant in request["oneOf"]:
             properties = variant["properties"]
             if detail := nested.get(properties["action"]["const"]):
