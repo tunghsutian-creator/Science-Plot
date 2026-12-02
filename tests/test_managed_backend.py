@@ -133,12 +133,19 @@ def test_render_receipt_binds_the_exact_audited_native_bytes(tmp_path, monkeypat
     document.write_bytes(b"audited native")
     audited = file_sha256(document)
     compiler = ManagedVeuszCompiler(warm=False)
-    monkeypatch.setattr(compiler, "_require_exact", lambda *_: {"document_sha256": audited})
+    preview_path = tmp_path / "preview.png"
 
-    def raced_render(_):
-        document.write_bytes(b"external changed native")
-        return {"document": {"sha256": file_sha256(document)}, "preview": {"path": "raced.png"}}
+    def inspect_exact(_ir, native_document, *, preview=None):
+        assert native_document == document and preview == preview_path
+        receipt = {"status": "unchanged", "document_sha256": audited, "preview": {"path": str(preview)},
+                   "scientific_audit": {"status": "passed"}}
+        if drift:
+            document.write_bytes(b"external changed native")
+        return receipt
 
-    monkeypatch.setattr(compiler, "_run", raced_render)
-    with pytest.raises(ValueError, match="between audit and preview"):
-        compiler.render_ir(managed_ir(), document, tmp_path / "preview.png")
+    monkeypatch.setattr(compiler, "inspect_ir", inspect_exact)
+    drift = False
+    assert compiler.render_ir(managed_ir(), document, preview_path)["document"]["sha256"] == audited
+    drift = True
+    with pytest.raises(ValueError, match="changed during audited preview"):
+        compiler.render_ir(managed_ir(), document, preview_path)

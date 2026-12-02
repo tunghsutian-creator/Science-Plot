@@ -25,13 +25,6 @@ from sciplot_core.studio_core.publish_sources import StudioRunSources
 def _completed_impact_plan(
     tmp_path: Path,
 ) -> tuple[ResolvedFigurePlan, tuple[Path, Path, Path]]:
-    artifacts = (
-        tmp_path / "figure.vsz",
-        tmp_path / "figure.pdf",
-        tmp_path / "figure_300dpi.tiff",
-    )
-    for path in artifacts:
-        path.write_bytes(path.suffix.encode("ascii"))
     task = FigureTask(
         figure_id="impact_strength_by_sample",
         order=1,
@@ -42,6 +35,13 @@ def _completed_impact_plan(
         artifact_stem="impact_strength_by_sample",
         document_stem="impact_strength_by_sample",
     )
+    artifacts = (
+        tmp_path / f"{task.document_stem}.vsz",
+        tmp_path / f"{task.artifact_stem}.pdf",
+        tmp_path / f"{task.artifact_stem}_300dpi.tiff",
+    )
+    for path in artifacts:
+        path.write_bytes(path.suffix.encode("ascii"))
     planned = ResolvedFigurePlan.planned(
         rule_id="impact_metric",
         selection_policy="explicit_condition_order",
