@@ -19,7 +19,7 @@ from sciplot_core.project_lifecycle.project_file_curve_trace import read_curve_t
 from sciplot_core.project_lifecycle.project_file_frequency_trace import frequency_proof_check
 
 from .errors import AssemblyError
-from .archive_frequency_rows import FREQUENCY_FIELDS, figure_frequency_rows, frequency_source_metric
+from .archive_selected_rows import flexural_source_role, frequency_source_metric, selected_figure_evidence
 from sciplot_core.plot_document.replicates import VALUES_RULE
 from sciplot_core.plot_document.stress_relaxation import EVIDENCE as RELAXATION_EVIDENCE, RULE as RELAXATION
 
@@ -247,7 +247,7 @@ def supports_figure_source_data(document: dict[str, Any], *, standalone: bool = 
     rule = provenance["managed"].get("rule_id")
     known = rule in {"dsc_curve", "ftir_spectrum"} or rule == RELAXATION and RELAXATION_EVIDENCE in provenance
     frequency = standalone and len(views) == 1 and frequency_source_metric(document, spec, layers) is not None
-    return ((known or frequency) and bool(layers) and all("display_stack" not in view for view in views)
+    return bool(standalone and flexural_source_role(document, spec, layers)) or ((known or frequency) and bool(layers) and all("display_stack" not in view for view in views)
             and all(layer["role"] == "measurement" and layer["marks"] and all(
                 mark["type"] in {"line", "point"} and "interpolation" not in mark for mark in layer["marks"])
                     for layer in layers))
@@ -256,7 +256,7 @@ def supports_figure_source_data(document: dict[str, Any], *, standalone: bool = 
 def require_figure_source_data(document: dict[str, Any], *, standalone: bool = False) -> None:
     if not supports_figure_source_data(document, standalone=standalone):
         raise EngineError("figure_handoff_source_data_unsupported",
-                          "Selected Source Data needs supported plain archived measurement curves and retained exact evidence. "
+                          "Selected Source Data needs a supported archived figure and retained exact evidence. "
                           "Use the existing plotted CSV or supported saved-page evidence for other figures.")
 
 
@@ -267,11 +267,11 @@ def write_figure_source_data(path: Path, digest: str, *, session: Any, owner: An
     fields = [key for key in FIELDS if key not in {"page_id", "page_revision", "panel_id", "panel_label"}]
     spec = figure_spec(document)
     layers = _visible_layers(spec["views"])
-    metric = frequency_source_metric(document, spec, layers)
-    if metric is not None:
+    supplemental = selected_figure_evidence(session, owner, document, spec, layers)
+    if supplemental is not None:
+        extras, selected = supplemental
         base["presentation_hash"] = document["presentation_hash"]
-        selected = figure_frequency_rows(session, owner, document, layers, metric)
-        count = _write_evidence(path, [*fields, *FREQUENCY_FIELDS], ({**base, **row} for row in selected))
+        count = _write_evidence(path, [*fields, *extras], ({**base, **row} for row in selected))
         if count == 0:
             raise EngineError("figure_handoff_source_data_unready", "The selected figure has no traceable contributors.")
         return count
