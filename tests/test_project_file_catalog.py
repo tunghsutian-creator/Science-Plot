@@ -3,6 +3,7 @@ import hashlib
 import json
 
 import pytest
+from mcp import Client
 
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.project_lifecycle.project_file_catalog import project_file_catalog
@@ -50,7 +51,6 @@ def _existing(tmp_path, number):
 @pytest.mark.comprehensive
 def test_catalogue_group_titles_and_qt_cli_mcp_share_exact_order_without_figure_writes(tmp_path, monkeypatch, capsys):
     import anyio
-    from mcp import Client
     from PyQt6 import QtCore, QtTest, QtWidgets
 
     from sciplot_core.cli import main
