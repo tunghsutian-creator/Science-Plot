@@ -53,8 +53,10 @@ def test_named_page_copy_has_one_authenticated_exact_disclosure_and_requires_its
     monkeypatch.setattr(publication, "_install_fork", no_install)
 
     def cli(choice=selection, *, output=dest, approval=None, expected=0):
+        arguments = archive.with_name("page-selection.json")
+        arguments.write_text(json.dumps(choice))
         command = ["project", "save-as-file", str(archive), "--out", str(output), "--project-id", project_id,
-                   "--expected-generation", generation, "--selection", json.dumps(choice), "--json"]
+                   "--expected-generation", generation, "--selection", str(arguments), "--json"]
         if approval is not None:
             command.extend(["--approve-plan", approval])
         assert main(command) == expected
