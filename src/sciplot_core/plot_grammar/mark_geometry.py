@@ -37,7 +37,8 @@ def data_coordinates(datasets: dict[str, dict[str, Any]], layer: dict[str, Any])
     return {name: list(columns[column]["values"]) for name, column in layer["mappings"].items()}
 
 
-def mark_data_geometry(data: dict[str, list[Any]], mark: dict[str, Any]) -> list[Geometry]:
+def mark_data_geometry(data: dict[str, list[Any]], mark: dict[str, Any], *,
+                       display: dict[str, Any] | None = None) -> list[Geometry]:
     """The one data-primitive writer for viewport projection and native adapters.
 
     Error bars and rules intentionally retain the historical paired-presence
@@ -52,9 +53,10 @@ def mark_data_geometry(data: dict[str, list[Any]], mark: dict[str, Any]) -> list
                                        + tuple((x, high) for x, _, high in reversed(run))))
     elif kind == "line":
         x, y = data["x"], data["y"]
-        if "interpolation" in mark:
-            curve = interpolate_display(x, y, **mark["interpolation"])
-            x, y = curve["x"], curve["y"]
+        if display is None and "interpolation" in mark:
+            display = interpolate_display(x, y, **mark["interpolation"])
+        if display is not None:
+            x, y = display["x"], display["y"]
         result.extend(Geometry("path", tuple(run)) for run in _runs(zip(x, y, strict=True)) if len(run) >= 2)
     else:
         for index, (x, y) in enumerate(zip(data["x"], data["y"], strict=True)):
@@ -74,9 +76,12 @@ def mark_data_geometry(data: dict[str, list[Any]], mark: dict[str, Any]) -> list
     return result
 
 
-def layer_geometry(layer: dict[str, Any], datasets: dict[str, dict[str, Any]]) -> list[Geometry]:
+def layer_geometry(layer: dict[str, Any], datasets: dict[str, dict[str, Any]], *,
+                   display_curves: dict[str, Any] | None = None) -> list[Geometry]:
     data = data_coordinates(datasets, layer)
-    return [item for mark in layer["marks"] for item in mark_data_geometry(data, mark)]
+    return [item for mark in layer["marks"] for item in mark_data_geometry(
+        data, mark, display=(display_curves or {}).get(mark["id"], {}).get("curve"),
+    )]
 
 
 def extent_values(geometry: list[Geometry], dimension: str) -> list[float]:

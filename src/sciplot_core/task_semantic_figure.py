@@ -282,13 +282,11 @@ def _compose(state: dict[str, Any], records: list[dict[str, Any]], sources: list
               "annotations": []}
     template = "semantic-task-v1"
     key = "task:" + canonical_json_sha256([state["task_dir"], state["intent_revision"]])
-    from sciplot_core.plot_grammar import compile_figure
-    from sciplot_core.plot_grammar.current_view import resolve_current_view
+    from sciplot_core.plot_grammar.compiler import fit_figure_width
     from sciplot_core.rendering_contract import contract_value
     from sciplot_core.rendering_contract.registry import writer_binding
 
     figure["rendering_contract"] = writer_binding()
-    figure = resolve_current_view(figure, datasets)
     if "size_mm" in raw_plan:
         width, figure["layout"]["height_mm"] = raw_plan["size_mm"]
         width_candidates = [width]
@@ -297,19 +295,10 @@ def _compose(state: dict[str, Any], records: list[dict[str, Any]], sources: list
         height = float(contract_value("canvas.height_mm", contract))
         width_candidates = sorted({float(item["width_mm"]) for item in contract_value("canvas.size_presets", contract).values()
                                    if float(item["height_mm"]) == height})
-    layout_attempts = []
-    for width in width_candidates:
-        figure["layout"]["width_mm"] = width
-        try:
-            compile_figure(figure, datasets, scientific_hash="0" * 64, presentation_hash="0" * 64)
-            layout_attempts.append({"width_mm": width, "status": "fit"})
-            break
-        except ValueError as exc:
-            if getattr(exc, "reason_code", "") not in {"figure_layout_legend_no_space", "layout_insufficient_plot_space", "layout_invalid_plot_extent"}:
-                raise
-            layout_attempts.append({"width_mm": width, "status": "no_space", "reason_code": getattr(exc, "reason_code", "")})
-    else:
+    fitted, layout_attempts = fit_figure_width(figure, datasets, width_candidates)
+    if fitted is None:
         _error("semantic_layout_no_space", "No declared house size preset fits the confirmed axes and legend. Preserve scientific content and choose an explicit supported composition.", attempts=layout_attempts)
+    figure = fitted
     binding: dict[str, Any] = {"kind": "sciplot_binding", "schema_version": 1, "template_id": template,
                "data_sources": sources, "slots": slots, "transforms": transforms, "guards": {},
                "provenance": {"semantic_task": {"task": state["task_dir"], "intent_revision": state["intent_revision"],

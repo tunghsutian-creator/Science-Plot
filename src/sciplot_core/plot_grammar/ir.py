@@ -47,7 +47,7 @@ def _invalid(message: str, path: str, **details: Any) -> None:
     fail("figure_ir_reference", message, path, "resolved_reference", **details)
 
 
-def _validate(value: Any, *, verify: bool) -> dict[str, Any]:
+def _validate(value: Any, *, verify: bool, compiled_display: dict[str, Any] | None = None) -> dict[str, Any]:
     validate_wire(value, ir_schema_v2(), code="figure_ir_invalid")
     assert isinstance(value, dict)
     result = deepcopy(value)
@@ -150,7 +150,9 @@ def _validate(value: Any, *, verify: bool) -> dict[str, Any]:
                     _invalid("Data annotations require explicit scales belonging to their view.", "/annotations")
     validate_quantity_members(result["scales"], result["views"])
     validate_bound_data(result, result["datasets"])
-    if result.get("display_curves", {}) != resolve_display_curves(result["views"], result["datasets"]):
+    expected_display = (resolve_display_curves(result["views"], result["datasets"])
+                        if compiled_display is None else compiled_display)
+    if result.get("display_curves", {}) != expected_display:
         fail("figure_display_binding", "Display lines must be exactly derived from their declared original arrays and presentation settings.", "/display_curves", "exact_display_derivation")
     qa = structural_publication_qa(result["layout"], annotations=result["annotations"])
     if qa["hard"] or result["layout_qa"]["hard"] or result["layout_qa"]["status"] != "passed":
@@ -168,3 +170,8 @@ def validate_ir_v2(value: Any) -> dict[str, Any]:
 
 def seal_ir_v2(value: Any) -> dict[str, Any]:
     return _validate(value, verify=False)
+
+
+def _seal_compiled_figure(value: Any, display: dict[str, Any]) -> dict[str, Any]:
+    """Seal compiler-owned display evidence; external IR always replays its derivation."""
+    return _validate(value, verify=False, compiled_display=display)

@@ -7,8 +7,9 @@ from typing import Any
 
 from sciplot_core.plot_document.errors import fail
 
-from .mark_geometry import extent_values, layer_geometry, mark_data_geometry, window_intersects
+from .display import resolve_display_curves
 from .domain_values import CURRENT_VIEW_V2, CURRENT_VIEW_VERSIONS, nonnegative_minimum, numeric_axis
+from .mark_geometry import Geometry, extent_values, layer_geometry, window_intersects
 from .validation import validate_bound_data, validate_figure_spec
 
 
@@ -16,22 +17,13 @@ def is_current_view(spec: dict[str, Any]) -> bool:
     return spec.get("domain_semantics") in CURRENT_VIEW_VERSIONS
 
 
-def _geometries(spec: dict[str, Any], datasets: dict[str, dict[str, Any]]) -> dict[str, Any]:
+def _geometries(spec: dict[str, Any], datasets: dict[str, dict[str, Any]],
+                display: dict[str, Any]) -> dict[str, list[Geometry]]:
     scales = {scale["id"]: scale for scale in spec["scales"]}
     result = {}
     for view in spec["views"]:
-        if "display_stack" in view:
-            from .display import resolve_display_curves
-
-            display = resolve_display_curves([view], datasets)
-        else:
-            display = {}
         for layer in view["layers"]:
-            if display:
-                mark, = layer["marks"]
-                geometry = mark_data_geometry(display[mark["id"]]["curve"], mark)
-            else:
-                geometry = layer_geometry(layer, datasets)
+            geometry = layer_geometry(layer, datasets, display_curves=display)
             for dimension in ("x", "y"):
                 scale = scales[layer[dimension + "_scale"]]
                 if scale["transform"] == "log" and any(value <= 0 for value in extent_values(geometry, dimension)):
@@ -51,7 +43,11 @@ def resolve_current_view(value: Any, datasets: dict[str, dict[str, Any]]) -> dic
     if not is_current_view(spec):
         return spec
     validate_bound_data(spec, datasets)
-    geometries = _geometries(spec, datasets)
+    display = resolve_display_curves(spec["views"], datasets)
+    return _apply_domains(spec, _geometries(spec, datasets, display))
+
+
+def _apply_domains(spec: dict[str, Any], geometries: dict[str, list[Geometry]]) -> dict[str, Any]:
     ticks_by_scale = {}
     stack_x_scales = {layer["x_scale"] for view in spec["views"] if "display_stack" in view for layer in view["layers"]}
     auto_ticks = {axis["scale_id"] for view in spec["views"] for axis in view["axes"]
@@ -101,15 +97,13 @@ def resolve_current_view(value: Any, datasets: dict[str, dict[str, Any]]) -> dic
     return validate_figure_spec(spec)
 
 
-def validate_current_view_projection(spec: dict[str, Any], datasets: dict[str, dict[str, Any]]) -> None:
-    if is_current_view(spec) and resolve_current_view(spec, datasets) != spec:
-        fail("figure_stale_domain_projection", "Resolve the current endpoint rules and automatic ticks before sealing or compiling this document.",
-             "/scales/domain", "current_projection")
-
-
 def current_view_qa(spec: dict[str, Any], datasets: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
     """Viewport checks follow actual marks; all-layer scientific checks run first."""
-    geometry = _geometries(spec, datasets)
+    display = resolve_display_curves(spec["views"], datasets)
+    return _viewport_warnings(spec, _geometries(spec, datasets, display))
+
+
+def _viewport_warnings(spec: dict[str, Any], geometry: dict[str, list[Geometry]]) -> list[dict[str, Any]]:
     scales = {scale["id"]: scale for scale in spec["scales"]}
     warnings = []
     for view in spec["views"]:

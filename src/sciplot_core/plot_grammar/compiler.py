@@ -13,7 +13,8 @@ from .house_legends import resolve_house_legends
 from .house import StyleResolver, axis_flow, resolved_layout_input
 from .validation import validate_bound_data, validate_figure_spec
 from .display import resolve_display_curves, stack_labels
-from .current_view import current_view_qa, is_current_view, validate_current_view_projection
+from .current_view import _apply_domains, _geometries, _viewport_warnings, is_current_view
+from .mark_geometry import Geometry
 
 
 def _fraction(value: float, scale: dict[str, Any]) -> float:
@@ -115,14 +116,61 @@ def compile_figure(spec: Any, datasets: dict[str, dict[str, Any]], *, scientific
     No user-source/native file reads, scientific algorithm execution, native
     object paths, clocks or implicit backend style defaults enter this boundary.
     """
-    from .ir import seal_ir_v2
-
     spec = validate_figure_spec(spec)
+    _require_backend(spec, capabilities)
+    validate_bound_data(spec, datasets)
+    display, geometry = _project(spec, datasets)
+    if is_current_view(spec) and _apply_domains(deepcopy(spec), geometry) != spec:
+        fail("figure_stale_domain_projection", "Resolve the current endpoint rules and automatic ticks before sealing or compiling this document.",
+             "/scales/domain", "current_projection")
+    warnings = _viewport_warnings(spec, geometry) if is_current_view(spec) else _data_qa(spec, datasets)
+    return _compile_projected(spec, datasets, display, warnings, scientific_hash=scientific_hash,
+                              presentation_hash=presentation_hash)
+
+
+def _require_backend(spec: dict[str, Any], capabilities: dict[str, Any] | None) -> None:
     require_capabilities(spec, capabilities if capabilities is not None else {
         "marks": list(MARK_TYPES), "scale_transforms": ["linear", "log"], "multi_view": True, "multiple_scales": True})
+
+
+def _project(spec: dict[str, Any], datasets: dict[str, dict[str, Any]]) -> tuple[dict[str, Any], dict[str, list[Geometry]]]:
+    display = resolve_display_curves(spec["views"], datasets)
+    return display, _geometries(spec, datasets, display) if is_current_view(spec) else {}
+
+
+def fit_figure_width(
+    spec: dict[str, Any], datasets: dict[str, dict[str, Any]], widths: list[float],
+) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
+    """Project one creation candidate once, then try only its physical widths."""
+    spec = validate_figure_spec(spec, pending_domains=True)
+    _require_backend(spec, None)
     validate_bound_data(spec, datasets)
-    validate_current_view_projection(spec, datasets)
-    data_warnings = current_view_qa(spec, datasets) if is_current_view(spec) else _data_qa(spec, datasets)
+    display, geometry = _project(spec, datasets)
+    if is_current_view(spec):
+        spec = _apply_domains(spec, geometry)
+    warnings = _viewport_warnings(spec, geometry) if is_current_view(spec) else _data_qa(spec, datasets)
+    attempts = []
+    for width in widths:
+        spec["layout"]["width_mm"] = width
+        candidate = validate_figure_spec(spec)
+        try:
+            _compile_projected(candidate, datasets, display, warnings, scientific_hash="0" * 64, presentation_hash="0" * 64)
+        except ValueError as exc:
+            code = getattr(exc, "reason_code", "")
+            if code not in {"figure_layout_legend_no_space", "layout_insufficient_plot_space", "layout_invalid_plot_extent"}:
+                raise
+            attempts.append({"width_mm": width, "status": "no_space", "reason_code": code})
+        else:
+            attempts.append({"width_mm": width, "status": "fit"})
+            return candidate, attempts
+    return None, attempts
+
+
+def _compile_projected(spec: dict[str, Any], datasets: dict[str, dict[str, Any]], display: dict[str, Any],
+                       data_warnings: list[dict[str, Any]], *, scientific_hash: str,
+                       presentation_hash: str) -> dict[str, Any]:
+    from .ir import _seal_compiled_figure
+
     resolver = StyleResolver(spec)
     scales = {item["id"]: item for item in spec["scales"]}
     scopes = [spec["theme"]["project"], spec["theme"]["figure"]]
@@ -185,7 +233,14 @@ def compile_figure(spec: Any, datasets: dict[str, dict[str, Any]], *, scientific
                 for entry in guide["entries"]:
                     entry.pop("symbol_mm")
                     entry.pop("label_mm")
-    display = resolve_display_curves(views, datasets)
+    if resolver.binding is None:
+        # Historical unbound stacks may use z-order rather than source order.
+        # Preserve their rendered stack without replaying unaffected curves.
+        reordered = [view for view, original in zip(views, spec["views"], strict=True)
+                     if "display_stack" in view and [layer["id"] for layer in view["layers"]]
+                     != [layer["id"] for layer in original["layers"]]]
+        if reordered:
+            display = {**display, **resolve_display_curves(reordered, datasets)}
     annotation_spec = spec
     if any("display_stack" in view for view in views):
         label_style = resolver.resolve("display-stack:label-size", "annotation", scopes, {})
@@ -221,7 +276,7 @@ def compile_figure(spec: Any, datasets: dict[str, dict[str, Any]], *, scientific
                 "source": "resolved axis decoration budgets", "base_margins_mm": panel_margins,
                 "panels": additional, "native_text_verified": False}
     # The seal owns the detached IR snapshot, including its scientific arrays.
-    return seal_ir_v2({"kind": "sciplot_plot_ir", "schema_version": 2, "scientific_hash": scientific_hash,
+    return _seal_compiled_figure({"kind": "sciplot_plot_ir", "schema_version": 2, "scientific_hash": scientific_hash,
         "presentation_hash": presentation_hash, "figure": {"id": spec["id"], "background_color": spec["theme"].get("background_color", background).lower()},
         "datasets": datasets, "scales": [{key: deepcopy(value) for key, value in scale.items() if key != "domain_rule"}
                                                   for scale in spec["scales"]], "views": views,
@@ -229,4 +284,4 @@ def compile_figure(spec: Any, datasets: dict[str, dict[str, Any]], *, scientific
         **({"display_curves": display} if display else {}),
         **({"rendering_contract": resolver.binding, "style_provenance": resolver.trace,
             **({"composition_policy": spec["composition_policy"]} if "composition_policy" in spec else {})}
-           if resolver.binding is not None else {})})
+           if resolver.binding is not None else {})}, display)

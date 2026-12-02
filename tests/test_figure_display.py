@@ -78,3 +78,49 @@ def test_closed_mark_contract_rejects_silent_smoothing_behaviour(field, value):
     spec["views"][0]["layers"][0]["marks"][0]["interpolation"][field] = value
     with pytest.raises(DocumentError):
         resolve(spec, raw)
+
+def test_current_width_fit_interpolates_once_across_viewport_qa_probes_and_seal(monkeypatch):
+    from sciplot_core.plot_backends.figure_qa import _displayed_vertices
+    from sciplot_core.plot_grammar import display, validate_ir_v2
+    from sciplot_core.plot_grammar import mark_geometry as geometry
+    from sciplot_core.plot_grammar.compiler import fit_figure_width
+    from test_current_view import current
+
+    spec, raw = current()
+    columns = raw["raw:A"]["columns"]
+    columns["column:0"]["values"] = [0, 1, 2, 3, 4, 5]
+    columns["column:1"]["values"] = [1, 3, 4, None, 8, 9]
+    original = raw["raw:A"]["provenance"]["sources"][0]
+    original["rows"] = list(range(2, 8))
+    original["table_selection"]["data_end_row"] = 8
+    line = spec["views"][0]["layers"][0]["marks"][0]
+    line["interpolation"] = {"method": "pchip", "subdivisions": 4, "purpose": "display", "boundary": "preserve_gaps"}
+    samples = []
+    actual = display.interpolate_display
+
+    def observe(x, y, **settings):
+        result = actual(x, y, **settings)
+        samples.append(result)
+        return result
+
+    # Observe both old call sites: neither may repeat display interpolation
+    # for geometry, retries or sealing within the same trusted producer.
+    monkeypatch.setattr(display, "interpolate_display", observe)
+    monkeypatch.setattr(geometry, "interpolate_display", observe)
+    spec["guides"][0]["labels"] = {"layer:modulus": "A longer synthetic legend label"}
+    fitted, attempts = fit_figure_width(spec, raw, [60, 120])
+    assert fitted is not None
+    assert [item["status"] for item in attempts] == ["no_space", "fit"]
+    assert len(samples) == 1
+
+    result = resolve(fitted, raw)
+    assert len(samples) == 2  # Independent compilation has its own observation.
+    curve = result["display_curves"][line["id"]]["curve"]
+    assert curve == samples[0]
+    assert result["datasets"] == raw and curve["runs"] == [{"input_indices": [0, 1, 2]}, {"input_indices": [4, 5]}]
+    vertices = list(_displayed_vertices(result, result["views"][0]["layers"][0]))
+    assert vertices == list(zip(curve["x"], curve["y"], strict=True))
+    assert (3, None) in vertices and (4.25, 8.25) in vertices
+
+    assert validate_ir_v2(result) == result
+    assert len(samples) == 3  # A file or other independent caller still re-derives.

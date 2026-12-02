@@ -2,6 +2,7 @@
 
 from collections.abc import Iterator
 from importlib import import_module
+from itertools import chain
 from typing import Any
 from weakref import ref
 
@@ -68,18 +69,7 @@ def native_publication_qa(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
         for layer in view["layers"]:
             if not layer.get("visible", True):
                 continue
-            data = (ir["display_curves"][layer["marks"][0]["id"]]["curve"]
-                    if "display_stack" in view else coordinates(ir, layer))
-            vertices: Iterator[tuple[Any, Any]]
-            if "y" in data:
-                vertices = zip(data["x"], data["y"], strict=True)
-            else:  # Validated band-only layers have bounds, not a center curve.
-                vertices = (
-                    point
-                    for mark in layer["marks"]
-                    for geometry in mark_data_geometry(data, mark)
-                    for point in geometry.points
-                )
+            vertices = _displayed_vertices(ir, layer)
             for x, y in vertices:
                 if x is not None and y is not None:
                     points.append({"view_id": view["id"], "x_mm": x0 + fraction(x, scales[layer["x_scale"]]) * width,
@@ -89,3 +79,16 @@ def native_publication_qa(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
     result["renderer"] = "veusz.native-text-bounds"
     result["dpi"] = dpi
     return result
+
+
+def _displayed_vertices(ir: dict[str, Any], layer: dict[str, Any]) -> Iterator[tuple[Any, Any]]:
+    """Text collision checks consume the exact line arrays used by native lowering."""
+    display = ir.get("display_curves", {})
+    curves = [display[mark["id"]]["curve"] for mark in layer["marks"] if mark["id"] in display]
+    if curves:
+        return chain.from_iterable(zip(curve["x"], curve["y"], strict=True) for curve in curves)
+    data = coordinates(ir, layer)
+    if "y" in data:
+        return zip(data["x"], data["y"], strict=True)
+    # Validated band-only layers have bounds, not a center curve.
+    return (point for mark in layer["marks"] for geometry in mark_data_geometry(data, mark) for point in geometry.points)
