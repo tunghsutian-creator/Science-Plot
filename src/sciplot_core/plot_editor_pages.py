@@ -14,6 +14,10 @@ from sciplot_core.project_lifecycle.project_file_summary import (
     figure_choices, project_file_read_session, saved_project_file_entries,
 )
 
+_SOURCE_CHANGES = {"missing": "原图缺失", "scientific": "科研数据或定义已变",
+                   "presentation": "图形样式已变", "revision": "来源修订已变"}
+
+
 def paper_pages_button(parent: QtWidgets.QWidget, path: Path, project_id: Callable[[], str | None],
                        refresh_original: Callable[[], None]) -> QtWidgets.QPushButton:
     def open_pages() -> None:
@@ -56,12 +60,13 @@ class PaperPages(QtWidgets.QDialog):
         self.new_page = QtWidgets.QPushButton("新建版面…")
         self.add_figure = QtWidgets.QPushButton("添加原图…")
         self.move_panel = QtWidgets.QPushButton("移动或交换面板…")
-        self.update_panel = QtWidgets.QPushButton("更新面板来源…")
+        self.update_panel = QtWidgets.QPushButton("更新所选面板…")
+        self.update_sources = QtWidgets.QPushButton("核对并更新多个来源…")
         self.export_page = QtWidgets.QPushButton("导出版面 PDF…")
         self.export_source = QtWidgets.QPushButton("导出 PDF 和源数据…")
         self.refresh = QtWidgets.QPushButton("读取最新版本")
         self.back = QtWidgets.QPushButton("返回原图")
-        for button in (self.new_page, self.add_figure, self.move_panel, self.update_panel):
+        for button in (self.new_page, self.add_figure, self.move_panel, self.update_panel, self.update_sources):
             buttons.addWidget(button)
         delivery = QtWidgets.QHBoxLayout()
         layout.addLayout(delivery)
@@ -73,6 +78,7 @@ class PaperPages(QtWidgets.QDialog):
         self.add_figure.clicked.connect(self._add)
         self.move_panel.clicked.connect(self._move)
         self.update_panel.clicked.connect(self._rebind)
+        self.update_sources.clicked.connect(self._rebind_many)
         self.export_page.clicked.connect(lambda: self._export(with_sources=False))
         self.export_source.clicked.connect(lambda: self._export(with_sources=True))
         self.refresh.clicked.connect(self.reload)
@@ -114,7 +120,8 @@ class PaperPages(QtWidgets.QDialog):
         self.grid.clearSpans()
         self.grid.clearContents()
         self.grid.setRowCount(0)
-        for button in (self.add_figure, self.move_panel, self.update_panel, self.export_page, self.export_source):
+        for button in (self.add_figure, self.move_panel, self.update_panel, self.update_sources,
+                       self.export_page, self.export_source):
             button.setEnabled(False)
 
     def reload(self, *, selected: str | None = None) -> None:
@@ -160,8 +167,7 @@ class PaperPages(QtWidgets.QDialog):
             else:
                 text += binding["media_type"]
             if issue:
-                change = {"missing": "原图缺失", "scientific": "科研数据或定义已变", "presentation": "图形样式已变",
-                          "revision": "来源修订已变"}.get(issue.get("change"), "嵌入素材无效")
+                change = _SOURCE_CHANGES.get(issue.get("change"), "嵌入素材无效")
                 revision = (issue.get("current_source") or {}).get("revision")
                 text += f"\n{change}" + (f" → r{revision}" if revision is not None else "")
             item = QtWidgets.QTableWidgetItem(text)
@@ -172,6 +178,7 @@ class PaperPages(QtWidgets.QDialog):
                 self.grid.setSpan(row, col, panel["row_span"], panel["column_span"])
             self.grid.setItem(row, col, item)
         self.add_figure.setEnabled(bool(self._cells(page)))
+        self.update_sources.setEnabled(sum(bool(issue.get("current_source")) for issue in issues.values()) > 1)
         self.export_page.setEnabled(bool(page["panels"]) and not issues)
         self.export_source.setEnabled(self.export_page.isEnabled())
         self.status.setText(f"{page['name']} · 修订 {page['revision']} · {grid['width_mm']:g} × "
@@ -305,17 +312,41 @@ class PaperPages(QtWidgets.QDialog):
             self._apply([{"op": "move_panel", "id": selected, "row": row, "column": col, "swap": swap}],
                         page_id=page["page_id"], expected_revision=page["revision"])
 
+    def _apply_bindings(self, page: dict[str, Any], issues: list[dict[str, Any]]) -> None:
+        if issues:
+            self._apply([{"op": "rebind_figure", "id": issue["panel_id"],
+                          "expected_plot_revision": issue["current_source"]["revision"],
+                          "expected_figure_binding": issue["current_source"]} for issue in issues],
+                        page_id=page["page_id"], expected_revision=page["revision"])
+
     def _rebind(self) -> None:
         page, (_, issue) = self.page, self._selected()
         if not page or not issue or not issue.get("current_source"):
             return
         revision = issue["current_source"]["revision"]
-        if not confirm(self, "核对来源修订", f"{page['name']} · {issue['panel_id']}\n"
-                       f"{issue['plot_id']}：由 r{issue['bound_revision']} 更新到 r{revision}。其他面板不变。"):
+        if confirm(self, "核对来源修订", f"{page['name']} · {issue['panel_id']}\n"
+                   f"{issue['plot_id']}：由 r{issue['bound_revision']} 更新到 r{revision}。\n"
+                   f"{_SOURCE_CHANGES[issue['change']]}。其他面板不变。"):
+            self._apply_bindings(page, [issue])
+
+    def _rebind_many(self) -> None:
+        page = self.page
+        if page is None:
             return
-        self._apply([{"op": "rebind_figure", "id": issue["panel_id"], "expected_plot_revision": revision,
-                      "expected_figure_binding": issue["current_source"]}],
-                    page_id=page["page_id"], expected_revision=page["revision"])
+        issues = [issue for issue in page["source_issues"] if issue.get("current_source")]
+        if len(issues) < 2:
+            return
+        choices = QtWidgets.QListWidget()
+        for issue in issues:
+            current = issue["current_source"]["revision"]
+            item = QtWidgets.QListWidgetItem(
+                f"{issue['panel_id']} · r{issue['bound_revision']} → r{current} · {_SOURCE_CHANGES[issue['change']]}")
+            item.setCheckState(QtCore.Qt.CheckState.Checked if issue["change"] == "presentation"
+                               else QtCore.Qt.CheckState.Unchecked)
+            choices.addItem(item)
+        if self._entry_form(f"核对来源修订 · {page['name']}", [("选择本次更新的面板", choices)]):
+            self._apply_bindings(page, [issue for idx, issue in enumerate(issues)
+                                        if choices.item(idx).checkState() == QtCore.Qt.CheckState.Checked])
 
     def _export(self, *, with_sources: bool) -> None:
         page = self.page

@@ -340,3 +340,164 @@ def test_editor_pins_reviewed_figure_content_and_keeps_invalid_move_selection(tm
         dialog.close()
         parent.close()
         app.processEvents()
+
+
+@pytest.mark.comprehensive
+def test_editor_reviews_two_panel_bindings_in_one_archived_page_revision(tmp_path, monkeypatch):
+    from contextlib import closing
+
+    from PyQt6 import QtCore, QtTest, QtWidgets
+    from sciplot_core import plot_editor_pages
+    from sciplot_core.panel_assembly.service import compose
+    from sciplot_core.plot_engine.service import PlotService
+    from sciplot_core.project_commands import PreparedSource
+    from sciplot_core.project_lifecycle import project_file, project_file_managed_group
+    from sciplot_core.project_lifecycle.capabilities import COMPATIBILITY_CAPABILITIES
+    from sciplot_core.project_lifecycle.project_file_summary import project_file_read_session, saved_project_file_entries
+    from test_project_file_add_series import _replacement_request
+    from test_project_file_append import _ordinary_request
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    archive = tmp_path / "Reviewed Study.sciplot"
+    raw, requests, sources = {}, {}, []
+    for i in range(12):
+        key, path = f"Figure{i:02}", tmp_path / f"original-{i:02}.csv"
+        values = "".join(f"{40+j},{i+j/1000}\n" for j in range(12))
+        contents = f"Temperature,Heat Flow\nC,W/g\nSample Z,Sample Z\n{values}".encode()
+        path.write_bytes(contents)
+        raw[path] = contents
+        request = requests[key] = _ordinary_request(path)
+        aliases = tuple(row["source_id"] for row in request["data_binding"]["data_sources"])
+        sources.append(PreparedSource(f"{i:032x}", str(path), sha256(contents).hexdigest(), contents, aliases))
+
+    created = project_file_managed_group.project_file_create_managed_group(
+        archive, idempotency_key="ordinary-twelve", request_identity={"raw": [source.version for source in sources]},
+        figure_ids=tuple(requests), prepare=lambda: (requests, tuple(sources)), capabilities=COMPATIBILITY_CAPABILITIES)
+    by_figure = {item["figure_id"]: item["plot_id"] for item in created["figures"]}
+
+    def command(action, **fields):
+        return compose({"action": action, "project_file": str(archive), **fields})
+
+    grid = {"op": "create_page", "rows": 2, "columns": 2, "width_mm": 235, "height_mm": 150}
+    before = command("archive-apply", page_id="paper", expected_revision=None, operations=[
+        {**grid, "name": "Paper"},
+        *[{"op": "add_figure", "id": name, "plot_id": by_figure[f"Figure{i:02}"], "row": i // 2, "column": i % 2}
+          for i, name in enumerate("ABCD")]])
+    command("archive-apply", page_id="support", expected_revision=None, operations=[
+        {**grid, "name": "Support"},
+        {"op": "add_figure", "id": "also-A", "plot_id": by_figure["Figure00"], "row": 0, "column": 0}])
+    sibling = command("archive-inspect", page_id="support")
+
+    def change_title(plot, revision, key):
+        with closing(PlotService()) as service:
+            return service.intent(archive, {"mode": "apply", "plot_id": plot, "base_revision": revision,
+                "idempotency_key": key, "property": "axis.label", "target_id": "axis:x", "value": f"Title {key}"})
+
+    a = change_title(by_figure["Figure00"], 0, "A")
+    change_title(by_figure["Figure01"], 0, "B")
+    correction = tmp_path / "corrected.csv"
+    corrected_values = "".join(f"{40+j},{204+j*3}\n" for j in range(12))
+    corrected = f"Temperature,Heat Flow\nC,W/g\nSample Z,Sample Z\n{corrected_values}".encode()
+    correction.write_bytes(corrected)
+    raw[correction] = corrected
+    with closing(PlotService()) as service:
+        opened = service.open(archive, by_figure["Figure02"])
+        planned = service.add_series_project_file(archive, _replacement_request(opened, correction), replace=True)
+        scientific = service.add_series_project_file(archive, planned["apply_request"], replace=True)
+
+    def observation():
+        with project_file_read_session(archive) as session:
+            snapshot = session.store.snapshot()
+            assert len(saved_project_file_entries(session)) == 12
+            return session.opened_generation, snapshot["sources"]
+
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    parent = QtWidgets.QWidget()
+    dialog = plot_editor_pages.PaperPages(parent, archive, before["project_id"])
+    dialog.show()
+    seen_states, failures, published = [], [], []
+    real_publish = project_file._publish
+
+    def record_publish(path, staged, candidate, baseline):
+        result = real_publish(path, staged, candidate, baseline)
+        if path == archive:
+            published.append(candidate.receipt.generation)
+        return result
+
+    monkeypatch.setattr(project_file, "_publish", record_publish)
+
+    def review(accept, side_effect=None):
+        def select_and_close():
+            modal = app.activeModalWidget()
+            try:
+                choices = modal.findChild(QtWidgets.QListWidget)
+                states = {item.text().split(" · ")[0]: item.checkState() for item in
+                          (choices.item(i) for i in range(choices.count()))}
+                seen_states.append(states)
+                assert states == {"A": QtCore.Qt.CheckState.Checked, "B": QtCore.Qt.CheckState.Checked,
+                                  "C": QtCore.Qt.CheckState.Unchecked}
+                assert any("C ·" in choices.item(i).text() and "科研数据或定义已变" in choices.item(i).text()
+                           for i in range(choices.count()))
+                if side_effect:
+                    side_effect()
+                buttons = modal.findChild(QtWidgets.QDialogButtonBox)
+                button = QtWidgets.QDialogButtonBox.StandardButton.Save if accept else QtWidgets.QDialogButtonBox.StandardButton.Cancel
+                QtTest.QTest.mouseClick(buttons.button(button), QtCore.Qt.MouseButton.LeftButton)
+            except Exception as exc:
+                failures.append(exc)
+                modal.reject()
+        QtCore.QTimer.singleShot(0, select_and_close)
+        QtTest.QTest.mouseClick(dialog.update_sources, QtCore.Qt.MouseButton.LeftButton)
+        if failures:
+            raise failures.pop()
+
+    try:
+        untouched = archive.read_bytes()
+        cancelled_generation, retained_sources = observation()
+        assert dialog.update_sources.isEnabled() and not dialog.export_page.isEnabled()
+        review(False)
+        assert archive.read_bytes() == untouched and not published
+        assert observation() == (cancelled_generation, retained_sources)
+
+        def change_b_while_open():
+            nonlocal latest, b
+            b = change_title(by_figure["Figure01"], 1, "later-B")
+            latest = archive.read_bytes()
+
+        latest, b = None, None
+        review(True, change_b_while_open)
+        assert len(published) == 1 and archive.read_bytes() == latest
+        assert command("archive-inspect", page_id="paper")["revision"] == 0
+        dialog.reload()
+        fresh_generation, _ = observation()
+        published.clear()
+        review(True)
+        final_generation, final_sources = observation()
+        assert len(seen_states) == 3 and published == [final_generation] and final_generation != fresh_generation
+        assert final_sources == retained_sources
+        assert archive.read_bytes() != latest and {p: p.read_bytes() for p in raw} == raw
+        page = dialog.page
+        assert page["revision"] == 1
+        now = {panel["id"]: panel for panel in page["panels"]}
+        prior = {panel["id"]: panel for panel in before["panels"]}
+        assert now["C"] == prior["C"] and now["D"] == prior["D"]
+        for panel_id, saved in (("A", a), ("B", b)):
+            binding = now[panel_id]["source"]["binding"]
+            assert [binding[k] for k in ("revision", "presentation_hash")] == [saved[k] for k in ("revision", "presentation_hash")]
+        [issue] = page["source_issues"]
+        assert issue["panel_id"] == "C" and issue["current_source"]["scientific_hash"] == scientific["scientific_hash"]
+        assert not dialog.update_sources.isEnabled() and not dialog.export_page.isEnabled()
+        other = command("archive-inspect", page_id="support")
+        assert other["revision"] == sibling["revision"] and other["panels"] == sibling["panels"]
+
+        # The individual route still permits explicit review of a scientific change.
+        dialog.grid.setCurrentCell(1, 0)
+        approved = []
+        monkeypatch.setattr(plot_editor_pages, "confirm", lambda _w, _title, detail: approved.append(detail) or True)
+        dialog.update_panel.click()
+        assert "科研数据或定义已变" in approved[0]
+        assert dialog.page["revision"] == 2 and dialog.export_page.isEnabled()
+    finally:
+        dialog.close()
+        parent.close()
+        app.processEvents()
