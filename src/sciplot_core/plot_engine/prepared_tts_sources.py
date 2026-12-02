@@ -266,11 +266,25 @@ def _resolve_curve(source: dict[str, Any], plan_source: dict[str, Any], selector
     if (not isinstance(rows, list) or not rows or any(type(row) is not int or not 0 < row < len(table) for row in rows)
             or len(rows) != len(set(rows)) or not all(isinstance(record[key], str) and record[key] for key in ("test", "result"))):
         _unsupported("Prepared TTS rows must be explicit unique original row indices after the header.")
+    # A gap between two selected rows is not an exclusion. Only explicitly
+    # identified rows from this same acquisition interval have a recorded reason.
+    excluded = record.get("excluded_rows", [])
+    if (not isinstance(excluded, list) or any(not isinstance(item, dict) or set(item) != {"row_index", "reason"}
+            or type(item["row_index"]) is not int or not 0 < item["row_index"] < len(table)
+            or not isinstance(item["reason"], str) or not item["reason"].strip() for item in excluded)):
+        _unsupported("Each excluded observation needs an original row index and its stated reason.")
+    selected_and_excluded = rows + [item["row_index"] for item in excluded]
+    if len(set(selected_and_excluded)) != len(selected_and_excluded):
+        _unsupported("Selected and excluded observations may not repeat or overlap.")
     if "instrument" in record:
-        indices, labels, column, region, markers = _instrument_measurements(table, source, record, rows, regions)
+        indices, labels, column, region, markers = _instrument_measurements(table, source, record, selected_and_excluded, regions)
     else:
-        indices, labels, column, region = _flat_measurements(table, record, rows)
+        indices, labels, column, region = _flat_measurements(table, record, selected_and_excluded)
         markers = {}
+    if "excluded_rows" in record:
+        markers["excluded_points"] = [{**item, "x": column["omega"][i], "y": column["Gp"][i]}
+                                      for i, item in enumerate(excluded, len(rows))]
+        column = {name: values[:len(rows)] for name, values in column.items()}
     role = member["role"]
     if raw_series.get("role") != role or ("aT" in record) != (role == "master_points"):
         _unsupported("Shift factors belong to master points only, never the measured comparison.")

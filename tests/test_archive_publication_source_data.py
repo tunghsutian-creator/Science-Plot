@@ -1,0 +1,188 @@
+"""Source Data belongs to the exported page, not the rest of the project."""
+
+import csv
+import hashlib
+import json
+from contextlib import closing
+from pathlib import Path
+from statistics import mean, stdev
+
+import pytest
+from PIL import Image
+
+from sciplot_core.cli import main
+from sciplot_core.panel_assembly.archive_source_data import _replicate_rows
+from sciplot_core.plot_engine.service import PlotService
+from test_project_file_append import ordinary_archive
+
+
+def _sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def test_recompute_replicate_statistics_from_export_rows():
+    values = [7., 4., 1.]
+    evidence = {"sha256": "a" * 64, "sheet": "Runs"}
+    group = {"sample": "S1", "condition": "dry", "quantity": "strength", "unit": "MPa",
+             "n": 3, "mean": 4., "sample_sd": 3.,
+             "observations": [{"row_index": i, "column_index": 3, "value": v} for i, v in enumerate(values, 1)],
+             "excluded": [{"row_index": 4, "column_index": 3}]}
+    rows = list(_replicate_rows(evidence, group))
+    raw = [r["raw_value"] for r in rows if r["record"] == "replicate"]
+    summary = {r["record"]: r["statistic_value"] for r in rows if "statistic_value" in r}
+    assert summary == {"mean": mean(raw), "n": len(raw), "sample_sd": stdev(raw)}
+    excluded, = (r for r in rows if r["record"] == "excluded")
+    assert excluded["row_0"] == 4 and "Missing source cell" in excluded["notes"]
+
+
+@pytest.mark.comprehensive
+def test_named_page_publishes_only_its_saved_data_and_pdf(ordinary_archive, capsys, monkeypatch):
+    archive, first, incoming, request = ordinary_archive
+    with closing(PlotService()) as service:
+        original = service.open(archive, first)
+        other = service.append_project_file_xy(archive, request, expected_generation=original["generation"])
+    image = archive.with_name("invented-microscopy-reference.png")
+    Image.new("RGB", (12, 12), (10, 20, 30)).save(image)
+    sha = _sha(image)
+    figure = {"op": "add_figure", "id": "measured", "plot_id": first, "row": 0, "column": 0}
+    def asset(name, column, **extra):
+        return {"op": "add_asset", "id": name, "row": 0, "column": column, "source": {"kind": "archive_asset_import",
+                "binding": {"path": str(image), "expected_sha256": sha, **extra}}}
+    ops = [{"op": "create_page", "name": "Supplement", "rows": 1, "columns": 3,
+            "width_mm": 291, "height_mm": 96}, figure, asset("diagram", 1),
+           asset("cited", 2, citation_doi="10.5555/synthetic")]
+    def cli(*args):
+        status = main(list(args))
+        return status, json.loads(capsys.readouterr().out)
+    code, receipt = cli("compose", "archive-apply", str(archive), "--page", "si", "--operations", json.dumps(ops), "--json")
+    assert code == 0, receipt
+    incoming.unlink()
+    image.unlink()
+    archive = archive.rename(archive.with_name("Moved.sciplot"))
+    original_sha = _sha(archive)
+    def publish(to, revision="0"):
+        return cli("compose", "archive-export-source-data", str(archive), "--page", "si", "--project-id",
+                   original["project_id"], "--expected-revision", revision, "--out", str(to), "--json")
+    out = archive.with_name("submission")
+    code, receipt = publish(out)
+    assert code == 0, receipt
+    assert {f.name for f in out.iterdir()} == {"Source Data.csv", "Figure.pdf"}
+    pdf, data = Path(receipt["pdf"]), Path(receipt["source_data"])
+    assert pdf.read_bytes().startswith(b"%PDF") and _sha(pdf) == receipt["pdf_sha256"]
+    assert _sha(data) == receipt["source_data_sha256"] and _sha(archive) == original_sha
+    with data.open(encoding="utf-8", newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    assert receipt["data_rows"] == len(rows)
+    assert {(r["page_id"],r["page_revision"],r["pdf_sha256"]) for r in rows} == {("si","0",_sha(pdf))}
+    assert other["plot_id"] not in data.read_text() and "Sample N" not in data.read_text()
+    assert str(archive.parent) not in data.read_text() and image.name not in data.read_text()
+    y = [r for r in rows if r["quantity"] == "y"]
+    assert [r["raw_value"] for r in y] == ["-0.023", "0.008", "", "-0.016"] == [r["plotted_value"] for r in y]
+    assert {r["plot_revision"] for r in y} == {str(original["revision"])}
+    assert [int(r["row_0"]) for r in y] == [3,4,5,6] and {r["column_0"] for r in y} == {"1"}
+    assert all(r["scientific_hash"] == original["scientific_hash"] for r in y)
+    references = {r["panel_id"]:r for r in rows if r["record"] == "external_asset"}
+    assert {r["source_sha256"] for r in references.values()} == {sha}
+    assert references["diagram"]["citation_doi"] == ""
+    assert references["cited"]["citation_doi"] == "10.5555/synthetic"
+    code, exists = publish(out)
+    assert code != 0 and exists["reason_code"] == "assembly_output_exists"
+    fresh = out.with_name("unpublished")
+    code, stale = publish(fresh, "1")
+    assert code != 0 and stale["reason_code"] == "assembly_revision_conflict" and not fresh.exists()
+    from sciplot_core.panel_assembly import archive_source_data
+    from sciplot_core.panel_assembly.errors import AssemblyError
+    def fail(*args):
+        raise AssemblyError("fixture_failure", "Test failure after PDF rendering.")
+    monkeypatch.setattr(archive_source_data, "_write_csv", fail)
+    code, failed = publish(fresh)
+    assert code != 0 and failed["reason_code"] == "fixture_failure" and not fresh.exists()
+    assert not list(out.parent.glob(".sciplot-publication-*"))
+    assert _sha(pdf) == receipt["pdf_sha256"] and _sha(data) == receipt["source_data_sha256"]
+    assert _sha(archive) == original_sha
+
+
+@pytest.mark.comprehensive
+def test_four_frequency_sweeps_publish_64_original_and_converted_points(tmp_path, capsys, monkeypatch):
+    from sciplot_core.project_lifecycle import managed_creation, project_file
+    from sciplot_core.project_store.repository import FileProjectStore
+    from sciplot_core.task_semantic_creation import build_managed_request
+    from sciplot_core.task_semantic_plan import prepare_plan
+    from test_frequency_interval_binding import instrument_source, intent
+
+    source = instrument_source(tmp_path / "experiment.csv", magnitude=True)
+    digest = _sha(source)
+    physical = source.read_text(encoding="utf-16").splitlines()
+    value = intent()
+    plan = prepare_plan([source], value)
+    req = build_managed_request({"request": {"intent": value, "project_file": str(tmp_path / "four.sciplot")}, "semantic_plan": plan,
+                                 "semantic_choices": {}, "intent_revision": 1, "task_dir": str(tmp_path / "input")})
+    root = tmp_path / "workspace"
+    root.mkdir()
+    store = FileProjectStore(root)
+    store.snapshot(import_legacy=True)
+    with monkeypatch.context() as setup:
+        setup.setattr(managed_creation, "export_head", lambda r, h, _: {**h["document"], "plot": str(r)})
+        with closing(PlotService()) as service:
+            saved = service.create(req, project=root)
+    archive = tmp_path / "four.sciplot"
+    project_file.create_project_file(archive, store, expected_generation=store.snapshot()["generation"])
+    source.unlink()
+    ops = [{"op": "create_page", "name": "Four sweeps", "rows": 1, "columns": 1,
+            "width_mm": 170, "height_mm": 140},
+           {"op": "add_figure", "id": "a", "plot_id": saved["plot_id"], "row": 0, "column": 0}]
+    assert main(["compose", "archive-apply", str(archive), "--page", "main", "--operations", json.dumps(ops)]) == 0
+    capsys.readouterr()
+    rc = main(["compose", "archive-export-source-data", str(archive), "--page", "main", "--expected-revision", "0",
+               "--out", str(tmp_path / "submission")])
+    result = json.loads(capsys.readouterr().out)
+    assert rc == 0, result
+    with Path(result["source_data"]).open(newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    y = [r for r in rows if r["quantity"] == "y"]
+    assert len(y) == 64 and len({r["layer_id"] for r in y}) == 4
+    assert len({r["row_0"] for r in y}) == 64 and {r["source_sha256"] for r in y} == {digest}
+    for r in y:
+        observed = float(physical[int(r["row_0"])].split("\t")[int(r["column_0"])])
+        assert float(r["raw_value"]) == pytest.approx(observed)
+        assert float(r["plotted_value"]) == pytest.approx(observed * .001)
+        assert "convert_unit" in r["operation"] and r["raw_unit"] != r["plotted_unit"]
+
+
+@pytest.mark.comprehensive
+def test_shifted_tts_publishes_explicit_exclusion_not_unrelated_rows(tmp_path, capsys):
+    from sciplot_core.workflow.rheology_tts_project import save_prepared_project
+    from test_prepared_tts_managed_sources import _case
+
+    plan, descriptor, _ = _case(tmp_path / "data")
+    source = tmp_path / "data" / "sweep.csv"
+    with source.open("a") as handle:
+        handle.write("LDPE 1,A,190,0.25,13\nLDPE 1,A,190,0.125,9999\n")
+    plan["source_binding"]["sources"][1]["sha256"] = _sha(source)
+    plan["transform_ledger"]["series"]["Master"]["series_1"]["excluded_rows"] = [
+        {"row_index": 5, "reason": "Outside the declared fit window"}]
+    input_plan = Path(descriptor["path"])
+    input_plan.write_text(json.dumps(plan))
+    archive = tmp_path / "shifted.sciplot"
+    request = tmp_path / "request.json"
+    request.write_text(json.dumps({"version": 1, "project_file": str(archive), "prepared_plan": str(input_plan),
+        "prepared_plan_sha256": _sha(input_plan), "figure_ids": ["Master"], "idempotency_key": "publication-tts"}))
+    saved = save_prepared_project(request)
+    source.unlink()
+    input_plan.unlink()
+    ops = [{"op": "create_page", "name": "Shifted", "rows": 1, "columns": 1, "width_mm": 170, "height_mm": 140},
+           {"op": "add_figure", "id": "a", "plot_id": saved["figures"][0]["plot_id"], "row": 0, "column": 0}]
+    assert main(["compose", "archive-apply", str(archive), "--page", "master", "--operations", json.dumps(ops)]) == 0
+    capsys.readouterr()
+    code = main(["compose", "archive-export-source-data", str(archive), "--page", "master",
+                 "--expected-revision", "0", "--out", str(tmp_path / "submitted"), "--json"])
+    receipt = json.loads(capsys.readouterr().out)
+    assert code == 0, receipt
+    with Path(receipt["source_data"]).open(newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    excluded = [r for r in rows if r["record"] == "excluded"]
+    assert {r["notes"] for r in excluded} == {"Outside the declared fit window"}
+    assert {(r["row_0"], r["column_0"], float(r["raw_value"])) for r in excluded} == {("5", "3", .25), ("5","4",13.)}
+    assert not any(r["row_0"] == "6" or r["raw_value"] == "9999" for r in rows)
+    xs = [(float(r["raw_value"]), float(r["plotted_value"])) for r in rows if r["record"] == "coordinate" and r["quantity"] == "x"]
+    assert xs == [(10., 25.), (1.,2.5), (1.,1.), (10.,10.)]

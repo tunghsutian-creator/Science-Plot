@@ -1,0 +1,166 @@
+"""Publish one saved page and its selected scientific evidence as an inseparable pair."""
+
+import csv
+import json
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Any
+
+from sciplot_core.delivery.install import install_new_delivery
+from sciplot_core.foundation.file_hashing import file_sha256
+from sciplot_core.foundation.research_destination import require_data_destination
+from sciplot_core.plot_engine.content_store import resolve_provenance_value
+from sciplot_core.plot_ir.figure_document import figure_spec
+from sciplot_core.project_lifecycle.context import repository_scope
+from sciplot_core.project_lifecycle.errors import EngineError
+from sciplot_core.project_lifecycle.project_file_curve_trace import read_curve_trace
+
+from .errors import AssemblyError
+
+FIELDS = ("project_id page_id page_revision pdf_sha256 panel_id panel_label plot_id plot_revision "
+          "scientific_hash layer_id series_label sample condition record quantity point_index source_sha256 "
+          "sheet row_0 column_0 source_label raw_value raw_unit plotted_value plotted_unit statistic_value statistic_unit "
+          "operation citation_doi notes").split()
+
+
+def _curve_rows(trace: dict) -> Iterator[dict]:
+    tts = trace.get("prepared_tts")
+    if tts:
+        yield {"record": "supplied_plan", "quantity": tts["role"], "source_sha256": tts["plan"]["sha256"],
+               "sample": trace["sample"], "condition": tts.get("declared_temperature_C"),
+               "notes": ("Excluded observations declared in the plan." if "excluded_points" in tts
+                         else "Exclusion decisions not recorded.")}
+        for item in tts.get("excluded_points", ()):
+            for axis, coordinate in trace["coordinates"].items():
+                raw = coordinate["original"]
+                yield {"record": "excluded", "quantity": axis, "sample": trace["sample"],
+                       "raw_value": item[axis], "raw_unit": raw["unit"], "row_0": item["row_index"],
+                       "sheet": raw["table_selection"]["sheet"], "column_0": raw["column_index"],
+                       "source_sha256": raw["sha256"], "source_label": raw["column_label"],
+                       "notes": item["reason"]}
+    for point in trace["points"]:
+        common = {"point_index": point["point_index"], "sample": trace["sample"]}
+        for axis, origin in trace["coordinates"].items():
+            raw, mapped = origin["original"], origin["mapped"]
+            value = point["original"][axis]
+            yield {**common, "record": "coordinate", "quantity": axis, "source_sha256": raw["sha256"],
+                   "sheet": raw["table_selection"]["sheet"], "row_0": value["row_index"],
+                   "column_0": raw["column_index"], "source_label": raw["column_label"],
+                   "raw_value": value["value"], "raw_unit": raw["unit"],
+                   "plotted_value": point["mapped"][axis], "plotted_unit": mapped["unit"],
+                   "operation": json.dumps(mapped["transforms"], ensure_ascii=False),
+                   "notes": "Missing source value." if value["value"] is None else ""}
+        if point.get("temperature_C") is not None:
+            yield {**common, "record": "acquisition_condition", "quantity": "temperature",
+                   "raw_value": point["temperature_C"], "raw_unit": "°C"}
+        if "supplied_y_error" in point:
+            yield {**common, "record": "supplied_uncertainty", "quantity": "y_error",
+                   "plotted_value": point["supplied_y_error"], "plotted_unit": trace["coordinates"]["y"]["mapped"]["unit"],
+                   "notes": "Supplied symmetric uncertainty; not inferred to be SD."}
+
+
+def _replicate_rows(evidence: dict, group: dict) -> Iterator[dict]:
+    common = {"source_sha256": evidence["sha256"], "sheet": evidence["sheet"], "sample": group["sample"],
+              "condition": group["condition"], "quantity": group["quantity"]}
+    for observation in group["observations"]:
+        yield {**common, "record": "replicate", "raw_value": observation["value"], "raw_unit": group["unit"],
+               "row_0": observation["row_index"], "column_0": observation["column_index"]}
+    for omission in group["excluded"]:
+        yield {**common, "record": "excluded", "row_0": omission["row_index"],
+               "column_0": omission["column_index"], "notes": "Missing source cell; excluded by the selected missing-value policy."}
+    for statistic, definition, unit in (("mean", "arithmetic mean", group["unit"]),
+                                        ("sample_sd", "sample standard deviation (n - 1)", group["unit"]),
+                                        ("n", "number of included observations", "count")):
+        yield {**common, "record": statistic, "statistic_value": group[statistic], "statistic_unit": unit,
+               "operation": definition}
+
+
+def _figure_rows(session: Any, owner: Any, document: dict) -> Iterator[dict]:
+    layers = [layer for view in figure_spec(document)["views"] for layer in view["layers"]
+              if layer.get("visible", True)]
+    if not layers:
+        yield {"record": "no_visible_layers"}
+        return
+    if document["scientific"]["provenance"]["managed"].get("rule_id") == "categorical_replicates":
+        root = owner.attachment.root
+        with repository_scope(owner), owner.query_scope(root):
+            evidence = resolve_provenance_value(root, document, "replicate_evidence")
+            datasets = resolve_provenance_value(root, document, "datasets")
+        groups = {group["dataset_id"]: group for group in evidence["groups"]}
+        for layer in layers:
+            group = groups[layer["dataset_id"]]
+            common = {"layer_id": layer["id"], "series_label": layer["label"]}
+            for row in _replicate_rows(evidence, group):
+                yield {**common, **row}
+            for quantity in ("y", "y_low", "y_high"):
+                column = datasets[layer["dataset_id"]]["columns"][layer["mappings"][quantity]]
+                value, = column["values"]
+                yield {**common, "sample": group["sample"], "condition": group["condition"],
+                       "record": "plotted_summary", "quantity": quantity, "source_label": column["label"],
+                       "plotted_value": value, "plotted_unit": column["unit"]}
+        return
+    for layer in layers:
+        try:
+            trace = read_curve_trace(session, owner, document, {"target": layer["id"]}, all_points=True)
+        except EngineError as exc:
+            if exc.reason_code != "project_file_curve_trace_unsupported":
+                raise
+            yield {"layer_id": layer["id"], "record": "missing_source_data",
+                   "notes": "No exact stored constituent-observation trace for this layer."}
+        else:
+            for row in _curve_rows(trace):
+                yield {"layer_id": layer["id"], "series_label": layer["label"], **row}
+
+
+def _write_csv(path: Path, session: Any, document: dict, page_id: str, selected: dict, digest: str) -> int:
+    count = 0
+    with path.open("x", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=FIELDS)
+        writer.writeheader()
+        for panel in document["panels"]:
+            source = panel["source"]
+            binding = source["binding"]
+            base = {"project_id": session.project_id, "page_revision": document["revision"], "page_id": page_id,
+                    "pdf_sha256": digest, "panel_id": panel["id"], "panel_label": panel["label"]}
+            if source["kind"] == "archive_asset":
+                doi = binding.get("citation_doi", "")
+                rows = ({"record": "external_asset", "source_sha256": binding["sha256"],
+                         "quantity": binding["media_type"], "citation_doi": doi,
+                         "notes": "Original measurements not recorded. " +
+                         ("Citation supplied by user." if doi else "Citation not recorded.")},)
+            else:
+                base.update(plot_id=binding["plot_id"], plot_revision=binding["revision"],
+                            scientific_hash=binding["scientific_hash"])
+                owner, figure = selected[binding["plot_id"]]
+                rows = _figure_rows(session, owner, figure)
+            for row in rows:
+                writer.writerow({**base, **row})
+                count += 1
+    return count
+
+
+def publish_page(session: Any, document: dict, page_id: str, selected: dict, out: str,
+                 render: Callable[[str], dict]) -> dict:
+    destination = Path(out).expanduser().absolute()
+    if destination.exists() or destination.is_symlink():
+        raise AssemblyError("assembly_output_exists", "Choose a new folder for the PDF and its Source Data.")
+    destination = require_data_destination(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=destination.parent, prefix=".sciplot-publication-") as scratch:
+        stage = Path(scratch) / "publication"
+        stage.mkdir()
+        pdf, data = stage / "Figure.pdf", stage / "Source Data.csv"
+        result = render(str(pdf))
+        digest = file_sha256(pdf)
+        count = _write_csv(data, session, document, page_id, selected, digest)
+        data_digest = file_sha256(data)
+        if not session.matches_path(session.path):
+            raise AssemblyError("assembly_archive_changed", "The saved project changed while preparing its Source Data.")
+        try:
+            install_new_delivery(stage, destination)
+        except FileExistsError as exc:
+            raise AssemblyError("assembly_output_exists", "Choose a new folder for the PDF and its Source Data.") from exc
+    return {**result, "kind": "sciplot_panel_assembly_source_data", "pdf": str(destination / pdf.name),
+            "source_data": str(destination / data.name), "data_rows": count,
+            "pdf_sha256": digest, "source_data_sha256": data_digest}

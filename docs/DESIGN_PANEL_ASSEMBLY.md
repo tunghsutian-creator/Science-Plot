@@ -171,3 +171,21 @@ PDF. The vector PDF is a derivative; the project keeps the native figures and
 editable placement. This entry does not support sources in other project
 files, historical-revision re-export, a GUI, or the full portable package.
 The directory-backed and image/PDF composition routes remain separate.
+
+### Submit a saved page with Source Data
+
+`sciplot compose archive-export-source-data paper.sciplot --page main --expected-revision 2 --out submission`
+creates **Figure.pdf** and **Source Data.csv** together in a new folder. The CSV identifies the page revision,
+panel, plot revision, scientific hash and SHA-256 of the actual PDF. It includes only the selected page:
+ordinary measured curves give original zero-based row/column, value, unit and plotted value; supported
+replicate groups distinguish observations, excluded missing cells, mean, sample SD and n. Prepared TTS
+rows use the saved shifts, not a new fit. Unrecorded provenance is marked missing, never read from pixels.
+For an external panel the CSV gives its embedded asset digest and type. An optional `citation_doi` in
+the `archive_asset_import` binding records a user-supplied reference for that specific placement; a
+filename is not a citation. The package doesn't include raw workbooks, private paths or the project file.
+Existing folders and previous submissions are never overwritten. PDF-only and plotted-data exports
+keep their existing meanings.
+For prepared TTS, an optional per-series `transform_ledger.series[figure][series].excluded_rows`
+holds `{"row_index": 5, "reason": "Outside the declared fit window"}` entries. These must identify
+distinct unplotted measurements from that very series' source interval. The export records their
+original coordinates and declared reason. Gaps in selected rows alone are not exclusions.

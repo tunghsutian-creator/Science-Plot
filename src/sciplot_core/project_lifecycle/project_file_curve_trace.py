@@ -96,7 +96,7 @@ def _prepared_coordinates(document: dict[str, Any], datasets: dict[str, Any], la
 
 
 def read_curve_trace(session: ProjectFileSession, owner: AttachedProjectRepository,
-                     document: dict[str, Any], selector: dict[str, Any]) -> dict[str, Any]:
+                     document: dict[str, Any], selector: dict[str, Any], *, all_points: bool = False) -> dict[str, Any]:
     rule = document["scientific"]["provenance"]["managed"].get("rule_id")
     if rule not in (*PROJECT_FILE_RULES, PREPARED_TTS_RULE):
         _unavailable()
@@ -139,8 +139,10 @@ def read_curve_trace(session: ProjectFileSession, owner: AttachedProjectReposito
               "plot_id": document["plot_id"], "revision": document["revision"], "layer_id": layer_id,
               "sample": mapping["sample"], "point_count": count,
               "coordinates": coordinates, "first": point(0), "last": point(count - 1), **extra}
-    if "point_start" in selector:
-        start, end = selector["point_start"], selector["point_end"]
+    if not all_points and "prepared_tts" in result:
+        result["prepared_tts"].pop("excluded_points", None)
+    if all_points or "point_start" in selector:
+        start, end = (0, count) if all_points else (selector["point_start"], selector["point_end"])
         if end > count:
             raise EngineError("project_file_curve_trace_range_invalid",
                               "Choose a half-open point range inside the bound curve.", point_count=count)

@@ -54,13 +54,17 @@ def register_composition_commands(subparsers: Any) -> None:
     archive_inspect.add_argument("project_file", type=Path)
     archive_inspect.add_argument("--page", help="Page ID; defaults to the old single layout.")
     archive_inspect.add_argument("--json", action="store_true")
-    archive_pdf = actions.add_parser("archive-export-pdf", help="Export a saved project-file layout to a new vector PDF.")
-    archive_pdf.add_argument("project_file", type=Path)
-    archive_pdf.add_argument("--project-id", help="Confirm the project file still has this identity.")
-    archive_pdf.add_argument("--expected-revision", type=int, required=True)
-    archive_pdf.add_argument("--out", type=Path, required=True)
-    archive_pdf.add_argument("--page", help="Page ID; defaults to the old single layout.")
-    archive_pdf.add_argument("--json", action="store_true")
+    for action, description in (
+        ("archive-export-pdf", "Export a saved project-file layout to a new vector PDF."),
+        ("archive-export-source-data", "Export the selected saved page and its Source Data together to a new folder."),
+    ):
+        publish = actions.add_parser(action, help=description)
+        publish.add_argument("project_file", type=Path)
+        publish.add_argument("--project-id", help="Confirm the project file still has this identity.")
+        publish.add_argument("--expected-revision", type=int, required=True)
+        publish.add_argument("--out", type=Path, required=True)
+        publish.add_argument("--page", help="Page ID; defaults to the old single layout.")
+        publish.add_argument("--json", action="store_true")
     open_parser = actions.add_parser("open", help="Retired manual workbench; use AI-driven compose intents.")
     open_parser.add_argument("layout", type=Path, nargs="?", help="Historical layout argument; never opened or changed.")
     open_parser.add_argument("--json", action="store_true", help="Report retirement through the CLI error contract.")

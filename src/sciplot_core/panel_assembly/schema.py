@@ -19,6 +19,7 @@ ARCHIVE_PAGE_PREFIX = ".sciplot_assembly/pages/"
 ARCHIVE_LAYOUT_MEMBER = ".sciplot_assembly/layout.json"
 ARCHIVE_FIGURE_FIELDS = ("project_id", "plot_id", "revision", "scientific_hash", "presentation_hash")
 ASSET_MEDIA = ("application/pdf", "image/png", "image/jpeg", "image/tiff")
+CITATION_DOI = {"type": "string", "maxLength": 255, "pattern": r"^10\.[0-9]{4,9}/[^\s]+$"}
 REVISION = {"type": "integer", "minimum": 0}
 
 
@@ -30,12 +31,14 @@ def source_schema(*, archive: bool = False, asset_import: bool = False) -> dict[
         })})
         asset = closed({"kind": {"const": "archive_asset"}, "binding": closed({
             "sha256": DIGEST, "media_type": {"enum": list(ASSET_MEDIA)}, "width": POSITIVE, "height": POSITIVE,
-        })})
+            "citation_doi": CITATION_DOI,
+        }, ["sha256", "media_type", "width", "height"])})
         variants = [figure, asset]
         if asset_import:
             variants.append(closed({"kind": {"const": "archive_asset_import"}, "binding": closed({
                 "path": {"type": "string", "minLength": 1, "maxLength": 4096}, "expected_sha256": DIGEST,
-            })}))
+                "citation_doi": CITATION_DOI,
+            }, ["path", "expected_sha256"])}))
         return {"oneOf": variants}
     path = {"type": "string", "minLength": 1, "maxLength": 4096}
     binding = {"type": "object", "minProperties": 1}
@@ -77,8 +80,8 @@ def archive_requests(path: dict[str, Any]) -> list[dict[str, Any]]:
         closed({"action": {"const": "archive-apply"}, **project, "page_id": PAGE_ID, "expected_revision": expected,
                 "operations": archive_operations_schema(), "expected_project_id": IDENTIFIER},
                ["action", *project, "page_id", "expected_revision", "operations"]),
-        closed({"action": {"const": "archive-export-pdf"}, **project, "out": path, "expected_revision": REVISION, "page_id": PAGE_ID, "expected_project_id": IDENTIFIER},
-               ["action", *project, "out", "expected_revision"]),
+        *[closed({"action": {"const": action}, **project, "out": path, "expected_revision": REVISION, "page_id": PAGE_ID, "expected_project_id": IDENTIFIER},
+               ["action", *project, "out", "expected_revision"]) for action in ("archive-export-pdf", "archive-export-source-data")],
     ]
 
 

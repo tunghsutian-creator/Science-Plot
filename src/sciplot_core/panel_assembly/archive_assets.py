@@ -127,7 +127,8 @@ def prepare_assets(panels: list[dict[str, Any]], *, files: dict[str, Any]) -> tu
                 if known is None and name not in writes:
                     writes[name] = data
                     total += len(data)
-            panel["source"] = {"kind": "archive_asset", "binding": imported[key]}
+            panel["source"] = {"kind": "archive_asset", "binding": {**imported[key],
+                **({"citation_doi": request["citation_doi"]} if "citation_doi" in request else {})}}
         planned.append(panel)
     return writes, planned
 

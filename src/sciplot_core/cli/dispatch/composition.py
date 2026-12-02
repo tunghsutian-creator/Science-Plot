@@ -28,7 +28,7 @@ def _archive_request(args: Any) -> dict[str, Any]:
         request.update(spec, expected_revision=args.expected_revision, plan_only=args.plan)
     elif args.compose_action == "archive-apply":
         request.update(expected_revision=args.expected_revision, operations=_json_argument(args.operations))
-    elif args.compose_action == "archive-export-pdf":
+    elif args.compose_action in {"archive-export-pdf", "archive-export-source-data"}:
         request.update(expected_revision=args.expected_revision, out=str(args.out))
     return request
 

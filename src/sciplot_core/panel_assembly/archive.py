@@ -296,7 +296,8 @@ def compose_archive(request: dict[str, Any]) -> dict[str, Any]:
                             mismatches=mismatches, page_id=page_id, name=name)
         if before is None or solved is None:
             raise AssemblyError("assembly_archive_layout_not_found", "This project file has no such saved layout.")
-        if action == "archive-export-pdf":
+        exporting = action in {"archive-export-pdf", "archive-export-source-data"}
+        if exporting:
             if revision != request["expected_revision"]:
                 raise AssemblyError("assembly_revision_conflict", "The layout revision differs. Inspect the project file before exporting.")
             if not before["panels"]:
@@ -304,9 +305,18 @@ def compose_archive(request: dict[str, Any]) -> dict[str, Any]:
         selected, mismatches = _selections(session, before["panels"])
         verified: dict[str, bytes] = {}
         mismatches.extend(asset_issues(session.store, before["panels"], files, {}, generation=generation,
-                                      verified=verified if action == "archive-export-pdf" else None))
+                                      verified=verified if exporting else None))
         if action == "archive-inspect":
             return _summary(session, before, solved, status="ready", mismatches=mismatches, page_id=page_id, name=name)
         _require_current(mismatches)
-        return {**_export(session, before, solved, selected, request["out"], assets=verified),
-                "page_id": page_id, "name": name}
+
+        def render(out: str) -> dict[str, Any]:
+            return _export(session, before, solved, selected, out, assets=verified)
+
+        if action == "archive-export-source-data":
+            from .archive_source_data import publish_page
+
+            result = publish_page(session, before, page_id, selected, request["out"], render)
+        else:
+            result = render(request["out"])
+        return {**result, "page_id": page_id, "name": name}
