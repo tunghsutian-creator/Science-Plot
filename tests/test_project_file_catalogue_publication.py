@@ -318,7 +318,9 @@ def test_catalogue_flexural_review_lists_sealed_plotted_and_opt_in_original_file
                 assert box.isEnabled()
                 box.setFocus()
                 QtTest.QTest.keyClick(box, QtCore.Qt.Key.Key_Space)
-        click(dialog.checks[0]["editable_vsz"])
+        additional = dialog.checks[0]["editable_vsz"]
+        additional.setFocus()
+        QtTest.QTest.keyClick(additional, QtCore.Qt.Key.Key_Space)
         click(dialog.choose)
         assert not output.exists() and not state.exists()
         assert dialog.publish.isEnabled(), dialog.status.text()
