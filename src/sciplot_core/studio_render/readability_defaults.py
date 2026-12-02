@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from typing import Any
+from sciplot_core.policy.axis_defaults import compact_mechanical_axis
 from sciplot_core.policy import (
     TENSILE_AXIS_PADDING_FRACTION,
     compact_linear_axis,
@@ -88,28 +89,10 @@ def _apply_readability_render_defaults(
             keys = {f"{axis}_min", f"{axis}_max", f"{axis}_ticks"}
             if keys & explicit_options.keys():
                 continue
-            compact_axis = compact_linear_axis(
-                (value for value in values if math.isfinite(value)),
-                padding_fraction=TENSILE_AXIS_PADDING_FRACTION,
-            )
+            compact_axis = compact_mechanical_axis(values, padding_fraction=TENSILE_AXIS_PADDING_FRACTION)
             if compact_axis is None:
                 continue
             axis_min, axis_max, axis_ticks = compact_axis
-            if len(axis_ticks) >= 2:
-                tick_step = min(
-                    right - left
-                    for left, right in zip(axis_ticks, axis_ticks[1:], strict=False)
-                    if right > left
-                )
-                edge_step = tick_step / 2.0
-                axis_min = math.floor(axis_min / edge_step + 1e-12) * edge_step
-                axis_max = math.ceil(axis_max / edge_step - 1e-12) * edge_step
-                first_tick = math.ceil(axis_min / tick_step - 1e-12)
-                last_tick = math.floor(axis_max / tick_step + 1e-12)
-                axis_ticks = tuple(
-                    round(index * tick_step, 12)
-                    for index in range(first_tick, last_tick + 1)
-                )
             updated.update(
                 {
                     f"{axis}_min": float(axis_min),

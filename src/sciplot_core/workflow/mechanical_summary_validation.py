@@ -6,6 +6,7 @@ import math
 from typing import Any, NoReturn
 
 from sciplot_core.mechanical_task_sources import MechanicalTaskSource
+from sciplot_core.plot_grammar.boxplots import sample_quantile
 from sciplot_core.policy import (
     MIN_BOX_REPLICATES,
     categorical_fill_color,
@@ -234,18 +235,11 @@ def _expected_positions(
 def _quartiles(values: tuple[float, ...]) -> dict[str, float]:
     ordered = sorted(values)
 
-    def quantile(p: float) -> float:
-        position = (len(ordered) - 1) * p
-        lower = int(position)
-        upper = min(lower + 1, len(ordered) - 1)
-        fraction = position - lower
-        return ordered[lower] * (1.0 - fraction) + ordered[upper] * fraction
-
     return {
         "minimum": ordered[0],
-        "q1": quantile(0.25),
-        "median": quantile(0.5),
-        "q3": quantile(0.75),
+        "q1": sample_quantile(ordered, 0.25),
+        "median": sample_quantile(ordered, 0.5),
+        "q3": sample_quantile(ordered, 0.75),
         "maximum": ordered[-1],
     }
 

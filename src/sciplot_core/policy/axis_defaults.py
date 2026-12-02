@@ -177,3 +177,20 @@ def rheology_metric_axis_label(value: object) -> str | None:
     ):
         return RHEOLOGY_METRIC_AXIS_LABELS["storage_modulus"]
     return RHEOLOGY_METRIC_AXIS_LABELS.get(token)
+
+
+def compact_mechanical_axis(values: Iterable[object], *, padding_fraction: float) -> tuple[float, float, tuple[float, ...]] | None:
+    """The existing symmetrical stress-strain readability policy on exact observations."""
+    limits = compact_linear_axis(values, padding_fraction=padding_fraction)
+    if limits is None:
+        return None
+    low, high, ticks = limits
+    if len(ticks) >= 2:
+        step = min(right - left for left, right in zip(ticks, ticks[1:], strict=False) if right > left)
+        edge_step = step / 2.
+        low = math.floor(low / edge_step + 1e-12) * edge_step
+        high = math.ceil(high / edge_step - 1e-12) * edge_step
+        first = math.ceil(low / step - 1e-12)
+        last = math.floor(high / step + 1e-12)
+        ticks = tuple(round(index * step, 12) for index in range(first, last + 1))
+    return low, high, ticks

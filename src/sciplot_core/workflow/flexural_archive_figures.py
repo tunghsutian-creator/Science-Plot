@@ -13,14 +13,15 @@ from sciplot_core.plot_document.flexural import EVIDENCE, FIGURE_IDS, RULE, laye
 from sciplot_core.plot_grammar.boxplots import box_summary
 from sciplot_core.policy import (
     CATEGORICAL_BOX_FILL_FRACTION, CATEGORICAL_BOX_LINE_WIDTH_PT, UNIFIED_FOREGROUND_COLOR,
-    UNIFIED_MARKER_SIZE_PT, categorical_fill_color, categorical_keyline_color,
-    categorical_raw_point_half_spread,
+    TENSILE_AXIS_PADDING_FRACTION, UNIFIED_MARKER_SIZE_PT, categorical_fill_color, categorical_keyline_color,
+    categorical_raw_point_half_spread, categorical_slot_width_mm,
 )
+from sciplot_core.policy.axis_defaults import compact_mechanical_axis
+from sciplot_core.studio_render.axis_limits import compute_axis_limits
 from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.rendering_contract.registry import writer_binding
 from sciplot_core.studio_render.categorical_values import _deterministic_category_positions
 from sciplot_core.studio_render.models import DEFAULT_PALETTE
-from sciplot_core.task_semantic_axes import ordinary_axis
 
 if TYPE_CHECKING:
     from sciplot_core.semantic_sources.curated_mechanical_workbooks import CuratedMechanicalWorkbook
@@ -73,7 +74,7 @@ def _vectors(workbooks: tuple["CuratedMechanicalWorkbook", ...], figure_id: str)
             n = len(values)
             positions = iter(_deterministic_category_positions(center, n, fraction=categorical_raw_point_half_spread(
                 box_fill_fraction=CATEGORICAL_BOX_FILL_FRACTION, replicate_count=n,
-                category_slot_width_mm=(width - 12) / len(workbooks)), seed_key=book.sample))
+                category_slot_width_mm=categorical_slot_width_mm(category_count=len(workbooks), figure_width_mm=width)), seed_key=book.sample))
             xs = [next(positions) if y is not None else None for y in ys]
             stats = asdict(box_summary(values))
             group.update(sheet=SPECIMEN_SHEET, strength_column=asdict(column), specimen_column=asdict(book.specimen_column),
@@ -82,7 +83,7 @@ def _vectors(workbooks: tuple["CuratedMechanicalWorkbook", ...], figure_id: str)
                          summary={**stats, "n": n, "excluded_count": len(ys) - n, "box_visible": n >= 2})
             columns = {"y": column.column_index}
             marks.append({"id": f"point:{i}", "type": "point", "style": {"marker": "circle",
-                          "marker_color": categorical_keyline_color(color), "marker_size_pt": UNIFIED_MARKER_SIZE_PT,
+                          "marker_color": color, "marker_size_pt": UNIFIED_MARKER_SIZE_PT,
                           "marker_thin_factor": 1}})
             if n >= 2:
                 marks.append({"id": f"boxplot:{i}", "type": "boxplot", "position": center,
@@ -131,7 +132,7 @@ def _vectors(workbooks: tuple["CuratedMechanicalWorkbook", ...], figure_id: str)
 
 
 def _width(count: int, summary: bool) -> float:
-    return (60. if count <= 4 else 120. if count <= 8 else 180.) if summary else (60. if count <= 4 else 120.)
+    return (60. if count <= 4 else 120. if count <= 7 else 180.) if summary else (60. if count <= 4 else 120.)
 
 
 def _figure(figure_id: str, layers: list[dict[str, Any]], datasets: dict[str, Any]) -> dict[str, Any]:
@@ -146,12 +147,19 @@ def _figure(figure_id: str, layers: list[dict[str, Any]], datasets: dict[str, An
         categorical = summary and dim == "x"
         if categorical:
             bounds, ticks = [.5, len(layers)+.5], list(range(1, len(layers)+1))
+        elif summary:
+            limits = compute_axis_limits((column,), kind="line")
+            assert limits.y_tick_policy is not None
+            bounds, ticks = list(limits.ylim), list(limits.y_tick_policy.major_ticks)
         else:
-            bounds, ticks, _, _ = ordinary_axis(dim, {"quantity": quantity, "scale": "linear"}, unit, column)
+            axis_values = compact_mechanical_axis(column, padding_fraction=TENSILE_AXIS_PADDING_FRACTION)
+            assert axis_values is not None
+            low, high, ticks_raw = axis_values
+            bounds, ticks = [low, high], list(ticks_raw)
         scales.append({"id": f"scale:{dim}", "dimension": dim, "quantity": quantity, "unit": unit, "domain": bounds,
                        "transform": "linear", "direction": "ascending"})
         axes.append({"id": f"axis:{dim}", "scale_id": f"scale:{dim}", "side": "bottom" if dim == "x" else "left",
-                     "label": label, "visible": True, "label_visible": not categorical, "ticks": ticks,
+                     "label": label, "visible": True, "label_visible": True, "ticks": ticks,
                      "style": {}, **({"tick_labels": [layer["label"] for layer in layers]} if categorical else {})})
     return {"kind": "sciplot_figure_spec", "schema_version": 2, "id": "figure:main", "rendering_contract": writer_binding(),
             "scales": scales, "views": [{"id": "view:main", "panel_label": None, "style": {}, "axes": axes, "layers": layers}],
