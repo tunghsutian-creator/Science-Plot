@@ -125,8 +125,7 @@ def test_semantic_lifecycle_cli_rpc_mcp_undo_restart_and_cold_export(tmp_path):
             assert "normalized_command" not in recovered
             assert {key: recovered[key] for key in original_command} == original_command
             assert source.read_bytes() == original_source
-            report = REPO_ROOT / ".tmp_verify/core-lifecycle/public-native-lifecycle.json"
-            report.parent.mkdir(parents=True, exist_ok=True)
+            report = tmp_path / "public-native-lifecycle.json"
             report.write_text(json.dumps({"status": "passed", "plot": str(root), "revision": 2,
                 "clients": ["CLI create", "RPC patch", "official MCP rollback/decide", "CLI export after daemon restart"],
                 "scientific_hash": rebuilt["scientific_hash"], "native_state_equal": True,
@@ -135,8 +134,7 @@ def test_semantic_lifecycle_cli_rpc_mcp_undo_restart_and_cold_export(tmp_path):
         finally:
             log = endpoint.with_suffix(endpoint.suffix + ".log")
             if log.is_file():
-                destination = REPO_ROOT / ".tmp_verify/core-lifecycle/native-engine.log"
-                destination.parent.mkdir(parents=True, exist_ok=True)
+                destination = tmp_path / "native-engine.log"
                 destination.write_bytes(log.read_bytes())
             if owned_pid is None and endpoint.exists():
                 owned_pid = read_owner(endpoint)["pid"]

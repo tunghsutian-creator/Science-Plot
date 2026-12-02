@@ -522,7 +522,11 @@ def test_known_generic_rule_reaches_real_generic_renderer(
     )
 
     assert result["template"] == template
-    assert all(Path(path).is_file() for path in result["outputs"])
+    assert len(result["outputs"]) == 1
+    export = Path(result["outputs"][0])
+    assert export.suffix == ".pdf"
+    with export.open("rb") as handle:
+        assert handle.read(5) == b"%PDF-"
     assert result["terminal_render_requests"][0]["rule_id"] == rule_id
 
 
