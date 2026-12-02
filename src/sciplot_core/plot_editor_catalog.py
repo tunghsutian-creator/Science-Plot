@@ -22,6 +22,13 @@ class CatalogDialog(QtWidgets.QDialog):
         self.figures = QtWidgets.QListWidget()
         self.figures.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.ExtendedSelection)
         layout.addWidget(self.figures)
+        self.fork = QtWidgets.QPushButton("将所选图另存为项目…")
+        self.fork.clicked.connect(self._fork_selected)
+        self.feedback = QtWidgets.QLabel()
+        self.feedback.setWordWrap(True)
+        self.feedback.setTextFormat(QtCore.Qt.TextFormat.PlainText)
+        layout.addWidget(self.fork)
+        layout.addWidget(self.feedback)
         for row in record["items"]:
             item = QtWidgets.QListWidgetItem()
             item.setData(QtCore.Qt.ItemDataRole.UserRole, row)
@@ -47,6 +54,24 @@ class CatalogDialog(QtWidgets.QDialog):
         self.name.textEdited.connect(self._edit_name)
         self._selected()
 
+    def _saveable_selection(self) -> bool:
+        return bool(self.selected_plot_ids()) and self._items() == [
+            {key: row[key] for key in ("plot_id", "name")} for row in self.record["items"]]
+
+    def _fork_selected(self) -> None:
+        from sciplot_core.plot_editor_fork import save_selected_project
+
+        if not self._saveable_selection():
+            return
+        try:
+            result = save_selected_project(self, self.path, project_id=self.record["project_id"],
+                                           generation=self.record["generation"], plot_ids=self.selected_plot_ids())
+        except (ValueError, OSError, RuntimeError) as error:
+            self.feedback.setText(str(error))
+            return
+        if result is not None:
+            self.feedback.setText(f"已另存 {result['figures']} 张图：{result['path']}")
+
     @staticmethod
     def _display(item: QtWidgets.QListWidgetItem, row: dict[str, Any]) -> None:
         item.setText(f'{row["name"] or row["label"]}   [{row["figure_id"]}]')
@@ -54,6 +79,7 @@ class CatalogDialog(QtWidgets.QDialog):
     def _selected(self) -> None:
         selected = self.figures.selectedItems()
         one = len(selected) == 1
+        self.fork.setEnabled(self._saveable_selection())
         self.name.setEnabled(one)
         with QtCore.QSignalBlocker(self.name):
             self.name.setText((selected[0].data(QtCore.Qt.ItemDataRole.UserRole)["name"] or "") if one else "")
@@ -66,6 +92,7 @@ class CatalogDialog(QtWidgets.QDialog):
             row["name"] = text.strip() or None
             item.setData(QtCore.Qt.ItemDataRole.UserRole, row)
             self._display(item, row)
+            self.fork.setEnabled(self._saveable_selection())
 
     def _move(self, offset: int) -> None:
         selected = self.figures.selectedItems()
@@ -85,10 +112,13 @@ class CatalogDialog(QtWidgets.QDialog):
         indexes = sorted(self.figures.row(item) for item in self.figures.selectedItems())
         return [self.figures.item(i).data(QtCore.Qt.ItemDataRole.UserRole)["plot_id"] for i in indexes]
 
+    def _items(self) -> list[dict[str, Any]]:
+        return [{key: row[key] for key in ("plot_id", "name")} for row in self._rows()]
+
     def request(self) -> dict[str, Any]:
         return {"expected_project_id": self.record["project_id"], "expected_generation": self.record["generation"],
                 "idempotency_key": uuid4().hex,
-                "items": [{key: row[key] for key in ("plot_id", "name")} for row in self._rows()]}
+                "items": self._items()}
 
 
 def catalog_button(parent: QtWidgets.QWidget, path: Path, status: QtWidgets.QLabel,
