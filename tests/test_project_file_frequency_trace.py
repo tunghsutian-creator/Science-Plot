@@ -150,5 +150,6 @@ def test_standard_frequency_curves_keep_offline_contributors_for_each_metric_and
                                 "expected_project_id": original["project_id"], "expected_revision": original["revision_token"]}})
             assert exact == historic
 
-    anyio.run(sealed_mcp)
+    with capsys.disabled():
+        anyio.run(sealed_mcp)
     assert (file_sha256(relocated), relocated.stat().st_ino) == fence
