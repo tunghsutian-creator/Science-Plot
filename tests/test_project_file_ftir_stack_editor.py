@@ -136,14 +136,14 @@ def test_native_ftir_stack_workbench_review_style_history_and_publish(tmp_path, 
     def edit_stack(draft):
         assert isinstance(draft, ArchivePresentationDraft) and not draft.review.isEnabled()
         draft.target.setCurrentIndex(draft.target.findData(observed["layer"]))
-        for prop, value in (("style.line.color", "#187B59"), ("style.line.width_pt", "2.1")):
+        for prop, value in (("style.line.color", "#187b59"), ("style.line.width_pt", "2.1")):
             index = draft.prop.findData(prop)
             assert index >= 0
             draft.prop.setCurrentIndex(index)
             draft.value.setText(value)
             click(draft.add_edit)
         for answer in (False, True):
-            schedule(lambda modal, decision=answer: confirm(modal, "核对当前图的修改", decision, "#187B59", "2.1"))
+            schedule(lambda modal, decision=answer: confirm(modal, "核对当前图的修改", decision, "#187b59", "2.1"))
             click(draft.review)
             assert not errors and (not answer or not draft.isVisible()), (errors, draft.message.text())
             if not answer:
@@ -193,7 +193,7 @@ def test_native_ftir_stack_workbench_review_style_history_and_publish(tmp_path, 
         r1 = editor.summary["revision_token"].to_payload()
         assert r1["revision"] == 1 and r1["scientific_hash"] == r0["scientific_hash"]
         native = editor.viewer.document
-        assert native.resolveSettingPath(None, mark + "/PlotLine/color").get() == "#187B59"
+        assert native.resolveSettingPath(None, mark + "/PlotLine/color").get() == "#187b59"
         assert native.resolveSettingPath(None, mark + "/PlotLine/width").get() == "2.1pt"
         assert native.resolveSettingPath(None, other + "/PlotLine/color").get() == original_other
         pristine = archive.read_bytes()
@@ -308,7 +308,7 @@ def test_native_ftir_stack_workbench_review_style_history_and_publish(tmp_path, 
     moved = isolated / vsz.name
     moved.write_bytes(vsz.read_bytes())
     with loaded_native_document(moved) as document:
-        assert document.resolveSettingPath(None, mark + "/PlotLine/color").get() == "#187B59"
+        assert document.resolveSettingPath(None, mark + "/PlotLine/color").get() == "#187b59"
         assert document.resolveSettingPath(None, mark + "/PlotLine/width").get() == "2.1pt"
     historical_rows, historical_pdf = evidence(historical["exports"])
     assert [tuple(row[key] for key in ("raw_value", "mapped_value", "plotted_value")) for row in current_rows] == [
