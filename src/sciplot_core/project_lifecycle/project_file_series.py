@@ -208,12 +208,19 @@ def add_project_file_series(path: Path, request: dict[str, Any], *, repository: 
 
         return correct_shared_source(path, request, repository=repository, capabilities=capabilities,
                                      backend=backend, decide=decide, apply_private=apply_private_source_patch)
+    if "review_id" in request:
+        from .project_file_correction_review import use_correction_review
+
+        return use_correction_review(path, request, append=True, verify_source=verify_series_source)
+    grouped = "curves" in request
     if "source" in request:
         request = {**request, "source": str(canonical_path(Path(request["source"])))}
     elif "source_sha256" in request and request["source_sha256"] != request["archived_source"]["sha256"]:
         raise EngineError("project_file_series_plan_changed", "Plan again for this exact saved original version.")
     with project_file_figure(path, request["plot_id"], exact_plot_id=True) as (session, opened_owner, before):
         root = opened_owner.attachment.root
+        if grouped and request["expected_project_id"] != session.project_id:
+            raise EngineError("project_file_identity_conflict", "Open the exact project selected for this source review.")
         apply = request["mode"] == "apply"
         if apply:
             plan_id = _identity(request, session.project_id, request["source_sha256"])
@@ -223,7 +230,8 @@ def add_project_file_series(path: Path, request: dict[str, Any], *, repository: 
             if published is not None:
                 return _result("already_saved", session, published, session.opened_generation, replace=replace, saved=True)
         if (before["revision"] != request["base_revision"]
-                or session.opened_generation != request["expected_generation"]):
+                or session.opened_generation != request["expected_generation"]
+                or grouped and RevisionToken.of(before).to_payload() != request["expected_revision"]):
             raise EngineError("project_file_series_revision_conflict", "Reopen the exact figure and plan against its current revision and project generation.",
                               action="inspect_project_file", current_revision=before["revision"],
                               current_generation=session.opened_generation)
@@ -237,6 +245,16 @@ def add_project_file_series(path: Path, request: dict[str, Any], *, repository: 
                 with owner.lease(root), _series_source(session, owner, request) as (literal, sealed):
                     patch, plan_id, sha, selection = _patch(request, before, root, session.project_id, literal, sealed)
                 originals = {(str(literal), sha): sealed} if sealed is not None else None
+                if grouped:
+                    from .project_file_correction_inputs import ReplacementSource
+                    from .project_file_correction_review import stage_correction_review
+
+                    common = _result("needs_review", session, before, session.opened_generation,
+                                     replace=False, saved=False, source_sha256=sha,
+                                     before_revision=RevisionToken.of(before).to_payload())
+                    return stage_correction_review(session, request, common, [(opened_owner, before, patch, None)],
+                        ReplacementSource(literal, sealed or literal, sha, sealed is not None), repository, capabilities,
+                        append=True, backend=backend, decide=decide, apply_private=apply_private_source_patch)
                 if not apply:
                     with scientific_sources(owner, patch, sealed=originals), owner.lease(root):
                         _, diff, _, _ = prepare_current_update(root, before, patch)
