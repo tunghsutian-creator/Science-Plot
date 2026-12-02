@@ -98,6 +98,7 @@ PROJECT_INTEGRITY_OWNERS = (
                 "src/sciplot_core/materials_rules/curve_extrema_metrics.py",
                 "src/sciplot_core/materials_rules/curve_peak_metrics.py",
                 "src/sciplot_core/materials_rules/mechanical_metrics.py",
+                "src/sciplot_core/materials_rules/stress_relaxation_metrics.py",
                 "src/sciplot_core/materials_rules/mechanical_rules.py",
                 "src/sciplot_core/semantic_sources/mechanical_fact_derivation.py",
                 "src/sciplot_core/semantic_sources/mechanical_fact_models.py",
@@ -113,10 +114,12 @@ PROJECT_INTEGRITY_OWNERS = (
                 "tests/test_mechanical_facts_flow_native.py",
                 "tests/test_mechanical_task_options.py",
                 "tests/test_analysis_metric_observation.py",
+                "tests/test_stress_relaxation_metrics.py",
             }
         ),
         pytest_targets=(
             "tests/test_mechanical_source_facts.py",
+            "tests/test_stress_relaxation_metrics.py",
             "tests/test_mechanical_figure_plan_activation.py",
             "tests/test_mechanical_facts_flow.py",
             "tests/test_mechanical_facts_flow_native.py",
