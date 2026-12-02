@@ -416,7 +416,7 @@ class SourceWorkbench(QtWidgets.QDialog):
 
 def source_workbench_button(parent: QtWidgets.QWidget, path: Path, status: QtWidgets.QLabel,
                             available: Callable[[], str | None], saved: Callable[[dict[str, Any]], None],
-                            pending: SavePending, service: PlotService) -> QtWidgets.QPushButton:
+                            pending: SavePending, service: PlotService, refresh: Callable[[], None]) -> QtWidgets.QPushButton:
     def start() -> None:
         project = available()
         if project is None:
@@ -428,6 +428,8 @@ def source_workbench_button(parent: QtWidgets.QWidget, path: Path, status: QtWid
             receipt = dialog.receipt or dialog.capture_receipt
             if receipt is not None:
                 saved(receipt)
+            else:
+                refresh()
         finally:
             dialog.deleteLater()
     return _button("项目原始数据…", start)

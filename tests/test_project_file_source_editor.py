@@ -490,7 +490,7 @@ def test_existing_editor_reviews_exact_old_source_and_daily_approves_same_ticket
                            if button.text() == "项目原始数据…"]
         window.label.setModified(True)
         action.trigger()
-        assert "未确认" in window.status.text() and archive.read_bytes() == original_version
+        assert "草稿" in window.status.text() and archive.read_bytes() == original_version
         window.label.setModified(False)
         schedule(choose_history)
         action.trigger()

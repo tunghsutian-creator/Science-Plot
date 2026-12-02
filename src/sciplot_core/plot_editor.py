@@ -79,7 +79,8 @@ class PlotEditor(QtWidgets.QMainWindow):
                     self.refresh_on_reopen, lambda: self._source_project() is not None)
                 self.body_layout.addWidget(self.pages_button)
                 self.body_layout.addWidget(source_workbench_button(
-                    self, plot, self.status, self._source_project, self._archive_saved, self._show_archive_unconfirmed, service))
+                    self, plot, self.status, self._source_project, self._archive_saved, self._show_archive_unconfirmed,
+                    service, self.refresh_on_reopen))
                 self.body_layout.addWidget(catalog_button(
                     self, plot, self.status, self._source_project,
                     self.refresh_on_reopen, self._show_archive_unconfirmed))
