@@ -71,3 +71,112 @@ def test_dma_managed_composes_canonical_pressure_steps_without_clipping_observat
         compiler.close()
         service.close()
     assert source.read_bytes() == original
+
+
+@pytest.mark.comprehensive
+@pytest.mark.parametrize(("samples", "count"), [(2, 13), (10, 501)])
+def test_measured_dma_resolves_original_pairs_and_paints_native_gaps(tmp_path, samples, count):
+    from contextlib import closing
+    import csv
+
+    import numpy as np
+    from PIL import Image
+    import pymupdf
+
+    from sciplot_core.plot_backends.managed import ManagedVeuszCompiler
+    from sciplot_core.plot_engine.service import PlotService
+    from sciplot_core.plot_engine.storage import load_head, read
+    from sciplot_core.task_semantic_creation import build_managed_request
+    from sciplot_core.task_semantic_plan import prepare_plan
+    from sciplot_core.veusz_worker.document_edit import loaded_native_document
+
+    input_file = tmp_path / "Thermal observations.csv"
+    names = ["00", "0", *(f"Specimen {index}" for index in range(2, samples))]
+    rows = []
+    gap = count // 3
+    with input_file.open("w", newline="") as handle:
+        output = csv.writer(handle)
+        output.writerow([header for name, i in zip(names, range(samples), strict=True)
+                         for header in (("Measured Temperature (K)" if i % 2 == 0 else "Temperature (°C)"),
+                                        name + (" Storage Modulus (kPa)" if i % 2 == 0 else " Storage Modulus (GPa)"))])
+        for i in range(count):
+            values = []
+            for j in range(samples):
+                temp = (i if i != gap + 1 else i - 2) / 8
+                value = 0. if i == 0 else -3.611 if i == count - 2 else 20. / (1 + i + j)
+                values.extend((temp + 273.15 if j % 2 == 0 else temp,
+                               None if (i, j) == (gap, 0) else value if j % 2 == 0 else value * 1e-6))
+            rows.append(values)
+            output.writerow(values)
+    raw = input_file.read_bytes()
+    intent = {"rule_id": "dma_temperature_sweep", "x": {"quantity": "temperature"},
+              "y": {"quantity": "storage_modulus"}}
+    plan = prepare_plan([input_file], intent)
+    assert plan["decisions"] == []
+    assert [block["sample"] for block in plan["selection"]["available"]] == names
+    assert plan["selection"]["available"][0]["dma_temperature_measurement"] == {
+        "sample_position": "dma-temperature:0:0:1", "physical_row_count": count,
+        "finite_pair_count": count - 1, "missing_pair_count": 1,
+        "original_x_unit": "K", "original_y_unit": "kPa",
+    }
+    for index, choice in enumerate(plan["resolved_bindings"]):
+        xy = choice["coordinates"]
+        assert [xy[role]["column_index"] for role in ("x", "y")] == [index * 2, index * 2 + 1]
+        assert [xy[role]["unit"] for role in ("x", "y")] == ["°C", "MPa"]
+    managed = build_managed_request({"request": {"intent": intent}, "semantic_plan": plan,
+                                     "semantic_choices": {}, "intent_revision": 1, "task_dir": str(tmp_path / "task")})
+    compiler = ManagedVeuszCompiler(warm=False)
+    try:
+        with closing(PlotService()) as service:
+            result = service.create(managed)
+        assert result["ready_to_use"], result
+        head = load_head(Path(result["plot"]))
+        ir = read(Path(head["binding"]["ir_path"]))
+        layers = ir["views"][0]["layers"]
+        assert [layer["label"] for layer in layers] == names
+        for index, layer in enumerate(layers):
+            xy = ir["datasets"][layer["dataset_id"]]["columns"]
+            expect_x = [row[index * 2] - 273.15 if index % 2 == 0 else row[index * 2] for row in rows]
+            expect_y = [None if row[index * 2 + 1] is None else
+                        (row[index * 2 + 1] * (1000. if index % 2 == 0 else 1e9)) * 1e-6 for row in rows]
+            assert xy["x"]["values"] == expect_x
+            assert xy["y"]["values"] == expect_y
+        first = ir["datasets"][layers[0]["dataset_id"]]["columns"]
+        vec = Path(head["binding"]["document"])
+        assert compiler._require_exact(ir, vec)["scientific_audit"]["status"] == "passed"
+        with loaded_native_document(vec) as native:
+            # Verify the real editable VSZ has the full measured first curve,
+            # including native NaN at the exact missing observation.
+            y = np.array([np.nan if value is None else value for value in first["y"]["values"]])
+            datasets = [value.data for value in native.data.values()
+                        if getattr(value, "datatype", None) == "numeric"]
+            assert any(np.array_equal(dataset, y, equal_nan=True) for dataset in datasets)
+        files = {item["format"]: Path(item["path"]) for item in result["exports"]}
+        with pymupdf.open(files["pdf"]) as pdf:
+            page = pdf[0]
+            assert page.get_drawings() and not page.get_images()
+            assert "MPa" in page.get_text() and "°C" in page.get_text()
+        with Image.open(files["tiff_300"]) as raster:
+            assert raster.info["dpi"] == pytest.approx((300., 300.))
+    finally:
+        compiler.close()
+    assert input_file.read_bytes() == raw
+
+
+def test_dma_plan_does_not_allow_a_caller_to_override_physical_quantity_or_pair(tmp_path):
+    from sciplot_core.source_inspection.input_errors import SourceInputError
+    from sciplot_core.task_errors import TaskControlError
+    from sciplot_core.task_semantic_plan import prepare_plan, prepare_verified_curve_plan
+
+    source = tmp_path / "Exact bad rate.csv"
+    header = "Temperature Ramp Rate (K)"
+    source.write_text(header + ",00 Storage Modulus (kPa)\n273.15,1000\n283.15,900\n")
+    intent = {"rule_id": "dma_temperature_sweep", "x": {"quantity": "temperature", "unit": "°C", "header": header},
+              "y": {"quantity": "storage_modulus", "unit": "MPa"}}
+    with pytest.raises(SourceInputError, match="needs measured absolute Temperature"):
+        prepare_plan([source], intent)
+    source.write_text("Temperature (K),00 Storage Modulus (kPa),Temperature (°C),0 Storage Modulus (GPa)\n"
+                      "273.15,1000,0,.001\n283.15,900,10,.0009\n")
+    intent["x"].pop("header")
+    with pytest.raises(TaskControlError):
+        prepare_verified_curve_plan(source, intent, pairs=[{"x": 2, "y": 1}, {"x": 0, "y": 3}])

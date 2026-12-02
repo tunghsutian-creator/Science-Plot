@@ -83,8 +83,10 @@ def _build_veusz_series_spec(
         ),
         "x_name": item.x_name,
         "y_name": item.y_name,
-        "x_values": list(item.x_values),
-        "y_values": list(item.y_values),
+        # The native numeric reader accepts the explicit missing-data token;
+        # avoid emitting non-JSON bare NaN when an original curve has a gap.
+        "x_values": ["nan" if isnan(value) else value for value in item.x_values],
+        "y_values": ["nan" if isnan(value) else value for value in item.y_values],
         # The in-memory float placeholder means undefined singleton SD,
         # not a measured zero. Keep it as JSON null only for this overlay.
         "error_values": (

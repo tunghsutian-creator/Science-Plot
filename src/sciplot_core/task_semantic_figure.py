@@ -274,6 +274,11 @@ def _compose(state: dict[str, Any], records: list[dict[str, Any]], sources: list
         layer(record, index)
     if "secondary_y" in intent:
         layer(next(record for record in records if record["source_id"] == temperature_source), len(records), temperature=True)
+    legend_columns = 1
+    if state["semantic_plan"]["resolved_rule_id"] == "dma_temperature_sweep":
+        from sciplot_core.studio_render.legend_visibility import _legend_columns
+
+        legend_columns = _legend_columns(series_count=len(layers))
     figure: dict[str, Any] = {"domain_semantics": CURRENT_VIEW_V2 if relative_constant_span else CURRENT_VIEW_V1, "axis_layout_policy": "decorated_secondary_sides_v1", "kind": "sciplot_figure_spec", "schema_version": 2, "id": "figure:main", "scales": scales,
               "views": [{"id": "view:main", "panel_label": None, "style": {}, "axes": axes, "layers": layers, **({"display_stack": raw_plan["display_stack"]} if "display_stack" in raw_plan else {})}],
               "composition": {"kind": "single", "rows": 1, "columns": 1,
@@ -281,7 +286,7 @@ def _compose(state: dict[str, Any], records: list[dict[str, Any]], sources: list
                   "column_weights": [1], "row_weights": [1], "resolve": []},
               "layout": {}, "theme": {"project": {}, "figure": {}},
               "guides": [{"id": "guide:legend", "type": "legend", "scope": "view", "view_id": "view:main",
-                  "layer_ids": [], "order": [], "labels": {}, "visible": "display_stack" not in raw_plan, "location": "bottom-right" if "secondary_y" in intent else "inside-best", "columns": 1, "style": {}}],
+                  "layer_ids": [], "order": [], "labels": {}, "visible": "display_stack" not in raw_plan, "location": "bottom-right" if "secondary_y" in intent else "inside-best", "columns": legend_columns, "style": {}}],
               "annotations": []}
     template = "semantic-task-v1"
     key = "task:" + canonical_json_sha256([state["task_dir"], state["intent_revision"]])
