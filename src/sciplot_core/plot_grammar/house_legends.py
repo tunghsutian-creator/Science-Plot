@@ -2,19 +2,24 @@
 from typing import Any
 
 from sciplot_core.plot_document.errors import fail
+from sciplot_core.plot_layout import resolve_guides
+from sciplot_core.rendering_contract import contract_value
 from sciplot_core.style_values import marker_transparency
 
 from .domain_values import CURRENT_VIEW_V2
 from .house import StyleResolver, require_legacy_semantics
-from .mark_geometry import Geometry, Point, layer_geometry
+from .mark_geometry import (
+    Geometry, Point, band_appearance, error_caps, fraction, geometry_intersects_box, layer_geometry, visible_mark,
+)
 
 
 def resolve_house_legends(spec: dict[str, Any], guides: list[dict[str, Any]], datasets: dict[str, Any],
-                          layout: dict[str, Any], resolver: StyleResolver, geometry: dict[str, list[Geometry]]) -> None:
+                          layout: dict[str, Any], resolver: StyleResolver, geometry: dict[str, list[Geometry]],
+                          resolved_views: list[dict[str, Any]]) -> None:
     if not resolver.current:
         require_legacy_semantics(spec["rendering_contract"])
 
-    views = {view["id"]: view for view in spec["views"]}
+    views = {view["id"]: view for view in resolved_views}
     scales = {scale["id"]: scale for scale in spec["scales"]}
     for guide in guides:
         if guide["scope"] != "view":
@@ -26,6 +31,15 @@ def resolve_house_legends(spec: dict[str, Any], guides: list[dict[str, Any]], da
             if not selected:
                 guide["location"] = "bottom-right"
                 continue
+            current = resolver.current and spec.get("domain_semantics") == CURRENT_VIEW_V2
+            if current and any(mark["type"] in {"band", "errorbar"} for entry in guide["entries"] for mark in entry["marks"]):
+                # Non-metric-flow uncertainty legends have exact solved
+                # rectangles. Compare those bounds with the drawing, not a
+                # collapsed left-axis centerline or an estimated second box.
+                guide["location"] = _uncertainty_corner(guide, view, scales, layout, geometry)
+                resolver.trace[f"{guide['id']}:inside_best"] = {"geometry_policy": "uncertainty_paths_v1",
+                    "rendering_contract": resolver.binding}
+                continue
             if any((layer["x_scale"], layer["y_scale"]) != (selected[0]["x_scale"], selected[0]["y_scale"])
                    for layer in selected):
                 fail("figure_legend_auto_scale_conflict", "Inside-best requires one scale pair; provide a corner for multiple scales.",
@@ -36,7 +50,7 @@ def resolve_house_legends(spec: dict[str, Any], guides: list[dict[str, Any]], da
                 options.update({dimension + "_min": scale["domain"][0], dimension + "_max": scale["domain"][1],
                                 dimension + "scale": scale["transform"], "reverse_" + dimension: scale["direction"] == "descending"})
             paths = None
-            if resolver.current and spec.get("domain_semantics") == CURRENT_VIEW_V2 and all(
+            if current and all(
                 mark["type"] in {"line", "point"} for layer in selected for mark in layer["marks"]
             ):
                 # Layout shares the exact line runs and point anchors already
@@ -62,6 +76,35 @@ def resolve_house_legends(spec: dict[str, Any], guides: list[dict[str, Any]], da
                for entry in guide["entries"]):
             guide["text_layout"] = "legend-metric-flow"
 
+
+def _uncertainty_corner(guide: dict[str, Any], view: dict[str, Any], scales: dict[str, Any],
+                        layout: dict[str, Any], geometry: dict[str, list[Geometry]]) -> str:
+    px, py, width, height = next(panel["plot_mm"] for panel in layout["panels"] if panel["view_id"] == view["id"])
+    occupied: list[Geometry] = []
+    for layer in view["layers"]:
+        if not layer.get("visible", True):
+            continue
+        marks = {mark["id"]: mark for mark in layer["marks"] if mark["type"] in {"line", "point", "errorbar", "band"}
+                 and visible_mark(mark["type"], mark["style"])}
+        x_scale, y_scale = scales[layer["x_scale"]], scales[layer["y_scale"]]
+        for item in geometry[layer["id"]]:
+            mark = marks.get(item.mark_id)
+            if mark is None or (mark["type"] == "point" and item.run_index % mark["style"]["marker_thin_factor"]):
+                continue
+            points = tuple((fraction(x, x_scale), fraction(y, y_scale)) for x, y in item.points)
+            occupied.append(band_appearance(points, mark) if mark["type"] == "band" else Geometry(item.kind, points))
+            if mark["type"] == "errorbar":
+                occupied.extend(Geometry("path", cap) for cap in error_caps(points, mark["style"]["cap_width_pt"], width))
+
+    def overlap(location: str) -> int:
+        candidate, = resolve_guides(layout, [{**guide, "location": location}])
+        x, y, w, h = candidate["rect_mm"]
+        box = [(x - px) / width, 1 - (y + h - py) / height, (x + w - px) / width, 1 - (y - py) / height]
+        return sum(geometry_intersects_box(item, box) for item in occupied)
+
+    return min(("top-right", "bottom-right", "top-left", "bottom-left"), key=overlap)
+
+
 def _legend_paths(entry: dict[str, Any], geometry: list[Geometry]) -> list[tuple[Point, ...]]:
     marker_strides = {mark["id"]: mark["style"]["marker_thin_factor"]
                       for mark in entry["marks"] if mark["type"] == "point"
@@ -74,7 +117,6 @@ def _legend_paths(entry: dict[str, Any], geometry: list[Geometry]) -> list[tuple
 def _placement(curves: list[tuple[str, list[Point]]], options: dict[str, Any],
                resolver: StyleResolver, *, paths: list[tuple[Point, ...]] | None) -> tuple[dict[str, Any], list[float]]:
     if resolver.current:
-        from sciplot_core.rendering_contract import contract_value
         from sciplot_core.rendering_contract.current_inside_best import (
             anchor_fraction, inside_best_geometry, score_inside_best,
         )

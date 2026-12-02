@@ -8,7 +8,8 @@ from weakref import ref
 
 from sciplot_core.plot_backends.figure_marks import coordinates, fraction
 from sciplot_core.plot_backends.figure_plan import drawing_plan
-from sciplot_core.plot_grammar.mark_geometry import mark_data_geometry
+from sciplot_core.plot_grammar.mark_geometry import Geometry, Point, band_appearance, mark_data_geometry, visible_mark
+from sciplot_core.rendering_contract.registry import CURRENT_HOUSE_CONTRACT_ID
 
 
 def native_publication_qa(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
@@ -63,23 +64,59 @@ def native_publication_qa(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
     expected_ids = sorted({node["semantic_id"] for node in nodes if node["type"] in {"label", "axis", "key", "colorbar"} and "semantic_id" in node})
     scales = {scale["id"]: scale for scale in ir["scales"]}
     points = []
+    panels = {panel["view_id"]: panel for panel in ir["layout"].get("panels", ())}
+    uncertainty: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {}
+    current = ir.get("rendering_contract", {}).get("contract_id") == CURRENT_HOUSE_CONTRACT_ID
     for view in ir["views"]:
-        panel = next(p for p in ir["layout"]["panels"] if p["view_id"] == view["id"])
+        panel = panels[view["id"]]
         x0, y0, width, height = panel["plot_mm"]
         for layer in view["layers"]:
             if not layer.get("visible", True):
                 continue
-            vertices = _displayed_vertices(ir, layer)
-            for x, y in vertices:
+            marks = [mark for mark in layer["marks"] if mark["type"] in {"band", "errorbar"}] if current else []
+            if marks:
+                uncertainty.update({mark["id"]: (layer, mark) for mark in marks if visible_mark(mark["type"], mark["style"])})
+                if all(mark["type"] in {"band", "errorbar"} for mark in layer["marks"]):
+                    continue  # A center channel is not a drawn point by itself.
+            for x, y in _displayed_vertices(ir, layer):
                 if x is not None and y is not None:
                     points.append({"view_id": view["id"], "x_mm": x0 + fraction(x, scales[layer["x_scale"]]) * width,
                                    "y_mm": y0 + (1 - fraction(y, scales[layer["y_scale"]])) * height})
-    result: dict[str, Any] = check(ir["layout"], observations, expected_text_ids=expected_ids, data_points=points)
+    geometry = _native_uncertainty_geometry(nodes, scales, panels, uncertainty)
+    result: dict[str, Any] = check(ir["layout"], observations, expected_text_ids=expected_ids, data_points=points,
+                                   **({"data_geometry": geometry} if geometry else {}))
     result["observations"] = observations
     result["renderer"] = "veusz.native-text-bounds"
     result["dpi"] = dpi
     return result
 
+
+def _native_uncertainty_geometry(nodes: list[dict[str, Any]], scales: dict[str, Any], panels: dict[str, Any],
+                                 uncertainty: dict[str, tuple[dict[str, Any], dict[str, Any]]]) -> dict[str, list[Geometry]]:
+    """Use the actual lowered native operands, including cap scale and width."""
+    result: dict[str, list[Geometry]] = {}
+    for node in nodes if uncertainty else ():
+        identity = node.get("semantic_id")
+        if identity not in uncertainty:
+            continue
+        layer, mark = uncertainty[identity]
+        view = node["view_id"]
+        px, py, width, height = panels[view]["plot_mm"]
+        settings = node["settings"]
+        points: tuple[Point, ...]
+        if mark["type"] == "errorbar":
+            kind = "path"
+            points = ((settings["xPos"][0], settings["yPos"][0]), (settings["xPos2"][0], settings["yPos2"][0]))
+        else:
+            kind = "polygon"
+            points = tuple(zip(settings["xPos"], settings["yPos"], strict=True))
+        if settings["positioning"] == "axes":
+            x_scale, y_scale = scales[layer["x_scale"]], scales[layer["y_scale"]]
+            points = tuple((fraction(x, x_scale), fraction(y, y_scale)) for x, y in points)
+        physical = tuple((px + x * width, py + (1 - y) * height) for x, y in points)
+        result.setdefault(view, []).append(
+            band_appearance(physical, mark) if kind == "polygon" else Geometry(kind, physical, identity))
+    return result
 
 def _displayed_vertices(ir: dict[str, Any], layer: dict[str, Any]) -> Iterator[tuple[Any, Any]]:
     """Text collision checks consume the exact line arrays used by native lowering."""

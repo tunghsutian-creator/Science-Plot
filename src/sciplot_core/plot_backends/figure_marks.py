@@ -1,11 +1,10 @@
 """Generic resolved mark lowering; scientific names never select native behavior."""
 
-from math import log10
 from typing import Any
 
 from sciplot_core.plot_backends.native_primitives import dataset_name, display_dataset_name, native_name, number_unit, _text
 from sciplot_core.style_values import marker_transparency, normalize_line_style
-from sciplot_core.plot_grammar.mark_geometry import data_coordinates, mark_data_geometry
+from sciplot_core.plot_grammar.mark_geometry import data_coordinates, error_caps, fraction as fraction, mark_data_geometry
 
 
 def graph_path(view_id: str) -> str:
@@ -18,14 +17,6 @@ def scale_name(scale_id: str) -> str:
 
 def mark_path(view_id: str, layer_id: str, mark_id: str) -> str:
     return f"{graph_path(view_id)}/{native_name('mark', layer_id + '/' + mark_id)}"
-
-
-def fraction(value: float, scale: dict[str, Any]) -> float:
-    low, high = scale["domain"]
-    if scale["transform"] == "log":
-        value, low, high = log10(value), log10(low), log10(high)
-    result = (value - low) / (high - low)
-    return float(1 - result if scale["direction"] == "descending" else result)
 
 
 def coordinates(ir: dict[str, Any], layer: dict[str, Any]) -> dict[str, list[Any]]:
@@ -57,12 +48,10 @@ def mark_geometry(ir: dict[str, Any], view: dict[str, Any], layer: dict[str, Any
             (x, low), (_, high) = item.points
             result.append({"xPos": [x], "yPos": [low], "xPos2": [x], "yPos2": [high]})
             panel = next(p for p in ir["layout"]["panels"] if p["view_id"] == view["id"])
-            half_cap = mark["style"]["cap_width_pt"] * 25.4 / 72 / panel["plot_mm"][2] / 2
             fx = fraction(x, x_scale)
-            for end in (low, high):
-                fy = fraction(end, y_scale)
-                result.append({"positioning": "relative", "xPos": [fx - half_cap], "yPos": [fy],
-                               "xPos2": [fx + half_cap], "yPos2": [fy]})
+            endpoints = ((fx, fraction(low, y_scale)), (fx, fraction(high, y_scale)))
+            for (x1, y1), (x2, y2) in error_caps(endpoints, mark["style"]["cap_width_pt"], panel["plot_mm"][2]):
+                result.append({"positioning": "relative", "xPos": [x1], "yPos": [y1], "xPos2": [x2], "yPos2": [y2]})
         elif kind == "rule":
             x, y = item.points[0]
             if mark["orientation"] == "vertical":

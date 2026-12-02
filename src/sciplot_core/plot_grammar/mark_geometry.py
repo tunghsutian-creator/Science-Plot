@@ -8,7 +8,9 @@ from dataclasses import dataclass
 import math
 from typing import Any
 
+from sciplot_core.foundation.rectangle_geometry import clip_segment
 from sciplot_core.plot_transforms.display import interpolate_display
+from sciplot_core.style_values import marker_transparency
 
 Point = tuple[float, float]
 
@@ -32,6 +34,36 @@ def _runs(rows: Any) -> Iterator[list[Any]]:
             run.append(row)
     if run:
         yield run
+
+
+def fraction(value: float, scale: dict[str, Any]) -> float:
+    """Project through the actual axis, including right-axis ranges and reversal."""
+    low, high = scale["domain"]
+    if scale["transform"] == "log":
+        value, low, high = math.log10(value), math.log10(low), math.log10(high)
+    result = (value - low) / (high - low)
+    return float(1 - result if scale["direction"] == "descending" else result)
+
+
+def error_caps(points: tuple[Point, ...], cap_width_pt: float, plot_width_mm: float) -> tuple[tuple[Point, Point], ...]:
+    """The same normalized cap segments used by the native line primitive."""
+    half_cap = cap_width_pt * 25.4 / 72 / plot_width_mm / 2
+    return tuple(((x - half_cap, y), (x + half_cap, y)) for x, y in points)
+
+
+def band_appearance(points: tuple[Point, ...], mark: dict[str, Any]) -> Geometry:
+    if round((1 - mark["style"]["fill_opacity"]) * 100) < 100:
+        return Geometry("polygon", points, mark["id"])
+    return Geometry("path", (*points, points[0]), mark["id"])
+
+
+def visible_mark(kind: str, style: dict[str, Any]) -> bool:
+    """Ignore fully transparent drawings, not hidden original observations."""
+    if kind == "band":
+        return round((1 - style["fill_opacity"]) * 100) < 100 or style["border_width_pt"] > 0
+    if kind == "point":
+        return style["marker"] != "none" and marker_transparency(style["marker_opacity"]) < 100
+    return round((1 - style.get("line_opacity", 1)) * 100) < 100
 
 
 def data_coordinates(datasets: dict[str, dict[str, Any]], layer: dict[str, Any]) -> dict[str, list[Any]]:
@@ -58,14 +90,14 @@ def mark_data_geometry(data: dict[str, list[Any]], mark: dict[str, Any], *,
         for run in _runs(zip(data["x"], data["y_low"], data["y_high"], strict=True)):
             if len(run) >= 2:
                 result.append(Geometry("polygon", tuple((x, low) for x, low, _ in run)
-                                       + tuple((x, high) for x, _, high in reversed(run))))
+                                       + tuple((x, high) for x, _, high in reversed(run)), mark.get("id")))
     elif kind == "line":
         x, y = data["x"], data["y"]
         if display is None and "interpolation" in mark:
             display = interpolate_display(x, y, **mark["interpolation"])
         if display is not None:
             x, y = display["x"], display["y"]
-        result.extend(Geometry("path", tuple(run)) for run in _runs(zip(x, y, strict=True)) if len(run) >= 2)
+        result.extend(Geometry("path", tuple(run), mark.get("id")) for run in _runs(zip(x, y, strict=True)) if len(run) >= 2)
     else:
         run_index = 0
         for index, (x, y) in enumerate(zip(data["x"], data["y"], strict=True)):
@@ -78,7 +110,7 @@ def mark_data_geometry(data: dict[str, list[Any]], mark: dict[str, Any], *,
             elif kind == "errorbar":
                 low, high = data["y_low"][index], data["y_high"][index]
                 if low is not None and high is not None:
-                    result.append(Geometry("path", ((x, low), (x, high))))
+                    result.append(Geometry("path", ((x, low), (x, high)), mark.get("id")))
             elif kind == "rule":
                 result.append(Geometry(mark["orientation"], ((x, y),)))
             elif kind == "point":
@@ -104,28 +136,6 @@ def extent_values(geometry: list[Geometry], dimension: str) -> list[float]:
     return [point[index] for item in geometry if item.kind != spanning for point in item.points]
 
 
-def _inside(point: Point, window: tuple[float, float, float, float]) -> bool:
-    left, right, bottom, top = window
-    return left <= point[0] <= right and bottom <= point[1] <= top
-
-
-def _segment_intersects(a: Point, b: Point, window: tuple[float, float, float, float]) -> bool:
-    left, right, bottom, top = window
-    dx, dy = b[0] - a[0], b[1] - a[1]
-    enter, leave = 0., 1.
-    for p, q in ((-dx, a[0]-left), (dx, right-a[0]), (-dy, a[1]-bottom), (dy, top-a[1])):
-        if p == 0:
-            if q < 0:
-                return False
-        elif p < 0:
-            enter = max(enter, q / p)
-        else:
-            leave = min(leave, q / p)
-        if enter > leave:
-            return False
-    return True
-
-
 def _in_polygon(point: Point, polygon: tuple[Point, ...]) -> bool:
     x, y = point
     inside = False
@@ -139,6 +149,21 @@ def _in_polygon(point: Point, polygon: tuple[Point, ...]) -> bool:
     return inside
 
 
+def geometry_intersects_box(item: Geometry, box: list[float]) -> bool:
+    """Test a point/path/filled polygon against [min_x, min_y, max_x, max_y]."""
+    x0, y0, x1, y1 = box
+    points = item.points
+    if any(x0 <= x <= x1 and y0 <= y <= y1 for x, y in points):
+        return True
+    edges = list(zip(points, points[1:], strict=False))
+    if item.kind == "polygon":
+        edges.append((points[-1], points[0]))
+    if any(clip_segment(a, b, box) is not None for a, b in edges):
+        return True
+    return item.kind == "polygon" and any(_in_polygon(point, points) for point in
+        ((x0, y0), (x0, y1), (x1, y0), (x1, y1)))
+
+
 def window_intersects(item: Geometry, x_scale: dict[str, Any], y_scale: dict[str, Any]) -> bool:
     """Intersect the geometry after the same axis transform as native drawing."""
     def coordinate(value: float, scale: dict[str, Any]) -> float:
@@ -146,18 +171,9 @@ def window_intersects(item: Geometry, x_scale: dict[str, Any], y_scale: dict[str
 
     left, right = (coordinate(value, x_scale) for value in x_scale["domain"])
     bottom, top = (coordinate(value, y_scale) for value in y_scale["domain"])
-    window = (left, right, bottom, top)
     if item.kind == "vertical":
         return left <= coordinate(item.points[0][0], x_scale) <= right
     if item.kind == "horizontal":
         return bottom <= coordinate(item.points[0][1], y_scale) <= top
     points = tuple((coordinate(x, x_scale), coordinate(y, y_scale)) for x, y in item.points)
-    if any(_inside(point, window) for point in points):
-        return True
-    edges = list(zip(points, points[1:], strict=False))
-    if item.kind == "polygon":
-        edges.append((points[-1], points[0]))
-    if any(_segment_intersects(a, b, window) for a, b in edges):
-        return True
-    return item.kind == "polygon" and any(_in_polygon(point, points) for point in
-        ((left, bottom), (left, top), (right, bottom), (right, top)))
+    return geometry_intersects_box(Geometry(item.kind, points), [left, bottom, right, top])
