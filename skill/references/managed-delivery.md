@@ -93,7 +93,10 @@ column is not treated as a magnitude.
 
 This does not export any sibling response plot, the workbook, or a terminal
 analysis report. The plotted-value-only CSV and page/paper deliveries keep
-their separate contracts.
+their separate contracts. If an older bundle has no verifiable saved native
+publication, an exact `--saved-revision` request can render fresh output
+from its retained PlotIR and original contributor evidence. It does not
+treat the prior exported files as an audit receipt.
 
 ## Export only the plotted data columns
 

@@ -172,7 +172,7 @@ def _figure_rows(session: Any, owner: Any, document: dict[str, Any], display_cur
         try:
             trace = read_curve_trace(session, owner, document, {"target": layer["id"]}, all_points=True)
         except EngineError as exc:
-            if exc.reason_code != "project_file_curve_trace_unsupported":
+            if exc.reason_code not in {"project_file_curve_trace_unsupported", "project_file_frequency_trace_unavailable"}:
                 raise
             trace = None
         if trace is None or "frequency_sweep" in trace:
