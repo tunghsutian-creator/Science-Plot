@@ -12,9 +12,10 @@ from PyQt6 import QtCore, QtGui, QtWidgets
 from sciplot_core.archive_plot_view import archive_plot_view, editor_target_path
 from sciplot_core.plot_editor_catalog import catalog_button
 from sciplot_core.plot_editor_dialogs import (
-    approve_edit, archive_export_actions, archive_history_action, build_plot_editor_controls,
+    approve_edit, archive_export_actions, build_plot_editor_controls,
     editor_tick_text, editor_ticks_value, review_native_decision, update_archive_figure_choices,
 )
+from sciplot_core.plot_editor_history import archive_history_action
 from sciplot_core.plot_editor_native_view import open_plot_view
 from sciplot_core.plot_editor_pages import paper_pages_button
 from sciplot_core.plot_editor_presentation import (
@@ -47,8 +48,7 @@ class PlotEditor(QtWidgets.QMainWindow):
         self.destroyed.connect(self._archive_lifetime.close)
         self.archive_request: dict[str, Any] | None = None
         self._presentation_draft: ArchivePresentationDraft | None = None
-        self.socket_path = socket_path
-        self.timeout = timeout
+        self.socket_path, self.timeout = socket_path, timeout
         self.summary: dict[str, Any] = {}
         self.viewer: Any = None
         self.unconfirmed: tuple[int, str] | None = None
@@ -395,7 +395,6 @@ class PlotEditor(QtWidgets.QMainWindow):
 
 def run_editor(plot: Path, *, socket_path: Path | None, timeout: float, figure_id: str | None = None) -> int:
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-    plot = editor_target_path(plot, figure_id)
-    window = PlotEditor(plot, socket_path=socket_path, timeout=timeout, figure_id=figure_id)
+    window = PlotEditor(editor_target_path(plot, figure_id), socket_path=socket_path, timeout=timeout, figure_id=figure_id)
     window.show()
     return app.exec()

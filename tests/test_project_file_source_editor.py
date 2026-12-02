@@ -360,7 +360,8 @@ def test_existing_editor_reviews_exact_old_source_and_daily_approves_same_ticket
     from PyQt6 import QtCore, QtTest, QtWidgets
 
     from sciplot_core.plot_editor import PlotEditor
-    from sciplot_core.plot_editor_dialogs import ArchiveHistoryObservation, NativePairReview
+    from sciplot_core.plot_editor_dialogs import NativePairReview
+    from sciplot_core.plot_editor_history import ArchiveHistoryObservation
     from sciplot_core.plot_editor_sources import SourceWorkbench
     from sciplot_core.plot_engine.service import public_plot_service
     from sciplot_core.plot_protocol.paths import read_owner
