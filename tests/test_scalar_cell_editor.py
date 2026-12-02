@@ -199,6 +199,7 @@ def test_workbook_scalar_editor_review_and_exact_offline_cell_inspection(tmp_pat
         later(historical)
         history.trigger()
         assert not failures, failures
+        proofs = []
         for revision, span in ((r0, [0, 11]), (latest, [1, 9])):
             window = {"row_start": 0, "row_end": 3, "column_start": 0, "column_end": 4}
             args = {"target": str(archive), "figure_id": plot, "description": {"scope": "scalar_cells",
@@ -207,16 +208,18 @@ def test_workbook_scalar_editor_review_and_exact_offline_cell_inspection(tmp_pat
                           "--target-id", mark, "--project-id", project,
                           "--revision-token", payload(f"revision {revision['revision']}", revision), "--cell-window", 0, 3, 0, 4)
 
-            async def official(arguments):
-                async with Client(stdio_client(_parameters(cli=True, profile="daily"), errlog=sys.__stderr__),
-                                  read_timeout_seconds=75) as client:
-                    return await _call(client, "sciplot_project_open", arguments)
-
-            daily = anyio.run(official, args)
-            assert cli == daily and cli["color_range"] == span and cli["source"]["sha256"] == digest
+            proofs.append((args, cli))
+            assert cli["color_range"] == span and cli["source"]["sha256"] == digest
             assert {cell["status"] for cell in cli["cells"]} == {"measured", "blank_z", "unobserved"}
             cell = next(row for row in cli["cells"] if (row["row_index"], row["column_index"]) == (0, 1))
             assert cell["raw"]["z"] == 0 and cell["display"]["z"] == span[0]
+        async def official():
+            async with Client(stdio_client(_parameters(cli=True, profile="daily"), errlog=sys.__stderr__),
+                              read_timeout_seconds=75) as client:
+                for arguments, cli in proofs:
+                    assert await _call(client, "sciplot_project_open", arguments) == cli
+
+        anyio.run(official)
         assert (archive.read_bytes(), archive.stat().st_ino) == unchanged
     finally:
         editor.close()

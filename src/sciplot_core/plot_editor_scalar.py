@@ -99,7 +99,7 @@ def archive_scalar_action(window: QtWidgets.QMainWindow, path: Path,
     def open_inspector() -> None:
         selected = current()
         view = selected.get("native_export_view")
-        if not isinstance(view, ArchiveNativeView) or not selected.get("scalar_cell_report"):
+        if not isinstance(view, ArchiveNativeView) or not selected.get("scalar_cell_report", {}).get("targets"):
             return
 
         def fence() -> None:
@@ -119,4 +119,4 @@ def archive_scalar_action(window: QtWidgets.QMainWindow, path: Path,
         inspect_scalar_cells(window, selected, read)
 
     action.triggered.connect(open_inspector)
-    return lambda summary: menu.menuAction().setVisible(bool(summary.get("scalar_cell_report")))
+    return lambda summary: menu.menuAction().setVisible(bool(summary.get("scalar_cell_report", {}).get("targets")))
