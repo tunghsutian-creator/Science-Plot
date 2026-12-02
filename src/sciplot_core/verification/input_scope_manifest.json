@@ -10466,7 +10466,16 @@
       "tests/test_task_semantic_delivery.py::test_legacy_delivery_does_not_certify_another_plot_with_identical_content[plot:replaced]",
       "tests/test_project_headless_export_command.py::test_launcher_identity_rejects_crlf_without_hiding_artifact_bytes",
       "tests/test_macos_distribution.py::test_dependency_inventory_checks_every_active_version_constraint",
-      "tests/test_macos_release.py::test_release_removes_only_verified_archive_extraction"
+      "tests/test_macos_release.py::test_release_removes_only_verified_archive_extraction",
+      "tests/test_tensile_workbook_directory.py::test_curated_tensile_summary_does_not_substitute_yield_or_choose_duplicates",
+      "tests/test_scientific_input_separators.py::test_locale_preserves_measurements_and_thousands_grouping[ftir]",
+      "tests/test_scientific_input_separators.py::test_locale_preserves_measurements_and_thousands_grouping[torque]",
+      "tests/test_scientific_input_separators.py::test_locale_preserves_measurements_and_thousands_grouping[interval]",
+      "tests/test_scientific_input_separators.py::test_tts_measured_temperature_and_torque_share_frequency_interval_locale",
+      "tests/test_scientific_input_separators.py::test_interval_decimal_error_applies_only_to_selected_result[mixed]",
+      "tests/test_scientific_input_separators.py::test_interval_decimal_error_applies_only_to_selected_result[malformed]",
+      "tests/test_tensile_workbook_directory.py::test_curated_tensile_blank_specimen_sheet_keeps_its_representative",
+      "tests/test_tensile_workbook_directory.py::test_curated_tensile_only_blank_specimen_sheets_report_no_metrics"
     ],
     "private": [
       "tests/test_delivery_recovery_native.py::test_visible_native_style_recovery_then_normal_project_delivery",
@@ -20713,7 +20722,16 @@
       "tests/test_task_semantic_delivery.py::test_legacy_delivery_does_not_certify_another_plot_with_identical_content[plot:replaced]",
       "tests/test_project_headless_export_command.py::test_launcher_identity_rejects_crlf_without_hiding_artifact_bytes",
       "tests/test_macos_distribution.py::test_dependency_inventory_checks_every_active_version_constraint",
-      "tests/test_macos_release.py::test_release_removes_only_verified_archive_extraction"
+      "tests/test_macos_release.py::test_release_removes_only_verified_archive_extraction",
+      "tests/test_tensile_workbook_directory.py::test_curated_tensile_summary_does_not_substitute_yield_or_choose_duplicates",
+      "tests/test_scientific_input_separators.py::test_locale_preserves_measurements_and_thousands_grouping[ftir]",
+      "tests/test_scientific_input_separators.py::test_locale_preserves_measurements_and_thousands_grouping[torque]",
+      "tests/test_scientific_input_separators.py::test_locale_preserves_measurements_and_thousands_grouping[interval]",
+      "tests/test_scientific_input_separators.py::test_tts_measured_temperature_and_torque_share_frequency_interval_locale",
+      "tests/test_scientific_input_separators.py::test_interval_decimal_error_applies_only_to_selected_result[mixed]",
+      "tests/test_scientific_input_separators.py::test_interval_decimal_error_applies_only_to_selected_result[malformed]",
+      "tests/test_tensile_workbook_directory.py::test_curated_tensile_blank_specimen_sheet_keeps_its_representative",
+      "tests/test_tensile_workbook_directory.py::test_curated_tensile_only_blank_specimen_sheets_report_no_metrics"
     ],
     "comprehensive": [
       "tests/test_annotation_operations_native.py::test_initial_crop_can_be_reviewed_and_exported_without_regeneration",

@@ -16,6 +16,7 @@ from sciplot_core.source_tables import (
     read_raw_table,
 )
 
+from sciplot_core.semantic_sources.numeric_separators import selected_columns_use_decimal_comma
 from sciplot_core.semantic_sources.models import (
     CurveSeriesPayload,
 )
@@ -264,9 +265,11 @@ def _read_torque_full_series(source: Path) -> CurveSeriesPayload:
         source=source,
     )
     points: list[tuple[float, float]] = []
-    for row_index in range(max(0, header_index + 1), raw.shape[0]):
-        x_value = _float(raw.iat[row_index, x_index])
-        y_value = _float(raw.iat[row_index, y_index])
+    start = max(0, header_index + 1)
+    decimal_comma = selected_columns_use_decimal_comma(raw, start_row=start, columns=(x_index, y_index))
+    for row_index in range(start, raw.shape[0]):
+        x_value = _float(raw.iat[row_index, x_index], decimal_comma=decimal_comma)
+        y_value = _float(raw.iat[row_index, y_index], decimal_comma=decimal_comma)
         if x_value is not None and y_value is not None:
             points.append((x_value * x_factor, y_value * y_factor))
     if not points:

@@ -7,10 +7,10 @@
   "collection_audit": {
     "version": 1,
     "static_review_complete": true,
-    "nodeid_count": 10627,
-    "nodeids_sha256": "253b6ac51e6a76748e835b53916e744b91bd8d1ea1a4f3a5b487fe111f1dab31",
-    "test_sources_sha256": "966f1705cf89096cb201a12c9b5c4b7ea785fb174deca0199cd69641fd579f1c",
-    "test_source_count": 679,
+    "nodeid_count": 10636,
+    "nodeids_sha256": "bb553e9b35cee0301e1047402c2c1e4a72874c6079efbe54af706b4d8a0dcf30",
+    "test_sources_sha256": "9474f8e01e18e5d50cc596fb972bf9a47ad3d7c8d9a312f54417121dda27f793",
+    "test_source_count": 680,
     "candidate_nodeids": [
       "tests/test_plot_template_native.py::test_legacy_paired_template_reauthored_as_managed_preserves_data_and_styles",
       "tests/test_plot_template_creation.py::test_public_explicit_legacy_creation_is_recovery_only",
@@ -5943,7 +5943,16 @@
       "tests/test_task_semantic_delivery.py::test_legacy_delivery_does_not_certify_another_plot_with_identical_content[plot:replaced]",
       "tests/test_project_headless_export_command.py::test_launcher_identity_rejects_crlf_without_hiding_artifact_bytes",
       "tests/test_macos_distribution.py::test_dependency_inventory_checks_every_active_version_constraint",
-      "tests/test_macos_release.py::test_release_removes_only_verified_archive_extraction"
+      "tests/test_macos_release.py::test_release_removes_only_verified_archive_extraction",
+      "tests/test_tensile_workbook_directory.py::test_curated_tensile_summary_does_not_substitute_yield_or_choose_duplicates",
+      "tests/test_scientific_input_separators.py::test_locale_preserves_measurements_and_thousands_grouping[ftir]",
+      "tests/test_scientific_input_separators.py::test_locale_preserves_measurements_and_thousands_grouping[torque]",
+      "tests/test_scientific_input_separators.py::test_locale_preserves_measurements_and_thousands_grouping[interval]",
+      "tests/test_scientific_input_separators.py::test_tts_measured_temperature_and_torque_share_frequency_interval_locale",
+      "tests/test_scientific_input_separators.py::test_interval_decimal_error_applies_only_to_selected_result[mixed]",
+      "tests/test_scientific_input_separators.py::test_interval_decimal_error_applies_only_to_selected_result[malformed]",
+      "tests/test_tensile_workbook_directory.py::test_curated_tensile_blank_specimen_sheet_keeps_its_representative",
+      "tests/test_tensile_workbook_directory.py::test_curated_tensile_only_blank_specimen_sheets_report_no_metrics"
     ],
     "synthetic_candidates": [
       {
@@ -29013,6 +29022,42 @@
       {
         "nodeid": "tests/test_macos_release.py::test_release_removes_only_verified_archive_extraction",
         "reason": "Generated isolated candidate application and simulated archive command test exact release readback, cleanup and preservation of failure evidence; no verified Apple signing or native environment claim."
+      },
+      {
+        "nodeid": "tests/test_tensile_workbook_directory.py::test_curated_tensile_summary_does_not_substitute_yield_or_choose_duplicates",
+        "reason": "Two-sheet synthetic tensile workbook in tmp_path: distinguishes yield, ultimate strength and fracture by quantity and rejects duplicate summary columns. No private measurements."
+      },
+      {
+        "nodeid": "tests/test_scientific_input_separators.py::test_locale_preserves_measurements_and_thousands_grouping[ftir]",
+        "reason": "Synthetic instrument-table measurements written in pytest tmp_path; no private or external materials."
+      },
+      {
+        "nodeid": "tests/test_scientific_input_separators.py::test_locale_preserves_measurements_and_thousands_grouping[torque]",
+        "reason": "Synthetic instrument-table measurements written in pytest tmp_path; no private or external materials."
+      },
+      {
+        "nodeid": "tests/test_scientific_input_separators.py::test_locale_preserves_measurements_and_thousands_grouping[interval]",
+        "reason": "Synthetic instrument-table measurements written in pytest tmp_path; no private or external materials."
+      },
+      {
+        "nodeid": "tests/test_scientific_input_separators.py::test_tts_measured_temperature_and_torque_share_frequency_interval_locale",
+        "reason": "Synthetic instrument-table measurements written in pytest tmp_path; no private or external materials."
+      },
+      {
+        "nodeid": "tests/test_scientific_input_separators.py::test_interval_decimal_error_applies_only_to_selected_result[mixed]",
+        "reason": "Synthetic workbook or instrument-table bytes created in pytest tmp_path; no private data."
+      },
+      {
+        "nodeid": "tests/test_scientific_input_separators.py::test_interval_decimal_error_applies_only_to_selected_result[malformed]",
+        "reason": "Synthetic workbook or instrument-table bytes created in pytest tmp_path; no private data."
+      },
+      {
+        "nodeid": "tests/test_tensile_workbook_directory.py::test_curated_tensile_blank_specimen_sheet_keeps_its_representative",
+        "reason": "Synthetic workbook or instrument-table bytes created in pytest tmp_path; no private data."
+      },
+      {
+        "nodeid": "tests/test_tensile_workbook_directory.py::test_curated_tensile_only_blank_specimen_sheets_report_no_metrics",
+        "reason": "Synthetic workbook or instrument-table bytes created in pytest tmp_path; no private data."
       }
     ],
     "review_method": "2026-11-10: actual unfiltered collect-only confirmed 10236 unique nodes, 9740 focused and 496 comprehensive, zero test reports and unchanged Python inputs. Thirty-six added storage lifecycle and changed-runner controls use generated data only and are public-focused. Eighteen unchanged registered Python fixture helpers were adopted by original SHA; no raw or golden data was copied. All 165 private cases, 210 dependencies, 23 directory roles, 111 historical duties and remaining full/scientific access obligations are retained. Static disposition is not full execution or scientific acceptance. 2026-11-10 storage closure: actual zero-body unfiltered10342-node collection,81 additive generated public-focused cases, original tiers/private dependencies/duties retained. Synthetic host providers isolate unit paths; production has no test-environment placement exemption. Static review is not full/private scientific acceptance. 2026-11-10 CI workspace correction: original10342 full collection plus complete11-node policy-module collection gives10345, three additive generated focused allocator controls. The actual unchanged12-node staged native preflight must freshly confirm full scope before any body; no historical node, tier or scientific duty removed. 2026-11-10 callback migration closure: complete50-node collection for four consumer modules remains exact (49 original focused bodies PASS,one original comprehensive deselected). Five test doubles explicitly accept their real namespace parameter and check containment; no production code,scientific assertion,node,tier,dependency or duty change. Only current test-byte binding changes; earlier c29112-node receipt remains historical under its own SHA. 2026-11-10 public capture carrier consumer: the actual guarded child now receives build_check_spec prepared environment; dropping only the workspace carrier is explicitly refused in the same original node. Thirty unchanged module node IDs, no production guard,scientific assertion,scope classification or dependency change. Previous5299705 successful bodies and one failure remain historical,not a new-SHA pass. 2026-11-11 targeted correctness remediation: actual unfiltered 10370-node collection, zero executed bodies, 25 additive generated public-focused controls. Original private cases, dependencies, tiers, and responsibilities remain unchanged. Static test-byte binding only; no new full-suite or scientific acceptance claim. 2026-11-16: unfiltered collect-only confirmed 10372 nodes, zero bodies, two new generated public-focused worksheet controls. Existing tiers, private dependencies and scientific responsibilities unchanged. 2026-12-02 E operations audit: actual unfiltered collect-only confirmed 10616 unique nodes with two generated public-focused controls for Mac dependency constraints and archive extraction cleanup. All baseline node IDs, tiers and private dependencies remain unchanged; no release or private access claim.",

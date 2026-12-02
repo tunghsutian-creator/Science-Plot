@@ -17,6 +17,9 @@ from sciplot_core.semantic_sources.ftir_transform_contract import (
     build_ftir_transform_contract,
 )
 from sciplot_core.semantic_sources.models import CurveSeriesPayload
+from sciplot_core.semantic_sources.numeric_separators import (
+    numeric_cell_syntax, selected_columns_use_decimal_comma,
+)
 from sciplot_core.semantic_sources.registered_paired_curve_transform import _comparable_unit
 from sciplot_core.semantic_sources.scientific_transform import (
     ResolvedScientificTransform,
@@ -177,24 +180,36 @@ def _read_headerless_series(
 ) -> CurveSeriesPayload:
     if raw.empty or raw.shape[1] < 2:
         raise ValueError("No adjacent numeric column pair was found.")
-    candidates = [
-        (column, _row_evidence(raw, x_column=column, y_column=column + 1))
-        for column in range(raw.shape[1] - 1)
-    ]
-    candidates = [item for item in candidates if item[1][0]]
-    if not candidates:
-        raise ValueError("No adjacent numeric column pair was found.")
-    maximum = max(len(item[1][0]) for item in candidates)
-    selected = [item for item in candidates if len(item[1][0]) == maximum]
-    if len(selected) != 1:
-        columns = ", ".join(f"{index}/{index + 1}" for index, _ in selected)
-        raise ValueError(f"Ambiguous adjacent numeric pairs at columns {columns}.")
-    x_column, evidence = selected[0]
-    points, candidate, empty, partial, nonfinite = evidence
+    x_column = 0
+    if raw.shape[1] > 2:
+        # Rank only structural pairs here; neighbouring, unselected metadata
+        # columns must not vote on the decimal separator of the winning pair.
+        numeric = [
+            [numeric_cell_syntax(cell) == "numeric_candidate" for cell in column]
+            for _, column in raw.items()
+        ]
+        counts = [sum(a and b for a, b in zip(left, right, strict=True))
+                  for left, right in zip(numeric, numeric[1:], strict=False)]
+        maximum = max(counts)
+        if not maximum:
+            raise ValueError("No adjacent numeric column pair was found.")
+        selected = [i for i, count in enumerate(counts) if count == maximum]
+        if len(selected) != 1:
+            columns = ", ".join(f"{i}/{i + 1}" for i in selected)
+            raise ValueError(f"Ambiguous adjacent numeric pairs at columns {columns}.")
+        x_column = selected[0]
+    decimal_comma = selected_columns_use_decimal_comma(
+        raw, start_row=0, columns=(x_column, x_column + 1)
+    )
+    points, candidate, empty, partial, nonfinite = _row_evidence(
+        raw, x_column=x_column, y_column=x_column + 1, decimal_comma=decimal_comma,
+    )
     if partial:
         raise ValueError("Selected columns contain partial or nonnumeric rows.")
     if nonfinite:
         raise ValueError("Selected columns contain nonfinite rows.")
+    if not points:
+        raise ValueError("No adjacent numeric column pair was found.")
     diagnostics = {
         "source_file": str(source),
         "source_table": source.stem,
@@ -240,6 +255,7 @@ def _row_evidence(
     *,
     x_column: int,
     y_column: int,
+    decimal_comma: bool,
 ) -> tuple[tuple[tuple[float, float], ...], int, int, int, int]:
     points: list[tuple[float, float]] = []
     empty = partial = nonfinite = 0
@@ -248,7 +264,8 @@ def _row_evidence(
         if not _clean_text(x_cell) and not _clean_text(y_cell):
             empty += 1
             continue
-        x_value, y_value = _float(x_cell), _float(y_cell)
+        x_value = _float(x_cell, decimal_comma=decimal_comma)
+        y_value = _float(y_cell, decimal_comma=decimal_comma)
         if x_value is None or y_value is None:
             partial += 1
         elif not (math.isfinite(x_value) and math.isfinite(y_value)):

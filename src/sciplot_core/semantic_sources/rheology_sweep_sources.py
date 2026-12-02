@@ -107,6 +107,7 @@ def _read_rheology_sweep_interval(
     explicit_units: bool,
     metrics: tuple[tuple[str, str, tuple[str, ...], str], ...],
     tts_point_column: int | None,
+    tts_auxiliary_columns: tuple[int, ...],
 ) -> tuple[list[dict[str, float]], list[int], dict[str, Any], dict[str, dict[str, Any]]]:
     headers = [_clean_text(value) for value in raw.iloc[header_index].tolist()]
     x_index = _find_column(headers, x_aliases)
@@ -161,14 +162,14 @@ def _read_rheology_sweep_interval(
             'source_unit_authority': unit_authority,
         }
     decimal_comma = selected_columns_use_decimal_comma(
-        raw.iloc[row_indexes], start_row=0, columns=(x_index, *metric_indexes.values()),
+        raw.iloc[row_indexes], start_row=0, columns=(x_index, *metric_indexes.values(), *tts_auxiliary_columns),
     )
     rows: list[dict[str, float]] = []
     source_rows: list[int] = []
     for row_index in row_indexes:
         source_row = int(raw.index[row_index])
         if tts_point_column is not None:
-            point_no = _float(raw.iat[row_index, tts_point_column])
+            point_no = _float(raw.iat[row_index, tts_point_column], decimal_comma=decimal_comma)
             if point_no is None or not math.isfinite(point_no):
                 raise ValueError(
                     f"Missing or invalid TTS Point No. at original row {source_row + 1} "
@@ -200,6 +201,7 @@ def _read_rheology_sweep_interval(
         "output_unit": x_unit,
         "factor": x_factor,
         "method": x_method,
+        **({"decimal_comma": decimal_comma} if tts_point_column is not None else {}),
         "source_header": headers[x_index],
         "source_column": x_index,
         "source_unit_authority": x_unit_authority,
@@ -220,6 +222,7 @@ def _read_rheology_sweep_sample(
     sample: str | None = None,
     source_regions: list[dict[str, Any]] | None = None,
     tts_point_column: int | None = None,
+    tts_auxiliary_columns: tuple[int, ...] = (),
 ) -> RheologySweepSample:
     raw = _read_raw_table_normalized(source) if raw is None else raw.copy()
     if source_regions is None:
@@ -262,7 +265,7 @@ def _read_rheology_sweep_sample(
         points, observed_rows, x, responses = _read_rheology_sweep_interval(
             source, raw, header_index=header_index, header_region=interval_region, row_indexes=row_indexes,
             x_aliases=x_aliases, default_x_unit=default_x_unit, explicit_units=_token(x_label) == "angularfrequency",
-            metrics=metrics, tts_point_column=tts_point_column,
+            metrics=metrics, tts_point_column=tts_point_column, tts_auxiliary_columns=tts_auxiliary_columns,
         )
         rows.extend(points)
         source_rows.extend(observed_rows)
