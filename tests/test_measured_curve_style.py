@@ -75,7 +75,11 @@ def test_archived_dsc_ftir_and_xy_expose_and_render_independent_native_mark_colo
             base = opened(plot)
             [layer] = [key for key, item in base["edit_targets"].items() if LINE_COLOR in item["properties"]]
             before_styles = base["edit_targets"][layer]["style_values"]
-            assert set(base["edit_targets"][layer]["properties"]) == {"series.display_label", *before_styles}
+            expected = {"series.display_label", *before_styles}
+            if fixture[index][0] == "ordinary_xy":
+                expected.add("series.visible")
+                assert base["edit_targets"][layer]["series_visibility"]["visible"] is True
+            assert set(base["edit_targets"][layer]["properties"]) == expected
             if index == 3:
                 assert set(before_styles) == {LINE_COLOR, LINE_WIDTH}
                 untouched = archive.read_bytes()
