@@ -10,7 +10,7 @@ from sciplot_core.plot_engine.managed_state import resolved_ir
 from sciplot_core.plot_engine.typed_intent import compile_intent
 from sciplot_core.project_store.runtime import project_runtime
 
-from .archive_native_review import review_native_candidate, reviewed_comparison
+from .archive_native_review import review_native_candidate, reviewed_comparison, without_review_locations
 from .attached_repository import AttachedProjectRepository
 from .context import digest, load_head, project_query, repository_scope, transaction_path
 from .contracts import RevisionToken
@@ -121,7 +121,6 @@ def prepare_member_write(service: "PlotService", session: ProjectFileSession, me
                                   plot_id=before["plot_id"])
             # Only completed member transactions leave this private overlay.
             # Keep the decision and hashes, not a live review-directory pointer.
-            journal["comparison_selection"].pop("assets", None)
-            private.persist(root, journal)
+            private.persist(root, without_review_locations(journal))
             private.runtime_path(root / "export-cache.json").unlink(missing_ok=True)
             return dict(batch.writes), dict(batch.reads), set(batch.directories)
