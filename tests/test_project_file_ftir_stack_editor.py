@@ -97,7 +97,7 @@ def test_native_ftir_stack_workbench_review_style_history_and_publish(tmp_path, 
         report = "\n".join(label.text() for label in labels)
         assert all(part in report for part in required), report
         if heading == "核对当前图的修改":
-            pictures = [label.pixmap() for label in labels if not label.pixmap().isNull()]
+            pictures = [image for label in labels if (image := label.pixmap()) is not None and not image.isNull()]
             assert len(pictures) == 1 and pictures[0].width() > 200
             assert archive.read_bytes() == observed["before_style"]
         click(dialog.findChild(QtWidgets.QDialogButtonBox).button(buttons.Save if accepted else buttons.Cancel))
@@ -124,7 +124,7 @@ def test_native_ftir_stack_workbench_review_style_history_and_publish(tmp_path, 
         required = ("错位堆叠", "原始响应及单位不变", "X 从高到低", "%",
                     "有效测点 30 · 缺测 1", "有效测点 31 · 缺测 0", sha)
         for answer in (False, True):
-            schedule(lambda _dialog: confirm(_dialog, "核对原始选区并保存新图", answer, *required))
+            schedule(lambda _dialog, decision=answer: confirm(_dialog, "核对原始选区并保存新图", decision, *required))
             click(work.add)
             if not answer:
                 assert archive.read_bytes() == pristine and "已取消" in work.feedback.text()
@@ -141,7 +141,7 @@ def test_native_ftir_stack_workbench_review_style_history_and_publish(tmp_path, 
             draft.value.setText(value)
             click(draft.add_edit)
         for answer in (False, True):
-            schedule(lambda modal: confirm(modal, "核对当前图的修改", answer, "#187B59", "2.1"))
+            schedule(lambda modal, decision=answer: confirm(modal, "核对当前图的修改", decision, "#187B59", "2.1"))
             click(draft.review)
             if not answer:
                 assert archive.read_bytes() == observed["before_style"] and draft.pending.count() == 2
@@ -176,7 +176,7 @@ def test_native_ftir_stack_workbench_review_style_history_and_publish(tmp_path, 
         with project_file_figure(archive, figure) as (_session, _owner, document):
             [view] = figure_spec(document)["views"]
             first, sibling = view["layers"]
-            assert view["display_stack"]["policy"] == "spectral_stack_v1"
+            assert view["display_stack"] == "spectral_stack_v1"
             observed["layer"] = first["id"]
             [first_mark] = first["marks"]
             [other_mark] = sibling["marks"]
