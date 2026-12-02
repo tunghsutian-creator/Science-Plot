@@ -20,7 +20,9 @@ from sciplot_core.plot_ir.figure_document import figure_spec
 from sciplot_core.plot_protocol.paths import read_owner
 from sciplot_core.project_lifecycle.context import repository_scope
 from sciplot_core.project_lifecycle.project_file_summary import project_file_figure, project_file_read_session
+from sciplot_core.semantic import classify_source
 from sciplot_core.semantic_sources.scientific_source import resolve_scientific_source
+from sciplot_core.study_model import study_model_from_request
 from sciplot_core.task_contract import TaskControlError, task_request_schema, validate_task_request
 from test_rheology_mean_suite_publication import _mean_input
 
@@ -87,7 +89,10 @@ def test_real_frequency_campaign_cli_projects_exact_four_figures_and_daily_same_
 
     source, originals = _mean_input(tmp_path)
     inputs = {file_sha256(path): path.read_bytes() for path in originals}
-    old = resolve_scientific_source(source, rule_id=RULE, template="point_line", request={})
+    standard = {"rule_id": RULE}
+    study = study_model_from_request(request=standard, semantic=classify_source(source, requested_rule_id=RULE),
+                                     input_path=source)
+    old = resolve_scientific_source(source, rule_id=RULE, template="point_line", request=standard, study_model=study)
     assert old is not None and old.figure_plan is not None
     archive = tmp_path / "one campaign.sciplot"
     checkpoint = tmp_path / "cli-checkpoint"

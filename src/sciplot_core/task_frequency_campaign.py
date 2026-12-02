@@ -12,9 +12,10 @@ def save_frequency_campaign(root: Path, state: dict[str, Any], target: Path) -> 
     from sciplot_core.plot_backends.figure_plan import capability_profile
     from sciplot_core.project_commands import SourceTreeRead
     from sciplot_core.project_lifecycle.project_file_managed_group import project_file_create_managed_group
+    from sciplot_core.semantic import classify_source
     from sciplot_core.semantic_sources.rheology_sweep_domain import ResolvedRheologySweepDomain
     from sciplot_core.semantic_sources.scientific_source import resolve_scientific_source
-    from sciplot_core.study_model import experiment_recommendation_payload
+    from sciplot_core.study_model import experiment_recommendation_payload, study_model_from_request
     from sciplot_core.task_planning import assert_source_current
     from sciplot_core.task_storage import save_task
     from sciplot_core.workflow.frequency_managed_requests import prepare_frequency_requests
@@ -29,7 +30,11 @@ def save_frequency_campaign(root: Path, state: dict[str, Any], target: Path) -> 
 
     def prepare() -> dict[str, dict[str, Any]]:
         assert_source_current(state)
-        observation = resolve_scientific_source(source, rule_id=RULE, request={}, template="point_line")
+        standard = {"rule_id": RULE}
+        study = study_model_from_request(request=standard, semantic=classify_source(source, requested_rule_id=RULE),
+                                         input_path=source)
+        observation = resolve_scientific_source(source, rule_id=RULE, request=standard, template="point_line",
+                                                study_model=study)
         plan = observation.figure_plan if observation is not None else None
         if (observation is None or observation.source_sha256 != expected or plan is None
                 or plan.selected_figure_ids != ids or plan.primary_figure_id != ids[0]):
