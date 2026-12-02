@@ -3,12 +3,17 @@ import json
 import math
 from pathlib import Path
 import shutil
+import sys
 
+import anyio
 import pytest
+from mcp import ClientSession
+from mcp.client.stdio import stdio_client
 
 from sciplot_core.cli import main
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.plot_backends.managed import ManagedVeuszCompiler
+from test_mcp_stdio import _call, _parameters
 from test_rheology_mean_suite_publication import _mean_input
 
 
@@ -139,17 +144,14 @@ def test_standard_frequency_curves_keep_offline_contributors_for_each_metric_and
                 "--revision-token", wire("forged", forged), "--direct", ok=False)["reason_code"]
     assert (file_sha256(relocated), relocated.stat().st_ino) == fence
 
-    import anyio
-    from mcp import Client
-    from test_mcp_stdio import _call, _parameters
-
     async def sealed_mcp():
-        async with Client(_parameters(cli=True, profile="daily"), read_timeout_seconds=60) as client:
-            exact = await _call(client, "sciplot_project_open", {"target": str(relocated), "figure_id": original["plot_id"],
-                "description": {"scope": "curve_trace", "target": "layer:response:0", "point_start": 0, "point_end": 3,
-                                "expected_project_id": original["project_id"], "expected_revision": original["revision_token"]}})
-            assert exact == historic
+        async with stdio_client(_parameters(cli=True, profile="daily"), errlog=sys.__stderr__) as (read, write):
+            async with ClientSession(read, write, read_timeout_seconds=60) as client:
+                await client.initialize()
+                exact = await _call(client, "sciplot_project_open", {"target": str(relocated), "figure_id": original["plot_id"],
+                    "description": {"scope": "curve_trace", "target": "layer:response:0", "point_start": 0, "point_end": 3,
+                                    "expected_project_id": original["project_id"], "expected_revision": original["revision_token"]}})
+                assert exact == historic
 
-    with capsys.disabled():
-        anyio.run(sealed_mcp)
+    anyio.run(sealed_mcp)
     assert (file_sha256(relocated), relocated.stat().st_ino) == fence
