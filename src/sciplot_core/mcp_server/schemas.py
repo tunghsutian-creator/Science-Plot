@@ -318,7 +318,7 @@ def tool_definitions(profile: ToolProfile = "expert") -> list[Tool]:
     common_schema = common_edit_schema()
     add("task_edit", "Execute exact common palette, typography or supported legend clauses through the existing plot transaction. Preserve data/scientific state. For recovery after a lost first reply, choose a stable task_dir before the first call and reuse it with identical intent. Existing pending/review/export continuations remain authoritative; unavailable properties are rejected.",
         common_schema["properties"], common_schema["required"], destructive=True)
-    add("task_continue", "Read current saved originals within explicit bounded search_roots, distinguish export snapshots and return existing guarded edit/recovery arguments. Exact source hashes only filter candidates; copies/versions need explicit target selection. No rebinding, edit or regeneration occurs.",
+    add("task_continue", "Find saved work from original data in bounded search_roots. An exact .sciplot target in scope can be checked directly. A recorded offline original may still match. Use returned exact open_arguments; historical matches are read-only, never the current head. No edit, rebind or redraw.",
         {"source": string, "search_roots": {"type": "array", "minItems": 1, "maxItems": 20, "items": string},
          "tasks_root": string, "target": string, "figure_id": string}, ["source"], read_only=True)
     add("paper_capabilities", "Read the closed paper-selection schema; with exact .sciplot and plot ID, obtain the project ID and current revision token; with a directory project, obtain the saved native version guards. No exports or source changes.",
@@ -333,7 +333,7 @@ def tool_definitions(profile: ToolProfile = "expert") -> list[Tool]:
         {"task": string, "full": full}, ["task"], read_only=True)
     add("task_table_region", "Read up to 128 original rows by 64 columns, bound to the current table question and source bytes. Does not change the question or select cells.",
         {"task": string, "query": table_region_schema()}, ["task", "query"], read_only=True)
-    add("task_find", "Find creation receipts by exact original source path in the source-adjacent task history or an explicit tasks_root. Returns candidates and source currentness; inspect the selected task/project before continuing. Does not create or choose a project.",
+    add("task_find", "With explicit search_roots, find saved projects by exact original data, an authenticated offline path or a retained historical revision. Without search_roots this reads creation receipts. Returns candidates only; use task_continue for the exact open.",
         {"source": string, "tasks_root": string, "search_roots": {"type": "array", "minItems": 1, "maxItems": 20, "items": string},
          "limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}},
         ["source"], read_only=True)
