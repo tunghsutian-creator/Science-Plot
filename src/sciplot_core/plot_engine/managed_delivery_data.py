@@ -2,14 +2,22 @@
 
 import csv
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.plot_ir import validate_ir
 from sciplot_core.source_coverage.file_snapshots import _physical_file_snapshot
+
+if TYPE_CHECKING:
+    from sciplot_core.plot_engine.backend import PlotBackend
+    from sciplot_core.project_lifecycle.attached_repository import AttachedProjectRepository
+    from sciplot_core.project_lifecycle.project_file import ProjectFileSession
+
+_SEALED_DATA_RULES = frozenset({"ordinary_xy", "dsc_curve", "ftir_spectrum"})
 
 
 @dataclass(frozen=True)
@@ -19,12 +27,56 @@ class PlotData:
 
 
 def capture_plot_data(ir_path: Path, *, expected: dict[str, str], sha256: str | None = None) -> PlotData:
-    # Callers pass the audited publication's physical artifact, not an original source.
+    # Callers pass the selected artifact and its own byte seal, not an original source.
     snapshot = _physical_file_snapshot(ir_path, literal=ir_path, label="Managed delivery exact PlotIR", expected_sha256=sha256)
     ir = validate_ir(json.loads(snapshot["bytes"]))
     if any(ir[key] != value for key, value in expected.items()):
         raise EngineError("managed_delivery_ir_changed", "The sealed dataset snapshot differs from its selected PlotIR/scientific/presentation binding.")
     return PlotData(snapshot, ir)
+
+
+def capture_archived_plot_data(
+    session: "ProjectFileSession", owner: "AttachedProjectRepository", document: dict[str, Any], backend: "PlotBackend",
+) -> PlotData | None:
+    """Read saved scientific coordinates without claiming a native rendering audit."""
+    from sciplot_core.project_lifecycle.context import digest, repository_scope
+    from sciplot_core.project_store.io import STORE
+    from sciplot_core.project_store.runtime import project_runtime
+
+    from .current import require_current
+
+    rule = document["scientific"]["provenance"]["managed"].get("rule_id")
+    if rule not in _SEALED_DATA_RULES:
+        return None
+    root = owner.attachment.root
+    if session.store is not owner.attachment.store:
+        raise EngineError("figure_handoff_revision_conflict", "The saved plot belongs to a different project session.")
+    with session.store._validation_window(), repository_scope(owner), owner.query_scope(root):
+        head = owner.load_head(root)
+        if head["document"] != document:
+            raise EngineError("figure_handoff_revision_conflict", "The selected plot no longer matches its saved revision.")
+        binding = head["binding"]
+        if binding["kind"] != "sciplot_managed_binding" or binding["canonical_sha256"] != digest(document):
+            raise EngineError("managed_delivery_ir_changed", "The saved plot no longer matches its canonical binding.")
+        ir_path = Path(binding["ir_path"])
+        if ir_path != owner.attachment.cache / "state" / "ir" / (binding["ir_hash"] + ".json"):
+            raise EngineError("managed_delivery_ir_changed", "The saved PlotIR is not in the selected plot's exact archive namespace.")
+        logical = ir_path.relative_to(session.store.root / STORE).as_posix()
+        sha = session.opened_member_hashes().get(logical)
+        if sha is None:
+            return None  # An old archive may need its original audited continuation.
+        pending = owner.active(root)
+        if pending and pending["phase"] not in {"complete", "rejected"}:
+            raise EngineError("document_transaction_pending", "Finish or reject the current plot operation before handing off its figure.")
+        # The archive reader already validated and restored the complete source
+        # closure into this private Store; no raw lookup is made through host paths.
+        with project_runtime(session.store, session.opened_generation):
+            require_current(backend, binding)
+        try:
+            return capture_plot_data(ir_path, sha256=sha, expected={"ir_hash": binding["ir_hash"],
+                **{key: document[key] for key in ("scientific_hash", "presentation_hash")}})
+        except (OSError, ValueError) as exc:
+            raise EngineError("managed_delivery_ir_changed", "The saved PlotIR bytes or binding do not match the selected archive.") from exc
 
 
 def _write_dataset_csv(target: Path, columns: dict[str, Any]) -> dict[str, Any]:
@@ -59,8 +111,7 @@ def project_data(data: PlotData, root: Path, stem: str) -> dict[str, Any]:
             "role_evidence": "Read the exact IR series/layers and dataset provenance to distinguish source, derived and reference data. CSV serialization performs no transforms or reference-value generation."}
 
 
-def plotted_dataset_csvs(data: PlotData, directory: Path, samples: dict[str, str]) -> list[dict[str, Any]]:
-    """Write the scientific coordinates feeding visible layers, without display-only offsets."""
+def _visible_dataset_layers(data: PlotData, samples: dict[str, str]) -> dict[str, list[dict[str, Any]]]:
     layer_bindings: dict[str, list[dict[str, Any]]] = {}
     for view in data.ir["views"]:
         for layer in view["layers"]:
@@ -75,14 +126,24 @@ def plotted_dataset_csvs(data: PlotData, directory: Path, samples: dict[str, str
             layer_bindings.setdefault(layer["dataset_id"], []).append(evidence)
     if not layer_bindings:
         raise EngineError("figure_handoff_no_plotted_data", "This figure has no visible plotted data layers.")
+    return {key: layer_bindings[key] for key in data.ir["datasets"] if key in layer_bindings}
+
+
+def plotted_dataset_csv_names(data: PlotData) -> tuple[str, ...]:
+    """Report the names of actual visible plotted datasets without writing."""
+    return tuple(f"{index:03d}.csv" for index in range(1, len(_visible_dataset_layers(data, {})) + 1))
+
+
+def plotted_dataset_csvs(data: PlotData, directory: Path, samples: dict[str, str], *,
+                         name_for: Callable[[str], str] | None = None) -> list[dict[str, Any]]:
+    """Write the scientific coordinates feeding visible layers, without display-only offsets."""
     records: list[dict[str, Any]] = []
-    for identifier, dataset in data.ir["datasets"].items():
-        if identifier not in layer_bindings:
-            continue
-        layers = layer_bindings[identifier]
+    for identifier, layers in _visible_dataset_layers(data, samples).items():
+        dataset = data.ir["datasets"][identifier]
         used = {key for item in layers for key in item["mappings"].values()}
         columns = {key: value for key, value in dataset["columns"].items() if key in used}
-        target = directory / f"{len(records) + 1:03d}.csv"
+        filename = f"{len(records) + 1:03d}.csv"
+        target = directory / (name_for(filename) if name_for is not None else filename)
         provenance = dataset["provenance"]
         sources = [{**{key: source[key] for key in ("source_id", "sha256", "table_selection", "column_indices")},
                     "row_count": len(source["rows"])} for source in provenance["sources"]]
