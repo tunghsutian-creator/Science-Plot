@@ -25,6 +25,7 @@ _DAILY_TOOLS = frozenset({
     "plot_decide", "plot_resume", "plot_export", "plot_deliver", "preview", "annotation_inspect", "export",
     "compose_capabilities", "compose", "paper_capabilities", "paper_start", "paper_inspect", "paper_resume",
     "pdf_review_create", "pdf_review_read", "read_result", "project_file_catalog", "sample_style_capture", "project_file_style_cohort",
+    "project_file_source_capture",
 })
 
 # Exact nested variants are available on demand or in owner-returned templates.

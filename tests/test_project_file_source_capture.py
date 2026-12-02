@@ -6,12 +6,15 @@ import os
 from pathlib import Path
 from time import perf_counter
 
+import anyio
+from mcp import Client
 import pytest
 from openpyxl import Workbook, load_workbook
 
 from sciplot_core.cli import main
 from sciplot_core.project_commands import ProjectCommands
 from sciplot_core.project_lifecycle.project_file_summary import project_file_read_session
+from test_mcp_stdio import _call, _parameters
 
 
 def _workbook(path, number=11):
@@ -65,7 +68,6 @@ def _request(opened, paths, key):
 @pytest.mark.comprehensive
 def test_complete_workbook_and_csv_capture_is_one_generation_and_confirms_after_move(tmp_path, capsys, monkeypatch):
     from sciplot_core.foundation.file_hashing import file_sha256
-    from sciplot_core.mcp_server.services import invoke_owner
     from sciplot_core.plot_backends.managed import ManagedVeuszCompiler
     from sciplot_core.project_lifecycle import project_file
 
@@ -124,7 +126,18 @@ def test_complete_workbook_and_csv_capture_is_one_generation_and_confirms_after_
     moved = archive.rename(tmp_path / "Moved with complete originals.sciplot")
     workbook.unlink()
     csv.unlink()
-    saved = invoke_owner("sciplot_project_file_source_capture", {"target": str(moved), "request": cancelled})
+    async def confirm_daily():
+        async with Client(_parameters(cli=True, profile="daily"), read_timeout_seconds=60) as client:
+            assert "sciplot_project_file_source_capture" in {tool.name for tool in (await client.list_tools()).tools}
+            payload = {"target": str(moved), "request": cancelled}
+            result = await _call(client, "sciplot_project_file_source_capture", payload)
+            malformed = await client.call_tool("sciplot_project_file_source_capture",
+                                                  {**payload, "request": {**cancelled, "extra": "not approved"}})
+            assert malformed.is_error and malformed.structured_content["error"]["code"] == "invalid_arguments"
+            return result
+
+    with capsys.disabled():
+        saved = anyio.run(confirm_daily)
     assert saved["status"] == "already_saved" and saved["generation"] == external[0][0]
     assert route(moved, approval) == saved and moved.read_bytes() == committed
     assert "HIDDEN_PRIVATE_SENTINEL" not in json.dumps(saved)
