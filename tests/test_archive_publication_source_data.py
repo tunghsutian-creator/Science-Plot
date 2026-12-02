@@ -45,12 +45,13 @@ def test_named_page_publishes_only_its_saved_data_and_pdf(ordinary_archive, caps
     Image.new("RGB", (12, 12), (10, 20, 30)).save(image)
     sha = _sha(image)
     figure = {"op": "add_figure", "id": "measured", "plot_id": first, "row": 0, "column": 0}
-    def asset(name, column, **extra):
-        return {"op": "add_asset", "id": name, "row": 0, "column": column, "source": {"kind": "archive_asset_import",
+    def asset(name, column, *, label=None, **extra):
+        return {"op": "add_asset", "id": name, "row": 0, "column": column, "label": label,
+                "source": {"kind": "archive_asset_import",
                 "binding": {"path": str(image), "expected_sha256": sha, **extra}}}
     ops = [{"op": "create_page", "name": "Supplement", "rows": 1, "columns": 3,
-            "width_mm": 291, "height_mm": 96}, figure, asset("diagram", 1),
-           asset("cited", 2, citation_doi="10.5555/synthetic")]
+            "width_mm": 291, "height_mm": 96},
+           asset("cited", 2, label="", citation_doi="10.5555/synthetic"), asset("diagram", 1), figure]
     def cli(*args):
         status = main(list(args))
         return status, json.loads(capsys.readouterr().out)
@@ -73,6 +74,23 @@ def test_named_page_publishes_only_its_saved_data_and_pdf(ordinary_archive, caps
     with data.open(encoding="utf-8", newline="") as handle:
         rows = list(csv.DictReader(handle))
     assert receipt["data_rows"] == len(rows)
+    import pymupdf
+
+    from sciplot_core.panel_assembly.pdf_labels import POINTS_PER_MM
+
+    pdf_labels = {}
+    with pymupdf.open(pdf) as composed:
+        page = composed[0]
+        for panel in receipt["panels"]:
+            label = panel["evidence"]["panel_label"]
+            x, y, w, h = label["bounds_mm"] if label["visible"] else panel["cell_mm"]
+            bounds = pymupdf.Rect(x * POINTS_PER_MM, y * POINTS_PER_MM,
+                                 (x + w) * POINTS_PER_MM, (y + h) * POINTS_PER_MM)
+            if label["visible"]:
+                bounds += (-0.1, -0.1, 0.1, 0.1)
+            pdf_labels[panel["id"]] = page.get_text(clip=bounds).strip()
+    assert pdf_labels == {"measured": "a", "diagram": "b", "cited": ""}
+    assert {(r["panel_id"], r["panel_label"]) for r in rows} == set(pdf_labels.items())
     assert {(r["page_id"],r["page_revision"],r["pdf_sha256"]) for r in rows} == {("si","0",_sha(pdf))}
     assert other["plot_id"] not in data.read_text() and "Sample N" not in data.read_text()
     assert str(archive.parent) not in data.read_text() and image.name not in data.read_text()

@@ -113,7 +113,8 @@ def _figure_rows(session: Any, owner: Any, document: dict) -> Iterator[dict]:
                 yield {"layer_id": layer["id"], "series_label": layer["label"], **row}
 
 
-def _write_csv(path: Path, session: Any, document: dict, page_id: str, selected: dict, digest: str) -> int:
+def _write_csv(path: Path, session: Any, document: dict, page_id: str, selected: dict, digest: str,
+               panel_labels: dict[str, str]) -> int:
     count = 0
     with path.open("x", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=FIELDS)
@@ -122,7 +123,7 @@ def _write_csv(path: Path, session: Any, document: dict, page_id: str, selected:
             source = panel["source"]
             binding = source["binding"]
             base = {"project_id": session.project_id, "page_revision": document["revision"], "page_id": page_id,
-                    "pdf_sha256": digest, "panel_id": panel["id"], "panel_label": panel["label"]}
+                    "pdf_sha256": digest, "panel_id": panel["id"], "panel_label": panel_labels[panel["id"]]}
             if source["kind"] == "archive_asset":
                 doi = binding.get("citation_doi", "")
                 rows = ({"record": "external_asset", "source_sha256": binding["sha256"],
@@ -153,7 +154,10 @@ def publish_page(session: Any, document: dict, page_id: str, selected: dict, out
         pdf, data = stage / "Figure.pdf", stage / "Source Data.csv"
         result = render(str(pdf))
         digest = file_sha256(pdf)
-        count = _write_csv(data, session, document, page_id, selected, digest)
+        # Labels in the PDF receipt come from the solved page, including auto
+        # letters and intentional blanks. Saved labels have not been resolved.
+        panel_labels = {panel["id"]: panel["label"] for panel in result["panels"]}
+        count = _write_csv(data, session, document, page_id, selected, digest, panel_labels)
         data_digest = file_sha256(data)
         if not session.matches_path(session.path):
             raise AssemblyError("assembly_archive_changed", "The saved project changed while preparing its Source Data.")
