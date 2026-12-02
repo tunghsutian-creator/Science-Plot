@@ -2,19 +2,25 @@
 
 from collections.abc import Callable
 from pathlib import Path
+from subprocess import SubprocessError
 from typing import Any
 from uuid import uuid4
 
 from PyQt6 import QtCore, QtWidgets
 
+from sciplot_core.plot_editor_style_cohort import SavePending, apply_catalogue_styles
 from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.project_lifecycle.project_file_catalog import project_file_catalog
 
 
 class CatalogDialog(QtWidgets.QDialog):
-    def __init__(self, parent: QtWidgets.QWidget, record: dict[str, Any]) -> None:
+    STYLES_FINISHED = 2
+
+    def __init__(self, parent: QtWidgets.QWidget, record: dict[str, Any], pending: SavePending) -> None:
         super().__init__(parent)
         self.record = record
+        self._pending = pending
+        self.outcome = ""
         self.path = Path(record["project_file"])
         self.setWindowTitle("项目图目录")
         self.resize(510, 480)
@@ -28,7 +34,6 @@ class CatalogDialog(QtWidgets.QDialog):
         self.feedback.setWordWrap(True)
         self.feedback.setTextFormat(QtCore.Qt.TextFormat.PlainText)
         layout.addWidget(self.fork)
-        layout.addWidget(self.feedback)
         for row in record["items"]:
             item = QtWidgets.QListWidgetItem()
             item.setData(QtCore.Qt.ItemDataRole.UserRole, row)
@@ -45,6 +50,10 @@ class CatalogDialog(QtWidgets.QDialog):
             button.clicked.connect(lambda _=False, offset=delta: self._move(offset))
             row_controls.addWidget(button)
         layout.addLayout(row_controls)
+        style = self._style_controls()
+        layout.addWidget(style)
+        style.setVisible(self.figures.count() > 1)
+        layout.addWidget(self.feedback)
         box = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Save
                                          | QtWidgets.QDialogButtonBox.StandardButton.Cancel)
         box.accepted.connect(self.accept)
@@ -53,6 +62,40 @@ class CatalogDialog(QtWidgets.QDialog):
         self.figures.itemSelectionChanged.connect(self._selected)
         self.name.textEdited.connect(self._edit_name)
         self._selected()
+
+    def _style_controls(self) -> QtWidgets.QGroupBox:
+        group = QtWidgets.QGroupBox("统一所选图的样式")
+        layout = QtWidgets.QFormLayout(group)
+        self.donor = QtWidgets.QComboBox()
+        self.donor.setAccessibleName("样式来源图")
+        self.donor.addItem("明确选择一张来源图", None)
+        for row in self.record["items"]:
+            self.donor.addItem(f'{row["name"] or row["label"]} [{row["figure_id"]}]', row["plot_id"])
+        self.skip_styles = QtWidgets.QCheckBox("保留目标中没有匹配的曲线")
+        self.style_review = QtWidgets.QPushButton("核对统一样式…")
+        self.style_review.setToolTip("选定来源后，在上方多选其他目标图。默认遇到未匹配样品时停止。")
+        self.donor.currentIndexChanged.connect(self._style_selection)
+        self.style_review.clicked.connect(self._apply_styles)
+        layout.addRow("样式来源", self.donor)
+        layout.addRow(self.skip_styles, self.style_review)
+        return group
+
+    def _style_selection(self) -> None:
+        donor = self.donor.currentData()
+        self.style_review.setEnabled(bool(donor) and self._saveable_selection() and donor not in self.selected_plot_ids())
+
+    def _apply_styles(self) -> None:
+        try:
+            finished, self.outcome = apply_catalogue_styles(
+                self, self.path, self.record, self.donor.currentData(), self.selected_plot_ids(),
+                skip_unmatched=self.skip_styles.isChecked(), pending=self._pending)
+        except (ValueError, OSError, RuntimeError, SubprocessError) as error:
+            self.feedback.setText(f"未保存样式：{error}")
+            return
+        if finished:
+            self.done(self.STYLES_FINISHED)
+        else:
+            self.feedback.setText(self.outcome)
 
     def _saveable_selection(self) -> bool:
         return bool(self.selected_plot_ids()) and self._items() == [
@@ -80,6 +123,7 @@ class CatalogDialog(QtWidgets.QDialog):
         selected = self.figures.selectedItems()
         one = len(selected) == 1
         self.fork.setEnabled(self._saveable_selection())
+        self._style_selection()
         self.name.setEnabled(one)
         with QtCore.QSignalBlocker(self.name):
             self.name.setText((selected[0].data(QtCore.Qt.ItemDataRole.UserRole)["name"] or "") if one else "")
@@ -93,6 +137,7 @@ class CatalogDialog(QtWidgets.QDialog):
             item.setData(QtCore.Qt.ItemDataRole.UserRole, row)
             self._display(item, row)
             self.fork.setEnabled(self._saveable_selection())
+            self._style_selection()
 
     def _move(self, offset: int) -> None:
         selected = self.figures.selectedItems()
@@ -104,6 +149,7 @@ class CatalogDialog(QtWidgets.QDialog):
             item = self.figures.takeItem(current)
             self.figures.insertItem(target, item)
             self.figures.setCurrentItem(item)
+            self._style_selection()
 
     def _rows(self) -> list[dict[str, Any]]:
         return [self.figures.item(i).data(QtCore.Qt.ItemDataRole.UserRole) for i in range(self.figures.count())]
@@ -122,7 +168,8 @@ class CatalogDialog(QtWidgets.QDialog):
 
 
 def catalog_button(parent: QtWidgets.QWidget, path: Path, status: QtWidgets.QLabel,
-                   available: Callable[[], str | None], refresh: Callable[[], None]) -> QtWidgets.QPushButton:
+                   available: Callable[[], str | None], refresh: Callable[[], None],
+                   confirm_pending: SavePending) -> QtWidgets.QPushButton:
     title = "管理项目图目录…"
     button = QtWidgets.QPushButton(title)
     pending: dict[str, Any] | None = None
@@ -141,9 +188,15 @@ def catalog_button(parent: QtWidgets.QWidget, path: Path, status: QtWidgets.QLab
                 if not record["items"]:
                     status.setText("这个项目还没有保存的图。")
                     return
-                dialog = CatalogDialog(parent, record)
+                dialog = CatalogDialog(parent, record, confirm_pending)
                 try:
-                    if dialog.exec() != QtWidgets.QDialog.DialogCode.Accepted:
+                    decision = dialog.exec()
+                    if decision == CatalogDialog.STYLES_FINISHED:
+                        if dialog.outcome:  # Uncertain saves already have a distinct status and recovery.
+                            refresh()
+                            status.setText(dialog.outcome + " " + status.text())
+                        return
+                    if decision != QtWidgets.QDialog.DialogCode.Accepted:
                         return
                     pending = dialog.request()
                 finally:

@@ -63,8 +63,6 @@ class PlotEditor(QtWidgets.QMainWindow):
         self.refresh.clicked.connect(self._refresh)
         ensure_veusz_runtime_path()
         ensure_veusz_qsettings_compat()
-        # A window owns its renderer, not a reusable project write session.
-        # Every view/edit below still admits its own archive revision.
         self._archive_service = public_plot_service() if self.archive else None
         try:
             service = self._archive_service
@@ -77,7 +75,9 @@ class PlotEditor(QtWidgets.QMainWindow):
                 self.destroyed.connect(service.close)
                 self.pages_button = paper_pages_button(self, plot, lambda: self.archive_project_id, self.refresh_on_reopen)
                 self.body_layout.addWidget(self.pages_button)
-                self.body_layout.addWidget(catalog_button(self, plot, self.status, lambda: self.archive_project_id if self.archive_request is None else None, self.refresh_on_reopen))
+                self.body_layout.addWidget(catalog_button(
+                    self, plot, self.status, lambda: self.archive_project_id if self.archive_request is None else None,
+                    self.refresh_on_reopen, self._show_archive_unconfirmed))
             self._refresh(initial=True)
         except Exception:
             if self._archive_service is not None:
@@ -140,8 +140,6 @@ class PlotEditor(QtWidgets.QMainWindow):
             if session is not None and session.matches_path(self.plot):
                 return
         except OSError:
-            # The refresh boundary reports the access error rather than letting
-            # it reach the Qt callback. It rechecks the saved identity itself.
             pass
         self._refresh()
 
@@ -341,13 +339,14 @@ class PlotEditor(QtWidgets.QMainWindow):
         )
 
     def _confirm_archive(self, *, leave: bool = False) -> None:
-        if self.archive_request is not None and self.export_saved is not None:
+        if self.archive_request is not None:
             receipt = confirm_archive_save(self.plot, self.archive_request, self.status)
             self.leave_pending.setVisible(receipt is False and not leave)
             if receipt is False and leave:
                 self._archive_saved(None)
             elif isinstance(receipt, dict):
-                self.export_saved.setData(receipt)
+                if "revision" in receipt:
+                    self.export_saved.setData(receipt)
                 self._archive_saved(receipt)
 
     def _show_archive_unconfirmed(self, pending: dict[str, Any]) -> None:
@@ -384,7 +383,9 @@ class PlotEditor(QtWidgets.QMainWindow):
         self.archive_request = None
         self.retry.hide()
         self.leave_pending.hide()
-        self._refresh(saved_revision=None if receipt is None else receipt["revision"])
+        self._refresh(saved_revision=receipt.get("revision") if receipt else None)
+        if receipt and "revision" not in receipt:
+            self.status.setText("已确认这组图的样式保存。 " + self.status.text())
 
     def _review_native(self, result: dict[str, Any]) -> dict[str, Any]:
         accepted = confirm_native_preview(self, result["preview"])

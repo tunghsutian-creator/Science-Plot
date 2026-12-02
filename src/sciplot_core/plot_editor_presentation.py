@@ -13,7 +13,7 @@ from PyQt6 import QtCore, QtWidgets
 from sciplot_core.plot_document import DocumentError
 from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.plot_engine.typed_intent import (
-    DISPLAY_LABEL, LINE_COLOR, LINE_STYLE_PROPERTIES, LINE_WIDTH, POINT_MARKER,
+    DISPLAY_LABEL, LINE_COLOR, LINE_STYLE_PROPERTIES, LINE_WIDTH, POINT_COLOR, POINT_MARKER,
     POINT_MARKER_OPACITY, POINT_MARKER_THIN_FACTOR, POINT_STYLE_PROPERTIES, SCALE_DOMAIN,
 )
 from sciplot_core.plot_grammar.styles import COLOR, style_schema
@@ -25,7 +25,7 @@ from sciplot_core.project_lifecycle.project_file_intent import project_file_inte
 EDIT_LABELS = {
     "axis.label": "坐标轴标题", "axis.ticks": "主刻度", SCALE_DOMAIN: "显示范围", "annotation.text": "图上文字",
     DISPLAY_LABEL: "曲线显示名", LINE_COLOR: "曲线颜色", LINE_WIDTH: "线宽（pt）",
-    POINT_MARKER: "数据点形状", POINT_MARKER_THIN_FACTOR: "数据点间隔",
+    POINT_COLOR: "数据点颜色", POINT_MARKER: "数据点形状", POINT_MARKER_THIN_FACTOR: "数据点间隔",
     POINT_MARKER_OPACITY: "数据点不透明度",
 }
 
@@ -152,7 +152,7 @@ class ArchivePresentationDraft(QtWidgets.QDialog):
             SCALE_DOMAIN: "最小值, 最大值；auto 为自动，zero 为非负时从 0 起",
             "axis.ticks": "例如 0, 5, 10；留空恢复自动刻度" if self._summary.get("domain_semantics")
                           else "例如 0, 5, 10；留空隐藏主刻度",
-            LINE_COLOR: "例如 #2878B5", LINE_WIDTH: "例如 0.8",
+            LINE_COLOR: "例如 #2878B5", POINT_COLOR: "例如 #2878B5", LINE_WIDTH: "例如 0.8",
             POINT_MARKER_THIN_FACTOR: "例如 5（每 5 个点标记一次）", POINT_MARKER_OPACITY: "0 至 1",
         }.get(prop, "输入替换文字"))
         if prop == SCALE_DOMAIN:
@@ -160,6 +160,10 @@ class ArchivePresentationDraft(QtWidgets.QDialog):
             low, high = viewport["domain"]
             self.viewport.setText(f"当前实际范围：{low:g} 至 {high:g} {viewport['unit']}。只改变视窗，不删原始数据。")
             self.value.setText(_viewport_value(viewport["domain_rule"]))
+        elif prop == POINT_MARKER and prop in self._targets[target].get("style_values", {}):
+            self.markers.setCurrentText(self._targets[target]["style_values"][prop])
+        elif prop in self._targets[target].get("style_values", {}):
+            self.value.setText(edit_value_text(self._targets[target]["style_values"][prop]))
         elif prop == "axis.label":
             self.value.setText(self._targets[target]["label"])
         elif prop == "axis.ticks":
@@ -184,7 +188,7 @@ class ArchivePresentationDraft(QtWidgets.QDialog):
                 value = int(raw)
             elif prop == POINT_MARKER:
                 value = self.markers.currentText()
-            elif prop == LINE_COLOR and not QtCore.QRegularExpression(COLOR["pattern"]).match(raw).hasMatch():
+            elif prop in (LINE_COLOR, POINT_COLOR) and not QtCore.QRegularExpression(COLOR["pattern"]).match(raw).hasMatch():
                 raise ValueError
         except ValueError:
             self.message.setText(f"「{EDIT_LABELS[prop]}」格式不正确。")

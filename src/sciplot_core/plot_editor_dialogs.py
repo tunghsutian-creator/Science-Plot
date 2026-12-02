@@ -50,7 +50,7 @@ def confirm(parent: QtWidgets.QWidget, title: str, text: str, *, preview: QtGui.
     return dialog.exec() == QtWidgets.QDialog.DialogCode.Accepted
 
 
-def _archive_preview(sealed: dict[str, Any]) -> QtGui.QPixmap:
+def archive_review_image(sealed: dict[str, Any]) -> QtGui.QPixmap:
     data = b64decode(sealed["base64"], validate=True)
     image = QtGui.QPixmap()
     if sha256(data).hexdigest() != sealed["sha256"] or not image.loadFromData(data):
@@ -71,7 +71,7 @@ def approve_edit(parent: QtWidgets.QWidget, status: QtWidgets.QLabel, plan: dict
                              f"{edit_value_text(edit['before'])} → {edit_value_text(edit['after'])}"
                              + (f" · 单位不变：{unit}" if unit else "")
                              + ("（未改变）" if edit["status"] == "no_change" else ""))
-        preview = _archive_preview(plan["preview"]) if "preview" in plan else None
+        preview = archive_review_image(plan["preview"]) if "preview" in plan else None
         for change in plan.get("changes", ()):
             if change.get("derived"):
                 summaries.append(f"{change['target']} 实际范围：{edit_value_text(change['before'])} → {edit_value_text(change['after'])}")
@@ -110,7 +110,17 @@ def confirm_archive_save(plot: Path, request: dict[str, Any], status: QtWidgets.
     """Return a receipt, proved absence (False), or an unresolved result (None); never submit."""
     key = request["idempotency_key"]
     try:
-        return resume_project_file_intent(plot, archive_intent_lookup_request(request))
+        if "recipe_sha256" not in request:
+            return resume_project_file_intent(plot, archive_intent_lookup_request(request))
+        from sciplot_core.project_lifecycle.project_file_style_cohort import project_file_style_cohort
+
+        receipt = project_file_style_cohort(plot, {"mode": "lookup", "approval": request})
+        if receipt["status"] == "already_saved":
+            return receipt
+        if receipt["status"] == "not_saved":
+            status.setText("此文件现在没有记录这组样式的保存，未重新提交。可再次确认，或读取最新版本。"
+                           f"操作编号：{key}")
+            return False
     except EngineError as exc:
         if (exc.reason_code == "project_file_intent_unconfirmed"
                 and exc.repair.get("action") == "retry_same_request" and exc.repair.get("automatic_retry") is False
@@ -363,7 +373,7 @@ def archive_history_action(window: QtWidgets.QMainWindow, plot: Path, status: Qt
             if plan["status"] == "no_change":
                 status.setText("该版本的样式已是当前样式。")
                 return
-            preview = _archive_preview(plan["preview"])
+            preview = archive_review_image(plan["preview"])
             differences = plan["changes"]
             changes = [f"{item['target']} · {item['property']}：{str(item['before'])[:80]} → {str(item['after'])[:80]}"
                        for item in differences[:8]]

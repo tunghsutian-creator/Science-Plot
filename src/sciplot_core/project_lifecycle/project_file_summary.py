@@ -98,16 +98,18 @@ def _figure_choice_label(document: dict[str, Any]) -> str:
 
 
 def figure_choices(session: ProjectFileSession, entries: list[dict[str, Any]], *,
-                   selected: dict[str, Any] | None = None, include_content: bool = False) -> list[dict[str, Any]]:
+                   selected: dict[str, Any] | None = None, include_content: bool = False,
+                   include_revision_tokens: bool = False) -> list[dict[str, Any]]:
     """Build menu labels from saved heads, never from raw sources or rendered plots."""
     entries = catalog_entries(entries)
     choices = [{key: entry[key] for key in ("figure_id", "plot_id", "catalog_name") if key in entry} for entry in entries]
-    if len(choices) < 2 and not include_content and not any("catalog_name" in entry for entry in entries):
+    needs_document = include_content or include_revision_tokens
+    if len(choices) < 2 and not needs_document and not any("catalog_name" in entry for entry in entries):
         return choices
     with session.store._validation_window():
         for choice, entry in zip(choices, entries, strict=True):
             label = choice.get("catalog_name", "")
-            if label and not include_content:
+            if label and not needs_document:
                 choice["label"] = label
                 continue
             try:
@@ -116,6 +118,8 @@ def figure_choices(session: ProjectFileSession, entries: list[dict[str, Any]], *
                 label = label or _figure_choice_label(document)
                 if include_content:
                     choice.update({key: document[key] for key in ("revision", "scientific_hash", "presentation_hash")})
+                if include_revision_tokens:
+                    choice["revision_token"] = RevisionToken.of(document).to_payload()
             except (KeyError, ValueError):
                 # An unreadable sibling must not prevent the other figures being listed.
                 label = ""
