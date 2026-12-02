@@ -196,3 +196,41 @@ def test_performance_terminal_spec_keeps_original_source_after_candidate_cleanup
     assert str(private) not in json.dumps(actual)
     assert all(file_sha256(Path(item['source_artifacts'][0]['path'])) == digest for item in actual['series'])
     assert store.snapshot()['generation'] == snapshot['generation']
+
+
+def test_native_categorical_file_inventory_rejects_mixed_shapes_in_either_order(tmp_path):
+    from sciplot_core.studio import prepare_studio_document
+    from sciplot_core.studio_core.registry_state import _veusz_spec_path
+    from sciplot_core.studio_render.models import StudioPreparationBlocked
+
+    ordinary = "Strength\nMPa\nOrdinary\n20\n22\n"
+    families = [
+        ("grouped", "Sample,Condition,Strength (MPa)\nG,A,10\nG,A,12\nG,B,13\nG,B,15\n",
+         {"G || A": [10.0, 12.0], "G || B": [13.0, 15.0]}),
+        ("component", "Sample,Component,Strength (MPa)\nS,A,3\nS,B,4\n",
+         {"S": [3.0, 4.0]}),
+    ]
+    for family, tagged, expected in families:
+        for case, tables in enumerate(((ordinary, tagged), (tagged, ordinary),
+                                      ("Optional\n", tagged), (tagged, "Optional\n"))):
+            root = tmp_path / f"{family}_{case}"
+            raw, project = root / "raw", root / "project"
+            raw.mkdir(parents=True)
+            project.mkdir()
+            for name, text in zip(("a.csv", "b.csv"), tables, strict=True):
+                (raw / name).write_text(text)
+            request = project / "plot_request.json"
+            request.write_text(json.dumps({"input": str(raw), "template": "bar",
+                "output": str(project / "runs" / "run_001")}))
+            if case < 2:
+                with pytest.raises(StudioPreparationBlocked) as blocked:
+                    prepare_studio_document(request, _new_creation=True)
+                assert blocked.value.reason_code == f"mixed_categorical_{family}_shapes"
+                assert not (project / "studio/document.vsz").exists()
+            else:
+                prepared = prepare_studio_document(request, _new_creation=True)
+                document = Path(prepared["document"])
+                assert document.is_file()
+                spec = json.loads(_veusz_spec_path(document).read_text())
+                assert {item["label"]: item["y_values"] for item in spec["series"]} == expected
+            assert [(raw / name).read_text() for name in ("a.csv", "b.csv")] == list(tables)

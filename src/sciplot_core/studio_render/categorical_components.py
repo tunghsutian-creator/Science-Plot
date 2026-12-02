@@ -54,6 +54,7 @@ def _categorical_component_series_from_frames(
     records: list[tuple[str, str, float, tuple[str, str]]] = []
     value_labels: list[str] = []
     detected = False
+    other_shape = False
     for source_frame in frames:
         frame = source_frame.frame
         sample_column = _categorical_component_column(
@@ -64,15 +65,18 @@ def _categorical_component_series_from_frames(
             frame,
             aliases={"component", "components", "phase"},
         )
-        if sample_column is None or component_column is None:
-            if detected and not frame.empty:
-                raise StudioPreparationBlocked(
-                    "mixed_categorical_component_shapes",
-                    "Every source in one stacked-component bar must use the same "
-                    "Sample/Component/value long-form shape.",
-                )
+        matches_shape = sample_column is not None and component_column is not None
+        if matches_shape:
+            detected = True
+        elif not frame.empty:
+            other_shape = True
+        if detected and other_shape:
+            raise StudioPreparationBlocked(
+                "mixed_categorical_component_shapes",
+                "Every source in one stacked-component bar must use the same Sample/Component/value long-form shape.",
+            )
+        if not matches_shape:
             continue
-        detected = True
         numeric_candidates: list[Any] = []
         for column in frame.columns:
             if column in {sample_column, component_column}:

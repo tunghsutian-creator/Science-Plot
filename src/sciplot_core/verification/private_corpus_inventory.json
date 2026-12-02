@@ -7,9 +7,9 @@
   "collection_audit": {
     "version": 1,
     "static_review_complete": true,
-    "nodeid_count": 10668,
-    "nodeids_sha256": "053aa1fd1361f0ef3bf5a27e752edb7f0a3a32991b48a1c835398793267357cd",
-    "test_sources_sha256": "beed362b0624657dbfa3879591f59adc2425150f823659437c8ed2c14bf8298d",
+    "nodeid_count": 10669,
+    "nodeids_sha256": "1b1aa0ded193f58f2706d2b88cc80ef1d5d07cecea3dfe6eb1fb2900e3604328",
+    "test_sources_sha256": "bdcebb113bc2fcfdcffdf8b75e0fba3353545a570410c2c4ae96aa1d8f7b1480",
     "test_source_count": 681,
     "candidate_nodeids": [
       "tests/test_plot_template_native.py::test_legacy_paired_template_reauthored_as_managed_preserves_data_and_styles",
@@ -4415,6 +4415,7 @@
       "tests/test_source_artifact_literals.py::test_curve_scalar_and_categorical_artifact_writers_keep_literal_arrays_and_hashes_after_cleanup[scalar]",
       "tests/test_source_artifact_literals.py::test_explicit_categorical_writers_keep_declared_identity_and_read_path_separate[given_values]",
       "tests/test_source_artifact_literals.py::test_explicit_categorical_writers_keep_declared_identity_and_read_path_separate[mean_sample_sd]",
+      "tests/test_source_artifact_literals.py::test_native_categorical_file_inventory_rejects_mixed_shapes_in_either_order",
       "tests/test_source_artifact_literals.py::test_performance_terminal_spec_keeps_original_source_after_candidate_cleanup[polar_curve]",
       "tests/test_source_artifact_literals.py::test_performance_terminal_spec_keeps_original_source_after_candidate_cleanup[scatter]",
       "tests/test_source_artifact_literals.py::test_special_performance_and_impact_artifact_producers_keep_original_tuple[impact]",
@@ -11694,6 +11695,10 @@
       {
         "nodeid": "tests/test_skill_wrapper_framework.py::test_public_wrapper_rejects_foreign_source_before_runtime_probe",
         "reason": "Generated foreign-source package/probe sentinels verify that the owned public startup rejects a noncandidate source before executing either body. No retained scientific data is read."
+      },
+      {
+        "nodeid": "tests/test_source_artifact_literals.py::test_native_categorical_file_inventory_rejects_mixed_shapes_in_either_order",
+        "reason": "Generated categorical tables exercise typed mixed native source-shape refusal in either filename order and preserve the expected valid series; no retained private input."
       },
       {
         "nodeid": "tests/test_source_group_consumers.py::test_jitter_is_owned_by_group_not_display_alias",
