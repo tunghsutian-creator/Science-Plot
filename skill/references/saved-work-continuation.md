@@ -174,6 +174,31 @@ location. Export rejects unadmitted project changes. Neither command replaces
 an existing destination; inspect any path left by an interrupted operation
 before choosing a new destination.
 
+### A saved edit needs a new PDF or TIFF, not a second edit
+
+If a save reply or delivery was interrupted, check the original edit with
+`plot resume` using its original lookup request. It is a read-only check. A
+confirmed receipt can report `revision: 1` and `current_revision: 2`: the
+edit was saved, and another revision now exists. This does not say any
+external file was delivered.
+
+```bash
+skill/scripts/sciplot plot resume Study.sciplot --request lookup.json --json > receipt.json
+skill/scripts/sciplot plot export Study.sciplot --saved-receipt receipt.json \
+  --output-dir /absolute/new-delivery --json
+```
+
+This exports the receipt's exact saved revision (PDF by default, or
+`--tiff-only` / `--tiff`). It regenerates disposable native output from the
+saved revision when needed. The project and its current revision are not
+changed. Choose a fresh destination; do not overwrite an existing delivery.
+Normal export still requires the current selected revision. In MCP, use
+`handoff.saved_revision: true` with the receipt's `project_id` as
+`expected_project_id` and its `revision_token` as `expected_revision`.
+In the native editor, confirming the original save enables
+**文件 → 导出已确认修订 … PDF**. Keep a receipt file when you need to resume
+after the editor closes.
+
 ### Save the same project as one `.sciplot` file
 
 ```bash

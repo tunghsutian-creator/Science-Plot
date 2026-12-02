@@ -85,31 +85,47 @@ def project_file_handoff(service: "ProjectApplication", path: Path, request: dic
                          expected_project_id: str | None = None,
                          expected_revision: RevisionToken | None = None) -> dict[str, Any]:
     validate_wire(request, figure_handoff_schema(), code="figure_handoff_invalid_request")
+    request = dict(request)
+    archived = request.pop("saved_revision", False)
+    supplied_project = request.pop("expected_project_id", expected_project_id)
+    if expected_project_id is not None and expected_project_id != supplied_project:
+        raise EngineError("project_file_identity_conflict", "The request belongs to a different project.")
+    expected_project_id = supplied_project
     if "expected_revision" in request:
-        request = dict(request)
         supplied = RevisionToken.from_payload(request.pop("expected_revision"))
         if expected_revision is not None and supplied != expected_revision:
             raise EngineError("figure_handoff_revision_conflict", "The request belongs to a different selected revision.",
                               action="project.open")
         expected_revision = supplied
+    if archived and (expected_project_id is None or expected_revision is None):
+        raise EngineError("figure_handoff_saved_receipt_required",
+                          "Read the saved edit receipt; use its exact project ID and revision token.", action="plot.resume")
+    if archived and not set(request["formats"]) <= {"pdf", "tiff_300"}:
+        raise EngineError("figure_handoff_saved_format_unsupported", "Saved-receipt export supports PDF and 300 dpi TIFF.")
     if type(request["revision"]) is not int:
         raise EngineError("figure_handoff_invalid_request", "Use the integer revision from project.open.")
-    with project_file_figure(path, request["plot_id"], exact_plot_id=True) as (session, owner, document):
+    with project_file_figure(path, request["plot_id"], exact_plot_id=True) as (session, owner, observed):
         locator = {"project_file": str(session.path), "project_id": session.project_id}
         if expected_project_id is not None and session.project_id != expected_project_id:
             raise EngineError("project_file_identity_conflict", "This path no longer contains the original project file.",
                               action="inspect_project_file", **locator)
+        root = owner.attachment.root
+        document = observed
+        current_revision = observed["revision"]
+        if archived and request["revision"] < current_revision:
+            with owner.query_scope(root):
+                document = owner.load_revision(root, request["revision"])["document"]
         if ((document["plot_id"], document["revision"]) != (request["plot_id"], request["revision"])
                 or (expected_revision is not None and RevisionToken.of(document) != expected_revision)):
-            raise EngineError("figure_handoff_revision_conflict", "Choose the exact current plot ID and revision from project.open.",
-                              action="project.open", **locator)
+            raise EngineError("figure_handoff_revision_conflict",
+                              "The saved figure does not match the receipt." if archived
+                              else "Choose the exact current plot ID and revision from project.open.",
+                              action="plot.resume" if archived else "project.open", **locator)
         if (request["formats"] == ["editable_vsz"]
                 and document["scientific"]["provenance"]["managed"].get("rule_id") == BOUND_HEATMAP_RULE):
             raise EngineError("figure_handoff_vsz_unverified",
                               "Keep the .sciplot file to edit this heatmap. Independent VSZ export is not verified for its exact cell centers.",
                               action="project.open", **locator)
-        root = owner.attachment.root
-
         def rebuild_missing(reason: str) -> bool:
             try:
                 if reason not in {"figure_handoff_cache_missing", "figure_handoff_format_missing"} and not _has_deferred_export(owner, root):
@@ -126,11 +142,15 @@ def project_file_handoff(service: "ProjectApplication", path: Path, request: dic
 
         try:
             with project_runtime(session.store):
-                result = service.handoff_figure(root, request, rebuild_missing=rebuild_missing)
+                result = service.handoff_figure(root, request, rebuild_missing=None if archived else rebuild_missing,
+                                                render_missing_formats=archived,
+                                                selected_revision=expected_revision if archived else None)
         except EngineError as exc:
             raise EngineError(exc.reason_code, str(exc), action="inspect_project_file_handoff", **locator) from exc
         except (OSError, RuntimeError, ValueError, KeyError, TypeError) as exc:
             raise EngineError("figure_handoff_publication_unready", "The saved figure has no verifiable selected publication.",
                               action="inspect_project_file_handoff", **locator) from exc
         return {**result, **locator, "plot": str(session.path),
+                **({"saved_revision": True, "current_revision": current_revision,
+                    "revision_token": expected_revision.to_payload()} if archived and expected_revision is not None else {}),
                 **{key: document[key] for key in ("scientific_hash", "presentation_hash")}}

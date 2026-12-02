@@ -303,3 +303,131 @@ def test_historical_fallback_only_allows_the_owned_completed_current_series_edit
     install_transaction("patch", series_key, "source.append")
     good["ready_to_use"] = False
     assert not owner_module._has_deferred_export(owner, root)
+
+
+@pytest.mark.comprehensive
+def test_saved_receipt_delivers_previous_revision_without_replaying_edit(tmp_path, monkeypatch, capfd):
+    import pymupdf
+    from PyQt6 import QtWidgets
+    from sciplot_core.cli import main
+    from sciplot_core.plot_editor import PlotEditor
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.setattr("platformdirs.user_state_path", lambda _: tmp_path / "state")
+    project, source = tmp_path / "Study.sciplot", tmp_path / "measured.csv"
+    source.write_text("Time,Stress\ns,Pa\n0,0.1\n1,0.2\n")
+
+    def cli(*args, expected=0):
+        assert main([*map(str, args), "--json"]) == expected
+        return json.loads(capfd.readouterr().out)
+
+    created = cli("task", "create", source, "--x", "time", "--y", "stress", "--project-file", project)["result"]
+    plot_id, project_id = created["plot_id"], created["project_id"]
+    original = None
+    for revision, title in enumerate(["Reviewed axis", "Newest axis"]):
+        intent = {"mode": "plan", "plot_id": plot_id, "base_revision": revision, "idempotency_key": f"saved-{revision}",
+                  "property": "axis.label", "target_id": "axis:x", "value": title}
+        request = tmp_path / f"edit-{revision}.json"
+        request.write_text(json.dumps(intent))
+        plan = cli("plot", "intent", project, "--request", request, "--direct")
+        request.write_text(json.dumps(plan["apply_request"]))
+        saved = cli("plot", "intent", project, "--request", request, "--direct")
+        assert saved["saved"] and saved["revision"] == revision + 1
+        if revision == 0:
+            original = plan["apply_request"]
+        else:
+            head = saved
+
+    assert original is not None
+    source.unlink()
+    archive = project.rename(tmp_path / "moved.sciplot")
+    archive_hash = file_sha256(archive)
+    from sciplot_core.plot_engine.contracts import archive_intent_lookup_request
+
+    lookup = tmp_path / "resume.json"
+    lookup.write_text(json.dumps(archive_intent_lookup_request(original)))
+    receipt = cli("plot", "resume", archive, "--request", lookup, "--direct")
+    assert receipt["current_revision"] == 2 and receipt["revision"] == 1 and receipt["saved"]
+    assert receipt["presentation_hash"] != head["presentation_hash"]
+    assert file_sha256(archive) == archive_hash
+
+    receipt_path, token_path = tmp_path / "receipt.json", tmp_path / "token.json"
+    receipt_path.write_text(json.dumps(receipt))
+    token_path.write_text(json.dumps(receipt["revision_token"]))
+    delivery = tmp_path / "release"
+    blocked = cli("plot", "export", archive, "--plot-id", plot_id, "--revision", 1, "--revision-token", token_path,
+                  "--output-dir", delivery, "--direct", expected=1)
+    assert not delivery.exists() and blocked["reason_code"] == "figure_handoff_revision_conflict"
+
+    def export_to(root, *, expected=0, witness=receipt_path):
+        return cli("plot", "export", archive, "--saved-receipt", witness, "--output-dir", root, "--direct", expected=expected)
+
+    def check_pdf(path):
+        with pymupdf.open(path) as pdf:
+            assert pdf[0].get_drawings() and not pdf[0].get_images()
+            labels = pdf[0].get_text()
+            assert "Reviewed axis" in labels and "Newest axis" not in labels
+
+    output = export_to(delivery)
+    assert output["saved_revision"] and output["revision_token"] == receipt["revision_token"]
+    assert output["current_revision"] == 2 and output["project_id"] == project_id
+    [record] = output["exports"]
+    check_pdf(record["path"])
+    assert record["sha256"] == file_sha256(Path(record["path"]))
+    assert export_to(delivery, expected=1)["reason_code"] == "figure_handoff_destination_exists"
+
+    wrong = tmp_path / "foreign.json"
+    for wrong_fields, reason in (
+        ({"project_id": "foreign-project"}, "project_file_identity_conflict"),
+        ({"revision_token": {**receipt["revision_token"], "presentation_hash": "e" * 64}}, "figure_handoff_revision_conflict"),
+        ({"saved": False}, "figure_handoff_saved_receipt_required"),
+    ):
+        wrong.write_text(json.dumps({**receipt, **wrong_fields}))
+        refused = tmp_path / "never-written"
+        assert export_to(refused, expected=1, witness=wrong)["reason_code"] == reason
+        assert not refused.exists()
+
+    # Desktop checks the original operation (no reapply) and uses the same historical delivery.
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    window = PlotEditor(archive, figure_id=plot_id, socket_path=None, timeout=2)
+    try:
+        assert window.summary["revision"] == 2 and not window.export_saved.isEnabled()
+        window._show_archive_unconfirmed(original)
+        window._confirm_archive()
+        assert window.summary["revision"] == 2 and window.export_saved.isEnabled()
+        qt_pdf = tmp_path / "native-recovered.pdf"
+        monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", lambda *_a, **_kw: (str(qt_pdf), ""))
+        window.export_saved.trigger()
+        assert qt_pdf.is_file(), window.status.text()
+        check_pdf(qt_pdf)
+    finally:
+        window.close()
+        app.processEvents()
+
+    # The published MCP tool uses the same typed handoff after a real stdio process restart.
+    from importlib.util import find_spec
+    if find_spec("mcp") is not None:
+        import anyio
+        from socket_fixture_helpers import socket_directory
+        from test_mcp_stdio import Client, _call, _parameters
+
+        with socket_directory(prefix="sp-saved-receipt-", dir="/tmp") as directory:
+            socket = Path(directory) / "engine.sock"
+            params = _parameters(cli=True, profile="daily")
+            params.env = {**(params.env or {}), "SCIPLOT_ENGINE_SOCKET": str(socket)}
+
+            async def via_mcp():
+                destination = tmp_path / "mcp-delivered"
+                async with Client(params, read_timeout_seconds=60) as client:
+                    result = await _call(client, "sciplot_plot_export", {"plot": str(archive), "handoff": {
+                        "saved_revision": True, "expected_project_id": project_id, "expected_revision": receipt["revision_token"],
+                        "plot_id": plot_id, "revision": 1, "formats": ["pdf"], "output_dir": str(destination)}})
+                assert result["revision_token"] == receipt["revision_token"]
+                check_pdf(result["exports"][0]["path"])
+
+            try:
+                anyio.run(via_mcp)
+            finally:
+                if socket.exists():
+                    os.kill(read_owner(socket)["pid"], signal.SIGTERM)
+    assert file_sha256(archive) == archive_hash and not source.exists()

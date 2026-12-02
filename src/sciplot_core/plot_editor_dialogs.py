@@ -16,6 +16,7 @@ from sciplot_core.plot_engine.contracts import archive_intent_lookup_request
 from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.plot_engine.typed_intent import LINE_COLOR
 from sciplot_core.plot_grammar.styles import COLOR
+from sciplot_core.project_lifecycle.contracts import RevisionToken
 from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.project_lifecycle.project_file_intent import resume_project_file_intent
 
@@ -133,24 +134,31 @@ def confirm_archive_save(plot: Path, request: dict[str, Any], status: QtWidgets.
 
 
 def archive_export_actions(window: QtWidgets.QMainWindow, plot: Path, status: QtWidgets.QLabel,
-                           current: Callable[[], dict[str, Any]], *,
-                           service: PlotService) -> tuple[QtGui.QAction, QtGui.QAction]:
+                           current: Callable[[], dict[str, Any]],
+                           saved: Callable[[], dict[str, Any] | None], *,
+                           service: PlotService) -> tuple[QtGui.QAction, QtGui.QAction, QtGui.QAction]:
     menu = window.menuBar().addMenu("文件")
 
     def add_action(export_format: Literal["pdf", "tiff_300"], label: str, suffixes: tuple[str, ...],
-                   file_filter: str) -> QtGui.QAction:
-        title = f"导出当前图 {label}"
+                   file_filter: str, *, saved_revision: bool = False) -> QtGui.QAction:
+        title = f"导出已确认修订 {label}" if saved_revision else f"导出当前图 {label}"
         action = menu.addAction(f"{title}…")
         action.setEnabled(False)
 
         def export() -> None:
             if not action.isEnabled():
                 return
-            summary = current()
-            revision = summary["revision_token"]
+            summary = saved() if saved_revision else current()
+            if summary is None:
+                return
+            revision = (RevisionToken.from_payload(summary["revision_token"]) if saved_revision
+                        else summary["revision_token"])
             project_id = summary["project_id"]
             proposed = plot.with_suffix(suffixes[0])
-            if summary["figure_count"] > 1:
+            if saved_revision:
+                figure_key = sha256(revision.plot_id.encode()).hexdigest()[:8]
+                proposed = plot.with_name(f"{plot.stem} - {figure_key} r{revision.revision}{suffixes[0]}")
+            elif summary["figure_count"] > 1:
                 figure_key = sha256(revision.plot_id.encode()).hexdigest()[:10]
                 proposed = plot.with_name(f"{plot.stem} - {figure_key}{suffixes[0]}")
             filename, _ = QtWidgets.QFileDialog.getSaveFileName(
@@ -161,12 +169,13 @@ def archive_export_actions(window: QtWidgets.QMainWindow, plot: Path, status: Qt
             output = Path(filename if filename.lower().endswith(suffixes) else filename + suffixes[0])
             try:
                 export_archive_figure(service, plot, output, export_format=export_format,
-                                      project_id=project_id, revision=revision)
+                                      project_id=project_id, revision=revision,
+                                      **({"saved_revision": True} if saved_revision else {}))
             except FileExistsError:
                 status.setText("未导出：目标文件已存在，请另选文件名。")
             except EngineError as exc:
                 if exc.reason_code in {"figure_handoff_revision_conflict", "project_file_identity_conflict"}:
-                    for export_action in actions:
+                    for export_action in (actions[2:] if saved_revision else actions[:2]):
                         export_action.setEnabled(False)
                     status.setText("未导出：项目或图已更新。请读取最新版本。")
                 else:
@@ -182,7 +191,8 @@ def archive_export_actions(window: QtWidgets.QMainWindow, plot: Path, status: Qt
         return action
 
     actions = (add_action("pdf", "PDF", (".pdf",), "PDF (*.pdf)"),
-               add_action("tiff_300", "300 dpi TIFF", (".tiff", ".tif"), "TIFF (*.tiff *.tif)"))
+               add_action("tiff_300", "300 dpi TIFF", (".tiff", ".tif"), "TIFF (*.tiff *.tif)"),
+               add_action("pdf", "PDF", (".pdf",), "PDF (*.pdf)", saved_revision=True))
     return actions
 
 

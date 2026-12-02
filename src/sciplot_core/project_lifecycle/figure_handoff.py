@@ -24,7 +24,7 @@ from sciplot_core.plot_ir.figure_document import is_figure
 from sciplot_core.project_store.source_resolver import ProjectSourceResolver
 from sciplot_core.studio_core.source_update_files import reject_symlink_path
 
-from .context import active, exists, has_head, load_head, project_query
+from .context import active, exists, has_head, load_head, load_revision, project_query
 from .contracts import RevisionToken
 from .errors import EngineError
 from sciplot_core.foundation.canonical_paths import canonical_path
@@ -76,19 +76,21 @@ def _installed_matches(out: Path, token: RevisionToken, result: dict[str, Any], 
 
 def _publication(root: Path, out: Path, request: dict[str, Any],
                  backend: PlotBackend, *, cold_export: bool = False,
-                 private_publication: dict[str, Any] | None = None) -> tuple[RevisionToken, list[dict[str, str]] | _PlottedSeal | _EditableSeal]:
+                 private_publication: dict[str, Any] | None = None,
+                 selected_revision: RevisionToken | None = None) -> tuple[RevisionToken, list[dict[str, str]] | _PlottedSeal | _EditableSeal]:
     with project_query(root):
         if not has_head(root):
             raise EngineError("figure_handoff_managed_required", "Select an exact current Managed v2 plot.")
-        head = load_head(root)
+        head = load_head(root) if selected_revision is None else load_revision(root, selected_revision.revision)
         document, binding = head["document"], head["binding"]
         if document.get("plot_type") != "ManagedPlot" or not is_figure(document):
             raise EngineError("figure_handoff_managed_required", "Selected-file handoff requires a Managed v2 figure.")
         token = RevisionToken.of(document)
-        if (token.plot_id, token.revision) != (request["plot_id"], request["revision"]):
+        if ((token.plot_id, token.revision) != (request["plot_id"], request["revision"])
+                or (selected_revision is not None and token != selected_revision)):
             raise EngineError("figure_handoff_revision_conflict", "This figure ID or revision is no longer current.",
                               action="plot.describe", plot=str(root))
-        pending = active(root)
+        pending = active(root) if selected_revision is None else None
         if pending and pending["phase"] not in {"complete", "rejected"}:
             raise EngineError("document_transaction_pending", "Finish or reject the current plot operation before handing off its figure.")
         resolver = selected_source_resolver()
@@ -98,7 +100,8 @@ def _publication(root: Path, out: Path, request: dict[str, Any],
         if any(out.is_relative_to(canonical_path(path)) for path in protected):
             raise EngineError("figure_handoff_output_overlap", "Choose a new directory outside the original project, sources and artifacts.")
         require_current(backend, binding)
-        if cold_export and not exists(root / "export-cache.json"):
+        if (selected_revision is not None and private_publication is None
+                or cold_export and not exists(root / "export-cache.json")):
             raise EngineError("figure_handoff_cache_missing", "This committed figure has no disposable export cache.")
         publication = (verify_publication(private_publication, head) if private_publication is not None
                        else sealed_publication(root, head)) or {}
@@ -134,12 +137,13 @@ def _supplement_publication(exported: dict[str, Any], expected: tuple[str, ...],
 
 
 def _render_missing_formats(root: Path, backend: PlotBackend, request: dict[str, Any],
-                            output: Path, *, extend: bool) -> dict[str, Any]:
+                            output: Path, *, extend: bool, selected_revision: RevisionToken | None) -> dict[str, Any]:
     with project_query(root):
-        head = load_head(root)
+        head = load_head(root) if selected_revision is None else load_revision(root, selected_revision.revision)
         binding = head["binding"]
         token = RevisionToken.of(head["document"])
-        if (token.plot_id, token.revision) != (request["plot_id"], request["revision"]):
+        if ((token.plot_id, token.revision) != (request["plot_id"], request["revision"])
+                or (selected_revision is not None and token != selected_revision)):
             raise EngineError("figure_handoff_publication_changed", "The selected revision changed before export.")
         existing = []
         if extend:
@@ -149,7 +153,7 @@ def _render_missing_formats(root: Path, backend: PlotBackend, request: dict[str,
             existing = cached["exports"]
         missing = _missing_formats(request["formats"], existing)
         render = getattr(backend, "export_selected", None)
-        if render is None or not Path(binding["document"]).is_file():
+        if render is None or (selected_revision is None and not Path(binding["document"]).is_file()):
             raise EngineError("figure_handoff_publication_unready", "The selected saved native figure is not available for rendering.")
         try:
             exported = render(binding, output, missing)
@@ -162,18 +166,19 @@ def handoff_figure(root: Path, request: dict[str, Any], backend: PlotBackend, *,
                    before_install: Callable[[FigureInstall], None] | None = None,
                    installed: FigureInstall | None = None,
                    rebuild_missing: Callable[[str], bool] | None = None,
-                   render_missing_formats: bool = False) -> dict[str, Any]:
+                   render_missing_formats: bool = False,
+                   selected_revision: RevisionToken | None = None) -> dict[str, Any]:
     """Install a new visible delivery, or only verify one task's frozen installation."""
     with ExitStack() as cleanup:
         return _handoff_figure(root, request, backend, before_install=before_install, installed=installed,
                                rebuild_missing=rebuild_missing, render_missing_formats=render_missing_formats,
-                               cleanup=cleanup)
+                               selected_revision=selected_revision, cleanup=cleanup)
 
 
 def _handoff_figure(root: Path, request: dict[str, Any], backend: PlotBackend, *,
                     before_install: Callable[[FigureInstall], None] | None, installed: FigureInstall | None,
                     rebuild_missing: Callable[[str], bool] | None, render_missing_formats: bool,
-                    cleanup: ExitStack) -> dict[str, Any]:
+                    selected_revision: RevisionToken | None, cleanup: ExitStack) -> dict[str, Any]:
     validate_wire(request, figure_handoff_schema(standalone=False), code="figure_handoff_invalid_request")
     if type(request["revision"]) is not int:
         raise EngineError("figure_handoff_invalid_request", "Use the integer revision from plot describe.")
@@ -190,13 +195,15 @@ def _handoff_figure(root: Path, request: dict[str, Any], backend: PlotBackend, *
     private_publication = None
     try:
         token, evidence = _publication(root, out, request, backend,
-                                       cold_export=rebuild_missing is not None or render_missing_formats)
+                                       cold_export=rebuild_missing is not None or render_missing_formats,
+                                       selected_revision=selected_revision)
     except EngineError as exc:
         if render_missing_formats and exc.reason_code in {"figure_handoff_cache_missing", "figure_handoff_format_missing"}:
             temporary = Path(cleanup.enter_context(TemporaryDirectory(prefix=".sciplot-render-", dir=out.parent)))
             private_publication = _render_missing_formats(root, backend, request, temporary,
-                extend=exc.reason_code == "figure_handoff_format_missing")
-            token, evidence = _publication(root, out, request, backend, private_publication=private_publication)
+                extend=exc.reason_code == "figure_handoff_format_missing", selected_revision=selected_revision)
+            token, evidence = _publication(root, out, request, backend, private_publication=private_publication,
+                                           selected_revision=selected_revision)
         elif (rebuild_missing is not None and exc.reason_code in {
                 "figure_handoff_cache_missing", "figure_handoff_format_missing", "figure_handoff_publication_unready"}
                 and rebuild_missing(exc.reason_code)):
@@ -241,7 +248,8 @@ def _handoff_figure(root: Path, request: dict[str, Any], backend: PlotBackend, *
                 before_install({"directory_identity": _directory_identity(staged),
                                 "revision_token": token.to_payload(), "result": result})
             if _publication(root, out, request, backend,
-                            private_publication=private_publication) != (token, evidence):
+                            private_publication=private_publication,
+                            selected_revision=selected_revision) != (token, evidence):
                 raise EngineError("figure_handoff_publication_changed", "The selected publication changed during handoff.")
             install_new_delivery(staged, out)
     except FileExistsError as exc:

@@ -84,7 +84,7 @@ def archive_plot_view(service: PlotService, session: ProjectFileSession, figure_
 
 
 def export_archive_figure(service: PlotService, path: Path, output: Path, *, export_format: Literal["pdf", "tiff_300"],
-                          project_id: str, revision: RevisionToken) -> None:
+                          project_id: str, revision: RevisionToken, saved_revision: bool = False) -> None:
     """Publish a typed handoff to one exact filename, without overwriting."""
     output = require_data_destination(output.parent) / output.name
     if output.exists() or output.is_symlink():
@@ -92,7 +92,8 @@ def export_archive_figure(service: PlotService, path: Path, output: Path, *, exp
     with TemporaryDirectory(prefix=".sciplot-export-", dir=output.parent) as temporary:
         result = project_file_handoff(
             service, path, {"plot_id": revision.plot_id, "revision": revision.revision,
-                            "formats": [export_format], "output_dir": str(Path(temporary) / "handoff")},
+                            "formats": [export_format], "output_dir": str(Path(temporary) / "handoff"),
+                            **({"saved_revision": True} if saved_revision else {})},
             expected_project_id=project_id, expected_revision=revision)
         [exported] = result["exports"]
         install_new_delivery(Path(exported["path"]), output)
