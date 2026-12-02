@@ -114,6 +114,20 @@ def _issues(value: Any, exc: Exception, *, section: str, state: dict[str, Any] |
 
 
 def request_repair(request: Any, exc: Exception) -> dict[str, Any]:
+    if (isinstance(request, dict) and type(request.get("version")) is int
+            and request["version"] == 1 and request.get("action") == "create"
+            and set(request) <= {"version", "action", "source", "project_file", "task_dir"}
+            and all(isinstance(request.get(key), str) and request[key].strip() for key in ("source", "project_file"))):
+        return {
+            "action": "select_xy_coordinates",
+            "reason_code": "project_file_coordinates_required",
+            "message": "Choose the scientific X and Y quantities from the original table, then submit the ordinary XY "
+                       "request below. No experiment or columns were assumed and nothing was saved. "
+                       "In task create, use --x and --y (or --intent).",
+            "issues": [{"path": f"/intent/{axis}/quantity", "constraint": "confirm_source_quantity"} for axis in ("x", "y")],
+            "request_template": {"version": 1, "action": "create", "sources": [request["source"]],
+                                 "intent": {"x": {}, "y": {}}, "project_file": request["project_file"]},
+        }
     return {"action": "correct_request", "issues": _issues(request, exc, section="request"),
             "reason_code": getattr(exc, "reason_code", "invalid_arguments"),
             "message": "Correct only rejected fields; retain valid source/out/mapping. Resubmit task start. No task was created."}

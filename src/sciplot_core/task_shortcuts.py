@@ -75,7 +75,7 @@ def create_task(
 ) -> dict[str, Any]:
     """Start from original input; scientific choices stay with ordinary creation."""
     if project_file is not None or append_to is not None or expected_generation is not None:
-        if (intent is None or out is not None or (project_file is not None and append_to is not None)
+        if ((intent is None and append_to is not None) or out is not None or (project_file is not None and append_to is not None)
                 or (append_to is None) != (expected_generation is None)
                 or (append_to is not None and not expected_generation)):
             raise TaskControlError("invalid_project_file_target", "Use ordinary XY intent and either --project-file NEW.sciplot, or --append-to FILE.sciplot with --expected-generation; neither accepts --out.")

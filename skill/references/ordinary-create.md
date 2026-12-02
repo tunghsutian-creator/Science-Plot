@@ -83,21 +83,26 @@ existing saved VSZ/native edits remain authoritative on reopen and export.
 This is a recipe default, not a universal journal rule: published
 [stacked and quantitative a.u. plots use different tick treatments](https://www.nature.com/articles/ncomms9920/figures/2).
 
-1. Start directly with the original source:
+1. For a new editable ordinary XY plot, use the original table, confirmed axis quantities and
+   an explicit new project filename:
 
    ```bash
-   skill/scripts/sciplot task create /absolute/original --json
+   skill/scripts/sciplot task create /absolute/original.csv --x time --y stress --project-file /chosen/New.sciplot --json
    ```
 
-   This checks Doctor readiness and constructs the ordinary create request locally.
-   Do not precede it with Doctor/capability/schema calls or a request JSON file.
-   `--rule RULE_ID` and `--template TEMPLATE` require known scientific intent;
-   do not select a different experiment to force recognition. `--profile PATH`
-   reuses an existing mapping profile through current-source validation.
-   Use `--out` only for a requested source-adjacent destination, and `--task-dir`
-   for a task-evidence location. Output conflicts
-   return an `out` question: choose a new path in the same task or inspect the
-   existing project; never move old deliveries.
+   Choose quantities that actually describe the data. Use exact headers or units when needed;
+   resolve the returned source questions rather than assigning an experiment from the axes.
+   Daily MCP uses the same request: `{"version":1,"action":"create","sources":["/absolute/original.csv"],"intent":{"x":{"quantity":"time"},"y":{"quantity":"stress"}},"project_file":"/chosen/New.sciplot"}`.
+   Save only: no delivery folder or export is made. Use the saved figure's revision with
+   [`plot export`](managed-delivery.md) when an image or PDF is requested.
+   If only the raw source and new project path are known, the task reports which X/Y identities
+   to supply; it does not infer them or create a task. Submit those identities with the same
+   destination.
+
+   To recognize a specific experiment from its source, keep using `task create SOURCE`
+   and its source-bound questions. `--rule RULE_ID` and `--template TEMPLATE` require known
+   intent; `--profile PATH` reuses a verified mapping. For a directory handoff, use the
+   existing `--out` route rather than treating an output directory as an editable project.
 
 2. For an advanced structured request, use `task start --request REQUEST.json`.
    Read only the missing named request/response schema from task capabilities.
@@ -301,7 +306,7 @@ For example, save the caller-confirmed coordinates and acquisition statement in
 Pass that file through the same public create entry:
 
 ```bash
-skill/scripts/sciplot task create /absolute/original.csv --intent INTENT.json --curve-display raw_overlay --summary-statistic raw_only --json
+skill/scripts/sciplot task create /absolute/original.csv --intent INTENT.json --curve-display raw_overlay --summary-statistic raw_only --project-file /chosen/New.sciplot --json
 ```
 
 Use this example only when those meanings and the original coordinate units are
@@ -310,7 +315,7 @@ established. Source context does not fill an absent unit or choose a column.
 For example, replace the paths and choices with the user's actual intent:
 
 ```bash
-skill/scripts/sciplot task create --source /absolute/first.xlsx --source /absolute/second.xlsx --x time --x-unit min --y mass --y-min 95 --secondary-y temperature --stages concatenate --marker-every 120 --interpolation pchip --task-dir /absolute/new-task --json
+skill/scripts/sciplot task create --source /absolute/first.xlsx --source /absolute/second.xlsx --x time --x-unit min --y mass --y-min 95 --secondary-y temperature --stages concatenate --marker-every 120 --interpolation pchip --project-file /chosen/New.sciplot --task-dir /absolute/new-task --json
 ```
 
 These are small closed flags, not a natural-language parser. `--y mass` explicitly
@@ -412,7 +417,7 @@ A rejected draft can be corrected in this same task using the returned
 internal key. Do not invent or change a plot idempotency key. After commit or an
 uncertain reply, `task resume TASK --retry --json` continues that frozen attempt
 and its export; it cannot replace committed science or create another figure.
-The task automatically packages its verified export through the existing
+If a directory delivery is requested, the task packages its verified export through the existing
 Managed native-snapshot delivery owner. Final delivery includes plotted CSV,
 source copies, portable VSZ, PDF/TIFF and ZIP with their current byte inventory.
 Hidden artifacts and final `--out` are distinct; an existing destination is never

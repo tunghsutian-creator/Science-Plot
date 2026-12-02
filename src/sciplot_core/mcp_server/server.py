@@ -245,6 +245,8 @@ class Adapter:
                 repair = await anyio.to_thread.run_sync(adapter_repair, name, arguments, exc)
                 if repair is not None:
                     payload["repair"] = repair
+                    if repair["action"] == "select_xy_coordinates":
+                        payload["error"] = {"code": repair["reason_code"], "message": repair["message"]}
             async with self.lock:
                 return self._repair_result(payload)
 

@@ -47,7 +47,7 @@ def register_task_commands(subparsers: Any) -> None:
     start.add_argument("--task-dir", type=Path)
     start.add_argument("--json", action="store_true")
     start.add_argument("--full", action="store_true", help="Return the detailed task response; default is a compact receipt.")
-    create = actions.add_parser("create", help="Start from original data without a request file; scientific questions remain explicit.")
+    create = actions.add_parser("create", help="Save ordinary XY from original data with --x, --y and --project-file; source-only experiment discovery is also available.")
     create.add_argument("source", type=Path, nargs="?", help="Original input; omit when using repeated --source attachments.")
     create.add_argument("--source", dest="sources", type=Path, action="append", help="Exact original table attachment; repeat to combine sources in this same task.")
     create.add_argument("--intent", type=Path, metavar="JSON_FILE", help="Optional small semantic intent JSON file, mutually exclusive with semantic flags; never a FigureTemplate.")

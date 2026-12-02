@@ -146,7 +146,9 @@ only after the file is replaced.
 Save the first ordinary XY figure directly from original data with
 `sciplot task create ORIGINAL.csv --x temperature --y heat_flow --project-file NEW.sciplot --json`
 or daily MCP `sciplot_task_start` with `sources`, `intent` and `project_file`.
-The command creates one new project file and does not overwrite or export.
+This is the default workflow for new editable ordinary XY plots. The command creates one
+new project file at the supplied path and does not overwrite or export. Directory handoff
+through `--out` or `formats` is a separate workflow; it does not replace a project file.
 Use `--x-min/--x-max` and `--y-min/--y-max` to set a display window in the
 displayed units. This does not filter measurements or bypass the positive-value
 requirement for a logarithmic axis.

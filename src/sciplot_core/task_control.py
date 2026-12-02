@@ -98,7 +98,12 @@ def _start_task(
         if request["action"] == "edit":
             validate_operation_batch(request["operations"])
     except (TaskControlError, AnnotationOperationError) as exc:
-        exc.repair = request_repair(original_request, exc)
+        repair = request_repair(original_request, exc)
+        if repair["action"] == "select_xy_coordinates":
+            missing = TaskControlError(repair["reason_code"], repair["message"])
+            missing.repair = repair
+            raise missing from exc
+        exc.repair = repair
         raise
     archive_target, source_hashes, digest = normalize_task_paths(request)
     root = task_location(request, task_dir)
