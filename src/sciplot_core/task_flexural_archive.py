@@ -94,9 +94,10 @@ def _save_approved(root: Path, state: dict[str, Any], target: Path) -> None:
             books = _observe(state)
             if _question_id(state, _evidence(books, state["source_sha256"])) != approved:
                 raise TaskControlError("source_changed", "The workbook no longer matches the reviewed physical selection.")
-            from sciplot_core.workflow.flexural_archive_figures import prepared_flexural_figures
+            from sciplot_core.workflow.flexural_archive_figures import flexural_fact_scope, prepare_flexural_figures
 
-            return scientific_inputs.enter_context(prepared_flexural_figures(books, project_file=target))
+            scientific_inputs.enter_context(flexural_fact_scope(books))
+            return prepare_flexural_figures(books, project_file=target)
 
         # The existing sealed receipt can be recovered without calling prepare
         # or reopening original workbooks, even after they have moved.
