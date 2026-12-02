@@ -82,9 +82,9 @@ def test_official_stdio_client_discovery_and_error_recovery():
         async with Client(_parameters(cli=True), read_timeout_seconds=60) as client:
             tools = await client.list_tools()
             discovered = {tool.name: tool for tool in tools.tools}
-            assert len(discovered) == len(tools.tools) == 60
+            assert len(discovered) == len(tools.tools) == 61
             assert {"sciplot_project_file_catalog", "sciplot_project_file_style_cohort",
-                    "sciplot_sample_style_capture"} <= discovered.keys()
+                    "sciplot_sample_style_capture", "sciplot_project_file_source_capture"} <= discovered.keys()
             assert {"sciplot_project_bundle_export", "sciplot_project_bundle_import"} <= discovered.keys()
             assert {"sciplot_intake_prepare", "sciplot_intake_table", "sciplot_intake_create"} <= discovered.keys()
             assert "sciplot_plot_intent" in discovered
@@ -134,7 +134,7 @@ def test_official_stdio_client_discovery_and_error_recovery():
                     "sciplot_project_bundle_export", "sciplot_project_bundle_import", "sciplot_project_save_as",
                     "sciplot_project_file_append", "sciplot_project_file_add_series", "sciplot_project_file_replace_series_source",
                     "sciplot_project_file_save_as", "sciplot_sample_style_capture",
-                    "sciplot_project_file_style_cohort"} <= daily.keys()
+                    "sciplot_project_file_style_cohort", "sciplot_project_file_source_capture"} <= daily.keys()
             assert daily.keys() < discovered.keys()
             assert daily["sciplot_plot_resume"].input_schema == recovery
             compose = daily["sciplot_compose"]
@@ -142,6 +142,8 @@ def test_official_stdio_client_discovery_and_error_recovery():
             assert "compose_capabilities" in compose.description
             assert compose.description != expert_compose.description
             assert compose.input_schema == expert_compose.input_schema
+            assert daily["sciplot_plot_export"].input_schema == discovered["sciplot_plot_export"].input_schema
+            assert "only the rows it uses" in daily["sciplot_plot_export"].description
             for tool in daily_tools:
                 Draft202012Validator.check_schema(tool.input_schema)
             append_validator = Draft202012Validator(daily["sciplot_project_file_append"].input_schema)
