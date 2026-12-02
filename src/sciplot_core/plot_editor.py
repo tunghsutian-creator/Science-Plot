@@ -67,11 +67,23 @@ class PlotEditor(QtWidgets.QMainWindow):
                 if service is not None else (None, None))
             if service is not None:
                 self.destroyed.connect(service.close)
+                self.pages_button = QtWidgets.QPushButton("查看稿件版面…")
+                self.pages_button.clicked.connect(self._open_pages)
+                self.body_layout.addWidget(self.pages_button)
             self._refresh(initial=True)
         except Exception:
             if self._archive_service is not None:
                 self._archive_service.close()
             raise
+
+    def _open_pages(self) -> None:
+        from sciplot_core.plot_editor_pages import PaperPages
+
+        if self.archive_project_id is not None:
+            dialog = PaperPages(self, self.plot, self.archive_project_id)
+            dialog.exec()
+            dialog.deleteLater()
+            self.refresh_on_reopen()
 
     def _call(self, method: str, **params: Any) -> dict[str, Any]:
         return call(method, {"plot": str(self.plot), **params},
@@ -222,6 +234,7 @@ class PlotEditor(QtWidgets.QMainWindow):
                 self._archive_lifetime.enter_context(staged.pop_all())
                 self._archive_session = session
         self.archive_project_id = summary["project_id"]
+        self.pages_button.setEnabled(summary.get("kind") != "sciplot_project_file_prepared_migration")
         if summary.get("kind") == "sciplot_project_file_prepared_migration":
             self.summary = summary
             self._close_viewer()
@@ -235,7 +248,7 @@ class PlotEditor(QtWidgets.QMainWindow):
         if not has_view:
             update_archive_figure_choices(self.figures, summary["figures"], self.figure_id, self._choose_archive_figure)
             self._disable_editing()
-            self.status.setText("请选择要查看和编辑的图。")
+            self.status.setText("请选择要查看和编辑的图。" if summary["figures"] else "此项目仅有版面，点击「查看稿件版面」打开。")
             return
         self.figure_id = summary["plot_id"]
         if replace_session:

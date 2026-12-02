@@ -45,6 +45,10 @@ def archive_plot_view(service: PlotService, session: ProjectFileSession, figure_
         prepared = prepared_archive_handoff(session)
         if prepared is not None:
             return prepared, None, None
+        from sciplot_core.panel_assembly.service import compose
+
+        if compose({"action": "archive-list", "project_file": str(session.path)})["pages"]:
+            return {"project_id": session.project_id, "figures": []}, None, None
     try:
         owner, document = saved_project_file_figure(session, figure_id, entries=entries)
     except EngineError as exc:
