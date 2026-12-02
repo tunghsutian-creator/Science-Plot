@@ -10493,7 +10493,13 @@
       "tests/test_document_style_transfer.py::test_exact_native_data_audit_rejects_changed_inputs_before_issuing_receipt",
       "tests/test_impact_unit_evidence.py::test_impact_summary_excludes_other_same_sample_measurements",
       "tests/test_analysis_metric_observation.py::test_softening_candidate_requires_a_finite_negative_observed_gradient",
-      "tests/test_tensile_workbook_directory.py::test_tensile_strength_uses_all_finite_recordings_at_repeated_strain"
+      "tests/test_tensile_workbook_directory.py::test_tensile_strength_uses_all_finite_recordings_at_repeated_strain",
+      "tests/test_source_identity_evidence.py::test_decimal_comma_preview_reports_original_rows_and_only_resolves_valid_columns",
+      "tests/test_task_stage_domains.py::test_decimal_comma_time_preserves_reset_boundaries_and_gap_refusal",
+      "tests/test_task_stage_domains.py::test_stage_and_managed_replay_use_same_selected_separator_evidence[point-with-grouping]",
+      "tests/test_task_stage_domains.py::test_stage_and_managed_replay_use_same_selected_separator_evidence[comma-decimal]",
+      "tests/test_task_stage_domains.py::test_stage_can_use_only_active_temperature_to_disambiguate_time",
+      "tests/test_task_stage_domains.py::test_stage_never_borrows_separator_evidence_from_an_unselected_stage"
     ],
     "private": [
       "tests/test_delivery_recovery_native.py::test_visible_native_style_recovery_then_normal_project_delivery",
@@ -20767,7 +20773,13 @@
       "tests/test_document_style_transfer.py::test_exact_native_data_audit_rejects_changed_inputs_before_issuing_receipt",
       "tests/test_impact_unit_evidence.py::test_impact_summary_excludes_other_same_sample_measurements",
       "tests/test_analysis_metric_observation.py::test_softening_candidate_requires_a_finite_negative_observed_gradient",
-      "tests/test_tensile_workbook_directory.py::test_tensile_strength_uses_all_finite_recordings_at_repeated_strain"
+      "tests/test_tensile_workbook_directory.py::test_tensile_strength_uses_all_finite_recordings_at_repeated_strain",
+      "tests/test_source_identity_evidence.py::test_decimal_comma_preview_reports_original_rows_and_only_resolves_valid_columns",
+      "tests/test_task_stage_domains.py::test_decimal_comma_time_preserves_reset_boundaries_and_gap_refusal",
+      "tests/test_task_stage_domains.py::test_stage_and_managed_replay_use_same_selected_separator_evidence[point-with-grouping]",
+      "tests/test_task_stage_domains.py::test_stage_and_managed_replay_use_same_selected_separator_evidence[comma-decimal]",
+      "tests/test_task_stage_domains.py::test_stage_can_use_only_active_temperature_to_disambiguate_time",
+      "tests/test_task_stage_domains.py::test_stage_never_borrows_separator_evidence_from_an_unselected_stage"
     ],
     "comprehensive": [
       "tests/test_annotation_operations_native.py::test_initial_crop_can_be_reviewed_and_exported_without_regeneration",

@@ -130,3 +130,28 @@ def test_closed_machine_suffix_units_do_not_infer_unknown_quantity(tmp_path):
     assert [column['unit'] for column in candidate['columns']] == ['', 'min', 'C', 'W/g']
     assert explicit_header_unit('unknown_W_g') == 'W/g'
     assert explicit_header_unit('heat_flow_arbitrary_suffix') == ''
+
+
+def test_decimal_comma_preview_reports_original_rows_and_only_resolves_valid_columns(tmp_path):
+    from sciplot_core.source_inspection.semantic_evidence import inspect_semantic_tables
+
+    source = tmp_path / "original.tsv"
+    source.write_text(
+        "Time\tMass\tTemperature\n"
+        "s\t%\tC\n"
+        "0,5\t97,5\t21.5\n"
+        "1,5\t96,5\t22,5\n"
+        "0,5\t95,5\t23.5\n"
+        "2,5\t94,5\t24,5\n"
+    )
+    before = source.read_bytes()
+    candidate, = inspect_semantic_tables(source)["candidates"]
+    assert [col["numeric"]["point_count"] for col in candidate["columns"]] == [4, 4, 0]
+    assert candidate["columns"][0]["numeric"]["first_row"] == 2
+    assert candidate["columns"][1]["numeric"]["data_end_row"] == 6
+    assert "mix point-decimal and comma-decimal" in candidate["columns"][2]["numeric"]["separator_error"]
+    block, = candidate["blocks"]
+    assert [(s["data_start_row"], s["data_end_row"], s["time_start"], s["time_end"]) for s in block["segments"]] == [
+        (2, 4, 0.5, 1.5), (4, 6, 0.5, 2.5),
+    ]
+    assert source.read_bytes() == before

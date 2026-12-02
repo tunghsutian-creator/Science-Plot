@@ -15,6 +15,10 @@ from sciplot_core.foundation.text_values import clean_text as _clean_text
 
 SeparatorEvidence = Literal["point", "comma", "ambiguous", "malformed"]
 
+
+class AmbiguousNumericGrouping(ValueError):
+    """An otherwise valid grouped token needs selected decimal evidence."""
+
 _NUMBER_TOKEN = re.compile(
     r"^[+-]?(?P<mantissa>(?:\d+(?:[.,]\d+)*|[.,]\d+))"
     r"(?:[Ee][+-]?\d+)?$"
@@ -87,11 +91,27 @@ def selected_rows_use_decimal_comma(
             "comma-decimal values."
         )
     if ambiguous and not evidence:
-        raise ValueError(
+        raise AmbiguousNumericGrouping(
             "Selected scientific numeric columns contain ambiguous "
             "`12,345`-shaped values without decimal-separator evidence."
         )
     return evidence == {"comma"}
+
+
+def column_decimal_comma(
+    raw: pd.DataFrame, *, rows: range, column: int, selected_columns: tuple[int, ...] = (),
+) -> tuple[bool, bool]:
+    """Return the convention and whether a selected companion supplied evidence.
+
+    Do not change a column that already decides its own convention, and do not
+    rescue a selected column with internally mixed or malformed evidence.
+    """
+    try:
+        return selected_rows_use_decimal_comma(raw, rows=rows, columns=(column,)), False
+    except AmbiguousNumericGrouping:
+        if column not in selected_columns or len(set(selected_columns)) < 2:
+            raise
+        return selected_rows_use_decimal_comma(raw, rows=rows, columns=selected_columns), True
 
 
 def numeric_cell_syntax(value: object) -> Literal[

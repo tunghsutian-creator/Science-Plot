@@ -357,3 +357,89 @@ def test_saved_creation_request_replay_does_not_enter_new_stage_resolution(tmp_p
     creation.run_creation(task, saved)
     assert calls == [frozen, frozen]
     assert json.loads((task / "task.json").read_text())["managed_request"] == frozen
+
+
+def test_decimal_comma_time_preserves_reset_boundaries_and_gap_refusal(tmp_path):
+    source = tmp_path / "measured.tsv"
+    header = "Time\tMass\ns\t%\n"
+    source.write_text(header + "0,5\t95,5\n1,5\t94,5\n0,5\t93,5\n2,5\t92,5\n")
+    before = source.read_bytes()
+
+    current = state(source, intent(), tmp_path)
+    stages = current["semantic_plan"]["resolved_views"][0]["stages"]
+    assert [(s["data_start_row"], s["data_end_row"]) for s in stages] == [(2, 4), (4, 6)]
+    scientific_data = columns(build_managed_request(current))
+    assert scientific_data["columns"]["x"]["values"] == [0.5, 1.5, 1.5, 3.5]
+    assert scientific_data["columns"]["y"]["values"] == [95.5, 94.5, 93.5, 92.5]
+    assert source.read_bytes() == before
+
+    gap = tmp_path / "missing-time.tsv"
+    gap.write_text(header + "0,5\t95,5\n1,5\t94,5\n\t93,5\n0,5\t92,5\n2,5\t91,5\n")
+    with pytest.raises(TaskControlError) as rejected:
+        prepare_plan([gap], intent())
+    assert rejected.value.reason_code == "semantic_stage_boundary_ambiguous"
+
+    mixed = tmp_path / "mixed-time.tsv"
+    mixed.write_text(header + "0,5\t95,5\n1.5\t94,5\n0,5\t93,5\n")
+    with pytest.raises(TaskControlError, match="mix point-decimal and comma-decimal"):
+        prepare_plan([mixed], intent())
+
+
+@pytest.mark.parametrize(
+    "responses,expected_original,expected_cumulative",
+    [(["95.5", "94.5", "93.5", "92.5"], [1234, 1235, 1233, 1237], [1234, 1235, 1235, 1239]),
+     (["95,5", "94,5", "93,5", "92,5"], [1.234, 1.235, 1.233, 1.237], [1.234, 1.235, 1.235, 1.239])],
+    ids=["point-with-grouping", "comma-decimal"],
+)
+def test_stage_and_managed_replay_use_same_selected_separator_evidence(tmp_path, responses, expected_original, expected_cumulative):
+    source = tmp_path / "ambiguous-time.tsv"
+    source.write_text("Time\tMass\tUnused\ns\t%\t%\n" + "".join(
+        f"{time}\t{response}\t{unused}\n"
+        for time, response, unused in zip(["1,234", "1,235", "1,233", "1,237"], responses,
+                                            ["5.5", "6,5", "7.5", "8,5"], strict=True)))
+    before = source.read_bytes()
+    value = intent()
+    value["y"]["header"] = 'Mass'
+    current = state(source, value, tmp_path)
+    stages = current["semantic_plan"]["resolved_views"][0]["stages"]
+    assert [(stage["time_start"], stage["time_end"]) for stage in stages] == [
+        tuple(expected_original[:2]), tuple(expected_original[2:])]
+    wire = build_managed_request(json.loads(json.dumps(current)))
+    document = create_managed_document(wire["template_definition"], wire["data_binding"], plot_id="selected-separator")
+    raw = load_sources(document, wire["rule_id"])
+    assert bits([value for source_data in raw.values() for value in source_data["columns"]["column:0"]["values"]]) == bits(expected_original)
+    assert all(set(dataset["columns"]) == {"column:0", "column:1"} for dataset in raw.values())
+    rendered = columns(wire)
+    assert rendered["columns"]["x"]["values"] == pytest.approx(expected_cumulative)
+    assert bits(rendered["columns"]["y"]["values"]) == bits([95.5, 94.5, 93.5, 92.5])
+    assert source.read_bytes() == before
+
+
+def test_stage_can_use_only_active_temperature_to_disambiguate_time(tmp_path):
+    source = tmp_path / "measured-temperature.tsv"
+    source.write_text("Time\tMass\tTemperature\ns\t%\tC\n1,234\t95\t20,5\n1,235\t94\t30,5\n1,233\t93\t10,5\n1,237\t92\t20,5\n")
+    with pytest.raises(TaskControlError, match="ambiguous"):
+        prepare_plan([source], intent())
+    value = intent(order="temperature_continuity")
+    value["secondary_y"] = {"quantity": "temperature", "header": "Temperature", "unit": "C"}
+    current = state(source, value, tmp_path)
+    stages = current["semantic_plan"]["resolved_views"][0]["stages"]
+    assert [stage["temperature_endpoints"]["Temperature"] for stage in stages] == [[10.5, 20.5], [20.5, 30.5]]
+    wire = build_managed_request(current)
+    document = create_managed_document(wire["template_definition"], wire["data_binding"], plot_id="temperature-separator")
+    resolved = resolve_transforms(document, load_sources(document, wire["rule_id"]))
+    response, temperature = wire["template_definition"]["figure_spec"]["views"][0]["layers"]
+    assert response["dataset_id"] == temperature["dataset_id"]
+    actual = resolved["datasets"][response["dataset_id"]]
+    assert actual["columns"]["x"]["values"] == pytest.approx([1.233, 1.237, 1.237, 1.238])
+    assert actual["columns"]["temperature"]["values"] == [10.5, 20.5, 20.5, 30.5]
+
+
+def test_stage_never_borrows_separator_evidence_from_an_unselected_stage(tmp_path):
+    source = tmp_path / "cross-stage-separator.tsv"
+    source.write_text("Time\tMass\ns\t%\n1,234\t95\n1,235\t94\n1,233\t93.5\n1,237\t92.5\n")
+    before = source.read_bytes()
+    with pytest.raises(TaskControlError, match="ambiguous") as rejected:
+        prepare_plan([source], intent())
+    assert rejected.value.reason_code == "semantic_stage_numeric_separator"
+    assert source.read_bytes() == before

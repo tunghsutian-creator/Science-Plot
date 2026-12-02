@@ -7,9 +7,9 @@
   "collection_audit": {
     "version": 1,
     "static_review_complete": true,
-    "nodeid_count": 10654,
-    "nodeids_sha256": "122f1894658dad8fc61aedd98316cea231b0f7c9007f5221721a351ebb87c682",
-    "test_sources_sha256": "1d7493888c6fa4dd85d1b09d64fea5b31605671f4415c162d607ac74a88f891f",
+    "nodeid_count": 10660,
+    "nodeids_sha256": "c670e13699af082f94b5c9a11a35df7df27b0952fb2dd7c1457e083abb6cdf6f",
+    "test_sources_sha256": "f2825777f6777238b132128958e8911912149f3d9137014aa16be2cb91440f31",
     "test_source_count": 681,
     "candidate_nodeids": [
       "tests/test_plot_template_native.py::test_legacy_paired_template_reauthored_as_managed_preserves_data_and_styles",
@@ -5970,7 +5970,13 @@
       "tests/test_document_style_transfer.py::test_exact_native_data_audit_rejects_changed_inputs_before_issuing_receipt",
       "tests/test_impact_unit_evidence.py::test_impact_summary_excludes_other_same_sample_measurements",
       "tests/test_analysis_metric_observation.py::test_softening_candidate_requires_a_finite_negative_observed_gradient",
-      "tests/test_tensile_workbook_directory.py::test_tensile_strength_uses_all_finite_recordings_at_repeated_strain"
+      "tests/test_tensile_workbook_directory.py::test_tensile_strength_uses_all_finite_recordings_at_repeated_strain",
+      "tests/test_source_identity_evidence.py::test_decimal_comma_preview_reports_original_rows_and_only_resolves_valid_columns",
+      "tests/test_task_stage_domains.py::test_decimal_comma_time_preserves_reset_boundaries_and_gap_refusal",
+      "tests/test_task_stage_domains.py::test_stage_and_managed_replay_use_same_selected_separator_evidence[point-with-grouping]",
+      "tests/test_task_stage_domains.py::test_stage_and_managed_replay_use_same_selected_separator_evidence[comma-decimal]",
+      "tests/test_task_stage_domains.py::test_stage_can_use_only_active_temperature_to_disambiguate_time",
+      "tests/test_task_stage_domains.py::test_stage_never_borrows_separator_evidence_from_an_unselected_stage"
     ],
     "synthetic_candidates": [
       {
@@ -29148,6 +29154,30 @@
       {
         "nodeid": "tests/test_tensile_workbook_directory.py::test_tensile_strength_uses_all_finite_recordings_at_repeated_strain",
         "reason": "Measure tensile strength from all recorded stress points."
+      },
+      {
+        "nodeid": "tests/test_source_identity_evidence.py::test_decimal_comma_preview_reports_original_rows_and_only_resolves_valid_columns",
+        "reason": "Synthetic tab-separated observations with decimal commas and a mixed-locale optional channel; no private data."
+      },
+      {
+        "nodeid": "tests/test_task_stage_domains.py::test_decimal_comma_time_preserves_reset_boundaries_and_gap_refusal",
+        "reason": "Generated tab-separated ordinary-XY observations drive actual stage assembly and missing-time validation; no private data."
+      },
+      {
+        "nodeid": "tests/test_task_stage_domains.py::test_stage_and_managed_replay_use_same_selected_separator_evidence[point-with-grouping]",
+        "reason": "Generated staged TSV proves point-decimal and grouped-time evidence for exact selected columns."
+      },
+      {
+        "nodeid": "tests/test_task_stage_domains.py::test_stage_and_managed_replay_use_same_selected_separator_evidence[comma-decimal]",
+        "reason": "Generated staged TSV proves comma-decimal evidence and excludes the unused mixed channel."
+      },
+      {
+        "nodeid": "tests/test_task_stage_domains.py::test_stage_can_use_only_active_temperature_to_disambiguate_time",
+        "reason": "Generated staged TSV proves explicitly selected temperature evidence and preserved secondary series."
+      },
+      {
+        "nodeid": "tests/test_task_stage_domains.py::test_stage_never_borrows_separator_evidence_from_an_unselected_stage",
+        "reason": "Generated staged TSV confirms refusal when a stage cannot resolve its selected numeric separators."
       }
     ],
     "review_method": "2026-11-10: actual unfiltered collect-only confirmed 10236 unique nodes, 9740 focused and 496 comprehensive, zero test reports and unchanged Python inputs. Thirty-six added storage lifecycle and changed-runner controls use generated data only and are public-focused. Eighteen unchanged registered Python fixture helpers were adopted by original SHA; no raw or golden data was copied. All 165 private cases, 210 dependencies, 23 directory roles, 111 historical duties and remaining full/scientific access obligations are retained. Static disposition is not full execution or scientific acceptance. 2026-11-10 storage closure: actual zero-body unfiltered10342-node collection,81 additive generated public-focused cases, original tiers/private dependencies/duties retained. Synthetic host providers isolate unit paths; production has no test-environment placement exemption. Static review is not full/private scientific acceptance. 2026-11-10 CI workspace correction: original10342 full collection plus complete11-node policy-module collection gives10345, three additive generated focused allocator controls. The actual unchanged12-node staged native preflight must freshly confirm full scope before any body; no historical node, tier or scientific duty removed. 2026-11-10 callback migration closure: complete50-node collection for four consumer modules remains exact (49 original focused bodies PASS,one original comprehensive deselected). Five test doubles explicitly accept their real namespace parameter and check containment; no production code,scientific assertion,node,tier,dependency or duty change. Only current test-byte binding changes; earlier c29112-node receipt remains historical under its own SHA. 2026-11-10 public capture carrier consumer: the actual guarded child now receives build_check_spec prepared environment; dropping only the workspace carrier is explicitly refused in the same original node. Thirty unchanged module node IDs, no production guard,scientific assertion,scope classification or dependency change. Previous5299705 successful bodies and one failure remain historical,not a new-SHA pass. 2026-11-11 targeted correctness remediation: actual unfiltered 10370-node collection, zero executed bodies, 25 additive generated public-focused controls. Original private cases, dependencies, tiers, and responsibilities remain unchanged. Static test-byte binding only; no new full-suite or scientific acceptance claim. 2026-11-16: unfiltered collect-only confirmed 10372 nodes, zero bodies, two new generated public-focused worksheet controls. Existing tiers, private dependencies and scientific responsibilities unchanged. 2026-12-02 E operations audit: actual unfiltered collect-only confirmed 10616 unique nodes with two generated public-focused controls for Mac dependency constraints and archive extraction cleanup. All baseline node IDs, tiers and private dependencies remain unchanged; no release or private access claim.",

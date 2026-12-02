@@ -5,9 +5,11 @@ from typing import Any, NoReturn
 
 from sciplot_core.data_mapping.original_tables import read_original_table
 from sciplot_core.plot_document.errors import DocumentError
-from sciplot_core.source_inspection.semantic_evidence import _finite, acquisition_time_regions
+from sciplot_core.semantic_sources.numeric_separators import column_decimal_comma
+from sciplot_core.source_inspection.semantic_evidence import _finite, acquisition_time_regions, observed_finite_column
 from sciplot_core.task_errors import TaskControlError
 from sciplot_core.task_semantic_coordinates import resolved_binding
+from sciplot_core.task_semantic_temperature import temperature_columns
 
 
 def _reject(code: str, message: str, **facts: Any) -> NoReturn:
@@ -19,28 +21,93 @@ def _reject(code: str, message: str, **facts: Any) -> NoReturn:
 
 
 def stage_evidence(source: dict[str, Any], candidate: dict[str, Any],
-                   bindings: list[dict[str, Any]] | None = None) -> None:
+                   bindings: list[dict[str, Any]] | None = None, *,
+                   comma_numbers: bool = False, temperature_selector: dict[str, str] | None = None,
+                   scoped_stage_reads: bool = False) -> None:
     """Observe complete domains; only a resolved X binding can locate resets."""
     frame = read_original_table(Path(source["path"]), candidate["sheet"], source["sha256"])
     stages: list[dict[str, Any]] = []
     unresolved: list[dict[str, Any]] = []
+    paired_separator = False
+    separator_scopes = []
     for block in candidate["blocks"]:
         columns = {column["column_id"]: column for column in block.get("columns", candidate["columns"])}
-        coordinate = resolved_binding(bindings, source, candidate, block)["coordinates"].get("x") if bindings is not None else None
-        regions = [{"data_start_row": block["data_start_row"], "data_end_row": block["data_end_row"],
-                    "point_count": block["data_end_row"] - block["data_start_row"]}]
+        coordinates = resolved_binding(bindings, source, candidate, block)["coordinates"] if bindings is not None else {}
+        coordinate = coordinates.get("x")
+        selected_temperature = temperature_columns(candidate, block, temperature_selector) if temperature_selector is not None else []
+        active = [point["column_index"] for point in coordinates.values() if "column_index" in point]
+        active_temperature = selected_temperature[0]["column_index"] if len(selected_temperature) == 1 else None
+        if active_temperature is not None:
+            active.append(active_temperature)
+        selected_columns = tuple(dict.fromkeys(active))
+        offset, limit = block["data_start_row"], block["data_end_row"]
+        regions = [{"data_start_row": offset, "data_end_row": limit, "point_count": limit - offset}]
+        conventions: dict[int, bool] = {}
+        if comma_numbers:
+            for index in selected_columns:
+                if not any(isinstance(value, str) and "," in value for value in frame.iloc[offset:limit, index]):
+                    continue
+                try:
+                    conventions[index], used_pair = column_decimal_comma(
+                        frame, rows=range(offset, limit), column=index, selected_columns=selected_columns,
+                    )
+                except ValueError as exc:
+                    _reject("semantic_stage_numeric_separator", str(exc), block_id=block["block_id"], column_id=f"column:{index}")
+                paired_separator |= used_pair
         if coordinate is not None and coordinate["quantity"] == "time":
-            regions, gaps = acquisition_time_regions(frame, coordinate["column_index"], block["data_start_row"], block["data_end_row"])
+            regions, gaps = acquisition_time_regions(
+                frame, coordinate["column_index"], offset, limit,
+                comma_numbers=comma_numbers, decimal_comma=conventions.get(coordinate["column_index"]),
+            )
             unresolved.extend({**gap, "block_id": block["block_id"], "column_id": coordinate["column_id"],
                                "source_path": source["path"], "source_sha256": source["sha256"],
                                "table_selection": block["table_selection"]} for gap in gaps)
+        temperature_candidates = [columns[name] for name in block["temperature_columns"]]
+        temperature_values: dict[str, list[float | None]] = {}
+        if comma_numbers:
+            for column in temperature_candidates:
+                index = column["column_index"]
+                try:
+                    temperature_values[column["header"]] = observed_finite_column(
+                        frame, index, offset, limit, comma_numbers=True, decimal_comma=conventions.get(index),
+                    )
+                except ValueError:
+                    # An unselected candidate can make no temperature-order claim.
+                    continue
+        if conventions:
+            separator_scopes.append((block, regions, selected_columns, conventions))
         for index, region in enumerate(regions):
             start, end = region["data_start_row"], region["data_end_row"]
+            endpoints = {
+                header: [values[start - offset], values[end - 1 - offset]]
+                for header, values in temperature_values.items()
+            } if comma_numbers else {
+                column["header"]: [_finite(frame.iat[row, column["column_index"]]) for row in (start, end - 1)]
+                for column in temperature_candidates
+            }
             stages.append({**region, "stage_id": block["block_id"] + ":segment:" + str(index),
                 "block_id": block["block_id"], **({"time_column_id": coordinate["column_id"]} if coordinate is not None else {}),
-                "temperature_endpoints": {columns[name]["header"]: [_finite(frame.iat[row, columns[name]["column_index"]])
-                    for row in (start, end - 1)] for name in block["temperature_columns"]}})
+                "temperature_endpoints": endpoints})
+    if paired_separator or scoped_stage_reads:
+        for block, regions, selected_columns, conventions in separator_scopes:
+            for region in regions:
+                start, end = region["data_start_row"], region["data_end_row"]
+                for index, expected in conventions.items():
+                    if not any(isinstance(value, str) and "," in value for value in frame.iloc[start:end, index]):
+                        continue
+                    try:
+                        local, _ = column_decimal_comma(
+                            frame, rows=range(start, end), column=index, selected_columns=selected_columns,
+                        )
+                    except ValueError as exc:
+                        _reject("semantic_stage_numeric_separator", str(exc), block_id=block["block_id"], column_id=f"column:{index}")
+                    if local != expected:
+                        _reject("semantic_stage_numeric_separator", "A selected stage would interpret a grouped value differently from its complete original block.",
+                                block_id=block["block_id"], column_id=f"column:{index}")
     candidate["stages"] = stages
+    candidate.pop("paired_stage_separator", None)
+    if paired_separator:
+        candidate["paired_stage_separator"] = True
     candidate.pop("unresolved_time_resets", None)
     if unresolved:
         candidate["unresolved_time_resets"] = unresolved

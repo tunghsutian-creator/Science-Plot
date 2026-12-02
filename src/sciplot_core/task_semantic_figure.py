@@ -110,7 +110,8 @@ def build_request(state: dict[str, Any], *, read_path: Path | None = None) -> di
         facts: dict[str, dict[str, Any]] = {}
         raw_samples: set[str] = set()
         explicit_selection = ("selection" in intent or plan.get("selection", {}).get("mode") == "explicit"
-                              or candidate.get("sample_view") is True)
+                              or candidate.get("sample_view") is True
+                              or candidate.get("paired_stage_separator") is True)
         if not explicit_selection:
             # Retain the original source identities and graph for saved and
             # omitted-selection requests. Explicit selection binds below first.

@@ -10,7 +10,7 @@ from sciplot_core.data_mapping.table_choice import select_table
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.foundation.source_locations import resolve_source_path
 from sciplot_core.semantic_sources.numeric_separators import (
-    numeric_cell_syntax, parse_numeric_cell, selected_columns_use_decimal_comma,
+    column_decimal_comma, numeric_cell_syntax, parse_numeric_cell,
 )
 from sciplot_core.source_tables.read_session import with_table_reads
 from sciplot_core.plot_transforms import ordered_nodes
@@ -18,13 +18,13 @@ from sciplot_core.plot_transforms import ordered_nodes
 from sciplot_core.project_lifecycle.errors import EngineError
 
 
-def _selected_original_columns(document: dict[str, Any], source_id: str) -> set[str] | None:
+def _selected_original_columns(document: dict[str, Any], source_id: str) -> tuple[set[str] | None, bool]:
     """Only an exclusively selecting source boundary may omit unrelated columns."""
     if any(mapping[axis]["source_id"] == source_id for mapping in document["scientific"]["mappings"].values() for axis in ("x", "y")):
-        return None
+        return None, False
     consumers = [node for node in document["scientific"]["transforms"] if source_id in node["inputs"]]
     if not consumers or any(node["kind"] != "select" or node["inputs"] != [source_id] for node in consumers):
-        return None
+        return None, False
     # Validate the original typed nodes, including executor descriptors, before
     # treating their declared columns as a source loading restriction.
     from sciplot_core.plot_transforms import require_builtin, validate_node
@@ -34,7 +34,10 @@ def _selected_original_columns(document: dict[str, Any], source_id: str) -> set[
         require_builtin(node)
         if node["determinism"] != "deterministic":
             raise EngineError("managed_source_select_invalid", "Original column selection requires its saved registered deterministic builtin version.")
-    return {name for node in consumers for name in node["parameters"]["columns"]}
+    groups = {frozenset(node["parameters"]["columns"]) for node in consumers}
+    # Pair evidence belongs to one literal selected group, never a union of
+    # independently selected curves that happen to consume the same table.
+    return set().union(*groups), len(groups) == 1
 
 
 @with_table_reads
@@ -83,7 +86,7 @@ def load_sources(document: dict[str, Any], rule_id: str, *,
         selected, path = _selected_source(source, rule_id, read_path=read_path)
         if column_facts is not None:
             column_facts[source["source_id"]] = _column_facts(selected)
-        required_columns = _selected_original_columns(document, source["source_id"])
+        required_columns, one_selection = _selected_original_columns(document, source["source_id"])
         if required_columns is not None:
             available = {f"column:{column['index']}" for column in selected["columns"]}
             if not required_columns <= available:
@@ -96,6 +99,7 @@ def load_sources(document: dict[str, Any], rule_id: str, *,
         start, end = selection["data_start_row"], selection["data_end_row"]
         columns: dict[str, Any] = {}
         ordinary_delimited = rule_id == "ordinary_xy" and Path(source["path"]).suffix.casefold() in {".csv", ".tsv"}
+        separator_columns = tuple(column["index"] for column in selected["columns"]) if one_selection else ()
         for column in selected["columns"]:
             values: list[float | None] = []
             cells = frame.iloc[start:end, column["index"]]
@@ -103,7 +107,9 @@ def load_sources(document: dict[str, Any], rule_id: str, *,
             decimal_comma = False
             if has_comma:
                 try:
-                    decimal_comma = selected_columns_use_decimal_comma(cells.to_frame(), start_row=0, columns=(0,))
+                    decimal_comma, _ = column_decimal_comma(
+                        frame, rows=range(start, end), column=column["index"], selected_columns=separator_columns,
+                    )
                 except ValueError as exc:
                     raise EngineError("managed_source_numeric_separator", f"Original column {column['header']!r}: {exc}") from exc
             for raw in cells:

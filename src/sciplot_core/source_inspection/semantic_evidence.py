@@ -6,6 +6,7 @@ source bindings confirm them and retain original headers, units and row indices.
 from __future__ import annotations
 
 import math
+from itertools import chain
 from pathlib import Path
 from typing import Any
 
@@ -16,7 +17,9 @@ from sciplot_core.data_mapping.original_tables import (
 )
 from sciplot_core.data_mapping.raw_tables import _original_text
 from sciplot_core.foundation.file_hashing import file_sha256
-from sciplot_core.semantic_sources.numeric_separators import numeric_cell_syntax
+from sciplot_core.semantic_sources.numeric_separators import (
+    column_decimal_comma, numeric_cell_syntax, parse_numeric_cell,
+)
 from sciplot_core.semantic_sources.paired_curve_table_metadata import explicit_header_unit, header_quantity_text, looks_like_unit
 from sciplot_core.source_inspection.header_matching import cell_text
 from sciplot_core.source_inspection.input_errors import SourceInputError, require_source_file
@@ -50,6 +53,25 @@ def _finite(value: Any) -> float | None:
     except (TypeError, ValueError):
         return None
     return number if math.isfinite(number) else None
+
+
+
+def observed_finite_column(
+    frame: pd.DataFrame, index: int, start: int, end: int, *, comma_numbers: bool = False,
+    decimal_comma: bool | None = None,
+) -> list[float | None]:
+    """Read one original ordinary-XY column by the Managed decimal convention."""
+    values = frame.iloc[start:end, index]
+    if not comma_numbers or not any(isinstance(value, str) and "," in value for value in values):
+        return [_finite(value) for value in values]
+    if decimal_comma is None:
+        decimal_comma, _ = column_decimal_comma(frame, rows=range(start, end), column=index)
+    return [
+        _finite(parse_numeric_cell(value, decimal_comma=decimal_comma))
+        if isinstance(value, str) and "," in value and numeric_cell_syntax(value) == "numeric_candidate"
+        else _finite(value)
+        for value in values
+    ]
 
 
 def _quantity(header: str) -> str | None:
@@ -106,33 +128,46 @@ def _header_candidate(frame: pd.DataFrame, *, gpc: bool = False,
             return row, None, None
         # A named table can expose missing units for an explicit declaration;
         # unit absence is a scientific question, not a file-reading failure.
-        if row + 1 < len(frame) and sum(_finite(value) is not None for value in frame.iloc[row + 1]) >= 2:
+        if row + 1 < len(frame) and sum(
+            _finite(value) is not None or (
+                comma_numbers and "," in str(value) and numeric_cell_syntax(value) == "numeric_candidate"
+            ) for value in frame.iloc[row + 1]
+        ) >= 2:
             return row, None, None
     return None
 
 
-def _column(frame: pd.DataFrame, index: int, header: int, unit_row: int | None, start: int) -> dict[str, Any]:
+def _column(frame: pd.DataFrame, index: int, header: int, unit_row: int | None, start: int, *,
+            comma_numbers: bool = False) -> dict[str, Any]:
     label = cell_text(frame.iat[header, index])
     unit = cell_text(frame.iat[unit_row, index]) if unit_row is not None else explicit_header_unit(label)
     quantity = _quantity(label)
-    indices = [row for row in range(start, len(frame)) if _finite(frame.iat[row, index]) is not None]
+    separator_error = None
+    try:
+        values = observed_finite_column(frame, index, start, len(frame), comma_numbers=comma_numbers)
+    except ValueError as exc:
+        # Discovery does not choose a column. A valid neighboring channel
+        # remains selectable, while this column makes no finite-value claim.
+        values = []
+        separator_error = str(exc)
+    indices = [row for row, value in enumerate(values, start=start) if value is not None]
     return {'column_id': f'column:{index}', 'column_index': index, 'header': label, 'unit': unit,
             'quantity': quantity, 'quantity_candidates': [quantity] if quantity else [],
             'evidence': [{'row_index': row, 'column_index': index, 'text': _original_text(frame.iat[row, index])}
                          for row in [header, *([unit_row] if unit_row is not None else [])]],
             'numeric': {'point_count': len(indices), 'first_row': min(indices) if indices else None,
-                        'data_end_row': max(indices) + 1 if indices else None}}
+                        'data_end_row': max(indices) + 1 if indices else None,
+                        **({'separator_error': separator_error} if separator_error else {})}}
 
 
-def _segments(frame: pd.DataFrame, time: int, start: int, end: int) -> list[dict[str, Any]]:
+def _segments(values: list[float | None], start: int) -> list[dict[str, Any]]:
     segments: list[dict[str, Any]] = []
     first: int | None = None
     previous: float | None = None
-    for row in range(start, end + 1):
-        value = _finite(frame.iat[row, time]) if row < end else None
+    for row, value in enumerate(chain(values, (None,)), start=start):
         if first is not None and (value is None or (previous is not None and value < previous)):
             segments.append({'data_start_row': first, 'data_end_row': row, 'point_count': row - first,
-                             'time_start': _finite(frame.iat[first, time]), 'time_end': previous})
+                             'time_start': values[first - start], 'time_end': previous})
             first = None
         if value is not None and first is None:
             first = row
@@ -140,7 +175,8 @@ def _segments(frame: pd.DataFrame, time: int, start: int, end: int) -> list[dict
     return segments
 
 
-def acquisition_time_regions(frame: pd.DataFrame, time: int, start: int, end: int) -> tuple[list[dict[str, Any]], list[dict[str, int]]]:
+def acquisition_time_regions(frame: pd.DataFrame, time: int, start: int, end: int, *,
+                             comma_numbers: bool = False, decimal_comma: bool | None = None) -> tuple[list[dict[str, Any]], list[dict[str, int]]]:
     """Partition the complete body only at adjacent measured time resets.
 
     Missing coordinates break a finite display run, not the measurement domain.
@@ -150,8 +186,8 @@ def acquisition_time_regions(frame: pd.DataFrame, time: int, start: int, end: in
     boundaries = [start]
     unresolved = []
     previous: tuple[int, float] | None = None
-    for row in range(start, end):
-        value = _finite(frame.iat[row, time])
+    values = observed_finite_column(frame, time, start, end, comma_numbers=comma_numbers, decimal_comma=decimal_comma)
+    for row, value in enumerate(values, start=start):
         if value is None:
             continue
         if previous is not None and value < previous[1]:
@@ -161,13 +197,13 @@ def acquisition_time_regions(frame: pd.DataFrame, time: int, start: int, end: in
                 unresolved.append({'previous_time_row': previous[0], 'next_time_row': row})
         previous = row, value
     regions = [{'data_start_row': first, 'data_end_row': last, 'point_count': last - first,
-                'time_start': _finite(frame.iat[first, time]), 'time_end': _finite(frame.iat[last - 1, time])}
+                'time_start': values[first - start], 'time_end': values[last - 1 - start]}
                for first, last in zip(boundaries, [*boundaries[1:], end], strict=True)]
     return regions, unresolved
 
 
 def _blocks(frame: pd.DataFrame, columns: list[dict[str, Any]], start: int, end: int,
-            sample_row: int | None = None) -> list[dict[str, Any]]:
+            sample_row: int | None = None, *, comma_numbers: bool = False) -> list[dict[str, Any]]:
     groups: list[list[dict[str, Any]]] = []
     for column in columns:
         if not column['header']:
@@ -185,13 +221,17 @@ def _blocks(frame: pd.DataFrame, columns: list[dict[str, Any]], start: int, end:
         responses = [column['column_id'] for column in group if column['quantity'] not in {'time', 'temperature'}
                      and column['unit']]
         time = times[0] if len(times) == 1 else None
+        segments = []
+        if time is not None and not time["numeric"].get("separator_error"):
+            values = observed_finite_column(frame, time["column_index"], start, end, comma_numbers=comma_numbers)
+            segments = _segments(values, start)
         block = {'block_id': f'block:{position}', 'order': position,
                        'column_indices': [column['column_index'] for column in group],
                        'data_start_row': start, 'data_end_row': end, 'point_count': end - start,
                        'time_column': time['column_id'] if time else None,
                        'time_columns': [column['column_id'] for column in times],
                        'temperature_columns': temperatures, 'response_columns': responses,
-                       'segments': _segments(frame, time['column_index'], start, end) if time else []}
+                       'segments': segments}
         if sample_row is not None:
             block['sample'] = cell_text(frame.iat[sample_row, group[0]['column_index']])
             block['label'] = block['sample']
@@ -225,8 +265,9 @@ def _candidate(frame: pd.DataFrame, sheet: str | None, position: int, *, source:
             "The original named table has disconnected record regions; empty rows cannot authorize a join or deletion.",
             repair={"action": "inspect_original_table", "source": str(source), "sheet": sheet,
                     "row_index": min(gaps), "message": "Preserve the original cells and confirm an exact original region before creation."})
-    columns = [_column(frame.iloc[:end], index, header_row, unit_row, start) for index in range(frame.shape[1])]
-    blocks = _blocks(frame, columns, start, end, sample_row)
+    columns = [_column(frame.iloc[:end], index, header_row, unit_row, start, comma_numbers=comma_numbers)
+               for index in range(frame.shape[1])]
+    blocks = _blocks(frame, columns, start, end, sample_row, comma_numbers=comma_numbers)
     if not blocks:
         return None
     selection = {'sheet': sheet, 'header_rows': [header_row], 'data_start_row': start, 'data_end_row': end}

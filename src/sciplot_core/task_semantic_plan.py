@@ -208,7 +208,9 @@ def _plan_decisions(sources: list[dict[str, Any]], intent: dict[str, Any], choic
                     verified_pairs: list[dict[str, int]] | None = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[tuple[dict[str, Any], dict[str, Any]]]]:
     from sciplot_core.task_semantic_temperature import temperature_decisions, temperature_selector
 
-    temperature_selector(intent, choices)
+    selector = temperature_selector(intent, choices)
+    active_temperature = (intent.get("secondary_y") or
+                          intent.get("stages", {}).get("order", choices.get("stage_order")) == "temperature_continuity")
     multiple = {source["source_id"]: [candidate["candidate_id"] for candidate in source["candidates"]]
                 for source in sources if len(source["candidates"]) > 1}
     if multiple:
@@ -228,9 +230,18 @@ def _plan_decisions(sources: list[dict[str, Any]], intent: dict[str, Any], choic
     if (adapter or intent.get("stages")) and intent["x"]["quantity"] == "time":
         from sciplot_core.task_semantic_figure import _source_views
 
+        sample_scoped = {(source["path"], candidate["candidate_id"])
+                         for source, candidate in views if candidate.get("sample_view")}
         for source in sources:
             for candidate in source["candidates"]:
-                stage_evidence(source, candidate, bindings)
+                stage_evidence(
+                    source, candidate, bindings,
+                    comma_numbers=adapter is None and intent.get("rule_id", "ordinary_xy") == "ordinary_xy"
+                    and Path(source["path"]).suffix.casefold() in {".csv", ".tsv"},
+                    temperature_selector=selector if active_temperature else None,
+                    scoped_stage_reads=("selection" in intent or "blocks" in choices
+                                        or (source["path"], candidate["candidate_id"]) in sample_scoped),
+                )
         views = _source_views(sources, choices, intent)
     segmented = bool(adapter or intent.get("stages")) and any((any(sum(stage["block_id"] == block["block_id"] for stage in candidate["stages"]) > 1 for block in candidate["blocks"])
                      if candidate.get("format") == "sample_column_blocks" and len({block["sample"] for block in candidate["blocks"]}) > 1
