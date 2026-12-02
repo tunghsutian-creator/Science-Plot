@@ -79,6 +79,7 @@ PLOT_TEST_PATHS = (
     "tests/test_plot_external_mutation.py",
     "tests/test_managed_external_mutation.py",
     "tests/test_managed_rollback.py",
+    "tests/test_project_file_rollback.py",
     "tests/test_managed_protocol_native.py",
     "tests/test_managed_recovery_native.py",
     "tests/test_managed_lifecycle_guards.py",
