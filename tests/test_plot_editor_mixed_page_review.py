@@ -3,6 +3,7 @@
 import csv
 import json
 from hashlib import sha256
+from io import BytesIO
 from math import isclose
 from pathlib import Path
 import subprocess
@@ -30,6 +31,10 @@ def test_qt_reviews_one_mixed_paper_page_and_publishes_approved_bytes(tmp_path, 
     from sciplot_core.plot_editor_pages import PaperPages
     from sciplot_core.project_lifecycle import project_file
 
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(home / "cache"))
     archive, ids, originals = _project(tmp_path)
     archive = archive.rename(tmp_path / "Offline manuscript.sciplot")
     for path, raw in originals:
@@ -245,7 +250,7 @@ def test_qt_reviews_one_mixed_paper_page_and_publishes_approved_bytes(tmp_path, 
         assert len(page.get_drawings()) > 20 and "Heat Flow" in page.get_text() and "Wavenumber" in page.get_text()
         [microscopy] = page.get_images()
         assert microscopy[2:4] == (76, 46)
-        assert set(Image.open(__import__("io").BytesIO(document.extract_image(microscopy[0])["image"])).getdata()) == {
+        assert set(Image.open(BytesIO(document.extract_image(microscopy[0])["image"])).getdata()) == {
             (240, 119, 23), (14, 100, 210)}
     with Image.open(tiff_file) as raster:
         assert raster.info["dpi"] == (300, 300) and raster.size == (2457, 1867)
@@ -255,8 +260,8 @@ def test_qt_reviews_one_mixed_paper_page_and_publishes_approved_bytes(tmp_path, 
     assert sum(image_sha in row.values() for row in rows) == 1
     assert all(not path.exists() for path, _ in originals) and not source.exists()
     with ZipFile(archive) as bundle:
-        assert bundle.read(asset_member_name(image_sha)) == raw_image
-        assert sum(name == asset_member_name(image_sha) for name in bundle.namelist()) == 1
+        [member] = [name for name in bundle.namelist() if name.endswith("/writes/" + asset_member_name(image_sha))]
+        assert bundle.read(member) == raw_image
 
     # A newly started official CLI and MCP both see the exact approved page and retained artifact proof.
     repo = Path(__file__).resolve().parents[1]
@@ -271,7 +276,7 @@ def test_qt_reviews_one_mixed_paper_page_and_publishes_approved_bytes(tmp_path, 
     assert photo["crop"] == [.12, .25, .88, .82] and photo["source"]["binding"]["sha256"] == image_sha
 
     async def peer():
-        async with Client(_parameters(), read_timeout_seconds=75) as client:
+        async with Client(_parameters(cli=True, profile="daily"), read_timeout_seconds=75) as client:
             lookup = await _call(client, "sciplot_compose", {"request": {
                 "action": "archive-confirm", **common, "expected_project_id": project,
                 "review_id": accepted["review_id"], "mode": "lookup"}})
