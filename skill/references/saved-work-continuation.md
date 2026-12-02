@@ -572,7 +572,10 @@ following JSON request and `plot replace-series-source STUDY.sciplot --request R
 
 - `mode: "plan"`, `expected_project_id` and `expected_generation` from source usage;
 - `shared_source` containing that exact `source_id` and `sha256`;
-- `source` containing the absolute path of the corrected original file;
+- exactly one replacement: `source` with the absolute corrected original path,
+  or `archived_source` with the corrected original's exact saved `source_id`
+  and `sha256` from this project. Select a sealed version in place without
+  exporting the workbook;
 - a new `idempotency_key` for the whole correction.
 
 Inspect every reported current curve and changed column. Confirm only the complete

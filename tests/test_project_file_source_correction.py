@@ -217,3 +217,140 @@ def test_shared_table_correction_is_one_exact_archive_save_and_preserves_page_hi
     assert rows[0] == "Frequency,Modulus,Reference"
     assert rows[1:] == ["0.0,13.0,17.0", "5.0,5.0,12.0", "5.0,,12.0", "10.0,15.0,8.0"]
     assert file_sha256(archive) == edition
+
+
+@pytest.mark.comprehensive
+def test_shared_correction_reuses_exact_sealed_workbook_without_host_copy(tmp_path, capsys, monkeypatch):
+    from collections import Counter
+    from openpyxl import load_workbook
+
+    from sciplot_core.data_mapping import raw_tables
+    from sciplot_core.project_lifecycle import project_file, project_file_correction_inputs
+
+    root = tmp_path.resolve()
+    project = root / "build"
+    project.mkdir()
+    store = FileProjectStore(project)
+    store.snapshot(import_legacy=True)
+    current, original, unrelated, wrong_unit, moved_gap = (
+        root / stem / "study.xlsx" for stem in ("current", "original", "unrelated", "unit", "gap"))
+    _workbook(current, modulus=13, reference=17)
+    _workbook(original)
+    _workbook(unrelated, modulus=77)
+    _workbook(wrong_unit, unit="MPa")
+    _workbook(moved_gap)
+    gap_settings = load_workbook(moved_gap)
+    runs = gap_settings["Runs"]
+    runs["B4"], runs["B5"] = None, 5
+    gap_settings.save(moved_gap)
+    hidden_settings = load_workbook(original)
+    hidden = hidden_settings.create_sheet("Sealed whole workbook only")
+    hidden.sheet_state = "veryHidden"
+    hidden.append(["HIDDEN_CORRECTION_TEST_917"])
+    hidden_settings.save(original)
+    paths = (current, original, unrelated, wrong_unit, moved_gap)
+    versions = {path: file_sha256(path) for path in paths}
+    raw = original.read_bytes()
+
+    with closing(PlotService()) as service:
+        ids = {}
+        for name, source in (("A", current), ("B", current), ("Independent", unrelated)):
+            folder = root / name
+            folder.mkdir()
+            receipt = service.create(_request(folder, source, name), project=project)
+            assert receipt["ready_to_use"], receipt
+            ids[name] = receipt["plot_id"]
+    archive = root / "Study.sciplot"
+    create_project_file(archive, store, expected_generation=store.snapshot()["generation"])
+
+    def cli(*args, ok=True):
+        code = main([*map(str, args), "--json"])
+        output = json.loads(capsys.readouterr().out)
+        assert code == (0 if ok else 1), output
+        return output
+
+    request = root / "sealed-selection.json"
+
+    def call(*args, value, ok=True):
+        request.write_text(json.dumps(value))
+        return cli(*args, archive, "--request", request, ok=ok)
+
+    capture_route = ("project", "source-capture")
+    catalog = cli("project", "sources", archive)
+    initial = {key: catalog[key] for key in ("project_id", "generation")}
+    capture = call(*capture_route, value={"mode": "plan", "paths": [str(path) for path in (original, wrong_unit, moved_gap)],
+        "idempotency_key": "seed exact whole originals", "expected_project_id": initial["project_id"],
+        "expected_generation": initial["generation"]})
+    assert call(*capture_route, value=capture["apply_request"])["status"] == "saved"
+    catalog = cli("project", "sources", archive)
+    selectors = {row["sha256"]: {key: row[key] for key in ("source_id", "sha256")} for row in catalog["sources"]}
+    start = archive.read_bytes()
+    shared = {"mode": "plan", "shared_source": selectors[versions[current]], "expected_project_id": catalog["project_id"],
+              "expected_generation": catalog["generation"], "idempotency_key": "restore exact archived measurements"}
+
+    def correction(value, *, ok=True):
+        request.write_text(json.dumps(value))
+        return cli("plot", "replace-series-source", archive, "--request", request, "--direct", ok=ok)
+
+    host = correction({**shared, "source": str(original)})
+    for path in paths:
+        path.unlink()
+    selected = {**shared, "archived_source": selectors[versions[original]]}
+
+    def no_host(*_a, **_k):
+        pytest.fail("A sealed replacement did not stay in the project read scope.")
+
+    monkeypatch.setattr(project_file_correction_inputs, "_capture_host", no_host)
+    parsed = Counter()
+    parse = raw_tables._read_original_cells
+
+    def count_parse(reference, *args, **kwargs):
+        parsed[reference.sha256, reference.sheet] += 1
+        return parse(reference, *args, **kwargs)
+
+    monkeypatch.setattr(raw_tables, "_read_original_cells", count_parse)
+    sealed = correction(selected)
+    assert sealed["uses"] == host["uses"]
+    assert sealed["replacement_sha256"] == host["replacement_sha256"] == versions[original]
+    assert "source" not in sealed["apply_request"] and sealed["apply_request"]["archived_source"] == selected["archived_source"]
+    assert parsed == {(versions[current], "Runs"): 1, (versions[original], "Runs"): 1}
+    assert "HIDDEN_CORRECTION_TEST_917" not in json.dumps(sealed) and archive.read_bytes() == start
+    assert correction({**selected, "source": str(original)}, ok=False)["reason_code"] == "project_file_series_invalid_request"
+    assert correction({**selected, "archived_source": selected["shared_source"]}, ok=False)["reason_code"] == "project_file_shared_source_changed"
+    mismatched = {**selected["archived_source"], "source_id": selectors[versions[unrelated]]["source_id"]}
+    assert correction({**selected, "archived_source": mismatched}, ok=False)["reason_code"] == "project_file_source_not_found"
+    assert correction({**selected, "archived_source": selectors[versions[moved_gap]]}, ok=False)["reason_code"] == "project_file_shared_source_relayout"
+    assert correction({**selected, "archived_source": selectors[versions[wrong_unit]]}, ok=False)["reason_code"] == "managed_source_reconfirmation_required"
+    assert correction({**sealed["apply_request"], "replacement_sha256": versions[unrelated]}, ok=False)["reason_code"] == "project_file_shared_source_changed"
+    assert archive.read_bytes() == start
+
+    writes = []
+    save = project_file.ProjectFileSession.save
+
+    def observe_save(session, **kwargs):
+        writes.append(session.path)
+        return save(session, **kwargs)
+
+    monkeypatch.setattr(project_file.ProjectFileSession, "save", observe_save)
+    parsed.clear()
+    applied = correction(sealed["apply_request"])
+    assert applied["status"] == "saved" and writes == [archive]
+    assert parsed == {(versions[current], "Runs"): 1, (versions[original], "Runs"): 1}
+    edition = archive.read_bytes()
+    assert edition != start and correction(sealed["apply_request"])["status"] == "already_saved"
+    assert writes == [archive] and archive.read_bytes() == edition
+    assert {row["plot_id"] for row in applied["modified"]} == {ids["A"], ids["B"]}
+    after_sources = cli("project", "sources", archive)
+    assert after_sources["sources"] == catalog["sources"]
+    for name, identifier in ids.items():
+        with project_file_figure(archive, identifier) as (session, owner, document):
+            independent = name == "Independent"
+            assert document["revision"] == (0 if independent else 1)
+            assert _coordinates(owner, document) == {"x": [0., 5., 5., 10.], "y": [77. if independent else 11., 5., None, 15.]}
+            if not independent:
+                with owner.query_scope(owner.attachment.root):
+                    old = owner.load_revision(owner.attachment.root, 0)["document"]
+                assert old["presentation_hash"] == document["presentation_hash"]
+                assert _coordinates(owner, old)["y"] == [13., 5., None, 15.]
+            sealed_identity = selectors[versions[original]]
+            assert session.store.resolve_source(sealed_identity["source_id"], sealed_identity["sha256"]).read_bytes() == raw
