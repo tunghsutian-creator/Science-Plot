@@ -1,8 +1,7 @@
 """Observe one exact selected group of archived categorical measurements."""
 
 from collections.abc import Iterator
-from heapq import merge
-from itertools import islice
+from itertools import chain, islice
 from typing import Any
 
 from sciplot_core.plot_engine.description_scope import CURVE_TRACE_MAX_POINTS, GROUPED_REPLICATES_SCOPE
@@ -37,7 +36,7 @@ def _cells(group: dict[str, Any]) -> Iterator[tuple[int, int, float | None, str]
                 for cell in group["observations"])
     missing = ((cell["row_index"], cell["column_index"], None, "excluded_missing")
                for cell in group["excluded"])
-    yield from merge(measured, missing, key=lambda row: row[:2])
+    yield from sorted(chain(measured, missing), key=lambda row: row[:2])
 
 
 def _window(count: int, selector: dict[str, Any], page_size: int | None) -> tuple[int, int] | None:
@@ -71,7 +70,8 @@ def read_grouped_replicates(session: ProjectFileSession, owner: AttachedProjectR
         "revision_token": RevisionToken.of(document).to_payload(), "layer_id": target,
         "point_count": count, "source": selected.source,
         "group": {**{key: group[key] for key in ("sample", "condition", "quantity", "unit", "n", "mean", "sample_sd")},
-                  "label": entry.layer["label"], "missing_n": missing_n, "ddof": 1,
+                  "label": entry.layer["label"], "category_label": entry.category_label,
+                  "missing_n": missing_n, "ddof": 1,
                   "plotted": {key: entry.plotted[field]["value"]
                               for key, field in (("mean", "y"), ("low", "y_low"), ("high", "y_high"))}},
     }

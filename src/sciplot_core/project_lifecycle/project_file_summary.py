@@ -66,6 +66,7 @@ def saved_project_file_entries(session: ProjectFileSession, *, logical: bool = F
         raise EngineError("project_file_invalid", "Open a valid, regular .sciplot project file, not a symbolic alias.",
                           action="check_project_file") from exc
 
+
 def _choice_text(text: str, limit: int) -> str:
     line = " ".join("".join(char for char in text if char.isprintable() or char.isspace()).split())
     return line if len(line) <= limit else line[:limit - 1] + "…"

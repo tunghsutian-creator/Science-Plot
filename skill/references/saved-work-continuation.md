@@ -407,7 +407,8 @@ sciplot plot open STUDY.sciplot --figure PLOT_ID --scope grouped_replicates \
   --target-id LAYER_ID --project-id PROJECT_ID --revision-token TOKEN.json --json
 ```
 
-The report separates the original sample/condition and observed mean, sample SD
+The report distinguishes sample and condition identities from display labels.
+It separates observed mean, sample SD
 (`ddof=1`), valid count and excluded missing count from the graph's saved mean
 and bounds. Use paired `point_start`/`point_end` (`--point-start`/`--point-end`)
 for up to 100 cells in original physical order, including declared missing cells.

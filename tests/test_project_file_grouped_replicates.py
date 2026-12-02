@@ -68,7 +68,8 @@ def _group(resp, sha, selected_group):
     assert resp["read_only"] is True and resp["point_count"] == len(selected_group)
     assert resp["source"]["sha256"] == sha and resp["source"]["sheet"] is None
     assert resp["group"] == {
-        "label": "Dry", "sample": "00", "condition": "Dry", "quantity": "Strength (MPa)", "unit": "MPa",
+        "label": "Dry", "sample": "00", "category_label": "Control", "condition": "Dry",
+        "quantity": "Strength (MPa)", "unit": "MPa",
         "n": len(observed), "missing_n": 1, "ddof": 1,
         "mean": pytest.approx(average), "sample_sd": pytest.approx(sd),
         "plotted": pytest.approx({"mean": average, "low": average-sd, "high": average+sd}),
