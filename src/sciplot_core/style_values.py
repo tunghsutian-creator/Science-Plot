@@ -21,6 +21,11 @@ def normalize_line_style(value: Any) -> str:
     return pattern
 
 
+def marker_transparency(opacity: float) -> int:
+    """Convert semantic marker opacity to the native percentage setting."""
+    return round((1 - opacity) * 100)
+
+
 PHYSICAL_SIZE_UNITS = ("pt", "mm", "cm", "in", "inch")
 _PHYSICAL_SIZE = re.compile(r"\s*(\d+(?:\.\d*)?|\.\d+)\s*(pt|mm|cm|in|inch)\s*")
 

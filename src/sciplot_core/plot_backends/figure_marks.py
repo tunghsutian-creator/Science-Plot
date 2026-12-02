@@ -4,7 +4,7 @@ from math import log10
 from typing import Any
 
 from sciplot_core.plot_backends.native_primitives import dataset_name, display_dataset_name, native_name, number_unit, _text
-from sciplot_core.style_values import normalize_line_style
+from sciplot_core.style_values import marker_transparency, normalize_line_style
 from sciplot_core.plot_grammar.mark_geometry import data_coordinates, mark_data_geometry
 
 
@@ -117,8 +117,8 @@ def mark_nodes(ir: dict[str, Any], view: dict[str, Any], layer: dict[str, Any], 
                          "MarkerLine/color": style["marker_color"], "MarkerFill/color": style["marker_color"],
                          "MarkerLine/width": number_unit(style["marker_line_width_pt"], "pt")})
             if "marker_opacity" in style:
-                base.update({"MarkerFill/transparency": round((1 - style["marker_opacity"]) * 100),
-                    "MarkerLine/transparency": round((1 - style["marker_opacity"]) * 100),
+                transparency = marker_transparency(style["marker_opacity"])
+                base.update({"MarkerFill/transparency": transparency, "MarkerLine/transparency": transparency,
                     "thinfactor": style["marker_thin_factor"]})
     else:
         base["positioning"] = "axes"

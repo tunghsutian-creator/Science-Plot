@@ -2,6 +2,8 @@
 from typing import Any
 
 from sciplot_core.plot_document.errors import fail
+from sciplot_core.style_values import marker_transparency
+
 from .domain_values import CURRENT_VIEW_V2
 from .house import StyleResolver, require_legacy_semantics
 from .mark_geometry import Geometry, Point, layer_geometry
@@ -63,7 +65,7 @@ def resolve_house_legends(spec: dict[str, Any], guides: list[dict[str, Any]], da
 def _legend_paths(entry: dict[str, Any], geometry: list[Geometry]) -> list[tuple[Point, ...]]:
     marker_strides = {mark["id"]: mark["style"]["marker_thin_factor"]
                       for mark in entry["marks"] if mark["type"] == "point"
-                      and mark["style"]["marker_opacity"] > 0}
+                      and marker_transparency(mark["style"]["marker_opacity"]) < 100}
     # Veusz applies the stride to each finite run before graph clipping.
     return [item.points for item in geometry if item.kind != "point" or
             (item.mark_id in marker_strides and item.run_index % marker_strides[item.mark_id] == 0)]

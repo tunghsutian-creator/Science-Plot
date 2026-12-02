@@ -236,7 +236,10 @@ def test_legend_marker_anchors_match_native_stride_restart_and_transparency(tmp_
     monkeypatch.setattr(current_inside_best, "inside_best_geometry", observe)
     compiler = ManagedVeuszCompiler(warm=False)
     try:
-        for index, (opacity, visible) in enumerate(((1., [.1, .3, .6, .8]), (0., []), (.01, [.1, .3, .6, .8]))):
+        # The native whole-percent capability admits floating-point noise
+        # around zero, but its 100% transparency emits no visible marker.
+        for index, (opacity, visible) in enumerate(((1., [.1, .3, .6, .8]), (0., []),
+                                                     (1e-12, []), (.01, [.1, .3, .6, .8]))):
             marker["style"]["marker_opacity"] = opacity
             ir = resolve(resolve_current_view(spec, raw), raw)
             assert observations[-1] == [((coordinate, coordinate),) for coordinate in visible]
