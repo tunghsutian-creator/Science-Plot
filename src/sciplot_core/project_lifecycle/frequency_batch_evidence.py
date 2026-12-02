@@ -10,11 +10,11 @@ _RULE = "rheology_frequency_sweep"
 
 
 class FrequencyCurve(NamedTuple):
-    source: dict
-    nodes: list[dict]
-    slot: dict
-    stage: dict
-    context: dict
+    source: dict[str, Any]
+    nodes: list[dict[str, Any]]
+    slot: dict[str, Any]
+    stage: dict[str, Any]
+    context: dict[str, Any]
     identity: tuple[str, str]
 
 
@@ -22,7 +22,7 @@ def reject_mapping(message: str, **details: Any) -> NoReturn:
     raise EngineError("frequency_batch_mapping_required", message, action="inspect_frequency_batch", **details)
 
 
-def frequency_curves(binding: dict) -> dict[str, FrequencyCurve]:
+def frequency_curves(binding: dict[str, Any]) -> dict[str, FrequencyCurve]:
     """Find the single measured interval actually feeding each saved curve, not by curve order."""
     semantic = binding["provenance"]["semantic_task"]
     by_output = {node["output"]: node for node in binding["transforms"]}
@@ -63,15 +63,24 @@ def frequency_curves(binding: dict) -> dict[str, FrequencyCurve]:
 
 
 def _raw_changes(
-    before: FrequencyCurve, after: FrequencyCurve, axis: str, old_values: dict, new_values: dict
-) -> list[dict]:
+    before: FrequencyCurve,
+    after: FrequencyCurve,
+    axis: str,
+    old_values: dict[str, Any],
+    new_values: dict[str, Any],
+) -> list[dict[str, Any]]:
     """Expose original column/row differences separately from converted plot differences."""
 
-    def measured(curve: FrequencyCurve) -> dict:
+    def measured(curve: FrequencyCurve) -> dict[str, Any]:
         coord = curve.context["coordinates"][axis]
-        return coord["derivation"]["inputs"] if "derivation" in coord else {coord["quantity"]: coord}
+        leaves: dict[str, Any] = (
+            coord["derivation"]["inputs"] if "derivation" in coord else {coord["quantity"]: coord}
+        )
+        return leaves
 
-    def observations(curve: FrequencyCurve, coordinate: dict, values: dict) -> tuple[list, int]:
+    def observations(
+        curve: FrequencyCurve, coordinate: dict[str, Any], values: dict[str, Any]
+    ) -> tuple[list[Any], int]:
         src = curve.source
         return (
             values[src["source_id"]]["columns"][coordinate["column_id"]]["values"],
@@ -106,12 +115,12 @@ def _raw_changes(
 
 
 def compare_intervals(
-    desired: dict,
+    desired: dict[str, tuple[str, str]],
     old_curves: dict[str, FrequencyCurve],
     new_curves: dict[str, FrequencyCurve],
-    incoming_data: dict,
-    datasets: dict,
-) -> tuple[dict, list]:
+    incoming_data: dict[str, Any],
+    datasets: dict[str, Any],
+) -> tuple[dict[str, str], list[dict[str, Any]]]:
     matched = {}
     change = []
     raw = {

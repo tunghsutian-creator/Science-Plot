@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 from pathlib import Path
+from typing import Any
 
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
@@ -20,15 +21,15 @@ _RULE = "rheology_frequency_sweep"
 
 
 def _assemble(
-    old: dict,
-    old_binding: dict,
-    new_wire: dict,
-    replacement: dict,
-    old_curves: dict,
-    new_curves: dict,
+    old: dict[str, Any],
+    old_binding: dict[str, Any],
+    new_wire: dict[str, Any],
+    replacement: dict[str, str],
+    old_curves: dict[str, FrequencyCurve],
+    new_curves: dict[str, FrequencyCurve],
     *,
     separate: bool,
-) -> dict:
+) -> dict[str, Any]:
     # Preserve the current native FigureSpec (axis/legend/marker edits included).
     # Keep existing node identities for unchanged curves; selected chains take
     # the resolver's registered operators with stable, per-layer stream names.
@@ -85,7 +86,9 @@ def _assemble(
     return wire
 
 
-def _selected(request: dict, old_curves: dict[str, FrequencyCurve], *, separate: bool) -> dict:
+def _selected(
+    request: dict[str, Any], old_curves: dict[str, FrequencyCurve], *, separate: bool
+) -> dict[str, tuple[str, str]]:
     if separate:
         mapping = request["mapping"]
         if (
@@ -119,7 +122,7 @@ def _selected(request: dict, old_curves: dict[str, FrequencyCurve], *, separate:
 
 
 @with_table_reads
-def run_frequency_batch(path: Path, request: dict) -> dict:
+def run_frequency_batch(path: Path, request: dict[str, Any]) -> dict[str, Any]:
     from .batch_publish import affected_pages, publish_batch
 
     separate = request.get("operation") == "new_batch"
