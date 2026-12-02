@@ -104,6 +104,10 @@ PROJECT_INTEGRITY_OWNERS = (
                 "src/sciplot_core/semantic_sources/mechanical_fact_models.py",
                 "src/sciplot_core/semantic_sources/mechanical_materialization.py",
                 "src/sciplot_core/mechanical_task_sources.py",
+                "src/sciplot_core/semantic_sources/curated_mechanical_workbooks.py",
+                "src/sciplot_core/semantic_sources/mechanical_sources.py",
+                "src/sciplot_core/workflow/flexural_archive_figures.py",
+                "src/sciplot_core/task_flexural_archive.py",
             }
         ),
         owned_test_paths=frozenset(
@@ -113,6 +117,8 @@ PROJECT_INTEGRITY_OWNERS = (
                 "tests/test_mechanical_facts_flow.py",
                 "tests/test_mechanical_facts_flow_native.py",
                 "tests/test_mechanical_task_options.py",
+                "tests/test_curated_mechanical_workbooks.py",
+                "tests/test_flexural_archive_creation.py",
                 "tests/test_analysis_metric_observation.py",
                 "tests/test_stress_relaxation_metrics.py",
             }
@@ -124,6 +130,8 @@ PROJECT_INTEGRITY_OWNERS = (
             "tests/test_mechanical_facts_flow.py",
             "tests/test_mechanical_facts_flow_native.py",
             "tests/test_mechanical_task_options.py",
+            "tests/test_curated_mechanical_workbooks.py",
+            "tests/test_flexural_archive_creation.py",
             "tests/test_analysis_metric_observation.py",
             "tests/test_tensile_workbook_directory.py",
             "tests/test_tga_scientific_transform.py",
