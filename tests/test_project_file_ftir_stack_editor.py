@@ -143,6 +143,7 @@ def test_native_ftir_stack_workbench_review_style_history_and_publish(tmp_path, 
         for answer in (False, True):
             schedule(lambda modal, decision=answer: confirm(modal, "核对当前图的修改", decision, "#187B59", "2.1"))
             click(draft.review)
+            assert not errors and (not answer or not draft.isVisible()), (errors, draft.message.text())
             if not answer:
                 assert archive.read_bytes() == observed["before_style"] and draft.pending.count() == 2
 
