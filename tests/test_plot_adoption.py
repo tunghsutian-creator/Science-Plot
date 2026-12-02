@@ -7,7 +7,7 @@ import pytest
 
 from sciplot_core.plot_document import seal_document
 from sciplot_core.plot_engine.adoption import adopt, require_adoption
-from sciplot_core.plot_engine.errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.plot_engine.storage import load_head
 

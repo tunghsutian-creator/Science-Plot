@@ -166,7 +166,7 @@ def test_shared_task_and_parser_changes_keep_broad_existing_consumers(path):
             "tests/test_task_paper_selection.py", "tests/test_task_paper_publication.py"} <= set(command)
 
 
-@pytest.mark.parametrize("path", ["src/sciplot_core/plot_engine/recovery.py", "tests/test_plot_recovery.py"])
+@pytest.mark.parametrize("path", ["src/sciplot_core/project_lifecycle/recovery.py", "tests/test_plot_recovery.py"])
 def test_recovery_source_and_generated_contracts_keep_semantic_engine_consumers(path):
     plan = build_changed_verification_plan([path], repo_root=Path(__file__).resolve().parents[1])
     assert not plan["unowned_paths"]

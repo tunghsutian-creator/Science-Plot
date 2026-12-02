@@ -12,7 +12,7 @@ import json
 from sciplot_core.plot_document import validate_patch
 from sciplot_core.plot_document.requests import PatchRequest, RequestInput
 from sciplot_core.plot_engine.contracts import validate_decide, validate_resume
-from sciplot_core.plot_engine.errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.project_commands import ProjectCommand, ProjectCommands, ProjectMutation
 from sciplot_core.project_store import FileProjectStore
 from sciplot_core.workflow.native_suite_generation import (

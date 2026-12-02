@@ -10,7 +10,7 @@ from uuid import uuid4
 import zipfile
 
 from sciplot_core.delivery import native_snapshot
-from sciplot_core.plot_engine.errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.plot_engine.managed_delivery_sources import shared_original
 from sciplot_core.plot_engine.storage import digest
 from sciplot_core.studio_core.source_update_files import file_inventory

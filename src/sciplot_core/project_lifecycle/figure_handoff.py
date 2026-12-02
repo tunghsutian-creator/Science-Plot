@@ -118,6 +118,21 @@ def _publication(root: Path, out: Path, request: dict[str, Any],
                           action="plot.export", plot=str(root))
 
 
+def _missing_formats(formats: list[str], existing: list[dict[str, Any]]) -> tuple[str, ...]:
+    present = {record["format"] for record in existing}
+    return tuple(fmt for fmt in ("pdf", "tiff_300") if fmt in formats and fmt not in present)
+
+
+def _supplement_publication(exported: dict[str, Any], expected: tuple[str, ...],
+                            existing: list[dict[str, Any]]) -> dict[str, Any]:
+    records = exported["exports"]
+    if (exported.get("ready_to_use") is not True or len(records) != len(expected)
+            or {record["format"] for record in records} != set(expected)):
+        raise EngineError("figure_handoff_publication_unready", "The native renderer did not produce exactly the selected formats.")
+    files = {**exported["evidence_files"], **{record["path"]: record["sha256"] for record in existing}}
+    return {"export": {**exported, "exports": [*existing, *records]}, "artifact_files": files}
+
+
 def _render_missing_formats(root: Path, backend: PlotBackend, request: dict[str, Any],
                             output: Path, *, extend: bool) -> dict[str, Any]:
     with project_query(root):
@@ -132,8 +147,7 @@ def _render_missing_formats(root: Path, backend: PlotBackend, request: dict[str,
             if cached is None or cached.get("ready_to_use") is not True:
                 raise EngineError("figure_handoff_publication_changed", "The saved publication changed before export.")
             existing = cached["exports"]
-        missing = tuple(fmt for fmt in ("pdf", "tiff_300")
-                        if fmt in request["formats"] and not any(record["format"] == fmt for record in existing))
+        missing = _missing_formats(request["formats"], existing)
         render = getattr(backend, "export_selected", None)
         if render is None or not Path(binding["document"]).is_file():
             raise EngineError("figure_handoff_publication_unready", "The selected saved native figure is not available for rendering.")
@@ -141,11 +155,7 @@ def _render_missing_formats(root: Path, backend: PlotBackend, request: dict[str,
             exported = render(binding, output, missing)
         except (OSError, ValueError, RuntimeError) as exc:
             raise EngineError("figure_handoff_publication_unready", "The selected native figure did not pass export checks.") from exc
-        if (len(exported["exports"]) != len(missing)
-                or {record["format"] for record in exported["exports"]} != set(missing)):
-            raise EngineError("figure_handoff_publication_unready", "The native renderer did not produce exactly the selected formats.")
-        files = {**exported["evidence_files"], **{record["path"]: record["sha256"] for record in existing}}
-        return {"export": {**exported, "exports": [*existing, *exported["exports"]]}, "artifact_files": files}
+        return _supplement_publication(exported, missing, existing)
 
 
 def handoff_figure(root: Path, request: dict[str, Any], backend: PlotBackend, *,

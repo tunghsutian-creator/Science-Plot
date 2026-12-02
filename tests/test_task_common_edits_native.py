@@ -12,7 +12,7 @@ from test_figure_document import request_for_figure
 from sciplot_core._paths import REPO_ROOT
 from sciplot_core.cli.dispatch.common_edits import dispatch_common_edit
 from sciplot_core.cli.parsers.common_edits import register_common_edit_command
-from sciplot_core.plot_engine.errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.plot_engine.storage import load_head, read
 from sciplot_core.plot_ir.figure_document import figure_spec

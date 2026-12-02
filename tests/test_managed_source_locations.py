@@ -57,7 +57,7 @@ class SelectedSource:
 def test_source_group_checks_each_identity_then_compares_physical_io_without_rewriting_locator(tmp_path, projection):
     from sciplot_core.foundation.file_hashing import file_sha256
     from sciplot_core.foundation.source_locations import literal_source_path
-    from sciplot_core.plot_engine.errors import EngineError
+    from sciplot_core.project_lifecycle.errors import EngineError
     from sciplot_core.plot_engine.managed_state import source_input_path
 
     document, actual = relocated_document(tmp_path)

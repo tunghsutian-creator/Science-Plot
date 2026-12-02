@@ -38,7 +38,7 @@ def _object(path: Path) -> dict[str, Any]:
 
 def _semantic_intent(args: Any) -> dict[str, Any] | None:
     flags = ("x", "x_header", "y_header", "x_unit", "x_direction", "x_scale", "y", "y_unit", "y_direction", "y_scale", "y_min", "y_max", "secondary_y", "secondary_y_unit",
-             "stages", "stage_order", "time_boundary", "temperature_header", "temperature_source", "labels", "marker_every", "interpolation", "test_names", "source_blocks")
+             "stages", "stage_order", "time_boundary", "temperature_header", "temperature_source", "labels", "marker_every", "interpolation", "interpolation_subdivisions", "test_names", "source_blocks")
     has_flags = getattr(args, "line_only", False) or any(getattr(args, key, None) is not None for key in flags)
     if args.intent is not None:
         if has_flags:
@@ -80,6 +80,10 @@ def _semantic_intent(args: Any) -> dict[str, Any] | None:
         value = getattr(args, "y_min" if name == "minimum" else "y_max")
         if value is not None:
             intent["y"][name] = value
+    if args.secondary_y_unit is not None and not args.secondary_y:
+        raise TaskControlError("invalid_semantic_intent", "--secondary-y-unit requires --secondary-y.")
+    if args.interpolation_subdivisions is not None and not args.interpolation:
+        raise TaskControlError("invalid_semantic_intent", "--interpolation-subdivisions requires --interpolation.")
     if args.secondary_y:
         intent["secondary_y"] = {"quantity": args.secondary_y}
         if args.secondary_y_unit:
@@ -100,7 +104,7 @@ def _semantic_intent(args: Any) -> dict[str, Any] | None:
     if args.marker_every is not None:
         display["marker_every"] = args.marker_every
     if args.interpolation:
-        display["interpolation"] = {"method": args.interpolation, "subdivisions": args.interpolation_subdivisions,
+        display["interpolation"] = {"method": args.interpolation, "subdivisions": 4 if args.interpolation_subdivisions is None else args.interpolation_subdivisions,
                                     "purpose": "display", "boundary": "preserve_gaps"}
     if display:
         intent["display"] = display

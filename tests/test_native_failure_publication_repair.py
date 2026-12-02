@@ -78,7 +78,7 @@ def test_real_qa_failure_width_patch_reviews_then_exports_without_science_reexec
 @pytest.mark.comprehensive
 @pytest.mark.parametrize("control", ["unknown", "transient", "wrong_action", "nonempty_diff", "noop", "scientific", "source_drift", "native_external"])
 def test_other_pending_states_and_nonpresentation_repairs_stay_blocked(tmp_path, control):
-    from sciplot_core.plot_engine.errors import EngineError
+    from sciplot_core.project_lifecycle.errors import EngineError
     from sciplot_core.plot_engine.storage import persist
 
     request = failed_request(tmp_path)

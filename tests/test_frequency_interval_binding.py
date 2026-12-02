@@ -127,7 +127,7 @@ def test_managed_text_source_requires_exclusively_formal_selected_columns(tmp_pa
     from sciplot_core.task_semantic_creation import build_managed_request as build_request
     from sciplot_core.plot_ir import create_managed_document
     from sciplot_core.plot_engine.managed_sources import load_sources
-    from sciplot_core.plot_engine.errors import EngineError
+    from sciplot_core.project_lifecycle.errors import EngineError
 
     source = instrument_source(tmp_path / "source.csv", temperatures=(190,), magnitude=True)
     value = intent()

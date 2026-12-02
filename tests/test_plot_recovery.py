@@ -8,7 +8,7 @@ from test_plot_engine import FakeBackend, SimulatedCrash, request
 from test_plot_typed_intent import _request
 from test_plot_typed_intent_recovery import _engine
 
-from sciplot_core.plot_engine.errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.plot_engine.storage import commit, load_head, read, transaction_path, write
 from sciplot_core.plot_document import seal_document

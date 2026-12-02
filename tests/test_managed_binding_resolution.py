@@ -10,7 +10,7 @@ from managed_plot_helpers import request_for_source
 from sciplot_core.plot_document import DocumentError, seal_document
 from sciplot_core.plot_engine import managed_state
 from sciplot_core.plot_engine.content_store import intern_document, resolve_document_content
-from sciplot_core.plot_engine.errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.plot_engine.managed_resolution import resolve_science, resolved_metadata
 from sciplot_core.plot_ir import compile_document, create_managed_document
 from sciplot_core.plot_transforms.graph import dependency_graph

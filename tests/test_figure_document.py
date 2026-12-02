@@ -9,7 +9,7 @@ from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.plot_document import DocumentError, build_keys, seal_document
 from sciplot_core.plot_engine.content_store import intern_document
 from sciplot_core.plot_engine.contracts import validate_create
-from sciplot_core.plot_engine.errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.plot_engine.managed_updates import prepare_update
 from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.plot_engine.storage import load_head, read

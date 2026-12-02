@@ -4,7 +4,7 @@ from copy import deepcopy
 import pytest
 
 from sciplot_core.plot_document import seal_document
-from sciplot_core.plot_engine.errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.plot_engine.storage import commit, load_head
 from test_plot_engine import FakeBackend

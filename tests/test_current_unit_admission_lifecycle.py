@@ -64,7 +64,8 @@ def test_scientific_noop_does_not_reinterpret_or_rewrite_old_request(tmp_path, m
         observed_inputs.append(deepcopy(input_document))
 
     monkeypatch.setattr(service, "require_current", observe_current)
-    from sciplot_core.plot_engine import current_unit_admission, managed_state, publication_repair
+    from sciplot_core.plot_engine import current_unit_admission, managed_state
+    from sciplot_core.project_lifecycle import publication_repair
     monkeypatch.setattr(current_unit_admission, "admit_current_units", forbidden)
     monkeypatch.setattr(managed_state, "scientific_binding", forbidden)
     monkeypatch.setattr(publication_repair, "authorize_pending", lambda *args: None)
@@ -79,7 +80,8 @@ def test_scientific_noop_does_not_reinterpret_or_rewrite_old_request(tmp_path, m
 
 
 def test_saved_transaction_replay_does_not_reenter_new_admission(tmp_path, monkeypatch):
-    from sciplot_core.plot_engine import current_unit_admission, publication_repair
+    from sciplot_core.plot_engine import current_unit_admission
+    from sciplot_core.project_lifecycle import publication_repair
     saved = tmp_path / "saved.json"
     write(saved, {"phase": "complete", "original": "frozen scientific request"})
     monkeypatch.setattr(service, "transaction_path", lambda *args: saved)
@@ -117,7 +119,8 @@ def test_saved_creation_state_replay_bypasses_new_admission(tmp_path, monkeypatc
 
 
 def test_presentation_alias_does_not_reinterpret_historical_unit_graph(tmp_path, monkeypatch):
-    from sciplot_core.plot_engine import current_unit_admission, publication_repair
+    from sciplot_core.plot_engine import current_unit_admission
+    from sciplot_core.project_lifecycle import publication_repair
     document = managed(expert_wire(tmp_path, header="Charge_C"))
     original_science = deepcopy(document["scientific"])
     monkeypatch.setattr(service, "load_head", lambda root: {"document": document, "binding": {}})

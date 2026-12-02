@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import Any
 
-from .errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 
 
 def physical_path(path: str) -> str:

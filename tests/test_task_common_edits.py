@@ -12,7 +12,7 @@ from test_plot_engine import SimulatedCrash
 
 from sciplot_core.cli.parsers.common_edits import register_common_edit_command
 from sciplot_core.cli.dispatch import common_edits as cli
-from sciplot_core.plot_engine.errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.plot_engine.managed_updates import prepare_update
 from sciplot_core.plot_engine.storage import load_head, read
 from sciplot_core.plot_ir.figure_document import figure_spec, store_spec

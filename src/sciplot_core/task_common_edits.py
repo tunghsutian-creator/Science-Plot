@@ -16,7 +16,7 @@ from sciplot_core.doctor import doctor_payload
 from sciplot_core.plot_document.patch import validate_patch
 from sciplot_core.plot_document.schema import closed
 from sciplot_core.plot_engine.edit_entry import admit_edit_entry, bind_edit_entry, edit_entry_session, edit_service_owner, read_edit_entry
-from sciplot_core.plot_engine.errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.plot_engine.storage import active, digest, load_head
 from sciplot_core.plot_ir.figure_document import figure_spec, is_figure

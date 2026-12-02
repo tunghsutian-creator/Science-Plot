@@ -10,7 +10,8 @@ from sciplot_core.foundation.project_session_lease import external_project_sessi
 from sciplot_core.output_contract import UserOutputLayout
 from sciplot_core.plan_admission import expected_plan_request
 from sciplot_core.semantic_sources.scientific_source_models import ResolvedScientificSource
-from sciplot_core.task_semantic_creation import admit_raw_curve, current_result, run_creation
+from sciplot_core.task_semantic_creation import current_result, run_creation
+from sciplot_core import task_semantic_raw_analysis
 from sciplot_core.task_storage import load_task, save_task
 
 
@@ -27,7 +28,7 @@ def create_curve_project(source: Path, plan: dict[str, Any], layout: UserOutputL
              "project_creation_plan_sha256": canonical_json_sha256(plan, allow_nan=False),
              "phase": "planning", "status": "running", "created_at": datetime.now(timezone.utc).isoformat()}
     if not (journal / "task.json").is_file():
-        if workspace.exists() or not admit_raw_curve(draft, plan, scientific_source):
+        if workspace.exists() or not task_semantic_raw_analysis.admit_raw_curve(draft, plan, scientific_source):
             return None
         draft["project_creation_figure"] = plan["resolved_figure_plan"]["tasks"][0]
         require_new(layout)

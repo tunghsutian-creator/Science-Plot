@@ -21,7 +21,7 @@ from sciplot_core.semantic_sources.numeric_separators import parse_numeric_cell,
 from sciplot_core.semantic_sources.rheology_interval import _explicit_interval_units, _identity_interval_unit
 from sciplot_core.source_tables.read_session import with_table_reads
 
-from .errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 
 
 def _unsupported(message: str, **context: Any) -> NoReturn:

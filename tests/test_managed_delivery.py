@@ -15,7 +15,7 @@ from sciplot_core.delivery import install, native_snapshot
 from sciplot_core.plot_engine import managed_delivery as managed
 from sciplot_core.plot_engine.managed_delivery_contract import normalize_request
 from sciplot_core.foundation.file_hashing import file_sha256
-from sciplot_core.plot_engine.errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.plot_engine.storage import read
 from sciplot_core.plot_protocol.rpc import handle

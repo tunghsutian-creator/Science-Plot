@@ -12,7 +12,7 @@ from sciplot_core.source_inspection.rheology_evidence import instrument_candidat
 from sciplot_core.source_inspection.semantic_evidence import _column
 from sciplot_core.source_inspection.semantic_evidence import inspect_semantic_tables
 
-from .errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 
 
 def _observed(snapshot: dict[str, Any]) -> dict[str, Any]:

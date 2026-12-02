@@ -14,6 +14,7 @@ from .attached_repository import AttachedProjectRepository
 from .context import repository_scope, transaction_path
 from .contracts import RevisionToken
 from .errors import EngineError
+from .figure_handoff import _missing_formats, _supplement_publication
 from .journal_identity import is_archive_series_command, saved_command
 from .project_file_summary import project_file_figure
 
@@ -66,23 +67,17 @@ def _export_formats(service: "ProjectApplication", owner: AttachedProjectReposit
         if extend and (prior is None or prior.get("ready_to_use") is not True):
             raise EngineError("figure_handoff_publication_changed", "The saved publication changed before its missing format could be rendered.")
         existing = prior["exports"] if prior is not None else []
-        missing = tuple(fmt for fmt in ("pdf", "tiff_300")
-                        if fmt in formats and not any(record["format"] == fmt for record in existing))
+        missing = _missing_formats(formats, existing)
         ir_binding = {**binding, "ir_path": str(owner.runtime_path(Path(binding["ir_path"])))}
         destination = owner.attachment.cache / "selected-exports"
         export_selected = getattr(service.backend, "export_selected", None)
         if export_selected is None:
             raise EngineError("figure_handoff_publication_unready", "The native backend cannot render selected formats.")
         exported = export_selected(ir_binding, destination, missing)
-        expected_formats: set[str] = set(missing)
-        if not expected_formats:
-            expected_formats.add("vsz")
-        if (exported.get("ready_to_use") is not True
-                or {record["format"] for record in exported["exports"]} != expected_formats):
-            raise EngineError("figure_handoff_publication_unready", "The native export did not produce just the missing formats.")
-        exported["exports"] = [*existing, *exported["exports"]]
-        files = {**exported["evidence_files"], **{record["path"]: record["sha256"] for record in existing}}
-        owner.write(root / "export-cache.json", export_cache_record(build_key(head["document"], binding), exported, files, {}))
+        publication = _supplement_publication(exported, missing or ("vsz",), existing)
+        owner.write(root / "export-cache.json", export_cache_record(
+            build_key(head["document"], binding), publication["export"], publication["artifact_files"], {},
+        ))
 
 
 def project_file_handoff(service: "ProjectApplication", path: Path, request: dict[str, Any], *,
@@ -114,6 +109,10 @@ def project_file_handoff(service: "ProjectApplication", path: Path, request: dic
                 if reason not in {"figure_handoff_cache_missing", "figure_handoff_format_missing"} and not _has_deferred_export(owner, root):
                     return False
                 _export_formats(service, owner, root, request["formats"], extend=reason == "figure_handoff_format_missing")
+            except EngineError as exc:
+                if exc.reason_code == "figure_handoff_publication_changed":
+                    raise
+                raise EngineError("figure_handoff_publication_unready", "The saved figure did not pass native export checks.") from exc
             except (OSError, RuntimeError, ValueError, KeyError, TypeError) as exc:
                 # The native owner may put private binding paths in its error text.
                 raise EngineError("figure_handoff_publication_unready", "The saved figure did not pass native export checks.") from exc

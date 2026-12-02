@@ -13,7 +13,7 @@ from sciplot_core.plot_backends.managed import compiler_identity
 from sciplot_core.project_lifecycle.context import exists, read, write
 from sciplot_core.source_coverage.file_snapshots import _physical_file_snapshot
 
-from .errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 
 
 def _changed() -> EngineError:

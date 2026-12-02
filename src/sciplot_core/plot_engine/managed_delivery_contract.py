@@ -6,7 +6,7 @@ from typing import Any
 
 from sciplot_core.plot_document.schema import IDENTIFIER, closed
 from sciplot_core.plot_document.validation import validate_wire
-from sciplot_core.plot_engine.errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.foundation.canonical_paths import canonical_path
 
 

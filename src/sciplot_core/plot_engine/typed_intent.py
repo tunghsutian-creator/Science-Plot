@@ -16,7 +16,7 @@ from sciplot_core.plot_grammar.house import StyleResolver
 from sciplot_core.plot_grammar.styles import COLOR, style_schema
 from sciplot_core.plot_ir.figure_document import figure_spec, is_figure
 
-from .errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from .figure_updates import current_edit_value, patch_capabilities
 
 LINE_COLOR = "style.line.color"

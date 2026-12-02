@@ -8,7 +8,7 @@ from sciplot_core.project_lifecycle.ports import ProjectRepository
 from sciplot_core.delivery.filesystem_metadata import is_delivery_finder_metadata
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.foundation.json_io import read_json_object
-from sciplot_core.plot_engine.errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.plot_engine.storage import digest
 from sciplot_core.project_lifecycle.context import repository
 from sciplot_core.project_lifecycle.head_observation import observe_plot_head

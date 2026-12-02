@@ -9,7 +9,7 @@ from sciplot_core.plot_document import apply_patch, seal_document
 from sciplot_core.plot_document.requests import PatchRequest, admit_patch
 from sciplot_core.plot_document.errors import fail
 
-from .errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 
 SPECIAL = {"theme", "source.sha256", "source.append", "transform.parameters", "transform.executor", "executor.registration"}
 

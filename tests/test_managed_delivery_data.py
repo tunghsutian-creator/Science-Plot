@@ -8,7 +8,7 @@ import pytest
 
 from test_managed_backend import managed_ir
 from sciplot_core.plot_document import DocumentError
-from sciplot_core.plot_engine.errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.plot_engine.managed_delivery_data import capture_plot_data, project_data
 from sciplot_core.plot_ir import seal_ir
 

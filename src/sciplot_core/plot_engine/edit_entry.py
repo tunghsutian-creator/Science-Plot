@@ -11,7 +11,7 @@ from typing import Any, Literal, Protocol
 
 from sciplot_core.foundation.canonical_paths import canonical_path
 
-from .errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.project_lifecycle.checkpoint_storage import EditCheckpointStorage
 from sciplot_core.project_lifecycle.context import repository_scope
 

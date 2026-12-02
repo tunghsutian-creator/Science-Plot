@@ -5,7 +5,7 @@ from typing import Any
 
 from sciplot_core.plot_document import seal_document, validate_document
 
-from .errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from .storage import digest
 
 

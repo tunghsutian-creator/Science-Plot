@@ -10,7 +10,7 @@ from sciplot_core.plot_transforms import ExternalExecutor, resolve_transforms
 from sciplot_core.plot_transforms.graph import dependency_graph
 
 from .content_store import intern_document, resolve_document_content
-from .errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from .managed_sources import load_sources
 from .managed_state import require_inputs, scientific_binding
 from .storage import digest, persist, read, write

@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from sciplot_core.foundation.file_hashing import file_sha256
-from sciplot_core.plot_engine.errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.plot_ir import validate_ir
 from sciplot_core.source_coverage.file_snapshots import _physical_file_snapshot
 

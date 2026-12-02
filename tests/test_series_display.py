@@ -85,7 +85,7 @@ def _style_document(tmp_path, *, second=False):
 
 
 def _selector_error(message, *, code="series_selector_invalid", **details):
-    from sciplot_core.plot_engine.errors import EngineError
+    from sciplot_core.project_lifecycle.errors import EngineError
 
     return EngineError(code, message, **details)
 

@@ -15,7 +15,7 @@ from sciplot_core.semantic_sources.numeric_separators import (
 from sciplot_core.source_tables.read_session import with_table_reads
 from sciplot_core.plot_transforms import ordered_nodes
 
-from .errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 
 
 def _selected_original_columns(document: dict[str, Any], source_id: str) -> set[str] | None:

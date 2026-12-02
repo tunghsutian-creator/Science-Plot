@@ -9,7 +9,7 @@ from types import ModuleType
 import pytest
 from test_plot_engine import FakeBackend
 
-from sciplot_core.plot_engine.errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.plot_engine.object_operations import attach_object_operations, plot_object_handle
 from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.plot_engine.storage import commit

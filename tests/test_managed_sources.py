@@ -7,7 +7,7 @@ import sys
 import pytest
 
 from sciplot_core.foundation.file_hashing import file_sha256
-from sciplot_core.plot_engine.errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.plot_engine.managed_sources import load_sources
 from sciplot_core.plot_transforms import ExternalExecutor, builtin_executor, builtin_files
 from sciplot_core.plot_document import apply_patch, seal_document

@@ -9,7 +9,7 @@ import fitz
 import pytest
 
 from sciplot_core.foundation.file_hashing import file_sha256
-from sciplot_core.plot_engine.errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.project_lifecycle import figure_handoff
 from test_plot_typed_intent import _document

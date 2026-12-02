@@ -10,7 +10,7 @@ from sciplot_core.task_semantic_coordinates import resolved_binding
 from sciplot_core.task_semantic_curve_bindings import _select_column
 from sciplot_core.task_semantic_frequency import frequency_condition, frequency_derivation
 
-from .errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from .managed_source_groups import physical_path
 from .original_coordinate import Origin, _region_matches, coordinate_origins
 

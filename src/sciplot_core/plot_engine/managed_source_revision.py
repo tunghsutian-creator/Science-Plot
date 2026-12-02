@@ -10,7 +10,7 @@ from sciplot_core.plot_document.templates import binding_schema
 from sciplot_core.plot_document.validation import validate_wire
 
 from .content_store import resolve_provenance_value
-from .errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from .managed_source_groups import physical_path, source_groups
 from .original_coordinate import _region_matches, coordinate_origins
 

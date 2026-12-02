@@ -10,7 +10,7 @@ from sciplot_core.foundation.file_hashing import existing_file_sha256, file_sha2
 from sciplot_core.plot_backends.managed import ManagedVeuszCompiler, compiler_identity
 from sciplot_core.plot_document import validate_document
 
-from .errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from .content_store import verify_document_content
 from .builtin_history import fingerprint_for_read
 from .managed_state import declared_host_files, declared_input_files, prepare_binding, read_canonical, require_inputs, resolved_ir, scientific_binding, source_input_path

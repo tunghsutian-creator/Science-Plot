@@ -16,7 +16,7 @@ from sciplot_core.plot_document.schema import DIGEST, IDENTIFIER, closed
 from sciplot_core.plot_document.validation import validate_wire
 from sciplot_core.foundation.canonical_paths import canonical_path
 
-from .errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 
 _MODES = ["LegacyPlot", "ManagedPlot"]
 

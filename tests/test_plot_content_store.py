@@ -11,7 +11,7 @@ from sciplot_core.plot_document import apply_patch, seal_document
 from sciplot_core.plot_engine import content_store
 from sciplot_core.project_lifecycle import file_content
 from sciplot_core.plot_engine.content_store import intern_document, resolve_document_content, verify_document_content
-from sciplot_core.plot_engine.errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 
 
 def document(points=65000):

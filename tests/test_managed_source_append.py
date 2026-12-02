@@ -9,7 +9,7 @@ from test_figure_document import request_for_figure
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.plot_document import seal_document
 from sciplot_core.plot_engine.content_store import resolve_document_content
-from sciplot_core.plot_engine.errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.plot_engine.managed_resolution import resolve_science, resolved_metadata
 from sciplot_core.plot_engine.managed_source_append import append_descriptor, append_targets
 from sciplot_core.plot_engine.managed_state import resolved_ir

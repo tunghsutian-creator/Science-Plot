@@ -11,7 +11,7 @@ from sciplot_core.plot_document.prepared_tts import PREPARED_TTS_RULE
 from sciplot_core.source_tables.read_session import with_table_reads
 
 from .content_store import resolve_document_content, resolve_provenance_value
-from .errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from .managed_state import require_inputs
 from .managed_sources import load_sources
 from .original_coordinate import coordinate_origins

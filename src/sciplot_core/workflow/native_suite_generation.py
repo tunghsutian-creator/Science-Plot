@@ -53,7 +53,7 @@ def saved_command(app: ProjectCommands, key: str, request: dict[str, Any]) -> Pr
         return None
     command = ProjectCommand.from_payload(record["metadata"])
     if canonical_json_sha256(command.to_payload()["request"], allow_nan=False) != canonical_json_sha256(request, allow_nan=False):
-        from sciplot_core.plot_engine.errors import EngineError
+        from sciplot_core.project_lifecycle.errors import EngineError
         raise EngineError("document_idempotency_conflict", "This key belongs to a different immutable request.")
     return command
 

@@ -5,7 +5,9 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from sciplot_core.data_mapping.original_tables import original_rows, read_original_table, source_table_catalog, source_table_snapshot
+from sciplot_core.data_mapping.original_tables import (
+    _source_table_catalog, observed_table_snapshot, original_rows, read_original_table,
+)
 from sciplot_core.plot_document.schema import closed
 from sciplot_core.plot_document.validation import validate_wire
 from sciplot_core.plot_engine.append_source_regions import append_source_candidates
@@ -65,9 +67,10 @@ def inspect_project_file_sources(path: Path, request: dict[str, Any]) -> dict[st
             return {**common, "sources": sources}
         identity, version = request["source_id"], request["sha256"]
         with archived_source(session, identity, version) as (literal, read_path):
-            catalog = source_table_catalog(read_path, expected_sha256=version)
-            if catalog is None:
+            observed = _source_table_catalog(read_path, version)
+            if observed is None:
                 raise EngineError("project_file_source_not_table", "The stored source is not a CSV, TSV or Excel table.")
+            catalog, _ = observed
             result = {**common, "source_id": identity, "sha256": version, "file_name": literal.name,
                       "tables": catalog["tables"], "indices": "zero_based; row_end and data_end_row are exclusive"}
             if "sheet" not in request:
@@ -78,8 +81,7 @@ def inspect_project_file_sources(path: Path, request: dict[str, Any]) -> dict[st
                                   tables=catalog["tables"])
             # The cell window is a physical read from the sealed version.
             # Scientific append eligibility is reported separately below.
-            snapshot = source_table_snapshot(read_path, rule_id="ordinary_xy", sheets=[sheet], expected_sha256=version)
-            assert snapshot is not None
+            snapshot = observed_table_snapshot(observed, rule_id="ordinary_xy", sheets=[sheet])
             table = snapshot["tables"][0]
             if "row_start" in request:
                 start, end = request["row_start"], request["row_end"]

@@ -203,7 +203,7 @@ def test_all_headless_studio_writes_exclude_native_sessions_without_loading_gui(
     args = build_parser().parse_args(["studio", str(tmp_path), *flags])
     lease = ProjectSessionLease(tmp_path, native=True)
     try:
-        from sciplot_core.plot_engine.errors import EngineError
+        from sciplot_core.project_lifecycle.errors import EngineError
 
         with pytest.raises(EngineError) as error:
             dispatch_interfaces(args, [])

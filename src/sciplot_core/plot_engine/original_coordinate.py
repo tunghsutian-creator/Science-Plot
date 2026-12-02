@@ -6,7 +6,7 @@ from sciplot_core.plot_transforms import require_builtin
 from sciplot_core.plot_transforms.schema import validate_node
 from sciplot_core.plot_transforms.unit_relations import resolve_unit_relation
 
-from .errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from .managed_source_groups import physical_path
 
 

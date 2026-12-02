@@ -6,12 +6,12 @@ from typing import Any
 
 import pytest
 
-from sciplot_core.plot_engine import creation_results as creation
+from sciplot_core.project_lifecycle import creation_results as creation
 
 
 @pytest.mark.parametrize("with_options", [False, True])
 def test_source_only_public_create_keeps_original_production_task(tmp_path, monkeypatch, with_options):
-    from sciplot_core.plot_engine import creation as entry, managed_creation
+    from sciplot_core.project_lifecycle import creation as entry, managed_creation
     from sciplot_core.plot_engine.service import PlotService
 
     source = tmp_path / "FS"

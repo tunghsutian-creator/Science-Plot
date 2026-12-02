@@ -9,7 +9,7 @@ import pytest
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.plot_document import DocumentError, seal_document
 from sciplot_core.project_lifecycle import execution
-from sciplot_core.plot_engine.errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.plot_engine.storage import commit, digest, load_head, read, transaction_path, write
 

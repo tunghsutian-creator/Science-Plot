@@ -7,7 +7,7 @@ import pytest
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.plot_document import DocumentError, seal_document
 from sciplot_core.plot_document.validation import validate_wire
-from sciplot_core.plot_engine.errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.plot_engine.figure_updates import current_edit_value, figure_edit_descriptor, prepare_figure_update
 from sciplot_core.plot_grammar import merge_figure_spec, split_figure_spec, validate_figure_spec
 from sciplot_core.plot_grammar.current_view import current_view_qa, resolve_current_view

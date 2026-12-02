@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from .errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from .original_coordinate import coordinate_origins
 
 

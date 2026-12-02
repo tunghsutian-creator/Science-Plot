@@ -11,7 +11,7 @@ import pytest
 from test_figure_grammar import example
 
 from sciplot_core.plot_document import DocumentError
-from sciplot_core.plot_engine.errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.plot_engine.managed_resolution import resolve_science, resolved_metadata
 from sciplot_core.plot_engine.managed_updates import prepare_update
 from sciplot_core.plot_engine.prepared_tts_sources import (

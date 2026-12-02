@@ -67,6 +67,11 @@ def source_table_snapshot(source: Path, *, rule_id: str | None = None,
     observed = _source_table_catalog(source, expected_sha256, read_path=read_path)
     if observed is None:
         return None
+    return observed_table_snapshot(observed, rule_id=rule_id, sheets=sheets)
+
+
+def observed_table_snapshot(observed: tuple[dict[str, Any], Path], *, rule_id: str | None,
+                            sheets: list[str | None] | None) -> dict[str, Any]:
     catalog, read_path = observed
     source = Path(catalog["source"])
     before = catalog["file_sha256"]

@@ -7,7 +7,7 @@ import pytest
 from sciplot_core import rheology_tts_render as render
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
-from sciplot_core.plot_engine.errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.project_store import FileProjectStore, ProjectConflict, state
 from sciplot_core.workflow import native_suite_transactions as native
 from native_suite_legacy_fixture import legacy_case

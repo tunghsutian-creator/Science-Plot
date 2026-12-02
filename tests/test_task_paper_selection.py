@@ -224,7 +224,7 @@ def test_mixed_authority_lists_exact_members_before_any_publisher(group, tmp_pat
 
 
 def test_managed_path_alias_cannot_duplicate_saved_figure(group, tmp_path, monkeypatch):
-    from sciplot_core.plot_engine.errors import EngineError
+    from sciplot_core.project_lifecycle.errors import EngineError
 
     root, _, children, saved = group
     first, second = children.values()

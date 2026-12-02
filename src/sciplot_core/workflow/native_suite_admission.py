@@ -8,7 +8,7 @@ from typing import Any
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.plot_document.requests import PatchRequest, RequestInput, admit_patch
 from sciplot_core.plot_engine.contracts import validate_decide, validate_resume
-from sciplot_core.plot_engine.errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.project_commands import ProjectCommands
 from sciplot_core.workflow.native_suite_generation import command_key
 from sciplot_core.workflow.native_suite_objects import native_identity

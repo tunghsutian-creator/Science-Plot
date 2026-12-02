@@ -198,7 +198,7 @@ def test_template_creation_has_exactly_one_native_export_and_no_repeated_prepara
     assert prepared["result"]["export_performed"] is False
     assert bool(state.get("template_export_only")) is not style_change
     if not style_change:
-        from sciplot_core.plot_engine.errors import EngineError
+        from sciplot_core.project_lifecycle.errors import EngineError
 
         original_plot = Path(first["plot"])
         replacement_source = source.with_name("Replacement.csv")

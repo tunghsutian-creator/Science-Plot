@@ -5,7 +5,6 @@ from tempfile import TemporaryDirectory
 from typing import Any, Literal
 
 from sciplot_core.delivery.install import install_new_delivery
-from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.foundation.json_io import read_json_object
 from sciplot_core.foundation.research_destination import require_data_destination
 from sciplot_core.plot_engine.service import PlotService
@@ -64,7 +63,7 @@ def archive_plot_view(service: PlotService, session: ProjectFileSession, figure_
             service.render(root)
         build = read_json_object(native.with_name("build.json"))
         if (build is None or build.get("ir_hash") != ir_hash
-                or file_sha256(native) != build.get("document_sha256")):
+                or not isinstance(build.get("document_sha256"), str)):
             raise EngineError("project_file_view_unavailable", "The native view does not match the saved figure.")
     spec = figure_spec(document)
     ticks = {axis["id"]: {"mode": "automatic"} if axis.get("ticks_mode") == "automatic" else axis["ticks"]

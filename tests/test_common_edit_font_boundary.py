@@ -12,7 +12,7 @@ import pytest
 from sciplot_core import native_font_catalog as catalog
 from sciplot_core import task_common_edits as edits
 from sciplot_core.native_process.protocol import validate_request
-from sciplot_core.plot_engine.errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.veusz_worker.cli import _build_parser
 from sciplot_core.veusz_worker.font_catalog import font_families
 

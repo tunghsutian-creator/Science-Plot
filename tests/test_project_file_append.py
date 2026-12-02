@@ -663,7 +663,20 @@ def test_public_append_from_unused_archived_worksheet_after_move(tmp_path, monke
     assert [item["sheet"] for item in observed["tables"]] == ["Original A", "Unused B"]
     query_path = tmp_path / "query.json"
     query_path.write_text(json.dumps({**request, "sheet": "Unused B"}))
-    exact = cli("project", "sources", archive, "--query", query_path)
+    from sciplot_core.project_lifecycle import project_file_sources
+
+    catalog_calls = 0
+    original_catalog = project_file_sources._source_table_catalog
+
+    def observe_catalog(*args, **kwargs):
+        nonlocal catalog_calls
+        catalog_calls += 1
+        return original_catalog(*args, **kwargs)
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(project_file_sources, "_source_table_catalog", observe_catalog)
+        exact = cli("project", "sources", archive, "--query", query_path)
+    assert catalog_calls == 1
     assert exact["table"]["rows"][-1]["cells"] == ["5", "25"]
     assert archive.read_bytes() == original_bytes
     chosen = exact["blocks"][0]

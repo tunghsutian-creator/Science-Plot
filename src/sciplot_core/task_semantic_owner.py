@@ -106,7 +106,7 @@ def inspect_managed_publication(plot: Path, *, plot_id: str,
                                 revision: int | None = None) -> dict[str, Any]:
     """Observe the selected head in the existing read owner, never start a writer."""
     from sciplot_core.foundation.canonical_paths import canonical_path
-    from sciplot_core.plot_engine.errors import EngineError
+    from sciplot_core.project_lifecycle.errors import EngineError
 
     plot = canonical_path(plot)
     current = describe_managed(plot)

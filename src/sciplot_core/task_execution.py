@@ -93,7 +93,8 @@ def run_creation(root: Path, state: dict[str, Any]) -> None:
         if not state.get("defer_creation_export") and not any(key in plan for key in ("data_mapping", "source_options")):
             state["frequency_creation_plan"] = plan
     elif admit_ordinary:
-        from sciplot_core.task_semantic_creation import admit_raw_curve, run_creation as run_managed
+        from sciplot_core.task_semantic_creation import run_creation as run_managed
+        from sciplot_core.task_semantic_raw_analysis import admit_raw_curve
 
         if admit_raw_curve(state, plan, observed.scientific_source if observed is not None else None):
             save_task(root, state)

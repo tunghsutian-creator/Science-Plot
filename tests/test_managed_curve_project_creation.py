@@ -126,7 +126,7 @@ def test_source_only_uvvis_single_and_group_keep_managed_authority_through_retry
 ):
     import subprocess
 
-    from sciplot_core import task_execution, task_group_review, task_semantic_creation
+    from sciplot_core import task_execution, task_group_review
     from sciplot_core._paths import REPO_ROOT
     from sciplot_core.task_storage import load_task
 
@@ -143,7 +143,9 @@ def test_source_only_uvvis_single_and_group_keep_managed_authority_through_retry
     service = make_service()
     from sciplot_core.semantic_sources import scientific_source_single_curve as curve_owner
 
-    real_admit, real_deliver = task_semantic_creation.admit_raw_curve, service.deliver
+    from sciplot_core import task_semantic_raw_analysis
+
+    real_admit, real_deliver = task_semantic_raw_analysis.admit_raw_curve, service.deliver
     real_resolve = curve_owner.resolve_single_curve_transform
     attempts, admits, observations = [], [], []
 
@@ -175,7 +177,7 @@ def test_source_only_uvvis_single_and_group_keep_managed_authority_through_retry
         assert code == 0, payload
         return payload
 
-    monkeypatch.setattr(task_semantic_creation, "admit_raw_curve", admit)
+    monkeypatch.setattr(task_semantic_raw_analysis, "admit_raw_curve", admit)
     monkeypatch.setattr(task_execution, "create_project", native_ordinary_forbidden)
     monkeypatch.setattr(task_group_review, "inspect_project", native_ordinary_forbidden)
     try:

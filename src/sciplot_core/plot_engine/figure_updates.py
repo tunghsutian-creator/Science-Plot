@@ -7,7 +7,7 @@ from typing import Any
 from sciplot_core.plot_ir.figure_document import figure_spec, store_spec
 from sciplot_core.plot_grammar.current_view import is_current_view, resolve_current_view
 
-from .errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 
 PROPERTIES = {"theme", "layout", "scale.domain", "axis.ticks", "axis.label", "style",
               "legend.location", "annotation.text", "annotation.x", "annotation.y",

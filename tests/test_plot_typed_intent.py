@@ -13,7 +13,7 @@ from test_figure_document import request_for_figure
 from sciplot_core.plot_document import seal_document
 from sciplot_core.project_lifecycle import application as service_module
 from sciplot_core.project_lifecycle import admission as admission_module, patch_execution
-from sciplot_core.plot_engine.errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.plot_engine.managed_updates import prepare_update
 from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.plot_engine.storage import digest, transaction_path, write

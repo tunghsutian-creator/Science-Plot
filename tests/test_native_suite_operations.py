@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from sciplot_core.foundation.file_hashing import file_sha256
-from sciplot_core.plot_engine.errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.workflow.native_suite_operations import (
     decide_native_object, describe_native_object, export_native_object, patch_native_object,
     resolve_native_object, resume_native_object,

@@ -11,7 +11,7 @@ from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.plot_backends.managed import ManagedVeuszCompiler
 from sciplot_core.plot_backends.managed_plan import native_name
 from sciplot_core.plot_engine.external_mutation import require_managed_representability
-from sciplot_core.plot_engine.errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.plot_engine.managed_external import inspect_managed_mutation
 from sciplot_core.plot_engine.managed_state import prepare_binding, resolved_ir
 from sciplot_core.plot_engine.storage import write

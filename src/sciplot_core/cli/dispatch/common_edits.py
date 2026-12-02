@@ -7,7 +7,7 @@ from sciplot_core.task_common_edits import edit_task
 
 
 def dispatch_common_edit(args: Any) -> int:
-    from sciplot_core.plot_engine.errors import EngineError
+    from sciplot_core.project_lifecycle.errors import EngineError
 
     labels, visible = {}, {}
     for selector, alias in args.rename_series or []:

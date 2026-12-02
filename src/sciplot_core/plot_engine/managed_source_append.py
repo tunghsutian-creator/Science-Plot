@@ -18,7 +18,7 @@ from sciplot_core.source_tables.read_session import with_table_reads
 
 from .append_target_lineage import coordinate_origin
 from .append_source_regions import append_source_candidates, confirm_append_region
-from .errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from .content_store import resolve_provenance_value
 from .managed_sources import load_source_facts
 

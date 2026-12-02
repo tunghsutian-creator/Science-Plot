@@ -9,7 +9,7 @@ from test_plot_typed_intent_recovery import _engine
 
 from sciplot_core import task_common_edits as edits
 from sciplot_core.plot_engine import compat
-from sciplot_core.plot_engine.errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.plot_engine.storage import digest, load_head, read, write
 from sciplot_core.project_lifecycle.target_adapter import FilesystemProjectTargets
 from sciplot_core.project_lifecycle.targets import StoredTarget

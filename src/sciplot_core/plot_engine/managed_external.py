@@ -8,7 +8,7 @@ from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.plot_backends.managed import compiler_identity
 from sciplot_core.plot_document import DocumentError, apply_patch
 
-from .errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from .external_mutation import record_external_mutation, semantic_delta_sha256
 from .managed_state import read_canonical, require_inputs, resolved_ir
 from .storage import read

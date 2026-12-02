@@ -8,7 +8,7 @@ import pytest
 
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.plot_backends.veusz_external_mutation import compare_setting_transcript
-from sciplot_core.plot_engine.errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.plot_engine.external_mutation import (
     authority_status, capture_baseline, exact_native_equivalence, record_external_mutation,
     record_legacy_mutation, require_managed_representability, validate_external_mutation,

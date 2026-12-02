@@ -9,7 +9,7 @@ from sciplot_core.plot_document import build_keys, invalidated_nodes
 from sciplot_core.studio_core.source_update_files import file_inventory
 
 from .backend import PlotBackend
-from .errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from .storage import digest
 from sciplot_core.project_lifecycle.context import content_sha256
 

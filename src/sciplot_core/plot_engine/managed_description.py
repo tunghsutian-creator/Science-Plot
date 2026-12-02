@@ -8,7 +8,7 @@ from sciplot_core.plot_transforms import builtin_files
 
 from .backend import PlotBackend
 from .description_scope import edit_target_summary
-from .errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from .external_mutation import authority_status
 from .managed_source_revision import source_descriptor, source_value, source_value_descriptor
 

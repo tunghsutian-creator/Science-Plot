@@ -46,7 +46,8 @@ def test_create_preserves_profile_and_source_adjacent_default(ready, monkeypatch
     assert requests == [{"version": 1, "action": "create", "source": "/original.csv", "profile": "/profile.json"}]
 
     from sciplot_core.plan_preview import resolve_plan_preview
-    from sciplot_core.task_semantic_creation import admit_raw_curve, build_managed_request
+    from sciplot_core.task_semantic_creation import build_managed_request
+    from sciplot_core.task_semantic_raw_analysis import admit_raw_curve
 
     raw = tmp_path / "UVvis.csv"
     original = b"Wavelength,Absorbance\nnm,a.u.\nSample A,Sample A\n400,1.5\n460,3.25\n500,-1\n"

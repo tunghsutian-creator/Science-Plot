@@ -6,7 +6,7 @@ import subprocess
 import pytest
 
 from sciplot_core.foundation.file_hashing import file_sha256
-from sciplot_core.plot_engine.errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.project_store import ProjectConflict
 from sciplot_core.workflow import native_suite_transactions as native
 from sciplot_core.workflow.native_suite_generation import open_store

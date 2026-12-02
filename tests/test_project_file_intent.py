@@ -14,7 +14,7 @@ import pytest
 
 from sciplot_core._paths import REPO_ROOT
 from sciplot_core.foundation.file_hashing import file_sha256
-from sciplot_core.plot_engine.errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.plot_ir.figure_document import figure_spec
 from sciplot_core.plot_protocol.paths import read_owner

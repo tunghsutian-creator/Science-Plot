@@ -12,7 +12,7 @@ from sciplot_core.plot_document.errors import DocumentError
 from sciplot_core.plot_transforms import builtin_files, require_builtin
 
 from .content_store import referenced_files, resolve_document_content
-from .errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from .managed_source_groups import add_input, physical_path, source_groups
 from .storage import digest, read, write
 from sciplot_core.project_lifecycle.context import exists

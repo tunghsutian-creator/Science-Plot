@@ -10,7 +10,7 @@ from sciplot_core.foundation.canonical_paths import canonical_path
 from sciplot_core.task_series_edits import compile_series_style
 
 from .edit_entry import admit_edit_entry, bind_edit_entry, edit_entry_owner, edit_entry_session, edit_service_owner, read_edit_entry
-from .errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from .service import PlotService
 from .storage import digest, load_head
 

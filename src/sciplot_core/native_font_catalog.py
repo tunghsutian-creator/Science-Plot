@@ -4,7 +4,7 @@ import json
 import sys
 
 from sciplot_core.native_process import run_worker
-from sciplot_core.plot_engine.errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.veusz_runtime import veusz_worker_environment
 
 

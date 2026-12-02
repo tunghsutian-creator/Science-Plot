@@ -77,7 +77,7 @@ def register_task_commands(subparsers: Any) -> None:
     markers.add_argument("--marker-every", type=int, help="Display every Nth original point; line/scientific data keep all measurements.")
     markers.add_argument("--line-only", action="store_true", help="Draw lines without markers; preserve all original values.")
     create.add_argument("--interpolation", choices=("pchip",), help="Explicit shape-preserving display interpolation; original marker points remain unchanged.")
-    create.add_argument("--interpolation-subdivisions", type=int, default=4, help="Display subdivisions per original interval (2–32); default 4, never additional measurements.")
+    create.add_argument("--interpolation-subdivisions", type=int, help="Display subdivisions per original interval (2–32); default 4, never additional measurements.")
     create.add_argument("--rule", dest="rule_id")
     create.add_argument("--template")
     create.add_argument("--curve-display", choices=("raw_overlay", "stacked_offset"), help="Require unshifted overlay or explicit offsets; incompatible task routes fail before native creation.")

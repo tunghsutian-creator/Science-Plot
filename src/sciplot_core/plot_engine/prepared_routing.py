@@ -5,7 +5,7 @@ from typing import Any, cast
 
 from sciplot_core.plot_document.requests import RequestInput
 
-from .errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from .object_operations import attach_object_operations
 
 

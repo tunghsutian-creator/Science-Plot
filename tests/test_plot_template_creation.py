@@ -8,7 +8,7 @@ import pytest
 
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.plot_document import DocumentError
-from sciplot_core.plot_engine import creation, template_creation
+from sciplot_core.project_lifecycle import creation, template_creation
 from sciplot_core.plot_engine.template_creation_binding import prepare
 from sciplot_core.project_lifecycle.target_adapter import FilesystemProjectTargets
 from sciplot_core.project_lifecycle.context import repository
@@ -217,7 +217,7 @@ def test_existing_output_requires_bound_choice_without_overwriting_or_guessing(s
 
 
 def test_public_explicit_legacy_creation_is_recovery_only(source: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from sciplot_core.plot_engine.errors import EngineError
+    from sciplot_core.project_lifecycle.errors import EngineError
     from sciplot_core.plot_protocol.server import make_service
     from sciplot_core.plot_engine.service import PlotService
 

@@ -146,7 +146,7 @@ def test_public_managed_delivery_relocated_native_open_edit_save_and_export(tmp_
         connected = service.open(out, figure_id=index["items"][0]["id"], description={"scope": "summary"})
         assert connected["plot"] == selected[0]["plot"] and connected["plot_type"] == "ManagedPlot"
         assert connected["delivery_continuation"]["mode"] == "original_local_managed"
-        from sciplot_core.plot_engine.errors import EngineError
+        from sciplot_core.project_lifecycle.errors import EngineError
         from sciplot_core.studio_core.project_query import inspect_project
 
         secondary = index["items"][1]

@@ -10,7 +10,7 @@ from sciplot_core.foundation.source_locations import resolve_source_path, select
 from sciplot_core.project_store.runtime import ProjectSourceResolver
 from sciplot_core.source_coverage.file_snapshots import _physical_file_snapshot, _require_snapshot_identity, _write_private_snapshot
 
-from .errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 
 _LABEL = "Managed delivery original source"
 

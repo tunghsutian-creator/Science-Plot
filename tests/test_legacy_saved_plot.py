@@ -193,7 +193,7 @@ def test_exact_legacy_vsz_rejects_output_inside_original_project(tmp_path, capsy
 
 def test_committed_legacy_head_is_read_only_even_with_a_real_revision_pointer(tmp_path, monkeypatch):
     from test_plot_engine import FakeBackend, commit, request
-    from sciplot_core.plot_engine.errors import EngineError
+    from sciplot_core.project_lifecycle.errors import EngineError
     from sciplot_core.plot_engine.service import PlotService
     from sciplot_core.studio_core import project_query
 
@@ -259,7 +259,7 @@ def test_registered_project_selects_legacy_or_managed_by_exact_figure_identity(t
 
 def test_public_task_and_native_edit_entrypoints_cannot_allocate_old_project_writes(tmp_path, capsys):
     from sciplot_core.mcp_server.services import invoke_owner
-    from sciplot_core.plot_engine.errors import EngineError
+    from sciplot_core.project_lifecycle.errors import EngineError
 
     project, native = _old_project(tmp_path)
     before = _tree(project)
@@ -304,7 +304,7 @@ def test_public_task_and_native_edit_entrypoints_cannot_allocate_old_project_wri
 def test_public_legacy_resume_requires_and_only_finishes_a_saved_transaction(tmp_path, monkeypatch):
     from test_plot_engine import FakeBackend, commit, request
     from sciplot_core.plot_engine import external_mutation
-    from sciplot_core.plot_engine.errors import EngineError
+    from sciplot_core.project_lifecycle.errors import EngineError
     from sciplot_core.plot_engine.service import PlotService
 
     backend = FakeBackend(tmp_path / "backend")

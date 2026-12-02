@@ -14,7 +14,7 @@ from sciplot_core.plot_engine.managed_delivery_continuation import delivery_inve
 from sciplot_core.plot_engine.managed_delivery_publication import cached_native_audit, inspect_managed_native, publish
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.plot_engine.current import require_current
-from sciplot_core.plot_engine.errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.plot_engine.storage import digest, load_head, read, write
 from sciplot_core.source_coverage.file_snapshots import _assert_snapshot_current
 from sciplot_core.plot_engine.managed_delivery_sources import stage_originals, require_originals, resolve_original

@@ -3,7 +3,7 @@ from pathlib import Path
 from typing import Any
 
 from .append_target_lineage import coordinate_origin
-from .errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 
 
 def validate_append_identity(document: dict[str, Any], source: dict[str, Any], curves: list[dict[str, Any]],

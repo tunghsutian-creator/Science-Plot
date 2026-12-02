@@ -694,7 +694,7 @@ def test_creation_freeze_requires_exact_private_inventory_bytes(tmp_path):
 def test_invalid_request_cannot_repair_another_pending_native_command(bound, monkeypatch, invalid):
     from sciplot_core.project_store import state
     from sciplot_core.project_store.errors import ProjectRecoveryRequired
-    from sciplot_core.plot_engine.errors import EngineError
+    from sciplot_core.project_lifecycle.errors import EngineError
     from sciplot_core.workflow import rheology_tts_style_update as style
     workspace, delivery, _source, documents, *_ = bound
     path = Path(documents[0]['path'])

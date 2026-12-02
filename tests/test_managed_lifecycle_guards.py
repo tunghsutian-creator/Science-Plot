@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from managed_plot_helpers import patch, request_for_source
-from sciplot_core.plot_engine.errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.plot_engine.storage import load_head, transaction_path
 

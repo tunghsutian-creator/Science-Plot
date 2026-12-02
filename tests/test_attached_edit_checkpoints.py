@@ -6,7 +6,7 @@ from test_attached_semantic_repository import SourceAwareManagedBackend
 from test_figure_document import request_for_figure
 
 from sciplot_core.plot_engine import compat
-from sciplot_core.plot_engine.errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.project_store.repository import FileProjectStore
 from sciplot_core.task_common_edits import edit_task

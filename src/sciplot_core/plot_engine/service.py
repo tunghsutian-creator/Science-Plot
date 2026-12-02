@@ -17,7 +17,7 @@ from sciplot_core.project_lifecycle.target_adapter import FilesystemProjectTarge
 
 from .backend import PlotBackend
 from .description_scope import require_selector
-from .errors import EngineError
+from sciplot_core.project_lifecycle.errors import EngineError
 from .prepared_routing import native_dispatch
 
 
