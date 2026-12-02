@@ -52,6 +52,19 @@ def require_display_pixels(image: Any) -> None:
                             "Keep the original and supply a display-mapped PNG or TIFF for composition.")
 
 
+def raster_crop_png(oriented: Any, crop: list[float]) -> tuple[bytes, list[int], tuple[int, int]]:
+    """Encode the selected display pixels without resizing the raster."""
+    width, height = oriented.size
+    box = (math.floor(crop[0] * width), math.floor(crop[1] * height),
+           math.ceil(crop[2] * width), math.ceil(crop[3] * height))
+    cropped = oriented.crop(box)
+    if cropped.mode == "CMYK":
+        cropped = cropped.convert("RGB")
+    stream = io.BytesIO()
+    cropped.save(stream, format="PNG")
+    return stream.getvalue(), list(box), cropped.size
+
+
 def image_dimensions(data: bytes, *, pdf: bool, max_pixels: int | None = None,
                      require_display: bool = False) -> tuple[str, float, float]:
     if pdf:

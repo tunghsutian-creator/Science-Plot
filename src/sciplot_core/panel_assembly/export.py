@@ -20,7 +20,7 @@ from sciplot_core.source_coverage.file_snapshots import stable_file_snapshot, _a
 
 from .document import validate_and_resolve
 from .errors import AssemblyError
-from .archive_assets import require_display_pixels
+from .archive_assets import raster_crop_png, require_display_pixels
 from .sources import assert_source_current, bound_image_snapshot, image_media_type, pdf_diagram_size
 
 from .pdf_labels import POINTS_PER_MM, _label
@@ -202,18 +202,12 @@ def _place_image_bytes(page: Any, panel: dict[str, Any], raw: bytes, *, media_ty
             width, height = oriented.size
             if check_binding:
                 _check_image_binding(check_binding, image_media_type(image), width, height)
-            box = (math.floor(crop[0] * width), math.floor(crop[1] * height),
-                   math.ceil(crop[2] * width), math.ceil(crop[3] * height))
-            cropped = oriented.crop(box)
-            if cropped.mode == "CMYK":
-                cropped = cropped.convert("RGB")
-            stream = io.BytesIO()
-            cropped.save(stream, format="PNG")
-            fitted = _fit(panel["content_mm"], *cropped.size)
-            page.insert_image(_rect(fitted), stream=stream.getvalue(), keep_proportion=True)
+            encoded, box, size = raster_crop_png(oriented, crop)
+            fitted = _fit(panel["content_mm"], *size)
+            page.insert_image(_rect(fitted), stream=encoded, keep_proportion=True)
             raster = {"requested_crop_normalized": panel["crop"], "original_pixel_size": original_size,
-                      "oriented_pixel_size": [width, height], "crop_box_pixels": list(box),
-                      "effective_pixels_per_mm": [pixels / mm for pixels, mm in zip(cropped.size, fitted[2:], strict=True)]}
+                      "oriented_pixel_size": [width, height], "crop_box_pixels": box,
+                      "effective_pixels_per_mm": [pixels / mm for pixels, mm in zip(size, fitted[2:], strict=True)]}
     return {"status": "passed", "authority": "image_bytes", "crop": crop, "placement_mm": fitted,
             "source_sha256": source_sha256, "resampling_of_source": False, **raster}
 
