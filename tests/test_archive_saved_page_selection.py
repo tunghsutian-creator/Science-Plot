@@ -104,12 +104,14 @@ def test_saved_page_grid_uses_one_logical_index_selected_assets_and_unique_heads
     calls.clear()
     editor = archive.read_archive_page_workspace(moved, expected_project_id=first["project_id"], page_id=first["page_id"])
     assert calls == {"page": page_count, "head": 1, "index": 1, "asset": 1}
+    assert editor["generation"] == listing["generation"] == editor["listing"]["generation"]
     calls.clear()
     assert archive.read_archive_page_workspace(moved, expected_project_id=first["project_id"], page_id=first["page_id"],
         known_generation=editor["generation"])["listing"] is None
     assert calls == {"page": 1, "head": 1, "index": 1, "asset": 1}
     calls.clear()
-    assert compose({"action": "archive-inspect", "project_file": str(moved), "page_id": first["page_id"]})["source_validation"] == "current"
+    inspected = compose({"action": "archive-inspect", "project_file": str(moved), "page_id": first["page_id"]})
+    assert inspected["source_validation"] == "current" and inspected["generation"] == editor["generation"]
     assert calls == {"page": 1, "head": 1, "index": 1, "asset": 1}
     calls.clear()
     with archive.read_selected_page(_read(moved, first, editor["generation"])) as (session, selected):

@@ -208,7 +208,7 @@ def _page_listing(
     checked = {key: reader.figures(document["panels"])[1]
                for key, (_, document, _) in pages.items()}
     return ({"kind": "sciplot_project_file_assembly_pages", "version": 1, "status": "ready",
-             "project_file": str(session.path), "project_id": session.project_id,
+             "project_file": str(session.path), "project_id": session.project_id, "generation": session.opened_generation,
              "pages": [{"page_id": key, "name": name, "revision": document["revision"],
                         "panel_count": len(document["panels"])} for key, (name, document, _) in pages.items()],
              "source_issues": [{"page_id": key, **issue} for key, issues in checked.items() for issue in issues]},
@@ -381,4 +381,5 @@ def compose_archive(request: dict[str, Any]) -> dict[str, Any]:
             raise AssemblyError("assembly_archive_layout_not_found", "This project file has no such saved layout.")
         _, mismatches = PageFigureReader(session).figures(before["panels"])
         mismatches.extend(asset_issues(session.store, before["panels"], files, {}, generation=generation))
-        return _summary(session, before, solved, status="ready", mismatches=mismatches, page_id=page_id, name=name)
+        return {**_summary(session, before, solved, status="ready", mismatches=mismatches, page_id=page_id, name=name),
+                "generation": generation}
