@@ -75,9 +75,10 @@ def test_official_stdio_client_discovery_and_error_recovery():
     async def scenario():
         async with Client(_parameters(cli=True), read_timeout_seconds=60) as client:
             tools = await client.list_tools()
-            assert len(tools.tools) == 58
+            assert len(tools.tools) == 59
             discovered = {tool.name: tool for tool in tools.tools}
-            assert len(discovered) == 58
+            assert len(discovered) == 59
+            assert "sciplot_project_file_catalog" in discovered
             assert {"sciplot_project_bundle_export", "sciplot_project_bundle_import"} <= discovered.keys()
             assert {"sciplot_intake_prepare", "sciplot_intake_table", "sciplot_intake_create"} <= discovered.keys()
             assert "sciplot_plot_intent" in discovered

@@ -122,7 +122,8 @@ def test_relocated_project_file_opens_read_only_in_cli_and_daily_mcp(tmp_path):
     plan = cli(summary["project_file"], "--request", str(plan_path), action="intent")
     assert plan["status"] == "ready" and plan["before"] == axis["label"] and plan["saved"] is False
     assert plan["target_context"]["unit"] == "Hz"
-    assert plan["apply_request"] == {**plan_request, "mode": "apply", "expected_revision": summary["revision_token"]}
+    assert plan["apply_request"] == {**plan_request, "mode": "apply", "expected_project_id": summary["project_id"],
+                                     "expected_revision": summary["revision_token"]}
     assert str(scratch) not in str(plan) and str(original) not in str(plan)
 
     aliases = root / "aliases"
