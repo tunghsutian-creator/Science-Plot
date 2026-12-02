@@ -464,6 +464,30 @@ create`. It shares the same Managed lifecycle and typed edit contract; it is not
 an extra step for attachment plotting. Legacy projects retain their complete
 saved VSZ authority and are never silently promoted by this route.
 
+## Curated flexural workbooks
+
+Use the original workbook folder with named Representative_Curve and
+All_Specimens sheets. For the editable two-figure project:
+
+```bash
+sciplot task create /original/flexural --rule flexural_curve --project-file /research/Flexural.sciplot --json
+```
+
+In Daily MCP, use sciplot_task_start with the same source, rule_id, and
+project_file in a version 1 create request. Review the actual selected
+columns, units and missing rows in the returned question. Then send the
+returned expected_question_id with confirm_plan=true using
+sciplot_task_resume or task resume TASK --response ANSWER.json --json.
+Set confirm_plan=false to cancel without saving. The first figure uses the
+supplied representative curve, not an average. The second uses measured
+specimen strengths with visible points, median and IQR, with missing
+strengths excluded from the reported n.
+
+A confirmed save publishes both editable figures together, not exports.
+The .sciplot contains complete originals. Use selected figure exports when
+sharing results. If the save acknowledgement was lost, retry the same task;
+if the workbook changed, review the new original instead.
+
 ## Instrument frequency sweeps
 
 For a supported standard original-data mean workflow with no explicit metric

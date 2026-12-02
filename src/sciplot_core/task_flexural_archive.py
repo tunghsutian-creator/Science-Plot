@@ -83,6 +83,8 @@ def _save_approved(root: Path, state: dict[str, Any], target: Path) -> None:
     from sciplot_core.plot_backends.figure_plan import capability_profile
     from sciplot_core.project_commands import SourceTreeRead
     from sciplot_core.project_lifecycle.project_file_managed_group import project_file_create_managed_group
+    from sciplot_core.project_store.errors import ProjectConflict
+    from sciplot_core.task_planning import assert_source_current
     from sciplot_core.task_storage import save_task
 
     original = SourceTreeRead(state["request"]["source"], state["source_sha256"])
@@ -101,9 +103,14 @@ def _save_approved(root: Path, state: dict[str, Any], target: Path) -> None:
 
         # The existing sealed receipt can be recovered without calling prepare
         # or reopening original workbooks, even after they have moved.
-        result = project_file_create_managed_group(target, idempotency_key=str(root),
-            request_identity={"kind": "curated_flexural_v1", "original": original.to_payload(), "review": approved},
-            figure_ids=ids, prepare=prepare, capabilities=capability_profile(), source_tree=original, catalog_names=figures)
+        try:
+            result = project_file_create_managed_group(target, idempotency_key=str(root),
+                request_identity={"kind": "curated_flexural_v1", "original": original.to_payload(), "review": approved},
+                figure_ids=ids, prepare=prepare, capabilities=capability_profile(), source_tree=original, catalog_names=figures)
+        except ProjectConflict:
+            # Diagnose a changed input only when the original hash actually changed.
+            assert_source_current(state)
+            raise
     first = result["figures"][0]
     result.update(primary_figure_id=ids[0], export_performed=False, ready_to_use=False,
                   next_step={"action": "project.open", "arguments": first["open_arguments"]})

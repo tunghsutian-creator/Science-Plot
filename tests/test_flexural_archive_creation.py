@@ -150,7 +150,7 @@ def test_flexural_review_rejects_wrong_question_cancel_and_corrupted_source(tmp_
                 change.setattr(project_file_managed_group, "bind_managed_member", after_bind)
                 result = resume_task(task, response)
             assert len(bound) == 2
-            assert result["status"] == "blocked" and "source" in result["blocker"]["message"].casefold()
+            assert result["status"] == "blocked" and result["blocker"]["reason_code"] == "source_changed"
         assert not archive.exists() and not list(tmp_path.glob(".sciplot-save-*"))
 
     for phase in ("cancel", "after-review", "mid-apply"):
