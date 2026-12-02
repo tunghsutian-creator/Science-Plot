@@ -36,7 +36,7 @@ def resolve_dma_temperature_transform(
     *,
     series_order: object = None,
 ) -> ResolvedScientificTransform:
-    """Read once, retain finite measured rows, and expose one reviewable contract."""
+    """Read one physical source and keep the gap evidence beside the legacy finite values."""
 
     source = source.expanduser().resolve()
     series_list = _read_dma_temperature_series_list(source)
@@ -81,7 +81,10 @@ def _validate_dma_series(series_list: list[CurveSeriesPayload]) -> None:
         candidate = int(diagnostics.get("candidate_row_count") or 0)
         retained = int(diagnostics.get("retained_point_count") or 0)
         exclusions = transform_exclusion_counts(diagnostics)
-        if retained != len(points) or candidate != retained + sum(exclusions.values()):
+        measured = series.dma_temperature_measurement
+        if (measured is None or retained != len(points) or candidate != retained + sum(exclusions.values())
+                or len(measured.rows) != diagnostics["occupied_row_count"]
+                or len(measured.rows) != retained + diagnostics["missing_coordinate_row_count"]):
             raise ValueError(
                 f"DMA temperature row evidence is incomplete for {series.sample!r}."
             )
@@ -122,6 +125,7 @@ def _dma_temperature_contract(
         unit_conversions.extend(_unit_conversions(series, diagnostics))
         exclusions = transform_exclusion_counts(diagnostics)
         candidate = int(diagnostics["candidate_row_count"])
+        missing = int(diagnostics["missing_coordinate_row_count"])
         output_series.append(
             {
                 "sample": series.sample,
@@ -133,6 +137,12 @@ def _dma_temperature_contract(
                 "first_point": list(series.points[0]),
                 "last_point": list(series.points[-1]),
                 "negative_y_count": sum(y < 0.0 for _x, y in series.points),
+                **({"physical_rows": {"sample_position": diagnostics["source_sample_position"],
+                                      "first": diagnostics["source_data_start_row_index"],
+                                      "end": diagnostics["source_data_end_row_index"],
+                                      "occupied": diagnostics["occupied_row_count"],
+                                      "missing": missing, "trailing_padding": diagnostics["trailing_padding_row_count"]}}
+                   if missing else {}),
             }
         )
 

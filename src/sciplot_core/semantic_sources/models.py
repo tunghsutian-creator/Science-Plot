@@ -5,7 +5,10 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from .dma_observations import DMATemperatureMeasurement
 
 
 @dataclass(frozen=True)
@@ -39,6 +42,7 @@ class CurveSeriesPayload:
     points: tuple[tuple[float, float], ...]
     diagnostics: Mapping[str, Any] | None = None
     relaxation_measurement: StressRelaxationMeasurement | None = None
+    dma_temperature_measurement: DMATemperatureMeasurement | None = None
 
 
 @dataclass(frozen=True)

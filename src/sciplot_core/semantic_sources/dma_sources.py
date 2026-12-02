@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 import re
 from collections.abc import Callable
 from pathlib import Path
@@ -19,13 +18,23 @@ from sciplot_core.dma_temperature_contract import (
 )
 from sciplot_core.foundation.text_values import (
     clean_text as _clean_text,
-    token as _token,
 )
 
 from sciplot_core.source_tables import (
     read_raw_table,
 )
 
+from sciplot_core.semantic_sources.dma_observations import (
+    collect_dma_rows,
+    dma_temperature_display_rows as dma_temperature_display_rows,
+    dma_temperature_physical_role as dma_temperature_physical_role,
+    dma_temperature_unit_declaration,
+    locate_dma_pairs,
+    project_dma_rows,
+    require_dma_temperature_measured_pair as require_dma_temperature_measured_pair,
+    storage_modulus_sample_header,
+)
+from sciplot_core.semantic_sources.paired_curve_table_metadata import looks_like_unit
 from sciplot_core.semantic_sources.models import (
     CurveSeriesPayload,
 )
@@ -71,13 +80,13 @@ def _dma_unit_candidates(value: object, *, exact: bool) -> tuple[str, ...]:
         for candidate in re.findall(r"[\[(]\s*([^\])]+?)\s*[\])]", text)
         if _clean_text(candidate)
     )
-    if bracketed:
-        return bracketed
     # Unbracketed headers may end in a standalone unit (for example,
     # ``Temperature °C``).  Restrict that compatibility path to the complete
     # trailing token so rate labels such as ``K/min`` and ``MPa/min`` cannot
     # be mistaken for temperature or modulus units.
     trailing = text.rsplit(maxsplit=1)[-1] if text else ""
+    if bracketed:
+        return (*bracketed, trailing) if dma_temperature_unit_declaration(trailing) else bracketed
     return (trailing,)
 
 
@@ -113,11 +122,13 @@ def _dma_temperature_unit(
     return None
 
 
-def _dma_explicit_unknown_unit(value: object) -> str | None:
+def _dma_explicit_unknown_unit(value: object, *, quantity: str) -> str | None:
     text = _clean_text(value)
     candidates = re.findall(r"[\[(]\s*([^\])]+?)\s*[\])]", text)
     for candidate in candidates:
         cleaned = _clean_text(candidate)
+        if quantity == "temperature" and cleaned.casefold() in {"actual", "measured"}:
+            continue
         if cleaned and _float(cleaned) is None:
             return cleaned
     return None
@@ -132,16 +143,26 @@ def _dma_unit_evidence(
     source: Path,
     header_index: int,
     column: int,
+    peer_column: int,
     match: Callable[[object, bool], _DmaUnit | None],
     quantity: str,
     expected: str,
 ) -> tuple[_DmaUnit, str, int, str]:
     header = _clean_text(raw.iat[header_index, column])
-    detected = match(header, False)
+    header_units = _dma_unit_candidates(header, exact=False)
+    if quantity == "temperature":
+        unsupported = next((candidate for candidate in header_units if dma_temperature_unit_declaration(candidate)
+                            and match(candidate, True) is None), None)
+        if unsupported is not None:
+            raise ValueError(f"Unsupported DMA {quantity} unit `{unsupported}` in {source}; expected {expected}.")
+    same_header = [matched for candidate in header_units if (matched := match(candidate, True)) is not None]
+    if same_header and any(unit != same_header[0] for unit in same_header[1:]):
+        raise ValueError(f"Conflicting DMA {quantity} units in {source}, column {column + 1}: {header!r}.")
+    detected = same_header[0] if same_header else None
     method = "detected_from_header"
     evidence_row, evidence_text = header_index, header
     if detected is None:
-        unknown = _dma_explicit_unknown_unit(header)
+        unknown = _dma_explicit_unknown_unit(header, quantity=quantity)
         if unknown is not None:
             raise ValueError(
                 f"Unsupported DMA {quantity} unit `{unknown}` in {source}; "
@@ -151,8 +172,16 @@ def _dma_unit_evidence(
         text = _clean_text(raw.iat[index, column])
         if _float(text) is not None:
             break
+        peer = _clean_text(raw.iat[index, peer_column])
+        if text and text == peer:
+            # A repeated literal (sample row), not a temperature and pressure unit.
+            continue
         adjacent = match(text, True)
         if adjacent is None:
+            peer_is_unit = (_dma_modulus_unit(peer, True) if quantity == "temperature" else _dma_temperature_unit(peer, True))
+            if text and (peer_is_unit or looks_like_unit(text) or re.search(r"[°℃K/]", text)):
+                raise ValueError(f"Unsupported DMA {quantity} unit `{text}` in {source}, "
+                                 f"row {index + 1}; expected {expected}.")
             continue
         if detected is not None and detected != adjacent:
             raise ValueError(
@@ -175,12 +204,13 @@ def _dma_temperature_sample_label(
     raw: pd.DataFrame,
     *,
     header_index: int,
+    x_index: int,
     y_index: int,
     y_header: str,
     fallback: str,
 ) -> str:
-    label = re.sub(r"storage\s*modulus", "", y_header, flags=re.IGNORECASE)
-    label = re.sub(r"\([^)]*\)", "", label)
+    label = storage_modulus_sample_header(y_header)
+    label = re.sub(r"\([^)]*\)|\[[^\]]*\]", "", label)
     label = re.sub(r"\b[GMk]?Pa\b", "", label, flags=re.IGNORECASE)
     label = _clean_text(label).strip(" _-:;,/")
     if label:
@@ -193,38 +223,24 @@ def _dma_temperature_sample_label(
             or _dma_modulus_unit(value, exact=True) is not None
         ):
             continue
-        return value
+        if value == _clean_text(raw.iat[row_index, x_index]):
+            return value
     return fallback
 
 
-def _read_dma_temperature_series(source: Path) -> list[CurveSeriesPayload]:
-    raw = read_raw_table(source, preserve_na_tokens=True)
-    best: tuple[int, list[tuple[int, int]]] | None = None
-    for row_index in range(raw.shape[0]):
-        headers = [_clean_text(value) for value in raw.iloc[row_index].tolist()]
-        pairs = [
-            (column_index, column_index + 1)
-            for column_index in range(len(headers) - 1)
-            if "temperature" in _token(headers[column_index])
-            and "storagemodulus" in _token(headers[column_index + 1])
-        ]
-        if pairs and (best is None or len(pairs) > len(best[1])):
-            best = (row_index, pairs)
-    if best is None:
-        raise ValueError(
-            f"Could not find repeated temperature/storage-modulus pairs in {source}."
-        )
-
-    header_index, pairs = best
+def _read_dma_temperature_series(source: Path, *, raw: pd.DataFrame | None = None) -> list[CurveSeriesPayload]:
+    if raw is None:
+        raw = read_raw_table(source, preserve_na_tokens=True)
+    header_index, pairs = locate_dma_pairs(raw, source)
     series_list: list[CurveSeriesPayload] = []
-    for pair_index, (x_index, y_index) in enumerate(pairs, start=1):
+    for x_index, y_index in pairs:
         x_header = _clean_text(raw.iat[header_index, x_index])
         y_header = _clean_text(raw.iat[header_index, y_index])
         (
             x_unit_match, x_unit_detection, x_unit_detection_row_index,
             x_unit_detection_value,
         ) = _dma_unit_evidence(
-            raw, source=source, header_index=header_index, column=x_index,
+            raw, source=source, header_index=header_index, column=x_index, peer_column=y_index,
             match=_dma_temperature_unit, quantity="temperature", expected="°C/C or K",
         )
         (
@@ -238,7 +254,7 @@ def _read_dma_temperature_series(source: Path) -> list[CurveSeriesPayload]:
             y_unit_match, y_unit_detection, y_unit_detection_row_index,
             y_unit_detection_value,
         ) = _dma_unit_evidence(
-            raw, source=source, header_index=header_index, column=y_index,
+            raw, source=source, header_index=header_index, column=y_index, peer_column=x_index,
             match=_dma_modulus_unit, quantity="storage-modulus",
             expected="Pa, mPa, kPa, MPa, or GPa",
         )
@@ -246,46 +262,17 @@ def _read_dma_temperature_series(source: Path) -> list[CurveSeriesPayload]:
         sample = _dma_temperature_sample_label(
             raw,
             header_index=header_index,
+            x_index=x_index,
             y_index=y_index,
             y_header=y_header,
-            fallback=f"{source.stem} {pair_index}" if len(pairs) > 1 else source.stem,
+            fallback=source.stem,
         )
         factor_to_display = factor_to_pa * _DMA_CANONICAL_TO_DISPLAY_FACTOR
-        points: list[tuple[float, float]] = []
-        negative_display_values: list[float] = []
-        excluded_empty_pair_count = 0
-        excluded_partial_or_nonnumeric_pair_count = 0
-        excluded_nonfinite_pair_count = 0
-        for row_index in range(header_index + 1, raw.shape[0]):
-            x_cell = raw.iat[row_index, x_index]
-            y_cell = raw.iat[row_index, y_index]
-            if not _clean_text(x_cell) and not _clean_text(y_cell):
-                excluded_empty_pair_count += 1
-                continue
-            x_value = _float(x_cell)
-            y_value = _float(y_cell)
-            if x_value is None or y_value is None:
-                excluded_partial_or_nonnumeric_pair_count += 1
-                continue
-            if not (math.isfinite(x_value) and math.isfinite(y_value)):
-                excluded_nonfinite_pair_count += 1
-                continue
-            display_x_value = x_value * x_factor_to_display + x_offset_to_display
-            # Compose the recorded source -> Pa -> MPa factors before
-            # applying them so MPa inputs retain their reported decimal
-            # precision instead of acquiring multiply/divide round-off.
-            display_y_value = y_value * factor_to_display
-            points.append((display_x_value, display_y_value))
-            if display_y_value < 0.0:
-                negative_display_values.append(display_y_value)
-        if not points and excluded_nonfinite_pair_count:
-            raise ValueError(
-                f"DMA temperature pair {pair_index} in {source} contains "
-                "nonfinite values and no finite measurements."
-            )
-        if not points:
-            continue
-        display_values = [y_value for _x_value, y_value in points]
+        measured, exclusions = collect_dma_rows(raw, source, header=header_index, x=x_index, y=y_index)
+        ordered = project_dma_rows(measured, x_factor_to_display, x_offset_to_display, factor_to_display)
+        points = tuple((x, y) for x, y in ordered if x is not None and y is not None)
+        display_values = [y for _x, y in points]
+        negative_display_values = [y for y in display_values if y < 0.0]
         positive_display_peak = max(
             (value for value in display_values if value > 0.0),
             default=0.0,
@@ -302,7 +289,8 @@ def _read_dma_temperature_series(source: Path) -> list[CurveSeriesPayload]:
                 x_unit="°C",
                 y_label="Storage modulus, E′",
                 y_unit=_DMA_DISPLAY_MODULUS_UNIT,
-                points=tuple(points),
+                points=points,
+                dma_temperature_measurement=measured,
                 diagnostics={
                     "source_file": str(source),
                     "source_header_row_index": header_index,
@@ -342,11 +330,10 @@ def _read_dma_temperature_series(source: Path) -> list[CurveSeriesPayload]:
                     "display_point_count": len(points),
                     "candidate_row_count": raw.shape[0] - header_index - 1,
                     "retained_point_count": len(points),
-                    "excluded_empty_pair_count": excluded_empty_pair_count,
-                    "excluded_partial_or_nonnumeric_pair_count": (
-                        excluded_partial_or_nonnumeric_pair_count
-                    ),
-                    "excluded_nonfinite_pair_count": excluded_nonfinite_pair_count,
+                    **exclusions,
+                    "source_sample_position": measured.sample_position,
+                    "source_data_start_row_index": measured.start_row_index,
+                    "source_data_end_row_index": measured.end_row_index,
                     "display_minimum": min(display_values),
                     "display_maximum": max(display_values),
                     "negative_display_point_count": len(negative_display_values),
