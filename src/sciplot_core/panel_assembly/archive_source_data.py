@@ -24,6 +24,7 @@ from .errors import AssemblyError
 from .archive_selection import EXACT_SAVED, PanelWitness, SelectedPage
 from .archive_curve_rows import _curve_rows, _interpolated_rows
 from .archive_replicate_rows import _replicate_rows as _replicate_rows, figure_replicate_rows
+from .archive_scalar_rows import SCALAR_FIELDS, figure_scalar_rows, scalar_figure
 from .archive_selected_rows import (
     figure_ftir_rows, flexural_source_role, frequency_source_metric, replicate_source_targets, selected_figure_evidence,
 )
@@ -36,8 +37,12 @@ FIELDS = ("project_id page_id page_revision pdf_sha256 panel_id panel_label plot
           "operation citation_doi notes mark_id display_point_index").split()
 
 
-def _figure_rows(session: Any, owner: Any, document: dict[str, Any], display_curves: dict[str, Any]) -> Iterator[dict[str, Any]]:
+def _figure_rows(session: Any, owner: Any, document: dict[str, Any], display_curves: dict[str, Any], *,
+                 envelope: dict[str, Any] | None = None) -> Iterator[dict[str, Any]]:
     spec = figure_spec(document)
+    if scalar_figure(document, spec):
+        yield from figure_scalar_rows(session, owner, document, envelope=envelope)
+        return
     layers = [layer for view in spec["views"] for layer in view["layers"] if layer.get("visible", True)]
     if not layers:
         yield {"record": "no_visible_layers"}
@@ -143,7 +148,8 @@ def _page_rows(session: Any, document: dict[str, Any], page_id: str, selected: d
                 owner, figure = selected[binding["plot_id"]]
             else:
                 raise AssemblyError("assembly_archive_source_data_unavailable", "A saved panel lacks its exact observation witness.")
-            rows = _figure_rows(session, owner, figure, display_curves.get(panel["id"], {}))
+            rows = _figure_rows(session, owner, figure, display_curves.get(panel["id"], {}),
+                                envelope=witness.envelope if isinstance(witness, PanelWitness) else None)
         if not strict or source["kind"] == "archive_asset":
             yield from ({**base, **row} for row in rows)
             continue
@@ -165,7 +171,10 @@ def _page_rows(session: Any, document: dict[str, Any], page_id: str, selected: d
 
 def _write_csv(path: Path, session: Any, document: dict[str, Any], page_id: str, selected: dict[str, Any], digest: str,
                panel_labels: dict[str, str], display_curves: dict[str, Any], strict: bool) -> int:
-    return _write_evidence(path, FIELDS, _page_rows(session, document, page_id, selected, digest, panel_labels, display_curves, strict))
+    scalar = any(scalar_figure(item.envelope["document"] if isinstance(item, PanelWitness) else item[1])
+                 for item in selected.values())
+    fields = (*FIELDS, *SCALAR_FIELDS) if scalar else FIELDS
+    return _write_evidence(path, fields, _page_rows(session, document, page_id, selected, digest, panel_labels, display_curves, strict))
 
 
 def _visible_layers(views: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -182,7 +191,8 @@ def supports_figure_source_data(document: dict[str, Any]) -> bool:
     known = rule in {"dsc_curve", "ftir_spectrum"} or rule == RELAXATION and RELAXATION_EVIDENCE in provenance
     frequency = len(views) == 1 and frequency_source_metric(document, spec, layers) is not None
     if (flexural_source_role(document, spec, layers) or replicate_source_targets(document, spec)
-            or dma_temperature_curve_targets(document, spec) or ftir_stack_layers(document, spec)):
+            or dma_temperature_curve_targets(document, spec) or ftir_stack_layers(document, spec)
+            or scalar_figure(document, spec)):
         return True
     return ((known or frequency) and bool(layers) and all("display_stack" not in view for view in views)
             and all(layer["role"] == "measurement" and layer["marks"] and all(
@@ -197,7 +207,8 @@ def require_figure_source_data(document: dict[str, Any]) -> None:
                           "Use the existing plotted CSV or supported saved-page evidence for other figures.")
 
 
-def write_figure_source_data(path: Path, digest: str, *, session: Any, owner: Any, document: dict[str, Any]) -> int:
+def write_figure_source_data(path: Path, digest: str, *, session: Any, owner: Any, document: dict[str, Any],
+                             envelope: dict[str, Any] | None = None) -> int:
     """Use the same row evidence as a saved page, without claiming page membership."""
     base = {"project_id": session.project_id, "pdf_sha256": digest, "plot_id": document["plot_id"],
             "plot_revision": document["revision"], "scientific_hash": document["scientific_hash"]}
@@ -225,8 +236,11 @@ def write_figure_source_data(path: Path, digest: str, *, session: Any, owner: An
 
         return _write_evidence(path, [*fields, "presentation_hash", "source_id"], measured())
 
+    if scalar_figure(document, spec):
+        fields.extend(SCALAR_FIELDS)
+
     def rows() -> Iterator[dict[str, Any]]:
-        for row in _figure_rows(session, owner, document, {}):
+        for row in _figure_rows(session, owner, document, {}, envelope=envelope):
             if row["record"] not in {"coordinate", "relaxation_control", "relaxation_1e"}:
                 raise EngineError("figure_handoff_source_data_unready",
                                   "The selected figure does not have complete original X/Y observation evidence.")

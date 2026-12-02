@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from sciplot_core.dma_temperature_contract import DMA_TEMPERATURE_RULE_ID, dma_temperature_curve_targets
 from sciplot_core.foundation.file_hashing import file_sha256
+from sciplot_core.plot_document.bound_heatmap import BOUND_HEATMAP_RULE
 from sciplot_core.plot_document.flexural import (
     EVIDENCE as FLEXURAL_EVIDENCE, FIGURE_IDS as FLEXURAL_FIGURES, RULE as FLEXURAL_RULE,
 )
@@ -22,7 +23,7 @@ if TYPE_CHECKING:
     from sciplot_core.project_lifecycle.attached_repository import AttachedProjectRepository
     from sciplot_core.project_lifecycle.project_file import ProjectFileSession
 
-_SEALED_DATA_RULES = frozenset({"ordinary_xy", "dsc_curve", "ftir_spectrum"})
+_SEALED_DATA_RULES = frozenset({"ordinary_xy", "dsc_curve", "ftir_spectrum", BOUND_HEATMAP_RULE})
 
 
 @dataclass(frozen=True)

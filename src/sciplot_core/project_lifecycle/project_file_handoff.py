@@ -195,7 +195,8 @@ def _project_file_handoff(service: "ManagedPlotApplication", path: Path, request
 
             require_figure_source_data(document)
 
-            source_data = partial(write_figure_source_data, session=session, owner=owner, document=document)
+            source_data = partial(write_figure_source_data, session=session, owner=owner, document=document,
+                                  envelope=historical.head if historical is not None else None)
 
         def read_plotted_data():
             if request["formats"] != ["plotted_csv"]:
