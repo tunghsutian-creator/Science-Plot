@@ -1,0 +1,143 @@
+"""Real GUI point/terminal inspection and independent Official Daily delivery."""
+
+from contextlib import suppress
+from hashlib import sha256
+import os
+from pathlib import Path
+import shutil
+import signal
+import sys
+
+import pytest
+
+
+@pytest.mark.comprehensive
+def test_moved_frequency_editor_and_official_daily_publish_one_exact_report(tmp_path, monkeypatch):
+    import anyio
+    from mcp import Client
+    from mcp.client.stdio import stdio_client
+    from PyQt6 import QtCore, QtTest, QtWidgets
+    import pymupdf
+    from socket_fixture_helpers import socket_directory
+    from test_mcp_stdio import _call, _parameters
+    from test_project_file_source_editor import _run
+    from test_rheology_mean_suite_publication import _mean_input
+
+    from sciplot_core.plot_editor import PlotEditor
+    from sciplot_core.plot_editor_frequency import FrequencyInspector
+    from sciplot_core.plot_protocol.paths import read_owner
+
+    input_dir, sources = _mean_input(tmp_path)
+    digests = [sha256(source.read_bytes()).hexdigest() for source in sources]
+    seeded = tmp_path / "new exact frequency archive.sciplot"
+    result, _ = _run("task", "create", input_dir, "--rule", "rheology_frequency_sweep", "--project-file", seeded,
+                     "--task-dir", tmp_path / "create")
+    assert seeded.is_file(), result
+    assert digests == [sha256(source.read_bytes()).hexdigest() for source in sources]
+    shutil.rmtree(input_dir)
+    destination = tmp_path / "relocated"
+    destination.mkdir()
+    archive = seeded.rename(destination / "four frequency views.sciplot")
+    original_bytes = archive.read_bytes()
+
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    window = PlotEditor(archive, socket_path=None, timeout=75, figure_id="storage_modulus_vs_frequency")
+    window.show()
+    errors, selected = [], {}
+    blocked, gui_delivery = tmp_path / "already exists", tmp_path / "GUI selected paper output"
+    blocked.mkdir()
+    (blocked / "do not overwrite").write_text("existing")
+    next_paths = iter((blocked, gui_delivery))
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", lambda *_a, **_k: (str(next(next_paths)), ""))
+
+    def click(widget):
+        QtTest.QTest.mouseClick(widget, QtCore.Qt.MouseButton.LeftButton)
+
+    def choose_index(box, contains):
+        return next(index for index in range(box.count()) if contains in box.itemText(index))
+
+    def inspect_and_deliver():
+        dialog = app.activeModalWidget()
+        try:
+            assert isinstance(dialog, FrequencyInspector)
+            assert dialog.condition.count() == 3
+            dialog.condition.setCurrentIndex(choose_index(dialog.condition, "150"))
+            assert dialog.points.count() == 16, dialog.details.toPlainText()
+            assert "n = 1" in dialog.details.toPlainText() and digests[0] in dialog.details.toPlainText()
+            dialog.condition.setCurrentIndex(choose_index(dialog.condition, "210"))
+            dialog.points.setCurrentIndex(choose_index(dialog.points, "6.25"))
+            details = dialog.details.toPlainText()
+            assert "565" in details and "n = 2" in details and all(digest in details for digest in digests), details
+            assert all(f"原始列 {index}" in details for index in (2, 3)), details
+            assert "原始行" in details and "rad/s" in details and "Pa" in details
+            click(dialog.terminal)
+            report = dialog.endpoint.toPlainText()
+            assert "565" in report and "6.25" in report and "不是零频平台" in report, report
+            selected["target"] = dialog.condition.currentData()
+            selected["point_index"] = dialog.points.currentData()["point_index"]
+            click(dialog.export)
+            assert "目标文件已存在" in dialog.notice.text() and list(blocked.iterdir()) == [blocked / "do not overwrite"]
+            assert archive.read_bytes() == original_bytes
+            click(dialog.export)
+            assert "已导出修订 0" in dialog.notice.text(), dialog.notice.text()
+            assert gui_delivery.is_dir() and len(list(gui_delivery.iterdir())) == 2
+            assert archive.read_bytes() == original_bytes
+        except Exception as error:
+            errors.append(error)
+        finally:
+            if dialog is not None:
+                dialog.reject()
+
+    try:
+        QtTest.QTest.qWait(150)
+        assert window.viewer.__class__.__module__ == "veusz.windows.plotwindow"
+        assert not window.viewer.pixmapitem.pixmap().isNull() and window.summary["figure_count"] == 4
+        [menu] = [item.menu() for item in window.menuBar().actions() if item.text() == "频率扫描" and item.isVisible()]
+        [action] = menu.actions()
+        QtCore.QTimer.singleShot(0, inspect_and_deliver)
+        action.trigger()
+        assert not errors, errors
+        plot, revision = window.summary["plot_id"], window.summary["revision_token"].to_payload()
+        expected = {"expected_project_id": window.summary["project_id"], "expected_revision": revision}
+        next_delivery = tmp_path / "Daily selected paper output"
+
+        async def peer(parameters):
+            async with Client(stdio_client(parameters, errlog=sys.__stderr__), read_timeout_seconds=90) as client:
+                description = {**expected, "target": selected["target"]}
+                args = {"target": str(archive), "figure_id": plot}
+                point_index = selected["point_index"]
+                trace = await _call(client, "sciplot_project_open", {**args, "description": {
+                    **description, "scope": "curve_trace", "point_start": point_index, "point_end": point_index + 1,
+                }})
+                [point] = trace["points"]
+                assert point["mapped"] == {"x": 6.25, "y": 565.0} and point["contributor_count"] == 2
+                assert {row["sha256"] for row in point["contributors"] if row["contributes"]} == set(digests)
+                report = await _call(client, "sciplot_project_open", {**args, "description": {
+                    **description, "scope": "frequency_terminal",
+                }})
+                assert report["endpoint"]["point_index"] == point_index and report["endpoint"]["n"] == 2
+                return await _call(client, "sciplot_plot_export", {"plot": str(archive), "handoff": {
+                    **expected, "plot_id": plot, "revision": 0, "output_dir": str(next_delivery),
+                    "formats": ["pdf", "source_data"],
+                }})
+
+        with socket_directory(prefix="sp-e14-", endpoints=("e.sock",)) as directory:
+            socket = Path(directory) / "e.sock"
+            monkeypatch.setenv("SCIPLOT_ENGINE_SOCKET", str(socket))
+            try:
+                receipt = anyio.run(peer, _parameters(cli=True, profile="daily"))
+            finally:
+                with suppress(OSError, TypeError, KeyError):
+                    os.kill(read_owner(socket)["pid"], signal.SIGTERM)
+        assert receipt["revision_token"] == revision and receipt["plot_id"] == plot
+        [gui_csv], [daily_csv] = gui_delivery.glob("*.csv"), next_delivery.glob("*.csv")
+        assert gui_csv.read_bytes() == daily_csv.read_bytes()
+        assert all(digest in gui_csv.read_text() for digest in digests)
+        [gui_pdf], [daily_pdf] = gui_delivery.glob("*.pdf"), next_delivery.glob("*.pdf")
+        with pymupdf.open(gui_pdf) as gui, pymupdf.open(daily_pdf) as daily:
+            assert gui[0].get_drawings() and not gui[0].get_images()
+            assert gui[0].rect == daily[0].rect and gui[0].get_pixmap().samples == daily[0].get_pixmap().samples
+        assert archive.read_bytes() == original_bytes
+    finally:
+        window.close()
+        app.processEvents()
