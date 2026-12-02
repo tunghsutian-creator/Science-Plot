@@ -10,6 +10,7 @@ from sciplot_core.plot_layout.grid import validate_grid_cells
 from .domain_values import CURRENT_VIEW_VERSIONS
 from .schema import figure_spec_schema, figure_layout_schema
 from .scalar_grids import validate_scalar_scope
+from .peak_annotations import peak_layer
 from .styles import STYLE_FIELDS
 
 
@@ -274,6 +275,8 @@ def validate_figure_spec(value: Any, *, pending_domains: bool = False) -> dict[s
             _check(annotation["view_id"] in views, "figure_annotation_reference", "Annotations require an existing view.", "/annotations")
         if annotation["space"] == "data":
             view = views[annotation["view_id"]]
+            if "observed_peak" in annotation:
+                peak_layer(annotation, spec["views"])
             for dimension in ("x", "y"):
                 names = {layer[dimension + "_scale"] for layer in view["layers"]}
                 _check(annotation[dimension + "_scale"] in names, "figure_annotation_scale", "Data annotations bind explicit view scales.", "/annotations")

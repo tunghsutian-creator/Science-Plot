@@ -15,6 +15,7 @@ from .validation import validate_bound_data, validate_figure_spec
 from .display import resolve_display_curves, stack_labels
 from .current_view import _apply_domains, _geometries, _viewport_warnings, is_current_view
 from .mark_geometry import Geometry
+from .peak_annotations import peak_positions, peak_text_alignment
 from .scalar_grids import COLORBAR_RIGHT_MARGIN_MM, resolve_scalar_grids
 
 
@@ -29,7 +30,8 @@ def _fraction(value: float, scale: dict[str, Any]) -> float:
     return 1 - fraction if scale["direction"] == "descending" else fraction
 
 
-def _annotations(spec: dict[str, Any], layout: dict[str, Any], scopes: list[dict[str, Any]], resolver: StyleResolver) -> list[dict[str, Any]]:
+def _annotations(spec: dict[str, Any], layout: dict[str, Any], scopes: list[dict[str, Any]],
+                 resolver: StyleResolver, datasets: dict[str, Any]) -> list[dict[str, Any]]:
     scales = {scale["id"]: scale for scale in spec["scales"]}
     views = {view["id"]: view for view in spec["views"]}
     panels = {panel["view_id"]: panel for panel in layout["panels"]}
@@ -38,7 +40,14 @@ def _annotations(spec: dict[str, Any], layout: dict[str, Any], scopes: list[dict
         local_scopes = scopes + ([views[annotation["view_id"]]["style"]] if "view_id" in annotation else [])
         annotation["style"] = resolver.resolve(annotation["id"], "annotation", local_scopes, annotation["style"])
         x, y = annotation["x"], annotation["y"]
-        if annotation["space"] == "figure":
+        if "observed_peak" in annotation:
+            annotation["anchor_mm"], position = peak_positions(annotation, spec["views"], scales, layout, datasets)
+            alignment = peak_text_alignment(annotation["offset_mm"])
+            annotation["style"].update(alignment)
+            if resolver.binding is not None:
+                for key, value in alignment.items():
+                    resolver.trace[annotation["id"]][key] = {"value": value, "source": "observed peak label displacement"}
+        elif annotation["space"] == "figure":
             position = [x * layout["width_mm"], y * layout["height_mm"]]
         else:
             left, top, width, height = panels[annotation["view_id"]]["plot_mm"]
@@ -250,7 +259,7 @@ def _compile_projected(spec: dict[str, Any], datasets: dict[str, dict[str, Any]]
         label_style = resolver.resolve("display-stack:label-size", "annotation", scopes, {})
         labels = stack_labels(views, scales, layout, display, font_size_pt=label_style["font_size_pt"])
         annotation_spec = {**spec, "annotations": [*spec["annotations"], *labels]}
-    annotations = _annotations(annotation_spec, layout, scopes, resolver)
+    annotations = _annotations(annotation_spec, layout, scopes, resolver, datasets)
     qa = structural_publication_qa(layout, annotations=annotations)
     qa["soft"].extend(data_warnings)
     if qa["hard"]:

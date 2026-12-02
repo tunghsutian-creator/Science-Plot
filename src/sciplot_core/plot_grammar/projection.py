@@ -41,8 +41,8 @@ def split_figure_spec(value: Any) -> tuple[dict[str, Any], dict[str, Any]]:
         presentation["views"].append(visual_view)
     for annotation in spec["annotations"]:
         if annotation["space"] == "data":
-            science["data_annotations"].append(_take(annotation, ("id", "space", "view_id", "x_scale", "y_scale", "x", "y")))
-            presentation["annotations"].append(_take(annotation, ("id", "space", "text", "visible", "style")))
+            science["data_annotations"].append(_take(annotation, ("id", "space", "view_id", "x_scale", "y_scale", "x", "y", "observed_peak")))
+            presentation["annotations"].append(_take(annotation, ("id", "space", "text", "visible", "style", "offset_mm")))
         else:
             presentation["annotations"].append(annotation)
     return science, presentation

@@ -17,6 +17,7 @@ from .styles import COLOR, NUMBER, style_schema
 from .scalar_grids import require_visible_scalar_cells, resolve_scalar_grids, validate_scalar_scope
 from .validation import mark_mappings_match, validate_bound_data, validate_axis_presentation, scale_quantity_matches, validate_quantity_members
 from .display import resolve_display_curves, validate_stack_view
+from .peak_annotations import peak_positions, peak_text_alignment
 
 
 def ir_schema_v2() -> dict[str, Any]:
@@ -161,6 +162,12 @@ def _validate(value: Any, *, verify: bool, compiled_display: dict[str, Any] | No
     validate_quantity_members(result["scales"], result["views"])
     validate_scalar_scope(result)
     validate_bound_data(result, result["datasets"])
+    for annotation in result["annotations"]:
+        if "observed_peak" in annotation:
+            position = peak_positions(annotation, result["views"], scales, result["layout"], result["datasets"])
+            if (position != (annotation["anchor_mm"], annotation["position_mm"])
+                    or any(annotation["style"][key] != value for key, value in peak_text_alignment(annotation["offset_mm"]).items())):
+                _invalid("Resolved observed peak geometry must derive from its exact point and physical offset.", "/annotations")
     expected_scalar = (resolve_scalar_grids(result["views"], result["datasets"])
                        if compiled_scalar_grids is None else compiled_scalar_grids)
     supplied_scalar = result.get("scalar_grids", {})

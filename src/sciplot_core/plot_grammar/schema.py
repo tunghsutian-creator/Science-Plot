@@ -1,7 +1,7 @@
 """Closed FigureSpec v2 grammar. No backend object, artifact or coordinate paths."""
 from typing import Any
 
-from sciplot_core.plot_document.schema import IDENTIFIER, closed
+from sciplot_core.plot_document.schema import DIGEST, IDENTIFIER, closed
 
 from sciplot_core.rendering_contract import HOUSE_CONTRACT_ID, binding_schema
 from sciplot_core.rendering_contract.registry import CURRENT_HOUSE_CONTRACT_ID
@@ -138,6 +138,17 @@ def annotation_schema(*, resolved: bool = False) -> dict[str, Any]:
             fields["view_id"] = IDENTIFIER
         if space == "data":
             fields.update(x_scale=IDENTIFIER, y_scale=IDENTIFIER)
+            index = {"type": "integer", "minimum": 0}
+            coordinate = closed({"source_id": IDENTIFIER, "sha256": DIGEST, "row_index": index, "column_index": index})
+            offset = {**PAIR, "items": {"type": "number", "minimum": -50, "maximum": 50}}
+            peak_style = fields["style"]
+            if not resolved:
+                peak_style = closed({name: value for name, value in peak_style["properties"].items()
+                                     if name not in {"align_h", "align_v"}}, [])
+            branches.append(closed({**fields, "style": peak_style, "observed_peak": closed({
+                "layer_id": IDENTIFIER, "point_index": index, "polarity": {"enum": ["maximum", "minimum"]},
+                "source": closed({"x": coordinate, "y": coordinate})}), "offset_mm": offset,
+                **({"anchor_mm": PAIR} if resolved else {})}))
         branches.append(closed(fields))
     return {"oneOf": branches}
 

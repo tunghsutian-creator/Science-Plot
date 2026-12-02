@@ -1,8 +1,10 @@
 """Veusz capability contract and generic Figure/View/Scale drawing plan."""
 
+from math import hypot
 from typing import Any
 
 from sciplot_core.plot_document import DocumentError
+from sciplot_core.plot_grammar.peak_annotations import MARKER_DIAMETER_MM
 from sciplot_core.plot_backends.native_primitives import native_name, number_unit
 from sciplot_core.plot_backends.house_guides import axis_node, axis_label_nodes, legend_nodes
 from sciplot_core.plot_backends.figure_marks import graph_path, scale_name, mark_nodes, text_settings, line_settings
@@ -57,6 +59,30 @@ def page_label(identity: str, text: str, position: list[float], style: dict[str,
     return result
 
 
+def _peak_nodes(annotation: dict[str, Any], layout: dict[str, Any], bounds: list[float]) -> list[dict[str, Any]]:
+    identity, view = annotation["id"], annotation["view_id"]
+    anchor_x, anchor_y = annotation["anchor_mm"]
+    text_x, text_y = annotation["position_mm"]
+    dx, dy = annotation["offset_mm"]
+    width, height = layout["width_mm"], layout["height_mm"]
+    style = annotation["style"]
+    label = page_label(identity, annotation["text"], [text_x, text_y], style, layout,
+                       role="annotation", view_id=view, allowed=bounds)
+    # The gap before the text origin keeps the short line out of the glyphs.
+    gap = .7 / hypot(dx, dy)
+    base = {"positioning": "relative", "xPos": [anchor_x / width], "yPos": [1 - anchor_y / height],
+            "hide": False, "clip": True}
+    marker = {"type": "ellipse", "path": "/page1/" + native_name("peak_point", identity),
+              "settings": {**base, "width": [MARKER_DIAMETER_MM / width], "height": [MARKER_DIAMETER_MM / height],
+                           "Fill/color": style["color"], "Fill/hide": False, "Border/hide": True}}
+    leader = {"type": "line", "path": "/page1/" + native_name("peak_leader", identity),
+              "settings": {**base, "mode": "point-to-point", "xPos2": [(text_x - gap * dx) / width],
+                           "yPos2": [1 - (text_y - gap * dy) / height], "arrowleft": "none", "arrowright": "none",
+                           **line_settings({"line_color": style["color"], "line_width_pt": .55})}}
+    # Page children paint in reverse; the marker is drawn over the leader.
+    return [label, marker, leader]
+
+
 def _axis_nodes(axis: dict[str, Any], scale: dict[str, Any], view: dict[str, Any],
                 layout: dict[str, Any], panel: dict[str, Any]) -> list[dict[str, Any]]:
     if axis.get("text_layout") == "axis-metric-flow":
@@ -106,9 +132,13 @@ def drawing_plan(ir: dict[str, Any]) -> list[dict[str, Any]]:
             allowed = None
             if annotation["space"] != "figure":
                 allowed = next(p["plot_mm"] for p in layout["panels"] if p["view_id"] == annotation["view_id"])
-            page_foreground.append(page_label(annotation["id"], annotation["text"], position, annotation["style"], layout,
-                role="panel_label" if annotation.get("role") == "panel_label" else "annotation",
-                view_id=annotation.get("view_id"), allowed=allowed))
+            if "observed_peak" in annotation:
+                assert allowed is not None
+                page_foreground.extend(_peak_nodes(annotation, layout, allowed))
+            else:
+                page_foreground.append(page_label(annotation["id"], annotation["text"], position, annotation["style"], layout,
+                    role="panel_label" if annotation.get("role") == "panel_label" else "annotation",
+                    view_id=annotation.get("view_id"), allowed=allowed))
     for guide in ir["guides"]:
         if guide["visible"] and guide.get("text_layout") != "legend-metric-flow":
             page_foreground.extend(_guide_nodes(guide, ir))
