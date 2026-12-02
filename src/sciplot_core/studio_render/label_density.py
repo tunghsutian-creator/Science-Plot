@@ -18,10 +18,7 @@ def _label_load(series: list[StudioSeries]) -> dict[str, int]:
         if item.presentation_kind == IMPACT_POINT_LINE_SUMMARY_KIND
     ]
     legend_series = impact_summary or series
-    return _load_labels([str(item.label) for item in legend_series])
-
-
-def _load_labels(labels: list[str]) -> dict[str, int]:
+    labels = [str(item.label) for item in legend_series]
     return {
         "series_count": len(labels),
         "max_label_length": max((len(label) for label in labels), default=0),
@@ -84,10 +81,7 @@ def _compact_replicate_series_labels(
 
 
 def _legend_is_dense(series: list[StudioSeries]) -> bool:
-    return _load_is_dense(_label_load(series))
-
-
-def _load_is_dense(load: dict[str, int]) -> bool:
+    load = _label_load(series)
     return (
         load["series_count"] > 8
         or load["max_label_length"] >= 15
@@ -97,16 +91,7 @@ def _load_is_dense(load: dict[str, int]) -> bool:
 
 
 def _wide_size_for_dense_legend(series: list[StudioSeries]) -> str:
-    return _wide_size(_label_load(series))
-
-
-def dense_legend_size(labels: list[str]) -> str | None:
-    """Default house preset for the rendered labels when their key is crowded."""
-    load = _load_labels(labels)
-    return _wide_size(load) if _load_is_dense(load) else None
-
-
-def _wide_size(load: dict[str, int]) -> str:
+    load = _label_load(series)
     if load["series_count"] > 16 or load["total_label_length"] >= 150:
         return "180x55"
     return "120x55"

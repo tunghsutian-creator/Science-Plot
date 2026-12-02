@@ -305,11 +305,14 @@ def _compose(state: dict[str, Any], records: list[dict[str, Any]], sources: list
         presets = contract_value("canvas.size_presets", contract)
         minimum = 0.
         if dma_temperature and figure["guides"][0]["visible"]:
-            from sciplot_core.studio_render.label_density import dense_legend_size
+            from sciplot_core.studio_render.label_density import _legend_is_dense, _wide_size_for_dense_legend
+            from sciplot_core.studio_render.models import StudioSeries
 
-            size = dense_legend_size([item["legend"]["label"] for item in layers])
-            if size is not None:
-                minimum = float(presets[size]["width_mm"])
+            # The frozen house label policy needs the exact labels, not a
+            # second numeric projection or an assumed style.
+            legend = [StudioSeries(item["legend"]["label"], "x", "y", (), (), "#000000") for item in layers]
+            if _legend_is_dense(legend):
+                minimum = float(presets[_wide_size_for_dense_legend(legend)]["width_mm"])
         width_candidates = sorted({float(item["width_mm"]) for item in presets.values()
                                    if float(item["height_mm"]) == height and float(item["width_mm"]) >= minimum})
     fitted, layout_attempts = fit_figure_width(
