@@ -58,6 +58,7 @@ class ManagedPlotApplication:
                        installed: "FigureInstall | None" = None,
                        rebuild_missing: Callable[[str], bool] | None = None,
                        render_missing_formats: bool = False,
+                       pending_edit: bool = False,
                        historical: "HistoricalFigure | None" = None,
                        source_data: Callable[[Path, str], int] | None = None,
                        plotted_data: "Callable[[], PlotData | None] | None" = None,
@@ -69,7 +70,7 @@ class ManagedPlotApplication:
         with getattr(self.backend, "native_scope", nullcontext)():
             return handoff_figure(canonical_path(plot), request, self.backend,
                                   before_install=before_install, installed=installed, rebuild_missing=rebuild_missing,
-                                  render_missing_formats=render_missing_formats, historical=historical,
+                                  render_missing_formats=render_missing_formats, pending_edit=pending_edit, historical=historical,
                                   source_data=source_data, plotted_data=plotted_data,
                                   confirm_archive=confirm_archive, stage=stage, name_for=name_for)
 

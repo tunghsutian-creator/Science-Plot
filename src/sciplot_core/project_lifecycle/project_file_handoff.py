@@ -110,15 +110,18 @@ def project_file_handoff(service: "ManagedPlotApplication", path: Path, request:
 
 
 def prepare_project_file_handoff(service: "ManagedPlotApplication", selection: _Selection, request: dict[str, Any],
-                                 stage: Path, *, name_for: Callable[[str, str], str]) -> dict[str, Any]:
-    """Write one validated paper item into its caller-owned private candidate."""
-    return _project_file_handoff(service, selection[0].path, request, selection=selection, stage=stage, name_for=name_for)
+                                 stage: Path, *, name_for: Callable[[str, str], str] | None = None,
+                                 pending_edit: bool = False) -> dict[str, Any]:
+    """Stage one exact selected publication without installing it or saving its archive."""
+    return _project_file_handoff(service, selection[0].path, request, selection=selection,
+                                 stage=stage, name_for=name_for, pending_edit=pending_edit)
 
 
 def _project_file_handoff(service: "ManagedPlotApplication", path: Path, request: dict[str, Any], *,
                           expected_project_id: str | None = None, expected_revision: RevisionToken | None = None,
                           selection: _Selection | None, stage: Path | None = None,
-                          name_for: Callable[[str, str], str] | None = None) -> dict[str, Any]:
+                          name_for: Callable[[str, str], str] | None = None,
+                          pending_edit: bool = False) -> dict[str, Any]:
     request = dict(request)
     archived = request.pop("saved_revision", False)
     supplied_project = request.pop("expected_project_id", expected_project_id)
@@ -235,8 +238,9 @@ def _project_file_handoff(service: "ManagedPlotApplication", path: Path, request
         confirm_direct = stage is None and (selection is None or archived or source_data_requested or include_plotted)
         try:
             with project_runtime(session.store):
-                result = service.handoff_figure(root, request, rebuild_missing=None if archived else rebuild_missing,
-                                                render_missing_formats=archived,
+                result = service.handoff_figure(root, request,
+                                                rebuild_missing=None if archived or pending_edit else rebuild_missing,
+                                                render_missing_formats=archived or pending_edit, pending_edit=pending_edit,
                                                 historical=historical,
                                                 source_data=source_data,
                                                 plotted_data=read_plotted_data if include_plotted else None,
