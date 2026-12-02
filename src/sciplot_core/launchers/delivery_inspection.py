@@ -24,7 +24,7 @@ def inspect_delivery_launcher_contract(
     exists = launcher.is_file() and not launcher.is_symlink()
     executable = bool(exists and launcher.stat().st_mode & 0o111)
     try:
-        content = launcher.read_text(encoding="utf-8") if exists else ""
+        content = launcher.read_bytes().decode("utf-8") if exists else ""
     except (OSError, UnicodeError):
         content = ""
     structure = _delivery_launcher_structure(content)

@@ -50,6 +50,36 @@ def test_new_command_has_only_readonly_check_and_exact_current_export_routes(tmp
                        for n in ast.walk(tree))
 
 
+def test_launcher_identity_rejects_crlf_without_hiding_artifact_bytes(tmp_path):
+    from sciplot_core.foundation.file_hashing import file_sha256
+    from sciplot_core.launchers import (
+        inspect_delivery_editor_launcher_contract, inspect_delivery_launcher_contract,
+    )
+    from sciplot_core.launchers.delivery_editor_launcher import _delivery_editor_launcher_lines
+    from sciplot_core.launchers.delivery_launcher import _delivery_launcher_lines
+    from sciplot_core.policy import DELIVERY_EDITOR_LAUNCHER, DELIVERY_LAUNCHER
+
+    project = _project(tmp_path)
+    command = _write_export_edited_launcher(project)
+    legacy_native = project / DELIVERY_LAUNCHER
+    legacy_editor = project / DELIVERY_EDITOR_LAUNCHER
+    for path, lines in [(legacy_native, _delivery_launcher_lines()), (legacy_editor, _delivery_editor_launcher_lines())]:
+        path.write_bytes(("\n".join(lines) + "\n").encode("utf-8"))
+        path.chmod(0o755)
+
+    for path, inspect, flag in [
+        (command, inspect_project_export_command, "safe"),
+        (legacy_native, inspect_delivery_launcher_contract, "ready"),
+        (legacy_editor, inspect_delivery_editor_launcher_contract, "ready"),
+    ]:
+        lf = inspect(project)
+        assert lf[flag] is True and lf["content_sha256"] == file_sha256(path)
+        path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
+        crlf = inspect(project)
+        assert crlf[flag] is False and "noncanonical_line_endings" in crlf["validation_errors"]
+        assert crlf["content_sha256"] == file_sha256(path) != lf["content_sha256"]
+
+
 def test_check_invokes_actual_headless_query_without_changing_project(tmp_path):
     project = _project(tmp_path)
     command = _write_export_edited_launcher(project)
@@ -80,15 +110,16 @@ def test_legacy_export_and_opaque_gui_files_keep_exact_bytes_and_permissions(tmp
         path.write_bytes(b"opaque historical GUI script, not current authority")
         path.chmod(0o750)
     before = _files(project)
-    read = Path.read_text
+    read = Path.read_bytes
 
     def no_gui_read(path, *args, **kwargs):
         assert path.name not in GUI_NAMES
         return read(path, *args, **kwargs)
 
-    monkeypatch.setattr(Path, "read_text", no_gui_read)
-    assert inspect_project_export_command(project)["format"] == "legacy_export_check"
-    assert _write_export_edited_launcher(project) == command
+    with monkeypatch.context() as guarded:
+        guarded.setattr(Path, "read_bytes", no_gui_read)
+        assert inspect_project_export_command(project)["format"] == "legacy_export_check"
+        assert _write_export_edited_launcher(project) == command
     assert _files(project) == before
 
 

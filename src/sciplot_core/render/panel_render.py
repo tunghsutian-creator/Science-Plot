@@ -36,7 +36,6 @@ from sciplot_core.render.layout_report import (
 
 from sciplot_core.render.export_files import (
     _copy_veusz_exports,
-    _validate_export_records,
     _export_destination,
     _require_new_render_path,
     _report_partial_render,
@@ -111,9 +110,9 @@ def _render_veusz_panel(
         _terminal_source_prepared=_terminal_source_prepared,
     )
     outputs, export_records = _copy_veusz_exports(
-        payload, output_dir=output_dir, output_base=output_base, installed=installed
+        payload, output_dir=output_dir, output_base=output_base,
+        requested=export_formats, installed=installed,
     )
-    _validate_export_records(export_records, requested=export_formats)
     document = Path(str(payload["document"]))
     spec = Path(
         str(payload.get("studio", {}).get("spec") or document.with_suffix(".spec.json"))

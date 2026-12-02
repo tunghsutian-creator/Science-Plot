@@ -55,6 +55,8 @@ def _recovery(request: dict[str, Any], *, request_sent: bool) -> dict[str, Any]:
                 and isinstance(original.get("plot_id"), str)):
             selection = {key: original[key] for key in ("plot_id", "base_revision", "idempotency_key") if key in original}
             if request_sent and len(selection) == 3:
+                if "expected_revision" in original:
+                    selection["expected_revision"] = original["expected_revision"]
                 repair.update(action="plot.resume", plot=plot, next_step={"action": "plot.resume", "plot": plot, "request": selection},
                               preserve="Check the original saved key without reapplying the edit. If unconfirmed, "
                                        "keep the exact request and key; do not assume it failed.")
