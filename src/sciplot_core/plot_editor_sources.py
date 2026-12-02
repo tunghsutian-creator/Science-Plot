@@ -7,6 +7,7 @@ from typing import Any
 
 from PyQt6 import QtCore, QtWidgets
 
+from sciplot_core.dma_temperature_contract import DMA_TEMPERATURE_RULE_ID
 from sciplot_core.plot_editor_source_cells import block_label, original_window_ranges, show_original_window
 from sciplot_core.plot_editor_source_review import (
     SavePending, _RULES, append_original_figure, capture_originals, review_shared_source,
@@ -115,7 +116,9 @@ class SourceWorkbench(QtWidgets.QDialog):
         self.sheets.currentIndexChanged.connect(self._clear_table)
         self.windows_box.currentIndexChanged.connect(self._show_window)
         self.blocks.itemSelectionChanged.connect(self._build_axes)
-        self.rule.currentIndexChanged.connect(self._enable_selection)
+        self.rule.currentIndexChanged.connect(lambda: self._window_read() if self._selection is not None
+            and ((self.rule.currentData() == DMA_TEMPERATURE_RULE_ID) != (self._selection.get("rule_id") == DMA_TEMPERATURE_RULE_ID))
+            else self._enable_selection())
         self.spectrum.currentIndexChanged.connect(self._enable_selection)
         self._reload()
 
@@ -236,7 +239,8 @@ class SourceWorkbench(QtWidgets.QDialog):
             address = {key: self.catalog[key] for key in ("project_id", "generation")}
             observed = self._observed({**self._address(source), "sheet": sheet["sheet"],
                 **{f"expected_{key}": value for key, value in address.items()},
-                "windows": original_window_ranges(self.windows_input.text(), self.columns_input.text())})
+                "windows": original_window_ranges(self.windows_input.text(), self.columns_input.text()),
+                **({"rule_id": DMA_TEMPERATURE_RULE_ID} if self.rule.currentData() == DMA_TEMPERATURE_RULE_ID else {})})
         except _ERRORS as error:
             self.feedback.setText(str(error))
             return

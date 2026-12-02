@@ -111,10 +111,11 @@ def test_native_dma_workbench_approves_exact_pairs_then_daily_and_cli_observe_of
                                          if work.sheets.itemData(i)["sheet"] == "Actual measured temperature"))
         work.windows_input.setText("0:7,13:16")
         click(work.read)
-        assert work.blocks.count() == 2, work.feedback.text()
+        assert work.windows_box.count() == 2 and work.blocks.count() >= 1
         work.tabs.setCurrentIndex(1)
-        work.blocks.selectAll()
         work.rule.setCurrentIndex(work.rule.findData("dma_temperature_sweep"))
+        assert work.blocks.count() == 2, work.feedback.text()
+        work.blocks.selectAll()
         assert not work.spectrum.isEnabled() and not work.add.isEnabled()
         for row, (x, y) in enumerate(((0, 1), (2, 3))):
             for slot, value in ((1, x), (2, y)):
@@ -171,6 +172,7 @@ def test_native_dma_workbench_approves_exact_pairs_then_daily_and_cli_observe_of
     assert len(points) == 13
     assert points[0]["mapped"] == {"x": 0., "y": 0.}
     assert points[4]["original"]["y"]["row_index"] == 7 and points[4]["mapped"]["y"] is None
+    assert points[4]["missing_coordinates"] == ["y"]
     assert points[11]["mapped"]["y"] == pytest.approx(-.003611)
     assert points[4]["mapped"]["x"] == points[5]["mapped"]["x"]
 

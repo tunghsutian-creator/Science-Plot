@@ -330,7 +330,8 @@ exact original and worksheet. The old path or filename is not needed.
 DSC uses rule `dsc_curve`, X `temperature` and Y `heat_flow`; FTIR Y may
 be `transmittance` when that is the original measured quantity. For DMA use
 `dma_temperature_sweep`, X `temperature` (measured absolute temperature, not
-the ramp rate or nominal schedule) and Y `storage_modulus`. Review each
+the ramp rate or nominal schedule) and Y `storage_modulus`. Include the rule ID
+in the original-sheet source lookup to get the measured pairs. Review each
 sample’s exact column pair, original and mapped units, and gaps. The plan
 does not write or change the source. Check its sample, physical rows, exact
 columns and units. Submit its returned `apply_request` unchanged with the
