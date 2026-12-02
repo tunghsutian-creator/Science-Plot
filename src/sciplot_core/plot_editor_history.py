@@ -48,7 +48,7 @@ class ArchiveHistoryObservation(QtWidgets.QDialog):
         reads.addWidget(self.read)
         layout.addLayout(reads)
         self.rows = QtWidgets.QPlainTextEdit()
-        self.rows.setAccessibleName("历史图原值、物理行列、单位与原件 SHA")
+        self.rows.setAccessibleName("历史图原值、图上位置、物理行列、单位与原件 SHA")
         self.rows.setReadOnly(True)
         self.rows.setMaximumHeight(220)
         layout.addWidget(self.rows)
@@ -101,6 +101,11 @@ class ArchiveHistoryObservation(QtWidgets.QDialog):
             if stack:
                 unit = stack["units"]["y"]
                 lines.append(f"纵向错位仅用于绘图。图上 Y 位置单位：{unit}。原始实测值仍按上列单位解读。")
+                for heading, values in (("原始 Y", [p["original"]["y"]["value"] for p in trace["points"]]),
+                                        ("图上 Y", [p["displayed"]["y"] for p in trace["points"]])):
+                    finite = [value for value in values if value is not None]
+                    if finite:
+                        lines.append(f"本段{heading}范围：{min(finite):.8g} 至 {max(finite):.8g}。")
             lines.extend(" · ".join(f"{axis.upper()} 行 {value['row_index']}："
                                    + ("缺测" if value["value"] is None else str(value["value"]))
                                    for axis, value in p["original"].items())
