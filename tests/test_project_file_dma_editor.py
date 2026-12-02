@@ -45,6 +45,7 @@ def test_native_dma_workbench_approves_exact_pairs_then_daily_and_cli_observe_of
     from sciplot_core.plot_editor_sources import SourceWorkbench
     from sciplot_core.plot_protocol.paths import read_owner
     from sciplot_core.project_lifecycle.project_file_catalog import project_file_catalog
+    from sciplot_core.project_lifecycle.project_file_summary import project_file_summary
 
     original = tmp_path / "Measured DMA.xlsx"
     dma_original(original)
@@ -66,6 +67,7 @@ def test_native_dma_workbench_approves_exact_pairs_then_daily_and_cli_observe_of
     archive = archive.rename(tmp_path / "Moved before scientific append.sciplot")
     before = project_file_catalog(archive)
     untouched, = before["items"]
+    sibling_token = project_file_summary(archive, untouched["plot_id"])["revision_token"]
     sequence = _state(archive)[0]
     pristine = archive.read_bytes()
 
@@ -154,7 +156,8 @@ def test_native_dma_workbench_approves_exact_pairs_then_daily_and_cli_observe_of
         editor.close()
         QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
     after = project_file_catalog(archive)
-    assert _state(archive)[0] == sequence + 1 and after["items"][0] == untouched
+    assert _state(archive)[0] == sequence + 1 and after["items"][0]["plot_id"] == untouched["plot_id"]
+    assert project_file_summary(archive, untouched["plot_id"])["revision_token"] == sibling_token
     project = after["project_id"]
     offline = archive.rename(tmp_path / "Moved again after save.sciplot")
     pristine = offline.read_bytes()
