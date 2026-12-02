@@ -7,9 +7,11 @@ from typing import TYPE_CHECKING, Any
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.foundation.writer_lease import WriterLeaseBusy, WriterLeaseChanged
 from sciplot_core.plot_document import DocumentError
+from sciplot_core.plot_document.ftir_stack import ftir_stack_layers
 from sciplot_core.plot_engine.contracts import archive_intent_lookup_request, validate_resume
 from sciplot_core.plot_engine.peak_intent import PEAK_EDIT
-from sciplot_core.plot_engine.typed_intent import SCALE_DOMAIN, compile_intent, intent_edits, validate_intent
+from sciplot_core.plot_engine.typed_intent import LINE_STYLE_PROPERTIES, SCALE_DOMAIN, compile_intent, intent_edits, validate_intent
+from sciplot_core.plot_ir.figure_document import figure_spec
 from sciplot_core.project_store.errors import ProjectConflict
 from sciplot_core.project_store.runtime import project_runtime
 
@@ -115,8 +117,8 @@ def resume_project_file_intent(path: Path, request: dict[str, Any]) -> dict[str,
         return _receipt("already_saved", locator, published, current_revision=before["revision"], saved=True)
 
 
-def _viewport_preview(service: "ProjectApplication", owner: AttachedProjectRepository,
-                      session: ProjectFileSession, before: dict[str, Any], patch: Any) -> dict[str, Any]:
+def _typed_native_preview(service: "ProjectApplication", owner: AttachedProjectRepository,
+                          session: ProjectFileSession, before: dict[str, Any], patch: Any, *, viewport: bool) -> dict[str, Any]:
     from sciplot_core.plot_document import seal_document
     from sciplot_core.plot_engine.current import require_current
     from sciplot_core.plot_engine.current_unit_admission import prepare_current_update
@@ -128,23 +130,19 @@ def _viewport_preview(service: "ProjectApplication", owner: AttachedProjectRepos
         if not changes:
             return {"status": "no_change"}
         if reexecute or candidate["scientific_hash"] != before["scientific_hash"]:
-            raise EngineError("plot_intent_scientific_change", "A viewport edit cannot change measured data or transform science.")
+            raise EngineError("plot_intent_scientific_change", "A reviewed display edit cannot change measured data or transform science.")
         require_current(service.backend, load_head(root)["binding"])
         candidate = seal_document({**candidate, "revision": before["revision"] + 1})
         ir = resolved_ir(root, candidate)
     native = review_native_candidate(ir)
     native["review"]["presentation_hash"] = candidate["presentation_hash"]
-    clipped = [warning for warning in ir["layout_qa"]["soft"] if warning["code"] == "geometry_outside_current_domain"]
-    return {"status": "needs_review", "changes": changes, "clipped_geometry": clipped, **native}
+    if viewport:
+        native["clipped_geometry"] = [warning for warning in ir["layout_qa"]["soft"]
+                                      if warning["code"] == "geometry_outside_current_domain"]
+    return {"status": "needs_review", "changes": changes, **native}
 
 
-def project_file_intent(service: "ProjectApplication", path: Path, request: dict[str, Any], *,
-                        preview_session: ProjectFileSession | None = None) -> dict[str, Any]:
-    """Only the archive owner may acknowledge a saved edit, not its disposable Store."""
-    request = validate_intent(request, standalone=True)
-    viewport = any(edit["property"] == SCALE_DOMAIN for edit in intent_edits(request))
-    peak = request.get("property") == PEAK_EDIT
-    reviewed = viewport or peak
+def _require_review_request(request: dict[str, Any], *, peak: bool, reviewed: bool) -> None:
     review_fields = {"expected_generation", "review"}
     if peak:
         review_fields.add("peak_review_id")
@@ -164,7 +162,17 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
             raise EngineError("plot_intent_plan_changed", "The edit no longer matches that plan.",
                               action="plot.intent", mode="plan")
     elif "plan_id" in request:
-        raise EngineError("plot_intent_invalid", "Only a reviewed viewport or edit batch uses a plan ID.")
+        raise EngineError("plot_intent_invalid", "Only a reviewed native edit or edit batch uses a plan ID.")
+
+
+def project_file_intent(service: "ProjectApplication", path: Path, request: dict[str, Any], *,
+                        preview_session: ProjectFileSession | None = None) -> dict[str, Any]:
+    """Only the archive owner may acknowledge a saved edit, not its disposable Store."""
+    request = validate_intent(request, standalone=True)
+    viewport = any(edit["property"] == SCALE_DOMAIN for edit in intent_edits(request))
+    peak = request.get("property") == PEAK_EDIT
+    possible_stack_style = any(edit["property"] in LINE_STYLE_PROPERTIES for edit in intent_edits(request))
+    addressed_request = request.copy()
     expected_project_id, expected_revision = _edit_guards(request)
     if peak and (expected_project_id is None or expected_revision is None):
         raise EngineError("plot_intent_peak_project_required", "Choose the exact current project and full figure revision token.")
@@ -183,6 +191,9 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
     with selected as session:
         _require_project(session, expected_project_id)
         owner, before = saved_project_file_figure(session, request["plot_id"], exact_plot_id=True)
+        stack_style = possible_stack_style and bool(ftir_stack_layers(before, figure_spec(before)))
+        reviewed = viewport or peak or stack_style
+        _require_review_request(addressed_request, peak=peak, reviewed=reviewed)
         locator = {"project_file": str(session.path), "project_id": session.project_id,
                    "plot_id": before["plot_id"], "idempotency_key": request["idempotency_key"]}
         if request["mode"] == "apply":
@@ -205,7 +216,7 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
             raise EngineError("document_revision_conflict", "Read the current revision before changing this plot.",
                               action="inspect_project_file", current_revision=before["revision"])
 
-        if (peak or viewport and request["mode"] == "apply") and request.get("expected_generation", session.opened_generation) != session.opened_generation:
+        if (peak or reviewed and request["mode"] == "apply") and request.get("expected_generation", session.opened_generation) != session.opened_generation:
             raise EngineError("project_file_save_conflict", "The project changed since the requested selection. Reopen it.")
         if request["mode"] == "plan":
             if peak:
@@ -217,9 +228,9 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
                      "expected_revision": current_revision.to_payload()}
             if reviewed:
                 review = (peak_preview(service, session, owner, before, request, patch)
-                          if peak else _viewport_preview(service, owner, session, before, patch))
+                          if peak else _typed_native_preview(service, owner, session, before, patch, viewport=viewport))
                 if not session.matches_path(path):
-                    raise EngineError("project_file_save_conflict", "The project changed during viewport review. Reopen the current figure.")
+                    raise EngineError("project_file_save_conflict", "The project changed during native review. Reopen the current figure.")
                 plan.update(review)
                 if review["status"] == "no_change":
                     return {**plan, **locator, "saved": False}
@@ -231,7 +242,7 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
             return {**plan, **locator, "saved": False, "apply_request": apply}
 
         comparison = None
-        if viewport:
+        if reviewed and not peak:
             comparison = {"baseline": current_revision.to_payload(), "export": False,
                           "changed": True, **request["review"]}
 

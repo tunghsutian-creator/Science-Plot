@@ -65,9 +65,17 @@ class CurveStyle(NamedTuple):
     visible_line: bool
 
 
-def supported_curve_styles(document: dict[str, Any], spec: dict[str, Any]) -> dict[str, dict[str, CurveStyle]]:
+def supported_curve_styles(document: dict[str, Any], spec: dict[str, Any], *,
+                           include_ftir_stack: bool = False) -> dict[str, dict[str, CurveStyle]]:
     """Read resolved native values from the one house resolver, without compiling."""
     lines, points = line_style_targets(document, spec), point_marker_targets(document, spec)
+    if include_ftir_stack and not lines:
+        from sciplot_core.plot_document.ftir_stack import ftir_stack_layers
+
+        layers = ftir_stack_layers(document, spec)
+        if layers:
+            view, = spec["views"]
+            lines = {key: (view, layer, layer["marks"][0]) for key, layer in layers.items()}
     if not (lines or points):
         return {}
     resolver = StyleResolver(spec)
@@ -91,7 +99,9 @@ def supported_curve_styles(document: dict[str, Any], spec: dict[str, Any]) -> di
     return targets
 
 
-def measured_curve_styles(document: dict[str, Any], spec: dict[str, Any] | None = None) -> dict[str, dict[str, Any]]:
+def measured_curve_styles(document: dict[str, Any], spec: dict[str, Any] | None = None, *,
+                          include_ftir_stack: bool = False) -> dict[str, dict[str, Any]]:
     """Per measured layer, only the typed literal fields that can be applied back."""
     return {target: {prop: info.value for prop, info in fields.items()}
-            for target, fields in supported_curve_styles(document, figure_spec(document) if spec is None else spec).items()}
+            for target, fields in supported_curve_styles(
+                document, figure_spec(document) if spec is None else spec, include_ftir_stack=include_ftir_stack).items()}

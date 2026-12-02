@@ -147,7 +147,8 @@ def compile_intent(document: dict[str, Any], request: dict[str, Any]) -> tuple[P
     entries = intent_edits(request)
     if any(edit["property"] == PEAK_EDIT for edit in entries):
         raise EngineError("plot_intent_peak_archive_required", "An observed peak edit requires its reviewed standalone project owner.")
-    styles = supported_curve_styles(document, spec) if any(edit["property"] in CURVE_STYLE_FIELDS for edit in entries) else {}
+    styles = (supported_curve_styles(document, spec, include_ftir_stack=True)
+              if any(edit["property"] in CURVE_STYLE_FIELDS for edit in entries) else {})
     for edit in entries:
         change, plan = _compile_edit(document, spec, edit, styles)
         logical_key = (plan["target"]["id"], edit["property"])
@@ -188,6 +189,9 @@ def _compile_edit(document: dict[str, Any], spec: dict[str, Any],
         candidates = [target for target, props in styles.items() if prop in props]
         contexts = {target: {"view_id": styles[target][prop].view_id, "mark_id": styles[target][prop].mark["id"]}
                     for target in candidates}
+        if candidates and "target_id" not in request and any("display_stack" in view for view in spec["views"]):
+            raise EngineError("plot_intent_target_required", "Choose the stable curve ID shown on the current stack.",
+                              action="choose_target", allowed=["target_id"])
     else:
         contracts = patch_capabilities(spec)
         candidates = [identifier for identifier, obj in objects.items()
