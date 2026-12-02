@@ -196,8 +196,10 @@ Normal export still requires the current selected revision. In MCP, use
 `handoff.saved_revision: true` with the receipt's `project_id` as
 `expected_project_id` and its `revision_token` as `expected_revision`.
 In the native editor, confirming the original save enables
-**文件 → 导出已确认修订 … PDF**. Keep a receipt file when you need to resume
-after the editor closes.
+**文件 → 导出已确认修订 … PDF**. If the editor verifies that the original
+project has no matching save at that moment, **退出等待并读取最新版本**
+checks the same operation again before restoring editing. It never submits
+an edit. Keep a receipt file when you need to resume after the editor closes.
 
 ### Save the same project as one `.sciplot` file
 

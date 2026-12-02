@@ -1115,3 +1115,103 @@ def test_native_saved_figure_batches_marker_line_and_axis_without_changing_scien
     finally:
         window.close()
         QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+
+
+@pytest.mark.comprehensive
+def test_editor_leaves_pending_only_after_explicit_current_absence(tmp_path, monkeypatch, capfd):
+    from PyQt6 import QtCore, QtTest, QtWidgets
+    from sciplot_core import plot_editor
+    from sciplot_core.cli import main
+    import json
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.setattr("platformdirs.user_state_path", lambda _: tmp_path / "state")
+    source = tmp_path / "sample.csv"
+    source.write_text("Time,Stress\ns,Pa\n0,0.1\n1,0.2\n")
+    archive, other = tmp_path / "Selected.sciplot", tmp_path / "Other.sciplot"
+    for path in (archive, other):
+        assert main(["task", "create", str(source), "--x", "time", "--y", "stress",
+                     "--project-file", str(path), "--json"]) == 0
+        assert json.loads(capfd.readouterr().out)["result"]["status"] == "saved"
+
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    window = plot_editor.PlotEditor(archive, socket_path=None, timeout=2)
+
+    def click(widget):
+        QtTest.QTest.mouseClick(widget, QtCore.Qt.MouseButton.LeftButton)
+
+    def axis_edit(label):
+        return {**plot_editor.editor_intent_address(window.summary), "property": "axis.label",
+                "target_id": "axis:x", "value": label}
+
+    def pending(label):
+        plan = window._archive_service.intent(archive, {**axis_edit(label), "mode": "plan"})
+        window._show_archive_unconfirmed(plan["apply_request"])
+        return plan["apply_request"]
+
+    def no_writer(*_a, **_k):
+        pytest.fail("Checking or leaving a pending save re-submitted the operation.")
+
+    try:
+        window.show()
+        assert window.summary["revision"] == 0 and window.leave_pending.isHidden()
+        baseline = archive.read_bytes()
+        absent = pending("Must not be saved")
+        with monkeypatch.context() as check:
+            check.setattr(window._archive_service, "intent", no_writer)
+            click(window.retry)
+            assert window.leave_pending.isVisible() and window.archive_request == absent
+            assert "现在没有记录" in window.status.text()
+            assert not window.presentation.isEnabled()
+            window.refresh_on_reopen()
+            assert window.leave_pending.isVisible() and window.archive_request == absent
+            click(window.leave_pending)
+            assert archive.read_bytes() == baseline and window.summary["revision"] == 0
+            assert window.archive_request is None and window.presentation.isEnabled()
+            assert window.retry.isHidden() and window.leave_pending.isHidden()
+            assert not window.export_saved.isEnabled()
+
+        monkeypatch.setattr(plot_editor, "approve_edit", lambda *_a, **_k: True)
+        assert window._edit_archive(axis_edit("New explicit edit"))
+        assert window.summary["revision"] == 1
+        assert window.summary["edit_targets"]["axis:x"]["label"] == "New explicit edit"
+
+        # A definitive absence check is not permission to dismiss a save that arrives later.
+        late = pending("Committed after the first lookup")
+        click(window.retry)
+        assert window.leave_pending.isVisible()
+        with closing(PlotService()) as other_window:
+            published = other_window.intent(archive, late)
+        latest = archive.read_bytes()
+        with monkeypatch.context() as check:
+            check.setattr(window._archive_service, "intent", no_writer)
+            click(window.leave_pending)
+            assert "已确认保存修订 2" in window.status.text() and window.export_saved.isEnabled()
+            assert window.export_saved.data()["revision_token"] == published["revision_token"]
+            assert window.archive_request is None and window.leave_pending.isHidden()
+            assert archive.read_bytes() == latest
+
+        unknowable = pending("Not allowed to clear")
+        click(window.retry)
+        assert window.leave_pending.isVisible()
+        original = tmp_path / "Original.sciplot"
+        archive.replace(original)
+        with monkeypatch.context() as check:
+            check.setattr(window._archive_service, "intent", no_writer)
+            click(window.leave_pending)
+            assert "未能确认" in window.status.text() and window.leave_pending.isHidden()
+            assert window.archive_request == unknowable and not window.presentation.isEnabled()
+            assert not archive.exists() and original.read_bytes() == latest
+
+            original.replace(archive)
+            click(window.retry)
+            assert window.leave_pending.isVisible()
+            other_bytes = other.read_bytes()
+            other.replace(archive)
+            click(window.leave_pending)
+            assert "不是原项目" in window.status.text() and window.leave_pending.isHidden()
+            assert window.archive_request == unknowable and not window.presentation.isEnabled()
+            assert archive.read_bytes() == other_bytes
+    finally:
+        window.close()
+        app.processEvents()

@@ -50,11 +50,12 @@ class PlotEditor(QtWidgets.QMainWindow):
         self.viewer: Any = None
         self.unconfirmed: tuple[int, str] | None = None
         (self.body_layout, self.status, self.figures, self.axes, self.edit_property,
-         self.label, self.review, self.refresh, self.retry, self.presentation) = build_plot_editor_controls(
+         self.label, self.review, self.refresh, self.retry, self.leave_pending, self.presentation) = build_plot_editor_controls(
             self, plot, archive=self.archive)
         self.presentation.clicked.connect(self._edit_presentation)
         self.figures.currentIndexChanged.connect(self._select_archive_plot)
         self.retry.clicked.connect(self._confirm_archive)
+        self.leave_pending.clicked.connect(lambda: self._confirm_archive(leave=True))
         self.axes.currentIndexChanged.connect(self._selected_axis)
         self.edit_property.currentIndexChanged.connect(self._selected_axis)
         self.review.clicked.connect(self._edit)
@@ -338,10 +339,13 @@ class PlotEditor(QtWidgets.QMainWindow):
             approve=approve_edit, save=self._save_archive, disable_editing=self._disable_editing,
         )
 
-    def _confirm_archive(self) -> None:
+    def _confirm_archive(self, *, leave: bool = False) -> None:
         if self.archive_request is not None and self.export_saved is not None:
             receipt = confirm_archive_save(self.plot, self.archive_request, self.status)
-            if receipt is not None:
+            self.leave_pending.setVisible(receipt is False and not leave)
+            if receipt is False and leave:
+                self._archive_saved(None)
+            elif isinstance(receipt, dict):
                 self.export_saved.setData(receipt)
                 self._archive_saved(receipt)
 
@@ -350,6 +354,7 @@ class PlotEditor(QtWidgets.QMainWindow):
         self.figures.setEnabled(False)
         self._disable_editing()
         self.retry.show()
+        self.leave_pending.hide()
         self.status.setText("上一笔保存未确认。请确认原操作，不要重新提交。"
                             f"操作编号：{pending['idempotency_key']}")
 
@@ -374,10 +379,11 @@ class PlotEditor(QtWidgets.QMainWindow):
         self._archive_saved(receipt)
         return True
 
-    def _archive_saved(self, receipt: dict[str, Any]) -> None:
+    def _archive_saved(self, receipt: dict[str, Any] | None) -> None:
         self.archive_request = None
         self.retry.hide()
-        self._refresh(saved_revision=receipt["revision"])
+        self.leave_pending.hide()
+        self._refresh(saved_revision=None if receipt is None else receipt["revision"])
 
     def _review_native(self, result: dict[str, Any]) -> dict[str, Any]:
         accepted = confirm_native_preview(self, result["preview"])

@@ -91,15 +91,18 @@ def _confirm_line_color(parent: QtWidgets.QWidget, *, label: str, before: str, a
     return confirm(parent, "核对曲线颜色", f"曲线：{label}\n现在：{before}\n改为：{after}", preview=swatches)
 
 
-def confirm_archive_save(plot: Path, request: dict[str, Any], status: QtWidgets.QLabel) -> dict[str, Any] | None:
-    """Show the result of checking a receipt; never submit the edit."""
+def confirm_archive_save(plot: Path, request: dict[str, Any], status: QtWidgets.QLabel) -> dict[str, Any] | Literal[False] | None:
+    """Return a receipt, proved absence (False), or an unresolved result (None); never submit."""
     key = request["idempotency_key"]
     try:
         return resume_project_file_intent(plot, archive_intent_lookup_request(request))
     except EngineError as exc:
-        if exc.repair.get("automatic_retry") is False:
-            status.setText("此文件没有记录这笔保存，未重新提交。若要重试，请重开项目并审核保存。"
+        if (exc.reason_code == "project_file_intent_unconfirmed"
+                and exc.repair.get("action") == "retry_same_request" and exc.repair.get("automatic_retry") is False
+                and request.get("expected_project_id") == exc.repair.get("project_id") is not None):
+            status.setText("此文件现在没有记录这笔保存，未重新提交。可再次确认，或退出等待并读取最新版本。"
                            f"操作编号：{key}")
+            return False
         elif exc.reason_code == "project_file_identity_conflict":
             status.setText(f"文件已被替换，不是原项目，未重新提交。操作编号：{key}")
         else:
@@ -185,7 +188,7 @@ def archive_export_actions(window: QtWidgets.QMainWindow, plot: Path, status: Qt
 
 
 def add_axis_editor(layout: QtWidgets.QVBoxLayout) -> tuple[QtWidgets.QComboBox, QtWidgets.QComboBox,
-        QtWidgets.QLineEdit, QtWidgets.QPushButton, QtWidgets.QPushButton, QtWidgets.QPushButton]:
+        QtWidgets.QLineEdit, QtWidgets.QPushButton, QtWidgets.QPushButton, QtWidgets.QPushButton, QtWidgets.QPushButton]:
     """Create the shared label/tick form; the window owns all edit and retry actions."""
     form = QtWidgets.QHBoxLayout()
     axes = QtWidgets.QComboBox()
@@ -200,11 +203,13 @@ def add_axis_editor(layout: QtWidgets.QVBoxLayout) -> tuple[QtWidgets.QComboBox,
     review = QtWidgets.QPushButton("核对并保存…")
     retry = QtWidgets.QPushButton("确认上一次保存")
     retry.hide()
+    leave_pending = QtWidgets.QPushButton("退出等待并读取最新版本")
+    leave_pending.hide()
     refresh = QtWidgets.QPushButton("读取最新版本")
-    for widget in (axes, edit_property, label, review, refresh, retry):
+    for widget in (axes, edit_property, label, review, refresh, retry, leave_pending):
         form.addWidget(widget)
     layout.addLayout(form)
-    return axes, edit_property, label, review, refresh, retry
+    return axes, edit_property, label, review, refresh, retry, leave_pending
 
 
 def confirm_native_preview(window: QtWidgets.QWidget, preview: dict[str, Any]) -> bool:
@@ -238,6 +243,7 @@ class PlotEditorControls(NamedTuple):
     review: QtWidgets.QPushButton
     refresh: QtWidgets.QPushButton
     retry: QtWidgets.QPushButton
+    leave_pending: QtWidgets.QPushButton
     presentation: QtWidgets.QPushButton
 
 
@@ -256,12 +262,12 @@ def build_plot_editor_controls(window: QtWidgets.QMainWindow, plot: Path, *, arc
     figures.setPlaceholderText("选择要打开的图")
     figures.hide()
     body_layout.addWidget(figures)
-    (axes, edit_property, label, review, refresh, retry) = add_axis_editor(body_layout)
+    (axes, edit_property, label, review, refresh, retry, leave_pending) = add_axis_editor(body_layout)
     presentation = QtWidgets.QPushButton("编辑当前图…")
     presentation.hide()
     body_layout.addWidget(presentation)
     window.setCentralWidget(body)
-    return PlotEditorControls(body_layout, status, figures, axes, edit_property, label, review, refresh, retry, presentation)
+    return PlotEditorControls(body_layout, status, figures, axes, edit_property, label, review, refresh, retry, leave_pending, presentation)
 
 
 def editor_tick_text(summary: dict[str, Any], target: str, *, archive: bool,
