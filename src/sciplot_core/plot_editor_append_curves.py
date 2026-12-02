@@ -209,14 +209,16 @@ def _selection_detail(plan: dict[str, Any], row: dict[str, Any]) -> str:
     selection = plan["selection"]
     table = selection["source"]["table_selection"]
     lines = [f"封存原件 · {table['sheet']} · 原始行 [{table['data_start_row']}, {table['data_end_row']})"]
-    for curve in selection["curves"]:
+    for curve, relations in zip(selection["curves"], selection["unit_relations"], strict=True):
         style = curve.get("display", {})
         mark = ("只画线" if style.get("line_only") else f"原始点每隔 {style['marker_every']} 个加标记"
                 if "marker_every" in style else "默认标记")
         sample = curve["sample"]
-        label = curve.get("label")
+        label = style.get("label") or curve.get("label")
+        units = " / ".join(f"{axis.upper()} {relations[axis]['from_unit']} → {relations[axis]['to_unit']}"
+                           for axis in ("x", "y"))
         lines.append(f"{sample}" + (f" · 图例 {label}" if label else "") +
-                     f" · 原始 X 列 {curve['x_column_index']} / Y 列 {curve['y_column_index']} · {mark}")
+                     f" · 原始 X 列 {curve['x_column_index']} / Y 列 {curve['y_column_index']} · {units} · {mark}")
     if row.get("clipped_geometry"):
         lines.append("保留现有坐标范围，请核对图中裁切。")
     return "\n".join(lines)
