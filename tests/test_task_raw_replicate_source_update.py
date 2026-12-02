@@ -14,6 +14,7 @@ from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.plan_preview import build_plan_preview
 from sciplot_core.semantic_sources.impact_sources import _read_impact_source
 from sciplot_core.studio_core import source_update_commit as transaction, source_update_review as review
+from test_project_source_update_transaction import publish_source_fixture
 from sciplot_core.task_contract import TaskControlError
 from sciplot_core.task_storage import load_task
 from test_task_raw_replicate_mapping import original, native_boundary
@@ -169,7 +170,7 @@ def test_same_task_corrects_choice_reviews_same_figure_and_installs_once_with_ar
         candidate, record, revision = candidates[0]
         assert _project == project and expected_revision_id == revision
         events.append("apply")
-        archive = transaction.install_source_update(project, candidate,
+        archive = publish_source_fixture(project, candidate,
             expected=transaction.project_inventory(project), review=record, validate=lambda: None)
         assert transaction.project_inventory(archive) == baseline
         assert file_sha256(archive / "source" / source.name) == file_sha256(source)
