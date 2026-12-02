@@ -3,16 +3,10 @@
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from math import hypot
-from pathlib import Path
 import shutil
-from tempfile import TemporaryDirectory
 from typing import Any
-from uuid import uuid4
 
-from sciplot_core.foundation.json_io import atomic_write_json
 from sciplot_core.native_process import runtime_proof_scope
-from sciplot_core.panel_assembly.archive_review_storage import expire_reviews, held_review, review_digest, review_root
-from sciplot_core.panel_assembly.errors import AssemblyError
 from sciplot_core.plot_backends.managed import ManagedVeuszCompiler
 from sciplot_core.plot_document import seal_document
 from sciplot_core.plot_document.requests import PatchRequest, admit_patch
@@ -22,7 +16,9 @@ from sciplot_core.plot_engine.managed_state import resolved_ir
 from sciplot_core.plot_engine.peak_intent import PEAK_EDIT
 from sciplot_core.plot_ir.figure_document import figure_spec
 
-from .archive_native_review import review_native_candidate
+from .archive_native_review import (
+    hold_native_review, review_native_candidate, reviewed_comparison, stage_native_review, store_native_review,
+)
 from .attached_repository import AttachedProjectRepository
 from .context import digest, load_head, project_query, repository_scope
 from .contracts import RevisionToken
@@ -108,10 +104,7 @@ def peak_preview(service: Any, session: ProjectFileSession, owner: AttachedProje
         before_ir, after_ir = resolved_ir(root, before), resolved_ir(root, after)
         if before_ir["ir_hash"] != head["binding"]["ir_hash"]:
             raise EngineError("plot_intent_peak_binding", "The current figure does not reproduce its sealed baseline.")
-    cache = review_root(create=True, family=_FAMILY)
-    expire_reviews(cache)
-    with TemporaryDirectory(dir=cache, prefix=".review-") as scratch, closing(ManagedVeuszCompiler()) as compiler:
-        stage = Path(scratch)
+    with stage_native_review(family=_FAMILY) as stage, closing(ManagedVeuszCompiler()) as compiler:
         with compiler.native_scope(), runtime_proof_scope():
             prior = review_native_candidate(before_ir, compiler=compiler)
             later = review_native_candidate(after_ir, compiler=compiler, directory=stage)
@@ -120,12 +113,10 @@ def peak_preview(service: Any, session: ProjectFileSession, owner: AttachedProje
         if not session.matches_path(session.path, exact=True):
             raise EngineError("project_file_save_conflict", "The project changed during peak review. Reopen the current figure.")
         later["review"]["presentation_hash"] = after["presentation_hash"]
-        record = {"kind": _KIND, "nonce": uuid4().hex, "scope": _scope(session, request, RevisionToken.of(before)),
+        record = {"scope": _scope(session, request, RevisionToken.of(before)),
                   "review": later["review"], "after_science": after["scientific_hash"],
                   "assets": later["assets"], "patch_digest": patch.digest, "before_image": prior["preview"]["sha256"]}
-        review_id = review_digest(record)
-        atomic_write_json(stage / "review.json", record)
-        stage.rename(cache / review_id)
+        review_id = store_native_review(stage, record, kind=_KIND)
     return {"status": "needs_review", "changes": changes, "before_preview": prior["preview"],
             "preview": later["preview"], "review": later["review"], "peak_review_id": review_id}
 
@@ -136,18 +127,16 @@ def peak_selection(session: ProjectFileSession, request: dict[str, Any], baselin
     """Use the exact existing comparison asset verifier, not a caller's native bytes."""
     review_id = request["peak_review_id"]
     try:
-        with held_review(review_id, family=_FAMILY, kind=_KIND) as held:
-            assert held is not None
-            stage, record = held
+        with hold_native_review(review_id, family=_FAMILY, kind=_KIND) as (stage, record):
             if (record["scope"] != _scope(session, request, baseline) or record["review"] != request["review"]
                     or record["patch_digest"] != patch.digest):
                 raise EngineError("plot_intent_peak_review_changed", "The exact peak location, text or reviewed project changed.")
-            assets = record["assets"]
-            yield {"baseline": baseline.to_payload(), "export": False, "changed": True, **record["review"],
-                   "operation_id": review_id, "peak_review_id": review_id, "candidate_scientific_hash": record["after_science"],
-                   "assets": {**assets, "directory": str(stage), "preview": {
-                       "path": str(stage / assets["preview"]["file_name"]), "sha256": assets["preview"]["sha256"]}}}
+            selection = reviewed_comparison(stage, record["assets"], baseline=baseline.to_payload(),
+                                            review=record["review"], operation_id=review_id)
+            yield {**selection, "peak_review_id": review_id, "candidate_scientific_hash": record["after_science"]}
             shutil.rmtree(stage, ignore_errors=True)
-    except AssemblyError as exc:
+    except EngineError as exc:
+        if exc.reason_code not in {"project_file_native_review_changed", "project_file_native_review_unavailable"}:
+            raise
         raise EngineError("plot_intent_peak_review_unavailable", "The exact native peak review is unavailable. Review again.",
                           action="plot.intent") from exc
