@@ -327,6 +327,15 @@ typed outcome and its frozen evidence can then travel through normal bundle
 continuation. Direct relocation of an unimported absolute-path legacy journal
 is not claimed; ambiguous or incomplete evidence remains an explicit refusal.
 
+For a historical Studio source update, read its exact saved review and archive.
+A proven completed receipt can be reported without installing it again. If an
+old install was interrupted and every affected file can be identified as the
+known before or after version, restore the verified before state through the
+current Store command. Unknown bytes block restoration; the old archive is not
+rewritten. These paths retain recovery for existing records, not an API for
+creating old-style source updates. Fresh updates use the version-2 saved
+preview and decision.
+
 Already captured semantic bytes use publish_prepared with a digest of the exact
 writes, artifacts, result and prepared source versions. It has no native callback.
 An interrupted prepared-storage seal may finish its original bytes; an interactive

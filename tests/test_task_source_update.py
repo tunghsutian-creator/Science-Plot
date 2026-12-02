@@ -7,6 +7,7 @@ import pytest
 
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.studio_core import source_update_commit as transaction
+from test_project_source_update_transaction import publish_source_fixture
 from sciplot_core import task_source_update as helper
 
 
@@ -30,7 +31,7 @@ def revisions(tmp_path):
 
 
 def _install(project, candidate, review, **kwargs):
-    return transaction.install_source_update(
+    return publish_source_fixture(
         project, candidate, expected=transaction.project_inventory(project),
         review=review, validate=kwargs.pop("validate", lambda: None), **kwargs,
     )

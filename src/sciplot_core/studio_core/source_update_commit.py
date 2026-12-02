@@ -1,4 +1,4 @@
-"""Source-installation planning and shared generation publication; no direct writer."""
+"""Read current or historical source-update receipts and recover proven installs."""
 
 from __future__ import annotations
 
@@ -8,12 +8,12 @@ from pathlib import Path
 from typing import Any
 
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
-from sciplot_core.project_commands import ProjectCommand, ProjectCommands, ProjectMutation
-from sciplot_core.studio_core.project_command_scope import command_for_binding, project_store, query_for_apply, whole_memberships
+from sciplot_core.project_commands import ProjectCommand, ProjectCommands
+from sciplot_core.studio_core.project_command_scope import project_store, query_for_apply
 
 from sciplot_core.studio_core.source_update_files import (
     reject_symlink_path as reject_symlink_path, file_inventory as file_inventory,
-    project_inventory as project_inventory, relocate_metadata as relocate_metadata,
+    project_inventory as project_inventory,
 )
 
 
@@ -63,36 +63,3 @@ def prior_source_update_result(project: Path, review: dict[str, Any], *, validat
 
     restore_legacy_generation(project, record, review)
     return None
-
-
-def install_source_update(project: Path, candidate: Path, *, expected: dict[str, str],
-                          validate: Callable[[], object], precommit: Callable[[], None] | None = None,
-                          review: dict[str, Any] | None = None,
-                          relocate_companion: Callable[[dict[str, Any], dict[str, Any]], dict[str, Any]] | None = None) -> Path:
-    """Compatibility admission for old reviewed calls; one new generation writer."""
-    reject_symlink_path(project)
-    file_inventory(candidate)
-    if project_inventory(project) != expected:
-        raise ValueError("The project changed after preview; inspect again before updating")
-    if precommit is not None:
-        precommit()
-    # Domain validation runs against the complete isolated candidate before any
-    # active path is replaced. New v2 previews freeze this same result at preview.
-    validate()
-    from sciplot_core.studio_core.source_update_commands import source_mutation
-
-    repository = project_store(project, with_snapshot=True)
-    snapshot = repository.snapshot(import_legacy=True)
-    binding = {"project_id": snapshot["project_id"], "generation": snapshot["generation"],
-               "files": {name: value["sha256"] for name, value in snapshot["files"].items()},
-               "read_memberships": whole_memberships(repository, snapshot)}
-    evidence = review or {"kind": "source_update_compatibility", "base_files": expected,
-                          "candidate_files": project_inventory(candidate)}
-    writes, artifacts = source_mutation(project, candidate, evidence,
-                                        relocate_companion=relocate_companion, expected=expected, store=repository)
-    key = canonical_json_sha256(evidence, allow_nan=False)
-    command = command_for_binding(repository, binding, kind="source_update", key=key,
-                                   writes=list(writes), request={"review_sha256": key})
-    completed = ProjectCommands(repository).execute(command,
-        lambda: ProjectMutation(writes, {"status": "updated", "review_sha256": key}, artifacts=artifacts))
-    return Path(completed["artifact_root"]) / "before"

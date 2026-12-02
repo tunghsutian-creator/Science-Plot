@@ -73,6 +73,38 @@ def revisions(tmp_path: Path):
     return project, candidate
 
 
+def publish_source_fixture(project, candidate, *, expected, validate, review=None, precommit=None):
+    """Build synthetic bytes, then publish them through the real Store API.
+
+    Explicitly freeze the old key where a test is exercising historical receipt
+    replay. This fixture has no public or import/migrate capability.
+    """
+    from sciplot_core.foundation.json_hashing import canonical_json_sha256
+    from sciplot_core.project_commands import ProjectCommands, ProjectMutation
+    from sciplot_core.studio_core.source_update_commands import source_mutation
+    from sciplot_core.studio_core.project_command_scope import command_for_binding, project_store, whole_memberships
+
+    transaction.file_inventory(candidate)
+    if transaction.project_inventory(project) != expected:
+        raise ValueError("The project changed after preview")
+    if precommit is not None:
+        precommit()
+    validate()
+    repo = project_store(project, with_snapshot=True)
+    base = repo.snapshot(import_legacy=True)
+    evidence = review if review is not None else {"kind": "synthetic", "base_files": expected}
+    key = canonical_json_sha256(evidence, allow_nan=False)
+    writes, artifacts = source_mutation(project, candidate, evidence, expected=expected, store=repo)
+    binding = {"project_id": base["project_id"], "generation": base["generation"],
+               "files": {name: value["sha256"] for name, value in base["files"].items()},
+               "read_memberships": whole_memberships(repo, base)}
+    command = command_for_binding(repo, binding, kind="source_update", key=key,
+                                  writes=list(writes), request={"review_sha256": key})
+    app = ProjectCommands(repo)
+    record = app.execute(command, lambda: ProjectMutation(writes, {"status": "updated"}, artifacts=artifacts))
+    return Path(record["artifact_root"]) / "before"
+
+
 def test_source_transaction_relocates_only_metadata_and_retains_old_evidence(revisions):
     project, candidate = revisions
     previous = _bytes(project)
@@ -87,7 +119,7 @@ def test_source_transaction_relocates_only_metadata_and_retains_old_evidence(rev
         assert _bytes(candidate / "raw") == raw
         assert _bytes(candidate / "source") == source
 
-    archive = transaction.install_source_update(
+    archive = publish_source_fixture(
         project,
         candidate,
         expected=transaction.project_inventory(project),
@@ -123,7 +155,7 @@ def test_source_transaction_post_audit_failure_restores_whole_project(revisions)
         raise ValueError("injected scientific audit failure")
 
     with pytest.raises(ValueError, match="injected scientific audit failure"):
-        transaction.install_source_update(
+        publish_source_fixture(
             project,
             candidate,
             expected=transaction.project_inventory(project),
@@ -149,7 +181,7 @@ def test_source_transaction_partial_replace_failure_rolls_back(revisions, monkey
         boundary(name)
     monkeypatch.setattr(state, "boundary", fail_one)
     with pytest.raises(OSError, match="injected partial publication failure"):
-        transaction.install_source_update(project, candidate,
+        publish_source_fixture(project, candidate,
             expected=transaction.project_inventory(project), validate=lambda: None)
     assert injected == [True]
     assert _bytes(project) == before
@@ -169,7 +201,7 @@ def test_source_transaction_stale_inventory_refuses_any_install(revisions):
     (project / "studio/document.vsz").write_bytes(b"concurrent edit")
     before = _bytes(project)
     with pytest.raises(ValueError, match="changed after preview"):
-        transaction.install_source_update(
+        publish_source_fixture(
             project, candidate, expected=expected, validate=lambda: None
         )
     assert _bytes(project) == before
@@ -184,7 +216,7 @@ def test_source_transaction_precommit_rejection_preserves_project(revisions):
         raise ValueError("selected source changed after preview")
 
     with pytest.raises(ValueError, match="selected source changed"):
-        transaction.install_source_update(
+        publish_source_fixture(
             project,
             candidate,
             expected=transaction.project_inventory(project),
@@ -213,7 +245,7 @@ def test_source_transaction_rejects_symbolic_link_paths(revisions, location):
         source.rename(actual)
         source.symlink_to(actual, target_is_directory=True)
     with pytest.raises(ValueError, match="symbolic|symlink"):
-        transaction.install_source_update(
+        publish_source_fixture(
             supplied_project,
             supplied_candidate,
             expected=expected,
