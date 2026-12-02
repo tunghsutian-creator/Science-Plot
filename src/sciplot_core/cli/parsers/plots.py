@@ -76,7 +76,7 @@ def register_plot_commands(subparsers: Any) -> None:
             formats.add_argument("--tiff", action="store_true", help="Export the audited PDF and 300 dpi TIFF.")
             formats.add_argument("--tiff-only", action="store_true", help="Export only the audited 300 dpi TIFF.")
             action.add_argument("--source-data", action="store_true",
-                                help="Export an archived DSC/FTIR PDF and its traced Source Data.csv; add --tiff for 300 dpi TIFF.")
+                                help="Export archived DSC/FTIR or stress-relaxation PDF and traced Source Data.csv; add --tiff for 300 dpi TIFF.")
             formats.add_argument("--plotted-csv", action="store_true", help="Export only the current plot's bound data columns as CSVs.")
             formats.add_argument("--editable-vsz", action="store_true", help="Export only one independent editable Veusz file.")
         if name == "create":

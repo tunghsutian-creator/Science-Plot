@@ -1,5 +1,6 @@
 """Real native figure → one curve's archived science → independent CLI and Daily MCP."""
 
+import csv
 from hashlib import sha256
 import json
 from math import e
@@ -118,13 +119,21 @@ def test_native_relaxation_inspector_and_offline_peers_read_the_same_sealed_curv
             actual = await _call(client, "sciplot_project_open", {**common, "description": description})
             trace = await _call(client, "sciplot_project_open", {**common, "description": {
                 "scope": "curve_trace", "target": control_id, "point_start": 0, "point_end": 2}})
+            first, last = [point["physical_row"] for point in tau_control["observations"]]
+            source = actual["curves"][0]["source"]
+            raw_window = await _call(client, "sciplot_project_file_sources", {"target": str(archive), "query": {
+                **{key: source[key] for key in ("source_id", "sha256")}, "sheet": None,
+                "expected_project_id": expected_project, "expected_generation": expected_generation,
+                "windows": [{"row_start": first, "row_end": last + 1, "column_start": 3, "column_end": 5}]}})
             wrong_figure = await client.call_tool("sciplot_project_open",
                 {**common, "description": {**description, "unexpected": True}})
             assert wrong_figure.is_error
-            return actual, trace
+            return actual, trace, raw_window["windows"][0]["rows"]
 
-    actual, trace = anyio.run(peer)
+    actual, trace, raw_window = anyio.run(peer)
     assert actual == control and trace["points"]
+    assert [row["row_index"] for row in raw_window] == [point["physical_row"] for point in tau_control["observations"]]
+    assert [[float(v) for v in row["cells"]] for row in raw_window] == [[1, 40], [1, 25]]
     assert archive.read_bytes() == frozen
 
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
@@ -197,11 +206,19 @@ def test_native_relaxation_inspector_and_offline_peers_read_the_same_sealed_curv
     token = tmp_path / "selected revision.json"
     token.write_text(json.dumps(measured_summary["revision_token"]))
     cli("plot", "export", archive, "--direct", "--output-dir", output, "--plot-id", measured["plot_id"],
-        "--revision", measured_summary["revision"], "--project-id", expected_project, "--revision-token", token, "--tiff")
-    [pdf], [tiff] = list(output.glob("*.pdf")), list(output.glob("*.tiff"))
+        "--revision", measured_summary["revision"], "--project-id", expected_project, "--revision-token", token,
+        "--source-data", "--tiff")
+    [pdf], [tiff], [csv_path] = list(output.glob("*.pdf")), list(output.glob("*.tiff")), list(output.glob("*.csv"))
     with pymupdf.open(pdf) as document:
         page = document[0]
         assert page.get_text().strip() and len(page.get_drawings()) > 5 and not page.get_images()
     with Image.open(tiff) as rendered:
         assert rendered.info["dpi"] == (300, 300)
+    with csv_path.open(newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    assert len(rows) == 16 and {row["pdf_sha256"] for row in rows} == {sha256(pdf.read_bytes()).hexdigest()}
+    assert {row["source_sha256"] for row in rows} == {raw_sha}
+    [estimate] = [row for row in rows if row["record"] == "relaxation_1e"]
+    assert float(estimate["statistic_value"]) == tau_control["elapsed_s"]
+    assert json.loads(estimate["operation"])["observations"] == tau_control["observations"]
     assert archive.read_bytes() == frozen
