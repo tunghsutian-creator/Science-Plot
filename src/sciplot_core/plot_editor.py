@@ -111,11 +111,8 @@ class PlotEditor(QtWidgets.QMainWindow):
         self.review.setEnabled(enabled)
 
     def _disable_editing(self) -> None:
-        self.axes.setEnabled(False)
-        self.edit_property.setEnabled(False)
-        self.label.setEnabled(False)
-        self.review.setEnabled(False)
-        self.presentation.setEnabled(False)
+        for widget in (self.axes, self.edit_property, self.label, self.review, self.presentation):
+            widget.setEnabled(False)
         for action in (self.export_pdf, self.export_tiff):
             if action is not None:
                 action.setEnabled(False)
