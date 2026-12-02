@@ -6,6 +6,7 @@ from typing import Any, NoReturn
 
 from sciplot_core.dma_temperature_contract import DMA_TEMPERATURE_RULE_ID, dma_temperature_curve_targets
 from sciplot_core.plot_engine.content_store import resolve_provenance_value
+from sciplot_core.plot_document.ftir_stack import FTIR_RULE, FTIR_STACK, ftir_stack_layers
 from sciplot_core.plot_document.schema import PROJECT_FILE_RULES
 from sciplot_core.plot_document.prepared_tts import PREPARED_TTS_RULE
 from sciplot_core.plot_document.stress_relaxation import RULE as RELAXATION
@@ -17,6 +18,7 @@ from .context import repository_scope
 from .errors import EngineError
 from .project_file import ProjectFileSession
 from .project_file_frequency_trace import frequency_trace_targets, read_frequency_trace
+from .project_file_ftir_stack import checked_ftir_stack_curve, sealed_stack_display
 from .project_file_relaxation_evidence import (
     read_stress_relaxation_report as read_stress_relaxation_report, relaxation_curve_trace,
 )
@@ -141,14 +143,27 @@ def curve_trace_targets(document: dict[str, Any]) -> dict[str, Any]:
     if rule not in (*PROJECT_FILE_RULES, PREPARED_TTS_RULE, RELAXATION):
         return {}
     spec = figure_spec(document)
+    if _has_ftir_stack(rule, spec):
+        return ftir_stack_trace_targets(document, spec)
     targets = {layer["id"]: {"role": layer["role"], "label": layer["label"]}
                for view in spec["views"] for layer in view["layers"]
                if {"x", "y"} <= layer["mappings"].keys()}
     return {**targets, **frequency_trace_targets(document, spec)}
 
 
+def _has_ftir_stack(rule: str | None, spec: dict[str, Any]) -> bool:
+    return rule == FTIR_RULE and any(view.get("display_stack") == FTIR_STACK for view in spec["views"])
+
+
+def ftir_stack_trace_targets(document: dict[str, Any], spec: dict[str, Any]) -> dict[str, Any]:
+    return {identity: {"role": layer["role"], "label": layer["label"], "display_stack": FTIR_STACK,
+                       "sample": document["scientific"]["mappings"][identity]["sample"]}
+            for identity, layer in ftir_stack_layers(document, spec).items()}
+
+
 def read_curve_trace(session: ProjectFileSession, owner: AttachedProjectRepository, document: dict[str, Any],
-                     selector: dict[str, Any], *, all_points: bool = False, _paired: _PairContent | None = None) -> dict[str, Any]:
+                     selector: dict[str, Any], *, all_points: bool = False, _paired: _PairContent | None = None,
+                     _stack: dict[str, Any] | None = None) -> dict[str, Any]:
     rule = document["scientific"]["provenance"]["managed"].get("rule_id")
     if rule == RELAXATION:
         return relaxation_curve_trace(session, owner, document, selector, all_points=all_points)
@@ -163,6 +178,9 @@ def read_curve_trace(session: ProjectFileSession, owner: AttachedProjectReposito
                           layer_ids=list(layers))
     layer = layers[layer_id]
     measured_dma = rule == DMA_TEMPERATURE_RULE_ID
+    measured_ftir_stack = _has_ftir_stack(rule, spec)
+    if measured_ftir_stack and layer_id not in ftir_stack_layers(document, spec):
+        _unavailable()
     if measured_dma and layer_id not in dma_temperature_curve_targets(document, spec):
         _unavailable()
     if not {"x", "y"} <= layer["mappings"].keys():
@@ -177,9 +195,20 @@ def read_curve_trace(session: ProjectFileSession, owner: AttachedProjectReposito
             prepared = resolve_provenance_value(root, document, "prepared_tts_trace")
             coordinates, point, count, extra = _prepared_coordinates(document, datasets, layer_id, prepared[layer_id])
     else:
-        axes = sealed_pair_coordinates(owner, document, layer, _content=_paired)
+        content = _paired
+        if measured_ftir_stack and content is None:
+            content = _sealed_pair_content(owner, document)
+        axes = sealed_pair_coordinates(owner, document, layer, _content=content)
         count = len(axes["x"][2])
         coordinates, extra = {axis: record[0] for axis, record in axes.items()}, {}
+        display = None
+        if measured_ftir_stack and content is not None:
+            retained = _stack if _stack is not None else sealed_stack_display(session, owner, document)
+            projection = checked_ftir_stack_curve(content[1], layer, mapping, coordinates,
+                                                  {axis: record[2] for axis, record in axes.items()}, retained)
+            extra["display_stack"] = {"policy": projection["stack"], "mark_id": projection["mark_id"],
+                                      "units": projection["units"]}
+            display = projection["curve"]
         if measured_dma:
             x, y = (coordinates[axis]["original"] for axis in ("x", "y"))
             if (any(x[key] != y[key] for key in ("source_id", "sha256", "table_selection", "row_start", "row_end"))
@@ -190,6 +219,8 @@ def read_curve_trace(session: ProjectFileSession, owner: AttachedProjectReposito
 
         def point(index: int) -> dict[str, Any]:
             result = sealed_pair_point(axes, index)
+            if display is not None:
+                result["displayed"] = {axis: values[index] for axis, values in display.items()}
             if measured_dma:
                 missing = [axis for axis, original in result["original"].items() if original["value"] is None]
                 if missing:
@@ -218,3 +249,14 @@ def read_dma_selected_traces(session: ProjectFileSession, owner: AttachedProject
     content = _sealed_pair_content(owner, document)
     for layer in layers:
         yield read_curve_trace(session, owner, document, {"target": layer["id"]}, all_points=True, _paired=content)
+
+
+def read_ftir_stack_traces(session: ProjectFileSession, owner: AttachedProjectRepository, document: dict[str, Any],
+                           layers: Sequence[dict[str, Any]], *,
+                           displayed: dict[str, Any] | None = None) -> Iterator[dict[str, Any]]:
+    """One exact measured/display observation per selected line, in figure order."""
+    content = _sealed_pair_content(owner, document)
+    retained = displayed if displayed is not None else sealed_stack_display(session, owner, document)
+    for layer in layers:
+        yield read_curve_trace(session, owner, document, {"target": layer["id"]}, all_points=True,
+                               _paired=content, _stack=retained)

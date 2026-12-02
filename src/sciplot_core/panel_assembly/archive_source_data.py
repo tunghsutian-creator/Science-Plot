@@ -12,6 +12,7 @@ from sciplot_core.dma_temperature_contract import dma_temperature_curve_targets
 from sciplot_core.delivery.install import install_new_delivery
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.foundation.research_destination import require_data_destination
+from sciplot_core.plot_document.ftir_stack import ftir_stack_layers
 from sciplot_core.plot_engine.content_store import resolve_provenance_value
 from sciplot_core.plot_ir.figure_document import figure_spec
 from sciplot_core.project_lifecycle.context import repository_scope
@@ -20,8 +21,11 @@ from sciplot_core.project_lifecycle.project_file_curve_trace import read_curve_t
 from sciplot_core.project_lifecycle.project_file_frequency_trace import frequency_proof_check
 
 from .errors import AssemblyError
+from .archive_curve_rows import _curve_rows, _interpolated_rows
 from .archive_replicate_rows import _replicate_rows as _replicate_rows, figure_replicate_rows
-from .archive_selected_rows import flexural_source_role, frequency_source_metric, replicate_source_targets, selected_figure_evidence
+from .archive_selected_rows import (
+    figure_ftir_rows, flexural_source_role, frequency_source_metric, replicate_source_targets, selected_figure_evidence,
+)
 from sciplot_core.plot_document.replicates import RULE as REPLICATES, VALUES_RULE
 from sciplot_core.plot_document.stress_relaxation import EVIDENCE as RELAXATION_EVIDENCE, RULE as RELAXATION
 
@@ -31,78 +35,14 @@ FIELDS = ("project_id page_id page_revision pdf_sha256 panel_id panel_label plot
           "operation citation_doi notes mark_id display_point_index").split()
 
 
-def _curve_rows(trace: dict[str, Any], stack: dict[str, Any] | None, interpolated: bool) -> Iterator[dict[str, Any]]:
-    tts = trace.get("prepared_tts")
-    if tts:
-        yield {"record": "supplied_plan", "quantity": tts["role"], "source_sha256": tts["plan"]["sha256"],
-               "sample": trace["sample"], "condition": tts.get("declared_temperature_C"),
-               "notes": ("Excluded observations declared in the plan." if "excluded_points" in tts
-                         else "Exclusion decisions not recorded.")}
-        for item in tts.get("excluded_points", ()):
-            for axis, coordinate in trace["coordinates"].items():
-                raw = coordinate["original"]
-                yield {"record": "excluded", "quantity": axis, "sample": trace["sample"],
-                       "raw_value": item[axis], "raw_unit": raw["unit"], "row_0": item["row_index"],
-                       "sheet": raw["table_selection"]["sheet"], "column_0": raw["column_index"],
-                       "source_sha256": raw["sha256"], "source_label": raw["column_label"],
-                       "notes": item["reason"]}
-    relaxation = trace.get("stress_relaxation")
-    if relaxation is not None:
-        from .archive_relaxation_rows import relaxation_rows
-
-        yield from relaxation_rows(trace, relaxation)
-        return
-    for point in trace["points"]:
-        common = {"point_index": point["point_index"], "sample": trace["sample"]}
-        for axis, origin in trace["coordinates"].items():
-            raw, mapped = origin["original"], origin["mapped"]
-            value = point["original"][axis]
-            mapped_value = point["mapped"][axis]
-            plotted_value = mapped_value if stack is None else stack["curve"][axis][point["point_index"]]
-            notes = []
-            if value["value"] is None:
-                notes.append("Missing source value.")
-            if stack is not None and axis == "y":
-                notes.append("Display-only baseline and vertical offset; mapped_value retains the scientific response.")
-            if interpolated:
-                notes.append("Scientific point; interpolated line coordinates are listed separately.")
-            yield {**common, "record": "coordinate", "quantity": axis, "source_sha256": raw["sha256"],
-                   "sheet": raw["table_selection"]["sheet"], "row_0": value["row_index"],
-                   "column_0": raw["column_index"], "source_label": raw["column_label"],
-                   "raw_value": value["value"], "raw_unit": raw["unit"],
-                   "mapped_value": mapped_value, "mapped_unit": mapped["unit"],
-                   **({} if interpolated else {"plotted_value": plotted_value, "plotted_unit": mapped["unit"]}),
-                   "display_policy": stack["stack"] if stack is not None else "pchip" if interpolated else None,
-                   "operation": json.dumps(mapped["transforms"], ensure_ascii=False),
-                   "notes": " ".join(notes)}
-        if point.get("temperature_C") is not None:
-            yield {**common, "record": "acquisition_condition", "quantity": "temperature",
-                   "raw_value": point["temperature_C"], "raw_unit": "°C"}
-        if "supplied_y_error" in point:
-            yield {**common, "record": "supplied_uncertainty", "quantity": "y_error",
-                   "plotted_value": point["supplied_y_error"], "plotted_unit": trace["coordinates"]["y"]["mapped"]["unit"],
-                   "notes": "Supplied symmetric uncertainty; not inferred to be SD."}
-
-
-def _interpolated_rows(context: dict[str, Any], projection: dict[str, Any]) -> Iterator[dict[str, Any]]:
-    settings = projection["interpolation"]
-    operation = json.dumps(settings, ensure_ascii=False)
-    common = {**context, "record": "display_coordinate", "mark_id": projection["mark_id"],
-              "display_policy": settings["method"], "operation": operation}
-    curve = projection["curve"]
-    for index, point in enumerate(zip(curve["x"], curve["y"], strict=True)):
-        gap = None in point
-        for axis, value in zip(("x", "y"), point, strict=True):
-            yield {**common, "quantity": axis, "display_point_index": index, "plotted_value": value,
-                   "plotted_unit": projection["units"][axis],
-                   "notes": "Display gap; not an observation." if gap else "Display coordinate; not an observation."}
-
-
 def _figure_rows(session: Any, owner: Any, document: dict[str, Any], display_curves: dict[str, Any]) -> Iterator[dict[str, Any]]:
     spec = figure_spec(document)
     layers = [layer for view in spec["views"] for layer in view["layers"] if layer.get("visible", True)]
     if not layers:
         yield {"record": "no_visible_layers"}
+        return
+    if ftir_stack_layers(document, spec):
+        yield from figure_ftir_rows(session, owner, document, layers, displayed=display_curves)
         return
     if document["scientific"]["provenance"]["managed"].get("rule_id") == RELAXATION:
         from sciplot_core.project_lifecycle.project_file_relaxation_evidence import (
@@ -219,7 +159,7 @@ def supports_figure_source_data(document: dict[str, Any]) -> bool:
     known = rule in {"dsc_curve", "ftir_spectrum"} or rule == RELAXATION and RELAXATION_EVIDENCE in provenance
     frequency = len(views) == 1 and frequency_source_metric(document, spec, layers) is not None
     if (flexural_source_role(document, spec, layers) or replicate_source_targets(document, spec)
-            or dma_temperature_curve_targets(document, spec)):
+            or dma_temperature_curve_targets(document, spec) or ftir_stack_layers(document, spec)):
         return True
     return ((known or frequency) and bool(layers) and all("display_stack" not in view for view in views)
             and all(layer["role"] == "measurement" and layer["marks"] and all(

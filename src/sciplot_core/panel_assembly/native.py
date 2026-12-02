@@ -232,28 +232,6 @@ def reflow_managed(source: dict[str, Any], output: Path, width_mm: float, height
     return _reflow_managed_head(root, head, output, width_mm, height_mm)
 
 
-def _capture_display_curves(ir: dict[str, Any], result: dict[str, Any]) -> None:
-    """Select already-audited display arrays; never generate new geometry."""
-    if not (curves := ir.get("display_curves")):
-        return
-    for view in ir["views"]:
-        for layer in view["layers"]:
-            if not layer.get("visible", True):
-                continue
-            for mark in layer["marks"]:
-                if mark["id"] not in curves:
-                    continue
-                projection = curves[mark["id"]]
-                columns = ir["datasets"][projection["source_dataset_id"]]["columns"]
-                result.setdefault(layer["id"], []).append({
-                    "mark_id": mark["id"],
-                    "stack": view.get("display_stack"),
-                    "interpolation": mark.get("interpolation"),
-                    "curve": projection["curve"],
-                    "units": {axis: columns[projection[axis + "_column"]]["unit"] for axis in ("x", "y")},
-                })
-
-
 def _reflow_managed_head(root: Path, head: dict[str, Any], output: Path,
                          width_mm: float, height_mm: float, *, pdf_only: bool = False,
                          display_curves: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -263,6 +241,7 @@ def _reflow_managed_head(root: Path, head: dict[str, Any], output: Path,
     from sciplot_core.plot_engine.content_store import resolve_document_content
     from sciplot_core.plot_engine.managed_state import resolved_ir
     from sciplot_core.plot_ir import compile_document
+    from sciplot_core.plot_ir.display_projection import capture_display_curves
     from sciplot_core.plot_ir.figure_document import figure_spec, is_figure, store_spec
 
     document = head["document"]
@@ -288,7 +267,7 @@ def _reflow_managed_head(root: Path, head: dict[str, Any], output: Path,
         if pdf_only:
             rendered = compiler.render_panel_pdf(reflowed_ir, output / "panel.pdf")
             if display_curves is not None:
-                _capture_display_curves(reflowed_ir, display_curves)
+                capture_display_curves(reflowed_ir, display_curves)
             return {"status": "passed", "authority": "managed_document",
                     "scientific_hash": rendered["scientific_hash"], "source_ir_hash": original_ir["ir_hash"],
                     "reflowed_ir_hash": rendered["ir_hash"], "scientific_audit": rendered["scientific_audit"],
