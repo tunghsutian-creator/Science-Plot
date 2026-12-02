@@ -178,6 +178,8 @@ def _project_file_handoff(service: "ManagedPlotApplication", path: Path, request
             source_data = partial(write_figure_source_data, session=session, owner=owner, document=document)
 
         def read_plotted_data():
+            if request["formats"] != ["plotted_csv"]:
+                return None  # The same audited physical publication already seals the plotted IR.
             from sciplot_core.plot_engine.managed_delivery_data import capture_archived_plot_data
 
             return capture_archived_plot_data(session, owner, document, service.backend)
