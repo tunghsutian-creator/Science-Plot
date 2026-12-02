@@ -62,11 +62,7 @@ AI 配置或密钥，也不会自动上传。原始实验文件仅在你明确�
 .venv/bin/python -m distribution.macos.release --app .tmp_verify/beta/build/SciPlot.app --out .tmp_verify/beta/candidate
 ```
 
-候选命令在搬移后的独立副本生成欢迎页，执行环境检查与完整的无界面原生 runtime smoke，
-并由官方 MCP SDK 使用欢迎页生成的 daily 配置发现工具、读取任务能力。定向首图测试还会用
-欢迎页的同一份合成 CSV 走完选列、只存一个 `.sciplot` 并重开同一张图，再单独验证所选 PDF 导出。它不调用模型，也不替代真实 AI
-客户端完成首图和续编。随后创建 ZIP、解压并逐文件校验，
-生成 `SHA256SUMS` 和 `release.json`。
+候选命令在搬移后的独立副本生成欢迎页，检查环境并运行完整的无界面原生 smoke。发行候选还必须通过一次由官方 Daily MCP SDK 驱动的合成首图：确认原始列、预览并保存一次，重启 MCP 与绘图引擎后恢复同一保存回执，从已移动的 `.sciplot` 在原始文件路径不可用时导出当前版本与历史版本的矢量 PDF、300 dpi TIFF 及所选原始数据。通过后才创建 ZIP，解压比对并生成 `SHA256SUMS` 和 `release.json`。该流程不调用模型，不代表 Finder 实操或独立用户验收。
 所有输出目录必须是新目录；失败时保留报告及日志。`public_distribution_ready` 只报告技术发行
 检查，不代替独立安装、真人试用或实际客户端验收。
 
