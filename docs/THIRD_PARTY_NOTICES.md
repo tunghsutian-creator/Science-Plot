@@ -31,10 +31,11 @@ and in the packaged `task_review_assets/tavotto-LICENSE.txt` used by the offline
 review page's license notice. The [source inventory and modification record](../third_party/tavotto-ui/README.md)
 identify exact upstream ranges, local destinations and hashes.
 
-The review adaptation covers selected colors, radii, shadows and a system-font
-stack. The earlier React live editor and its components were retired; their
-attribution is kept in the source inventory above. No Tavotto renderer,
-document model, execution, export, telemetry, logos or icons are incorporated.
+The offline review adaptation covers selected colors, radii, shadows and a
+system-font stack. The retired React editor is not part of current packages.
+The linked source inventory records its historical attribution and archived
+source locations. No Tavotto renderer, document model, execution, export,
+telemetry, logos or icons are incorporated.
 Veusz remains the production renderer.
 
 Existing files retain their respective licenses; importing this subset does not

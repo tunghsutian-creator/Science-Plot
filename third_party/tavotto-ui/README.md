@@ -1,8 +1,9 @@
 # Tavotto UI source attribution
 
-SciPlot's review workspace and live native editor adapt a bounded set of UI
-components and design tokens from [Tavotto](https://github.com/Tavotto/Tavotto). This is an independently
-modified SciPlot interface, not an official Tavotto release or an endorsement.
+SciPlot's offline review workspace adapts selected design tokens from
+[Tavotto](https://github.com/Tavotto/Tavotto). The retired React editor's
+component attribution is recorded separately below. These are independently
+modified SciPlot interfaces, not official Tavotto releases or endorsements.
 
 - Upstream commit: `4cf5b8c658b06dbd6e1fc8a569fee85ef5d62186`.
 - Original file: [`web/src/index.css`](https://github.com/Tavotto/Tavotto/blob/4cf5b8c658b06dbd6e1fc8a569fee85ef5d62186/web/src/index.css).
@@ -35,11 +36,11 @@ behavior are SciPlot-specific. This section describes its CSS subset only.
 
 ## Historical live-editor UI component subset
 
-The removed React editor previously shipped these excerpts under
-`web/editor/src/vendor/tavotto/`, with source/license headers. The list is
-retained as attribution for historical distributions, not a current build
-instruction. Upstream paths are relative to `web/src/` at the pinned commit.
-SciPlot modified these files on 2026-09-20.
+The retired React editor previously shipped these excerpts with source and
+license headers. The manifest (`web/editor/package.json`) and excerpts
+(`web/editor/src/vendor/tavotto/`) are historical paths in Git tree `4cea3b89`.
+The editor was removed in `59734e5a`. Upstream paths are relative to `web/src/`
+at the pinned Tavotto commit. SciPlot modified these files on 2026-09-20.
 
 | Upstream file and lines | Local vendor file | Modifications |
 | --- | --- | --- |
