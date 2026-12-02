@@ -1,6 +1,5 @@
 """The staged ordered paper and direct export consume the same sparse source data."""
 
-from collections import Counter
 from contextlib import closing
 import csv
 import json
@@ -13,7 +12,7 @@ import pytest
 
 from sciplot_core.cli import main
 from sciplot_core.foundation.file_hashing import file_sha256
-from sciplot_core.plot_backends.managed import ManagedVeuszCompiler
+from sciplot_core.native_process import PersistentWorker
 from sciplot_core.plot_engine.service import PlotService
 
 from test_frequency_selected_handoff import frequency_contributor_originals
@@ -61,15 +60,14 @@ def _parity(tmp_path, capfd, monkeypatch, archive, *, figures, forbidden, source
     baseline = file_sha256(archive), archive.stat().st_ino
     output, state = tmp_path / "Paper", tmp_path / "Checkpoint"
     items = []
-    counts = Counter()
-    for method in ("compile_ir", "export_ir"):
-        actual = getattr(ManagedVeuszCompiler, method)
+    commands = []
+    actual = PersistentWorker.run
 
-        def record(self, *args, _method=method, _actual=actual, **kwargs):
-            counts[_method] += 1
-            return _actual(self, *args, **kwargs)
+    def record(worker, command, **kwargs):
+        commands.append(command[3])
+        return actual(worker, command, **kwargs)
 
-        monkeypatch.setattr(ManagedVeuszCompiler, method, record)
+    monkeypatch.setattr(PersistentWorker, "run", record)
     with closing(PlotService()) as service:
         exacts = [service.open(archive, plot) for plot in figures]
     for index, exact in enumerate(exacts, 1):
@@ -81,11 +79,11 @@ def _parity(tmp_path, capfd, monkeypatch, archive, *, figures, forbidden, source
     rejected = _cli(capfd, "task", "paper", "start", "--request", _json_file(tmp_path, "source-only", missing_pdf),
                     "--paper-dir", state, code=1)
     assert rejected["reason_code"] == "invalid_paper_request"
-    assert not output.exists() and not state.exists() and not counts
+    assert not output.exists() and not state.exists() and not commands
 
     result = _cli(capfd, "task", "paper", "start", "--request", _json_file(tmp_path, "request", request), "--paper-dir", state)
     assert result["ready_to_use"] and result["status"] == "complete", result
-    assert counts == {"compile_ir": len(figures), "export_ir": len(figures)}
+    assert commands == ["compile-plot-ir", "export-document"] * len(figures)
     assert {path.name for path in output.iterdir()} == {
         f"{index:03d}_F{index}{suffix}" for index in range(1, len(figures) + 1)
         for suffix in (".pdf", "_300dpi.tiff", "_Source Data.csv")}
@@ -95,11 +93,11 @@ def _parity(tmp_path, capfd, monkeypatch, archive, *, figures, forbidden, source
         assert [entry["format"] for entry in item["exports"]] == items[index]["formats"]
         direct = tmp_path / f"Direct{index}"
         token = _json_file(tmp_path, f"token{index}", exact["revision_token"])
-        counts.clear()
+        commands.clear()
         selected = _cli(capfd, "plot", "export", archive, "--direct", "--output-dir", direct, "--plot-id", exact["plot_id"],
                         "--project-id", exact["project_id"], "--revision", exact["revision"], "--revision-token", token,
                         "--tiff", "--source-data")
-        assert counts == {"compile_ir": 1, "export_ir": 1}
+        assert commands == ["compile-plot-ir", "export-document"]
         rows, visual, raw = _publication(selected, exact, direct)
         paired, paired_visual, paired_raw = _publication(item, exact, output)
         assert paired == rows and paired_visual == visual
@@ -180,7 +178,7 @@ def test_ordered_paper_does_not_promote_ordinary_xy_to_sparse_source_data(tmp_pa
     def unexpected(*args, **kwargs):
         pytest.fail("Unsupported original data must be refused before native preparation.")
 
-    monkeypatch.setattr(ManagedVeuszCompiler, "compile_ir", unexpected)
+    monkeypatch.setattr(PersistentWorker, "run", unexpected)
     output = tmp_path / "Ordinary paper"
     request = {"version": 1, "title": "Not an original-rows delivery", "out": str(output),
                "project_file": str(archive), "expected_project_id": saved["project_id"],
