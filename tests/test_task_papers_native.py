@@ -915,6 +915,7 @@ def test_archive_paper_mixed_editable_snapshot_recovers_after_install_and_reopen
         vsz = next(part for part in item["exports"] if part["format"] == "editable_vsz")
         file = relocated / vsz["relative_path"]
         assert file_sha256(file) == vsz["sha256"]
+        assert b"AddImportPath(" not in file.read_bytes() and str(tmp_path).encode() not in file.read_bytes()
         with loaded_native_document(file) as doc:
             assert _state(doc) == item["native_state_sha256"]
             assert all(dataset.linked is None for dataset in doc.data.values())

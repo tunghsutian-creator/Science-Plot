@@ -40,7 +40,7 @@ def _state(document: Any) -> str:
 
 
 def save_portable_copy(source: Path, target: Path, *, imports: Path,
-                       expected_sha256: str | None = None) -> dict[str, Any]:
+                       expected_sha256: str | None = None, independent: bool = False) -> dict[str, Any]:
     source, target, imports = canonical_path(source), canonical_path(target), canonical_path(imports)
     original = stable_file_snapshot(source, label="paper selected VSZ", expected_sha256=expected_sha256)
     if target.exists() or imports.exists():
@@ -62,7 +62,18 @@ def save_portable_copy(source: Path, target: Path, *, imports: Path,
             _assert_snapshot_current(snapshot, label="paper linked native source", expected_sha256=snapshot["sha256"])
             imported.append({"source": str(path), "sha256": snapshot["sha256"],
                              "relative_path": str(destination.relative_to(target.parent.parent))})
-        saved = atomic_save_veusz_document(document, target)
+        if independent and not linked_files:
+            from veusz import setting
+
+            add_import_paths = setting.settingdb["docfile_addimportpaths"]
+            try:
+                # An embedded snapshot has no use for its private scratch path.
+                setting.settingdb["docfile_addimportpaths"] = False
+                saved = atomic_save_veusz_document(document, target)
+            finally:
+                setting.settingdb["docfile_addimportpaths"] = add_import_paths
+        else:
+            saved = atomic_save_veusz_document(document, target)
         if saved["ready_for_export"] is not True:
             raise ValueError("Portable VSZ did not securely reopen.")
     with loaded_native_document(target) as reopened:
@@ -103,12 +114,14 @@ def main(argv: list[str] | None = None) -> int:
     save.add_argument("source", type=Path)
     save.add_argument("target", type=Path)
     save.add_argument("--imports", type=Path, required=True)
+    save.add_argument("--independent", action="store_true")
     inspect = actions.add_parser("inspect")
     inspect.add_argument("source", type=Path)
     for action in (save, inspect):
         action.add_argument("--expected-sha256")
     args = parser.parse_args(argv)
-    result = (save_portable_copy(args.source, args.target, imports=args.imports, expected_sha256=args.expected_sha256)
+    result = (save_portable_copy(args.source, args.target, imports=args.imports, expected_sha256=args.expected_sha256,
+                                 independent=args.independent)
               if args.action == "save" else inspect_linked_sources(args.source, expected_sha256=args.expected_sha256))
     print(json.dumps(result, ensure_ascii=False))
     return 0

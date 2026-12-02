@@ -58,12 +58,12 @@ def _require_file(path: Path, expected: str) -> None:
 
 def capture_native(
     source: Path, target: Path, imports: Path, *, original_sha256: str,
-    selected_imports: Mapping[str, str],
+    selected_imports: Mapping[str, str], independent: bool = False,
 ) -> dict[str, Any]:
     """Native Save the exact signed document and admit only selected import bytes."""
     try:
         result = _native("save", str(source), str(target), "--imports", str(imports),
-                         "--expected-sha256", original_sha256)
+                         "--expected-sha256", original_sha256, *(("--independent",) if independent else ()))
     except NativeSnapshotError:
         # Distinguish original drift from a worker failure. On success the
         # child already checked the source before its native open.
@@ -168,7 +168,7 @@ def stage_standalone_native(source: Path, target: Path, scratch: Path, *, origin
     """Stage only the saved VSZ in its own directory and reopen it there."""
     saved = scratch / target.name
     portable = capture_native(source, saved, scratch / "imports",
-                              original_sha256=original_sha256, selected_imports={})
+                              original_sha256=original_sha256, selected_imports={}, independent=True)
     expected = portable["portable_sha256"]
     copy_sealed_file(saved, target, expected)
     _verify_relocated_native(target.parent, target.name, portable, {target.name: expected})
