@@ -116,7 +116,10 @@ def test_saved_page_qt_fork_then_exact_preview_and_delivery(manuscript, tmp_path
         editor.reload(selected=page_id)
         assert not actions.saved.isChecked() and not actions.preview.isEnabled() and not actions.export.isEnabled()
         stale = archive.read_bytes(), archive.stat().st_ino
-        click(actions.saved)
+        assert actions.saved.isEnabled(), editor.page["source_issues"]
+        QtTest.QTest.mouseClick(actions.saved, QtCore.Qt.MouseButton.LeftButton,
+                               pos=QtCore.QPoint(8, actions.saved.height() // 2))
+        assert actions.saved.isChecked()
         assert actions.preview.isEnabled() and actions.export.isEnabled()
         click(actions.preview)
         assert actions.view.currentIndex() == 1 and not actions.image.pixmap().isNull(), editor.status.text()
