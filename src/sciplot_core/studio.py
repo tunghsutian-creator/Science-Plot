@@ -59,7 +59,6 @@ from sciplot_core.studio_render.table_io import (
 )
 from sciplot_core.studio_render.categorical_values import (
     _deterministic_category_positions as _deterministic_category_positions,
-    _veusz_axis_label as _veusz_axis_label,
 )
 from sciplot_core.studio_core.qt_compat import (
     _ensure_veusz_loader_compat as _ensure_veusz_loader_compat,

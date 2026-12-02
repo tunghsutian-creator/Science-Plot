@@ -29,9 +29,9 @@ from sciplot_core.studio import (
     _impact_condition_figure_queue,
     _impact_point_line_series_from_source,
     _read_studio_figure_set,
-    _veusz_axis_label,
     prepare_studio_document,
 )
+from sciplot_core.studio_render.categorical_values import _veusz_axis_label
 from sciplot_core import workflow
 from sciplot_core.workflow import impact_bundle
 from sciplot_core.workflow.impact_bundle import (

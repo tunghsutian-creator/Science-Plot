@@ -8,7 +8,7 @@ from sciplot_core.materials_rules import (
     scientific_unit_expression_contract,
     unit_solidus_violations,
 )
-from sciplot_core.studio import _veusz_axis_label
+from sciplot_core.studio_render.categorical_values import _veusz_axis_label
 from sciplot_core.style_contract import audit_style_template_contract
 
 
