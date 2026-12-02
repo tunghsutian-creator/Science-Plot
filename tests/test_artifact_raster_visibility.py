@@ -294,3 +294,44 @@ def test_public_artifact_qa_fails_missing_or_unrelated_requested_tiff(tmp_path, 
     status, historical = observe()
     assert status == 0 and historical["format_pairing"]["passed"]
     assert source.read_bytes() == original
+
+
+def test_bound_native_semantic_inventory_distinguishes_scientific_unit_case(tmp_path):
+    native = tmp_path / "intended.vsz"
+    native.write_text(
+        "Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+        "Add('graph', name='graph1', autoadd=False)\nTo('graph1')\n"
+        "Add('axis', name='x', autoadd=False)\nTo('x')\n"
+        "Set('label', 'Storage modulus (MPa)')\nTo('..')\n"
+        "Add('axis', name='y', autoadd=False)\nTo('y')\n"
+        "Set('label', 'Heat flow (W g^{-1})')\nTo('/')\n",
+        encoding="utf-8",
+    )
+    target = tmp_path / "intended.pdf"
+    intent = tmp_path / "publication_intent.json"
+    intent.write_text(json.dumps({"exact_labels": ["Series (Control)", "Storage modulus (MPa)"]}))
+
+    def inspect(unit):
+        with fitz.open() as document:
+            page = document.new_page(width=190, height=110)
+            page.insert_text((10, 30), f"storage MODULUS ({unit})", fontsize=8)
+            page.insert_text((10, 50), "HEAT Flow (W g-1)", fontsize=8)
+            page.insert_text((10, 70), "SERIES (control)", fontsize=8)
+            document.save(target)
+        receipt = {"format": "pdf", "figure_id": "intended", "path": str(target),
+                   "sha256": sha256(target.read_bytes()).hexdigest(), "document": str(native),
+                   "document_sha256": sha256(native.read_bytes()).hexdigest()}
+        (tmp_path / "manifest.json").write_text(json.dumps({"result": {"exports": [receipt]}}))
+        result = run_qa(tmp_path, publication_profile="sciplot_single_panel_v1", veusz_documents=[native])
+        assert "veusz_document_audit_error" not in result["publication"]
+        return next(item for item in result["publication"]["checks"] if item["id"] == "semantic_label_inventory")
+
+    wrong = inspect("mPa")
+    assert wrong["status"] == "failed" and wrong["severity"] == "error"
+    assert {item["source"].split(":")[0] for item in wrong["actual"]["missing"]} == {
+        "current_vsz", "publication_intent.exact_labels[1]",
+    }
+    assert {item["text"] for item in wrong["actual"]["matched"]} == {"Heat flow (W g^{-1})", "Series (Control)"}
+    target.unlink()
+    correct = inspect("MPa")
+    assert correct["status"] == "passed" and correct["actual"]["coverage_complete"]

@@ -10510,7 +10510,8 @@
       "tests/test_performance_metadata_boundaries.py::test_original_duplicate_measurement_headers_are_visible_before_dataframe_mangling[xlsx]",
       "tests/test_artifact_raster_visibility.py::test_public_artifact_qa_fails_missing_or_unrelated_requested_tiff",
       "tests/test_plot_engine_native.py::test_native_work_counter_separates_cold_starts_from_reused_requests",
-      "tests/test_verification_evidence.py::test_failed_evidence_write_keeps_original_and_allows_retry"
+      "tests/test_verification_evidence.py::test_failed_evidence_write_keeps_original_and_allows_retry",
+      "tests/test_artifact_raster_visibility.py::test_bound_native_semantic_inventory_distinguishes_scientific_unit_case"
     ],
     "private": [
       "tests/test_delivery_recovery_native.py::test_visible_native_style_recovery_then_normal_project_delivery",
@@ -20801,7 +20802,8 @@
       "tests/test_performance_metadata_boundaries.py::test_original_duplicate_measurement_headers_are_visible_before_dataframe_mangling[xlsx]",
       "tests/test_artifact_raster_visibility.py::test_public_artifact_qa_fails_missing_or_unrelated_requested_tiff",
       "tests/test_plot_engine_native.py::test_native_work_counter_separates_cold_starts_from_reused_requests",
-      "tests/test_verification_evidence.py::test_failed_evidence_write_keeps_original_and_allows_retry"
+      "tests/test_verification_evidence.py::test_failed_evidence_write_keeps_original_and_allows_retry",
+      "tests/test_artifact_raster_visibility.py::test_bound_native_semantic_inventory_distinguishes_scientific_unit_case"
     ],
     "comprehensive": [
       "tests/test_annotation_operations_native.py::test_initial_crop_can_be_reviewed_and_exported_without_regeneration",

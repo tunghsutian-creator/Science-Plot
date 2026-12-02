@@ -8,6 +8,8 @@ import re
 import unicodedata
 from typing import Any
 
+from sciplot_core.materials_rules.unit_formatting import looks_like_unit_expression
+
 
 _VEUSZ_SYMBOLS = {
     "alpha": "α",
@@ -28,9 +30,10 @@ _VEUSZ_SYMBOLS = {
 
 
 _SUPERSCRIPT_TRANSLATION = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻", "0123456789+-")
+_BRACKET_CONTENTS = re.compile(r"\(([^()]+)\)|\[([^\[\]]+)\]")
 
 
-def _plain_veusz_label(value: object) -> str:
+def _plain_veusz_label(value: object, *, keep_unit_exponents: bool = False) -> str:
     text = str(value or "")
     wrapper = re.compile(r"\\(?:italic|textit|emph|bold|textbf|underline)\{([^{}]*)\}")
     while wrapper.search(text):
@@ -41,18 +44,47 @@ def _plain_veusz_label(value: object) -> str:
     # extraction returns the rendered character, so compare against that
     # rendered form instead of treating the escape slash as label content.
     text = re.sub(r"\\([\[\]_{}^\\])", r"\1", text)
-    text = re.sub(r"\^\{([^{}]*)\}", r"\1", text)
+    text = re.sub(r"\^\{([^{}]*)\}", r"^\1" if keep_unit_exponents else r"\1", text)
     text = re.sub(r"_\{([^{}]*)\}", r"\1", text)
     text = text.replace("{", "").replace("}", "")
     return text
 
 
-def _normalized_label(value: object) -> str:
+def _normalized_label(value: object, *, preserve_case: bool = False) -> str:
     text = unicodedata.normalize("NFKC", _plain_veusz_label(value)).translate(
         _SUPERSCRIPT_TRANSLATION
     )
-    text = text.casefold().replace("−", "-").replace("–", "-").replace("’", "′")
+    text = text.replace("−", "-").replace("–", "-").replace("’", "′")
+    if not preserve_case:
+        text = text.casefold()
     return "".join(character for character in text if not character.isspace())
+
+
+def _unit_qualifiers(value: str) -> tuple[tuple[int, str], ...]:
+    """Preserve unit case without treating ordinary prose as a quantity."""
+    text = _plain_veusz_label(value, keep_unit_exponents=True)
+    return tuple(
+        (index, _normalized_label(unit, preserve_case=True).replace("^", ""))
+        for index, match in enumerate(_BRACKET_CONTENTS.finditer(text))
+        if looks_like_unit_expression(unit := match[1] or match[2])
+    )
+
+
+def _matching_units(value: str, required: tuple[tuple[int, str], ...]) -> bool:
+    if not required:
+        return True
+    observed = [match[1] or match[2] for match in _BRACKET_CONTENTS.finditer(_plain_veusz_label(value))]
+    return all(
+        index < len(observed) and _normalized_label(observed[index], preserve_case=True).replace("^", "") == unit
+        for index, unit in required
+    )
+
+
+def _observed_labels(lines: list[str]) -> dict[str, list[str]]:
+    grouped: dict[str, list[str]] = {}
+    for line in lines:
+        grouped.setdefault(_normalized_label(line), []).append(line)
+    return grouped
 
 
 def _flatten_label_values(value: object, *, source: str) -> list[dict[str, str]]:
@@ -111,25 +143,25 @@ def _semantic_label_report(
     documents = [item for item in (audit or {}).get("documents", []) if isinstance(item, dict)]
     owned = _verified_single_page_exports(documents, pdfs, exports)
     observed_owned = {
-        pdf["path"]: {_normalized_label(line)
-                      for line in pdf["text_objects"]["plain_text_by_page"][0].get("visible_lines", [])}
+        pdf["path"]: _observed_labels(pdf["text_objects"]["plain_text_by_page"][0].get("visible_lines", []))
         for pdf in pdfs if pdf["page_count"] == 1
     }
     observed_lines = [
         line for pdf in pdfs for page in pdf["text_objects"]["plain_text_by_page"]
         for line in page.get("visible_lines", [])
     ]
-    observed_everywhere = {_normalized_label(line) for line in observed_lines}
+    observed_everywhere = _observed_labels(observed_lines)
     expected: list[dict[str, Any]] = []
     matched: list[dict[str, Any]] = []
     missing: list[dict[str, Any]] = []
     unverified: list[dict[str, Any]] = []
-    seen: set[tuple[str | None, str]] = set()
+    seen: set[tuple[str | None, str, tuple[tuple[int, str], ...]]] = set()
 
     def compare(item: dict[str, Any], *, document_path: str | None = None,
-                observed: set[str] | None) -> None:
+                observed: dict[str, list[str]] | None) -> None:
         normalized = _normalized_label(item["text"])
-        identity = document_path, normalized
+        units = _unit_qualifiers(item["text"])
+        identity = document_path, normalized, units
         if not normalized or identity in seen:
             return
         seen.add(identity)
@@ -137,7 +169,7 @@ def _semantic_label_report(
         expected.append(item)
         if observed is None:
             unverified.append(item)
-        elif normalized in observed:
+        elif any(_matching_units(line, units) for line in observed.get(normalized, [])):
             matched.append(item)
         else:
             missing.append(item)
@@ -175,7 +207,7 @@ def _semantic_label_report(
             if label:
                 panel_labels.append(label)
                 compare({"source": f"publication_intent.panels[{index}].panel_label", "text": label},
-                        observed=None if _normalized_label(label) in observed_everywhere else set())
+                        observed=None if _normalized_label(label) in observed_everywhere else {})
     return {
         "available": bool(documents) or bool(intent.get("exact_labels")) or bool(panel_labels),
         "coverage_complete": bool(documents) and bool(expected) and not unverified,
