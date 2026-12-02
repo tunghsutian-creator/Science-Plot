@@ -401,9 +401,13 @@ def test_relocated_semantic_xy_can_save_twice_across_installations(tmp_path):
                "property": "series.display_label", "value": alias}
     request.write_text(json.dumps({**renamed, "mode": "plan"}))
     plan = cli("plot", "intent", target, "--request", request, "--direct")
-    assert plan["before"] == "Selected" and plan["after"] == alias
+    assert plan["status"] == "needs_review" and plan["before"] == "Selected" and plan["after"] == alias
+    assert plan["before_preview"]["sha256"] != plan["preview"]["sha256"]
     assert file_sha256(target) == published
     request.write_text(json.dumps(renamed))
+    assert cli("plot", "intent", target, "--request", request, "--direct", code=1)["reason_code"] == "plot_intent_plan_required"
+    assert file_sha256(target) == published
+    request.write_text(json.dumps(plan["apply_request"]))
     renamed_result = cli("plot", "intent", target, "--request", request, "--direct")
     assert renamed_result["status"] == "saved" and renamed_result["revision"] == 4
     assert renamed_result["scientific_hash"] == current["scientific_hash"]
