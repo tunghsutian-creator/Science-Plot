@@ -385,3 +385,102 @@ def test_confirmed_single_uvvis_mapping_preserves_original_arrays_and_retries_de
         assert source.read_bytes() == raw
     finally:
         service.close()
+
+
+@pytest.mark.comprehensive
+def test_project_create_reuses_the_same_confirmed_raw_mapping_as_task(tmp_path, capsys, monkeypatch):
+    from sciplot_core.foundation.file_hashing import file_sha256
+    from sciplot_core.plot_backends.native_primitives import dataset_name
+    from sciplot_core.studio_core import project_creation
+    from sciplot_core.task_storage import load_task
+    from sciplot_core.veusz_worker.document_edit import loaded_native_document
+
+    source = tmp_path / "UVvis.csv"
+    original = b"Wavelength,Absorbance\nnm,a.u.\nSample A,Sample A\n480,2\n460,3\n460,4\n500,1\n,\n"
+    source.write_bytes(original)
+    source_sha = file_sha256(source)
+    mapping = {"source_sha256": source_sha, "table_selection": {
+        "sheet": None, "header_rows": [0], "unit_row": 1, "sample_row": 2, "data_start_row": 3, "data_end_row": 7,
+    }, "column_mapping": {"x_column": 0, "y_column": 1}}
+    task = tmp_path / "task"
+    request = tmp_path / "task-request.json"
+    request.write_text(json.dumps({
+        "version": 1, "action": "create", "source": str(source), "rule_id": "uvvis_spectrum",
+        "mapping": mapping, "out": str(tmp_path / "task-out"),
+    }))
+
+    def invoke(*args, success=True):
+        result = main([*map(str, args), "--json"])
+        payload = json.loads(capsys.readouterr().out)
+        assert (result == 0) is success, payload
+        return payload
+
+    def forbidden(*_args, **_kwargs):
+        pytest.fail("The verified direct project called a second creation/writer.")
+
+    plan = task / "plan.json"
+    out = tmp_path / "project-out"
+    command = ("project", "create", source, "--expected-plan", plan, "--out", out)
+    service = make_service()
+
+    def interrupted(_request):
+        return {"status": "blocked", "ready_to_use": False, "blocker": {
+            "reason_code": "interrupted", "message": "Synthetic interruption before publishing the saved plot.",
+        }}
+
+    try:
+        with local_managed_actions(service.create, service.describe, service.deliver):
+            task_result = invoke("task", "start", "--request", request, "--task-dir", task)
+        assert task_result["creation_admission"]["route"] == "managed_plot"
+        plan_bytes = plan.read_bytes()
+        monkeypatch.setattr(project_creation, "_prepare_mapped_project", forbidden)
+        with local_managed_actions(service.create, service.describe, interrupted):
+            blocked = invoke(*command, success=False)
+        assert blocked["document_authority"] == "managed_plot" and not out.exists()
+        with local_managed_actions(forbidden, service.describe, service.deliver):
+            created = invoke(*command)
+        assert created["document_authority"] == "managed_plot" and created["studio_run"]["ready_to_use"]
+        assert (created["project_dir"], created["request"]) == (blocked["project_dir"], blocked["request"])
+        journal = Path(created["request"]).parent
+        state = load_task(journal)
+        original_receipt = load_task(task)
+        assert state["initial_request"]["mapping"] == original_receipt["initial_request"]["mapping"] == mapping
+        def measured_binding(receipt):
+            # Each public operation has its own proper journal provenance.
+            return {key: value for key, value in receipt["managed_request"]["data_binding"].items()
+                    if key != "provenance"}
+
+        assert measured_binding(state) == measured_binding(original_receipt)
+        assert measured_binding(state)["data_sources"][0]["sha256"] == source_sha
+        assert plan.read_bytes() == plan_bytes
+        for result_plot in (task_result["plot_objects"][0]["plot"], created["project_dir"]):
+            head = _load_head(Path(result_plot))
+            ir = json.loads(Path(head["binding"]["ir_path"]).read_text())
+            layer, = ir["views"][0]["layers"]
+            assert layer["label"] == "Sample A"
+            assert [scale["unit"] for scale in ir["scales"]] == ["nm", "a.u."]
+            expected = ([480.0, 460.0, 460.0, 500.0], [2.0, 3.0, 4.0, 1.0])
+            xy = coordinates(ir, layer)
+            assert (xy["x"], xy["y"]) == expected
+            with loaded_native_document(Path(head["binding"]["document"])) as native:
+                assert tuple(native.data[dataset_name(layer["dataset_id"], axis)].data.tolist()
+                             for axis in ("x", "y")) == expected
+        published = {file.relative_to(out): file_sha256(file) for file in out.rglob("*") if file.is_file()}
+
+        execution = Path(json.loads(plan_bytes)["data_mapping"]["data_mapping_execution"])
+        proposal = Path(json.loads(execution.read_text())["proposal"])
+        contents = json.loads(proposal.read_text())
+        contents["rationale"] = "New unconfirmed mapping description"
+        proposal.write_text(json.dumps(contents))
+        new_out = tmp_path / "stale-confirmation"
+        with local_managed_actions(forbidden, service.describe, forbidden):
+            # A stale/mutated proposal cannot admit a new plot or fall back to legacy.
+            failed = invoke("project", "create", source, "--expected-plan", plan, "--out", new_out, success=False)
+            assert "mapping" in failed["message"].lower()
+            assert not new_out.exists()
+            # A completed request returns its saved evidence, not a new mapping.
+            assert invoke(*command) == created
+        assert published == {file.relative_to(out): file_sha256(file) for file in out.rglob("*") if file.is_file()}
+        assert source.read_bytes() == original
+    finally:
+        service.close()

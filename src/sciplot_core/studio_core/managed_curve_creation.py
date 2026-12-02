@@ -21,7 +21,7 @@ def create_curve_project(source: Path, plan: dict[str, Any], layout: UserOutputL
     """Run the same source/plan/engine/delivery journal as ordinary Managed tasks."""
     workspace = layout.workspace_root
     journal = workspace / "creation"
-    old = _source_request(source, plan, layout)
+    old = _source_request(source, plan, layout, mapping=_confirmed_uvvis_mapping(source, plan))
     expected = plan["preview_identity"]
     draft = {"kind": "sciplot_task", "version": 1, "task_dir": str(journal), "request": old,
              "source_sha256": expected["source_tree_sha256"],
@@ -57,12 +57,46 @@ def resume_curve_project(source: Path, expected: dict[str, Any], layout: UserOut
         if "project_creation_plan_sha256" not in state:
             return None  # Existing receipts still use full expected-plan validation.
         expected_plan_request(source, expected, rule_id=expected.get("rule_id"), template=expected["template"])
-        return _continue(journal, state, _source_request(source, expected, layout), expected)
+        # The admitted mapping already lives in the sealed Managed journal.
+        # Retry the existing operation, not the preceding column-choice workflow.
+        frozen_mapping = state["initial_request"].get("mapping")
+        return _continue(journal, state, _source_request(source, expected, layout, mapping=frozen_mapping), expected)
 
 
-def _source_request(source: Path, plan: dict[str, Any], layout: UserOutputLayout) -> dict[str, Any]:
+def _confirmed_uvvis_mapping(source: Path, plan: dict[str, Any]) -> dict[str, Any] | None:
+    """Recover the task's literal original choices from the verified mapping, not its derivative CSV."""
+    binding = plan.get("data_mapping")
+    if (plan["rule_id"] != "uvvis_spectrum" or plan["template"] != "curve" or "source_options" in plan
+            or source.suffix.casefold() not in {".csv", ".tsv"} or not binding
+            or len(binding.get("source_group_ids", ())) != 1 or binding.get("mapping_shape") == "replicates"):
+        return None
+    from sciplot_core.data_mapping.contracts import load_data_mapping_proposal
+    from sciplot_core.data_mapping.execution_inputs import mapping_input_reads
+    from sciplot_core.data_mapping.execution_loading import load_data_mapping_execution
+
+    reference = binding["data_mapping_execution"]
+    with mapping_input_reads(reference, expected_source=source):
+        execution = load_data_mapping_execution(reference, expected_source=source)
+        if (execution.get("handoff_allowed") is not True
+                or execution["proposal_id"] != binding["data_mapping_proposal_id"]
+                or any(execution[key] != binding[key]
+                       for key in ("proposal_sha256", "confirmation_id", "request_seed_sha256"))):
+            raise ValueError("The confirmed mapping changed before Managed creation.")
+        if execution["provider"] != "explicit_table_choice":
+            return None
+        confirmation = load_data_mapping_proposal(execution["proposal"]).table_confirmation
+        pairs = confirmation.get("pairs", ())
+        if len(pairs) != 1 or set(pairs[0]) != {"x_column", "y_column"} or confirmation["metadata_confirmations"]:
+            return None
+        raw_hash, = execution["source_hashes"].values()
+        return {"source_sha256": raw_hash, "table_selection": confirmation["selection"], "column_mapping": pairs[0]}
+
+
+def _source_request(source: Path, plan: dict[str, Any], layout: UserOutputLayout, *,
+                    mapping: dict[str, Any] | None) -> dict[str, Any]:
     return {"version": 1, "action": "create", "source": str(source), "out": str(layout.delivery_root),
-            "rule_id": plan["rule_id"], "template": plan["template"]}
+            "rule_id": plan["rule_id"], "template": plan["template"],
+            **({"mapping": mapping} if mapping is not None else {})}
 
 
 def _continue(journal: Path, state: dict[str, Any], old: dict[str, Any], plan: dict[str, Any]) -> dict[str, Any]:
