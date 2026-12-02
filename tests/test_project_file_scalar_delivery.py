@@ -12,6 +12,7 @@ import pytest
 from sciplot_core.cli import main
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.native_process import PersistentWorker
+from sciplot_core.panel_assembly import archive_scalar_rows
 
 
 _SECRET = "UNSELECTED_SCALAR_HIDDEN_OR_COLUMN"
@@ -145,6 +146,13 @@ def test_selected_scalar_exact_pdf_tiff_source_and_renderer_free_csv(tmp_path, c
               "--project-id", project, "--revision-token", token_path, "--direct"]
     before = _stamp(archive)
     calls, real_run = [], PersistentWorker.run
+    selected_witnesses, original_witness = [], archive_scalar_rows.read_scalar_witness
+
+    def read_once(session, owner, document, **kwargs):
+        selected_witnesses.append((document["plot_id"], document["revision"]))
+        return original_witness(session, owner, document, **kwargs)
+
+    monkeypatch.setattr(archive_scalar_rows, "read_scalar_witness", read_once)
 
     def observe(worker, command, **kwargs):
         calls.append(command[3])
@@ -154,7 +162,7 @@ def test_selected_scalar_exact_pdf_tiff_source_and_renderer_free_csv(tmp_path, c
     csv_dir = tmp_path / "Selected XYZ only"
     data = cli(*export, "--plotted-csv", "--output-dir", csv_dir)
     [record] = data["exports"]
-    assert data["data_authority"] == "sealed_plot_ir" and not calls
+    assert data["data_authority"] == "sealed_plot_ir" and not calls and not selected_witnesses
     assert sorted(p.name for p in csv_dir.iterdir()) == ["001.csv"] and record["row_count"] == nx * ny - 1
     assert record["provenance"]["sources"][0]["sha256"] == sources[0][1]
     with Path(record["path"]).open(newline="") as stream:
@@ -180,6 +188,7 @@ def test_selected_scalar_exact_pdf_tiff_source_and_renderer_free_csv(tmp_path, c
         figure = anyio.run(daily)
     else:
         figure = cli(*export, "--tiff", "--source-data", "--output-dir", standalone)
+        assert selected_witnesses == [(token["plot_id"], token["revision"])]
     artifacts = {item["format"]: Path(item["path"]) for item in figure["exports"]}
     assert set(artifacts) == {"pdf", "tiff_300", "source_data"}
     digest = file_sha256(artifacts["pdf"])
@@ -193,10 +202,12 @@ def test_selected_scalar_exact_pdf_tiff_source_and_renderer_free_csv(tmp_path, c
                  "--expected-generation", inspect["generation"], "--project-id", project,
                  "--formats", "pdf,tiff_300,source_data", "--source-policy", "exact_saved_bindings")
     calls.clear()
+    selected_witnesses.clear()
     target = tmp_path / "Paper custody"
     page = cli(*page_args, "--out", target)
     assert sorted(p.name for p in target.iterdir()) == ["Figure.pdf", "Figure_300dpi.tiff", "Source Data.csv"]
     assert calls == ["render-panel-pdf", "render-panel-pdf"]
+    assert selected_witnesses == [(item["plot_id"], 0) for item in (first, second)]
     assert page["tiff_source_pdf_sha256"] == page["pdf_sha256"] == file_sha256(Path(page["pdf"]))
     assert page["source_data_sha256"] == file_sha256(Path(page["source_data"]))
     _native(page["pdf"], page["tiff"], paper=True)
