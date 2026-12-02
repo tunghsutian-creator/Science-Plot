@@ -608,3 +608,104 @@ def test_rebind_one_curve_to_a_historical_version_of_the_same_original(tmp_path)
                     (versions[0].version, versions[1].version)} == {row.version: row.data for row in versions}
         unchanged = service.open(archive, first["plot_id"])
         assert all(unchanged[k] == first[k] for k in ("revision", "scientific_hash", "presentation_hash"))
+
+
+@pytest.mark.comprehensive
+def test_live_same_workbook_appends_distinct_exact_columns_without_unsafe_source_fallback(
+    ordinary_archive, monkeypatch,
+):
+    import os
+    from zipfile import ZipFile
+
+    from sciplot_core.foundation.file_hashing import file_sha256
+    from sciplot_core.project_lifecycle import project_file_series
+    from sciplot_core.project_lifecycle.project_file_sources import inspect_project_file_sources
+
+    archive, plot_id, _, _ = ordinary_archive
+    original = archive.parent / "one exact acquisition collection.xlsx"
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Measured"
+    for row in (
+        ("Temperature", "Heat Flow", "Heat Flow", "Heat Flow"),
+        ("C", "W/g", "W/g", "W/g"),
+        ("Run B", "Run B", "Run B", "Run B"),
+        (50, 0.11, 0.21, 0.31), (54, 0.12, None, 0.32), (58, 0.13, 0.23, 0.33),
+    ):
+        sheet.append(row)
+    book.save(original)
+    # Two valid XLSX byte versions, same physical size and scientific cells.
+    with ZipFile(original, "a") as raw:
+        raw.comment = b"run-A"
+    previous = original.read_bytes()
+    changed = previous[:-1] + b"B"
+    original_sha = file_sha256(original)
+    source_stat = original.stat()
+
+    def change_live_version():
+        original.write_bytes(changed)
+        os.utime(original, ns=(source_stat.st_atime_ns, source_stat.st_mtime_ns))
+        assert original.stat().st_size == source_stat.st_size
+        assert original.stat().st_mtime_ns == source_stat.st_mtime_ns
+        assert file_sha256(original) != original_sha
+
+    with closing(PlotService()) as service:
+        def edit(request):
+            return invoke(service, "project.file-add-series", {"target": str(archive), "request": request})
+
+        def plan_for(index):
+            opened = service.open(archive, plot_id)
+            return _request(opened, original, sheet="Measured", label=f"Physical {index}") | {"y_column": index}
+
+        first = edit(plan_for(1))
+        saved1 = edit(first["apply_request"])
+        assert original.read_bytes() == previous
+        before = archive.read_bytes()
+        second_request = plan_for(2)
+        second = edit(second_request)
+        assert second["status"] == "ready" and not second["saved"] and archive.read_bytes() == before
+        assert second["selection"]["source"]["sha256"] == original_sha
+        assert second["selection"]["curves"][0]["y_column_index"] == 2
+        saved2 = edit(second["apply_request"])
+        assert saved2["revision"] == saved1["revision"] + 1
+        [sealed] = [item for item in inspect_project_file_sources(archive, {})["sources"]
+                    if item["file_name"] == original.name]
+        assert sealed["sha256"] == original_sha
+        assert original.read_bytes() == previous and saved2["scientific_hash"] != saved1["scientific_hash"]
+        committed = archive.read_bytes()
+
+        with pytest.raises(EngineError) as duplicate:
+            edit(plan_for(2) | {"label": "This alias must not duplicate a physical measurement"})
+        assert duplicate.value.reason_code == "managed_append_duplicate_measurement"
+        assert archive.read_bytes() == committed
+
+        third = edit(plan_for(3))
+        apply_private = project_file_series.apply_private_source_patch
+
+        def changed_after_native(*args, **kwargs):
+            native_saved = apply_private(*args, **kwargs)
+            change_live_version()
+            return native_saved
+
+        # Let the real native transaction finish in its private stage, then
+        # change only the live host original before the outer project save.
+        with monkeypatch.context() as patch:
+            patch.setattr(project_file_series, "apply_private_source_patch", changed_after_native)
+            with pytest.raises(EngineError) as raced:
+                edit(third["apply_request"])
+        assert raced.value.reason_code == "managed_append_source_changed"
+        assert archive.read_bytes() == committed
+        with pytest.raises(EngineError) as alternative:
+            edit(plan_for(3))
+        assert alternative.value.reason_code == "managed_append_source_changed"
+        assert edit(second["apply_request"])["status"] == "already_saved"  # Replay precedes source checks.
+        assert archive.read_bytes() == committed
+
+        selected = plan_for(3)
+        del selected["source"]
+        selected["archived_source"] = {key: sealed[key] for key in ("source_id", "sha256")}
+        explicit = edit(selected)
+        assert explicit["status"] == "ready"
+        assert explicit["selection"]["source"]["table_selection"]["sheet"] == "Measured"
+        assert explicit["selection"]["source"]["sha256"] == original_sha
+        assert archive.read_bytes() == committed and original.read_bytes() == changed
