@@ -25,7 +25,7 @@ class GroupedReplicateInspection(QtWidgets.QDialog):
         self.group = QtWidgets.QComboBox()
         self.group.setAccessibleName("选择实际样品与条件")
         for layer_id, target in summary["grouped_replicate_report"]["targets"].items():
-            self.group.addItem(f"{target['label']} · {target['sample']} / {target['condition']}", layer_id)
+            self.group.addItem(f"{target['label']} · 实际样品 {target['sample']}", layer_id)
         layout.addWidget(self.group)
         self.details = QtWidgets.QPlainTextEdit()
         self.details.setAccessibleName("所选组原值、有效样本数、缺测数、均值与样本标准差")

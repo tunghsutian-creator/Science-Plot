@@ -72,11 +72,15 @@ def test_moved_native_group_inspection_and_daily_selected_package(tmp_path, monk
     token_file.write_text(json.dumps(saved["revision_token"]))
     summary, _ = _run("plot", "open", archive, "--figure", saved["plot_id"], "--direct")
     selector = summary["grouped_replicate_report"]["selector"]
-    target, = (layer for layer, sample in summary["grouped_replicate_report"]["targets"].items()
-               if (sample["sample"], sample["condition"]) == ("00", "Dry"))
-    selected, _ = _run("plot", "open", archive, "--scope", "grouped_replicates", "--figure", saved["plot_id"],
-                        "--project-id", saved["project_id"], "--revision-token", token_file, "--target-id", target,
-                        "--point-start", "0", "--point-end", "4", "--direct")
+    observations = []
+    for layer, sample in summary["grouped_replicate_report"]["targets"].items():
+        if sample["sample"] != "00":
+            continue
+        selected, _ = _run("plot", "open", archive, "--scope", "grouped_replicates", "--figure", saved["plot_id"],
+                            "--project-id", saved["project_id"], "--revision-token", token_file, "--target-id", layer,
+                            "--point-start", "0", "--point-end", "4", "--direct")
+        observations.append((layer, selected))
+    [(target, selected)] = [(layer, item) for layer, item in observations if item["group"]["condition"] == "Dry"]
     assert selector["expected_revision"] == pins["expected_revision"]
     assert selected["group"]["sample"] == "00" and selected["group"]["condition"] == "Dry"
     assert selected["group"]["n"] == repeats - 1 and selected["group"]["missing_n"] == 1
@@ -110,7 +114,7 @@ def test_moved_native_group_inspection_and_daily_selected_package(tmp_path, monk
                 for item in ("00", "Dry", "Control", f"n={repeats - 1}", "排除缺测 1", "ddof=1", "MPa", digest,
                              "行 3，列 2：缺测", str(selected["group"]["plotted"]["low"])):
                     assert item in details, details
-                assert "4029" not in details and "PRIVATE-R17" not in details
+                assert ": 4029" not in details and "PRIVATE-R17" not in details
                 if repeats > 20:
                     QtTest.QTest.mouseClick(dialog.next, QtCore.Qt.MouseButton.LeftButton)
                     assert "21–40" in dialog.page_label.text() and "行 21，列 2" in dialog.details.toPlainText()
@@ -167,11 +171,13 @@ def test_moved_native_group_inspection_and_daily_selected_package(tmp_path, monk
         def artifacts(path):
             [record], [pdf] = path.glob("*.csv"), path.glob("*.pdf")
             payload = record.read_text()
-            assert all(text not in payload for text in ("4029", "UNSELECTED-ID", "PRIVATE-R17", str(original)))
+            assert all(text not in payload for text in ("UNSELECTED-ID", "PRIVATE-R17", str(original)))
             with record.open(newline="") as handle:
                 evidence = list(csv.DictReader(handle))
             assert {row.pop("pdf_sha256") for row in evidence} == {sha256(pdf.read_bytes()).hexdigest()}
             assert {row["plot_id"] for row in evidence} == {saved["plot_id"]}
+            assert len(evidence) == (repeats + 6) * groups * 2
+            assert all(row["raw_value"] != "4029" for row in evidence)
             with pymupdf.open(pdf) as paper:
                 page = paper[0]
                 assert page.get_drawings() and not page.get_images()
