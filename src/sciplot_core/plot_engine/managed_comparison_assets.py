@@ -9,6 +9,7 @@ from sciplot_core.delivery.install import install_new_delivery
 from sciplot_core.delivery.native_snapshot import SnapshotSealChanged, copy_sealed_file
 from sciplot_core.foundation.canonical_paths import canonical_path
 from sciplot_core.foundation.file_hashing import existing_file_sha256
+from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.plot_backends.managed import compiler_identity
 from sciplot_core.project_lifecycle.context import exists, read, write
 from sciplot_core.source_coverage.file_snapshots import _physical_file_snapshot
@@ -19,6 +20,20 @@ from sciplot_core.project_lifecycle.errors import EngineError
 def _changed() -> EngineError:
     return EngineError("comparison_candidate_changed", "The exact reviewed native candidate or preview is unavailable. Reopen the comparison before selecting again.",
                        action="restart_comparison")
+
+
+def _version_reviewed_restore(binding: dict[str, Any], selected: dict[str, Any], native_sha256: str) -> dict[str, Any]:
+    """Leave an incumbent historical derivative at its original, exact path."""
+    if selected.get("archive_restore_candidate") is not True:
+        return binding
+    incumbent = Path(binding["document"])
+    if not any(path.exists() or path.is_symlink() for path in
+               (incumbent, incumbent.parent / "build.json", incumbent.parent / "compile-intent.json")):
+        return binding
+    key = canonical_json_sha256([binding["canonical_sha256"], selected["compiler_identity"], native_sha256])
+    native = str(incumbent.parent / "reviewed" / key / incumbent.name)
+    return {**binding, "document": native,
+            "fingerprint": {**binding["fingerprint"], "artifacts": {native: binding["ir_hash"]}}}
 
 
 def adopt(binding: dict[str, Any], ir: dict[str, Any], output: Path,
@@ -42,6 +57,7 @@ def adopt(binding: dict[str, Any], ir: dict[str, Any], output: Path,
                                            expected_sha256=checks[ir_name])
         if json.loads(observed["bytes"]) != ir:
             raise _changed()
+        binding = _version_reviewed_restore(binding, selected, checks["document.vsz"])
         native = canonical_path(Path(binding["document"]))
         marker, intent_path = native.parent / "build.json", native.parent / "compile-intent.json"
         intent = {"ir_hash": ir["ir_hash"], "canonical_sha256": binding["canonical_sha256"],

@@ -13,9 +13,9 @@ from sciplot_core.project_store.runtime import project_runtime
 from .admission import admitted
 from .archive_native_review import (
     archive_review_scope, discard_native_review, hold_native_review, review_native_candidate,
-    reviewed_comparison, stage_native_review, store_native_review,
+    reviewed_comparison, stage_native_review, store_native_review, without_review_locations,
 )
-from .context import active, external_project_session, load_head, project_query, repository_scope
+from .context import active, external_project_session, load_head, project_query, read, repository_scope, transaction_path, write
 from .contracts import RevisionToken
 from .errors import EngineError
 from .head_observation import observe_plot_head
@@ -95,8 +95,9 @@ def _restore_approval(stage: Path, record: dict[str, Any], session: ProjectFileS
             or record.get("candidate") != candidate.to_payload()):
         raise EngineError("project_file_native_review_changed", "The approved history restore no longer matches its exact native review.",
                           action="plot.rollback", mode="plan")
-    return reviewed_comparison(stage, record["assets"], baseline=current.to_payload(),
-                               review=proof, operation_id=review_id)
+    selection = reviewed_comparison(stage, record["assets"], baseline=current.to_payload(),
+                                    review=proof, operation_id=review_id)
+    return {**selection, "archive_restore_candidate": True}
 
 
 
@@ -153,6 +154,9 @@ def project_file_rollback(service: "ProjectApplication", path: Path, request: di
                   admitted(root, "rollback", request)):
                 approval = _restore_approval(stage, record, session, request, current)
                 result = rollback_managed(root, request, service.backend, approved_review=approval)
+                if result["status"] == "complete":
+                    journal = transaction_path(root, request["idempotency_key"])
+                    write(journal, without_review_locations(read(journal)))
         if result["status"] != "complete" or not result["changed"]:
             if (result.get("error") or {}).get("reason_code") in {"comparison_candidate_changed", "comparison_compiler_changed"}:
                 raise EngineError("project_file_native_review_changed", "The exact reviewed restore or its renderer changed. Review again.",
