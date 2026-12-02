@@ -9,8 +9,7 @@ from sciplot_core.studio_render.scalar_plot_spec import _scalar_field_plot_contr
 
 COLORBAR_WIDTH_MM = 2.4
 COLORBAR_HEIGHT_MM = 31.0
-# Veusz places the vertical scale's ticks and label on its left.
-COLORBAR_GAP_MM = 10.0
+COLORBAR_GAP_MM = 2.0
 
 
 def grid_dataset_name(mark_id: str) -> str:
@@ -37,7 +36,10 @@ def scalar_nodes(ir: dict[str, Any], view: dict[str, Any],
     )
     assert scalar is not None
     colorbar = scalar_colorbar_settings(scalar, image_name=path.rsplit("/", 1)[1])
-    colorbar.update(horzManual=1 + COLORBAR_GAP_MM / width, vertManual=(height - bar_height) / (2 * height))
+    # The outward scale belongs on the right edge of the bar. Left-facing
+    # labels can overlap the field as the printed tick strings get wider.
+    colorbar.update(horzManual=1 + COLORBAR_GAP_MM / width, vertManual=(height - bar_height) / (2 * height),
+                    otherPosition=1.0, reflect=False)
     if view["axes"]:
         font = view["axes"][0]["style"]["font_family"]
         colorbar.update({"Label/font": font, "TickLabels/font": font})

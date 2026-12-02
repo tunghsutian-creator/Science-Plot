@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 import json
+import math
 from pathlib import Path
 
 import pymupdf
@@ -10,6 +11,7 @@ import pytest
 from sciplot_core.plot_backends.managed import ManagedVeuszCompiler
 from sciplot_core.plot_document import DocumentError
 from sciplot_core.plot_grammar import merge_figure_spec, split_figure_spec
+from sciplot_core.plot_grammar.ir import seal_ir_v2
 from sciplot_core.plot_grammar.scalar_grids import scalar_grid_edges
 from sciplot_core.plot_ir import validate_ir
 from sciplot_core.rendering_contract.registry import writer_binding
@@ -123,5 +125,39 @@ def test_managed_scalar_grid_produces_native_vsz_and_pdf_from_same_sealed_projec
             assert max(d["rect"].x1 for d in cells) == pytest.approx(to_pt(x_edges[1], x_domain, width, left), abs=0.40)
             assert min(d["rect"].y0 for d in cells) == pytest.approx(to_pt(y_edges[1], y_domain, height, top, inverse=True), abs=0.40)
             assert max(d["rect"].y1 for d in cells) == pytest.approx(to_pt(y_edges[0], y_domain, height, top, inverse=True), abs=0.40)
+    finally:
+        compiler.close()
+
+
+def test_scalar_witness_cannot_be_resealed_with_changed_zero_sign() -> None:
+    spec, data = scalar_figure()
+    data["raw:A"]["columns"]["column:2"]["values"][-1] = -0.0
+    ir = resolve(spec, data)
+    assert math.copysign(1, ir["scalar_grids"]["mark:scalar"]["z_values"][0][0]) == -1
+    ir["scalar_grids"]["mark:scalar"]["z_values"][0][0] = 0.0
+    with pytest.raises(DocumentError, match="exactly derive"):
+        seal_ir_v2(ir)
+
+
+@pytest.mark.comprehensive
+def test_default_60mm_scalar_colorbar_text_stays_outside_field(tmp_path: Path) -> None:
+    spec, raw = scalar_figure()
+    spec["layout"] = {}  # Current house default: 60 × 55 mm.
+    raw["raw:A"]["columns"]["column:2"]["label"] = "Signal"
+    spec["views"][0]["layers"][0]["marks"][0]["color_range"] = [-1.0, 14.0]
+    ir = resolve(spec, raw)
+    compiler = ManagedVeuszCompiler()
+    try:
+        result = compiler.compile_ir(ir, tmp_path / "native")
+        samples = [item for item in result["publication_qa"]["observations"] if item["role"] == "colorbar"]
+        assert samples
+        left, _, width, _ = ir["layout"]["panels"][0]["plot_mm"]
+        assert min(item["bounds_mm"][0] for item in samples) > left + width
+        assert max(item["bounds_mm"][0] + item["bounds_mm"][2] for item in samples) < ir["layout"]["width_mm"]
+        assert [ir["layout"][key] for key in ("width_mm", "height_mm")] == [60.0, 55.0]
+        compiler.export_ir(ir, Path(result["document"]), tmp_path / "pdf", formats=("pdf",))
+        (pdf,) = (tmp_path / "pdf").glob("*.pdf")
+        with pymupdf.open(pdf) as output:
+            assert "Signal (Pa)" in output[0].get_text()
     finally:
         compiler.close()

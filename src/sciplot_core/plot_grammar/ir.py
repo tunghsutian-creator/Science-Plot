@@ -163,7 +163,13 @@ def _validate(value: Any, *, verify: bool, compiled_display: dict[str, Any] | No
     validate_bound_data(result, result["datasets"])
     expected_scalar = (resolve_scalar_grids(result["views"], result["datasets"])
                        if compiled_scalar_grids is None else compiled_scalar_grids)
-    if result.get("scalar_grids", {}) != expected_scalar:
+    supplied_scalar = result.get("scalar_grids", {})
+    # On replay compare canonical bytes: Python treats -0.0 and +0.0 as equal
+    # while the measured binary64 value and native audit distinguish them.
+    scalar_matches = (canonical_json_sha256(supplied_scalar, allow_nan=False)
+                      == canonical_json_sha256(expected_scalar, allow_nan=False)
+                      if compiled_scalar_grids is None and expected_scalar else supplied_scalar == expected_scalar)
+    if not scalar_matches:
         fail("figure_scalar_grid_binding", "Scalar cells and missing values must exactly derive from their bound original arrays.",
              "/scalar_grids", "exact_scalar_projection")
     if expected_scalar:
