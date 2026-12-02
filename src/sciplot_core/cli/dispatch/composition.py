@@ -43,6 +43,10 @@ def _archive_request(args: Any) -> dict[str, Any]:
         request.update(expected_revision=args.expected_revision, operations=_json_argument(args.operations))
     elif args.compose_action in {"archive-export-pdf", "archive-export-source-data"}:
         request.update(expected_revision=args.expected_revision, out=str(args.out))
+        if args.source_policy is not None:
+            request["source_policy"] = args.source_policy
+        if args.expected_generation is not None:
+            request["expected_generation"] = args.expected_generation
         if args.compose_action == "archive-export-source-data" and args.formats is not None:
             request["formats"] = [item.strip() for item in args.formats.split(",")]
     return request

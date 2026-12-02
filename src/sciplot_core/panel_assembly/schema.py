@@ -84,9 +84,13 @@ def archive_requests(path: dict[str, Any]) -> list[dict[str, Any]]:
     expected = {"type": ["integer", "null"], "minimum": 0}
     edit = {**project, "grid": grid, "panels": {"type": "array", "minItems": 1, "maxItems": 256, "items": panel},
             "expected_revision": expected, "plan_only": {"type": "boolean"}}
-    export_fields = {**project, "out": path, "expected_revision": REVISION,
-                     "page_id": PAGE_ID, "expected_project_id": IDENTIFIER}
+    export_fields = {**project, "out": path, "expected_revision": REVISION, "page_id": PAGE_ID,
+                     "expected_project_id": IDENTIFIER, "expected_generation": GENERATION, "source_policy": SOURCE_POLICY}
     required_export = ["action", *project, "out", "expected_revision"]
+    exact_export = {
+        "if": {"required": ["source_policy"], "properties": {"source_policy": {"const": "exact_saved_bindings"}}},
+        "then": {"required": ["page_id", "expected_project_id", "expected_generation"]},
+    }
     page_export = closed({"action": {"const": "archive-export-source-data"}, **export_fields,
                           "formats": {"type": "array", "minItems": 1, "maxItems": 3, "uniqueItems": True,
                                       "items": {"enum": ["pdf", "tiff_300", "source_data"]}}}, required_export)
@@ -104,6 +108,7 @@ def archive_requests(path: dict[str, Any]) -> list[dict[str, Any]]:
                      "expected_generation": GENERATION,
                      "edit": review_edit, "formats": page_export["properties"]["formats"]})
     review.update({key: page_export[key] for key in ("if", "then")})
+    page_export["allOf"] = [exact_export]
     confirm = closed({"action": {"const": "archive-confirm"}, **review_project, "review_id": DIGEST,
                       "mode": {"enum": ["apply", "lookup", "cancel", "publish"]}, "out": path},
                      ["action", *review_project, "review_id", "mode"])
@@ -121,7 +126,7 @@ def archive_requests(path: dict[str, Any]) -> list[dict[str, Any]]:
                ["action", *review_project, "page_id", "expected_revision", "expected_generation"]),
         closed({"action": {"const": "archive-apply"}, **project, **apply_fields, "expected_project_id": IDENTIFIER},
                ["action", *project, "page_id", "expected_revision", "operations"]),
-        closed({"action": {"const": "archive-export-pdf"}, **export_fields}, required_export),
+        {**closed({"action": {"const": "archive-export-pdf"}, **export_fields}, required_export), **exact_export},
         page_export,
     ]
 

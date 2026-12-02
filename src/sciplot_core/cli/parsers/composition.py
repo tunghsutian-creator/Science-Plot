@@ -81,6 +81,9 @@ def register_composition_commands(subparsers: Any) -> None:
         publish.add_argument("project_file", type=Path)
         publish.add_argument("--project-id", help="Confirm the project file still has this identity.")
         publish.add_argument("--expected-revision", type=int, required=True)
+        publish.add_argument("--expected-generation", help="Require this exact project generation.")
+        publish.add_argument("--source-policy", choices=("current", "exact_saved_bindings"),
+                             help="Explicit saved panel revisions require --page, --project-id and --expected-generation.")
         publish.add_argument("--out", type=Path, required=True)
         publish.add_argument("--page", help="Page ID; defaults to the old single layout.")
         if action == "archive-export-source-data":

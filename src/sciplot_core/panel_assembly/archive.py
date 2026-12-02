@@ -355,8 +355,29 @@ def prepare_archive_page(session: ProjectFileSession, request: dict[str, Any], f
     return PreparedPage(name, document, solved, selected, assets, verified, removed, mismatches, forked_from)
 
 
+def _publish_saved_page(request: dict[str, Any]) -> dict[str, Any]:
+    from .archive_source_data import publish_page
+
+    with read_selected_page(request) as (session, page):
+        def render(out: str, display_curves: dict[str, Any] | None = None) -> dict[str, Any]:
+            return _export(session, page.document, page.solved, page.selected, out, assets=page.assets,
+                           display_curves=display_curves, source_policy=page.source_policy)
+
+        if request["action"] == "archive-export-source-data":
+            result = publish_page(session, page.document, page.page_id, page.selected, request["out"], render,
+                                  formats=request.get("formats"), source_policy=page.source_policy)
+        else:
+            result = render(request["out"])
+        if page.source_policy == EXACT_SAVED:
+            result.update(source_policy=page.source_policy, source_currentness="saved_bindings_verified",
+                          generation=session.opened_generation)
+        return {**result, "page_id": page.page_id, "name": page.name}
+
+
 def compose_archive(request: dict[str, Any]) -> dict[str, Any]:
     action = request["action"]
+    if action in {"archive-export-pdf", "archive-export-source-data"}:
+        return _publish_saved_page(request)
     page_id = request.get("page_id", "default")
     logical = action in {"archive-list", "archive-inspect"}
     with project_file_read_session(Path(request["project_file"]), logical=logical) as session:
@@ -368,7 +389,6 @@ def compose_archive(request: dict[str, Any]) -> dict[str, Any]:
         if all_pages:
             return _page_listing(session, pages)[0]
         name, before, solved = pages.get(page_id, ("Default", None, None))
-        revision = before["revision"] if before is not None else None
         if action in {"archive-save", "archive-apply"}:
             planned = request.get("plan_only", False)
             candidate = prepare_archive_page(session, request, files, members, name, before, plan_only=planned)
@@ -379,30 +399,6 @@ def compose_archive(request: dict[str, Any]) -> dict[str, Any]:
                             mismatches=candidate.mismatches, page_id=page_id, name=candidate.name)
         if before is None or solved is None:
             raise AssemblyError("assembly_archive_layout_not_found", "This project file has no such saved layout.")
-        exporting = action in {"archive-export-pdf", "archive-export-source-data"}
-        if exporting:
-            if revision != request["expected_revision"]:
-                raise AssemblyError("assembly_revision_conflict", "The layout revision differs. Inspect the project file before exporting.")
-            if not before["panels"]:
-                raise AssemblyError("assembly_empty", "Add at least one panel before exporting.")
-        if action == "archive-inspect":
-            _, mismatches = PageFigureReader(session).figures(before["panels"])
-        else:
-            selected, mismatches = _selections(session, before["panels"])
-        verified: dict[str, bytes] = {}
-        mismatches.extend(asset_issues(session.store, before["panels"], files, {}, generation=generation,
-                                      verified=verified if exporting else None))
-        if action == "archive-inspect":
-            return _summary(session, before, solved, status="ready", mismatches=mismatches, page_id=page_id, name=name)
-        _require_current(mismatches)
-
-        def render(out: str, display_curves: dict[str, Any] | None = None) -> dict[str, Any]:
-            return _export(session, before, solved, selected, out, assets=verified, display_curves=display_curves)
-
-        if action == "archive-export-source-data":
-            from .archive_source_data import publish_page
-
-            result = publish_page(session, before, page_id, selected, request["out"], render, formats=request.get("formats"))
-        else:
-            result = render(request["out"])
-        return {**result, "page_id": page_id, "name": name}
+        _, mismatches = PageFigureReader(session).figures(before["panels"])
+        mismatches.extend(asset_issues(session.store, before["panels"], files, {}, generation=generation))
+        return _summary(session, before, solved, status="ready", mismatches=mismatches, page_id=page_id, name=name)

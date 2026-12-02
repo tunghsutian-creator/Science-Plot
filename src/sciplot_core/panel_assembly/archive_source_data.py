@@ -21,6 +21,7 @@ from sciplot_core.project_lifecycle.project_file_curve_trace import read_curve_t
 from sciplot_core.project_lifecycle.project_file_frequency_trace import frequency_proof_check
 
 from .errors import AssemblyError
+from .archive_selection import EXACT_SAVED, PanelWitness
 from .archive_curve_rows import _curve_rows, _interpolated_rows
 from .archive_replicate_rows import _replicate_rows as _replicate_rows, figure_replicate_rows
 from .archive_selected_rows import (
@@ -116,7 +117,7 @@ def _write_evidence(path: Path, fields: Sequence[str], rows: Iterable[dict[str, 
 
 
 def _page_rows(session: Any, document: dict[str, Any], page_id: str, selected: dict[str, Any], digest: str,
-               panel_labels: dict[str, str], display_curves: dict[str, Any]) -> Iterator[dict[str, Any]]:
+               panel_labels: dict[str, str], display_curves: dict[str, Any], strict: bool) -> Iterator[dict[str, Any]]:
     for panel in document["panels"]:
         source = panel["source"]
         binding = source["binding"]
@@ -135,14 +136,36 @@ def _page_rows(session: Any, document: dict[str, Any], page_id: str, selected: d
         else:
             base.update(plot_id=binding["plot_id"], plot_revision=binding["revision"],
                         scientific_hash=binding["scientific_hash"])
-            owner, figure = selected[binding["plot_id"]]
+            witness = selected.get(panel["id"])
+            if isinstance(witness, PanelWitness):
+                owner, figure = witness.owner, witness.envelope["document"]
+            elif not strict:  # Existing private draft-review callers still use a current plot map.
+                owner, figure = selected[binding["plot_id"]]
+            else:
+                raise AssemblyError("assembly_archive_source_data_unavailable", "A saved panel lacks its exact observation witness.")
             rows = _figure_rows(session, owner, figure, display_curves.get(panel["id"], {}))
-        yield from ({**base, **row} for row in rows)
+        if not strict or source["kind"] == "archive_asset":
+            yield from ({**base, **row} for row in rows)
+            continue
+        try:
+            count = 0
+            for row in rows:
+                if row["record"] in {"no_visible_layers", "missing_source_data"}:
+                    raise ValueError("Incomplete retained observations.")
+                yield {**base, **row}
+                count += 1
+            if not count:
+                raise ValueError("No retained observations.")
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            code = "assembly_archive_source_data_unavailable"
+            raise AssemblyError(code, "The selected saved panel has no complete retained Source Data.",
+                                issues=[{"code": code, "panel_id": panel["id"], "plot_id": binding["plot_id"],
+                                         "bound_revision": binding["revision"]}]) from exc
 
 
 def _write_csv(path: Path, session: Any, document: dict[str, Any], page_id: str, selected: dict[str, Any], digest: str,
-               panel_labels: dict[str, str], display_curves: dict[str, Any]) -> int:
-    return _write_evidence(path, FIELDS, _page_rows(session, document, page_id, selected, digest, panel_labels, display_curves))
+               panel_labels: dict[str, str], display_curves: dict[str, Any], strict: bool) -> int:
+    return _write_evidence(path, FIELDS, _page_rows(session, document, page_id, selected, digest, panel_labels, display_curves, strict))
 
 
 def _visible_layers(views: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -220,10 +243,10 @@ PAGE_ARTIFACTS = {"pdf": "Figure.pdf", "tiff_300": "Figure_300dpi.tiff", "source
 
 def stage_page_source_data(path: Path, session: Any, document: dict[str, Any], page_id: str,
                            selected: dict[str, Any], digest: str, result: dict[str, Any],
-                           display_curves: dict[str, Any]) -> dict[str, Any]:
+                           display_curves: dict[str, Any], *, strict: bool = False) -> dict[str, Any]:
     # The solved PDF receipt supplies auto letters and intentional blanks.
     labels = {panel["id"]: panel["label"] for panel in result["panels"]}
-    count = _write_csv(path, session, document, page_id, selected, digest, labels, display_curves)
+    count = _write_csv(path, session, document, page_id, selected, digest, labels, display_curves, strict)
     return {"data_rows": count, "source_data_sha256": file_sha256(path)}
 
 
@@ -257,8 +280,9 @@ def publication_result(result: dict[str, Any], formats: Sequence[str] | None, de
 
 def publish_page(session: Any, document: dict[str, Any], page_id: str, selected: dict[str, Any], out: str,
                  render: Callable[[str, dict[str, Any] | None], dict[str, Any]], *,
-                 formats: Sequence[str] | None = None) -> dict[str, Any]:
+                 formats: Sequence[str] | None = None, source_policy: str = "current") -> dict[str, Any]:
     """Publish exactly the selected files, all derived from one audited page."""
+    strict = source_policy == EXACT_SAVED
     chosen = ("pdf", "source_data") if formats is None else formats
     destination = _new_page_output(out)
     with TemporaryDirectory(dir=destination.parent, prefix=".sciplot-publication-") as scratch:
@@ -276,8 +300,9 @@ def publish_page(session: Any, document: dict[str, Any], page_id: str, selected:
         if display_curves is not None:
             data = stage / PAGE_ARTIFACTS["source_data"]
             details.update(source_data=str(destination / data.name),
-                           **stage_page_source_data(data, session, document, page_id, selected, digest, result, display_curves))
-        if not session.matches_path(session.path):
+                           **stage_page_source_data(data, session, document, page_id, selected, digest, result,
+                                                    display_curves, strict=strict))
+        if not session.matches_path(session.path, exact=strict):
             raise AssemblyError("assembly_archive_changed", "The saved project changed while preparing the page export.")
         try:
             install_new_delivery(stage, destination)
