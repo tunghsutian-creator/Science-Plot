@@ -17,7 +17,7 @@ from sciplot_core.delivery.paper_stem import group_paper_stem
 from sciplot_core.task_contract import TaskControlError
 
 
-ARCHIVE_PAPER_FORMATS = ("pdf", "tiff_300", "plotted_csv", "source_data")
+ARCHIVE_PAPER_FORMATS = ("pdf", "tiff_300", "plotted_csv", "source_data", "editable_vsz")
 
 
 def paper_request_schema() -> dict[str, Any]:
@@ -124,4 +124,4 @@ def archive_paper_artifact_name(stem: str, format: str, original_name: str = "")
     """Publish one exact staged artifact using the selected paper stem."""
     if format == "plotted_csv" and original_name:
         return f"{stem}_data_{original_name}"
-    return stem + {"pdf": ".pdf", "tiff_300": "_300dpi.tiff", "source_data": "_Source Data.csv"}[format]
+    return stem + {"pdf": ".pdf", "tiff_300": "_300dpi.tiff", "source_data": "_Source Data.csv", "editable_vsz": ".vsz"}[format]

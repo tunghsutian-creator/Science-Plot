@@ -130,6 +130,8 @@ def _stage_figures(stage: Path, selected: list[_SelectedFigure], out: Path,
                 result.update(data_rows=handoff["data_rows"], pdf_sha256=handoff["pdf_sha256"])
             if "data_authority" in handoff:
                 result["data_authority"] = handoff["data_authority"]
+            if "editable_vsz" in formats:
+                result.update({key: handoff[key] for key in ("mode", "managed_project_included", "native_state_sha256")})
             results.append(result)
     return results
 
