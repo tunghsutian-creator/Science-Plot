@@ -40,6 +40,8 @@ PERFORMANCE_TESTS = (
     "tests/test_performance_metadata_boundaries.py",
 )
 CATEGORICAL_TESTS = (
+    "tests/test_categorical_values_archive.py",
+    "tests/test_replicates_archive.py",
     "tests/test_categorical_source_identity.py",
     "tests/test_source_group_consumers.py",
     "tests/test_task_ordinary_categorical.py",

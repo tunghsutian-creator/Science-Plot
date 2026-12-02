@@ -18,7 +18,7 @@ from sciplot_core.plot_engine.categorical_replicates import resolve_replicates
 from sciplot_core.plot_engine.content_store import resolve_provenance_value
 from sciplot_core.plot_ir.figure_document import figure_spec
 from sciplot_core.studio_render.categorical_bindings import categorical_table_facts
-from sciplot_core.task_categorical_archive import build_archive_request
+from sciplot_core.task_categorical_archive import align_replicate_legend, build_archive_request
 from sciplot_core.task_semantic_axes import ordinary_axis
 from .batch_publish import affected_pages, publish_batch
 from .context import repository_scope
@@ -52,6 +52,9 @@ def _rebind(old: dict[str, Any], new_path: Path, fields: list[dict[str, Any]], w
         selection["data_end_row"]=catalog["tables"][0]["row_count"]
     # Declarations identify original bytes, not future tables. Read only evidence for the replacement.
     binding.pop("metadata_confirmations", None)
+    # Style selectors identify groups in the OLD source. Presentation is carried
+    # below by the actual sample/condition identity, never by stale source IDs.
+    binding.pop("series_styles", None)
     if "metadata_confirmations" in wire:
         binding["metadata_confirmations"] = wire["metadata_confirmations"]
     binding.update(source_sha256=sha,source_namespace=str(new_path),table_selection=selection)
@@ -173,6 +176,7 @@ def run_mechanical_batch(path: Path, wire: dict[str, Any]) -> dict[str, Any]:
                 layer["style"]=deepcopy(old_layer["style"])
                 for mark, old_mark in zip(layer["marks"],old_layer["marks"],strict=True):
                     mark["style"]=deepcopy(old_mark["style"])
+            align_replicate_legend(fresh["views"][0]["layers"], now["groups"], binding.get("category_aliases", {}))
         validate_figure_spec(candidate["template_definition"]["figure_spec"])
         pages=affected_pages(session,document["plot_id"])
         impact={"selected_plot":document["plot_id"],"changed_groups":changed,"role_columns":roles,

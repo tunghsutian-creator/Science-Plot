@@ -34,7 +34,8 @@ def test_given_archive_cli_mcp_and_legacy_agree_on_exact_original_values(tmp_pat
     source.write_text("Sample,Condition,Strength (MPa)\n1,wet,19.000000000000004\n01,dry,5\n01,wet,10\n1,dry,9\n")
     sha = file_sha256(source)
     binding = _binding(source, category_order=["01", "1"], condition_order=["dry", "wet"],
-        category_aliases={"01": "Reference", "1": "Modified"}, legend_position="upper_left", legend_columns=2)
+        category_aliases={"01": "Reference", "1": "Modified"},
+        series_styles=[{"label":"dry","marker_fill_mode":"open","color":"#215977"}], legend_position="upper_left", legend_columns=2)
     legacy_request = _request(root, source, binding, out=str(root / "legacy"))
     legacy = _cli("task", "start", "--request", legacy_request, "--task-dir", root / "legacy-task")
     legacy_vsz, _, legacy_spec = _document(legacy)
@@ -72,6 +73,13 @@ def test_given_archive_cli_mcp_and_legacy_agree_on_exact_original_values(tmp_pat
     with loaded_native_document(Path(native["exports"][0]["path"])) as current, loaded_native_document(legacy_vsz) as old:
         native_markers = [current.resolveSettingPath(None, mark_path("view:main", f"layer:group:{i}", f"point:{i}") + "/marker").get()
                           for i in range(2)]
+        from sciplot_core.plot_backends.figure_marks import graph_path
+        from sciplot_core.plot_backends.native_primitives import native_name
+        point = mark_path("view:main", "layer:group:0", "point:0")
+        key = graph_path("view:main") + "/" + native_name("legend-symbol", "guide:legend:0")
+        for widget in (point, key):
+            assert current.resolveSettingPath(None, widget + "/MarkerLine/color").get().lower() == "#215977"
+            assert current.resolveSettingPath(None, widget + "/MarkerFill/color").get().lower() == "#ffffff"
         assert native_markers == [item["marker"] for item in legacy_spec["series"]] == ["circle", "square"]
         for indexed, prev in zip(datasets.values(), legacy_spec["series"], strict=True):
             actual = [float(v).hex() for v in current.data[dataset_name(indexed["id"], "y")].data]

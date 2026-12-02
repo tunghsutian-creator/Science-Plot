@@ -36,7 +36,8 @@ def mixed_archive(root):
     original.write_text("Sample,Strength (MPa)\n01,10\n1,20\n01,14\n1,\n1,24\n")
     mech=start(root,"strength",{"append_to":str(project),"expected_generation":freq["generation"],"source":str(original),
         "missing_values":"exclude","categorical":{"sample_column":0,"condition_column":None,"value_columns":[{"column_index":1}],
-            "mode":"mean_sample_sd_n","table_selection":{"sheet":None,"header_rows":[0],"data_start_row":1,"data_end_row":6}}})["result"]
+            "mode":"mean_sample_sd_n","series_styles":[{"label":"01","color":"#123456"}],
+            "table_selection":{"sheet":None,"header_rows":[0],"data_start_row":1,"data_end_row":6}}})["result"]
     source.unlink()
     original.unlink()
     return project,freq,mech
@@ -121,6 +122,10 @@ def test_correction_and_independent_batch_rebind_columns_and_scope(tmp_path):
     assert [(p["page_id"],p["change"]) for p in cli(root,"compose","archive-list",project)["source_issues"]]==[("paper","scientific")]
     assert [g["mean"] for g in evidence(project,mech["plot_id"])["groups"]]==[16,22]
     assert [g["mean"] for g in evidence(other,saved["plot_id"])["groups"]]==[16,22]
+    from sciplot_core.plot_ir.figure_document import figure_spec
+    for archive, plot in ((project,corrected),(other,saved)):
+        with project_file_figure(archive,plot["plot_id"]) as (_,_,doc):
+            assert figure_spec(doc)["views"][0]["layers"][0]["marks"][0]["style"]["fill_color"] == "#123456"
     with project_file_figure(project,freq["plot_id"]) as (_,_,doc):
         assert doc["scientific_hash"]==freq["scientific_hash"]
 

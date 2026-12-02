@@ -107,7 +107,7 @@ def mark_nodes(ir: dict[str, Any], view: dict[str, Any], layer: dict[str, Any], 
         else:
             base.update({"marker": style["marker"], "markerSize": number_unit(style["marker_size_pt"], "pt"),
                          "MarkerLine/hide": False, "MarkerFill/hide": False,
-                         "MarkerLine/color": style["marker_color"], "MarkerFill/color": style["marker_color"],
+                         "MarkerLine/color": style["marker_color"], "MarkerFill/color": style.get("marker_fill_color", style["marker_color"]),
                          "MarkerLine/width": number_unit(style["marker_line_width_pt"], "pt")})
             if "marker_opacity" in style:
                 transparency = marker_transparency(style["marker_opacity"])

@@ -6,13 +6,12 @@ from pathlib import Path
 from typing import Any
 
 from sciplot_core.foundation.source_tree import source_tree_sha256
-from sciplot_core.studio_render.categorical_bindings import read_categorical_frame
-from sciplot_core.studio_render.categorical_bound_series import bound_categorical_series
+from sciplot_core.studio_render.categorical_bound_series import BoundCategoricalTable, read_bound_replicates
 
 
-def categorical_replicate_evidence(source: Path, binding: dict[str, Any]) -> dict[str, Any]:
-    frame = read_categorical_frame(source, binding)
-    _, info = bound_categorical_series([frame], missing_values="exclude")
+def categorical_replicate_evidence(source: Path, binding: dict[str, Any], *,
+                                   prepared: BoundCategoricalTable | None = None) -> dict[str, Any]:
+    frame, _, info = prepared or read_bound_replicates(source, binding, missing_values="exclude")
     if binding["mode"] == "given_values":
         raise ValueError("Given values do not declare replicate statistics or valid-n summaries.")
     selection = binding["table_selection"]

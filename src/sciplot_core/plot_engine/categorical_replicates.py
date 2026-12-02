@@ -2,15 +2,18 @@
 from pathlib import Path
 from typing import Any
 
-from sciplot_core.studio_render.categorical_bindings import read_categorical_frame
-from sciplot_core.studio_render.categorical_bound_series import bound_categorical_series
+from sciplot_core.studio_render.categorical_bound_series import BoundCategoricalTable, read_bound_replicates
 from sciplot_core.studio_render.categorical_values import _mean_and_sample_sd
 
 
-def resolve_replicates(source: dict[str, Any], ref: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+def resolve_replicates(source: dict[str, Any], ref: dict[str, Any], *,
+                       prepared: BoundCategoricalTable | None = None) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
     literal = Path(source["path"])
-    frame = read_categorical_frame(literal, ref["categorical"])
-    series, info = bound_categorical_series([frame], missing_values=ref["missing_values"])
+    frame, series, info = prepared or read_bound_replicates(literal, ref["categorical"], missing_values=ref["missing_values"])
+    if ref["categorical"].get("series_styles") and "source_bindings" in info:
+        from sciplot_core.studio_render.categorical_source_identity import categorical_style_candidates
+
+        info["style_candidates"] = categorical_style_candidates(series, info["source_bindings"])
     fact, = frame.frame.attrs["categorical_value_facts"]
     unit, quantity = fact["unit"], fact["header"]
     observations: dict[tuple[str, str], list[dict[str, int]]] = {}

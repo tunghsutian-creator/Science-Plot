@@ -160,7 +160,7 @@ def _symbol_provider(guide: dict[str, Any], entry: dict[str, Any], layer: dict[s
             settings.update({
                 "marker": style["marker"], "markerSize": number_unit(style["marker_size_pt"], "pt"),
                 "MarkerLine/hide": False, "MarkerFill/hide": False,
-                "MarkerLine/color": style["marker_color"], "MarkerFill/color": style["marker_color"],
+                "MarkerLine/color": style["marker_color"], "MarkerFill/color": style.get("marker_fill_color", style["marker_color"]),
                 "MarkerLine/width": number_unit(style["marker_line_width_pt"], "pt"),
                 "MarkerLine/transparency": round((1 - style["marker_opacity"]) * 100),
                 "MarkerFill/transparency": round((1 - style["marker_opacity"]) * 100),

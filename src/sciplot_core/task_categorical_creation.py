@@ -50,7 +50,7 @@ def plan_categorical_task(state: dict[str, Any]) -> dict[str, Any] | None:
     managed_values = archive and binding.get("mode") == "given_values"
     complete = Draft202012Validator(categorical_binding_schema(complete=True)).is_valid(binding)
     facts = None
-    if not managed_values or not complete:
+    if not archive or not complete:
         try:
             facts = categorical_table_facts(source, binding)
         except ValueError as exc:
@@ -62,6 +62,7 @@ def plan_categorical_task(state: dict[str, Any]) -> dict[str, Any] | None:
         _question(state, binding=binding, evidence=facts, code="categorical_binding_required",
             message="Choose the original table_selection, sample/optional condition/value column indices and mode. Confirm each selected value quantity/unit with source-bound metadata evidence when absent. No raw arrays or derived tables are needed.")
         return None
+    prepared = None
     try:
         missing = state["request"].get("missing_values")
         declaration = state.get("categorical_missing_declaration", {})
@@ -70,7 +71,12 @@ def plan_categorical_task(state: dict[str, Any]) -> dict[str, Any] | None:
         if binding["mode"] != "given_values":
             from sciplot_core.categorical_disclosure import categorical_replicate_evidence
 
-            evidence = categorical_replicate_evidence(source, binding)
+            from sciplot_core.studio_render.categorical_bound_series import read_bound_replicates
+
+            # Inspect blanks to ask the user; do not create a figure until require_missing_policy grants it.
+            if archive:
+                prepared = read_bound_replicates(source, binding, missing_values="exclude")
+            evidence = categorical_replicate_evidence(source, binding, prepared=prepared)
             if current_declaration:
                 state["missing_value_confirmation"] = {"missing_values": "exclude",
                     "source_sha256": state["source_sha256"], "question_id": declaration["question_id"],
@@ -80,11 +86,11 @@ def plan_categorical_task(state: dict[str, Any]) -> dict[str, Any] | None:
                 return None
         elif managed_values and current_declaration:
             missing = "exclude"
-        if managed_values:
-            # The standalone source owner already resolves these original observations.
-            # Do not also prepare a legacy renderer preview to validate or style them.
-            ready = build_archive_request(state, missing_values=missing or "none_present")
-            template = "point_line"
+        if archive:
+            # The archive source owners bind raw values and replicate groups.
+            # A directory preview cannot validate the figure that will be saved.
+            ready = build_archive_request(state, missing_values=missing or "none_present", prepared=prepared)
+            template = "point_line" if managed_values else "bar"
         else:
             plan = build_categorical_preview(source, request={"categorical_binding": binding,
                 **({"missing_values": missing} if missing is not None else {})})
@@ -107,7 +113,7 @@ def plan_categorical_task(state: dict[str, Any]) -> dict[str, Any] | None:
         "summary_calculation": "none" if binding["mode"] == "given_values" else "arithmetic_mean_sample_sd_ddof_1",
         "missing_values": missing or "none_present",
         "source_sha256": binding["source_sha256"], "table_selection": binding["table_selection"]}
-    return build_archive_request(state, missing_values=missing or "none_present") if archive and not managed_values else ready
+    return ready
 
 
 def accept_categorical_response(state: dict[str, Any], response: dict[str, Any]) -> None:

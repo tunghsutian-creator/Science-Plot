@@ -52,7 +52,7 @@ def style_schema(kind: str, *, resolved: bool = False) -> dict[str, Any]:
     additions: dict[str, dict[str, Any]] = {
         "bar": {"baseline_border_visible": {"type": "boolean"}},
         "line": {"line_opacity": {"type": "number", "minimum": 0, "maximum": 1}},
-        "point": {"marker_opacity": {"type": "number", "minimum": 0, "maximum": 1},
+        "point": {"marker_fill_color": COLOR, "marker_opacity": {"type": "number", "minimum": 0, "maximum": 1},
                   "marker_thin_factor": {"type": "integer", "minimum": 1}},
         "axis": {"major_tick_width_pt": POSITIVE, "minor_tick_width_pt": POSITIVE,
                  "tick_color": COLOR, "tick_notation": {"enum": ["general", "power10"]}, "grid_visible": {"type": "boolean"},

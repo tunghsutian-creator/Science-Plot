@@ -195,6 +195,23 @@ def test_public_long_replicates_missing_confirmation_delivers_audited_n_and_exac
     assert [int(row["valid_n"]) for row in rows] == [2, 2, 3, 2]
     assert [int(row["excluded_missing_count"]) for row in rows] == [1, 0, 0, 0]
     assert all(row["unit"] == "MPa" and row["missing_policy"] == "exclude" for row in rows)
+    # Save the same source and choices, including explicit missing policy, in one native archive.
+    from test_replicates_archive import evidence
+    from sciplot_core.plot_backends.figure_marks import mark_path
+    archive = tmp_path/"colored.sciplot"
+    req = _request(tmp_path, source, binding, project_file=str(archive), missing_values="exclude")
+    saved = _cli("task","start","--request",req,"--task-dir",tmp_path/"archive-task")["result"]
+    assert [(g["mean"],g["sample_sd"],g["n"]) for g in evidence(archive,saved["plot_id"])["groups"]] == [
+        (g["bar_mean"],g["bar_error"],g["replicate_count"]) for g in groups]
+    token = tmp_path/"token.json"
+    token.write_text(json.dumps(saved["revision_token"]))
+    native = _cli("plot","export",archive,"--plot-id",saved["plot_id"],"--revision",0,"--revision-token",token,
+                  "--editable-vsz","--output-dir",tmp_path/"archive-native","--direct")
+    with loaded_native_document(Path(native["exports"][0]["path"])) as doc:
+        for i, color in enumerate(["#215977","#b65b43"]*2):
+            path = mark_path("view:main", f"layer:group:{i}", f"bar:{i}")
+            fill = doc.resolveSettingPath(None, path+"/Fill/color").get()
+            assert fill.lower() == color
     cold = _cold_export(tmp_path, created["project"])
     assert cold["status"] == "complete", cold
     import fitz

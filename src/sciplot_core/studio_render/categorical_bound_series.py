@@ -5,6 +5,7 @@ from __future__ import annotations
 from sciplot_core.studio_render.source_artifacts import literal_source_artifact
 
 import math
+from pathlib import Path
 from typing import Any
 
 import pandas as pd
@@ -16,6 +17,17 @@ from sciplot_core.studio_render.models import (
     CATEGORICAL_POINT_LINE_KIND, DEFAULT_PALETTE, StudioPreparationBlocked,
     StudioSeries, StudioSourceFrame,
 )
+
+
+BoundCategoricalTable = tuple[StudioSourceFrame, list[StudioSeries], dict[str, Any]]
+
+
+def read_bound_replicates(source: Path, binding: dict[str, Any], *, missing_values: str) -> BoundCategoricalTable:
+    from sciplot_core.studio_render.categorical_bindings import read_categorical_frame
+
+    frame = read_categorical_frame(source, binding)
+    series, info = bound_categorical_series([frame], missing_values=missing_values)
+    return frame, series, info
 
 
 class CategoricalMissingValues(StudioPreparationBlocked):

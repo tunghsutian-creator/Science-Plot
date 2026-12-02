@@ -211,7 +211,7 @@ def _legend_point(identity: str, style: dict[str, Any], rectangle: list[float], 
         "xAxis": "x", "yAxis": "y", "key": "", "PlotLine/hide": True, "ErrorBarLine/hide": True,
         "FillAbove/hide": True, "FillBelow/hide": True, "marker": style["marker"],
         "markerSize": number_unit(style["marker_size_pt"], "pt"), "MarkerLine/hide": False,
-        "MarkerFill/hide": False, "MarkerLine/color": style["marker_color"], "MarkerFill/color": style["marker_color"],
+        "MarkerFill/hide": False, "MarkerLine/color": style["marker_color"], "MarkerFill/color": style.get("marker_fill_color", style["marker_color"]),
         "MarkerLine/width": number_unit(style["marker_line_width_pt"], "pt"),
         **({"MarkerFill/transparency": round((1-style["marker_opacity"])*100),
             "MarkerLine/transparency": round((1-style["marker_opacity"])*100)} if "marker_opacity" in style else {})}})

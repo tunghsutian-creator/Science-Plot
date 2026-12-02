@@ -60,9 +60,7 @@ existing layout for one to three conditions.
 condition label. Given-value point-lines support hex `color`, `marker` and
 `marker_fill_mode` (`filled` or `open`). Repeated-measurement bars support
 explicit `color` only; marker and fill-mode requests are rejected because
-summary bars have no visible raw-point markers. Use explicit directory
-delivery for hollow given-value markers or custom replicate bar colors; this
-standalone slice does not migrate those styles.
+summary bars have no visible raw-point markers. Both single-file and directory creation support these styles. For example, `{"label":"wet","color":"#215977"}` colors the wet bars across samples; `{"label":"wet","marker":"square","marker_fill_mode":"open"}` uses white-centered squares for a given-value series and its key.
 Given-value point-lines accept `yscale:"linear"` or `"log"`; every original value
 on a log axis must be strictly positive. Summary bars retain their existing
 linear axis and visible zero baseline. A summary log request is rejected before

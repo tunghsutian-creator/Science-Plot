@@ -11,25 +11,27 @@ from sciplot_core.plot_engine.categorical_values import resolve_values
 from sciplot_core.policy.categorical import CATEGORICAL_BAR_WIDTH_FRACTION, CATEGORICAL_GROUPED_BAR_WIDTH_FRACTION
 from sciplot_core.rendering_contract.registry import writer_binding
 from sciplot_core.studio_render.models import DEFAULT_PALETTE
+from sciplot_core.studio_render.categorical_bound_series import BoundCategoricalTable
 from sciplot_core.task_errors import TaskControlError
 from sciplot_core.task_semantic_axes import ordinary_axis
 
 
-def build_archive_request(state: dict[str, Any], *, missing_values: str) -> dict[str, Any]:
+def build_archive_request(state: dict[str, Any], *, missing_values: str,
+                          prepared: BoundCategoricalTable | None = None) -> dict[str, Any]:
     categorical = state["categorical_choice"]
     given = categorical["mode"] == "given_values"
-    if (not given and (categorical.get("series_styles") or categorical.get("yscale", "linear") != "linear")
-            or given and any(item.get("marker_fill_mode") == "open" for item in categorical.get("series_styles", []))):
+    if not given and categorical.get("yscale", "linear") != "linear":
         raise TaskControlError("archive_categorical_unsupported",
-                               "Use explicit directory delivery for open markers or styled replicate bars; the saved archive has not changed.")
+                               "Replicate summary bars require a linear axis and a visible zero baseline.")
     rule = VALUES_RULE if given else RULE
     source = {"source_id": "raw:measurements", "path": state["request"]["source"],
               "sha256": categorical["source_sha256"], "table_selection": categorical["table_selection"]}
     ref = {"categorical": categorical, "missing_values": missing_values}
-    datasets, evidence, info = (resolve_values if given else resolve_replicates)(source, ref)
+    datasets, evidence, info = (resolve_values(source, ref) if given else resolve_replicates(source, ref, prepared=prepared))
     groups = evidence["members" if given else "groups"]
-    if given:
-        candidates = [(group["series_id"], group["label"], group["condition"]) for group in groups]
+    if categorical.get("series_styles"):
+        candidates = ([(group["series_id"], group["label"], group["condition"]) for group in groups]
+                      if given else info["style_candidates"])
         categorical = freeze_categorical_styles(categorical, candidates=candidates, allow_labels=True)
         ref["categorical"] = categorical
     unit = groups[0]["mapped_unit" if given else "unit"]
@@ -69,11 +71,16 @@ def build_archive_request(state: dict[str, Any], *, missing_values: str) -> dict
                 # Layers follow the source-bound series order. The pinned house
                 # compiler owns the marker cycle unless this identity overrides it.
                 overrides = {"marker": style["marker"]} if "marker" in style else {}
+                if style.get("marker_fill_mode") == "open":
+                    overrides["marker_fill_color"] = "#ffffff"
                 marks.append({"id": f"point:{i}", "type": "point", "style": {**overrides, "marker_color": color}})
             legend = True
         else:
             identity, label = group["sample"], group["condition"] or group["sample"]
             color = DEFAULT_PALETTE[(conditions.index(label) if conditions else i) % len(DEFAULT_PALETTE)]
+            if styles:
+                group_id = info["style_candidates"][i][0]
+                color = styles.get(group_id, {}).get("color", color)
             mappings = {"x":"x","y":"y","y_low":"low","y_high":"high"}
             marks = [{"id":f"bar:{i}", "type":"bar", "width_data":width, "baseline":0., "style":{"fill_color":color}},
                      {"id":f"error:{i}", "type":"errorbar", "style":{}}]
@@ -84,6 +91,8 @@ def build_archive_request(state: dict[str, Any], *, missing_values: str) -> dict
                        "z_order":i, "style":{}})
         slots[identifier] = {"series_id":identifier, "sample":identity, "x":{"source_id":dataset,"column":"x"},
                              "y":{"source_id":dataset,"column":"y"}, "x_unit":"", "y_unit":unit}
+    if not given and styles:
+        align_replicate_legend(layers, groups, categorical.get("category_aliases", {}))
     corner = {"auto":"inside-best","upper_left":"top-left","upper_right":"top-right",
               "lower_left":"bottom-left","lower_right":"bottom-right"}[categorical.get("legend_position","auto")]
     figure = {**({"domain_semantics": CURRENT_VIEW_V2} if given else {}),
@@ -101,3 +110,15 @@ def build_archive_request(state: dict[str, Any], *, missing_values: str) -> dict
             "template_definition":{"kind":"sciplot_figure_template","schema_version":2,"template_id":rule,"figure_spec":figure},
             "data_binding":{"kind":"sciplot_binding","schema_version":1,"template_id":rule,"data_sources":[source],
                             "slots":slots,"transforms":[],"guards":{},"provenance":{rule:ref}}}
+
+
+
+def align_replicate_legend(layers: list[dict[str, Any]], groups: list[dict[str, Any]], aliases: dict[str, str]) -> None:
+    """A condition shares a key only if its saved bars actually share one color."""
+    for condition in dict.fromkeys(group["condition"] for group in groups if group["condition"]):
+        indices = [i for i, group in enumerate(groups) if group["condition"] == condition]
+        colors = {layers[i]["marks"][0]["style"].get("fill_color", "").lower() for i in indices}
+        if len(colors) > 1:
+            for i in indices:
+                sample = groups[i]["sample"]
+                layers[i]["legend"] = {"visible": True, "label": f"{aliases.get(sample, sample)} || {condition}"}
