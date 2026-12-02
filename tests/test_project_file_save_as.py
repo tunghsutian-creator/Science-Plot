@@ -221,6 +221,97 @@ def test_save_as_reports_unconfirmed_directory_sync_without_republishing(tmp_pat
     assert list(output.iterdir()) == [target] and original.read_bytes() == original_bytes
 
 
+def test_selected_page_save_as_checks_late_source_race_no_clobber_and_unconfirmed_receipt(tmp_path, monkeypatch, capsys):
+    from contextlib import contextmanager
+    from sciplot_core.cli import main
+    from sciplot_core.panel_assembly.service import compose
+    from sciplot_core.project_lifecycle import project_file
+
+    original, (figure,), _ = _seal_archive(tmp_path.resolve(), count=1)
+    saved_page = compose({"action": "archive-apply", "project_file": str(original), "page_id": "si",
+                          "expected_revision": None, "operations": [
+        {"op": "create_page", "name": "Supporting Information", "rows": 1, "columns": 1,
+         "width_mm": 120, "height_mm": 75},
+        {"op": "add_figure", "id": "curve", "plot_id": figure["plot_id"], "row": 0, "column": 0}]})
+    selection = original.with_name("Selected page.json")
+    selection.write_text(json.dumps({"page": {"page_id": "si", "expected_revision": saved_page["revision"]}}))
+    output = original.parent / "deliveries"
+    output.mkdir()
+
+    def approved_args(target):
+        pins = _save_as_target(original)
+        args = ["project", "save-as-file", str(original), "--project-id", pins["expected_project_id"],
+                "--expected-generation", pins["expected_generation"], "--out", str(target), "--selection", str(selection), "--json"]
+        assert main(args) == 0
+        plan = json.loads(capsys.readouterr().out)
+        assert plan["status"] == "needs_approval" and not target.exists()
+        return [*args, "--approve-plan", plan["plan_id"]]
+
+    def reject(args, reason):
+        assert main(args) == 1
+        reply = json.loads(capsys.readouterr().out)
+        assert reply["reason_code"] == reason, reply
+        return reply
+
+    original_bytes = original.read_bytes()
+    real_candidate = project_file._candidate
+
+    @contextmanager
+    def late_candidate(*args, **kwargs):
+        with real_candidate(*args, **kwargs) as (stage, candidate):
+            if args[1] == stale:
+                replacement = original.with_name("Atomic replacement.sciplot")
+                replacement.write_bytes(original_bytes)
+                replacement.replace(original)
+            else:
+                assert args[1] == occupied
+                occupied.write_bytes(b"An output that arrived during serialization")
+            yield stage, candidate
+
+    stale, occupied = (output / f"{name}.sciplot" for name in ("stale", "occupied"))
+    arguments = approved_args(stale)
+    before = original.stat().st_ino
+    with monkeypatch.context() as fault:
+        fault.setattr(project_file, "_candidate", late_candidate)
+        reject(arguments, "project_file_save_as_stale")
+    assert original.stat().st_ino != before and original.read_bytes() == original_bytes
+    assert not stale.exists() and not list(output.iterdir())
+
+    arguments = approved_args(occupied)
+    fence = original.stat().st_ino, original.read_bytes()
+    with monkeypatch.context() as fault:
+        fault.setattr(project_file, "_candidate", late_candidate)
+        reject(arguments, "project_file_destination_exists")
+    assert list(output.iterdir()) == [occupied] and occupied.read_bytes() == b"An output that arrived during serialization"
+    assert (original.stat().st_ino, original.read_bytes()) == fence
+
+    acknowledged = output / "saved but response lost.sciplot"
+    arguments = approved_args(acknowledged)
+    real_fsync, directory = os.fsync, output.stat()
+    installed = []
+
+    def lose_saved_ack(fd):
+        info = os.fstat(fd)
+        if (info.st_dev, info.st_ino) == (directory.st_dev, directory.st_ino):
+            installed.append(acknowledged.stat().st_ino)
+            raise OSError("lost acknowledgement after installing selected page")
+        return real_fsync(fd)
+
+    with monkeypatch.context() as fault:
+        fault.setattr(project_file.os, "fsync", lose_saved_ack)
+        reply = reject(arguments, "project_file_save_as_unconfirmed")
+    assert reply["repair"] == {"action": "inspect_project_file", "project_file": str(acknowledged)}
+    assert installed == [acknowledged.stat().st_ino]
+    copied = acknowledged.read_bytes()
+    checked = compose({"action": "archive-inspect", "project_file": str(acknowledged), "page_id": "si"})
+    assert checked["name"] == saved_page["name"] and checked["source_validation"] == "current"
+    assert checked["revision"] == 0 and checked["layout"] == saved_page["layout"]
+    reject(arguments, "project_file_destination_exists")
+    assert installed == [acknowledged.stat().st_ino] and acknowledged.read_bytes() == copied
+    assert (original.stat().st_ino, original.read_bytes()) == fence
+    assert set(output.iterdir()) == {occupied, acknowledged}
+
+
 def test_save_as_rejects_stale_occupied_and_opaque_archive(tmp_path):
     folder = tmp_path.resolve()
     archive, prior, _ = _seal_archive(folder)
