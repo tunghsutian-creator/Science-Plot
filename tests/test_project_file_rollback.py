@@ -212,7 +212,9 @@ def test_restore_adopts_one_reviewed_native_candidate_and_receipt_outlives_it(tm
     from sciplot_core.plot_backends.managed import ManagedVeuszCompiler
     from sciplot_core.plot_engine.contracts import archive_intent_lookup_request
     from sciplot_core.project_lifecycle import project_file, project_file_rollback
-    from sciplot_core.project_lifecycle.project_file import ProjectFileSaveUnconfirmed
+    from sciplot_core.project_lifecycle.project_file import ProjectFileSaveUnconfirmed, create_project_file
+    from sciplot_core.project_lifecycle.project_file_summary import project_file_figure
+    from sciplot_core.project_store.repository import FileProjectStore
     from test_project_file_ftir_stack_delivery import _source
 
     monkeypatch.setattr("sciplot_core.panel_assembly.archive_review_storage.user_cache_path", lambda *_a: tmp_path / "cache")
@@ -232,15 +234,30 @@ def test_restore_adopts_one_reviewed_native_candidate_and_receipt_outlives_it(tm
     source, archive, task = tmp_path / "Measured.csv", tmp_path / "Study.sciplot", tmp_path / "Intake"
     _source(source, curves, rows)
     raw_hash = file_sha256(source)
-    pending = cli("task", "create", source, "--rule", "ftir_spectrum", "--curve-display", "stacked_offset",
-                  "--project-file", archive, "--task-dir", task, "--full")
-    accepted = cli("task", "resume", task, "--response", wire("answer", pending["next_step"]["response_template"]),
-                   "--full")["result"]
+    if curves == 2:
+        # Start with a genuine historical render already stored at the
+        # singleton IR slot; the new approved native bytes cannot overwrite it.
+        legacy = cli("task", "create", source, "--rule", "ftir_spectrum", "--curve-display", "stacked_offset",
+                     "--task-dir", task, "--full")
+        store = FileProjectStore(Path(legacy["project"]).parents[1])
+        create_project_file(archive, store, expected_generation=store.snapshot()["generation"])
+        plot = legacy["result"]["plot_id"]
+    else:
+        pending = cli("task", "create", source, "--rule", "ftir_spectrum", "--curve-display", "stacked_offset",
+                      "--project-file", archive, "--task-dir", task, "--full")
+        accepted = cli("task", "resume", task, "--response", wire("answer", pending["next_step"]["response_template"]),
+                       "--full")["result"]
+        plot = accepted["plot_id"]
     archive = archive.rename(tmp_path / "Exact offline study.sciplot")
     source.unlink()
-    plot, project = accepted["plot_id"], accepted["project_id"]
     continued = cli("plot", "open", archive, "--figure", plot, "--direct")
-    original = continued["revision_token"]
+    project, original = continued["project_id"], continued["revision_token"]
+    with project_file_figure(archive, plot) as (_, owner, old):
+        native = Path(owner.load_revision(owner.attachment.root, old["revision"])["binding"]["document"])
+        older_native = file_sha256(native) if native.exists() else None
+    if curves == 2:
+        assert older_native is not None
+
     edited = cli("plot", "intent", archive, "--direct", "--request", wire("title", {
         "mode": "apply", "plot_id": plot, "base_revision": original["revision"], "expected_project_id": project,
         "expected_revision": original, "idempotency_key": "eliminate-wrong-title",
@@ -338,6 +355,7 @@ def test_restore_adopts_one_reviewed_native_candidate_and_receipt_outlives_it(tm
     assert not staged.exists()
     landed = file_sha256(archive), archive.stat().st_ino
     assert landed != frozen
+    archive = archive.rename(tmp_path / "Relocated again after restore.sciplot")
     with monkeypatch.context() as no_private_proof:
         no_private_proof.setattr(project_file_rollback, "hold_native_review",
             lambda *_a, **_kw: pytest.fail("A saved restore tried to reopen disposed approval assets."))
@@ -349,11 +367,20 @@ def test_restore_adopts_one_reviewed_native_candidate_and_receipt_outlives_it(tm
     assert repeated["presentation_hash"] == original["presentation_hash"]
     assert (file_sha256(archive), archive.stat().st_ino) == landed
 
-    from sciplot_core.project_lifecycle.project_file_summary import project_file_figure
+    from sciplot_core.project_lifecycle.context import transaction_path
     with project_file_figure(archive, plot) as (_, owner, restored):
         head = owner.load_revision(owner.attachment.root, restored["revision"])
         assert head["binding"]["ir_hash"] == review["ir_hash"]
-        assert file_sha256(Path(head["binding"]["document"])) == candidate_sha
+        native = Path(head["binding"]["document"])
+        assert file_sha256(native) == candidate_sha
+        if curves == 2:
+            first_native = Path(owner.load_revision(owner.attachment.root, original["revision"])["binding"]["document"])
+            assert file_sha256(first_native) == older_native and native != first_native
+            assert tuple(native.relative_to(first_native.parent).parts)[0] == "reviewed"
+        tx = owner.read(transaction_path(owner.attachment.root, approval["idempotency_key"]))
+        proof = tx["comparison_selection"]["assets"]
+        assert "directory" not in proof and "path" not in proof["preview"]
+        assert proof["files"]["document.vsz"] == candidate_sha
     pinned = cli("plot", "open", archive, "--figure", plot, "--scope", "curve_trace", "--target-id", "layer:response:0",
                  "--project-id", project, "--revision-token", wire("restored-pin", repeated["revision_token"]), "--direct")
     assert pinned["point_count"] == rows and pinned["coordinates"]["y"]["original"]["sha256"] == raw_hash
