@@ -24,7 +24,7 @@ from sciplot_core.plot_protocol.paths import TransportError
 from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.project_lifecycle.paths import is_standalone_project
 from sciplot_core.project_lifecycle.project_file import ProjectFileSession
-from sciplot_core.project_lifecycle.project_file_intent import ProjectFileEdit, project_file_intent
+from sciplot_core.project_lifecycle.project_file_intent import project_file_intent
 from sciplot_core.project_lifecycle.project_file_summary import project_file_read_session
 from sciplot_core.studio_core.qt_compat import ensure_veusz_qsettings_compat
 from sciplot_core.studio_core.runtime import ensure_veusz_runtime_path
@@ -41,7 +41,7 @@ class PlotEditor(QtWidgets.QMainWindow):
         self._archive_session: ProjectFileSession | None = None
         self._archive_lifetime = ExitStack()
         self.destroyed.connect(self._archive_lifetime.close)
-        self.archive_request: ProjectFileEdit | None = None
+        self.archive_request: dict[str, Any] | None = None
         self.socket_path = socket_path
         self.timeout = timeout
         self.summary: dict[str, Any] = {}
@@ -338,15 +338,15 @@ class PlotEditor(QtWidgets.QMainWindow):
         project_id = self.summary["project_id"]
         assert self._archive_service is not None
         try:
-            plan = project_file_intent(self._archive_service, self.plot, {**request, "mode": "plan"},
-                                       expected_project_id=project_id, expected_revision=expected,
-                                       preview_session=self._archive_session)
+            plan = project_file_intent(self._archive_service, self.plot, {
+                **request, "mode": "plan", "expected_project_id": project_id, "expected_revision": expected.to_payload(),
+            }, preview_session=self._archive_session)
         except (OSError, ValueError, RuntimeError, KeyError) as exc:
             self._disable_editing()
             self.status.setText(f"未保存：{exc} 请读取最新版本。")
             return
         if approve_edit(self, self.status, plan):
-            self._save_archive(ProjectFileEdit(project_id, expected, {**request, "mode": "apply"}))
+            self._save_archive(plan["apply_request"])
 
     def _confirm_archive(self) -> None:
         if self.archive_request is not None:
@@ -354,19 +354,18 @@ class PlotEditor(QtWidgets.QMainWindow):
             if receipt is not None:
                 self._archive_saved(receipt)
 
-    def _show_archive_unconfirmed(self, pending: ProjectFileEdit) -> None:
+    def _show_archive_unconfirmed(self, pending: dict[str, Any]) -> None:
         self.archive_request = pending
         self.figures.setEnabled(False)
         self._disable_editing()
         self.retry.show()
         self.status.setText("上一笔保存未确认。请确认原操作，不要重新提交。"
-                            f"操作编号：{pending.request['idempotency_key']}")
+                            f"操作编号：{pending['idempotency_key']}")
 
-    def _save_archive(self, pending: ProjectFileEdit) -> None:
+    def _save_archive(self, pending: dict[str, Any]) -> None:
         assert self._archive_service is not None
         try:
-            receipt = project_file_intent(self._archive_service, self.plot, pending.request,
-                                          expected_project_id=pending.project_id, expected_revision=pending.revision)
+            receipt = self._archive_service.intent(self.plot, pending)
         except EngineError as exc:
             if exc.reason_code == "project_file_save_unconfirmed":
                 self._show_archive_unconfirmed(pending)
@@ -377,7 +376,7 @@ class PlotEditor(QtWidgets.QMainWindow):
         except (OSError, ValueError, RuntimeError, KeyError, SubprocessError):
             self._show_archive_unconfirmed(pending)
             return
-        if not (receipt.get("saved") is True and receipt.get("idempotency_key") == pending.request["idempotency_key"]):
+        if not (receipt.get("saved") is True and receipt.get("idempotency_key") == pending["idempotency_key"]):
             self._show_archive_unconfirmed(pending)
             return
         self._archive_saved(receipt)

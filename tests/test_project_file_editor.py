@@ -28,6 +28,7 @@ def test_archive_window_owns_only_its_native_service(tmp_path, monkeypatch):
     def service():
         value = SimpleNamespace()
         value.close = lambda: closed.append(value)
+        value.intent = lambda path, request: intent(value, path, request)
         return value
 
     monkeypatch.setattr(plot_editor, "public_plot_service", service)
@@ -40,8 +41,13 @@ def test_archive_window_owns_only_its_native_service(tmp_path, monkeypatch):
         calls.append(("view", worker, session, figure, expected_project_id, include_choices))
         return {}, None, None
 
-    def intent(worker, path, request, *, expected_project_id, expected_revision, preview_session=None):
-        calls.append((request["mode"], worker, path, expected_project_id, expected_revision, preview_session))
+    def intent(worker, path, request, *, preview_session=None):
+        calls.append((request["mode"], worker, path, request["expected_project_id"],
+                      request["expected_revision"], preview_session))
+        if request["mode"] == "plan":
+            # The window must submit the plan verbatim rather than reconstruct it.
+            return {"apply_request": {**request, "mode": "apply", "target_id": "axis:planned"}}
+        assert request["target_id"] == "axis:planned"
         return {"saved": True, "idempotency_key": request["idempotency_key"], "revision": 4}
 
     monkeypatch.setattr(plot_editor, "archive_plot_view", view)
@@ -54,15 +60,15 @@ def test_archive_window_owns_only_its_native_service(tmp_path, monkeypatch):
         one, two = first._archive_service, second._archive_service
         assert one is not two
         session = object()
-        revision = SimpleNamespace(revision=3)
+        revision = SimpleNamespace(revision=3, to_payload=lambda: {"revision": 3})
         first._archive_session = session
         first.archive_project_id = "project-one"
         first.summary = {"project_id": "project-one", "figure_count": 1, "revision_token": revision}
         first._show_archive_view(session, "plot-one")
         first._edit_archive({"idempotency_key": "edit-this"})
         assert calls == [("view", one, session, "plot-one", "project-one", False),
-                         ("plan", one, first_path, "project-one", revision, session),
-                         ("apply", one, first_path, "project-one", revision, None)]
+                         ("plan", one, first_path, "project-one", revision.to_payload(), session),
+                         ("apply", one, first_path, "project-one", revision.to_payload(), None)]
         from sciplot_core import plot_editor_dialogs
 
         exports = []
@@ -270,7 +276,9 @@ def test_project_file_editor_and_daily_mcp_share_one_archive(tmp_path, monkeypat
                 edit(stale, "Unconfirmed third")
             pending = stale.archive_request
             assert pending is not None
-            command = dict(pending.request)
+            command = dict(pending)
+            assert command.pop("expected_project_id") == stale.summary["project_id"]
+            assert command.pop("expected_revision")["revision"] == 2
             assert command["value"] == "Unconfirmed third" and not stale.review.isEnabled()
             assert "未确认" in stale.status.text()
             confirmed_file = moved.read_bytes()
@@ -294,7 +302,7 @@ def test_project_file_editor_and_daily_mcp_share_one_archive(tmp_path, monkeypat
             other_file = root / "other.sciplot"
             other_receipt = create_project_file(
                 other_file, other_store, expected_generation=other_store.snapshot()["generation"])
-            assert other_receipt.project_id != pending.project_id
+            assert other_receipt.project_id != pending["expected_project_id"]
             os.replace(other_file, moved)
             click(stale.retry)
             assert "不是原项目，未重新提交" in stale.status.text()

@@ -10,7 +10,7 @@ from copy import deepcopy
 from typing import Any
 
 from sciplot_core.plot_document.requests import PatchRequest, admit_patch
-from sciplot_core.plot_document.schema import IDENTIFIER, closed, project_file_revision_schema
+from sciplot_core.plot_document.schema import IDENTIFIER, closed, project_file_edit_guards_schema
 from sciplot_core.plot_document.validation import validate_wire
 from sciplot_core.plot_grammar.house import StyleResolver
 from sciplot_core.plot_grammar.styles import COLOR, style_schema
@@ -83,7 +83,7 @@ def intent_schema(*, standalone: bool = True) -> dict[str, Any]:
         "target_id": IDENTIFIER,
         "target_label": {"type": "string", "minLength": 1, "maxLength": 4096},
         "value": {},
-        **({"expected_revision": project_file_revision_schema()} if standalone else {}),
+        **(project_file_edit_guards_schema() if standalone else {}),
     }, ["mode", "plot_id", "base_revision", "idempotency_key", "property", "value"])
     point = style_schema("point")["properties"]
     values = {"axis.ticks": {"oneOf": [

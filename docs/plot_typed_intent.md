@@ -57,18 +57,21 @@ For a regular `.sciplot` file, use `plot open FILE.sciplot --scope summary`
 to get the saved plot ID, revision and axis-label `edit_targets`. Use that
 file as `plot` and an advertised axis ID as `target_id` in the same
 `plot.intent` request above. Use only the advertised properties. A plan stays
-read-only. Submit its returned `apply_request` unchanged; it includes the
-selected figure's `expected_revision` token with its science and presentation
-hashes. If you replace the file with a copy whose selected figure differs,
-SciPlot refuses the edit even at the same revision number. Editing a different
-figure in the project does not invalidate this token. Older direct apply
-requests without it remain compatible and check the revision number only.
+read-only. The native editor, CLI and MCP use its returned `apply_request`
+unchanged. It binds the original project through `expected_project_id` and
+the selected figure through `expected_revision`, including science and
+presentation hashes. A path that now holds a different project, or a figure
+with different contents at the same revision number, is rejected. Saving a
+different figure in the same project does not invalidate this edit.
+Older direct apply requests continue to accept their original guards.
 Apply uses the existing typed patch and native audit in a private workspace;
 it reports `saved` only after the same archive is replaced. It does not place
 an export or an editable workspace beside the file.
 
 A stale revision is rejected. If the file replacement failed, reopen the
-unchanged file before retrying. If acknowledgment was uncertain, retry the exact
-request and key. An already published command returns `already_saved` from the
-archive journal without rendering or replacing the file again. Its `revision`
-is the saved edit's revision; `current_revision` may be later.
+unchanged file before retrying. If acknowledgment was uncertain, follow the
+returned `plot.resume` request, keeping the project identity, original revision
+and idempotency key. This only checks for a receipt. An already published
+command returns `already_saved` from the archive journal without rendering or
+replacing the file again. Its `revision` is the saved edit's revision;
+`current_revision` may be later.

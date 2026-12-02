@@ -84,6 +84,10 @@ def project_file_revision_schema() -> dict[str, Any]:
     })
 
 
+def project_file_edit_guards_schema() -> dict[str, Any]:
+    return {"expected_project_id": IDENTIFIER, "expected_revision": project_file_revision_schema()}
+
+
 def figure_handoff_schema(*, standalone: bool = True) -> dict[str, Any]:
     return closed({
         "output_dir": {"type": "string", "pattern": "^/"},

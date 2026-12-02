@@ -47,10 +47,16 @@ def resume_schema(*, standalone: bool = True) -> dict[str, Any]:
     properties = {"plot_id": deepcopy(_KEY), "base_revision": deepcopy(_REVISION),
                   "idempotency_key": deepcopy(_KEY)}
     if standalone:
-        from sciplot_core.plot_document.schema import project_file_revision_schema
+        from sciplot_core.plot_document.schema import project_file_edit_guards_schema
 
-        properties["expected_revision"] = project_file_revision_schema()
+        properties.update(project_file_edit_guards_schema())
     return closed(properties, ["plot_id", "base_revision", "idempotency_key"])
+
+
+def archive_intent_lookup_request(request: dict[str, Any]) -> dict[str, Any]:
+    """Project an approved edit onto the existing receipt-only operation."""
+    return {key: request[key] for key in ("plot_id", "base_revision", "idempotency_key",
+                                         "expected_project_id", "expected_revision") if key in request}
 
 
 def decide_schema() -> dict[str, Any]:

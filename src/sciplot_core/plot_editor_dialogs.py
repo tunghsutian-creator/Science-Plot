@@ -12,11 +12,12 @@ from typing import Any, Literal, NamedTuple
 from PyQt6 import QtCore, QtGui, QtWidgets
 
 from sciplot_core.archive_plot_view import export_archive_figure
+from sciplot_core.plot_engine.contracts import archive_intent_lookup_request
 from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.plot_engine.typed_intent import LINE_COLOR
 from sciplot_core.plot_grammar.styles import COLOR
 from sciplot_core.project_lifecycle.errors import EngineError
-from sciplot_core.project_lifecycle.project_file_intent import ProjectFileEdit
+from sciplot_core.project_lifecycle.project_file_intent import resume_project_file_intent
 
 
 class CurveColorEdit(QtWidgets.QGroupBox):
@@ -113,11 +114,11 @@ def _confirm_line_color(parent: QtWidgets.QWidget, *, label: str, before: str, a
     return confirm(parent, "核对曲线颜色", f"曲线：{label}\n现在：{before}\n改为：{after}", preview=swatches)
 
 
-def confirm_archive_save(plot: Path, edit: ProjectFileEdit, status: QtWidgets.QLabel) -> dict[str, Any] | None:
+def confirm_archive_save(plot: Path, request: dict[str, Any], status: QtWidgets.QLabel) -> dict[str, Any] | None:
     """Show the result of checking a receipt; never submit the edit."""
-    key = edit.request["idempotency_key"]
+    key = request["idempotency_key"]
     try:
-        return edit.confirm(plot)
+        return resume_project_file_intent(plot, archive_intent_lookup_request(request))
     except EngineError as exc:
         if exc.repair.get("automatic_retry") is False:
             status.setText("此文件没有记录这笔保存，未重新提交。若要重试，请重开项目并审核保存。"

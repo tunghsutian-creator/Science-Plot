@@ -1,11 +1,12 @@
 """Publish one supported typed edit back to its explicit standalone project file."""
 
-from contextlib import AbstractContextManager, ExitStack, nullcontext
+from contextlib import ExitStack, nullcontext
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, Any
 
 from sciplot_core.foundation.writer_lease import WriterLeaseBusy, WriterLeaseChanged
 from sciplot_core.plot_document import DocumentError
+from sciplot_core.plot_engine.contracts import archive_intent_lookup_request, validate_resume
 from sciplot_core.plot_engine.typed_intent import compile_intent, validate_intent
 from sciplot_core.project_store.errors import ProjectConflict
 from sciplot_core.project_store.runtime import project_runtime
@@ -19,7 +20,6 @@ from .journal_identity import saved_command
 from .project_file import ProjectFileSaveUnconfirmed, ProjectFileSession
 from .project_file_summary import (
     PROJECT_FILE_EDIT_PROPERTIES,
-    project_file_figure,
     project_file_read_session,
     saved_project_file_figure,
 )
@@ -27,21 +27,6 @@ from .repository_router import ComposedProjectRepository
 
 if TYPE_CHECKING:
     from .application import ProjectApplication
-
-
-class ProjectFileEdit(NamedTuple):
-    """The exact original archive intent and base revision, for receipt lookup."""
-
-    project_id: str
-    revision: RevisionToken
-    request: dict[str, Any]
-
-    def confirm(self, path: Path) -> dict[str, Any]:
-        return resume_project_file_intent(
-            path, {"plot_id": self.revision.plot_id, "base_revision": self.revision.revision,
-                   "idempotency_key": self.request["idempotency_key"]},
-            expected_project_id=self.project_id, expected_revision=self.revision,
-        )
 
 
 def _published_intent(
@@ -87,19 +72,24 @@ def _receipt(status: str, locator: dict[str, Any], document: dict[str, Any], *,
             **{key: document[key] for key in ("revision", "scientific_hash", "presentation_hash")}, **details}
 
 
-def resume_project_file_intent(path: Path, request: dict[str, Any], *,
-                               expected_project_id: str | None = None,
-                               expected_revision: RevisionToken | None = None) -> dict[str, Any]:
-    """Confirm an original edit using the archive as the sole publication witness."""
-    from sciplot_core.plot_engine.contracts import validate_resume
+def _edit_guards(request: dict[str, Any]) -> tuple[str | None, RevisionToken | None]:
+    project = request.pop("expected_project_id", None)
+    revision = request.pop("expected_revision", None)
+    return project, None if revision is None else RevisionToken.from_payload(revision)
 
+
+def _require_project(session: ProjectFileSession, expected_project_id: str | None) -> None:
+    if expected_project_id is not None and session.project_id != expected_project_id:
+        raise EngineError("project_file_identity_conflict", "This path no longer contains the original project file.",
+                          action="inspect_project_file")
+
+
+def resume_project_file_intent(path: Path, request: dict[str, Any]) -> dict[str, Any]:
+    """Confirm an original edit using the archive as the sole publication witness."""
     request = validate_resume(request, standalone=True)
-    if "expected_revision" in request:
-        expected_revision = RevisionToken.from_payload(request.pop("expected_revision"))
+    expected_project_id, expected_revision = _edit_guards(request)
     with project_file_read_session(path) as session:
-        if expected_project_id is not None and session.project_id != expected_project_id:
-            raise EngineError("project_file_identity_conflict", "This path no longer contains the original project file.",
-                              action="inspect_project_file")
+        _require_project(session, expected_project_id)
         owner, before = saved_project_file_figure(session, request["plot_id"], exact_plot_id=True)
         locator = {"project_file": str(session.path), "project_id": session.project_id,
                    "plot_id": before["plot_id"], "idempotency_key": request["idempotency_key"]}
@@ -121,17 +111,10 @@ def resume_project_file_intent(path: Path, request: dict[str, Any], *,
 
 
 def project_file_intent(service: "ProjectApplication", path: Path, request: dict[str, Any], *,
-                        expected_project_id: str | None = None,
-                        expected_revision: RevisionToken | None = None,
                         preview_session: ProjectFileSession | None = None) -> dict[str, Any]:
     """Only the archive owner may acknowledge a saved edit, not its disposable Store."""
     request = validate_intent(request, standalone=True)
-    if "expected_revision" in request:
-        supplied = RevisionToken.from_payload(request.pop("expected_revision"))
-        if expected_revision is not None and supplied != expected_revision:
-            raise EngineError("document_revision_conflict", "The request belongs to a different selected revision.",
-                              action="inspect_project_file")
-        expected_revision = supplied
+    expected_project_id, expected_revision = _edit_guards(request)
     if request["property"] not in PROJECT_FILE_EDIT_PROPERTIES:
         raise EngineError("project_file_intent_unsupported",
                           "Choose an advertised axis title, major tick list, legend display name, or ordinary XY line or point style.",
@@ -140,15 +123,12 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
     # preview is read-only; apply always opens an independent write baseline.
     if (request["mode"] == "plan" and preview_session is not None
             and preview_session.path == path.expanduser().absolute() and preview_session.matches_path(path)):
-        owner, before = saved_project_file_figure(preview_session, request["plot_id"])
-        figure: AbstractContextManager[tuple[ProjectFileSession, AttachedProjectRepository, dict[str, Any]]]
-        figure = nullcontext((preview_session, owner, before))
+        selected = nullcontext(preview_session)
     else:
-        figure = project_file_figure(path, request["plot_id"])
-    with figure as (session, owner, before):
-        if expected_project_id is not None and session.project_id != expected_project_id:
-            raise EngineError("project_file_identity_conflict", "This path no longer contains the original project file.",
-                              action="inspect_project_file")
+        selected = project_file_read_session(path)
+    with selected as session:
+        _require_project(session, expected_project_id)
+        owner, before = saved_project_file_figure(session, request["plot_id"], exact_plot_id=True)
         locator = {"project_file": str(session.path), "project_id": session.project_id,
                    "plot_id": before["plot_id"], "idempotency_key": request["idempotency_key"]}
         if request["mode"] == "apply":
@@ -175,7 +155,8 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
             # A sealed semantic head suffices; no renderer or files change.
             _, plan = compile_intent(before, request)
             return {**plan, **locator, "saved": False, "apply_request": {
-                **request, "mode": "apply", "expected_revision": current_revision.to_payload(),
+                **request, "mode": "apply", "expected_project_id": session.project_id,
+                "expected_revision": current_revision.to_payload(),
             }}
 
         cache = owner.runtime_path(owner.attachment.root / "export-cache.json")
@@ -229,10 +210,10 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
                               "The project file may contain this edit. Check the saved key before repeating it.",
                               action="plot.resume", revision=document["revision"], **locator,
                               next_step={"action": "plot.resume", "plot": locator["project_file"],
-                                         "request": {**{key: request[key] for key in
-                                             ("plot_id", "base_revision", "idempotency_key")},
-                                             **({"expected_revision": expected_revision.to_payload()}
-                                                if expected_revision is not None else {})}}) from exc
+                                         "request": archive_intent_lookup_request({
+                                             **request, "expected_project_id": session.project_id,
+                                             "expected_revision": current_revision.to_payload(),
+                                         })}) from exc
         except (ProjectConflict, WriterLeaseBusy, WriterLeaseChanged) as exc:
             raise EngineError("project_file_save_conflict", "The current project file was not replaced by this edit.",
                               action="inspect_project_file", **locator) from exc

@@ -53,10 +53,10 @@ def _recovery(request: dict[str, Any], *, request_sent: bool) -> dict[str, Any]:
         if (request["method"] == "plot.intent" and original.get("mode") == "apply"
                 and isinstance(plot, str) and Path(plot).suffix == ".sciplot"
                 and isinstance(original.get("plot_id"), str)):
-            selection = {key: original[key] for key in ("plot_id", "base_revision", "idempotency_key") if key in original}
-            if request_sent and len(selection) == 3:
-                if "expected_revision" in original:
-                    selection["expected_revision"] = original["expected_revision"]
+            from sciplot_core.plot_engine.contracts import archive_intent_lookup_request
+
+            selection = archive_intent_lookup_request(original)
+            if request_sent and {"plot_id", "base_revision", "idempotency_key"} <= selection.keys():
                 repair.update(action="plot.resume", plot=plot, next_step={"action": "plot.resume", "plot": plot, "request": selection},
                               preserve="Check the original saved key without reapplying the edit. If unconfirmed, "
                                        "keep the exact request and key; do not assume it failed.")

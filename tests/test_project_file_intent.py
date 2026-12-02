@@ -96,6 +96,7 @@ def test_relocated_project_file_axis_edit_is_saved_once_through_cli_and_daily_mc
 
     bound_intent = plan["apply_request"]
     assert {key: bound_intent[key] for key in intent} == intent
+    assert bound_intent["expected_project_id"] == initial.project_id
 
     with socket_directory(prefix="sp-file-edit-", dir="/tmp") as directory:
         socket = Path(directory) / "engine.sock"
@@ -104,9 +105,24 @@ def test_relocated_project_file_axis_edit_is_saved_once_through_cli_and_daily_mc
 
         async def check_mcp():
             async with Client(parameters, read_timeout_seconds=90) as client:
+                wrong_project = await client.call_tool("sciplot_plot_intent", {"plot": str(moved),
+                    "request": {**bound_intent, "expected_project_id": "different-project"}})
+                assert wrong_project.is_error
+                assert wrong_project.structured_content["error"]["code"] == "project_file_identity_conflict"
+                assert file_sha256(moved) == initial.sha256
+
                 reply = await client.call_tool("sciplot_plot_intent", {"plot": str(moved), "request": bound_intent})
                 assert not reply.is_error, reply.content
                 assert str(scratch) not in str(reply.structured_content)
+                from sciplot_core.plot_engine.contracts import archive_intent_lookup_request
+
+                lookup = archive_intent_lookup_request(bound_intent)
+                confirmed = await client.call_tool("sciplot_plot_resume", {"plot": str(moved), "request": lookup})
+                assert not confirmed.is_error, confirmed.content
+                assert confirmed.structured_content == {**reply.structured_content, "status": "already_saved"}
+                rejected = await client.call_tool("sciplot_plot_resume", {"plot": str(moved),
+                    "request": {**lookup, "expected_project_id": "different-project"}})
+                assert rejected.is_error and rejected.structured_content["error"]["code"] == "project_file_identity_conflict"
                 return reply.structured_content
 
         try:
@@ -219,6 +235,14 @@ def test_relocated_project_file_axis_edit_is_saved_once_through_cli_and_daily_mc
         assert unconfirmed.value.repair["revision"] == 2
         observed = file_sha256(moved)
         assert observed != published
+        recovered = unconfirmed.value.repair["next_step"]
+        assert recovered["action"] == "plot.resume"
+        assert recovered["request"]["expected_project_id"] == initial.project_id
+        assert recovered["request"]["expected_revision"] == opened["revision_token"]
+        request_json.write_text(json.dumps(recovered["request"]))
+        receipt = cli("resume", moved, "--request", request_json)
+        assert receipt["status"] == "already_saved" and receipt["revision"] == 2
+        assert file_sha256(moved) == observed
         request_json.write_text(json.dumps(next_intent))
         retry = cli("intent", moved, "--request", request_json)
         assert retry["status"] == "already_saved" and retry["revision"] == 2
@@ -584,6 +608,7 @@ def test_archive_plan_rejects_a_diverged_copy_but_not_a_sibling_edit(tmp_path):
         "params": {"plot": str(active), "request": plan["apply_request"]}}, request_sent=True)
     assert recovery["next_step"]["action"] == "plot.resume"
     lookup = recovery["next_step"]["request"]
+    assert lookup["expected_project_id"] == one["project_id"]
     with pytest.raises(RemoteError) as wrong_receipt:
         operation("plot.resume", plot=str(active), request=lookup)
     assert wrong_receipt.value.reason_code == "document_revision_conflict"
