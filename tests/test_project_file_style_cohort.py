@@ -24,7 +24,7 @@ def _fixtures(tmp_path, capsys):
         "ftir": ("ftir_spectrum", ["--x", "wavenumber", "--x-direction", "descending", "--y", "transmittance",
                  "--curve-display", "raw_overlay"], "Wavenumber,Transmittance,Wavenumber,Transmittance\n"
                  "cm^-1,%,cm^-1,%\nE2,E2,E0,E0\n1500,90,1300,10\n400,66,500,13\n1000,92,1100,11\n"),
-        "skip": ("ordinary_xy", ["--x", "time", "--y", "force"], "Time,Force\ns,N\n01,01\n0,1\n1,3\n2,5\n"),
+        "skip": ("ordinary_xy", ["--x", "time", "--y", "force"], "Time,Force\ns,N\nE01,E01\n0,1\n1,3\n2,5\n"),
         "unselected": ("ordinary_xy", ["--x", "time", "--y", "force"], "Time,Force\ns,N\nE00,E00\n0,1\n1,3\n2,5\n"),
     }
     archive = tmp_path / "A and B scientific styles.sciplot"
@@ -49,7 +49,23 @@ def _fixtures(tmp_path, capsys):
     return archive.rename(tmp_path / "Moved style paper.sciplot"), tokens, captured, cli
 
 
-def _style(tmp_path, archive, tokens, cli):
+def _style(tmp_path, archive, tokens, cli, *, custom_donor=False):
+    if custom_donor:
+        selected = tokens["donor"]
+        with project_file_figure(archive, selected["plot_id"]) as (_, _, doc):
+            layers = {item["sample"]: key for key, item in doc["scientific"]["mappings"].items()}
+        palette = {"E0": ("#13579b", "#d15283", 1.2, "diamond"), "E2": ("#7060a0", "#669933", 1.6, "triangle")}
+        ink = ("style.line.color", "style.point.color", "style.line.width_pt", "style.point.marker")
+        req = {"mode": "plan", "plot_id": selected["plot_id"], "base_revision": 0,
+               "expected_revision": selected["revision_token"], "expected_project_id": selected["project_id"],
+               "idempotency_key": "Explicit donor style with different point and line colors",
+               "edits": [{"target_id": layers[name], "property": prop, "value": value}
+                         for name, styles in palette.items() for prop, value in zip(ink, styles, strict=True)]}
+        file = tmp_path / "donor-authoring.json"
+        file.write_text(json.dumps(req))
+        approval = cli("plot", "intent", archive, "--request", file, "--direct")["apply_request"]
+        file.write_text(json.dumps(approval))
+        tokens["donor"] = cli("plot", "intent", archive, "--request", file, "--direct")
     paper = [{"op": "create_page", "name": "Paper", "rows": 1, "columns": 2, "width_mm": 210, "height_mm": 95},
              *[{"op": "add_figure", "id": f"panel-{name}", "plot_id": tokens[name]["plot_id"], "row": 0, "column": idx}
                for idx, name in enumerate(("dsc", "unselected"))]]
@@ -81,7 +97,7 @@ def test_style_cohort_one_archive_generation_with_native_review_and_loss_recover
     from sciplot_core.project_lifecycle import project_file
 
     archive, tokens, captured, cli = _fixtures(tmp_path, capsys)
-    recipe, scope, call = _style(tmp_path, archive, tokens, cli)
+    recipe, scope, call = _style(tmp_path, archive, tokens, cli, custom_donor=True)
     scope["targets"].append({"revision_token": tokens["skip"]["revision_token"], "unmatched": "skip"})
     compact = {name: {} for name in tokens}
 
@@ -105,7 +121,7 @@ def test_style_cohort_one_archive_generation_with_native_review_and_loss_recover
     plan = call(scope)
     assert plan["status"] == "needs_review" and archive.read_bytes() == original and "base64" not in json.dumps(plan)
     assert [r["plot_id"] for r in plan["targets"]] == [tokens[name]["plot_id"] for name in ("dsc", "ftir", "skip")]
-    assert [row["sample"] for row in plan["targets"][2]["unmatched"]] == ["01"]
+    assert [row["sample"] for row in plan["targets"][2]["unmatched"]] == ["E01"]
     assert plan["targets"][2]["new_revision"] == tokens["skip"]["revision_token"]
     assert not plan["targets"][2]["changes"]
     assert [p["panel_id"] for p in plan["page_bindings"]] == ["panel-dsc"]
@@ -167,7 +183,14 @@ def test_style_cohort_one_archive_generation_with_native_review_and_loss_recover
     from PIL import Image
     [tiff] = [Path(item["path"]) for item in delivery["exports"] if item["format"] == "tiff_300"]
     with pymupdf.open(pdf) as doc, Image.open(tiff) as image:
-        assert doc[0].get_drawings() and not doc[0].get_images()
+        strokes, fills = set(), set()
+        for drawing in doc[0].get_drawings():
+            for key, collect in (("color", strokes), ("fill", fills)):
+                if drawing.get(key) is not None:
+                    collect.add("#" + "".join(f"{round(channel * 255):02x}" for channel in drawing[key]))
+        assert set(row["style.line.color"] for row in expected.values()) <= strokes
+        assert set(row["style.point.color"] for row in expected.values()) <= fills
+        assert not doc[0].get_images()
         assert "Wavenumber" in doc[0].get_text() and image.info["dpi"] == (300, 300)
     assert archive.read_bytes() == after_bytes
     with project_file_read_session(archive) as session:
