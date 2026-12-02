@@ -10159,7 +10159,9 @@
         "tests/test_bound_heatmap_table.py::test_bound_heatmap_refuses_nonmeasured_workbook_cells[formula]",
         "tests/test_bound_heatmap_table.py::test_bound_heatmap_refuses_nonmeasured_workbook_cells[numeric-text]",
         "tests/test_bound_heatmap_table.py::test_bound_heatmap_selects_one_literal_sheet_without_fallback",
-        "tests/test_bound_heatmap_table.py::test_bound_heatmap_strict_workbook_preserves_typed_physical_xyz_and_observed_blanks"
+        "tests/test_bound_heatmap_table.py::test_bound_heatmap_strict_workbook_preserves_typed_physical_xyz_and_observed_blanks",
+        "tests/test_project_file_grouped_series_plan.py::test_ordered_same_source_group_has_one_patch_no_data_or_old_mark_changes[2-9]",
+        "tests/test_project_file_grouped_series_plan.py::test_ordered_same_source_group_has_one_patch_no_data_or_old_mark_changes[8-101]"
       ],
       "comprehensive": [
         "tests/test_annotation_operations_native.py::test_initial_crop_can_be_reviewed_and_exported_without_regeneration",
@@ -10814,7 +10816,6 @@
         "tests/test_selected_paper_source_data.py::test_ordered_exact_contributors_match_direct_without_unselected_source_rows[grouped]",
         "tests/test_selected_paper_source_data.py::test_ordered_flexural_evidence_matches_direct_after_originals_move[12]",
         "tests/test_selected_paper_source_data.py::test_ordered_flexural_evidence_matches_direct_after_originals_move[2]",
-        "tests/test_selected_paper_source_data.py::test_ordered_paper_does_not_promote_ordinary_xy_to_sparse_source_data",
         "tests/test_task_papers_native.py::test_archive_paper_mixed_editable_snapshot_recovers_after_install_and_reopens_after_move",
         "tests/test_task_papers_native.py::test_archive_paper_refuses_mixed_editable_heatmap_without_a_partial_delivery",
         "tests/test_dma_archive_review.py::test_dma_archive_scientific_cancellation_rate_and_changed_original_do_not_save",
@@ -10872,7 +10873,14 @@
         "tests/test_project_file_scalar_color_review.py::test_scalar_color_range_keeps_exact_approved_native_and_raw_grid[41-31]",
         "tests/test_project_file_scalar_delivery.py::test_selected_scalar_exact_pdf_tiff_source_and_renderer_free_csv[4-3]",
         "tests/test_project_file_scalar_delivery.py::test_selected_scalar_exact_pdf_tiff_source_and_renderer_free_csv[41-31]",
-        "tests/test_scalar_cell_editor.py::test_workbook_scalar_editor_review_and_exact_offline_cell_inspection"
+        "tests/test_scalar_cell_editor.py::test_workbook_scalar_editor_review_and_exact_offline_cell_inspection",
+        "tests/test_project_file_add_series.py::test_live_same_workbook_appends_distinct_exact_columns_without_unsafe_source_fallback",
+        "tests/test_project_file_original_xy_source_data.py::test_reviewed_ordinary_original_pair_figure_and_history_publish_offline[2-9]",
+        "tests/test_project_file_original_xy_source_data.py::test_reviewed_ordinary_original_pair_figure_and_history_publish_offline[8-101]",
+        "tests/test_reviewed_project_file_series.py::test_reviewed_append_exact_native_then_one_save_without_repaint[scale]",
+        "tests/test_reviewed_project_file_series.py::test_reviewed_append_exact_native_then_one_save_without_repaint[small]",
+        "tests/test_reviewed_series_workbench.py::test_workbench_reviews_ordered_local_curves_once_with_daily_resources_and_offline_receipt",
+        "tests/test_selected_paper_source_data.py::test_ordered_paper_does_not_promote_interpolated_xy_to_sparse_source_data"
       ]
     },
     "private": {
