@@ -1,4 +1,5 @@
 """Plan a scoped correction or independent new batch of raw mechanical repeats."""
+from collections import Counter
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
@@ -7,6 +8,9 @@ from sciplot_core.data_mapping.original_tables import source_table_snapshot
 from sciplot_core.foundation.canonical_paths import canonical_path
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.foundation.json_hashing import canonical_json_sha256 as digest
+from sciplot_core.mapping_contract.table_metadata import metadata_confirmations_schema
+from sciplot_core.mapping_contract.table_selection import table_selection_schema
+from sciplot_core.plot_grammar import validate_figure_spec
 from sciplot_core.plot_document.replicates import RULE
 from sciplot_core.plot_document.schema import closed, DIGEST
 from sciplot_core.plot_document.validation import validate_wire
@@ -28,11 +32,11 @@ def _request(wire: dict) -> None:
         "source":{**string,"pattern":"^/"},"out":{**string,"pattern":"^/.*\\.sciplot$"},"plan_id":DIGEST,"source_sha256":DIGEST,
         "expected_generation":string,"base_revision":{"type":"integer","minimum":0},"plot_id":string,
         "replace_samples":{"type":"array","items":string,"minItems":1,"uniqueItems":True},
-        "table_selection": {"type":"object"}},
+        "table_selection": table_selection_schema(), "metadata_confirmations": metadata_confirmations_schema()},
         ["operation","mode","source","expected_generation","base_revision","plot_id"]),code="invalid_batch_request")
     correction=wire["operation"]=="correct_batch"
     if (("out" in wire)==correction or ("replace_samples" in wire)!=correction
-            or (wire["mode"]=="apply")!=("plan_id" in wire and "source_sha256" in wire)):
+            or any((wire["mode"]=="apply") != (key in wire) for key in ("plan_id", "source_sha256"))):
         raise EngineError("invalid_batch_request","Specify replace_samples for a correction, or an unused output file for a new batch. Apply only a confirmed plan.")
 
 
@@ -46,8 +50,10 @@ def _rebind(old: dict, new_path: Path, fields: list, wire: dict, old_row_count: 
         if catalog is None or not catalog["tables"]:
             raise EngineError("batch_table_missing","Choose an original table with the required worksheet.")
         selection["data_end_row"]=catalog["tables"][0]["row_count"]
-    if before.get("metadata_confirmations"):
-        raise EngineError("batch_role_confirmation_required","The first analysis used manually confirmed metadata. Confirm the replacement table separately; do not carry over its old SHA authorization.")
+    # Declarations identify original bytes, not future tables. Read only evidence for the replacement.
+    binding.pop("metadata_confirmations", None)
+    if "metadata_confirmations" in wire:
+        binding["metadata_confirmations"] = wire["metadata_confirmations"]
     binding.update(source_sha256=sha,source_namespace=str(new_path),table_selection=selection)
     candidates=categorical_table_facts(new_path,binding)["columns"]
     by_index={c["index"]:c for c in fields}
@@ -57,12 +63,13 @@ def _rebind(old: dict, new_path: Path, fields: list, wire: dict, old_row_count: 
         if len(matches)!=1:
             raise EngineError("batch_role_unresolved","Bind one exact original quantity, header and unit; no column-position fallback or implicit conversion.",
                               expected={"header":src["header"],"unit":src["unit"]},
+                              source_sha256=sha, sheet=selection["sheet"],
                               candidates=[{k:c[k] for k in ("index","header","unit")} for c in candidates])
         return matches[0]["index"]
     roles={"sample":match(before["sample_column"]),"value":match(before["value_columns"][0]["column_index"])}
     binding["sample_column"]=roles["sample"]
     binding["value_columns"][0]["column_index"]=roles["value"]
-    if "condition_column" in before:
+    if before.get("condition_column") is not None:
         roles["condition"]=match(before["condition_column"])
         binding["condition_column"]=roles["condition"]
     return binding,roles
@@ -87,52 +94,88 @@ def run_mechanical_batch(path: Path, wire: dict) -> dict:
             old_catalog=source_table_snapshot(literal,sheets=[sheet],expected_sha256=old_source["sha256"])
             old_rows=old_catalog["tables"][0]["row_count"]
         binding,roles=_rebind(old,source,old_fields,wire,old_rows)
-        # Preserve original scientific order regardless of the new physical order.
-        binding["category_order"]=list(dict.fromkeys(g["sample"] for g in prior["groups"]))
-        if "condition_column" in binding:
-            binding["condition_order"]=list(dict.fromkeys(g["condition"] for g in prior["groups"]))
+        correction = wire["operation"] == "correct_batch"
+        if correction:
+            binding["category_order"]=list(dict.fromkeys(g["sample"] for g in prior["groups"]))
+            if binding.get("condition_column") is not None:
+                binding["condition_order"]=list(dict.fromkeys(g["condition"] for g in prior["groups"]))
+        else:
+            # A new experiment gets its own specimen IDs, conditions, order and display labels.
+            for key in ("category_order","condition_order","include_categories","category_aliases"):
+                binding.pop(key, None)
         missing=old["missing_values"]
         candidate=build_archive_request({"request":{"source":str(source)},"task_dir":str(path),
             "categorical_choice":binding,"scientific_presentation":{"missing_values":missing}})
         model=candidate["data_binding"]
         _,now,_=resolve_replicates(model["data_sources"][0],model["provenance"][RULE])
-        if len(now["groups"])!=len(prior["groups"]):
+        previous = {(g["sample"],g["condition"]): g for g in prior["groups"]}
+        incoming = {(g["sample"],g["condition"]): g for g in now["groups"]}
+        if correction and previous.keys() != incoming.keys():
             raise EngineError("batch_groups_changed","Every selected original group must be represented.")
-        changed=[]
-        for a,b in zip(prior["groups"],now["groups"],strict=True):
-            if (a["quantity"],a["unit"],a["sample"],a["condition"])!=(b["quantity"],b["unit"],b["sample"],b["condition"]):
-                raise EngineError("batch_groups_changed","The measured quantity, unit, sample and condition must match.")
-            keys=("n","mean","sample_sd")
-            delta=[{"old":x["value"],"new":y["value"],"old_row":x["row_index"],"new_row":y["row_index"]}
-                   for x,y in zip(a["observations"],b["observations"]) if x["value"]!=y["value"]]
-            if delta or a["n"]!=b["n"] or len(a["excluded"])!=len(b["excluded"]):
-                changed.append({"sample":a["sample"],"condition":a["condition"],
-                    "before":{k:a[k] for k in keys},"after":{k:b[k] for k in keys},
-                    "changed_paired_observations":delta,
-                    "removed_observations":a["observations"][b["n"]:], "added_observations":b["observations"][a["n"]:],
-                    "excluded_before":a["excluded"],"excluded_after":b["excluded"]})
-        if wire["operation"]=="correct_batch":
+        changed, rebound = [], []
+        for ident, after in incoming.items():
+            before = previous.get(ident)
+            summary = {k: after[k] for k in ("n","mean","sample_sd")}
+            if before is None:
+                changed.append({"sample":ident[0],"condition":ident[1],"before":None,"after":summary})
+                continue
+            if (before["quantity"],before["unit"]) != (after["quantity"],after["unit"]):
+                raise EngineError("batch_groups_changed","The measured quantity and unit must match.")
+            # A raw-table correction binds every group to the replacement original. Explicitly
+            # distinguish this provenance change from a genuine change in measurements.
+            a,b = before["observations"], after["observations"]
+            rebound.append({"sample":ident[0],"condition":ident[1],
+                "cell_locations_changed": [(x["row_index"],x["column_index"]) for x in a+before["excluded"]] !=
+                                          [(x["row_index"],x["column_index"]) for x in b+after["excluded"]]})
+            old_values = Counter(x["value"] for x in a)
+            new_values = Counter(x["value"] for x in b)
+            if old_values != new_values or len(before["excluded"]) != len(after["excluded"]):
+                changed.append({"sample":ident[0],"condition":ident[1],
+                    "before":{k:before[k] for k in summary},"after":summary,
+                    "removed_values":list((old_values-new_values).elements()),"added_values":list((new_values-old_values).elements()),
+                    "rows_before":a, "rows_after":b, "excluded_before":before["excluded"],"excluded_after":after["excluded"]})
+        fresh=candidate["template_definition"]["figure_spec"]
+        if correction:
             allowed=set(wire["replace_samples"])
-            if (not allowed<=set(binding["category_order"]) or any(g["sample"] not in allowed for g in changed)):
+            if not allowed <= {sample for sample,_ in previous} or any(g["sample"] not in allowed for g in changed):
                 raise EngineError("batch_sample_scope_conflict","The replacement table also changes an unapproved sample.",changed_groups=changed)
             if not changed:
                 raise EngineError("batch_no_scientific_change","No selected observation changed; no correction was applied.")
-        # Start from the saved figure, retain explicit edits, refresh only unedited numeric limits/ticks.
-        spec=figure_spec(document)
-        fresh=candidate["template_definition"]["figure_spec"]
-        old_groups=prior["groups"]
-        old_limits, old_ticks, _, _=ordinary_axis("y", {"quantity":old_groups[0]["quantity"]},
-            old_groups[0]["unit"],[0., *(g["mean"]+sign*g["sample_sd"] for g in old_groups for sign in (-1,1))])
-        for scale,new_scale in zip(spec["scales"],fresh["scales"],strict=True):
-            if scale["dimension"]=="y" and scale["domain"]==old_limits:
-                scale["domain"]=new_scale["domain"]
-        for axis,new_axis in zip(spec["views"][0]["axes"],fresh["views"][0]["axes"],strict=True):
-            if axis["side"]=="left" and axis["ticks"]==old_ticks:
-                axis["ticks"]=new_axis["ticks"]
-        candidate["template_definition"]["figure_spec"]=spec
+            # Keep edited presentation. If a new auto-domain would cut off explicit retained ticks,
+            # include both the new data envelope and those ticks before validating the full figure.
+            spec=figure_spec(document)
+            old_groups=prior["groups"]
+            old_limits, old_ticks, _, _=ordinary_axis("y", {"quantity":old_groups[0]["quantity"]},
+                old_groups[0]["unit"],[0., *(g["mean"]+sign*g["sample_sd"] for g in old_groups for sign in (-1,1))])
+            scale=next(sc for sc in spec["scales"] if sc["dimension"]=="y")
+            axis=next(ax for ax in spec["views"][0]["axes"] if ax["scale_id"]==scale["id"])
+            new_scale=next(sc for sc in fresh["scales"] if sc["dimension"]=="y")
+            new_axis=next(ax for ax in fresh["views"][0]["axes"] if ax["scale_id"]==new_scale["id"])
+            if scale["domain"]==old_limits:
+                retained = axis["ticks"] if axis["ticks"] != old_ticks else []
+                limits = [*new_scale["domain"], *retained]
+                scale["domain"] = [min(limits),max(limits)]
+            if axis["ticks"]==old_ticks:
+                axis["ticks"]=[v for v in new_axis["ticks"] if scale["domain"][0]<=v<=scale["domain"][1]]
+            candidate["template_definition"]["figure_spec"]=spec
+        else:
+            # Transfer mark styling only when its experimental identity still exists; a new
+            # sample gets the house style, never the old sample that occupied its position.
+            saved=figure_spec(document)
+            old_layers={layer["dataset_id"]:layer for layer in saved["views"][0]["layers"]}
+            new_layers={layer["dataset_id"]:layer for layer in fresh["views"][0]["layers"]}
+            for ident in incoming.keys() & previous.keys():
+                old_layer=old_layers[previous[ident]["dataset_id"]]
+                layer=new_layers[incoming[ident]["dataset_id"]]
+                layer["style"]=deepcopy(old_layer["style"])
+                for mark, old_mark in zip(layer["marks"],old_layer["marks"],strict=True):
+                    mark["style"]=deepcopy(old_mark["style"])
+        validate_figure_spec(candidate["template_definition"]["figure_spec"])
         pages=affected_pages(session,document["plot_id"])
         impact={"selected_plot":document["plot_id"],"changed_groups":changed,"role_columns":roles,
-                "referencing_pages":pages,"other_figures_modified":False,"saved_pages_modified":False}
+                "referencing_pages":pages if correction else [],"other_figures_modified":False,"saved_pages_modified":False,
+                "source_groups_rebound":rebound if correction else [],"source_sha256_before":prior["sha256"],
+                "source_sha256_after":now["sha256"],"new_batch_groups":[list(i) for i in incoming] if not correction else []}
         sha=binding["source_sha256"]
         approval=digest([session.project_id,{k:v for k,v in wire.items() if k not in {"mode","plan_id","source_sha256"}},sha,impact])
         if wire["mode"]=="plan":

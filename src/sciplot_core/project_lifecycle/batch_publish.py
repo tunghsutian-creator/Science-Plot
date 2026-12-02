@@ -2,6 +2,7 @@
 from pathlib import Path
 from typing import Any
 
+from sciplot_core.foundation.canonical_paths import canonical_path
 from sciplot_core.plot_backends.figure_plan import capability_profile
 from sciplot_core.plot_document.model import seal_document
 from sciplot_core.panel_assembly.archive_pages import decode_page, page_members
@@ -23,7 +24,7 @@ def publish_batch(session: Any, owner: AttachedProjectRepository, before: dict, 
     if request["operation"] == "new_batch":
         result = project_file_create_xy(Path(request["out"]), managed_request, capabilities=capabilities)
         return {**result, "saved": True, "plan_id": plan_id}
-    pending = tuple(source for source in managed_request["data_binding"]["data_sources"] if source["path"] == request["source"])
+    pending = tuple(source for source in managed_request["data_binding"]["data_sources"] if source["path"] == str(canonical_path(Path(request["source"]))))
     writer = AttachedProjectRepository(owner.attachment, new_sources=pending)
     root, output = writer.attachment.root, writer.attachment.output
     assert output is not None

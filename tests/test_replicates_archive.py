@@ -35,7 +35,7 @@ def mixed_archive(root):
     original=root/"raw strengths.csv"
     original.write_text("Sample,Strength (MPa)\n01,10\n1,20\n01,14\n1,\n1,24\n")
     mech=start(root,"strength",{"append_to":str(project),"expected_generation":freq["generation"],"source":str(original),
-        "missing_values":"exclude","categorical":{"sample_column":0,"value_columns":[{"column_index":1}],
+        "missing_values":"exclude","categorical":{"sample_column":0,"condition_column":None,"value_columns":[{"column_index":1}],
             "mode":"mean_sample_sd_n","table_selection":{"sheet":None,"header_rows":[0],"data_start_row":1,"data_end_row":6}}})["result"]
     source.unlink()
     original.unlink()
@@ -76,8 +76,18 @@ def test_correction_and_independent_batch_rebind_columns_and_scope(tmp_path):
     source.write_text("Strength (MPa),Sample\n14,01\n20,1\n18,01\n,1\n24,1\n")
     wire={"operation":"correct_batch","mode":"plan","base_revision":0,"plot_id":mech["plot_id"],
           "expected_generation":mech["generation"],"source":str(source),"replace_samples":["01"]}
+    # Use the actual paper and SI page readers, not synthetic page dictionaries.
+    for key,plot in [("paper",mech),("si",freq)]:
+        ops = [{"op":"create_page","name":key,"rows":1,"columns":1,"width_mm":116,"height_mm":94},
+               {"op":"add_figure","id":"panel1","plot_id":plot["plot_id"],"row":0,"column":0}]
+        cli(root,"compose","archive-apply",project,"--page",key,"--operations",json.dumps(ops))
+    with project_file_figure(project,mech["plot_id"]) as (session,_,_):
+        wire["expected_generation"]=session.opened_generation
+    (root/"scratch").mkdir()
+    wire["source"]=str(root)+"/scratch/../"+source.name
     before=project.read_bytes()
     planned=batch(root,project,wire)
+    assert planned["impact"]["referencing_pages"]==[{"page_id":"paper","name":"paper","panels":["panel1"]}]
     assert planned["impact"]["role_columns"]=={"sample":1,"value":0}
     assert [g["sample"] for g in planned["impact"]["changed_groups"]]==["01"]
     assert project.read_bytes()==before
@@ -88,6 +98,9 @@ def test_correction_and_independent_batch_rebind_columns_and_scope(tmp_path):
     corrected=batch(root,project,planned["apply_request"])
     assert corrected["revision"]==1 and corrected["plot_id"]==mech["plot_id"]
     source.unlink()
+    page=cli(root,"compose","archive-export-pdf",project,"--page","si","--expected-revision","0","--out",root/"si.pdf")
+    assert page["panels"][0]["evidence"]["scientific_data_preserved"] and (root/"si.pdf").is_file()
+    assert [(p["page_id"],p["change"]) for p in cli(root,"compose","archive-list",project)["source_issues"]]==[("paper","scientific")]
     assert [g["mean"] for g in evidence(project,mech["plot_id"])["groups"]]==[16,22]
     assert [g["mean"] for g in evidence(other,saved["plot_id"])["groups"]]==[16,22]
     with project_file_figure(project,freq["plot_id"]) as (_,_,doc):
@@ -120,3 +133,31 @@ def test_batch_rejects_unselected_samples_conflicting_units_and_stale_bytes(tmp_
     with pytest.raises(EngineError,match="scope changed"):
         run_batch_data(project,plan["apply_request"])
     assert project.read_bytes()==snapshot
+
+
+def test_new_batch_metadata_and_identity_follow_its_own_original(tmp_path):
+    from sciplot_core.foundation.file_hashing import file_sha256
+
+    root=tmp_path.resolve()
+    project=root/"manual.sciplot"
+    old=root/"old.csv"
+    old.write_text("Sample,Strength\nE0,10\nE0,14\nE2,20\nE2,24\n")
+    def declare(path, col):
+        return {"source_sha256":file_sha256(path),"sheet":None,"column_index":col,"field":"unit","value":"MPa",
+                "evidence":{"kind":"user_statement","asserted_by":"instrument operator","statement":"Strength is in MPa."}}
+    result=start(root,"manual",{"project_file":str(project),"source":str(old),
+        "categorical":{"sample_column":0,"condition_column":None,"value_columns":[{"column_index":1}],
+          "metadata_confirmations":[declare(old,1)],"mode":"mean_sample_sd_n",
+          "table_selection":{"sheet":None,"header_rows":[0],"data_start_row":1,"data_end_row":5}}})["result"]
+    old.unlink()
+    new=root/"incoming.csv"
+    new.write_text("Strength,Sample\n26,E5\n30,E5\n21,E6\n25,E6\n32,E7\n36,E7\n")
+    out=root/"b.sciplot"
+    wire={"operation":"new_batch","mode":"plan","base_revision":0,"plot_id":result["plot_id"],
+          "expected_generation":result["generation"],"source":str(new),"out":str(out),"metadata_confirmations":[declare(new,0)]}
+    original=project.read_bytes()
+    plan=batch(root,project,wire)
+    assert plan["impact"]["new_batch_groups"] == [["E5",""],["E6",""],["E7",""]]
+    saved=batch(root,project,plan["apply_request"])
+    assert original==project.read_bytes()
+    assert [(g["sample"],g["mean"]) for g in evidence(out,saved["plot_id"])["groups"]]==[("E5",28),("E6",23),("E7",34)]
