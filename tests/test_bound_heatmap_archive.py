@@ -119,7 +119,7 @@ def test_bound_heatmap_cli_daily_mcp_reopen_and_exact_selected_pdf_csv(tmp_path)
 
     opened = _cli("plot", "open", moved, "--figure", plot, "--direct")
     assert opened["revision_token"] == second["revision_token"]
-    assert set(opened["edit_targets"]) == {"axis:x", "axis:y"}
+    assert set(opened["edit_targets"]) == {"axis:x", "axis:y", "mark:scalar"}
     revision = root / "revision.json"
     revision.write_text(json.dumps(opened["revision_token"]))
     export = ["plot", "export", moved, "--plot-id", plot, "--revision", 0, "--revision-token", revision, "--direct"]
