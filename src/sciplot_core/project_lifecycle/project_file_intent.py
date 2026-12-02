@@ -222,6 +222,8 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
             if peak:
                 patch = peak_patch(session, owner, before, request)
                 plan = {"kind": "sciplot_plot_intent_plan", "version": 1, "property": PEAK_EDIT, "target_id": request["target_id"]}
+            elif stack_style:
+                patch, plan = compile_intent(before, request, reviewed_ftir_stack=True)
             else:
                 patch, plan = compile_intent(before, request)
             apply = {**request, "mode": "apply", "expected_project_id": session.project_id,
@@ -247,12 +249,15 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
                           "changed": True, **request["review"]}
 
         prepared = peak_patch(session, owner, before, request) if peak else None
+        if stack_style:
+            prepared, _ = compile_intent(before, request, reviewed_ftir_stack=True)
         cache = owner.runtime_path(owner.attachment.root / "export-cache.json")
         had_cache = cache.exists()
         try:
             root = owner.attachment.root
             with ExitStack() as work:
-                if prepared is not None:
+                if peak:
+                    assert prepared is not None
                     comparison = work.enter_context(peak_selection(session, request, current_revision, prepared))
                 work.enter_context(project_runtime(session.store))
                 repository = service.repository

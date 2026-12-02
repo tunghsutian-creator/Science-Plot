@@ -108,7 +108,6 @@ def test_reviewed_stack_line_color_width_and_inline_native_label(tmp_path, capfd
     station, archive = tmp_path / "Original.sciplot", tmp_path / "Relocated.sciplot"
     create_project_file(station, store, expected_generation=store.snapshot()["generation"])
     station.rename(archive)
-    raw.unlink()
     before_archive = archive.read_bytes()
     before = cli("plot", "open", archive, "--direct")
     edit_targets = {facts["label"]: (key, facts) for key, facts in before["edit_targets"].items() if facts["kind"] == "layer"}
@@ -116,6 +115,19 @@ def test_reviewed_stack_line_color_width_and_inline_native_label(tmp_path, capfd
     line_props = {"style.line.color", "style.line.width_pt"}
     assert all(set(facts["properties"]) == {"series.display_label", *line_props} for _, facts in edit_targets.values())
     selected = edit_targets["E0"][0]
+    legacy = initial["result"]["plot"]
+    legacy_edit = {"plot_id": initial["result"]["plot_id"], "base_revision": 0,
+                   "idempotency_key": "must-not-style-legacy-stack", "property": "style.line.color",
+                   "target_id": selected, "value": "#ab147c"}
+    for prop, value, reason in (("style.line.color", "#ab147c", "plot_intent_invalid"),
+                                ("style.line.width_pt", 1.2, "plot_intent_unknown_target")):
+        # Public compatibility already refuses directory color at its outer
+        # boundary. Width reaches the ordinary typed compiler and must also fail.
+        for mode in ("plan", "apply"):
+            refused = {**legacy_edit, "mode": mode, "property": prop, "value": value}
+            declined = cli("plot", "intent", legacy, "--request", wire("legacy-style", refused), "--direct", code=1)
+            assert declined["reason_code"] == reason, declined
+    raw.unlink()
     untouched = edit_targets["E1"][0]
     baseline_doc, baseline_ir, baseline_native, original = _native_state(archive, before)
     assert original == {sha256(source).hexdigest(): source}

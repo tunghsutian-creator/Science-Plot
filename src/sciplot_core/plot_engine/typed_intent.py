@@ -127,7 +127,8 @@ def intent_edits(request: dict[str, Any]) -> list[dict[str, Any]]:
     return request["edits"] if "edits" in request else [request]
 
 
-def compile_intent(document: dict[str, Any], request: dict[str, Any]) -> tuple[PatchRequest, dict[str, Any]]:
+def compile_intent(document: dict[str, Any], request: dict[str, Any], *,
+                   reviewed_ftir_stack: bool = False) -> tuple[PatchRequest, dict[str, Any]]:
     """Resolve against one frozen revision and validate through the existing editor."""
     if document.get("plot_type") != "ManagedPlot" or not is_figure(document):
         raise EngineError("plot_intent_v2_required", "This edit requires a managed FigureSpec v2 plot.",
@@ -147,7 +148,7 @@ def compile_intent(document: dict[str, Any], request: dict[str, Any]) -> tuple[P
     entries = intent_edits(request)
     if any(edit["property"] == PEAK_EDIT for edit in entries):
         raise EngineError("plot_intent_peak_archive_required", "An observed peak edit requires its reviewed standalone project owner.")
-    styles = (supported_curve_styles(document, spec, include_ftir_stack=True)
+    styles = (supported_curve_styles(document, spec, include_ftir_stack=reviewed_ftir_stack)
               if any(edit["property"] in CURVE_STYLE_FIELDS for edit in entries) else {})
     for edit in entries:
         change, plan = _compile_edit(document, spec, edit, styles)
