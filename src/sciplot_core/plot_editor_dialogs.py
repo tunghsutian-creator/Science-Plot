@@ -142,8 +142,15 @@ def archive_export_actions(window: QtWidgets.QMainWindow, plot: Path, status: Qt
     def add_action(export_format: Literal["pdf", "tiff_300"], label: str, suffixes: tuple[str, ...],
                    file_filter: str, *, saved_revision: bool = False) -> QtGui.QAction:
         title = f"导出已确认修订 {label}" if saved_revision else f"导出当前图 {label}"
-        action = menu.addAction(f"{title}…")
+        action = QtGui.QAction(f"{title}…", menu)
         action.setEnabled(False)
+        if saved_revision:
+            def show_when_confirmed() -> None:
+                if action.isEnabled() and action not in menu.actions():
+                    menu.addAction(action)
+            action.changed.connect(show_when_confirmed)
+        else:
+            menu.addAction(action)
 
         def export() -> None:
             if not action.isEnabled():
