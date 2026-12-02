@@ -81,7 +81,7 @@ def peak_patch(session: ProjectFileSession, owner: AttachedProjectRepository, do
             annotation.update(_point(session, owner, document, choice))
     return admit_patch({**{key: request[key] for key in ("idempotency_key", "plot_id", "base_revision")},
                         "intent_class": "presentation" if operation == "edit" else "scientific",
-                        "changes": [{"target": [identifier], "property": PEAK_EDIT, "value": annotation}]})
+                        "changes": [{"op": "set", "target": [identifier], "property": PEAK_EDIT, "value": annotation}]})
 
 
 def _scope(session: ProjectFileSession, request: dict[str, Any], baseline: RevisionToken) -> dict[str, Any]:
