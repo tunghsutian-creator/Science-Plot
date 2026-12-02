@@ -185,13 +185,22 @@ def test_style_cohort_one_archive_generation_with_native_review_and_loss_recover
     from PIL import Image
     [tiff] = [Path(item["path"]) for item in delivery["exports"] if item["format"] == "tiff_300"]
     with pymupdf.open(pdf) as doc, Image.open(tiff) as image:
-        strokes, fills = set(), set()
+        outlines, marks = set(), set()
         for drawing in doc[0].get_drawings():
-            for key, collect in (("color", strokes), ("fill", fills)):
-                if drawing.get(key) is not None:
-                    collect.add("#" + "".join(f"{round(channel * 255):02x}" for channel in drawing[key]))
-        assert set(row["style.line.color"] for row in expected.values()) <= strokes
-        assert set(row["style.point.color"] for row in expected.values()) <= fills
+            bounds = drawing["rect"]
+            for key in ("color", "fill"):
+                if drawing.get(key) is None:
+                    continue
+                color = "#" + "".join(f"{round(channel * 255):02x}" for channel in drawing[key])
+                # Veusz paints its broad line outlines as PDF fills; distinguish
+                # the measurement path by actual geometry, not the stroke operator.
+                if max(bounds.width, bounds.height) > 20:
+                    outlines.add(color)
+                if 0 < min(bounds.width, bounds.height) and max(bounds.width, bounds.height) < 10:
+                    marks.add((color, len(drawing["items"])))
+        assert set(row["style.line.color"] for row in expected.values()) <= outlines
+        vertices = {"triangle": 3, "diamond": 4}
+        assert {(row["style.point.color"], vertices[row["style.point.marker"]]) for row in expected.values()} <= marks
         assert not doc[0].get_images()
         assert "Wavenumber" in doc[0].get_text() and image.info["dpi"] == (300, 300)
     assert archive.read_bytes() == after_bytes
