@@ -38,6 +38,15 @@ def create_schema() -> dict[str, Any]:
     return {"oneOf": [original, templated, figure]}
 
 
+def native_review_schema(*, viewport: bool = False) -> dict[str, Any]:
+    from sciplot_core.plot_document.schema import DIGEST
+
+    return closed({**({"presentation_hash": DIGEST} if viewport else {}),
+                   "ir_hash": DIGEST, "native_state_hash": DIGEST,
+                   "compiler_identity": closed({"name": {"type": "string"}, "version": {"type": "string"},
+                                                "content_hash": DIGEST})})
+
+
 def rollback_schema(*, standalone: bool = True) -> dict[str, Any]:
     original = {"base_revision": deepcopy(_REVISION), "target_revision": deepcopy(_REVISION),
                 "idempotency_key": deepcopy(_KEY)}
@@ -51,9 +60,7 @@ def rollback_schema(*, standalone: bool = True) -> dict[str, Any]:
         "expected_target_revision": project_file_revision_schema(),
         "before_revision": deepcopy(_REVISION), "limit": {"type": "integer", "minimum": 1, "maximum": 20},
         "expected_generation": {"type": "string", "pattern": "^[0-9a-f]{32}$"}, "plan_id": DIGEST,
-        "review": closed({"ir_hash": DIGEST, "native_state_hash": DIGEST,
-                          "compiler_identity": closed({"name": {"type": "string"}, "version": {"type": "string"},
-                                                       "content_hash": DIGEST})}),
+        "review": native_review_schema(),
     }, list(common))
     return {"oneOf": [directory, archive]}
 

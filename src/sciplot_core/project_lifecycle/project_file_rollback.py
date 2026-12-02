@@ -1,19 +1,17 @@
 """Unpublished native history review and exact, presentation-only archive restore."""
 
-from base64 import b64encode
-from contextlib import closing, nullcontext
-from hashlib import sha256
+from contextlib import nullcontext
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
-from sciplot_core.plot_backends.managed import ManagedVeuszCompiler
 from sciplot_core.plot_engine.contracts import validate_rollback
 from sciplot_core.plot_engine.current import require_current
 from sciplot_core.plot_engine.managed_state import resolved_ir
 from sciplot_core.project_store.runtime import project_runtime
 
 from .admission import admitted
+from .archive_native_review import review_native_candidate
 from .context import active, external_project_session, load_head, project_query, repository_scope
 from .contracts import RevisionToken
 from .errors import EngineError
@@ -49,7 +47,7 @@ def _history(owner: Any, root: Path, current: RevisionToken, request: dict[str, 
             "next_before_revision": stop if stop > 0 else None}
 
 
-def _plan(service: "ProjectApplication", root: Path, request: dict[str, Any], output: Path) -> dict[str, Any]:
+def _plan(service: "ProjectApplication", root: Path, request: dict[str, Any]) -> dict[str, Any]:
     with project_query(root):
         head = load_head(root)
         pending = active(root)
@@ -62,21 +60,7 @@ def _plan(service: "ProjectApplication", root: Path, request: dict[str, Any], ou
             return {"status": "no_change", "saved": False, "changes": []}
         require_current(service.backend, head["binding"])
         ir = resolved_ir(root, candidate)
-    with closing(ManagedVeuszCompiler()) as compiler:
-        reviewed = compiler.compile_ir(ir, output)
-    if (reviewed.get("scientific_audit") or {}).get("status") != "passed":
-        raise EngineError("document_scientific_audit_failed", "The restored styles did not pass native scientific review.")
-    preview = reviewed["preview"]
-    with Path(preview["path"]).open("rb") as stream:
-        bitmap = stream.read(512 * 1024 + 1)
-    if len(bitmap) > 512 * 1024:
-        raise EngineError("project_file_restore_preview_size", "The native preview exceeds the inline review size.")
-    if sha256(bitmap).hexdigest() != preview["sha256"]:
-        raise EngineError("project_file_restore_preview_changed", "The native review image no longer matches its verified bytes.")
-    return {"status": "needs_review", "saved": False, "changes": diff,
-            "preview": {"mime_type": "image/png", "sha256": preview["sha256"], "base64": b64encode(bitmap).decode("ascii")},
-            "review": {"ir_hash": ir["ir_hash"],
-                       "native_state_hash": reviewed["native_state_hash"], "compiler_identity": reviewed["compiler_identity"]}}
+    return {"status": "needs_review", "saved": False, "changes": diff, **review_native_candidate(ir)}
 
 
 def project_file_rollback(service: "ProjectApplication", path: Path, request: dict[str, Any]) -> dict[str, Any]:
@@ -113,7 +97,7 @@ def project_file_rollback(service: "ProjectApplication", path: Path, request: di
             raise EngineError("project_file_restore_owner_required", "Use the managed archive restore owner.")
         with project_runtime(session.store), repository_scope(repository, capabilities=service.capabilities),                 getattr(service.backend, "native_scope", nullcontext)():
             if mode == "plan":
-                plan = _plan(service, root, request, owner.attachment.cache / "restore-review")
+                plan = _plan(service, root, request)
                 if not session.matches_path(path):
                     raise EngineError("project_file_save_conflict", "The project changed during native review. Reopen its history.")
                 if plan["status"] == "needs_review":

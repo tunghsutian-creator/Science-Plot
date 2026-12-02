@@ -15,7 +15,7 @@ from sciplot_core.archive_plot_view import export_archive_figure
 from sciplot_core.plot_engine.contracts import archive_intent_lookup_request
 from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.plot_editor_presentation import EDIT_LABELS, edit_value_text, editor_intent_address, parse_major_ticks
-from sciplot_core.plot_engine.typed_intent import LINE_COLOR
+from sciplot_core.plot_engine.typed_intent import LINE_COLOR, SCALE_DOMAIN
 from sciplot_core.project_lifecycle.contracts import RevisionToken
 from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.project_lifecycle.project_file_intent import resume_project_file_intent
@@ -50,20 +50,34 @@ def confirm(parent: QtWidgets.QWidget, title: str, text: str, *, preview: QtGui.
     return dialog.exec() == QtWidgets.QDialog.DialogCode.Accepted
 
 
+def _archive_preview(sealed: dict[str, Any]) -> QtGui.QPixmap:
+    data = b64decode(sealed["base64"], validate=True)
+    image = QtGui.QPixmap()
+    if sha256(data).hexdigest() != sealed["sha256"] or not image.loadFromData(data):
+        raise ValueError("预览图与校验记录不符。")
+    return image
+
+
 def approve_edit(parent: QtWidgets.QWidget, status: QtWidgets.QLabel, plan: dict[str, Any]) -> bool:
-    if "edits" in plan:
+    if "edits" in plan or plan.get("property") == SCALE_DOMAIN:
         if plan["status"] == "no_change":
             status.setText("所有值均未改变。")
             return False
         summaries = []
-        for edit in plan["edits"]:
+        for edit in plan.get("edits", [plan]):
             target = edit["target"]
             unit = edit["target_context"].get("unit")
             summaries.append(f"{target['label']} ({target['id']}) · {EDIT_LABELS[edit['property']]}\n"
                              f"{edit_value_text(edit['before'])} → {edit_value_text(edit['after'])}"
                              + (f" · 单位不变：{unit}" if unit else "")
                              + ("（未改变）" if edit["status"] == "no_change" else ""))
-        return confirm(parent, "核对当前图的修改", "\n\n".join(summaries), scroll=True)
+        preview = _archive_preview(plan["preview"]) if "preview" in plan else None
+        for change in plan.get("changes", ()):
+            if change.get("derived"):
+                summaries.append(f"{change['target']} 实际范围：{edit_value_text(change['before'])} → {edit_value_text(change['after'])}")
+        if plan.get("clipped_geometry"):
+            summaries.append("视窗之外的图形元素不会显示；原始观测仍保留。")
+        return confirm(parent, "核对当前图的修改", "\n\n".join(summaries), preview=preview, scroll=True)
     prop = plan["property"]
     label = EDIT_LABELS[prop]
     if plan["status"] == "no_change":
@@ -340,11 +354,7 @@ def archive_history_action(window: QtWidgets.QMainWindow, plot: Path, status: Qt
             if plan["status"] == "no_change":
                 status.setText("该版本的样式已是当前样式。")
                 return
-            sealed = plan["preview"]
-            data = b64decode(sealed["base64"], validate=True)
-            preview = QtGui.QPixmap()
-            if sha256(data).hexdigest() != sealed["sha256"] or not preview.loadFromData(data):
-                raise ValueError("原生预览校验失败。")
+            preview = _archive_preview(plan["preview"])
             differences = plan["changes"]
             changes = [f"{item['target']} · {item['property']}：{str(item['before'])[:80]} → {str(item['after'])[:80]}"
                        for item in differences[:8]]

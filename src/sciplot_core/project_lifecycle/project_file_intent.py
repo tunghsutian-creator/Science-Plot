@@ -8,12 +8,13 @@ from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.foundation.writer_lease import WriterLeaseBusy, WriterLeaseChanged
 from sciplot_core.plot_document import DocumentError
 from sciplot_core.plot_engine.contracts import archive_intent_lookup_request, validate_resume
-from sciplot_core.plot_engine.typed_intent import compile_intent, intent_edits, validate_intent
+from sciplot_core.plot_engine.typed_intent import SCALE_DOMAIN, compile_intent, intent_edits, validate_intent
 from sciplot_core.project_store.errors import ProjectConflict
 from sciplot_core.project_store.runtime import project_runtime
 
+from .archive_native_review import review_native_candidate
 from .attached_repository import AttachedProjectRepository
-from .context import repository_scope, transaction_path
+from .context import load_head, project_query, repository_scope, transaction_path
 from .contracts import RevisionToken
 from .errors import EngineError
 from .head_observation import observe_plot_head
@@ -112,22 +113,52 @@ def resume_project_file_intent(path: Path, request: dict[str, Any]) -> dict[str,
         return _receipt("already_saved", locator, published, current_revision=before["revision"], saved=True)
 
 
+def _viewport_preview(service: "ProjectApplication", owner: AttachedProjectRepository,
+                      session: ProjectFileSession, before: dict[str, Any], patch: Any) -> dict[str, Any]:
+    from sciplot_core.plot_document import seal_document
+    from sciplot_core.plot_engine.current import require_current
+    from sciplot_core.plot_engine.current_unit_admission import prepare_current_update
+    from sciplot_core.plot_engine.managed_state import resolved_ir
+
+    root = owner.attachment.root
+    with project_runtime(session.store), repository_scope(service.repository, capabilities=service.capabilities), project_query(root):
+        candidate, changes, _, reexecute = prepare_current_update(root, before, patch)
+        if not changes:
+            return {"status": "no_change"}
+        if reexecute or candidate["scientific_hash"] != before["scientific_hash"]:
+            raise EngineError("plot_intent_scientific_change", "A viewport edit cannot change measured data or transform science.")
+        require_current(service.backend, load_head(root)["binding"])
+        candidate = seal_document({**candidate, "revision": before["revision"] + 1})
+        ir = resolved_ir(root, candidate)
+    native = review_native_candidate(ir)
+    native["review"]["presentation_hash"] = candidate["presentation_hash"]
+    clipped = [warning for warning in ir["layout_qa"]["soft"] if warning["code"] == "geometry_outside_current_domain"]
+    return {"status": "needs_review", "changes": changes, "clipped_geometry": clipped, **native}
+
+
 def project_file_intent(service: "ProjectApplication", path: Path, request: dict[str, Any], *,
                         preview_session: ProjectFileSession | None = None) -> dict[str, Any]:
     """Only the archive owner may acknowledge a saved edit, not its disposable Store."""
     request = validate_intent(request, standalone=True)
-    if "edits" in request and request["mode"] == "apply":
-        if not {"expected_project_id", "expected_revision", "plan_id"} <= request.keys():
-            raise EngineError("plot_intent_plan_required", "Use the batch plan's complete apply_request.",
+    viewport = any(edit["property"] == SCALE_DOMAIN for edit in intent_edits(request))
+    review_fields = {"expected_generation", "review"}
+    if review_fields & request.keys() and not (viewport and request["mode"] == "apply"):
+        raise EngineError("plot_intent_invalid", "Only a reviewed viewport apply uses native review and generation.")
+    if request["mode"] == "apply" and ("edits" in request or viewport):
+        required = {"expected_project_id", "expected_revision", "plan_id"} | (review_fields if viewport else set())
+        if not required <= request.keys():
+            raise EngineError("plot_intent_plan_required", "Use the plan's complete reviewed apply_request.",
                               action="plot.intent", mode="plan")
         payload = {key: value for key, value in request.items() if key != "plan_id"}
         if request["plan_id"] != canonical_json_sha256(payload, allow_nan=False):
-            raise EngineError("plot_intent_plan_changed", "The edit batch no longer matches that plan.",
+            raise EngineError("plot_intent_plan_changed", "The edit no longer matches that plan.",
                               action="plot.intent", mode="plan")
+    elif "plan_id" in request:
+        raise EngineError("plot_intent_invalid", "Only a reviewed viewport or edit batch uses a plan ID.")
     expected_project_id, expected_revision = _edit_guards(request)
     if any(edit["property"] not in PROJECT_FILE_EDIT_PROPERTIES for edit in intent_edits(request)):
         raise EngineError("project_file_intent_unsupported",
-                          "Choose an advertised axis title, major tick list, legend display name, or ordinary XY line or point style.",
+                          "Choose an advertised axis title, tick list, scale domain, display name, or ordinary XY line/point style.",
                           action="inspect_project_file")
     # The editor may already hold a verified read for this exact file. A
     # preview is read-only; apply always opens an independent write baseline.
@@ -163,13 +194,27 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
                               action="inspect_project_file", current_revision=before["revision"])
 
         if request["mode"] == "plan":
-            # A sealed semantic head suffices; no renderer or files change.
-            _, plan = compile_intent(before, request)
+            patch, plan = compile_intent(before, request)
             apply = {**request, "mode": "apply", "expected_project_id": session.project_id,
                      "expected_revision": current_revision.to_payload()}
-            if "edits" in request:
+            if viewport:
+                review = _viewport_preview(service, owner, session, before, patch)
+                if not session.matches_path(path):
+                    raise EngineError("project_file_save_conflict", "The project changed during viewport review. Reopen the current figure.")
+                plan.update(review)
+                if review["status"] == "no_change":
+                    return {**plan, **locator, "saved": False}
+                apply.update(expected_generation=session.opened_generation, review=review["review"])
+            if "edits" in request or viewport:
                 apply["plan_id"] = canonical_json_sha256(apply, allow_nan=False)
             return {**plan, **locator, "saved": False, "apply_request": apply}
+
+        comparison = None
+        if viewport:
+            if request["expected_generation"] != session.opened_generation:
+                raise EngineError("project_file_save_conflict", "The project changed since the viewport review. Reopen the current figure.")
+            comparison = {"baseline": current_revision.to_payload(), "export": False,
+                          "changed": True, **request["review"]}
 
         cache = owner.runtime_path(owner.attachment.root / "export-cache.json")
         had_cache = cache.exists()
@@ -185,7 +230,8 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
                     # Only the complete result needs one Store publication;
                     # archive save still verifies and atomically replaces the file.
                     work.enter_context(private.storage_batch(root))
-                result = service._apply_intent(root, request, defer_export=True)
+                result = service._apply_intent(root, request, defer_export=True,
+                                               **({"comparison": comparison} if viewport else {}))
                 if result.get("status") != "complete":
                     error = result.get("error") or {}
                     # Its diagnostic belongs to the disposable Store, but the

@@ -12,8 +12,8 @@ from sciplot_core.plot_document.prepared_tts import PREPARED_TTS_RULE
 from sciplot_core.plot_engine.description_scope import edit_target_summary
 from sciplot_core.plot_engine.figure_updates import figure_property_names
 from sciplot_core.plot_engine.typed_intent import (
-    DISPLAY_LABEL, LINE_STYLE_PROPERTIES, POINT_STYLE_PROPERTIES,
-    display_label_targets, line_style_targets, point_marker_targets,
+    DISPLAY_LABEL, LINE_STYLE_PROPERTIES, POINT_STYLE_PROPERTIES, SCALE_DOMAIN,
+    display_label_targets, line_style_targets, point_marker_targets, viewport_targets,
 )
 from sciplot_core.plot_ir.figure_document import figure_spec, is_figure
 from sciplot_core.project_store.errors import ProjectConflict
@@ -27,7 +27,7 @@ from .project_file import ProjectFileSession, open_project_file
 
 
 PROJECT_FILE_AXIS_PROPERTIES = {"axis.label", "axis.ticks"}
-PROJECT_FILE_EDIT_PROPERTIES = PROJECT_FILE_AXIS_PROPERTIES | {DISPLAY_LABEL, *LINE_STYLE_PROPERTIES, *POINT_STYLE_PROPERTIES}
+PROJECT_FILE_EDIT_PROPERTIES = PROJECT_FILE_AXIS_PROPERTIES | {SCALE_DOMAIN, DISPLAY_LABEL, *LINE_STYLE_PROPERTIES, *POINT_STYLE_PROPERTIES}
 
 
 @contextmanager
@@ -265,11 +265,17 @@ def _summarize(session: ProjectFileSession, document: dict[str, Any]) -> dict[st
     targets.update({target: [DISPLAY_LABEL, *(LINE_STYLE_PROPERTIES if target in line_targets else ()),
                              *(POINT_STYLE_PROPERTIES if target in point_targets else ())]
                     for target in display_label_targets(spec)})
+    viewports = viewport_targets(spec)
+    targets.update({target: [SCALE_DOMAIN] for target in viewports})
+    edits = edit_target_summary(objects, targets, {})
+    for target, viewport in viewports.items():
+        edits[target]["label"] = f"{viewport['dimension'].upper()} · {viewport['quantity']} ({viewport['unit']})"
+        edits[target]["viewport"] = viewport
     trace = ({"curve_trace_targets": {layer["id"]: {"role": layer["role"], "label": layer["label"]}
                                       for view in spec["views"] for layer in view["layers"]}}
              if document["scientific"]["provenance"]["managed"].get("rule_id") == PREPARED_TTS_RULE else {})
     return {"kind": "sciplot_project_file_summary", "version": 1, "read_only": True, **trace,
             "project_file": str(session.path), "project_id": session.project_id, "generation": session.opened_generation,
-            "edit_targets": edit_target_summary(objects, targets, {}),
+            "edit_targets": edits,
             "revision_token": RevisionToken.of(document).to_payload(),
             **{key: document[key] for key in ("plot_id", "revision", "scientific_hash", "presentation_hash")}}

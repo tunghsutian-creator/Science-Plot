@@ -24,6 +24,16 @@ Choose the first read from authority already established for this figure:
   For `axis.ticks`, pass an array
   of numbers, or `{"mode":"automatic"}` on current-view figures. Use
   `plot intent FILE.sciplot --request REQUEST.json --json` from the CLI.
+  To change an advertised linear curve viewport, choose its stable scale ID
+  (such as `scale:x`) and `property: "scale.domain"`. The summary's
+  `edit_targets[ID].viewport` gives the current numeric domain, endpoint rules,
+  unit and direction. Use `[low, high]` or
+  `{"minimum":{"mode":"auto"},"maximum":{"mode":"auto"}}`; a fixed endpoint
+  can instead be `{"mode":"fixed","value":NUMBER}`. Read the native preview
+  and any clipping warning; this does not remove data or change scale type
+  or direction. If fixed ticks are outside the new range, update the ticks or
+  restore automatic ticks in the same batch. An entirely hidden curve is
+  refused. The desktop's **编辑当前图 → 显示范围** uses the same native review.
   To change several advertised properties together, keep the plot, revision,
   mode and idempotency key and replace the single property/target/value with
   an `edits` array, for example:

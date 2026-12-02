@@ -10,10 +10,11 @@ from uuid import uuid4
 
 from PyQt6 import QtCore, QtWidgets
 
+from sciplot_core.plot_document import DocumentError
 from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.plot_engine.typed_intent import (
     DISPLAY_LABEL, LINE_COLOR, LINE_STYLE_PROPERTIES, LINE_WIDTH, POINT_MARKER,
-    POINT_MARKER_OPACITY, POINT_MARKER_THIN_FACTOR, POINT_STYLE_PROPERTIES,
+    POINT_MARKER_OPACITY, POINT_MARKER_THIN_FACTOR, POINT_STYLE_PROPERTIES, SCALE_DOMAIN,
 )
 from sciplot_core.plot_grammar.styles import COLOR, style_schema
 from sciplot_core.project_lifecycle.errors import EngineError
@@ -22,7 +23,7 @@ from sciplot_core.project_lifecycle.project_file_intent import project_file_inte
 
 
 EDIT_LABELS = {
-    "axis.label": "坐标轴标题", "axis.ticks": "主刻度", "annotation.text": "图上文字",
+    "axis.label": "坐标轴标题", "axis.ticks": "主刻度", SCALE_DOMAIN: "显示范围", "annotation.text": "图上文字",
     DISPLAY_LABEL: "曲线显示名", LINE_COLOR: "曲线颜色", LINE_WIDTH: "线宽（pt）",
     POINT_MARKER: "数据点形状", POINT_MARKER_THIN_FACTOR: "数据点间隔",
     POINT_MARKER_OPACITY: "数据点不透明度",
@@ -30,16 +31,41 @@ EDIT_LABELS = {
 
 
 def has_presentation_styles(targets: dict[str, Any]) -> bool:
-    return any(prop in (*LINE_STYLE_PROPERTIES, *POINT_STYLE_PROPERTIES)
+    return any(prop in (SCALE_DOMAIN, *LINE_STYLE_PROPERTIES, *POINT_STYLE_PROPERTIES)
                for edit in targets.values() for prop in edit["properties"])
 
 
 def edit_value_text(value: Any) -> str:
     if isinstance(value, dict):
-        return "自动刻度"
+        return _viewport_value(value) if "minimum" in value else "自动刻度"
     if isinstance(value, list):
         return ", ".join(map(str, value)) if value else "隐藏主刻度"
     return str(value)
+
+
+def _viewport_value(rule: dict[str, Any]) -> str:
+    return ", ".join(str(end["value"]) if end["mode"] == "fixed" else
+                     "zero" if end["mode"] == "auto_zero_if_nonnegative" else "auto"
+                     for end in (rule["minimum"], rule["maximum"]))
+
+
+def _parse_viewport(text: str) -> dict[str, Any]:
+    values = text.lower().replace("，", ",").split(",")
+    if len(values) != 2:
+        raise ValueError("Supply both endpoints")
+    result = {}
+    for name, part in zip(("minimum", "maximum"), values, strict=True):
+        token = part.strip()
+        if token == "auto":
+            result[name] = {"mode": "auto"}
+        elif token == "zero" and name == "minimum":
+            result[name] = {"mode": "auto_zero_if_nonnegative"}
+        else:
+            number = float(token)
+            if not isfinite(number):
+                raise ValueError("Nonfinite endpoint")
+            result[name] = {"mode": "fixed", "value": number}
+    return result
 
 
 class ArchivePresentationDraft(QtWidgets.QDialog):
@@ -50,6 +76,9 @@ class ArchivePresentationDraft(QtWidgets.QDialog):
         super().__init__(parent)
         self.setWindowTitle("编辑当前图")
         self.resize(570, 400)
+        self.viewport = QtWidgets.QLabel()
+        self.viewport.setTextFormat(QtCore.Qt.TextFormat.PlainText)
+        self.viewport.setWordWrap(True)
         self._summary = summary
         self._submit = submit
         self.target = QtWidgets.QComboBox()
@@ -80,6 +109,7 @@ class ArchivePresentationDraft(QtWidgets.QDialog):
         self._value_editor = QtWidgets.QStackedWidget()
         self._value_editor.addWidget(self.value)
         self._value_editor.addWidget(self.markers)
+        form.addRow(self.viewport)
         form.addRow("改为", self._value_editor)
         layout.addLayout(form)
         layout.addWidget(self.add_edit)
@@ -117,13 +147,20 @@ class ArchivePresentationDraft(QtWidgets.QDialog):
         target, prop = self.target.currentData(), self.prop.currentData()
         self._value_editor.setCurrentWidget(self.markers if prop == POINT_MARKER else self.value)
         self.value.clear()
+        self.viewport.setVisible(prop == SCALE_DOMAIN)
         self.value.setPlaceholderText({
+            SCALE_DOMAIN: "最小值, 最大值；auto 为自动，zero 为非负时从 0 起",
             "axis.ticks": "例如 0, 5, 10；留空恢复自动刻度" if self._summary.get("domain_semantics")
                           else "例如 0, 5, 10；留空隐藏主刻度",
             LINE_COLOR: "例如 #2878B5", LINE_WIDTH: "例如 0.8",
             POINT_MARKER_THIN_FACTOR: "例如 5（每 5 个点标记一次）", POINT_MARKER_OPACITY: "0 至 1",
         }.get(prop, "输入替换文字"))
-        if prop == "axis.label":
+        if prop == SCALE_DOMAIN:
+            viewport = self._targets[target]["viewport"]
+            low, high = viewport["domain"]
+            self.viewport.setText(f"当前实际范围：{low:g} 至 {high:g} {viewport['unit']}。只改变视窗，不删原始数据。")
+            self.value.setText(_viewport_value(viewport["domain_rule"]))
+        elif prop == "axis.label":
             self.value.setText(self._targets[target]["label"])
         elif prop == "axis.ticks":
             ticks = self._summary["axis_ticks"][target]
@@ -137,6 +174,8 @@ class ArchivePresentationDraft(QtWidgets.QDialog):
             value: Any = raw
             if prop == "axis.ticks":
                 value = parse_major_ticks(raw, automatic=bool(self._summary.get("domain_semantics")))
+            elif prop == SCALE_DOMAIN:
+                value = _parse_viewport(raw)
             elif prop in (LINE_WIDTH, POINT_MARKER_OPACITY):
                 value = float(raw)
                 if not isfinite(value):
@@ -221,14 +260,14 @@ def review_archive_edit(
             **request, "mode": "plan", "expected_project_id": summary["project_id"],
             "expected_revision": summary["revision_token"].to_payload(),
         }, preview_session=preview_session)
+        if not approve(parent, status, plan):
+            return False
     except (OSError, ValueError, RuntimeError, KeyError) as exc:
-        can_fix = isinstance(parent, ArchivePresentationDraft) and isinstance(exc, EngineError) and exc.reason_code in {
-            "plot_intent_invalid", "plot_intent_invalid_value",
-        }
+        can_fix = (isinstance(parent, ArchivePresentationDraft) and isinstance(exc, (DocumentError, EngineError))
+                   and exc.reason_code in {"plot_intent_invalid", "plot_intent_invalid_value",
+                       "figure_current_view_domain", "figure_fixed_ticks_domain_conflict", "figure_empty_visible_layer"})
         if not can_fix:
             disable_editing()
         status.setText(f"未保存：{exc}" + ("" if can_fix else " 请读取最新版本。"))
-        return False
-    if not approve(parent, status, plan):
         return False
     return save(plan["apply_request"])

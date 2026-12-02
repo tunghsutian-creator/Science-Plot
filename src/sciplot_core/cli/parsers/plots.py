@@ -57,7 +57,7 @@ def register_plot_commands(subparsers: Any) -> None:
         if name in {"create", "append", "patch", "resume", "intent", "rollback", "decide", "deliver"}:
             action.add_argument("--request", type=Path, required=True, metavar="JSON_FILE",
                                 help="JSON file with a frozen Managed request or one archived ordinary XY source selection." if name == "append"
-                                else "JSON request file. A .sciplot request may use an atomic edits array. Use the plan's returned apply_request unchanged."
+                                else "JSON request file. .sciplot supports atomic edits and reviewed scale.domain (stable scale ID from plot open). Use apply_request unchanged."
                                 if name == "intent" else None)
         if name == "export":
             action.add_argument("--output-dir", type=Path, help="Put only selected files in a fresh directory (requires exact plot ID and revision).")
