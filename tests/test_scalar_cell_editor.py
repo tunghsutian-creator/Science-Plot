@@ -124,7 +124,7 @@ def test_workbook_scalar_editor_review_and_exact_offline_cell_inspection(tmp_pat
         plan = plans[-1]
         assert plan["property"] == SCALAR_COLOR_RANGE
         assert plan["after"] == [1.0, 9.0]
-        assert plan["target_context"]["unit"] == "Pa"
+        assert plan["colorbar"]["unit"] == "Pa"
         expected = archive_review_image(plan["preview"]).scaled(
             600, 500, QtCore.Qt.AspectRatioMode.KeepAspectRatio)
         [image] = [pix for label in dialog.findChildren(QtWidgets.QLabel)
