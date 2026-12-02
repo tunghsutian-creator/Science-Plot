@@ -111,9 +111,10 @@ def test_catalogue_group_titles_and_qt_cli_mcp_share_exact_order_without_figure_
     immutable = _seal(moved)
 
     head_reads, real_read = [], project_file_summary._read_saved_project_file_figure
-    def read_figure(session, entry):
+    def read_figure(session, entry, *, logical):
+        assert logical
         head_reads.append(entry["plot_id"])
-        return real_read(session, entry)
+        return real_read(session, entry, logical=logical)
     with monkeypatch.context() as measure:
         measure.setattr(project_file_summary, "_read_saved_project_file_figure", read_figure)
         opened = cli("project", "catalog", moved)
