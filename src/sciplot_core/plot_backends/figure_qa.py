@@ -9,7 +9,9 @@ from weakref import ref
 from sciplot_core.plot_backends.figure_marks import coordinates, fraction
 from sciplot_core.plot_backends.figure_plan import drawing_plan
 from sciplot_core.plot_grammar.mark_geometry import Geometry, Point, mark_data_geometry, polygon_appearance, visible_mark
+from sciplot_core.plot_layout.decorations import PT_MM
 from sciplot_core.rendering_contract.registry import CURRENT_HOUSE_CONTRACT_ID
+from sciplot_core.style_values import physical_size_points
 
 
 _PATH_MARKS = {"line", "bar", "band", "errorbar"}
@@ -91,10 +93,12 @@ def native_publication_qa(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
                 if x is not None and y is not None:
                     points.append({"view_id": view["id"], "x_mm": x0 + fraction(x, scales[layer["x_scale"]]) * width,
                                    "y_mm": y0 + (1 - fraction(y, scales[layer["y_scale"]])) * height})
-    geometry = (_native_mark_geometry(ir, nodes, scales, panels, drawn_marks)
-                if any(item["role"] in {"annotation", "legend"} for item in observations) else {})
+    geometry, patterned = (_native_mark_geometry(ir, nodes, scales, panels, drawn_marks)
+                           if any(item["role"] in {"annotation", "legend"} for item in observations) else ({}, False))
     result: dict[str, Any] = check(ir["layout"], observations, expected_text_ids=expected_ids, data_points=points,
                                    **({"data_geometry": geometry} if geometry else {}))
+    if patterned:
+        result["limitations"].append("Dashed and dotted line stroke collisions are not assessed.")
     result["observations"] = observations
     result["renderer"] = "veusz.native-text-bounds"
     result["dpi"] = dpi
@@ -103,9 +107,10 @@ def native_publication_qa(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
 
 def _native_mark_geometry(ir: dict[str, Any], nodes: list[dict[str, Any]], scales: dict[str, Any],
                           panels: dict[str, Any], drawn_marks: dict[str, tuple[dict[str, Any], dict[str, Any]]],
-                          ) -> dict[str, list[Geometry]]:
+                          ) -> tuple[dict[str, list[Geometry]], bool]:
     """Project lowered shapes and exact native XY operand runs, never the raw centers alone."""
     result: dict[str, list[Geometry]] = {}
+    patterned = False
     for node in nodes if drawn_marks else ():
         identity = node.get("semantic_id")
         if identity not in drawn_marks:
@@ -116,7 +121,12 @@ def _native_mark_geometry(ir: dict[str, Any], nodes: list[dict[str, Any]], scale
         settings = node["settings"]
         x_scale, y_scale = scales[layer["x_scale"]], scales[layer["y_scale"]]
 
+        stroke_radius = 0.
         if node["type"] == "xy":
+            if settings.get("PlotLine/style", "solid") != "solid":
+                patterned = True
+                continue  # Native dash phase is not predicted by centerline QA.
+            stroke_radius = physical_size_points(settings["PlotLine/width"]) * PT_MM / 2
             # Native XY references the sealed display arrays, or original paired
             # arrays when there is no display-only transformation.
             columns = ir["datasets"][layer["dataset_id"]]["columns"]
@@ -139,8 +149,8 @@ def _native_mark_geometry(ir: dict[str, Any], nodes: list[dict[str, Any]], scale
             else:
                 physical = tuple((px + fraction(x, x_scale) * width, py + (1 - fraction(y, y_scale)) * height)
                                  for x, y in part.points)
-            result.setdefault(view, []).append(Geometry(part.kind, physical, identity))
-    return result
+            result.setdefault(view, []).append(Geometry(part.kind, physical, identity, stroke_radius=stroke_radius))
+    return result, patterned
 
 
 def _displayed_vertices(ir: dict[str, Any], layer: dict[str, Any]) -> Iterator[tuple[Any, Any]]:

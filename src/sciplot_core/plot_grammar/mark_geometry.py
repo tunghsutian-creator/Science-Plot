@@ -8,7 +8,7 @@ from dataclasses import dataclass
 import math
 from typing import Any
 
-from sciplot_core.foundation.rectangle_geometry import clip_segment
+from sciplot_core.foundation.rectangle_geometry import clip_segment, segment_box_distance
 from sciplot_core.plot_transforms.display import interpolate_display
 from sciplot_core.style_values import marker_transparency
 
@@ -21,6 +21,7 @@ class Geometry:
     points: tuple[Point, ...]
     mark_id: str | None = None
     run_index: int = 0
+    stroke_radius: float = 0.
 
 
 def _runs(rows: Any) -> Iterator[list[Any]]:
@@ -162,6 +163,15 @@ def geometry_intersects_box(item: Geometry, box: list[float]) -> bool:
     points = item.points
     if any(x0 <= x <= x1 and y0 <= y <= y1 for x, y in points):
         return True
+    if radius := item.stroke_radius:
+        # Compare the uncut centerline to the already graph-clipped target.
+        # Reject cheap segment bounds first; retain ink bleeding in at a clip edge.
+        return any(
+            max(a[0], b[0]) >= x0 - radius and min(a[0], b[0]) <= x1 + radius
+            and max(a[1], b[1]) >= y0 - radius and min(a[1], b[1]) <= y1 + radius
+            and segment_box_distance(a, b, box) <= radius
+            for a, b in zip(points, points[1:], strict=False)
+        )
     if any(clip_segment(a, b, box) is not None for a, b in zip(points, points[1:], strict=False)):
         return True
     return item.kind == "polygon" and (

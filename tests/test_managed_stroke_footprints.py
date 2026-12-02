@@ -117,3 +117,63 @@ def test_native_strokes_fill_and_baseline_cover_only_their_actual_marks(tmp_path
             assert any(stroke.x0 < x0 < x1 < stroke.x1 and y0 < (stroke.y0 + stroke.y1) / 2 < y1 for stroke in strokes)
     finally:
         compiler.close()
+
+
+@pytest.mark.comprehensive
+@pytest.mark.parametrize("case", ["width-only", "graph-edge-bleed", "dotted-unsupported"])
+def test_native_xy_stroke_width_and_clipping_without_guessing_dash_phase(tmp_path, case):
+    import pymupdf
+
+    spec, data = _fixture()
+    spec["views"][0]["layers"] = spec["views"][0]["layers"][:1]
+    spec["guides"] = []
+    mark = spec["views"][0]["layers"][0]["marks"][0]
+    annotation = spec["annotations"][0]
+    if case == "width-only":
+        mark["style"]["line_width_pt"] = 6.
+        positions = [(.19, .522, 2.), (.19, .575, 2.)]
+    elif case == "graph-edge-bleed":
+        data["raw:A"]["columns"]["column:1"]["values"][-2:] = [20.015, 20.015]
+        positions = [(.77, .001, 1.5), (.77, .045, 1.5)]
+    else:
+        mark["style"].update(line_width_pt=4., line_style="dotted")
+        positions = [(.11 + i * .012, .50, 1.5) for i in range(16)]
+    spec["annotations"] = [{**annotation, "id": f"annotation:{idx}", "x": x, "y": y,
+                            "style": {"font_size_pt": font}}
+                           for idx, (x, y, font) in enumerate(positions)]
+    ir = resolve(resolve_current_view(spec, data), data)
+    compiler = ManagedVeuszCompiler()
+    try:
+        artifact = compiler.compile_ir(ir, tmp_path / "native")
+        qa = artifact["publication_qa"]
+        collisions = {item["semantic_id"]: item["overlapping_mark_ids"] for item in qa["soft"]
+                      if item["code"] == "text_data_collision"}
+        dotted = case == "dotted-unsupported"
+        assert collisions == ({} if dotted else {"annotation:0": ["mark:stroke"]})
+        assert any("Dashed and dotted" in note for note in qa["limitations"]) == dotted
+
+        compiler.export_ir(ir, Path(artifact["document"]), tmp_path / "export", formats=("pdf",))
+        path, = (tmp_path / "export").glob("*.pdf")
+        px, py, pw, ph = ir["layout"]["panels"][0]["plot_mm"]
+        plot = pymupdf.Rect(*(v * 72 / 25.4 for v in (px, py, px + pw, py + ph)))
+        ink = {}
+        with pymupdf.open(path) as doc:
+            for item in qa["observations"]:
+                if item["role"] != "annotation":
+                    continue
+                x, y, w, h = item["bounds_mm"]
+                rect = pymupdf.Rect(*(v * 72 / 25.4 for v in (x, y, x + w, y + h))) & plot
+                pixels = doc[0].get_pixmap(dpi=600, clip=rect, alpha=False).samples
+                ink[item["semantic_id"]] = sum(g > r + 15 and g > b + 15 for r, g, b in
+                    zip(pixels[::3], pixels[1::3], pixels[2::3], strict=True))
+                if item["semantic_id"] == "annotation:0":
+                    if case == "width-only":
+                        assert not rect.y0 <= (py + ph / 2) * 72 / 25.4 <= rect.y1
+                    elif case == "graph-edge-bleed":
+                        assert (py + (1 - 20.015 / 20.) * ph) * 72 / 25.4 < plot.y0
+        if dotted:
+            assert min(ink.values()) == 0 < max(ink.values())  # Actual dash phase matters.
+        else:
+            assert ink["annotation:0"] > 0 == ink["annotation:1"]
+    finally:
+        compiler.close()
