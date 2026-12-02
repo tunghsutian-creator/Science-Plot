@@ -208,3 +208,114 @@ def test_archived_plotted_science_only_uses_exact_ir_and_never_starts_native(tmp
                 capture_archived_plot_data(session, owner, document, service.backend)
             assert corrupt.value.reason_code == "managed_delivery_ir_changed"
         assert archive.read_bytes() == original
+
+
+@pytest.mark.comprehensive
+def test_curated_flexural_plotted_csv_matches_native_fallback_and_paper(tmp_path, capsys, monkeypatch):
+    from collections import Counter
+    from pathlib import Path
+    import shutil
+
+    from test_project_file_flexural_source_data import _workbook
+    from sciplot_core.cli import main
+    from sciplot_core.foundation.file_hashing import file_sha256
+    from sciplot_core.native_process import PersistentWorker
+    from sciplot_core.plot_engine import managed_delivery_data
+    from sciplot_core.project_store import source_inspection
+
+    def cli(*args, ok=True):
+        code = main([*map(str, args), "--json"])
+        result = json.loads(capsys.readouterr().out)
+        assert code == (0 if ok else 1), result
+        return result
+
+    def wire(name, data):
+        file = tmp_path / (name + ".json")
+        file.write_text(json.dumps(data), encoding="utf-8")
+        return file
+
+    originals = tmp_path / "workbooks"
+    originals.mkdir()
+    expected = {
+        name: _workbook(originals / (name + ".xlsx"), name, first=index == 0)
+        for index, name in enumerate(("Foam 00", "Foam 0"))
+    }
+    archive, task = tmp_path / "Curated.sciplot", tmp_path / "create"
+    review = cli("task", "create", originals, "--rule", "flexural_curve", "--project-file", archive,
+                 "--task-dir", task, "--full")
+    selected = cli("task", "resume", task, "--response", wire("approve", {
+        "expected_question_id": review["question"]["question_id"], "confirm_plan": True}), "--full")["result"]
+    moved = archive.rename(tmp_path / "Moved scientific figures.sciplot")
+    shutil.rmtree(originals)
+    before = (file_sha256(moved), moved.stat().st_ino)
+
+    counts = Counter()
+    native = PersistentWorker.run
+
+    def count(worker, command, **kwargs):
+        counts[command[3]] += 1
+        return native(worker, command, **kwargs)
+
+    monkeypatch.setattr(PersistentWorker, "run", count)
+    monkeypatch.setattr(source_inspection, "physical_file", lambda *_: pytest.fail("must not read host original"))
+
+    project = selected["project_id"]
+    entries, plotted = [], {}
+    for index, figure in enumerate(selected["figures"]):
+        ident = figure["plot_id"]
+        open_result = cli("plot", "open", moved, "--figure", ident, "--direct")
+        token = open_result["revision_token"]
+        request = ["plot", "export", moved, "--plot-id", ident, "--project-id", project,
+                   "--revision", token["revision"], "--revision-token", wire(f"token-{index}", token),
+                   "--plotted-csv", "--direct", "--output-dir"]
+        with monkeypatch.context() as legacy:
+            legacy.setattr(managed_delivery_data, "FLEXURAL_FIGURES", ())
+            old = cli(*request, tmp_path / f"audited-old-{index}")
+        assert counts["compile-plot-ir"] == counts["inspect-plot-ir"] == 1
+        assert "data_authority" not in old and counts["export-document"] == 0
+        counts.clear()
+        exact = cli(*request, tmp_path / f"sealed-{index}")
+        assert exact["data_authority"] == "sealed_plot_ir" and not counts
+        for field in ("ir_hash", "ir_sha256", "scientific_hash", "presentation_hash", "coordinate_space", "revision"):
+            assert exact[field] == old[field]
+        assert len(exact["exports"]) == len(old["exports"]) == 2
+        compiled = []
+        for new, control in zip(exact["exports"], old["exports"], strict=True):
+            left, right = Path(new["path"]), Path(control["path"])
+            assert {**new, "path": right.name} == {**control, "path": right.name}
+            assert new["sha256"] == file_sha256(right) == file_sha256(left)
+            assert left.read_bytes() == right.read_bytes()
+            sample = new["layers"][0]["sample"]
+            sha, original_points = expected[sample]
+            source, = new["provenance"]["sources"]
+            assert source["sha256"] == sha
+            region = source["table_selection"]
+            physical = (region["data_start_row"], region["data_end_row"], source["row_count"])
+            if index == 0:
+                assert physical == (3, 10, 7) and source["column_indices"] == {"x": 0, "y": 1}
+                values = list(csv.reader(left.open(newline="")))[1:]
+                assert [(float(x), float(y) if y else None) for x, y in values] == original_points
+            else:
+                assert physical == (1, 5, 4) and source["column_indices"] == {"y": 2}
+                observed = [float(y) if y else None for _, y in list(csv.reader(left.open(newline="")))[1:]]
+                assert observed == ([11, None, 20, 62] if sample == "Foam 00" else [32, None, None, None])
+            compiled.append(new["sha256"])
+        stale = list(request)
+        stale[stale.index("--revision-token") + 1] = wire(f"stale-{index}", {**token, "scientific_hash": "0" * 64})
+        refused = tmp_path / f"must not publish {index}"
+        assert cli(*stale, refused, ok=False)["reason_code"] == "figure_handoff_revision_conflict"
+        assert not refused.exists() and not counts
+        entries.append({"plot_id": ident, "label": f"F{index + 1}", "expected_revision": token, "formats": ["plotted_csv"]})
+        plotted[ident] = compiled
+
+    out = tmp_path / "Selected CSVs only"
+    paper = {"version": 1, "title": "Test Figures", "project_file": str(moved), "expected_project_id": project,
+             "out": str(out), "items": entries}
+    paper_result = cli("task", "paper", "start", "--request", wire("paper", paper), "--paper-dir", tmp_path / "paper")
+    assert paper_result["ready_to_use"] and not counts
+    for item in paper_result["result"]["items"]:
+        assert item["data_authority"] == "sealed_plot_ir"
+        assert [row["sha256"] for row in item["exports"]] == plotted[item["plot_id"]]
+    assert sorted(p.name for p in out.iterdir()) == ["001_F1_data_001.csv", "001_F1_data_002.csv",
+                                                       "002_F2_data_001.csv", "002_F2_data_002.csv"]
+    assert (file_sha256(moved), moved.stat().st_ino) == before

@@ -8,6 +8,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from sciplot_core.foundation.file_hashing import file_sha256
+from sciplot_core.plot_document.flexural import (
+    EVIDENCE as FLEXURAL_EVIDENCE, FIGURE_IDS as FLEXURAL_FIGURES, RULE as FLEXURAL_RULE,
+)
 from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.plot_ir import validate_ir
 from sciplot_core.source_coverage.file_snapshots import _physical_file_snapshot
@@ -45,8 +48,13 @@ def capture_archived_plot_data(
 
     from .current import require_current
 
-    rule = document["scientific"]["provenance"]["managed"].get("rule_id")
-    if rule not in _SEALED_DATA_RULES:
+    provenance = document["scientific"]["provenance"]
+    rule = provenance["managed"].get("rule_id")
+    # Old flexural bundles also used this rule ID. Only the paired curated
+    # author retained the exact workbook-backed datasets in the figure IR.
+    curated_flexural = (rule == FLEXURAL_RULE and FLEXURAL_EVIDENCE in provenance
+                        and owner.attachment.entry["figure_id"] in FLEXURAL_FIGURES)
+    if rule not in _SEALED_DATA_RULES and not curated_flexural:
         return None
     root = owner.attachment.root
     if session.store is not owner.attachment.store:
