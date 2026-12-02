@@ -270,6 +270,7 @@ class FileProjectStore:
     def query(self, command_id: str) -> dict[str, Any] | None:
         if not (self.root / STORE / "head.json").exists():
             return None
+        self._require_working_store()
         with self._checked_locked(allow_pending=True) as (io, current, checked):
             record = state.command(io, command_id, checked=checked)
             return commands.public(io, record, projection_pending=projection.pending(io, current), checked=checked) if record else None
@@ -295,6 +296,7 @@ class FileProjectStore:
 
     def _command_observation(self) -> tuple[tuple[str, ...], tuple[dict[str, Any], ...]]:
         """Observe sealed member names and full public command records together."""
+        self._require_working_store()
         with self._checked_locked(allow_pending=True) as (io, current, checked):
             names = tuple(current["files"])
             records = state.read_commands(io, expected=current["commands"])

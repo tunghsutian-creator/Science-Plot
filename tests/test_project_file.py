@@ -21,6 +21,7 @@ from sciplot_core.project_lifecycle.project_file import (
     ProjectFileSaveUnconfirmed,
     create_project_file,
     open_project_file,
+    open_project_file_observation,
 )
 from sciplot_core.project_store.errors import ProjectConflict, ProjectStoreError
 from sciplot_core.project_store.repository import FileProjectStore
@@ -185,9 +186,124 @@ def test_bad_archive_has_no_working_project(tmp_path, defect, message):
             if defect == "duplicate":
                 with pytest.warns(UserWarning, match="Duplicate"):
                     target.writestr("bundle.json", source.read("bundle.json"))
-    with pytest.raises(ProjectStoreError, match=message), open_project_file(bad, workspace_parent=work):
-        pytest.fail("A malformed archive returned a working Store.")
-    assert not list(work.iterdir()) and file_sha256(archive) == original
+    original_bad = file_sha256(bad)
+    for opener in (open_project_file, open_project_file_observation):
+        with pytest.raises(ProjectStoreError, match=message), opener(bad, workspace_parent=work):
+            pytest.fail("A malformed archive returned a Store.")
+        assert not list(work.iterdir()) and file_sha256(bad) == original_bad
+    assert file_sha256(archive) == original
+
+
+def test_logical_observation_keeps_sealed_pending_authority_without_projecting_or_writing(tmp_path, monkeypatch):
+    from sciplot_core.project_store import projection, state
+    from sciplot_core.project_store.io import STORE
+    from test_project_native_work import unknown_creation
+    from test_project_prepared_inputs import preview_inputs, tree_path
+
+    store, raw, prepared, review, _inputs = preview_inputs(tmp_path, directory=True)
+    before = store.snapshot()
+    unknown = unknown_creation(store, before)
+    archive = tmp_path / "only-artifact.sciplot"
+    workspace = tmp_path / "work"
+    workspace.mkdir()
+    create_project_file(archive, store, expected_generation=before["generation"])
+    raw.rename(tmp_path / "moved-original")
+    store.root.rename(tmp_path / "moved-working-project")
+    original = archive.stat().st_ino, file_sha256(archive)
+
+    with monkeypatch.context() as scope:
+        scope.setattr(projection, "relocate", lambda *_: pytest.fail("A logical read constructed a working projection."))
+        with open_project_file_observation(archive, workspace_parent=workspace) as session:
+            stored = session.store
+            assert stored.observation_only
+            observed = stored.observe_members(("studio/document.vsz",), projection=False)
+            assert observed.selected == {key: before[key] for key in observed.selected}
+            assert observed.members["studio/document.vsz"].data == b"native old"
+            assert observed.projection is None and not observed.physical
+            assert not (stored.root / "studio").exists()
+            assert not (stored.root / STORE / "relocation.json").exists()
+            # Both command proofs still validated and bound. Only a real
+            # projected session may expose their operational recovery paths.
+            with stored._locked() as (io, current):
+                records = {record["command_id"]: record for record in state.read_commands(io, expected=current["commands"])}
+                assert records[unknown.key]["phase"] == "applying"
+                assert records[unknown.key]["native_failures"][0]["original_error"] == "renderer returned failure"
+                assert records[prepared.key]["phase"] == "needs_review"
+                assert io.read("local_sources.json")["prepared"]
+            blocked = (
+                stored.snapshot, stored.recover, stored.commands, lambda: stored.query(unknown.key),
+                lambda: stored.observe_members(("studio/document.vsz",), projection=False, physical=("studio/document.vsz",)),
+                lambda: stored.projection_path("studio/document.vsz"),
+                lambda: stored.resolve_path(stored.root), lambda: stored.resolve_source("a" * 32, "b" * 64),
+                lambda: stored.admit_open(before_import=lambda: pytest.fail("Observation called an admission callback.")),
+                lambda: tree_path(stored, prepared, review),
+                lambda: stored.export_bundle(tmp_path / "forbidden"),
+                lambda: create_project_file(tmp_path / "forbidden.sciplot", stored, expected_generation=session.opened_generation),
+                lambda: session.save(expected_generation=session.opened_generation),
+            )
+            for exercise in blocked:
+                with pytest.raises(ProjectStoreError, match="no working projection or write authority"):
+                    exercise()
+    assert not list(workspace.iterdir()) and not (tmp_path / "forbidden.sciplot").exists()
+    assert not (tmp_path / "forbidden").exists()
+
+    with open_project_file(archive, workspace_parent=workspace) as full:
+        assert not full.store.observation_only
+        assert full.store.snapshot()["projection_status"] == "current"
+        assert (full.store.root / "studio/document.vsz").read_bytes() == b"native old"
+        assert full.store.query(unknown.key)["phase"] == "unknown"
+        assert full.store.query(prepared.key)["phase"] == "needs_review"
+        assert tree_path(full.store, prepared, review).is_dir()
+    assert not list(workspace.iterdir())
+    assert (archive.stat().st_ino, file_sha256(archive)) == original
+
+
+@pytest.mark.parametrize("defect", ["historical_blob", "prepared_blob", "pending_native_binding"])
+def test_logical_observation_checks_unselected_history_and_pending_closure(tmp_path, defect):
+    from test_project_native_work import unknown_creation
+    from test_project_prepared_inputs import preview_inputs
+    from test_project_store import fixture_store, reserve
+
+    if defect == "prepared_blob":
+        store, _raw, _command, _review, prepared = preview_inputs(tmp_path)
+        digest = prepared[0].version
+    else:
+        store, before = fixture_store(tmp_path)
+        if defect == "historical_blob":
+            digest = before["files"]["studio/document.vsz"]["sha256"]
+            reserve(store, before, names=("studio/document.vsz",))
+            store.publish("edit", "edit-digest", writes={"studio/document.vsz": b"new"}, result={})
+        else:
+            pending = unknown_creation(store, before)
+            record = store.query(pending.key)
+            binding_name = record["native_workspace"]["relative"] + "/binding.json"
+    path = tmp_path / "good.sciplot"
+    create_project_file(path, store, expected_generation=store.snapshot()["generation"])
+    bad = tmp_path / "bad.sciplot"
+    workspace = tmp_path / "work"
+    workspace.mkdir()
+    with ZipFile(path) as source, ZipFile(bad, "w") as target:
+        header = json.loads(source.read("bundle.json"))
+        name = binding_name if defect == "pending_native_binding" else f"objects/{digest[:2]}/{digest}"
+        assert name in header["members"]
+        if defect == "pending_native_binding":
+            wrong_binding = json.loads(source.read("store/" + name))
+            wrong_binding["adapter"] = "wrong-adapter"
+            wrong = json.dumps(wrong_binding).encode()
+            header["members"][name].update(sha256=hashlib.sha256(wrong).hexdigest(), size=len(wrong))
+            target.writestr("store/" + name, wrong)
+        else:
+            del header["members"][name]
+        for member in sorted(header["members"]):
+            if member != name:
+                target.writestr("store/" + member, source.read("store/" + member))
+        target.writestr("bundle.json", json.dumps(header))
+    original = bad.stat().st_ino, file_sha256(bad)
+    for opener in (open_project_file, open_project_file_observation):
+        with pytest.raises(ProjectStoreError), opener(bad, workspace_parent=workspace):
+            pytest.fail("A well-formed envelope is not sufficient proof of valid Store authority.")
+        assert not list(workspace.iterdir())
+        assert (bad.stat().st_ino, file_sha256(bad)) == original
 
 
 def test_archive_restores_declared_member_modes_without_directory_recapture(tmp_path, monkeypatch):
