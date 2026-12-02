@@ -81,6 +81,8 @@ def scientific_audit(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
                     raise ValueError(f"Managed Figure mark {mark['id']} changed its scientific primitive count.")
                 for index, expected_geometry in enumerate(geometry):
                     widget = loaded.resolveWidgetPath(None, base_path if index == 0 else f"{base_path}_{index}")
+                    if mark["type"] == "boxplot" and widget.typename != "boxplot":
+                        raise ValueError(f"Managed Figure mark {mark['id']} is not a native boxplot.")
                     for key, value in {"xAxis": scale_name(layer["x_scale"]), "yAxis": scale_name(layer["y_scale"]), **expected_geometry}.items():
                         if not _same(widget.settings.get(key).get(), value):
                             raise ValueError(f"Managed Figure mark {mark['id']} changed scientific geometry channel {key}.")

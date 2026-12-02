@@ -16,7 +16,7 @@ from sciplot_core.rendering_contract.registry import CURRENT_HOUSE_CONTRACT_ID
 from sciplot_core.style_values import physical_size_points
 
 
-_PATH_MARKS = {"line", "bar", "band", "errorbar"}
+_PATH_MARKS = {"line", "bar", "band", "errorbar", "boxplot"}
 _NATIVE_MARKS = _PATH_MARKS | {"point"}
 
 
@@ -158,6 +158,8 @@ def _native_mark_geometry(ir: dict[str, Any], nodes: list[dict[str, Any]], scale
             paired = {role: columns[layer["mappings"][role]]["values"] for role in ("x", "y")}
             display = ir.get("display_curves", {}).get(identity, {}).get("curve")
             parts = mark_data_geometry(paired, mark, display=display)
+        elif node["type"] == "boxplot":
+            parts = mark_data_geometry(coordinates(ir, layer), mark)
         elif node["type"] == "line":
             points: tuple[Point, ...] = (
                 (settings["xPos"][0], settings["yPos"][0]), (settings["xPos2"][0], settings["yPos2"][0]))

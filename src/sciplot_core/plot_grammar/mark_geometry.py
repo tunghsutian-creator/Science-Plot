@@ -67,7 +67,7 @@ def polygon_appearance(points: tuple[Point, ...], mark: dict[str, Any]) -> list[
 
 def visible_mark(kind: str, style: dict[str, Any]) -> bool:
     """Ignore fully transparent drawings, not hidden original observations."""
-    if kind in {"band", "bar"}:
+    if kind in {"band", "bar", "boxplot"}:
         return round((1 - style["fill_opacity"]) * 100) < 100 or style["border_width_pt"] > 0
     if kind == "point":
         return style["marker"] != "none" and marker_transparency(style["marker_opacity"]) < 100
@@ -99,6 +99,21 @@ def mark_data_geometry(data: dict[str, list[Any]], mark: dict[str, Any], *,
             if len(run) >= 2:
                 result.append(Geometry("polygon", tuple((x, low) for x, low, _ in run)
                                        + tuple((x, high) for x, _, high in reversed(run)), mark.get("id")))
+    elif kind == "boxplot":
+        from .boxplots import box_summary
+
+        values = [y for x, y in zip(data["x"], data["y"], strict=True) if x is not None and y is not None]
+        if len(values) < 2:
+            return []
+        box = box_summary(values)
+        center, half = mark["position"], mark["width_data"] / 2
+        rectangle = ((center-half, box.q1), (center+half, box.q1),
+                     (center+half, box.q3), (center-half, box.q3))
+        result.extend(polygon_appearance(rectangle, mark))
+        paths = [((center, box.whisker_low), (center, box.whisker_high)),
+                 ((center-half, box.median), (center+half, box.median))]
+        paths.extend(((center-half/2, y), (center+half/2, y)) for y in (box.whisker_low, box.whisker_high))
+        result.extend(Geometry("path", path, mark.get("id")) for path in paths)
     elif kind == "line":
         x, y = data["x"], data["y"]
         if display is None and "interpolation" in mark:

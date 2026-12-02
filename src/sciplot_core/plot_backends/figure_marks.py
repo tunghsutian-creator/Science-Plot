@@ -1,5 +1,6 @@
 """Generic resolved mark lowering; scientific names never select native behavior."""
 
+from statistics import fmean
 from typing import Any
 
 from sciplot_core.plot_backends.native_primitives import dataset_name, display_dataset_name, native_name, number_unit, _text
@@ -34,6 +35,17 @@ def mark_geometry(ir: dict[str, Any], view: dict[str, Any], layer: dict[str, Any
     data = coordinates(ir, layer)
     scales = {scale["id"]: scale for scale in ir["scales"]}
     x_scale, y_scale = scales[layer["x_scale"]], scales[layer["y_scale"]]
+    if kind == "boxplot":
+        from sciplot_core.plot_grammar.boxplots import box_summary
+
+        values = [y for x, y in zip(data["x"], data["y"], strict=True) if x is not None and y is not None]
+        box = box_summary(values)
+        low, high = x_scale["domain"]
+        # A single native artist uses half the plot width as its reference slot.
+        return [{"calculate": False, "direction": "vertical", "posn": [mark["position"]],
+                 "fillfraction": 2 * mark["width_data"] / (high - low), "median": [box.median],
+                 "mean": [fmean(values)], "boxmin": [box.q1], "boxmax": [box.q3],
+                 "whiskermin": [box.whisker_low], "whiskermax": [box.whisker_high]}]
     result: list[dict[str, Any]] = []
     for item in mark_data_geometry(data, mark):
         if kind in {"bar", "band"}:
@@ -97,7 +109,7 @@ def mark_nodes(ir: dict[str, Any], view: dict[str, Any], layer: dict[str, Any], 
         return scalar_nodes(ir, view, mark, mark_path(view["id"], layer["id"], mark["id"]),
                             x_axis=base["xAxis"], y_axis=base["yAxis"])
     native_type = {"line": "xy", "point": "xy", "bar": "polygon", "band": "polygon",
-                   "rule": "line", "errorbar": "line", "text": "label"}[kind]
+                   "rule": "line", "errorbar": "line", "text": "label", "boxplot": "boxplot"}[kind]
     if kind in {"line", "point"}:
         base.update({"key": "", "PlotLine/hide": kind != "line", "marker": "none",
                      "MarkerLine/hide": True, "MarkerFill/hide": True, "ErrorBarLine/hide": True,
@@ -113,6 +125,14 @@ def mark_nodes(ir: dict[str, Any], view: dict[str, Any], layer: dict[str, Any], 
                 transparency = marker_transparency(style["marker_opacity"])
                 base.update({"MarkerFill/transparency": transparency, "MarkerLine/transparency": transparency,
                     "thinfactor": style["marker_thin_factor"]})
+    elif kind == "boxplot":
+        base.update({"Fill/color": style["fill_color"], "Fill/transparency": round((1 - style["fill_opacity"]) * 100),
+                     "Fill/hide": False, "Border/color": style["border_color"],
+                     "Border/width": number_unit(style["border_width_pt"], "pt"),
+                     "Border/hide": style["border_width_pt"] == 0,
+                     "Whisker/color": style["line_color"], "Whisker/width": number_unit(style["line_width_pt"], "pt"),
+                     "Whisker/hide": False, "meanmarker": "none", "outliersmarker": "none",
+                     "MarkersLine/hide": True, "MarkersFill/hide": True})
     else:
         base["positioning"] = "axes"
         if kind in {"bar", "band"}:

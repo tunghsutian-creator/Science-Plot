@@ -312,6 +312,13 @@ def validate_bound_data(spec: dict[str, Any], datasets: dict[str, dict[str, Any]
                 _check(any(x is not None and y is not None for x, y in zip(xs, ys, strict=True)),
                        "figure_empty_hidden_layer", "Hidden layers still require paired scientific measurements.", "/views/layers/mappings")
             for mark in layer["marks"]:
+                if mark["type"] == "boxplot":
+                    xs, ys = (dataset["columns"][layer["mappings"][name]]["values"] for name in ("x", "y"))
+                    x_scale = scales[layer["x_scale"]]
+                    _check(x_scale["transform"] == "linear" and x_scale["quantity"] == "category",
+                           "figure_box_category_required", "Box widths use a linear category axis.", "/views/layers/marks")
+                    _check(sum(x is not None and y is not None for x, y in zip(xs, ys, strict=True)) >= 2,
+                           "figure_box_sample_required", "A box requires two valid specimens.", "/views/layers/marks")
                 if mark["type"] == "bar" and scales[layer["y_scale"]]["transform"] == "log":
                     _check(mark["baseline"] > 0, "figure_log_bar_baseline",
                            "Every bar baseline must be positive on a log scale, including hidden bars.", "/views/layers/marks/baseline")

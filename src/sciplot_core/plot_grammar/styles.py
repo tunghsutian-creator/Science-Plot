@@ -18,7 +18,7 @@ STYLE_FIELDS: dict[str, dict[str, Any]] = {
     "line": LINE,
     "point": {"marker": {"enum": ["circle", "square", "diamond", "triangle", "cross", "plus"]},
               "marker_size_pt": POSITIVE, "marker_color": COLOR, "marker_line_width_pt": NONNEGATIVE},
-    "bar": FILL, "band": FILL, "scalar_grid": {},
+    "bar": FILL, "band": FILL, "boxplot": {**FILL, "line_color": COLOR, "line_width_pt": POSITIVE}, "scalar_grid": {},
     "errorbar": {"line_color": COLOR, "line_width_pt": POSITIVE, "cap_width_pt": NONNEGATIVE},
     "rule": {key: value for key, value in LINE.items() if key != "line_join"},
     "text": {**FONT, "align_h": {"enum": ["left", "center", "right"]},
@@ -36,6 +36,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "line": _BASE_LINE,
     "point": {"marker": "circle", "marker_size_pt": 3.0, "marker_color": "#000000", "marker_line_width_pt": 0.5},
     "bar": _BASE_FILL, "band": {**_BASE_FILL, "fill_opacity": 0.25}, "scalar_grid": {},
+    "boxplot": {**_BASE_FILL, "fill_opacity": .28, "line_color": "#000000", "line_width_pt": .7},
     "errorbar": {"line_color": "#000000", "line_width_pt": 0.7, "cap_width_pt": 4.0},
     "rule": {key: value for key, value in _BASE_LINE.items() if key != "line_join"},
     "text": {**_BASE_FONT, "align_h": "center", "align_v": "center"},
@@ -43,7 +44,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "legend": _BASE_FONT,
     "annotation": {**_BASE_FONT, "align_h": "left", "align_v": "center"},
 }
-MARK_TYPES = ("line", "point", "bar", "errorbar", "band", "rule", "text", "scalar_grid")
+MARK_TYPES = ("line", "point", "bar", "errorbar", "band", "rule", "text", "scalar_grid", "boxplot")
 
 
 def style_schema(kind: str, *, resolved: bool = False) -> dict[str, Any]:

@@ -22,6 +22,15 @@ def resolve_science(root: Path, document: dict[str, Any]) -> tuple[dict[str, Any
     document = resolve_document_content(root, document)
     require_inputs(document)
     marker = document["scientific"]["provenance"]["managed"]
+    from sciplot_core.plot_document.flexural import EVIDENCE as FLEXURAL_EVIDENCE, RULE as FLEXURAL
+
+    if marker["rule_id"] == FLEXURAL:
+        from sciplot_core.workflow.flexural_archive_figures import resolve_flexural_science
+
+        datasets, proof = resolve_flexural_science(document)
+        document["scientific"]["provenance"].update(datasets=datasets, transform_execution=[], **{FLEXURAL_EVIDENCE: proof})
+        canonical = intern_document(root, seal_document(document))
+        return canonical, {"executed": [], "reused": [], "graph": dependency_graph(canonical, datasets)}
     if marker["rule_id"] in CATEGORICAL_OUTPUT_PREFIX:
         from .categorical_replicates import resolve_document_replicates
         from .categorical_values import resolve_document_values

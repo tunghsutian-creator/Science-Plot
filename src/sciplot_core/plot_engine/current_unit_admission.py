@@ -58,6 +58,12 @@ def admit_current_units(root: Path, document: dict[str, Any], *, previous: dict[
     rule = science["provenance"]["managed"]["rule_id"]
     from sciplot_core.plot_document.stress_relaxation import RULE as RELAXATION
 
+    from sciplot_core.plot_document.flexural import RULE as FLEXURAL
+
+    if rule == FLEXURAL:
+        if previous is not None:
+            raise EngineError("curated_flexural_science_edit_unsupported", "Create a reviewed pair from the newly selected workbooks.")
+        return  # The reviewed workbook resolver validates every original column and unit.
     if rule == RELAXATION:
         if previous is not None:
             raise EngineError("stress_relaxation_science_edit_unsupported",
