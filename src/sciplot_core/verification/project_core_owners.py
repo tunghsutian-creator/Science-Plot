@@ -40,6 +40,7 @@ PROJECT_CORE_OWNERS = (
                                "src/sciplot_core/plot_editor_fork.py", "src/sciplot_core/plot_editor_style_cohort.py",
                                "src/sciplot_core/plot_editor_save_confirmation.py",
                                "src/sciplot_core/plot_editor_source_review.py", "src/sciplot_core/plot_editor_sources.py",
+                               "src/sciplot_core/plot_editor_history.py", "src/sciplot_core/plot_editor_source_cells.py",
                                "src/sciplot_core/plot_editor_paper.py", "src/sciplot_core/plot_editor_relaxation.py"}),
         owned_test_paths=frozenset({"tests/test_project_file_editor.py", "tests/test_plot_editor_paper_pages.py",
                                     "tests/test_plot_editor_mixed_page_review.py",
