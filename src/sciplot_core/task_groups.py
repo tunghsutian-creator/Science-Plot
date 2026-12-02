@@ -38,6 +38,10 @@ def _presentation_steps(root: Path, state: dict[str, Any], item: dict[str, Any])
     from sciplot_core.task_semantic_creation import is_semantic
 
     if is_semantic(first):
+        if preset and not presentation and item.get("admit_managed_preset"):
+            from sciplot_core.task_group_managed_preset import plan_preset
+
+            return [plan_preset(first, root / "tasks" / item["id"] / "style_001", preset)]
         raise TaskControlError("group_presentation_scope",
                                "Native group styles cannot edit a Managed plot. Use plot describe to find its edit contract, then plot patch.")
     if presentation:
@@ -81,13 +85,24 @@ def _advance(root: Path, state: dict[str, Any], item: dict[str, Any]) -> None:
                 if step.get("defer_creation_export") is True:
                     start_task(step["request"], task_dir=Path(step["task_dir"]), defer_creation_export=True,
                                _owned_namespace=root)
-                elif step["name"] == "initial" and state["request"].get("sample_style_preset"):
-                    # Preset-only groups already publish the initial native
-                    # baseline before reviewing its styles. Keep that contract.
+                elif "managed_preset" in step:
+                    from sciplot_core.task_group_managed_preset import start_preset
+
+                    start_preset(step)
+                    save_group(root, state)
+                elif (step["name"] == "initial" and state["request"].get("sample_style_preset")
+                      and not item.get("admit_managed_preset")):
+                    # Existing checkpoint keeps the original native route.
                     start_native_compatibility_creation(step["request"], task_dir=Path(step["task_dir"]),
                                                         owned_namespace=root, reason="native_group_sample_style_preset")
                 else:
                     start_task(step["request"], task_dir=Path(step["task_dir"]), _owned_namespace=root)
+                child = step_state(step)
+            elif "managed_preset" in step and "managed_decision" in step and child["status"] == "needs_review":
+                from sciplot_core.task_group_managed_preset import continue_preset
+
+                continue_preset(step, step["managed_decision"])
+                save_group(root, state)
                 child = step_state(step)
             elif child["status"] == "running":
                 # The existing owner retains bounded uncertain-outcome recovery.
@@ -151,6 +166,8 @@ def start_group(request: dict[str, Any], *, group_dir: Path, base_dir: Path | No
             root.mkdir(mode=0o700)
             state = {"kind": "sciplot_task_group", "version": 1, "group_dir": str(root), "request": request,
                      "items": [{"id": item["id"], "label": item["label"], "status": "pending",
+                                **({"admit_managed_preset": True} if request.get("sample_style_preset")
+                                   and not item.get("presentation") else {}),
                                 "steps": [{**_step(root, item["id"], "initial", item["request"]),
                                            **({"defer_creation_export": True} if item.get("presentation") else {})}]}
                                for item in request["items"]]}
@@ -191,10 +208,22 @@ def resume_group(group: Path, responses: list[dict[str, Any]] | None = None) -> 
                 raise TaskControlError("invalid_group_response", "批量预览答复需包含每张当前预览的 expected_operation_id。")
             if child is None and answer != {"retry": True}:
                 raise TaskControlError("invalid_group_response", "尚未建立的子任务仅支持 retry=true。")
+            if "managed_preset" in step:
+                from sciplot_core.task_group_managed_preset import require_preset_answer
+
+                require_preset_answer(step, answer)
         for response in responses:
             item = entries[response["item_id"]]
             step, child = active_step(item)
-            if child is not None:
+            if "managed_preset" in step:
+                from sciplot_core.task_group_managed_preset import continue_preset
+
+                response_value = response["response"]
+                if "accept_preview" in response_value and "managed_decision" not in step:
+                    step["managed_decision"] = response_value
+                    save_group(root, state)
+                continue_preset(step, response_value)
+            elif child is not None:
                 resume_task(Path(step["task_dir"]), response["response"])
             item.pop("blocker", None)
             save_group(root, state)

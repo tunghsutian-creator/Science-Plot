@@ -46,6 +46,11 @@ def execute_patch(root: Path, request: RequestInput, backend: PlotBackend,
         # Generic review edits are unchanged. plot.intent already binds this
         # exact alias to a single stable measurement layer.
         risk = "presentation"
+    if (head["document"].get("plot_type") == "ManagedPlot"
+            and request["intent_class"] == "review" and risk == "presentation"):
+        # A caller may request real native review for a safe presentation
+        # edit, but it cannot lower the risk assigned by the engine.
+        risk = "review"
     require_current(backend, binding, input_document=document)
     from sciplot_core.project_lifecycle.publication_repair import authorize_pending, reserve_repair
 

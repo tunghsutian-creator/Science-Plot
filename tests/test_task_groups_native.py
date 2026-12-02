@@ -57,7 +57,10 @@ def test_experiment_group_native_creation_style_review_and_resume(tmp_path, tran
         assert result['counts'] == {'needs_review': 2} and len(result['previews']) == 2
         assert all(image['scope'] == 'candidate' for image in result['previews'])
         for item in result['items']:
-            assert item['creation_admission']['reason_code'] == 'native_group_sample_style_preset'
+            # These multi-series inputs do not meet the verified ordinary Managed admission.
+            # Their full native preview and delivery behavior remain unchanged.
+            assert item['creation_admission']['route'] == 'native_compatibility'
+            assert item['creation_admission']['reason_code'] == 'raw_science_not_verified_for_managed'
             assert item['task']['scientific_audit_status'] == 'passed'
             assert item['task']['changes']
         return [{'item_id': item['id'], 'task_dir': item['task_dir'], 'response': {
@@ -167,3 +170,90 @@ def test_declared_group_presentation_reviews_prepared_native_before_first_public
     assert after['status'] == 'passed' and after['units'] == before['units']
     assert source.read_bytes() == original
     assert len(result['next_step']['images']) == 1
+
+
+@pytest.mark.comprehensive
+def test_verified_ordinary_preset_group_does_not_build_parallel_native_plots(tmp_path):
+    from copy import deepcopy
+
+    import pymupdf
+
+    from sciplot_core.plot_ir.figure_document import figure_spec
+    from sciplot_core.project_lifecycle.managed_figure_observation import observe_saved_plot_head
+    from sciplot_core.task_group_storage import load_group, save_group
+
+    raw = b"Temperature,Heat Flow\nC,W/g\nE0,E0\n66,-0.023\n61,0.008\n61,0.018\n53,-0.016\n"
+    source = tmp_path / "DSC-A.csv"
+    other = tmp_path / "DSC-B.csv"
+    source.write_bytes(raw)
+    other.write_bytes(raw.replace(b"-0.023", b"-0.033"))
+    preset = write(tmp_path / "preset.json", {"kind":"sciplot_sample_style_preset","version":1,"origin":{},
+                   "styles":[{"sample":"E0","style":{"width":"2pt","color":"#7B61A8"}}]})
+    request = {"version":1,"title":"One engine for DSC presets",
+               "sample_style_preset":{"preset":str(preset),"expected_preset_sha256":file_sha256(preset)},
+               "items":[{"id":name,"label":name,"request":{"action":"create","version":1,
+                         "source":str(path),"rule_id":"dsc_curve"}} for name, path in (("first",source),("second",other))]}
+    group = tmp_path / "group"
+    before = cli("task","group","start","--request",write(tmp_path/"group-request.json",request),"--group-dir",group)
+    assert before["counts"] == {"needs_review":2}, before
+    assert [item["creation_admission"]["route"] for item in before["items"]] == ["managed_plot"]*2
+    assert all(item["task"]["scientific_audit_status"] == "passed" for item in before["items"])
+    assert all(not item["ready_to_use"] for item in before["items"])
+    assert all(preview["scope"] == "candidate" and Path(preview["preview"]["path"]).is_file() for preview in before["previews"])
+    answers = before["next_step"]["responses_template"]
+    preapproval = load_group(group)["items"][0]["steps"][-1]["managed_receipt"]
+    roots = [Path(item["project"]) for item in before["items"]]
+    original = [observe_saved_plot_head(path)["document"] for path in roots]
+    assert [document["revision"] for document in original] == [0, 0]
+    assert not list(tmp_path.rglob("plot_request.json"))
+
+    def refusal(responses, reason):
+        run = subprocess.run([str(REPO_ROOT/"skill/scripts/sciplot"),"task","group","resume",str(group),
+                              "--responses",str(write(tmp_path/"stale.json",responses)),"--json"],cwd=REPO_ROOT,
+                             capture_output=True,text=True,timeout=90)
+        assert run.returncode != 0 and json.loads(run.stdout)["reason_code"] == reason, run.stdout + run.stderr
+        assert [observe_saved_plot_head(path)["document"]["revision"] for path in roots] == [0, 0]
+
+    swapped = deepcopy(answers)
+    swapped[1]["response"]["expected_operation_id"] = answers[0]["response"]["expected_operation_id"]
+    refusal(swapped, "stale_group_response")
+    different_raw = other.read_bytes()
+    other.write_bytes(different_raw.replace(b"61,0.018", b"61,0.222"))
+    refusal(answers, "source_changed")
+    other.write_bytes(different_raw)
+
+    reviewed = write(tmp_path/"answer.json", answers)
+    after = cli("task","group","resume",group,"--responses",reviewed)
+    assert after["counts"] == {"complete":2}, after
+    assert all(item["ready_to_use"] for item in after["items"])
+    assert [item["revision"] for item in after["ordered_figures"]] == [1, 1]
+    # Simulate the already-authorized decision result being lost before this
+    # caller recorded it. Only the group receipt is rolled back, not the project.
+    state = load_group(group)
+    first = state["items"][0]
+    first.update(status="needs_review", finished=False)
+    first["steps"][-1]["managed_receipt"] = preapproval
+    save_group(group, state)
+    again = cli("task","group","resume",group)
+    assert again["counts"] == {"complete":2}
+    assert [item["revision"] for item in again["ordered_figures"]] == [1, 1]
+    assert source.read_bytes() == raw and other.read_bytes() == different_raw
+    state = load_group(group)
+    paper = cli("task", "paper", "start", "--group", group, "--out", tmp_path / "paper-output",
+                "--paper-dir", tmp_path / "paper-checkpoint")
+    assert paper["status"] == "complete", paper
+    assert [item["revision"] for item in paper["items"]] == [1, 1]
+    for item, initial, path in zip(state["items"], original, roots, strict=True):
+        current = observe_saved_plot_head(path)["document"]
+        assert current["scientific"] == initial["scientific"]
+        line = figure_spec(current)["views"][0]["layers"][0]["marks"][0]
+        assert line["style"]["line_color"] == "#7b61a8" and line["style"]["line_width_pt"] == 2
+        style = item["steps"][1]["managed_receipt"]
+        [pdf] = [entry["path"] for entry in style["exports"] if entry["format"] == "pdf"]
+        with pymupdf.open(pdf) as document:
+            page = document[0]
+            expected = [number / 255 for number in (0x7B,0x61,0xA8)]
+            assert not page.get_images()
+            assert any(d.get("fill") == pytest.approx(expected) or d.get("color") == pytest.approx(expected)
+                       for d in page.get_drawings())
+    assert not list(tmp_path.rglob("plot_request.json"))

@@ -76,7 +76,7 @@ def capture_sample_style_preset(
             "ready_to_use": None, "readiness_evaluated": False}
 
 
-def _load_preset(path: Path, expected_sha256: str) -> dict[str, dict[str, Any]]:
+def load_sample_style_preset(path: Path, expected_sha256: str) -> dict[str, dict[str, Any]]:
     path = canonical_path(path)
     if path.stat().st_size > 1024 * 1024:
         raise AnnotationOperationError("invalid_style_preset", "The sample style preset exceeds 1 MiB.")
@@ -107,7 +107,7 @@ def expand_style_presets(spec: dict[str, Any], operations: list[dict[str, Any]])
         if operation["op"] != "apply_sample_style_preset":
             expanded.append(operation)
             continue
-        styles = _load_preset(Path(operation["preset"]), operation["expected_preset_sha256"])
+        styles = load_sample_style_preset(Path(operation["preset"]), operation["expected_preset_sha256"])
         labels = _selected_samples(spec, operation.get("samples"))
         missing = [label for label in labels if label not in styles]
         if missing:

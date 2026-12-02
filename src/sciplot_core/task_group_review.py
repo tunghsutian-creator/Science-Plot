@@ -92,6 +92,13 @@ def _item_overview(root: Path, item: dict[str, Any]) -> dict[str, Any]:
                               "task_dir": step["task_dir"]}
     if item.get("blocker"):
         result["blocker"] = item["blocker"]
+    if "managed_preset" in step:
+        from sciplot_core.task_group_managed_preset import project_preset_overview
+
+        first = step_state(item["steps"][0])
+        assert first is not None
+        return project_preset_overview(root, result, step, child, first, source=item["steps"][0]["request"]["source"],
+                                       source_current=original_source_current(first), project_image=_candidate_image)
     if child:
         result["task"] = {key: child[key] for key in (
             "task_dir", "status", "phase", "question", "blocker", "operation_id",

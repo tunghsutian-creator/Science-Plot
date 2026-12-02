@@ -108,6 +108,11 @@ each `task group start` create item. One group response returns all bound
 candidates and the acceptance template; review them together and continue with
 `task group resume`. Later changes remain separate intents and previews. The
 group checks original source bytes before applying a saved continuation.
+For a new source-only group with a shared sample-style preset, eligible
+ordinary plots stay Managed. The exact original sample names select the
+preset's colors and line widths, and each native candidate still requires a
+review response before saving. Native per-item operations and previously
+started native groups keep their original route.
 After the selected figures have current saved exports, `task paper start
 --group GROUP --out NEW_OUTPUT --paper-dir NEW_CHECKPOINT --json` packages them
 in order. Managed groups use each figure's exact current revision; legacy groups

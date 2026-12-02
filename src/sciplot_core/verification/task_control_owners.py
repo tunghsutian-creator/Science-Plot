@@ -20,7 +20,7 @@ TASK_TIMING_FEEDBACK_TARGETS = (
 GROUP_LEAF_PATHS = frozenset({
     "src/sciplot_core/task_groups.py", "src/sciplot_core/task_group_contract.py",
     "src/sciplot_core/task_group_storage.py", "src/sciplot_core/task_group_review.py",
-    "src/sciplot_core/task_group_gallery.py",
+    "src/sciplot_core/task_group_gallery.py", "src/sciplot_core/task_group_managed_preset.py",
     "tests/test_task_groups.py", "tests/test_task_groups_native.py",
     "tests/test_task_group_semantic_sources.py",
 })

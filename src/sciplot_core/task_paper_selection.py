@@ -73,7 +73,11 @@ def start_group_paper(group: Path, *, paper_dir: Path, out: Path, title: str | N
             if (item.get("status") != "complete" or item.get("finished") is not True or item.get("blocker")
                     or any(child is None or child["status"] != "complete" for child in children)):
                 raise TaskControlError("paper_group_item_pending", "Every selected legacy item must finish its creation, presentation and export tasks before delivery.")
-        elif len(children) != 1:
+        elif len(children) != 1 and not (
+            item.get("finished") is True and not item.get("blocker")
+            and all("managed_preset" in step and child is not None and child["status"] == "complete"
+                    for step, child in zip(item["steps"][1:], children[1:], strict=True))
+        ):
             raise TaskControlError("paper_group_item_pending", "Resolve the selected item's pending group steps before packaging its Managed figures.")
         projects = {child["project"] for child in children if child is not None and child.get("project")}
         if len(projects) != 1:
@@ -118,6 +122,12 @@ def start_group_paper(group: Path, *, paper_dir: Path, out: Path, title: str | N
             current = head["document"]
             if current.get("plot_type") != "ManagedPlot" or current.get("plot_id") != figure["plot_id"]:
                 raise TaskControlError("paper_group_figure_changed", f"The registered figure no longer identifies its saved ManagedPlot: {figure['plot']}")
+            for step in indexed[item["item_id"]]["steps"]:
+                if "managed_preset" in step:
+                    receipt = step["managed_receipt"]
+                    if any(current[key] != receipt[key] for key in ("revision", "scientific_hash", "presentation_hash")):
+                        raise TaskControlError("paper_group_figure_changed",
+                                               "This plot is no longer the reviewed group revision. Select its current version explicitly.")
             selected.append({"plot": figure["plot"], **{key: current[key] for key in ("plot_id", "revision")}, "label": item["label"], "group_item_id": item["item_id"]})
         else:
             if figure["status"] != "ready":

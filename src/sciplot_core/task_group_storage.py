@@ -66,6 +66,10 @@ def load_group(root: Path) -> dict[str, Any]:
 
 
 def step_state(step: dict[str, Any]) -> dict[str, Any] | None:
+    if "managed_preset" in step:
+        from sciplot_core.task_group_managed_preset import step_result
+
+        return step_result(step)
     path = canonical_path(Path(step["task_dir"]))
     if not path.exists():
         return None
