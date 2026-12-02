@@ -38,7 +38,8 @@ PROJECT_CORE_OWNERS = (
                                "src/sciplot_core/plot_editor_presentation.py", "src/sciplot_core/plot_editor_catalog.py",
                                "src/sciplot_core/plot_editor_fork.py"}),
         owned_test_paths=frozenset({"tests/test_project_file_editor.py", "tests/test_plot_editor_paper_pages.py",
-                                    "tests/test_project_file_catalog.py", "tests/test_project_file_selected_fork.py"}),
+                                    "tests/test_project_file_catalog.py", "tests/test_project_file_selected_fork.py",
+                                    "tests/test_project_file_viewport.py"}),
         pytest_targets=(
             "tests/test_managed_description_scopes.py::test_omitted_full_and_compact_open_describe_equivalence",
             "tests/test_managed_description_scopes.py::test_compact_reads_keep_native_stale_and_pending_guards",
@@ -47,6 +48,7 @@ PROJECT_CORE_OWNERS = (
             "tests/test_plot_editor_paper_pages.py",
             "tests/test_project_file_catalog.py",
             "tests/test_project_file_selected_fork.py",
+            "tests/test_project_file_viewport.py",
             "tests/test_bound_heatmap_archive.py::test_editor_reopens_scalar_centers_exactly_without_changing_archive",
         ),
         handoff_gates=("doctor",), final_milestone_gates=("smoke",),
