@@ -215,11 +215,12 @@ def handoff_figure(root: Path, request: dict[str, Any], backend: PlotBackend, *,
                                       and set(request["formats"]) <= {"pdf", "tiff_300"})
             publication = None
             data_only = data is not None and request["formats"] == ["plotted_csv"]
+            native_plotted = plotted_data is not None and data is None
 
             def selected(*, cold_export: bool = False):
                 return _publication(root, out, request, backend, cold_export=cold_export,
                                     private_publication=publication, selected_revision=selected_revision,
-                                    plotted=plotted_data is not None and data is None, sealed_data_only=data_only)
+                                    plotted=native_plotted, sealed_data_only=data_only)
 
             try:
                 token, evidence, plotted = selected(cold_export=rebuild_missing is not None or render_missing_formats)
