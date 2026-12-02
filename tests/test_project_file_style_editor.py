@@ -1,9 +1,10 @@
 """Real native archive catalogue → style review → saved publication, no renderer substitutes."""
 
 import json
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
 import subprocess
+import sys
 from time import monotonic
 
 import pytest
@@ -132,7 +133,12 @@ def _native_output(path, document, look):
 
 @pytest.mark.comprehensive
 def test_catalogue_style_cohort_reviews_native_images_then_exports_exact_mixed_science(tmp_path, monkeypatch):
+    import anyio
+    from mcp import Client
+    from mcp.client.stdio import stdio_client
     from PyQt6 import QtCore, QtTest, QtWidgets
+    from test_mcp_stdio import _call, _parameters
+    from test_project_file_source_editor import _run
 
     from sciplot_core.panel_assembly.service import compose
     from sciplot_core.plot_editor import PlotEditor
@@ -141,6 +147,7 @@ def test_catalogue_style_cohort_reviews_native_images_then_exports_exact_mixed_s
     from sciplot_core.plot_editor_style_cohort import CohortReview
     from sciplot_core.plot_backends.managed import ManagedVeuszCompiler
     from sciplot_core.project_lifecycle import project_file_style_cohort as cohort_owner
+    from sciplot_core.project_lifecycle import project_file_summary as archive_open
     from sciplot_core.project_lifecycle.errors import EngineError
     from sciplot_core.plot_engine.measured_curve_style import supported_curve_styles
     from sciplot_core.plot_engine.service import PlotService
@@ -176,11 +183,31 @@ def test_catalogue_style_cohort_reviews_native_images_then_exports_exact_mixed_s
     window.show()
     [entry] = [button for button in window.findChildren(QtWidgets.QPushButton) if button.text() == "管理项目图目录…"]
     save_count, errors, perceived = [], [], []
-    observed = []
+    observed, opened, selected_plan_sessions = [], [], []
     cohort = cohort_owner.project_file_style_cohort
 
-    def capture(*args, **kwargs):
-        result = cohort(*args, **kwargs)
+    def track_open(original_open, logical):
+        @contextmanager
+        def open_archive(path):
+            with original_open(path) as session:
+                if session.path == archive:
+                    opened.append((logical, session))
+                yield session
+        return open_archive
+
+    monkeypatch.setattr(archive_open, "open_project_file", track_open(archive_open.open_project_file, False))
+    monkeypatch.setattr(archive_open, "open_project_file_observation",
+                        track_open(archive_open.open_project_file_observation, True))
+    plan_start = None
+
+    def capture(path, request, **kwargs):
+        result = cohort(path, request, **kwargs)
+        if request["mode"] == "plan":
+            assert plan_start is not None
+            borrowed = kwargs["plan_session"]
+            assert opened[plan_start:] == [(True, borrowed)]
+            assert borrowed.store.observation_only and borrowed.matches_path(archive)
+            selected_plan_sessions.append(borrowed)
         if result["status"] == "needs_review":
             observed.append(result["apply_request"])
         return result
@@ -211,6 +238,7 @@ def test_catalogue_style_cohort_reviews_native_images_then_exports_exact_mixed_s
 
     def review(dialog, *, accept):
         assert isinstance(dialog, CohortReview)
+        assert selected_plan_sessions[-1]._closed  # No borrowed snapshot remains live during human review.
         assert archive.read_bytes() == original and not save_count
         assert not dialog.save.isEnabled()
         for index in range(dialog.choices.count()):
@@ -235,6 +263,7 @@ def test_catalogue_style_cohort_reviews_native_images_then_exports_exact_mixed_s
         click(dialog.save if accept else dialog.buttons.button(buttons.Cancel))
 
     def select(dialog):
+        nonlocal plan_start
         assert isinstance(dialog, CatalogDialog) and not dialog.style_review.isEnabled()
         dialog.donor.setCurrentIndex(dialog.donor.findData(ids["donor"]))
         figures = dialog.figures
@@ -245,17 +274,20 @@ def test_catalogue_style_cohort_reviews_native_images_then_exports_exact_mixed_s
             click(figures.viewport(), modifiers=QtCore.Qt.KeyboardModifier.ControlModifier if number else
                   QtCore.Qt.KeyboardModifier.NoModifier, at=figures.visualItemRect(figures.item(index)).center())
         assert set(dialog.selected_plot_ids()) == {ids[name] for name in order} and dialog.style_review.isEnabled()
+        plan_start = len(opened)
         click(dialog.style_review)
         assert "E00" in dialog.feedback.text() and "未保存" in dialog.feedback.text()
         assert archive.read_bytes() == original and not save_count
         click(dialog.skip_styles)
         callback(lambda review_widget: review(review_widget, accept=False))
+        plan_start = len(opened)
         click(dialog.style_review)
         assert "已取消" in dialog.feedback.text() and archive.read_bytes() == original and not save_count
         with pytest.raises(EngineError) as gone:
             cohort(archive, {"mode": "preview", "approval": observed[-1], "plot_id": ids["dsc"]})
         assert gone.value.repair["action"] == "review_again"
         callback(lambda review_widget: review(review_widget, accept=True))
+        plan_start = len(opened)
         click(dialog.style_review)
 
     try:
@@ -270,6 +302,22 @@ def test_catalogue_style_cohort_reviews_native_images_then_exports_exact_mixed_s
         assert "已确认这组图" in window.status.text() and window.archive_request is None
         assert len(save_count) == 1 and archive.read_bytes() == after_reply_loss
         elapsed = monotonic() - started
+        assert len(selected_plan_sessions) == 2  # Rejecting unmatched targets never built a candidate.
+        recovery = {"mode": "lookup", "approval": observed[-1]}
+        paper_request = tmp_path / "cohort recovery.json"
+        paper_request.write_text(json.dumps(recovery))
+        cli, _ = _run("project", "style-cohort", archive, "--request", paper_request)
+        assert cli["status"] == "already_saved" and cli["generation"] == save_count[0]
+
+        async def independent_lookup():
+            async with Client(stdio_client(_parameters(cli=True, profile="daily"), errlog=sys.__stderr__),
+                              read_timeout_seconds=75) as client:
+                result = await _call(client, "sciplot_project_file_style_cohort",
+                                     {"target": str(archive), "request": recovery})
+                assert result == cli
+
+        anyio.run(independent_lookup)
+        assert len(save_count) == 1 and archive.read_bytes() == after_reply_loss
         assert len(perceived) == 6
         assert any("保留未匹配：E00" in details for details in perceived)
         assert any("page-proof" in details and "不会自动更新" in details for details in perceived)
