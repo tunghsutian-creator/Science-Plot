@@ -341,12 +341,11 @@ def _summarize(session: ProjectFileSession, document: dict[str, Any], *, observa
                 "project_file": str(session.path), "project_id": session.project_id, "generation": session.opened_generation,
                 "revision_token": RevisionToken.of(document).to_payload(),
                 **{key: document[key] for key in ("plot_id", "revision", "scientific_hash", "presentation_hash")}}
+    from .project_file_frequency_terminal import frequency_terminal_targets
+    from .project_file_grouped_replicates import grouped_replicate_report
     from .project_file_observed_peaks import observed_peak_targets
 
     spec = figure_spec(document)
-    from .project_file_frequency_terminal import frequency_terminal_targets
-    from .project_file_grouped_replicates import grouped_replicate_report
-
     identity.update(grouped_replicate_report(session, document, spec))
 
     terminal = frequency_terminal_targets(document, spec)
