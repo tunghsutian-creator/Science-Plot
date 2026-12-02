@@ -10602,7 +10602,12 @@
         "tests/test_project_file_handoff.py::test_saved_receipt_delivers_previous_revision_without_replaying_edit",
         "tests/test_task_groups_native.py::test_verified_ordinary_preset_group_does_not_build_parallel_native_plots",
         "tests/test_project_file_editor.py::test_editor_leaves_pending_only_after_explicit_current_absence",
-        "tests/test_task_comparisons_native.py::test_native_comparison_selects_once_in_the_same_portable_archive"
+        "tests/test_task_comparisons_native.py::test_native_comparison_selects_once_in_the_same_portable_archive",
+        "tests/test_archive_publication_source_data.py::test_page_tiff_is_the_audited_physical_pdf_and_delivers_only_the_requested_files",
+        "tests/test_plot_editor_paper_pages.py::test_editor_reviews_two_panel_bindings_in_one_archived_page_revision",
+        "tests/test_task_groups_native.py::test_same_archive_group_preserves_an_intervening_save",
+        "tests/test_task_groups_native.py::test_same_archive_group_reviews_six_originals_then_saves_once_and_recovers_reply",
+        "tests/test_task_papers_native.py::test_archive_paper_cli_and_daily_mcp_preserve_exact_moved_figure_set"
       ]
     },
     "private": {
