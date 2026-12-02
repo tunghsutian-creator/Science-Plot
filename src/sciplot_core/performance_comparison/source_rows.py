@@ -37,7 +37,7 @@ def normalize_performance_rows(
         return normalize_selected_rows(source, selection, source_numeric_encoding=source_numeric_encoding,
                                        compatibility_fused_digits=compatibility_fused_digits)
     source_path = _resolve_source(Path(source))
-    frame = _read_source_frame(source_path).dropna(how="all").reset_index(drop=True)
+    frame = _read_source_frame(source_path, literal_identity=True).dropna(how="all").reset_index(drop=True)
     columns = _canonical_header_map(frame.columns)
     missing = sorted(_REQUIRED_COLUMNS - set(columns))
     if missing:

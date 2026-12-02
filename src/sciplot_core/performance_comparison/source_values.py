@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from importlib import import_module
 import math
 import re
 import pandas as pd
@@ -180,3 +181,13 @@ def _optional_float(value: object, *, field: str, row_number: int) -> float | No
     if not _text(value):
         return None
     return _finite_float(value, field=field, row_number=row_number)
+
+
+def _numeric_missing_tokens() -> frozenset[str]:
+    # Reuse the installed parser's grammar rather than copying token spellings.
+    # Its native module is absent from pandas-stubs; narrow the actual constant
+    # at this dependency boundary instead of suppressing a missing stub.
+    value: object = import_module("pandas._libs.parsers").STR_NA_VALUES
+    if not isinstance(value, set) or not all(isinstance(item, str) for item in value):
+        raise TypeError("Pandas numeric missing tokens must be a set of strings.")
+    return frozenset(item for item in value if isinstance(item, str))

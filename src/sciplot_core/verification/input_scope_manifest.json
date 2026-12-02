@@ -10501,7 +10501,11 @@
       "tests/test_task_stage_domains.py::test_stage_can_use_only_active_temperature_to_disambiguate_time",
       "tests/test_task_stage_domains.py::test_stage_never_borrows_separator_evidence_from_an_unselected_stage",
       "tests/test_style_template_contract.py::test_legacy_native_tick_provider_contributes_labels_but_no_bar_marks",
-      "tests/test_resolved_figure_plan.py::test_generated_workflow_artifact_names_must_pair_and_belong_to_the_selected_figure"
+      "tests/test_resolved_figure_plan.py::test_generated_workflow_artifact_names_must_pair_and_belong_to_the_selected_figure",
+      "tests/test_performance_metadata_boundaries.py::test_default_performance_scatter_never_combines_metrics_from_distinct_literal_material_ids[csv]",
+      "tests/test_performance_metadata_boundaries.py::test_default_performance_scatter_never_combines_metrics_from_distinct_literal_material_ids[xlsx]",
+      "tests/test_performance_metadata_boundaries.py::test_original_duplicate_measurement_headers_are_visible_before_dataframe_mangling[csv]",
+      "tests/test_performance_metadata_boundaries.py::test_original_duplicate_measurement_headers_are_visible_before_dataframe_mangling[xlsx]"
     ],
     "private": [
       "tests/test_delivery_recovery_native.py::test_visible_native_style_recovery_then_normal_project_delivery",
@@ -20783,7 +20787,11 @@
       "tests/test_task_stage_domains.py::test_stage_can_use_only_active_temperature_to_disambiguate_time",
       "tests/test_task_stage_domains.py::test_stage_never_borrows_separator_evidence_from_an_unselected_stage",
       "tests/test_style_template_contract.py::test_legacy_native_tick_provider_contributes_labels_but_no_bar_marks",
-      "tests/test_resolved_figure_plan.py::test_generated_workflow_artifact_names_must_pair_and_belong_to_the_selected_figure"
+      "tests/test_resolved_figure_plan.py::test_generated_workflow_artifact_names_must_pair_and_belong_to_the_selected_figure",
+      "tests/test_performance_metadata_boundaries.py::test_default_performance_scatter_never_combines_metrics_from_distinct_literal_material_ids[csv]",
+      "tests/test_performance_metadata_boundaries.py::test_default_performance_scatter_never_combines_metrics_from_distinct_literal_material_ids[xlsx]",
+      "tests/test_performance_metadata_boundaries.py::test_original_duplicate_measurement_headers_are_visible_before_dataframe_mangling[csv]",
+      "tests/test_performance_metadata_boundaries.py::test_original_duplicate_measurement_headers_are_visible_before_dataframe_mangling[xlsx]"
     ],
     "comprehensive": [
       "tests/test_annotation_operations_native.py::test_initial_crop_can_be_reviewed_and_exported_without_regeneration",

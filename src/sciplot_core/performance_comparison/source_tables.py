@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from io import StringIO
 from pathlib import Path
 from typing import Any
 import pandas as pd
@@ -13,6 +14,7 @@ from sciplot_core.performance_comparison.models import (
 from sciplot_core.performance_comparison.source_values import (
     _HEADER_ALIASES,
     _REQUIRED_COLUMNS,
+    _numeric_missing_tokens,
     _token,
 )
 
@@ -43,7 +45,18 @@ def _resolve_source(source: Path, *, allow_missing_unit: bool = False) -> Path:
     return matching[0]
 
 
-def _read_text_table(path: Path, *, exact_numeric: bool = False) -> pd.DataFrame:
+def _literal_identity_options(columns: Any) -> dict[str, Any]:
+    # Keep historical Value inference. Only literal scientific identifiers
+    # opt out of pandas' coercion and its treatment of named missing tokens.
+    protected = {column for column in columns if any(
+        _token(column) in _HEADER_ALIASES[field] for field in ("material", "metric", "unit")
+    )}
+    missing = sorted(_numeric_missing_tokens())
+    return {"dtype": dict.fromkeys(protected, str), "keep_default_na": False,
+            "na_values": {column: ([""] if column in protected else missing) for column in columns}}
+
+
+def _text_source(path: Path) -> tuple[str, str | None]:
     text = decode_text(path)
     tab_count = text.count("\t")
     comma_count = text.count(",")
@@ -54,8 +67,23 @@ def _read_text_table(path: Path, *, exact_numeric: bool = False) -> pd.DataFrame
         separator = ","
     else:
         separator = None
-    from io import StringIO
+    return text, separator
 
+
+def _header_cells(frame: pd.DataFrame) -> list[object]:
+    return frame.iloc[0].tolist() if len(frame.index) else []
+
+
+def _text_header(text: str, separator: str | None, *, skip_blank_lines: bool = True) -> list[object]:
+    return _header_cells(pd.read_csv(StringIO(text), sep=separator, engine="python", header=None,
+                                    nrows=1, dtype=object, keep_default_na=False, skip_blank_lines=skip_blank_lines))
+
+
+def _read_text_table(path: Path, *, exact_numeric: bool = False, literal_identity: bool = False) -> pd.DataFrame:
+    text, separator = _text_source(path)
+    headers = _text_header(text, separator, skip_blank_lines=not exact_numeric)
+    # pandas mangles a second exact same-column header before analysis sees it.
+    _canonical_header_map(headers)
     if exact_numeric:
         return pd.read_csv(
             StringIO(text),
@@ -65,33 +93,36 @@ def _read_text_table(path: Path, *, exact_numeric: bool = False) -> pd.DataFrame
             skip_blank_lines=False,
             keep_default_na=False,
         )
-    return pd.read_csv(StringIO(text), sep=separator, engine="python")
+    options = _literal_identity_options(headers) if literal_identity else {}
+    return pd.read_csv(StringIO(text), sep=separator, engine="python", **options)
 
 
 def _read_source_frame(
-    path: Path, *, exact_numeric: bool = False, allow_missing_unit: bool = False
+    path: Path, *, exact_numeric: bool = False, allow_missing_unit: bool = False,
+    literal_identity: bool = False,
 ) -> pd.DataFrame:
-    if path.suffix.casefold() in {".xlsx", ".xls"}:
-        sheets = (
-            pd.read_excel(path, sheet_name=None, dtype=object, keep_default_na=False)
-            if exact_numeric
-            else pd.read_excel(path, sheet_name=None)
-        )
-        matching = [
-            frame
-            for frame in sheets.values()
-            if has_performance_headers(
-                frame.columns, allow_missing_unit=allow_missing_unit
-            )
-        ]
+    if path.suffix.casefold() not in {".xlsx", ".xls"}:
+        return _read_text_table(path, exact_numeric=exact_numeric, literal_identity=literal_identity)
+    with pd.ExcelFile(path) as workbook:
+        headers = {
+            name: _header_cells(frame) for name, frame in workbook.parse(
+                sheet_name=None, header=None, nrows=1, dtype=object, keep_default_na=False,
+            ).items()
+        }
+        matching = [name for name, columns in headers.items()
+                    if _has_required_header_roles(columns, allow_missing_unit=allow_missing_unit)]
         if len(matching) != 1:
             raise PerformanceComparisonError(
                 "performance_workbook_sheet_ambiguous",
                 "Performance comparison workbooks need exactly one sheet with "
                 f"the required headers; found {len(matching)}.",
             )
-        return matching[0]
-    return _read_text_table(path, exact_numeric=exact_numeric)
+        sheet = matching[0]
+        _canonical_header_map(headers[sheet])
+        options: dict[str, Any] = {"dtype": object, "keep_default_na": False} if exact_numeric else (
+            _literal_identity_options(headers[sheet]) if literal_identity else {}
+        )
+        return workbook.parse(sheet_name=sheet, **options)
 
 
 def _canonical_header_map(columns: Any) -> dict[str, object]:
@@ -130,13 +161,15 @@ def has_performance_headers(
         return False
 
 
+def _has_required_header_roles(columns: Any, *, allow_missing_unit: bool) -> bool:
+    tokens = {_token(column) for column in columns}
+    required = _REQUIRED_COLUMNS - {"unit"} if allow_missing_unit else _REQUIRED_COLUMNS
+    return all(not tokens.isdisjoint(_HEADER_ALIASES[field]) for field in required)
+
+
 def has_performance_table_shape(columns: Any) -> bool:
     """Identify long-table input without claiming its headers or units are valid."""
-    tokens = {_token(column) for column in columns}
-    return all(
-        not tokens.isdisjoint(_HEADER_ALIASES[field])
-        for field in _REQUIRED_COLUMNS - {"unit"}
-    )
+    return _has_required_header_roles(columns, allow_missing_unit=True)
 
 
 def _source_has_required_headers(
@@ -144,19 +177,11 @@ def _source_has_required_headers(
 ) -> bool:
     try:
         if path.suffix.casefold() in {".xlsx", ".xls"}:
-            sheets = pd.read_excel(path, sheet_name=None, nrows=1)
-            return (
-                sum(
-                    has_performance_headers(
-                        frame.columns, allow_missing_unit=allow_missing_unit
-                    )
-                    for frame in sheets.values()
-                )
-                == 1
-            )
-        return has_performance_headers(
-            _read_text_table(path).columns, allow_missing_unit=allow_missing_unit
-        )
+            sheets = pd.read_excel(path, sheet_name=None, header=None, nrows=1, dtype=object, keep_default_na=False)
+            return sum(_has_required_header_roles(_header_cells(frame), allow_missing_unit=allow_missing_unit)
+                       for frame in sheets.values()) == 1
+        text, separator = _text_source(path)
+        return _has_required_header_roles(_text_header(text, separator), allow_missing_unit=allow_missing_unit)
     except Exception:
         return False
 

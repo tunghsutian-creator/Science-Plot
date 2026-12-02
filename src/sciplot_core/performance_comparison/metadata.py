@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
-from importlib import import_module
 
 import pandas as pd
 
@@ -19,17 +18,7 @@ from sciplot_core.performance_comparison.source_tables import (
     _read_source_frame,
     _resolve_source,
 )
-from sciplot_core.performance_comparison.source_values import _REQUIRED_COLUMNS, _text
-
-
-def _numeric_missing_tokens() -> frozenset[str]:
-    # Reuse the installed parser's grammar rather than copying token spellings.
-    # Its native module is absent from pandas-stubs; narrow the actual constant
-    # at this dependency boundary instead of suppressing a missing stub.
-    value: object = import_module("pandas._libs.parsers").STR_NA_VALUES
-    if not isinstance(value, set) or not all(isinstance(item, str) for item in value):
-        raise TypeError("Pandas numeric missing tokens must be a set of strings.")
-    return frozenset(item for item in value if isinstance(item, str))
+from sciplot_core.performance_comparison.source_values import _REQUIRED_COLUMNS, _numeric_missing_tokens, _text
 
 
 def read_metadata_table(

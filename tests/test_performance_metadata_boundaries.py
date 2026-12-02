@@ -164,3 +164,76 @@ def test_source_audit_rejects_json_type_confusion_and_nonfinite_evidence(
     tampered["performance_comparison"]["source_observations"][0][field] = replacement
     with pytest.raises(ValueError):
         _verify_prepared_data(tampered, snapshots)
+
+
+@pytest.mark.parametrize("suffix", ["csv", "xlsx"])
+def test_default_performance_scatter_never_combines_metrics_from_distinct_literal_material_ids(tmp_path, suffix):
+    from sciplot_core.performance_comparison import PerformanceComparisonError
+
+    headers = ["Material", "Role", "Metric", "Value", "Unit", "ScatterAxis"]
+    records = [
+        ["01", "sample", "strength", "11", "MPa", "x"],
+        ["1", "sample", "elongation", "9", "%", "y"],
+        ["02", "sample", "strength", "0.12345678901234567", "MPa", "x"],
+        ["02", "sample", "elongation", "18", "%", "y"],
+    ]
+    source = save_frame(tmp_path, pd.DataFrame(records, columns=headers), suffix)
+    original = source.read_bytes()
+    with pytest.raises(PerformanceComparisonError) as rejected:
+        prepare_performance_comparison(source, template_id="scatter")
+    assert rejected.value.reason_code == "performance_scatter_material_incomplete"
+    selected = prepare_performance_comparison(source, template_id="scatter", selection=choice(source, "strength", "elongation"))
+    assert [series["source_materials"] for series in selected["series"]] == [["02"]]
+    assert [row["material"] for row in selected["source_observations"]] == ["01", "1", "02"]
+    assert selected["missing_pair_count"] == 2
+    assert source.read_bytes() == original
+
+    complete = records + [
+        ["01", "sample", "elongation", "17", "%", "y"],
+        ["1", "sample", "strength", "15", "MPa", "x"],
+        ["NA", "reference", "strength", "27", "MPa", "x"],
+        ["NA", "reference", "elongation", "33", "%", "y"],
+    ]
+    source = save_frame(tmp_path, pd.DataFrame(complete, columns=headers), suffix)
+    original = source.read_bytes()
+    default = prepare_performance_comparison(source, template_id="scatter")
+    observed = {item["source_materials"][0]: (item["source_x_values"][0], item["y_values"][0])
+                for item in default["series"]}
+    assert observed == {"01": (11, 17), "1": (15, 9),
+                        "02": (float(_read_source_frame(source).iloc[2]["Value"]), 18), "NA": (27, 33)}
+    assert source.read_bytes() == original
+
+
+@pytest.mark.parametrize("suffix", ["csv", "xlsx"])
+def test_original_duplicate_measurement_headers_are_visible_before_dataframe_mangling(tmp_path, suffix):
+    from sciplot_core.performance_comparison import PerformanceComparisonError
+
+    headers = ["Material", "Role", "Metric", "Value", "Unit", "ScatterAxis"]
+    rows = [
+        ["Test", "sample", "strength", "11", "MPa", "x"],
+        ["Test", "sample", "elongation", "9", "%", "y"],
+    ]
+    duplicate = pd.DataFrame([row + ["110" if i == 0 else "90"] for i, row in enumerate(rows)],
+                             columns=headers + ["Value"])
+    source = save_frame(tmp_path, duplicate, suffix)
+    before = source.read_bytes()
+    for locator in (source, source.parent):
+        for operation in (
+            lambda locator=locator: inspect_performance_metadata(locator),
+            lambda locator=locator: prepare_performance_comparison(locator, template_id="scatter"),
+            lambda locator=locator: prepare_performance_comparison(locator, template_id="scatter",
+                                                  selection=choice(source, "strength", "elongation")),
+        ):
+            with pytest.raises(PerformanceComparisonError) as rejected:
+                operation()
+            assert rejected.value.reason_code == "performance_header_duplicate"
+            assert "value" in str(rejected.value)
+    assert source.read_bytes() == before
+
+    harmless = pd.DataFrame([row + ["unused", "note"] for row in rows], columns=headers + ["Note", "Note"])
+    source = save_frame(tmp_path, harmless, suffix)
+    assert inspect_performance_metadata(source)["source_row_count"] == len(rows)
+    accepted = prepare_performance_comparison(source, template_id="scatter")
+    series, = accepted["series"]
+    assert series["source_x_values"] == [11]
+    assert series["y_values"] == [9]
