@@ -14,7 +14,7 @@ def ordinary_line_view(document: dict[str, Any], spec: dict[str, Any]) -> dict[s
             or document["scientific"]["provenance"]["managed"].get("rule_id") != "ordinary_xy"
             or not is_current_view(spec) or spec["composition"]["kind"] != "single" or len(spec["views"]) != 1):
         return None
-    view = spec["views"][0]
+    view: dict[str, Any] = spec["views"][0]
     layers = view["layers"]
     if ("display_stack" in view or not layers
             or len({(layer["x_scale"], layer["y_scale"]) for layer in layers}) != 1
