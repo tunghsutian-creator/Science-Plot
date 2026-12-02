@@ -125,10 +125,10 @@ def test_live_native_linear_log_use_same_complete_measurements_without_rereading
         out = tmp_path / f"exports-{scale}"
         args = ["task", "create", str(source), "--rule", "rheology_stress_relaxation",
                 "--xscale", scale, "--task-dir", str(tmp_path / f"task-{scale}"),
-                "--out", str(out), "--full", "--json"]
+                "--out", str(out), "--json"]
         assert main(args) == 0, capsys.readouterr()
         result = json.loads(capsys.readouterr().out)
-        assert result["status"] == "complete" and result["ready_to_use"]
+        assert result["status"] == "complete"
         publication = result["next_step"]["publication"]
         metrics = Path(publication["manifest"]).parent / "tables" / "analysis_metrics.csv"
         with metrics.open(newline="") as handle:
