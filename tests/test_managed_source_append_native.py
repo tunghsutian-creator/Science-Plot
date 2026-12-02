@@ -37,7 +37,7 @@ def _cli(tmp_path, action, plot=None, request=None, *, success=True, arguments=(
     process = subprocess.run([*command, *arguments, '--json', *(['--direct'] if direct else [])], capture_output=True,
                              text=True, cwd=REPO_ROOT, timeout=180, check=False)
     if process.returncode != (0 if success else 1):
-        diagnostic = REPO_ROOT / f'.tmp_verify/managed-source-append/unexpected-{action}.json'
+        diagnostic = tmp_path / f'diagnostics/unexpected-{action}.json'
         diagnostic.parent.mkdir(parents=True, exist_ok=True)
         diagnostic.write_text(json.dumps({'command': command, 'returncode': process.returncode,
                                          'stdout': process.stdout, 'stderr': process.stderr}, indent=2))
@@ -211,7 +211,7 @@ def test_cold_cli_append_review_tamper_reject_accept_repeat_and_export(tmp_path)
     final_head = load_head(plot)
     assert len(final_head['document']['scientific']['data_sources']) == 3
     assert len(final_head['document']['scientific']['provenance']['source_appends']) == 2
-    report = REPO_ROOT / '.tmp_verify/managed-source-append/native-cli.json'
+    report = tmp_path / 'diagnostics/native-cli.json'
     report.parent.mkdir(parents=True, exist_ok=True)
     report.write_text(json.dumps({'scope': 'generated tables; cold CLI --direct; real native compiler and scientific audits',
         'plot_id': created['plot_id'], 'plot': str(plot), 'contract': contract,
@@ -349,14 +349,14 @@ def test_public_ordinary_cooling_task_cold_append_keeps_source_and_native_arrays
                 values = loaded.data[dataset_name(new_layer['dataset_id'], 'column:1')].data.tolist()
                 assert values[:2] == [-.02, .009] and math.isnan(values[2]) and values[3:] == [-.006, -.01]
             assert {str(path): file_sha256(path) for path in (source_a, source_b)} == original
-            report = REPO_ROOT / '.tmp_verify/managed-source-append/ordinary-cooling-native.json'
+            report = tmp_path / 'diagnostics/ordinary-cooling-native.json'
             report.parent.mkdir(parents=True, exist_ok=True)
             report.write_text(json.dumps({'scope': 'generated original cooling tables; public task + AF_UNIX; real reopened native arrays',
                 'created': created, 'facts': facts, 'preview': preview, 'accepted': accepted,
                 'cold_open': cold, 'exported': exported, 'source_sha256': original}, indent=2))
         finally:
             for startup_log in Path(temporary).glob('*.log'):
-                retained = REPO_ROOT / '.tmp_verify/managed-source-append' / ('ordinary-cooling-' + startup_log.name)
+                retained = tmp_path / 'diagnostics' / ('ordinary-cooling-' + startup_log.name)
                 retained.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(startup_log, retained)
             if server_pid is not None:
