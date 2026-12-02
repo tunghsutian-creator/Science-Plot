@@ -91,31 +91,41 @@ def test_explicit_axis_bounds_block_corner_reserve_instead_of_moving_the_request
     assert updated == options and measured == placement and "axis_reserve" not in measured
 
 
-@pytest.mark.parametrize("scale", ["linear", "log"])
-def test_reserve_cap_applies_to_actual_final_domain_not_unrendered_candidate_bounds(tmp_path, scale):
+@pytest.mark.parametrize(("scale", "size", "values"), [
+    ("linear", "80x50", (1, 2, 9, 10)),
+    ("log", "95x55", (100, 1, 99, 2)),
+], ids=("linear", "log"))
+def test_reserve_cap_applies_to_actual_final_domain_not_unrendered_candidate_bounds(
+    tmp_path, scale, size, values,
+):
     import math
     from sciplot_core.policy import MAX_LINEAR_LEGEND_RESERVE_FRACTION, MAX_LOG_LEGEND_RESERVE_DECADES
     from sciplot_core.studio_render.legend_clearance import _reserve_vertical_legend_clearance
 
     source = tmp_path / "given.csv"
-    source.write_text("Sample,Condition,Strength (MPa)\nA,dry,0.0101\nB,dry,0.0102\nA,wet,0.0103\nB,wet,0.0104\n")
+    a_dry, b_dry, a_wet, b_wet = values
+    source.write_text(
+        "Sample,Condition,Strength (MPa)\n"
+        f"A,dry,{a_dry}\nB,dry,{b_dry}\nA,wet,{a_wet}\nB,wet,{b_wet}\n"
+    )
     binding = _binding(source, legend_columns=2, legend_position="upper_left", yscale=scale)
     series, _ = _derive(source, binding)
-    options = {"yscale": scale, "x_min": .5, "x_max": 2.5}
-    request = {"categorical_binding": binding, "template": "point_line", "render_options": {"yscale": scale}}
+    options = {"yscale": scale, "size": size, "x_min": .5, "x_max": 2.5}
+    request = {"categorical_binding": binding, "template": "point_line",
+               "render_options": {"yscale": scale, "size": size}}
     placement = categorical_legend_placement(series, options, request=request,
         template_id="point_line", position="upper_left")
-    _, measured = _reserve_vertical_legend_clearance(options, request=request,
+    assert placement["minimum_curve_clearance_mm"] < placement["required_curve_clearance_mm"]
+    updated, measured = _reserve_vertical_legend_clearance(options, request=request,
         series=series, template_id="point_line", placement=placement)
     initial = placement["measurement_axes"]["y"]
     final = measured["measurement_axes"]["y"]
-    if "axis_reserve" in measured:
-        reserve = measured["axis_reserve"]
-        assert reserve["revised_bound"] == final[1]
-        actual = math.log10(final[1] / initial[1]) if scale == "log" else final[1] - initial[1]
-        cap = MAX_LOG_LEGEND_RESERVE_DECADES if scale == "log" else (initial[1] - initial[0]) * MAX_LINEAR_LEGEND_RESERVE_FRACTION
-        assert actual <= cap + 1e-12
-        if scale == "log":
-            assert reserve["decades"] == pytest.approx(actual, abs=1e-6)
-    else:
-        assert final == initial
+    reserve = measured["axis_reserve"]
+    assert reserve["revised_bound"] == final[1] == updated["y_max"]
+    assert final[0] == initial[0]
+    assert measured["minimum_curve_clearance_mm"] > placement["minimum_curve_clearance_mm"]
+    actual = math.log10(final[1] / initial[1]) if scale == "log" else final[1] - initial[1]
+    cap = MAX_LOG_LEGEND_RESERVE_DECADES if scale == "log" else (initial[1] - initial[0]) * MAX_LINEAR_LEGEND_RESERVE_FRACTION
+    assert 0 < actual <= cap + 1e-12
+    if scale == "log":
+        assert reserve["decades"] == pytest.approx(actual, abs=1e-6)
