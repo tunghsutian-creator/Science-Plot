@@ -296,14 +296,10 @@ def _categorical_grouped_bar_fill_rect_contracts(
     x_span = abs(x_max - x_min)
     y_span = abs(y_max - y_min)
     if (
-        x_span <= 0.0
-        or y_span <= 0.0
-        or not math.isclose(
-            y_min,
-            0.0,
-            rel_tol=0.0,
-            abs_tol=1e-12,
-        )
+        not all(math.isfinite(span) and span > 0 for span in (x_span, y_span))
+        or x_axis.get("scale", "linear") != "linear"
+        or y_axis.get("scale", "linear") != "linear"
+        or not min(y_min, y_max) <= 0.0 <= max(y_min, y_max)
     ):
         raise StudioPreparationBlocked(
             "invalid_grouped_bar_fill_axis",
@@ -316,6 +312,7 @@ def _categorical_grouped_bar_fill_rect_contracts(
             continue
         position = float(group["position"])
         mean = float(group["bar_mean"])
+        bottom, top = sorted((0.0, mean))
         contracts.append(
             {
                 "name": f"categorical_bar_fill_{index}",
@@ -325,7 +322,7 @@ def _categorical_grouped_bar_fill_rect_contracts(
                 # Veusz rect xPos/yPos use axis coordinates in axes mode, but
                 # width/height remain fractions of the graph rectangle.
                 "width": [bar_width / x_span],
-                "height": [mean / y_span],
+                "height": [(top - bottom) / y_span],
                 "clip": True,
                 "fill_color": str(group["fill_color"]),
                 "fill_hide": False,
@@ -334,8 +331,8 @@ def _categorical_grouped_bar_fill_rect_contracts(
                 "geometry": {
                     "left": position - bar_width / 2.0,
                     "right": position + bar_width / 2.0,
-                    "bottom": 0.0,
-                    "top": mean,
+                    "bottom": bottom,
+                    "top": top,
                 },
             }
         )

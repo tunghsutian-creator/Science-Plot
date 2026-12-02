@@ -290,7 +290,6 @@ def _add_grouped_bar_fills(interface: Any, spec: dict[str, Any]) -> None:
         interface.Set("yPos", fill["yPos"])
         interface.Set("width", fill["width"])
         interface.Set("height", fill["height"])
-        interface.Set("height", fill["height"])
         interface.Set("clip", fill["clip"])
         interface.Set("Fill/color", fill["fill_color"])
         interface.Set("Fill/hide", fill["fill_hide"])
