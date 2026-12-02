@@ -225,9 +225,9 @@ def test_autoplot_summary_passes_predicate_inputs_once_without_mutation(
 
 def _completed_plan(tmp_path: Path) -> ResolvedFigurePlan:
     artifacts = (
-        tmp_path / "figure.vsz",
-        tmp_path / "figure.pdf",
-        tmp_path / "figure_300dpi.tiff",
+        tmp_path / "figure_a.vsz",
+        tmp_path / "figure_a.pdf",
+        tmp_path / "figure_a_300dpi.tiff",
     )
     for artifact in artifacts:
         artifact.write_bytes(b"fixture")
