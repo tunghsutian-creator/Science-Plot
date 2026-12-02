@@ -106,6 +106,18 @@ def test_archive_window_owns_only_its_native_service(tmp_path, monkeypatch):
         assert [(first.figures.itemText(i), first.figures.itemData(i)) for i in range(first.figures.count())] == [
             (choice["label"], choice["plot_id"]) for choice in choices
         ]
+        uncertain = {"idempotency_key": "possibly-written"}
+        submitted = []
+
+        def lose_confirmation(path, request):
+            submitted.append((path, request))
+            raise plot_editor.EngineError("project_file_save_unconfirmed", "Receipt not yet confirmed")
+
+        monkeypatch.setattr(one, "intent", lose_confirmation)
+        assert first._save_archive(uncertain) is True
+        assert first.archive_request is uncertain and not first.retry.isHidden()
+        assert submitted == [(first_path, uncertain)]
+        assert "不要重新提交" in first.status.text()
         first.close()
         assert one in closed and two not in closed
     finally:
@@ -1062,6 +1074,44 @@ def test_native_saved_figure_batches_marker_line_and_axis_without_changing_scien
             assert [session.store.resolve_source(source, version).read_bytes()
                     for source, versions in session.store.snapshot()["sources"].items()
                     for version in versions] == [raw]
+
+        # A second client can modify the same figure while the confirmed plan
+        # is on screen. A definitive apply rejection must not erase the draft.
+        race_observation = []
+        external_bytes = []
+        previous = window.summary["revision"]
+
+        def stale_apply():
+            draft = app.activeModalWidget()
+            draft.target.setCurrentIndex(draft.target.findData("axis:x"))
+            draft.prop.setCurrentIndex(draft.prop.findData("axis.label"))
+            draft.value.setText("Do not overwrite")
+            click(draft.add_edit)
+
+            def other_client_then_confirm():
+                with closing(PlotService()) as service:
+                    saved = service.intent(archive, {
+                        "mode": "apply", "plot_id": created["plot_id"], "base_revision": previous,
+                        "idempotency_key": "second-client-won", "property": "axis.label",
+                        "target_id": "axis:x", "value": "Second client's axis",
+                    })
+                    assert saved["revision"] == previous + 1
+                external_bytes.append(archive.read_bytes())
+                confirmation = app.activeModalWidget()
+                click(confirmation.findChild(QtWidgets.QDialogButtonBox).button(choose.Save))
+
+            QtCore.QTimer.singleShot(0, other_client_then_confirm)
+            click(draft.review)
+            race_observation.append((draft.isVisible(), draft.pending.count(), draft.message.text()))
+            if draft.isVisible():
+                click(draft.close_draft)
+
+        QtCore.QTimer.singleShot(0, stale_apply)
+        click(window.presentation)
+        [(visible, count, detail)] = race_observation
+        assert visible and count == 1 and "未保存" in detail, race_observation
+        assert not window.presentation.isEnabled()
+        assert archive.read_bytes() == external_bytes[0]
     finally:
         window.close()
         QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)

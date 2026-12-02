@@ -214,7 +214,7 @@ def review_archive_edit(
     parent: QtWidgets.QWidget, status: QtWidgets.QLabel, request: dict[str, Any], *,
     service: PlotService, plot: Path, summary: dict[str, Any], preview_session: ProjectFileSession | None,
     approve: Callable[[QtWidgets.QWidget, QtWidgets.QLabel, dict[str, Any]], bool],
-    save: Callable[[dict[str, Any]], None], disable_editing: Callable[[], None],
+    save: Callable[[dict[str, Any]], bool], disable_editing: Callable[[], None],
 ) -> bool:
     try:
         plan = project_file_intent(service, plot, {
@@ -231,5 +231,4 @@ def review_archive_edit(
         return False
     if not approve(parent, status, plan):
         return False
-    save(plan["apply_request"])
-    return True
+    return save(plan["apply_request"])

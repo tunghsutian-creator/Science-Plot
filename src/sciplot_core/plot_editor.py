@@ -353,24 +353,26 @@ class PlotEditor(QtWidgets.QMainWindow):
         self.status.setText("上一笔保存未确认。请确认原操作，不要重新提交。"
                             f"操作编号：{pending['idempotency_key']}")
 
-    def _save_archive(self, pending: dict[str, Any]) -> None:
+    def _save_archive(self, pending: dict[str, Any]) -> bool:
+        """Close the draft only after a save or handoff to receipt recovery."""
         assert self._archive_service is not None
         try:
             receipt = self._archive_service.intent(self.plot, pending)
         except EngineError as exc:
             if exc.reason_code == "project_file_save_unconfirmed":
                 self._show_archive_unconfirmed(pending)
-                return
+                return True
             self._disable_editing()
             self.status.setText(f"未保存：{exc} 请读取最新版本。")
-            return
+            return False
         except (OSError, ValueError, RuntimeError, KeyError, SubprocessError):
             self._show_archive_unconfirmed(pending)
-            return
+            return True
         if not (receipt.get("saved") is True and receipt.get("idempotency_key") == pending["idempotency_key"]):
             self._show_archive_unconfirmed(pending)
-            return
+            return True
         self._archive_saved(receipt)
+        return True
 
     def _archive_saved(self, receipt: dict[str, Any]) -> None:
         self.archive_request = None
