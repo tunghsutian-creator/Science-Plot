@@ -69,6 +69,12 @@ def _require_project(expected: str | None, actual: str) -> None:
         raise ValueError("这个路径上的项目已被替换。请关闭窗口，再打开要编辑的项目。")
 
 
+def _standalone_source_delivery(document: dict[str, Any]) -> bool:
+    from sciplot_core.panel_assembly.archive_source_data import supports_figure_source_data
+
+    return supports_figure_source_data(document)
+
+
 def archive_plot_view(service: PlotService, session: ProjectFileSession, figure_id: str | None, *,
                       expected_project_id: str | None,
                       include_choices: bool = True) -> tuple[dict[str, Any], Path | None, str | None]:
@@ -117,11 +123,12 @@ def archive_plot_view(service: PlotService, session: ProjectFileSession, figure_
             **{key: document[key] for key in ("plot_id", "revision", "scientific_hash", "presentation_hash")},
             "revision_token": RevisionToken.of(document), "edit_targets": _summarize(session, document)["edit_targets"],
             "axis_ticks": ticks, "domain_semantics": spec.get("domain_semantics"), "native_export_view": view,
+            "supports_figure_source_data": _standalone_source_delivery(document),
             **({"exact_scalar_grid": True} if exact_scalar_grid else {})}, native, build["document_sha256"])
 
 
 def export_archive_figure(
-    service: PlotService, path: Path, output: Path, *, export_format: Literal["pdf", "tiff_300", "pdf_and_tiff"],
+    service: PlotService, path: Path, output: Path, *, export_format: Literal["pdf", "tiff_300", "pdf_and_tiff", "pdf_and_source_data"],
     project_id: str, revision: RevisionToken, saved_revision: bool = False,
     view: ArchiveNativeView | None = None,
 ) -> None:
@@ -129,20 +136,21 @@ def export_archive_figure(
     output = require_data_destination(output.parent) / output.name
     if output.exists() or output.is_symlink():
         raise FileExistsError(output)
-    both = export_format == "pdf_and_tiff"
+    formats = (["pdf", "tiff_300"] if export_format == "pdf_and_tiff" else
+               ["pdf", "source_data"] if export_format == "pdf_and_source_data" else [export_format])
     selected = view.selected(path, project_id, revision) if view is not None and not saved_revision else None
     with TemporaryDirectory(prefix=".sciplot-export-", dir=output.parent) as temporary:
         staged = Path(temporary) / "handoff"
         result = project_file_handoff(
             service, path, {"plot_id": revision.plot_id, "revision": revision.revision,
-                            "formats": ["pdf", "tiff_300"] if both else [export_format], "output_dir": str(staged),
+                            "formats": formats, "output_dir": str(staged),
                             **({"saved_revision": True} if saved_revision else {})},
             expected_project_id=project_id, expected_revision=revision,
             **({"selection": selected} if selected is not None else {}))
         if selected is not None:
             assert view is not None
             view.confirm_before_install(path)
-        if both:
+        if len(formats) > 1:
             install_new_delivery(staged, output)
         else:
             [exported] = result["exports"]

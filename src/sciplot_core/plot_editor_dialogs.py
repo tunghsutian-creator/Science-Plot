@@ -12,13 +12,11 @@ from typing import Any, Literal, NamedTuple
 from PyQt6 import QtCore, QtGui, QtWidgets
 
 from sciplot_core.archive_plot_view import export_archive_figure
-from sciplot_core.plot_engine.contracts import archive_intent_lookup_request
 from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.plot_editor_presentation import EDIT_LABELS, edit_value_text, editor_intent_address, parse_major_ticks
 from sciplot_core.plot_engine.typed_intent import LINE_COLOR, SCALE_DOMAIN
 from sciplot_core.project_lifecycle.contracts import RevisionToken
 from sciplot_core.project_lifecycle.errors import EngineError
-from sciplot_core.project_lifecycle.project_file_intent import resume_project_file_intent
 
 
 def confirm(parent: QtWidgets.QWidget, title: str, text: str, *, preview: QtGui.QPixmap | None = None,
@@ -106,44 +104,15 @@ def _confirm_line_color(parent: QtWidgets.QWidget, *, label: str, before: str, a
     return confirm(parent, "核对曲线颜色", f"曲线：{label}\n现在：{before}\n改为：{after}", preview=swatches)
 
 
-def confirm_archive_save(plot: Path, request: dict[str, Any], status: QtWidgets.QLabel) -> dict[str, Any] | Literal[False] | None:
-    """Return a receipt, proved absence (False), or an unresolved result (None); never submit."""
-    key = request["idempotency_key"]
-    try:
-        if "recipe_sha256" not in request:
-            return resume_project_file_intent(plot, archive_intent_lookup_request(request))
-        from sciplot_core.project_lifecycle.project_file_style_cohort import project_file_style_cohort
-
-        receipt = project_file_style_cohort(plot, {"mode": "lookup", "approval": request})
-        if receipt["status"] == "already_saved":
-            return receipt
-        if receipt["status"] == "not_saved":
-            status.setText("此文件现在没有记录这组样式的保存，未重新提交。可再次确认，或读取最新版本。"
-                           f"操作编号：{key}")
-            return False
-    except EngineError as exc:
-        if (exc.reason_code == "project_file_intent_unconfirmed"
-                and exc.repair.get("action") == "retry_same_request" and exc.repair.get("automatic_retry") is False
-                and request.get("expected_project_id") == exc.repair.get("project_id") is not None):
-            status.setText("此文件现在没有记录这笔保存，未重新提交。可再次确认，或退出等待并读取最新版本。"
-                           f"操作编号：{key}")
-            return False
-        elif exc.reason_code == "project_file_identity_conflict":
-            status.setText(f"文件已被替换，不是原项目，未重新提交。操作编号：{key}")
-        else:
-            status.setText(f"未能确认这笔保存，未重新提交。{exc} 操作编号：{key}")
-    except (OSError, ValueError, RuntimeError, KeyError) as exc:
-        status.setText(f"未能确认这笔保存，未重新提交。{exc} 操作编号：{key}")
-    return None
-
-
 def archive_export_actions(window: QtWidgets.QMainWindow, plot: Path, status: QtWidgets.QLabel,
                            current: Callable[[], dict[str, Any]], *,
-                           service: PlotService) -> tuple[QtGui.QAction, QtGui.QAction, QtGui.QAction]:
+                           service: PlotService) -> tuple[QtGui.QAction, QtGui.QAction, QtGui.QAction,
+                                                          Callable[[dict[str, Any]], None]]:
     menu = window.menuBar().addMenu("文件")
 
-    def add_action(export_format: Literal["pdf", "tiff_300", "pdf_and_tiff"], label: str, suffixes: tuple[str, ...],
-                   file_filter: str, *, saved_revision: bool = False) -> QtGui.QAction:
+    def add_action(export_format: Literal["pdf", "tiff_300", "pdf_and_tiff", "pdf_and_source_data"],
+                   label: str, suffixes: tuple[str, ...], file_filter: str, *,
+                   saved_revision: bool = False, attaches: bool = True) -> QtGui.QAction:
         title = f"导出已确认修订 {label}" if saved_revision else f"导出当前图 {label}"
         action = QtGui.QAction(f"{title}…", menu)
         action.setEnabled(False)
@@ -153,7 +122,7 @@ def archive_export_actions(window: QtWidgets.QMainWindow, plot: Path, status: Qt
                     menu.addAction(action)
                     action.setEnabled(True)
             action.changed.connect(show_when_confirmed)
-        else:
+        elif attaches:
             menu.addAction(action)
 
         def export() -> None:
@@ -193,8 +162,7 @@ def archive_export_actions(window: QtWidgets.QMainWindow, plot: Path, status: Qt
                         action.setEnabled(False)
                         menu.removeAction(action)
                     else:
-                        for export_action in actions[:2]:
-                            export_action.setEnabled(False)
+                        update_current({})
                     status.setText("未导出：项目或图已更新。请读取最新版本。")
                 else:
                     status.setText(f"未导出：{exc}")
@@ -213,12 +181,19 @@ def archive_export_actions(window: QtWidgets.QMainWindow, plot: Path, status: Qt
                add_action("pdf", "PDF", (".pdf",), "PDF (*.pdf)", saved_revision=True))
     both = add_action("pdf_and_tiff", "PDF + 300 dpi TIFF 到新文件夹", (), "")
 
-    def enable_pair() -> None:
-        both.setEnabled(all(action.isEnabled() for action in actions[:2]))
+    plot_data = add_action("pdf_and_source_data", "PDF + 本图原始行到新文件夹", (), "", attaches=False)
 
-    for action in actions[:2]:
-        action.changed.connect(enable_pair)
-    return actions
+    def update_current(summary: dict[str, Any]) -> None:
+        for action in (*actions[:2], both):
+            action.setEnabled(bool(summary))
+        available = summary.get("supports_figure_source_data", False)
+        if available and plot_data not in menu.actions():
+            menu.addAction(plot_data)
+        elif not available and plot_data in menu.actions():
+            menu.removeAction(plot_data)
+        plot_data.setEnabled(available)
+
+    return *actions, update_current
 
 
 def add_axis_editor(layout: QtWidgets.QVBoxLayout) -> tuple[QtWidgets.QComboBox, QtWidgets.QComboBox,
@@ -244,6 +219,10 @@ def add_axis_editor(layout: QtWidgets.QVBoxLayout) -> tuple[QtWidgets.QComboBox,
         form.addWidget(widget)
     layout.addLayout(form)
     return axes, edit_property, label, review, refresh, retry, leave_pending
+
+
+def review_native_decision(window: QtWidgets.QWidget, result: dict[str, Any]) -> dict[str, Any]:
+    return {**result["next_step"]["request"], "accept": confirm_native_preview(window, result["preview"])}
 
 
 def confirm_native_preview(window: QtWidgets.QWidget, preview: dict[str, Any]) -> bool:

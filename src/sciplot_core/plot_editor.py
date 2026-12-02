@@ -12,8 +12,8 @@ from PyQt6 import QtCore, QtGui, QtWidgets
 from sciplot_core.archive_plot_view import archive_plot_view, editor_target_path
 from sciplot_core.plot_editor_catalog import catalog_button
 from sciplot_core.plot_editor_dialogs import (
-    approve_edit, archive_export_actions, archive_history_action, build_plot_editor_controls, confirm_archive_save,
-    confirm_native_preview, editor_tick_text, editor_ticks_value, update_archive_figure_choices,
+    approve_edit, archive_export_actions, archive_history_action, build_plot_editor_controls,
+    editor_tick_text, editor_ticks_value, review_native_decision, update_archive_figure_choices,
 )
 from sciplot_core.plot_editor_native_view import open_plot_view
 from sciplot_core.plot_editor_pages import paper_pages_button
@@ -21,6 +21,8 @@ from sciplot_core.plot_editor_presentation import (
     ArchivePresentationDraft, create_presentation_editor, editor_intent_address,
     has_presentation_styles, review_archive_edit,
 )
+from sciplot_core.plot_editor_save_confirmation import complete_archive_confirmation, receipt_summary
+from sciplot_core.plot_editor_sources import source_workbench_button
 from sciplot_core.plot_engine.service import public_plot_service
 from sciplot_core.plot_protocol.client import call
 from sciplot_core.plot_protocol.paths import TransportError
@@ -66,15 +68,17 @@ class PlotEditor(QtWidgets.QMainWindow):
         self._archive_service = public_plot_service() if self.archive else None
         try:
             service = self._archive_service
-            self.export_pdf, self.export_tiff, self.export_saved = (
+            self.export_pdf, self.export_tiff, self.export_saved, self._update_exports = (
                 archive_export_actions(self, plot, self.status, lambda: self.summary, service=service)
-                if service is not None else (None, None, None))
+                if service is not None else (None, None, None, None))
             if service is not None:
                 archive_history_action(self, plot, self.status, lambda: self.summary if self.archive_request is None else {},
                                        service=service, save=self._save_archive)
                 self.destroyed.connect(service.close)
                 self.pages_button = paper_pages_button(self, plot, lambda: self.archive_project_id, self.refresh_on_reopen)
                 self.body_layout.addWidget(self.pages_button)
+                self.body_layout.addWidget(source_workbench_button(
+                    self, plot, self.status, self._source_project, self._archive_saved, self._show_archive_unconfirmed))
                 self.body_layout.addWidget(catalog_button(
                     self, plot, self.status, lambda: self.archive_project_id if self.archive_request is None else None,
                     self.refresh_on_reopen, self._show_archive_unconfirmed))
@@ -113,9 +117,8 @@ class PlotEditor(QtWidgets.QMainWindow):
     def _disable_editing(self) -> None:
         for widget in (self.axes, self.edit_property, self.label, self.review, self.presentation):
             widget.setEnabled(False)
-        for action in (self.export_pdf, self.export_tiff):
-            if action is not None:
-                action.setEnabled(False)
+        if self._update_exports is not None:
+            self._update_exports({})
 
     def _refresh(self, initial: bool = False, *, saved_revision: int | None = None) -> None:
         try:
@@ -131,9 +134,15 @@ class PlotEditor(QtWidgets.QMainWindow):
             if saved_revision is not None:
                 self.status.setText(f"已确认保存修订 {saved_revision}。{self.status.text()}")
 
+    def _has_archive_draft(self) -> bool:
+        return self.archive_request is not None or self._presentation_draft is not None or self.label.isModified()
+
+    def _source_project(self) -> str | None:
+        return self.archive_project_id if not self._has_archive_draft() and self.pages_button.isEnabled() else None
+
     def refresh_on_reopen(self) -> None:
         """Keep the open figure and its draft when Finder opens this path again."""
-        if self.archive_request is not None or self._presentation_draft is not None or self.label.isModified():
+        if self._has_archive_draft():
             return
         session = self._archive_session
         try:
@@ -167,9 +176,8 @@ class PlotEditor(QtWidgets.QMainWindow):
         same_figure = self.summary.get("plot_id") == summary["plot_id"]
         selected = self.axes.currentData() if same_figure else None
         self.summary = summary
-        for action in (self.export_pdf, self.export_tiff):
-            if action is not None:
-                action.setEnabled(self.archive_request is None)
+        if self._update_exports is not None:
+            self._update_exports(summary if self.archive_request is None else {})
         self.axes.setEnabled(self.archive_request is None)
         with QtCore.QSignalBlocker(self.axes):
             self.axes.clear()
@@ -305,7 +313,7 @@ class PlotEditor(QtWidgets.QMainWindow):
             applying = True
             result = self._call("plot.intent", request={**request, "mode": "apply"})
             if result["status"] == "needs_review":
-                result = self._review_native(result)
+                result = self._call("plot.decide", request=review_native_decision(self, result))
         except TransportError as exc:
             self._disable_editing()
             if applying and (exc.repair or {}).get("request_sent"):
@@ -340,14 +348,8 @@ class PlotEditor(QtWidgets.QMainWindow):
 
     def _confirm_archive(self, *, leave: bool = False) -> None:
         if self.archive_request is not None:
-            receipt = confirm_archive_save(self.plot, self.archive_request, self.status)
-            self.leave_pending.setVisible(receipt is False and not leave)
-            if receipt is False and leave:
-                self._archive_saved(None)
-            elif isinstance(receipt, dict):
-                if "revision" in receipt:
-                    self.export_saved.setData(receipt)
-                self._archive_saved(receipt)
+            complete_archive_confirmation(self.plot, self.archive_request, self.status, leave_button=self.leave_pending,
+                                          saved_action=self.export_saved, finish=self._archive_saved, leave=leave)
 
     def _show_archive_unconfirmed(self, pending: dict[str, Any]) -> None:
         self.archive_request = pending
@@ -383,14 +385,11 @@ class PlotEditor(QtWidgets.QMainWindow):
         self.archive_request = None
         self.retry.hide()
         self.leave_pending.hide()
+        if receipt and receipt.get("kind") == "sciplot_project_file_append":
+            self.figure_id = receipt["plot_id"]
         self._refresh(saved_revision=receipt.get("revision") if receipt else None)
-        if receipt and "revision" not in receipt:
-            self.status.setText("已确认这组图的样式保存。 " + self.status.text())
-
-    def _review_native(self, result: dict[str, Any]) -> dict[str, Any]:
-        accepted = confirm_native_preview(self, result["preview"])
-        return self._call("plot.decide", request={**result["next_step"]["request"], "accept": accepted})
-
+        if note := receipt_summary(receipt):
+            self.status.setText(f"{note} {self.status.text()}")
 
 def run_editor(plot: Path, *, socket_path: Path | None, timeout: float, figure_id: str | None = None) -> int:
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
