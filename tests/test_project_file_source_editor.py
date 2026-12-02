@@ -419,7 +419,7 @@ def test_existing_editor_reviews_exact_old_source_and_daily_approves_same_ticket
 
     def historical(dialog):
         assert isinstance(dialog, ArchiveHistoryObservation)
-        assert dialog.native.pixmap() is not None and not dialog.native.pixmap().isNull()
+        assert dialog.native.pixmap() is not None and not dialog.native.pixmap().isNull(), dialog.native.text()
         assert not dialog.restore.isEnabled()  # Different science isn't a style rollback.
         click(dialog.read)
         contents = dialog.rows.toPlainText()

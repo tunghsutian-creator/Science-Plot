@@ -445,7 +445,7 @@ class ArchiveHistoryObservation(QtWidgets.QDialog):
                 result = project_file_handoff(self._service, self._path, {
                     **self._scope, "saved_revision": True, "plot_id": self._token["plot_id"],
                     "revision": self._token["revision"], "formats": ["pdf"],
-                    "output_dir": str(Path(temporary) / "figure"),
+                    "output_dir": str(Path(temporary).resolve() / "figure"),
                 })
                 [pdf] = result["exports"]
                 image = _pdf_picture(pdf["path"], pdf["sha256"])
