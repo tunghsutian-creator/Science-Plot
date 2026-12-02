@@ -48,6 +48,30 @@ def dma_temperature_experiment_plan() -> dict[str, Any]:
     }
 
 
+def dma_temperature_curve_targets(document: dict[str, Any], spec: dict[str, Any]) -> dict[str, Any]:
+    """Recognize the measured archive curve shape, not a caller-supplied caption."""
+    science = document["scientific"]
+    if science["provenance"]["managed"].get("rule_id") != DMA_TEMPERATURE_RULE_ID:
+        return {}
+    views = spec["views"]
+    if len(views) != 1 or "display_stack" in views[0]:
+        return {}
+    targets = {}
+    for layer in views[0]["layers"]:
+        if not layer.get("visible", True):
+            continue
+        mapping = science["mappings"].get(layer["id"], {})
+        if (layer["role"] != "measurement" or not layer["marks"]
+                or layer.get("mapping_semantics") != {"x": DMA_TEMPERATURE_X_METRIC, "y": DMA_TEMPERATURE_Y_METRIC}
+                or not {"x", "y"} <= layer["mappings"].keys()
+                or (mapping.get("x_unit"), mapping.get("y_unit")) != (
+                    DMA_TEMPERATURE_CANONICAL_TEMPERATURE_UNIT, DMA_TEMPERATURE_DISPLAY_MODULUS_UNIT)
+                or any(mark["type"] not in {"line", "point"} or "interpolation" in mark for mark in layer["marks"])):
+            return {}
+        targets[layer["id"]] = {"role": layer["role"], "label": layer["label"], "sample": mapping["sample"]}
+    return targets
+
+
 __all__ = [
     "DMA_TEMPERATURE_ARTIFACT_STEM",
     "DMA_TEMPERATURE_CANONICAL_MODULUS_UNIT",
@@ -67,4 +91,5 @@ __all__ = [
     "DMA_TEMPERATURE_Y_METRIC",
     "DMA_TEMPERATURE_Y_LABEL",
     "dma_temperature_experiment_plan",
+    "dma_temperature_curve_targets",
 ]

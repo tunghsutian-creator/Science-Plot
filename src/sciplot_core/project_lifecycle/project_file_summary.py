@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from sciplot_core.dma_temperature_contract import dma_temperature_curve_targets
 from sciplot_core.materials_rules.unit_formatting import format_unit_label
 from sciplot_core.plot_document.prepared_tts import PREPARED_TTS_RULE
 from sciplot_core.plot_engine.description_scope import (
@@ -385,8 +386,8 @@ def _summarize(session: ProjectFileSession, document: dict[str, Any], *, observa
     trace = ({"curve_trace_targets": {layer["id"]: {"role": layer["role"], "label": layer["label"]}
                                       for view in spec["views"] for layer in view["layers"]}}
              if document["scientific"]["provenance"]["managed"].get("rule_id") == PREPARED_TTS_RULE else {})
-    if frequency := frequency_trace_targets(document, spec):
-        trace["curve_trace_targets"] = frequency
+    if specific := frequency_trace_targets(document, spec) or dma_temperature_curve_targets(document, spec):
+        trace["curve_trace_targets"] = specific
     science = document["scientific"]
     analysis = {}
     if (science["provenance"]["managed"].get("rule_id") == RELAXATION_SCOPE

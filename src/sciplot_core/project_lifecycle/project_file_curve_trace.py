@@ -1,9 +1,10 @@
 """Read one curve's original observations from sealed project data."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any, NoReturn
 
+from sciplot_core.dma_temperature_contract import DMA_TEMPERATURE_RULE_ID, dma_temperature_curve_targets
 from sciplot_core.plot_engine.content_store import resolve_provenance_value
 from sciplot_core.plot_document.schema import PROJECT_FILE_RULES
 from sciplot_core.plot_document.prepared_tts import PREPARED_TTS_RULE
@@ -63,13 +64,21 @@ def _coordinate(document: dict[str, Any], datasets: dict[str, Any], mapping: dic
         _unavailable()
 
 
-def sealed_pair_coordinates(owner: AttachedProjectRepository, document: dict[str, Any],
-                            layer: dict[str, Any]) -> dict[str, tuple[dict[str, Any], list[Any], list[Any], int]]:
-    """The one ordinary/named physical pair reader for trace and observed peaks."""
+_PairContent = tuple[dict[str, Any], dict[str, Any]]
+
+
+def _sealed_pair_content(owner: AttachedProjectRepository, document: dict[str, Any]) -> _PairContent:
     root = owner.attachment.root
     with repository_scope(owner), owner.query_scope(root):
-        datasets = resolve_provenance_value(root, document, "datasets")
-        binding = resolve_provenance_value(root, document, "binding")
+        return (resolve_provenance_value(root, document, "datasets"),
+                resolve_provenance_value(root, document, "binding"))
+
+
+def sealed_pair_coordinates(owner: AttachedProjectRepository, document: dict[str, Any], layer: dict[str, Any],
+                            *, _content: _PairContent | None = None) -> dict[
+                                str, tuple[dict[str, Any], list[Any], list[Any], int]]:
+    """The one ordinary/named physical pair reader for trace and observed peaks."""
+    datasets, binding = _content if _content is not None else _sealed_pair_content(owner, document)
     science = document["scientific"]
     mapped = {**document, "scientific": {**science, "provenance": {"binding": binding}}}
     mapping = science["mappings"][layer["id"]]
@@ -127,6 +136,8 @@ def _prepared_coordinates(document: dict[str, Any], datasets: dict[str, Any], la
 
 def curve_trace_targets(document: dict[str, Any]) -> dict[str, Any]:
     rule = document["scientific"]["provenance"]["managed"].get("rule_id")
+    if rule == DMA_TEMPERATURE_RULE_ID:
+        return dma_temperature_curve_targets(document, figure_spec(document))
     if rule not in (*PROJECT_FILE_RULES, PREPARED_TTS_RULE, RELAXATION):
         return {}
     spec = figure_spec(document)
@@ -136,20 +147,24 @@ def curve_trace_targets(document: dict[str, Any]) -> dict[str, Any]:
     return {**targets, **frequency_trace_targets(document, spec)}
 
 
-def read_curve_trace(session: ProjectFileSession, owner: AttachedProjectRepository,
-                     document: dict[str, Any], selector: dict[str, Any], *, all_points: bool = False) -> dict[str, Any]:
+def read_curve_trace(session: ProjectFileSession, owner: AttachedProjectRepository, document: dict[str, Any],
+                     selector: dict[str, Any], *, all_points: bool = False, _paired: _PairContent | None = None) -> dict[str, Any]:
     rule = document["scientific"]["provenance"]["managed"].get("rule_id")
     if rule == RELAXATION:
         return relaxation_curve_trace(session, owner, document, selector, all_points=all_points)
-    if rule not in (*PROJECT_FILE_RULES, PREPARED_TTS_RULE):
+    if rule not in (*PROJECT_FILE_RULES, PREPARED_TTS_RULE, DMA_TEMPERATURE_RULE_ID):
         _unavailable()
     layer_id = selector["target"]
-    layers = {layer["id"]: layer for view in figure_spec(document)["views"] for layer in view["layers"]}
+    spec = figure_spec(document)
+    layers = {layer["id"]: layer for view in spec["views"] for layer in view["layers"]}
     if layer_id not in layers:
         raise EngineError("project_file_curve_trace_target_not_found",
                           "Use an exact curve ID from the project-open summary.",
                           layer_ids=list(layers))
     layer = layers[layer_id]
+    measured_dma = rule == DMA_TEMPERATURE_RULE_ID
+    if measured_dma and layer_id not in dma_temperature_curve_targets(document, spec):
+        _unavailable()
     if not {"x", "y"} <= layer["mappings"].keys():
         _unavailable()
     if layer_id in frequency_trace_targets(document):
@@ -162,12 +177,24 @@ def read_curve_trace(session: ProjectFileSession, owner: AttachedProjectReposito
             prepared = resolve_provenance_value(root, document, "prepared_tts_trace")
             coordinates, point, count, extra = _prepared_coordinates(document, datasets, layer_id, prepared[layer_id])
     else:
-        axes = sealed_pair_coordinates(owner, document, layer)
+        axes = sealed_pair_coordinates(owner, document, layer, _content=_paired)
         count = len(axes["x"][2])
         coordinates, extra = {axis: record[0] for axis, record in axes.items()}, {}
+        if measured_dma:
+            x, y = (coordinates[axis]["original"] for axis in ("x", "y"))
+            if (any(x[key] != y[key] for key in ("source_id", "sha256", "table_selection", "row_start", "row_end"))
+                    or x["column_index"] == y["column_index"]
+                    or any((raw[offset + i] is None) != (value is None)
+                           for _, raw, mapped, offset in axes.values() for i, value in enumerate(mapped))):
+                _unavailable()
 
         def point(index: int) -> dict[str, Any]:
-            return sealed_pair_point(axes, index)
+            result = sealed_pair_point(axes, index)
+            if measured_dma:
+                missing = [axis for axis, original in result["original"].items() if original["value"] is None]
+                if missing:
+                    result["missing_coordinates"] = missing
+            return result
 
     result = {"kind": "sciplot_project_file_curve_trace", "version": 1, "read_only": True,
               "project_id": session.project_id, "generation": session.opened_generation,
@@ -183,3 +210,11 @@ def read_curve_trace(session: ProjectFileSession, owner: AttachedProjectReposito
                               "Choose a half-open point range inside the bound curve.", point_count=count)
         result["points"] = [point(index) for index in range(start, end)]
     return result
+
+
+def read_dma_selected_traces(session: ProjectFileSession, owner: AttachedProjectRepository, document: dict[str, Any],
+                             layers: Sequence[dict[str, Any]]) -> Iterator[dict[str, Any]]:
+    """Reuse the selected figure's sealed point data once across all requested layers."""
+    content = _sealed_pair_content(owner, document)
+    for layer in layers:
+        yield read_curve_trace(session, owner, document, {"target": layer["id"]}, all_points=True, _paired=content)
