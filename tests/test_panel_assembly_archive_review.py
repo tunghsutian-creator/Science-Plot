@@ -229,3 +229,148 @@ def test_reviewed_full_default_save_and_delivery_failure_remain_distinct(manuscr
     assert file_sha256(Path(delivered["delivery"]["pdf"])) == proof["pdf_sha256"]
     assert compose(_confirm(paper, result, proof, "cancel"))["saved"]
     assert compose(_confirm(paper, result, proof, "lookup"))["saved"]
+
+
+@pytest.mark.comprehensive
+def test_named_fork_preserves_exact_native_pins_layout_crop_and_shared_assets(manuscript, tmp_path, monkeypatch, capsys):
+    from sciplot_core.panel_assembly import archive
+    from sciplot_core.panel_assembly.archive_assets import stored_asset_names
+    from sciplot_core.panel_assembly.archive_pages import page_member
+    from sciplot_core.project_commands import ProjectCommands
+
+    paper, created, photo, _ = manuscript
+    second = tmp_path / "Synthetic second diagram.png"
+    Image.new("RGB", (60, 72), "#442f8c").save(second)
+    project = created["project_id"]
+    create = {"op": "create_page", "name": "Main weighted page", "rows": 2, "columns": 2,
+              "row_weights": [1.2, .8], "column_weights": [1.3, .7], "gap_x_mm": 3., "gap_y_mm": 4.,
+              "width_mm": 208., "height_mm": 158.}
+    template = _review(paper, created, photo)["edit"]["operations"]
+    asset = {"op": "add_asset", "id": "independent-photo", "row": 1, "column": 1, "label": "C",
+             "source": {"kind": "archive_asset_import", "binding": {
+                 "path": str(second), "expected_sha256": file_sha256(second), "citation_doi": "10.1039/mock-figure",
+             }}}
+    ops = [create, {**template[1], "column_span": 2, "label": "A"},
+           {**template[2], "row": 1, "column": 0, "label": "B"}, asset]
+    def archive_op(page, revision, operations):
+        return {"action": "archive-apply", "project_file": str(paper), "expected_project_id": project,
+                "page_id": page, "expected_revision": revision, "operations": operations}
+
+    compose(archive_op("main", None, ops))
+    compose(archive_op("support", None, [{**create, "name": "Independent SI"}]))
+    origin = compose(archive_op("main", 0, [
+        {"op": "set_crop", "id": "photo", "crop": [.12, .25, .88, .82]},
+    ]))
+    assert origin["revision"] == 1 and len(origin["panels"]) == 3
+    photo.unlink()
+    second.unlink()
+    paper = paper.rename(tmp_path / "Offline manuscript.sciplot")
+
+    def snapshot():
+        with project_file_read_session(paper) as session:
+            files = session.store.observe_members(generation=session.opened_generation, projection=False).selected["files"]
+            return session.opened_generation, {key: value["sha256"] for key, value in files.items()}
+
+    def inspect(page):
+        return compose({"action": "archive-inspect", "project_file": str(paper), "page_id": page})
+
+    generation, previous = snapshot()
+    originals = stored_asset_names(origin["panels"])
+    assert len(originals) == 2 and originals <= previous.keys()
+    main_member, alternate = page_member("main"), page_member("response")
+    proof_origin = {"page_id": "main", "revision": 1, "page_sha256": previous[main_member]}
+
+    def fence():
+        return file_sha256(paper), paper.stat().st_ino
+
+    def fork(page="response"):
+        edit = archive_op(page, None, [{"op": "duplicate_page", "source_page_id": "main",
+                                        "source_revision": origin["revision"], "name": "Response to reviewer"}])
+        return {"action": "archive-review", "project_file": str(paper), "expected_project_id": project,
+                "expected_generation": snapshot()[0], "formats": ["pdf"],
+                "edit": {key: value for key, value in edit.items() if key not in {"project_file", "expected_project_id"}}}
+
+    def review_cli(request):
+        file = tmp_path / "exact-review.json"
+        file.write_text(json.dumps({key: value for key, value in request.items()
+                                    if key not in {"action", "project_file"}}))
+        code = main(["compose", "archive-review", str(paper), "--request", "@" + str(file), "--json"])
+        capture = capsys.readouterr()
+        assert code == 0, capture.out + capture.err
+        return json.loads(capture.out)
+
+    unchanged = fence()
+    command = fork()
+    with pytest.raises(AssemblyError) as direct:
+        compose({**command["edit"], "project_file": str(paper), "expected_project_id": project})
+    assert direct.value.code == "assembly_fork_review_required"
+
+    for patch, expected in (({"source_revision": 0}, "assembly_revision_conflict"),
+                            ({"source_page_id": "unknown"}, "assembly_archive_layout_not_found"),
+                            ({"name": "   "}, "assembly_request_invalid")):
+        bad = fork()
+        bad["edit"]["operations"][0].update(patch)
+        with pytest.raises(AssemblyError) as rejected:
+            compose(bad)
+        assert rejected.value.code == expected
+    first = review_cli(command)
+    assert first["revision"] == 0 and first["forked_from"] == proof_origin
+    assert first["panels"] == origin["panels"] and first["layout"] == origin["layout"]
+    assert first["resolved_layout"] == origin["resolved_layout"]
+    assert fence() == unchanged and snapshot() == (generation, previous)
+    assert compose(_confirm(paper, created, first, "cancel"))["status"] == "cancelled"
+    assert compose(_confirm(paper, created, first, "lookup"))["status"] == "missing"
+    assert fence() == unchanged
+    draft = review_cli(command)
+    candidate_pdf = Path(draft["preview_pdf"])
+    import pymupdf
+
+    with pymupdf.open(candidate_pdf) as pdf:
+        assert "Wavenumber" in pdf[0].get_text() and len(pdf[0].get_images()) == 2
+        assert tuple(pdf[0].rect)[2:] == pytest.approx((208*72/25.4, 158*72/25.4), abs=.2)
+    original_save = ProjectFileSession.save
+    attempts = []
+
+    def lose_reply(self, *args, **kwargs):
+        saved = original_save(self, *args, **kwargs)
+        attempts.append(saved)
+        raise ProjectFileSaveUnconfirmed(saved)
+
+    def cannot_render(*_args, **_kwargs):
+        pytest.fail("Approving/replaying an exact fork tried to render again.")
+
+    with monkeypatch.context() as fault:
+        fault.setattr(archive, "_export", cannot_render)
+        fault.setattr(ProjectFileSession, "save", lose_reply)
+        with pytest.raises(AssemblyError) as unconfirmed:
+            compose(_confirm(paper, created, draft, "apply"))
+        assert unconfirmed.value.code == "assembly_archive_save_unconfirmed"
+        replay = compose(_confirm(paper, created, draft, "apply"))
+        found = compose(_confirm(paper, created, draft, "lookup"))
+    assert len(attempts) == 1 and replay == found and replay["status"] == "already_saved"
+    assert replay["generation"] == attempts[0].generation and replay["forked_from"] == proof_origin
+    current_gen, current = snapshot()
+    assert current_gen != generation and fence() != unchanged
+    assert current.keys() - previous.keys() == {alternate}
+    assert {key: current[key] for key in previous} == previous
+    assert inspect("response")["panels"] == inspect("main")["panels"] == origin["panels"]
+    with project_file_read_session(paper) as session:
+        journal = ProjectCommands(session.store).query(archive.review_key(draft["review_id"]))
+        assert journal["result"]["review"]["forked_from"] == proof_origin
+        assert journal["metadata"]["write_set"] == [alternate]
+        assert journal["metadata"]["read_set"] == {alternate: None, main_member: previous[main_member],
+                                                     **{item: previous[item] for item in originals}}
+
+    # A competing named page wins; the stale reviewed duplicate cannot silently
+    # update it or reuse its current source under a new generation.
+    candidate = review_cli(fork("conflict"))
+    compose(archive_op("conflict", None, [{**create, "name": "Competing named variant"}]))
+    concurrent = fence()
+    with pytest.raises(AssemblyError) as conflict:
+        compose(_confirm(paper, created, candidate, "apply"))
+    assert conflict.value.code == "assembly_revision_conflict" and fence() == concurrent
+    assert inspect("conflict")["name"] == "Competing named variant"
+
+    compose(archive_op("response", 0, [{"op": "remove_panel", "id": "photo"}]))
+    assert originals <= snapshot()[1].keys()
+    assert inspect("main")["panels"] == origin["panels"]
