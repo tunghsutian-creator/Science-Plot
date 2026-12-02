@@ -74,6 +74,8 @@ def test_workbook_scalar_editor_review_and_exact_offline_cell_inspection(tmp_pat
     [mark] = [key for key, target in editor.summary["edit_targets"].items() if SCALAR_COLOR_RANGE in target["properties"]]
     [cell_menu] = [action for menu in editor.menuBar().actions() if menu.text() == "标量图"
                    for action in menu.menu().actions()]
+    assert editor.summary["scalar_cell_report"]["targets"][mark]["grid_shape"] == [3, 4]
+    assert cell_menu.isVisible() and cell_menu.isEnabled()
     bits = QtWidgets.QDialogButtonBox.StandardButton
     failures, plans = [], []
     real_intent = plot_editor_presentation.project_file_intent
@@ -151,6 +153,7 @@ def test_workbook_scalar_editor_review_and_exact_offline_cell_inspection(tmp_pat
         assert draft.pending.count() == 1
         later(lambda dialog: check_preview(dialog, action))
         click(draft.review)
+        assert plans, draft.message.text()
         if action == "cancel":
             assert (archive.read_bytes(), archive.stat().st_ino) == initial
         if action == "race":
