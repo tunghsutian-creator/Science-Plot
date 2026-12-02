@@ -239,3 +239,58 @@ def test_an_identically_styled_label_on_another_page_cannot_prove_panel_typograp
     assert not typography["passed"] and not typography["coverage_complete"]
     assert typography["reason_code"] == "panel_text_role_unbound"
     assert qa["coverage"]["semantic_panel_and_required_label_inventory"] is False
+
+
+def test_public_artifact_qa_fails_missing_or_unrelated_requested_tiff(tmp_path, capsys):
+    import shutil
+    from sciplot_core.cli import main
+    from sciplot_core.workflow import run_request
+
+    source = tmp_path / "original-dsc.csv"
+    source.write_text("Temperature,Heat flow\n°C,W/g\nOne,One\n20,0.2\n21,0.1\n22,0.0\n", encoding="utf-8")
+    request = tmp_path / "request.json"
+    request.write_text(json.dumps({"recipe": "auto", "input": str(source), "output": str(tmp_path / "run"),
+                                   "rule_id": "dsc_curve", "exports": ["pdf", "tiff_300"]}), encoding="utf-8")
+    original = source.read_bytes()
+    native = run_request(request)
+    capsys.readouterr()
+    paths = [Path(path) for path in native["figures"]]
+    pdf, = (path for path in paths if path.suffix == ".pdf")
+    tiff, = (path for path in paths if path.suffix == ".tiff")
+    output = tmp_path / "review"
+    output.mkdir()
+    shutil.copyfile(pdf, output / "intended.pdf")
+
+    def observe():
+        status = main(["qa", str(output)])
+        return status, json.loads(capsys.readouterr().out)
+
+    status, plain = observe()
+    assert status == 0 and plain["status"] == "passed"
+    assert "format_pairing" not in plain
+    (output / "request_snapshot.json").write_text(json.dumps({"exports": ["pdf", "tiff_300"]}))
+    status, missing = observe()
+    assert status == 1 and missing["status"] == "failed"
+    assert missing["pdf_count"] == 1 and missing["tiff_count"] == 0
+    assert missing["format_pairing"]["missing_tiffs"] == ["intended"]
+
+    unrelated = output / "unrelated_300dpi.tiff"
+    shutil.copyfile(tiff, unrelated)
+    status, mispaired = observe()
+    assert status == 1 and mispaired["status"] == "failed"
+    assert mispaired["format_pairing"]["missing_tiffs"] == ["intended"]
+    assert mispaired["format_pairing"]["orphan_tiffs"] == ["unrelated"]
+    unrelated.rename(output / "intended_300dpi.tiff")
+
+    status, complete = observe()
+    assert status == 0 and complete["status"] == "passed"
+    assert complete["format_pairing"]["passed"]
+    assert complete["tiffs"][0]["sha256"] == sha256(tiff.read_bytes()).hexdigest()
+    # A manifest's recorded legacy format alias and bound .tif name also satisfy
+    # ordinary QA; this does not change final package naming requirements.
+    (output / "request_snapshot.json").unlink()
+    (output / "manifest.json").write_text(json.dumps({"request": {"exports": ["pdf", "tiff"]}}))
+    (output / "intended_300dpi.tiff").rename(output / "intended.tif")
+    status, historical = observe()
+    assert status == 0 and historical["format_pairing"]["passed"]
+    assert source.read_bytes() == original

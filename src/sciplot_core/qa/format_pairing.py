@@ -18,7 +18,7 @@ def _normalized_export_format(value: object) -> str | None:
 
 def _required_export_formats(
     output_dir: Path, profile: dict[str, Any]
-) -> dict[str, Any]:
+) -> tuple[dict[str, Any], set[str]]:
     required = {"pdf"}
     sources = ["qa_pdf_contract"]
 
@@ -41,16 +41,18 @@ def _required_export_formats(
         request_payload = (
             manifest.get("request") if isinstance(manifest, dict) else None
         )
+    requested: set[str] = set()
     if isinstance(request_payload, dict) and isinstance(
         request_payload.get("exports"), list
     ):
         sources.append("request_exports")
-        required.update(
+        requested = {
             normalized
             for value in request_payload["exports"]
             if (normalized := _normalized_export_format(value)) is not None
-        )
-    return {"formats": sorted(required), "sources": sources}
+        }
+        required.update(requested)
+    return {"formats": sorted(required), "sources": sources}, requested
 
 
 def _canonical_pairing_report(

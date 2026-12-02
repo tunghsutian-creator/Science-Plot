@@ -12,7 +12,7 @@ from sciplot_core.qa.artifacts import (
     _canonical_artifacts,
 )
 
-from sciplot_core.qa.format_pairing import _required_export_formats
+from sciplot_core.qa.format_pairing import _canonical_pairing_report, _required_export_formats
 from sciplot_core.qa.additional_exports import additional_export_reports
 from sciplot_core.qa.pdf_inspection import _pdf_info
 
@@ -83,7 +83,9 @@ def run_qa(
                     )
             golden_reports.append(golden)
     profile = resolve_publication_profile(publication_profile)
-    required_formats = _required_export_formats(output_dir, profile or {})
+    required_formats, requested_formats = _required_export_formats(output_dir, profile or {})
+    pairing = (_canonical_pairing_report(pdf_reports, tiff_reports, required_formats=requested_formats)
+               if {"pdf", "tiff_300"} <= requested_formats else None)
     additional = additional_export_reports(output_dir, pdf_reports, required=set(required_formats["formats"]))
     if _managed_native is not None and (not _managed_native or any(
             item["scientific_audit"]["status"] != "passed" or item["publication_qa"]["status"] != "passed"
@@ -124,9 +126,9 @@ def run_qa(
             "coverage_complete": False,
             "journal_compliance_established": False,
         }
-    status = (
-        "failed" if strict_publication and (publication or {}).get("status") != "passed" else "passed"
-    )
+    pairing_failed = pairing is not None and not pairing["passed"]
+    publication_failed = strict_publication and (publication or {}).get("status") != "passed"
+    status = "failed" if pairing_failed or publication_failed else "passed"
     payload = {
         "kind": "sciplot_artifact_qa",
         "version": 2,
@@ -139,6 +141,8 @@ def run_qa(
         "goldens_skipped": skipped_goldens,
         "scientific_outcome_agnostic": True,
     }
+    if pairing is not None:
+        payload["format_pairing"] = pairing
     for key, reports in additional.items():
         if reports:
             payload[key] = reports
