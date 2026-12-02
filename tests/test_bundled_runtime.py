@@ -81,3 +81,16 @@ def test_selected_qt_keeps_real_python_framework_across_worker_gui_and_intake(
         assert environment["SCIPLOT_STUDIO_QT_RUNTIME"] == "1"
     assert worker["QT_QPA_PLATFORM"] == (platform or "offscreen")
     assert gui.get("QT_QPA_PLATFORM") == platform
+
+
+def test_worker_deduplicates_only_its_source_root_without_reordering_other_imports(tmp_path, monkeypatch):
+    import os
+
+    root = str(tmp_path / "src")
+    other = [str(tmp_path / "custom"), "", str(tmp_path / "different"), str(tmp_path / "custom")]
+    monkeypatch.setenv("SCIPLOT_SOURCE_ROOT", root)
+    one = os.pathsep.join([root, *other])
+    monkeypatch.setenv("PYTHONPATH", one)
+    assert veusz_worker_environment()["PYTHONPATH"] == one
+    monkeypatch.setenv("PYTHONPATH", os.pathsep.join([root, other[0], root, *other[1:]]))
+    assert veusz_worker_environment()["PYTHONPATH"] == one

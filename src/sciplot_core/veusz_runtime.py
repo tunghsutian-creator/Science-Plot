@@ -63,7 +63,10 @@ def veusz_worker_environment() -> dict[str, str]:
     configure_qt_loader_environment(env, existing, bundled=bundled is not None)
     source_root = os.environ.get("SCIPLOT_SOURCE_ROOT") or str(REPO_ROOT / "src")
     python_path = env.get("PYTHONPATH")
-    env["PYTHONPATH"] = f"{source_root}:{python_path}" if python_path else source_root
+    # The shell CLI and the direct MCP launcher may both prepend this
+    # same source root. An identical second entry cannot change import order.
+    other_paths = [entry for entry in python_path.split(os.pathsep) if entry != source_root] if python_path else []
+    env["PYTHONPATH"] = os.pathsep.join([source_root, *other_paths])
     return env
 
 

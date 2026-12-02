@@ -10,13 +10,14 @@ from sciplot_core.studio_core.annotation_schema import (
     annotation_operation_capabilities, object_schema, validate_operation_batch,
 )
 from sciplot_core.project_lifecycle.figure_observation import resolve_project_path
+from sciplot_core.project_lifecycle.paths import is_standalone_project
 from sciplot_core.foundation.canonical_paths import canonical_path
 from sciplot_core.task_contract import TaskControlError
 from sciplot_core.task_group_contract import validate_shape
 
 
 def comparison_request_schema() -> dict[str, Any]:
-    from sciplot_core.plot_document.schema import patch_schema
+    from sciplot_core.plot_document.schema import patch_schema, project_file_edit_guards_schema
 
     patch = patch_schema()["properties"]
     text = {"type": "string", "minLength": 1, "maxLength": 200}
@@ -32,6 +33,7 @@ def comparison_request_schema() -> dict[str, Any]:
         "version": {"type": "integer", "const": 2}, "title": text,
         "plot": {"type": "string", "minLength": 1}, "plot_id": patch["plot_id"], "base_revision": patch["base_revision"],
         "export": publication, "candidates": alternatives("changes", patch["changes"]),
+        **project_file_edit_guards_schema(),
     }, ["version", "title", "plot", "plot_id", "base_revision", "candidates"])
     native = object_schema({
         "version": {"type": "integer", "const": 1}, "title": text,
@@ -69,7 +71,22 @@ def normalize_comparison_request(value: dict[str, Any], *, base_dir: Path | None
     if request["version"] == 2:
         if type(request["base_revision"]) is not int:
             raise TaskControlError("invalid_comparison_revision", "The base revision must be an integer.")
-        request["plot"] = str(absolute(request["plot"]))
+        raw = Path(request["plot"]).expanduser()
+        plot = raw if raw.is_absolute() else base / raw
+        archive = is_standalone_project(plot)
+        fields = {"expected_project_id", "expected_revision"} & request.keys()
+        if archive:
+            if fields != {"expected_project_id", "expected_revision"}:
+                raise TaskControlError("comparison_archive_identity_required",
+                                       "Use the project ID and exact revision token from plot open.")
+            if request["export"]:
+                raise TaskControlError("comparison_archive_export_destination_required",
+                                       "Save the selected alternative, then export to a fresh explicit destination.")
+        elif fields:
+            raise TaskControlError("comparison_archive_identity_not_applicable",
+                                   "Project-file identity and revision token only apply to a .sciplot file.")
+        # Keep the original archive locator so file admission can reject symbolic aliases.
+        request["plot"] = str(plot.absolute() if archive else absolute(request["plot"]))
         return dict(request)
     for candidate in request["candidates"]:
         validate_operation_batch(candidate["operations"])

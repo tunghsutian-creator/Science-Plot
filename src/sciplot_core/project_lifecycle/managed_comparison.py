@@ -46,7 +46,8 @@ def _head(owner: "ProjectApplication", plot: Path, *,
 
 
 def observe_baseline(owner: "ProjectApplication", plot: Path, *,
-                     location: Path | None = None) -> dict[str, Any]:
+                     location: Path | None = None,
+                     archive: Path | None = None) -> dict[str, Any]:
     """Exact saved handle only. A query never imports, repairs or renders a plot."""
     with repository_scope(owner.repository, capabilities=owner.capabilities), project_query(plot):
         head, token = _head(owner, plot)
@@ -54,6 +55,8 @@ def observe_baseline(owner: "ProjectApplication", plot: Path, *,
             from sciplot_core.project_store.io import STORE
 
             protected = [plot, Path(head["binding"]["output"])]
+            if archive is not None:
+                protected.append(archive)
             protected.extend(Path(source["path"]) for source in head["document"]["scientific"]["data_sources"])
             protected.extend(parent for parent in plot.parents if (parent / STORE / "head.json").is_file())
             if any(location == path or location.is_relative_to(path) or path.is_relative_to(location)

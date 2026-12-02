@@ -127,8 +127,13 @@ edits do not require new analysis, inventory scripts or development tests.
    differences, then select one candidate with the current `comparison_id`,
    or select `baseline` to keep the original. `compare resume` recovers generation
    or finishes the recorded choice; it never chooses. Default export is false.
-   Request `export:true` only to publish the selection. A changed baseline
-   requires a new comparison. Version 1 retains native comparisons for already
+   For a standalone `.sciplot`, use its file as `plot`, and include the exact
+   `expected_project_id` and `expected_revision` from `plot open`'s
+   `project_id` and `revision_token`. The choice saves in that same project;
+   keep `export:false` and deliver separately
+   with `plot export --revision-token` and a fresh output directory. For a
+   directory-backed figure, `export:true` still publishes the choice. A changed
+   baseline requires a new comparison. Version 1 retains native comparisons for already
    admitted prepared-native figures and saved comparison recovery. A plain
    saved legacy VSZ needs a separate Managed conversion before starting a new
    comparison. Groups are a different workflow.

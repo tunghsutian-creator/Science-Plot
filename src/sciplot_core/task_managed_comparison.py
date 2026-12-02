@@ -10,7 +10,8 @@ from typing import TYPE_CHECKING, Any
 
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.plot_backends.managed import ManagedVeuszCompiler, compiler_identity
-from sciplot_core.project_lifecycle.managed_comparison import finish_selection, observe_baseline, prepare_preview
+from sciplot_core.project_lifecycle.managed_comparison import observe_baseline, prepare_preview
+from sciplot_core.project_lifecycle.project_file_comparison import comparison_target, save_comparison_selection
 from sciplot_core.task_comparison_artifacts import read_review, seal_review
 from sciplot_core.task_comparison_storage import save_comparison
 from sciplot_core.task_contract import TaskControlError
@@ -53,15 +54,14 @@ def _chosen_item(request: dict[str, Any], identifier: str) -> dict[str, Any] | N
 
 def generate(root: Path, state: dict[str, Any]) -> None:
     request = state["request"]
-    plot = Path(request["plot"])
     state.update(status="generating")
     state.pop("blocker", None)
     runtime = compiler_identity()
     if state.setdefault("compiler_identity", runtime) != runtime:
         raise TaskControlError("comparison_compiler_changed", "The renderer changed; start a new comparison for like-for-like previews.")
     save_comparison(root, state)
-    with _owner() as owner, _compiler() as compiler:
-        if observe_baseline(owner, plot, location=root) != state["baseline"]:
+    with _owner() as owner, _compiler() as compiler, comparison_target(request) as (plot, archive, _):
+        if observe_baseline(owner, plot, location=root, archive=archive.path if archive else None) != state["baseline"]:
             raise TaskControlError("comparison_baseline_stale", "The saved baseline changed; start a new comparison.")
         prepared = state.setdefault("prepared", {})
         errors = state.setdefault("candidate_errors", {})
@@ -103,8 +103,7 @@ def apply_selected(root: Path, state: dict[str, Any]) -> None:
     state.pop("blocker", None)
     save_comparison(root, state)
     with _owner() as owner:
-        result = finish_selection(owner, Path(request["plot"]), state["baseline"], patch=patch,
-                                  export=request["export"], verify_choice=verify_choice)
+        result = save_comparison_selection(owner, request, state["baseline"], patch=patch, verify_choice=verify_choice)
     state["selection_outcome"] = result
     save_comparison(root, state)
     if result.get("status") != "complete":
@@ -116,10 +115,12 @@ def apply_selected(root: Path, state: dict[str, Any]) -> None:
 
 
 def admit_baseline(root: Path, request: dict[str, Any]) -> dict[str, Any]:
-    with _owner() as owner:
-        baseline = observe_baseline(owner, Path(request["plot"]), location=root)
+    with _owner() as owner, comparison_target(request) as (plot, archive, _):
+        baseline = observe_baseline(owner, plot, location=root, archive=archive.path if archive else None)
     if (baseline["plot_id"], baseline["revision"]) != (request["plot_id"], request["base_revision"]):
         raise TaskControlError("comparison_baseline_stale", "Use the plot ID and revision returned by plot describe.")
+    if "expected_revision" in request and request["expected_revision"] != baseline:
+        raise TaskControlError("comparison_baseline_stale", "Use the exact revision token returned by plot open.")
     return baseline
 
 
@@ -138,8 +139,8 @@ def snapshot(root: Path, state: dict[str, Any]) -> dict[str, Any]:
         if key in state:
             result[key] = state[key]
     try:
-        with _owner() as owner:
-            current = observe_baseline(owner, Path(request["plot"]), location=root)
+        with _owner() as owner, comparison_target(request) as (plot, archive, _):
+            current = observe_baseline(owner, plot, location=root, archive=archive.path if archive else None)
         result.update(baseline_current=current == state["baseline"], current_figure=current)
     except (ValueError, OSError, RuntimeError, TimeoutExpired) as exc:
         result["current_error"] = str(exc)

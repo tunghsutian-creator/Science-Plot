@@ -183,3 +183,129 @@ def test_managed_comparison_reuses_exact_winner_on_cold_apply(tmp_path, monkeypa
         assert final["revision"] == 1 and file_sha256(Path(final["artifact"])) == exact
         assert final["scientific_hash"] == before["scientific_hash"] and source.read_bytes() == original
         assert final["presentation_hash"] != before["presentation_hash"]
+
+
+@pytest.mark.comprehensive
+def test_native_comparison_selects_once_in_the_same_portable_archive(tmp_path, monkeypatch):
+    """Compare generated ordinary plots from offline originals using native CLI and MCP."""
+    from mcp import Client
+    from mcp.client.stdio import StdioServerParameters
+    import pymupdf
+
+    from sciplot_core.project_lifecycle.project_file import ProjectFileSaveUnconfirmed, ProjectFileSession
+    from sciplot_core.project_lifecycle.project_file_summary import project_file_figure
+    from sciplot_core.task_comparisons import resume_comparison, select_comparison, start_comparison
+    from sciplot_core.task_contract import TaskControlError
+    from test_project_file_append import _coordinates, _ordinary_request
+
+    # macOS clears the loader variable across protected shell launchers.
+    # Use the same explicit Qt framework selection for both clients.
+    monkeypatch.delenv("DYLD_LIBRARY_PATH", raising=False)
+
+    def json_file(name, data):
+        destination = tmp_path / name
+        destination.write_text(json.dumps(data))
+        return destination
+
+    first = tmp_path / "sample.csv"
+    raw = b"Temperature,Heat Flow\nC,W/g\nSample,Sample\n66,-0.023\n61,0.008\n61,\n53,-0.016\n"
+    first.write_bytes(raw)
+    sibling_source = tmp_path / "sibling.csv"
+    sibling_source.write_bytes(raw.replace(b"Sample", b"Sibling").replace(b"-0.023", b"1.023"))
+    archive = tmp_path / "Study.sciplot"
+    saved = cli("task", "create", first, "--x", "temperature", "--y", "heat_flow", "--project-file", archive)["result"]
+    plot_id = saved["plot_id"]
+    before = cli("plot", "open", archive, "--figure", plot_id, "--direct")
+    sibling = cli("plot", "append", archive, "--request", json_file("append.json", _ordinary_request(sibling_source)),
+                  "--expected-generation", before["generation"], "--direct")
+    sibling_before = cli("plot", "open", archive, "--figure", sibling["plot_id"], "--direct")
+    first.unlink()
+    sibling_source.unlink()
+    archive = archive.rename(tmp_path / "Moved project.sciplot")
+    archive_hash = file_sha256(archive)
+    request = {"version": 2, "title": "Two typography alternatives", "plot": str(archive),
+               "plot_id": plot_id, "base_revision": before["revision"],
+               "expected_project_id": before["project_id"], "expected_revision": before["revision_token"],
+               "candidates": [{"id": choice, "label": title, "changes": [
+                   {"op": "set", "target": ["axis:x"], "property": "axis.label", "value": title}]}
+                   for choice, title in (("lower", "Sampling temperature"), ("upper", "Selected title"))]}
+    root = tmp_path / "compare"
+    preview = cli("task", "compare", "start", "--request", json_file("compare.json", request), "--comparison-dir", root)
+    assert preview["status"] == "needs_selection", preview
+    assert {p["candidate_id"] for p in preview["previews"]} == {"baseline", "lower", "upper"}
+    assert all(a["scientific_audit_status"] == "passed" for a in preview["candidates"])
+    potential = preview["candidates"][1]
+    review = Path(potential["review_path"]).with_name("document.vsz")
+    review_content = review.read_bytes()
+    assert file_sha256(archive) == archive_hash
+
+    async def resource_read():
+        parameters = StdioServerParameters(command=sys.executable, args=["-m", "sciplot_core.mcp_server"],
+                                           cwd=REPO_ROOT, env=dict(os.environ))
+        async with Client(parameters, read_timeout_seconds=90) as client:
+            response = await client.call_tool("sciplot_comparison_inspect", {"comparison": str(root)})
+            assert not response.is_error, response.content
+            result = response.structured_content
+            assert result["comparison_id"] == preview["comparison_id"]
+            options = {p["candidate_id"]: p["uri"] for p in result["preview_resources"]}
+            image = await client.call_tool("sciplot_read_result", {"uri": options["upper"]})
+            assert any(block.type == "image" for block in image.content)
+
+    anyio.run(resource_read)
+    choice = {"candidate_id": "upper", "expected_comparison_id": preview["comparison_id"]}
+    review.write_bytes(b"Not the approved native plot")
+    with pytest.raises(TaskControlError) as refusal:
+        select_comparison(root, choice)
+    assert refusal.value.reason_code == "stale_comparison_selection"
+    assert file_sha256(archive) == archive_hash
+    review.write_bytes(review_content)
+
+    real_save = ProjectFileSession.save
+    with monkeypatch.context() as fault:
+        def lost_acknowledgment(self, *, expected_generation):
+            receipt = real_save(self, expected_generation=expected_generation)
+            raise ProjectFileSaveUnconfirmed(receipt)
+
+        fault.setattr(ProjectFileSession, "save", lost_acknowledgment)
+        blocked = select_comparison(root, choice)
+    assert blocked["status"] == "blocked" and blocked["blocker"]["reason_code"] == "project_file_save_unconfirmed", blocked
+    written_hash = file_sha256(archive)
+    assert written_hash != archive_hash
+    def no_second_save(*args, **kwargs):
+        pytest.fail("A read after the lost reply must not save the archive a second time.")
+
+    with monkeypatch.context() as check:
+        check.setattr(ProjectFileSession, "save", no_second_save)
+        complete = resume_comparison(root)
+        assert complete["status"] == "complete", complete
+        assert select_comparison(root, choice)["selection_outcome"] == complete["selection_outcome"]
+        with pytest.raises(TaskControlError, match="不能再应用第二个"):
+            select_comparison(root, {**choice, "candidate_id": "lower"})
+    outcome = complete["selection_outcome"]
+    assert outcome["saved"] and outcome["revision"] == before["revision"] + 1
+    assert outcome["scientific_hash"] == before["scientific_hash"] and outcome["export_status"] == "not_requested"
+    assert file_sha256(archive) == written_hash
+    with project_file_figure(archive, plot_id) as (session, owner, document):
+        assert _coordinates(owner, document) == {"x": [66., 61., 61., 53.], "y": [-.023, .008, None, -.016]}
+        previous = owner.load_revision(owner.attachment.root, before["revision"])["document"]
+        assert previous["scientific"] == document["scientific"]
+    opened = cli("plot", "open", archive, "--figure", sibling["plot_id"], "--direct")
+    assert opened["revision_token"] == sibling_before["revision_token"]
+    delivered = cli("plot", "export", archive, "--plot-id", plot_id, "--revision", outcome["revision"],
+                    "--revision-token", json_file("selected-token.json", outcome["revision_token"]),
+                    "--output-dir", tmp_path / "selected PDF", "--direct")
+    with pymupdf.open(delivered["exports"][0]["path"]) as pdf:
+        assert pdf[0].get_drawings() and not pdf[0].get_images()
+        assert "Selected title" in pdf[0].get_text() and "Sampling temperature" not in pdf[0].get_text()
+    assert file_sha256(archive) == written_hash
+
+    stale = tmp_path / "stale comparison"
+    with pytest.raises(TaskControlError) as stale_error:
+        start_comparison(request, comparison_dir=stale)
+    assert stale_error.value.reason_code == "comparison_baseline_stale" and not stale.exists()
+
+    keep = tmp_path / "keep"
+    current_request = {**request, "base_revision": outcome["revision"], "expected_revision": outcome["revision_token"]}
+    latest = cli("task", "compare", "start", "--request", json_file("keep.json", current_request), "--comparison-dir", keep)
+    select_comparison(keep, {"candidate_id": "baseline", "expected_comparison_id": latest["comparison_id"]})
+    assert resume_comparison(keep)["selection_outcome"]["saved"] is False and file_sha256(archive) == written_hash
