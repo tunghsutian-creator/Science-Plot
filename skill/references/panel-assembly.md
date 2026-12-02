@@ -64,6 +64,13 @@ journal acceptance require their own evidence. Original files stay unchanged.
 
 ## Named paper layouts in one .sciplot
 
+In the native editor, **查看稿件版面…** opens saved pages in the same
+project. Use **新建版面…** to set its size and add the first saved figure,
+**添加原图…** to fill a cell, or **移动或交换面板…** to move the selected
+panel. The native editor and command tools share the same page IDs,
+bindings and revisions. **导出 PDF 和源数据…** writes a new folder containing
+the exact page PDF and its matching Source Data CSV without altering the project.
+
 Use `archive-list` to see the saved page names and which figure placements
 need review. Choose the exact page ID, then inspect that page. The old
 unnamed layout remains available as `default` without migrating the project.

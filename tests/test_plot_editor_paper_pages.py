@@ -1,91 +1,191 @@
 """The Finder editor inspects and updates the same page bindings as command clients."""
 
-from contextlib import closing
+import csv
+import json
 from hashlib import sha256
+from importlib.util import find_spec
 
 import pytest
 
-from test_project_file_append import _save_axis_revision, ordinary_archive  # noqa: F401
-
 
 @pytest.mark.comprehensive
-def test_editor_reads_ai_pages_rebinds_only_reviewed_panel_and_exports_selected_pdf(
-    ordinary_archive, tmp_path, monkeypatch,  # noqa: F811
-):
+def test_editor_reads_ai_pages_rebinds_only_reviewed_panel_and_exports_selected_pdf(tmp_path, monkeypatch, capfd):
     import pymupdf
     from PIL import Image
     from PyQt6 import QtWidgets
     from sciplot_core import plot_editor_pages
-    from sciplot_core.panel_assembly.service import compose
+    from sciplot_core.cli import main
     from sciplot_core.plot_editor import PlotEditor
-    from sciplot_core.plot_engine.service import PlotService
-    from sciplot_core.project_lifecycle.project_file_summary import project_file_read_session
 
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.setattr("platformdirs.user_state_path", lambda _: tmp_path / "state")
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-    archive, first, _, request = ordinary_archive
-    with project_file_read_session(archive) as session:
-        generation = session.opened_generation
-    with closing(PlotService()) as service:
-        other = service.append_project_file_xy(archive, request, expected_generation=generation)["plot_id"]
+    archive = tmp_path / "Study.sciplot"
+    first, other = tmp_path / "first.csv", tmp_path / "second.csv"
+    original_inputs = {first: b"Temperature (C),Heat Flow (W/g)\n66,-0.023\n61,0.008\n58,\n53,-0.016\n",
+                       other: b"Temperature (C),Heat Flow (W/g)\n40,0.4\n46,-0.1\n55,0.2\n"}
 
-    photo = tmp_path / "specimen.png"
-    Image.new("RGB", (60, 40), "tomato").save(photo)
-    def command(action, **params):
-        return compose({"action": action, "project_file": str(archive), **params})
-    for page_id, name, panel in [
-        ("paper", "Main figure", {"op": "add_figure", "plot_id": first}),
-        ("si", "Supporting", {"op": "add_asset", "source": {"kind": "archive_asset_import", "binding":
-            {"path": str(photo), "expected_sha256": sha256(photo.read_bytes()).hexdigest()}}}),
-    ]:
-        command("archive-apply", page_id=page_id, expected_revision=None, operations=[
-            {"op": "create_page", "name": name, "rows": 1, "columns": 1, "width_mm": 122, "height_mm": 74},
-            {"id": "panel-1", "row": 0, "column": 0, **panel}])
+    def cli(*args, expected=0):
+        assert main([*map(str, args), "--json"]) == expected
+        return json.loads(capfd.readouterr().out)
+
+    for source, contents in original_inputs.items():
+        source.write_bytes(contents)
+    coordinates = ("--x", "temperature", "--y", "heat_flow")
+    left = cli("task", "create", first, *coordinates, "--project-file", archive)["result"]
+    right = cli("task", "create", other, *coordinates, "--append-to", archive,
+                "--expected-generation", left["generation"])["result"]
+
+    def choose_form(figure, fields):
+        for label, widget in fields:
+            if isinstance(widget, QtWidgets.QComboBox) and label in {"首张原图", "原图"}:
+                widget.setCurrentIndex(next(i for i in range(widget.count())
+                    if widget.itemData(i)["plot_id"] == figure))
+            if label == "名称":
+                widget.setText("Main figure")
+        return True
+
+    def outside_page_edit(page_id, panel_id):
+        operations = [{"op": "set_label", "id": panel_id, "label": "AI label"}]
+        if find_spec("mcp") is None:
+            # The editor works without the optional MCP runtime; still exercise its competing CLI writer.
+            return cli("compose", "archive-apply", archive, "--page", page_id,
+                       "--expected-revision", 2, "--operations", json.dumps(operations))
+        import anyio
+        from test_mcp_stdio import Client, _call, _parameters
+
+        async def edit():
+            async with Client(_parameters(), read_timeout_seconds=60) as client:
+                return await _call(client, "sciplot_compose", {"request": {
+                    "action": "archive-apply", "project_file": str(archive), "page_id": page_id,
+                    "expected_project_id": left["project_id"], "expected_revision": 2,
+                    "operations": operations}})
+        return anyio.run(edit)
 
     window = PlotEditor(archive, socket_path=None, timeout=2)
     try:
-        window.figures.setCurrentIndex(window.figures.findData(other))
-        assert window.figure_id == other, window.status.text()
+        window.figures.setCurrentIndex(window.figures.findData(right["plot_id"]))
+        assert window.figure_id == right["plot_id"], window.status.text()
         native = window.viewer
         window.label.setText("unfinished local draft")
         window.label.setModified(True)
-
         visited = []
 
         def visit(dialog):
             visited.append(dialog)
-            assert dialog.page["page_id"] == "paper"
-            assert dialog.grid.item(0, 0).text().startswith("a · panel-1")
-            assert dialog.export_page.isEnabled()
-            _save_axis_revision(archive, first, "Corrected source label")
+            before = archive.read_bytes()
+            assert dialog.page is None and dialog.new_page.isEnabled()
+            monkeypatch.setattr(dialog, "_entry_form", lambda *_: False)
+            dialog.new_page.click()
+            assert archive.read_bytes() == before and dialog.page is None
+            monkeypatch.setattr(dialog, "_entry_form", lambda _, fields: choose_form(left["plot_id"], fields))
+            dialog.new_page.click()
+            page_id = dialog.page["page_id"]
+            assert dialog.page["revision"] == 0 and dialog.page["name"] == "Main figure"
+            left_panel = dialog.page["panels"][0]["id"]
+            monkeypatch.setattr(dialog, "_entry_form", lambda _, fields: choose_form(right["plot_id"], fields))
+            dialog.add_figure.click()
+            assert dialog.page["revision"] == 1 and not dialog.add_figure.isEnabled()
+            right_panel = next(p["id"] for p in dialog.page["panels"] if p["id"] != left_panel)
+            dialog.grid.setCurrentCell(0, 0)
+            monkeypatch.setattr(QtWidgets.QInputDialog, "getItem", lambda *_a, **_kw: ("", False))
+            before = archive.read_bytes()
+            dialog.move_panel.click()
+            assert archive.read_bytes() == before
+            monkeypatch.setattr(QtWidgets.QInputDialog, "getItem", lambda *a, **_kw: (a[3][0], True))
+            dialog.move_panel.click()
+            assert dialog.page["revision"] == 2
+            layout = cli("compose", "archive-inspect", archive, "--page", page_id)
+            assert [(p["id"], p["column"], p["source"]["binding"]["plot_id"]) for p in layout["panels"]] == [
+                (left_panel, 1, left["plot_id"]), (right_panel, 0, right["plot_id"])]
+            assert outside_page_edit(page_id, right_panel)["revision"] == 3
+            # Older GUI view rejects its 2→3 conflict instead of writing over the AI.
+            saved = archive.read_bytes()
+            dialog.grid.setCurrentCell(0, 1)
+            dialog.move_panel.click()
+            assert dialog.page is None and archive.read_bytes() == saved
+            dialog.refresh.click()
+            assert dialog.page["revision"] == 3 and dialog.grid.item(0, 0).text().startswith("AI label")
+            photo = tmp_path / "specimen.png"
+            Image.new("RGB", (60, 40), "tomato").save(photo)
+            operations = [
+                {"op": "create_page", "name": "Supporting", "rows": 1, "columns": 1, "width_mm": 122, "height_mm": 74},
+                {"op": "add_asset", "id": "panel-1", "row": 0, "column": 0,
+                 "source": {"kind": "archive_asset_import", "binding":
+                            {"path": str(photo), "expected_sha256": sha256(photo.read_bytes()).hexdigest()}}}]
+            cli("compose", "archive-apply", archive, "--page", "si", "--operations", json.dumps(operations))
+
+            current = cli("plot", "open", archive, "--figure", left["plot_id"], "--direct")
+            patch = tmp_path / "axis-edit.json"
+            patch.write_text(json.dumps({"mode": "apply", "plot_id": left["plot_id"], "base_revision": current["revision"],
+                                         "idempotency_key": "layout-source", "property": "axis.label",
+                                         "target_id": "axis:x", "value": "Corrected temperature"}))
+            changed = cli("plot", "intent", archive, "--request", patch, "--direct")
+            assert changed["scientific_hash"] == current["scientific_hash"]
             saved = archive.read_bytes()
             dialog.refresh.click()
-            dialog.grid.setCurrentCell(0, 0)
+            dialog.grid.setCurrentCell(0, 1)
             assert dialog.update_panel.isEnabled() and not dialog.export_page.isEnabled()
-            assert "图形样式已变" in dialog.grid.item(0, 0).text()
+            assert "图形样式已变" in dialog.grid.item(0, 1).text()
             monkeypatch.setattr(plot_editor_pages, "confirm", lambda *_: False)
             dialog.update_panel.click()
             assert saved == archive.read_bytes()
             monkeypatch.setattr(plot_editor_pages, "confirm", lambda *_: True)
             dialog.update_panel.click()
-            assert dialog.page["revision"] == 1 and dialog.export_page.isEnabled()
-            assert command("archive-inspect", page_id="si")["revision"] == 0
-            dialog.pages.setCurrentIndex(dialog.pages.findData("si"))
-            assert dialog.page["name"] == "Supporting"
-            target = tmp_path / "chosen-page.pdf"
+            assert dialog.page["revision"] == 4 and dialog.export_page.isEnabled()
+            assert {p["source"]["binding"]["plot_id"]: p["source"]["binding"]["revision"] for p in dialog.page["panels"]} == {
+                left["plot_id"]: changed["revision"], right["plot_id"]: right["revision"]}
+            assert cli("compose", "archive-inspect", archive, "--page", "si")["revision"] == 0
+            saved = archive.read_bytes()
+            target = tmp_path / "release"
             monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", lambda *_a, **_kw: (str(target), ""))
+            dialog.export_source.click()
+            assert archive.read_bytes() == saved
+            with (target / "Source Data.csv").open(newline="", encoding="utf-8") as data:
+                rows = list(csv.DictReader(data))
+            digest = sha256((target / "Figure.pdf").read_bytes()).hexdigest()
+            assert {(r["page_id"], r["page_revision"], r["pdf_sha256"]) for r in rows} == {(page_id, "4", digest)}
+            ys = {key: [r["raw_value"] for r in rows if r["quantity"] == "y" and r["plot_id"] == key]
+                  for key in (left["plot_id"], right["plot_id"])}
+            assert ys == {left["plot_id"]: ["-0.023", "0.008", "", "-0.016"],
+                          right["plot_id"]: ["0.4", "-0.1", "0.2"]}
+            with pymupdf.open(target / "Figure.pdf") as pdf:
+                assert len(pdf) == 1 and pdf[0].get_drawings() and not pdf[0].get_images()
+                assert pdf[0].rect.width == pytest.approx(235 * 72 / 25.4, abs=.01)
+            dialog.grid.setCurrentCell(0, 1)
+            dialog.export_source.click()
+            assert dialog.page["revision"] == 4 and dialog.grid.selectedItems()[0].column() == 1
+            assert archive.read_bytes() == saved and sha256((target / "Figure.pdf").read_bytes()).hexdigest() == digest
+
+            dialog.pages.setCurrentIndex(dialog.pages.findData("si"))
+            target = tmp_path / "chosen-page.pdf"
             dialog.export_page.click()
-            assert target.is_file(), dialog.status.text()
             with pymupdf.open(target) as pdf:
                 assert len(pdf) == 1 and pdf[0].get_images()
                 assert pdf[0].rect.width == pytest.approx(122 * 72 / 25.4, abs=.01)
+            exported = target.read_bytes()
+            dialog.export_page.click()
+            assert target.read_bytes() == exported and dialog.page["page_id"] == "si"
+            assert archive.read_bytes() == saved
             dialog.back.click()
 
-        monkeypatch.setattr(plot_editor_pages.PaperPages, "exec", visit)
+        errors = []
+
+        def exercise(dialog):
+            # Qt's signal boundary aborts on an escaping test assertion.
+            try:
+                visit(dialog)
+            except Exception as exc:
+                errors.append(exc)
+
+        monkeypatch.setattr(plot_editor_pages.PaperPages, "exec", exercise)
         window.pages_button.click()
+        if errors:
+            raise errors[0]
         assert len(visited) == 1
-        assert window.figure_id == other and window.viewer is native
+        assert window.figure_id == right["plot_id"] and window.viewer is native
         assert window.label.text() == "unfinished local draft"
+        assert {source: source.read_bytes() for source in original_inputs} == original_inputs
     finally:
         window.close()
         app.processEvents()
