@@ -15,11 +15,16 @@ import pytest
 from sciplot_core.archive_plot_view import archive_plot_view
 from sciplot_core.cli import main
 from sciplot_core.foundation.file_hashing import file_sha256
+from sciplot_core.foundation.json_hashing import canonical_json_sha256
+from sciplot_core.panel_assembly import archive_review_storage
+from sciplot_core.plot_backends.managed import ManagedVeuszCompiler
 from sciplot_core.plot_backends.figure_marks import mark_path
 from sciplot_core.plot_backends.native_primitives import native_name
 from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.plot_ir.figure_document import figure_spec
-from sciplot_core.project_lifecycle.project_file import create_project_file
+from sciplot_core.project_lifecycle.archive_native_review import discard_native_review, hold_native_review
+from sciplot_core.project_lifecycle.context import transaction_path
+from sciplot_core.project_lifecycle.project_file import ProjectFileSession, create_project_file
 from sciplot_core.project_lifecycle.project_file_summary import project_file_figure
 from sciplot_core.project_store.repository import FileProjectStore
 from sciplot_core.veusz_worker.document_edit import loaded_native_document
@@ -62,12 +67,13 @@ def _native_state(archive, summary):
         members = {version: session.store.resolve_source(identity, version).read_bytes()
                    for identity, versions in session.store.snapshot()["sources"].items()
                    for version in versions}
-        return doc, ir, values, members
+        return doc, ir, values, members, file_sha256(artifact)
 
 
 @pytest.mark.comprehensive
 @pytest.mark.parametrize(("curves", "count"), [(2, 31), (8, 601)])
-def test_reviewed_stack_line_color_width_and_inline_native_label(tmp_path, capfd, curves, count):
+def test_reviewed_stack_line_color_width_and_inline_native_label(tmp_path, capfd, monkeypatch, curves, count):
+    monkeypatch.setattr(archive_review_storage, "user_cache_path", lambda _app: tmp_path / "private review cache")
     def cli(*args, code=0):
         status = main([*map(str, args), "--json"])
         response = json.loads(capfd.readouterr().out)
@@ -129,7 +135,7 @@ def test_reviewed_stack_line_color_width_and_inline_native_label(tmp_path, capfd
             assert declined["reason_code"] == reason, declined
     raw.unlink()
     untouched = edit_targets["E1"][0]
-    baseline_doc, baseline_ir, baseline_native, original = _native_state(archive, before)
+    baseline_doc, baseline_ir, baseline_native, original, _ = _native_state(archive, before)
     assert original == {sha256(source).hexdigest(): source}
     assert np.isnan(baseline_native[selected]["y"]).sum() == 1
     baseline_text, baseline_colors = published(before, "Before physical")
@@ -146,6 +152,28 @@ def test_reviewed_stack_line_color_width_and_inline_native_label(tmp_path, capfd
     if curves == 2:
         cancelled = style({**single, "target_id": selected})
         assert cancelled["status"] == "needs_review" and not cancelled["saved"] and archive.read_bytes() == before_archive
+        discard_native_review(cancelled["review"]["review_id"])
+        assert style(cancelled["apply_request"], 1)["reason_code"] == "project_file_native_review_unavailable"
+    events = {"compile": [], "inspect": [], "save": []}
+    compile_ir, inspect_ir, save_project = (
+        ManagedVeuszCompiler.compile_ir, ManagedVeuszCompiler.inspect_ir, ProjectFileSession.save,
+    )
+
+    def count_compile(compiler, ir, *args, **kwargs):
+        events["compile"].append(ir["ir_hash"])
+        return compile_ir(compiler, ir, *args, **kwargs)
+
+    def count_inspect(compiler, ir, *args, **kwargs):
+        events["inspect"].append(ir["ir_hash"])
+        return inspect_ir(compiler, ir, *args, **kwargs)
+
+    def count_save(session, *args, **kwargs):
+        events["save"].append(session.path)
+        return save_project(session, *args, **kwargs)
+
+    monkeypatch.setattr(ManagedVeuszCompiler, "compile_ir", count_compile)
+    monkeypatch.setattr(ManagedVeuszCompiler, "inspect_ir", count_inspect)
+    monkeypatch.setattr(ProjectFileSession, "save", count_save)
     edits = [{"target_id": selected, "property": prop, "value": value}
              for prop, value in (("style.line.color", color), ("style.line.width_pt", width))]
     plan = style({**address, "idempotency_key": "one-bound-style-edit", "edits": edits})
@@ -159,20 +187,59 @@ def test_reviewed_stack_line_color_width_and_inline_native_label(tmp_path, capfd
         assert rgb_bytes in set(preview.convert("RGB").getdata())
     approved = plan["apply_request"]
     assert approved["expected_revision"] == before["revision_token"] and approved["review"] == plan["review"]
+    assert events == {"compile": [plan["review"]["ir_hash"]], "inspect": [], "save": []}
+    review_id = approved["review"]["review_id"]
+    with hold_native_review(review_id) as (stage, record):
+        artifact = stage / "document.vsz"
+        document_sha = file_sha256(artifact)
+        assert record["assets"]["files"]["document.vsz"] == document_sha
+        assert file_sha256(stage / record["assets"]["preview"]["file_name"]) == plan["preview"]["sha256"]
+    assert str(stage) not in json.dumps(plan)
+    def change_approval(**proof):
+        raw = {name: value for name, value in approved.items() if name != "plan_id"}
+        raw["review"] = proof
+        return {**raw, "plan_id": canonical_json_sha256(raw, allow_nan=False)}
+
+    if curves == 2:
+        no_ticket = {key: value for key, value in approved["review"].items() if key != "review_id"}
+        assert style(change_approval(**no_ticket), 1)["reason_code"] == "project_file_native_review_unavailable"
+        wrong_ticket = {**approved["review"], "review_id": "0" * 64}
+        assert style(change_approval(**wrong_ticket), 1)["reason_code"] == "project_file_native_review_unavailable"
+        wrong_hash = {**approved["review"], "ir_hash": "1" * 64}
+        assert style(change_approval(**wrong_hash), 1)["reason_code"] == "project_file_native_review_changed"
+        saved_candidate = artifact.read_bytes()
+        artifact.write_bytes(saved_candidate + b"#changed in verification\n")
+        corruption = style(approved, 1)
+        assert corruption["reason_code"] == "project_file_native_review_changed"
+        assert corruption["repair"]["action"] == "review_again"
+        artifact.write_bytes(saved_candidate)
     tampered = {**approved, "edits": [{**edits[0], "value": "#441199"}, edits[1]]}
     assert style(tampered, 1)["reason_code"] == "plot_intent_plan_changed"
     assert archive.read_bytes() == before_archive
+    assert events == {"compile": [plan["review"]["ir_hash"]], "inspect": [], "save": []}
 
     saved = style(approved)
     assert saved["status"] == "saved" and saved["revision"] == before["revision"] + 1
     assert saved["scientific_hash"] == before["scientific_hash"]
     assert saved["presentation_hash"] == plan["review"]["presentation_hash"] != before["presentation_hash"]
     committed = archive.read_bytes()
+    assert not stage.exists()
+    with project_file_figure(archive, before["plot_id"], logical=True) as (_, owner, _):
+        tx = owner.read(transaction_path(owner.attachment.root, approved["idempotency_key"]))
+        selected_review = tx["comparison_selection"]
+        assert selected_review["operation_id"] == review_id
+        assert selected_review["assets"]["files"]["document.vsz"] == document_sha
+        assert selected_review["assets"]["preview"]["sha256"] == plan["preview"]["sha256"]
+        assert "directory" not in selected_review["assets"] and "path" not in selected_review["assets"]["preview"]
+        assert str(stage) not in json.dumps(tx)
     assert style(approved)["status"] == "already_saved" and archive.read_bytes() == committed
+    assert events == {"compile": [plan["review"]["ir_hash"]],
+                      "inspect": [plan["review"]["ir_hash"]], "save": [archive]}
     if curves == 2:
         assert style(cancelled["apply_request"], 1)["reason_code"] == "document_revision_conflict"
     after = cli("plot", "open", archive, "--direct")
-    after_doc, after_ir, after_native, same_original = _native_state(archive, after)
+    after_doc, after_ir, after_native, same_original, approved_native_sha = _native_state(archive, after)
+    assert approved_native_sha == document_sha
     assert after_doc["scientific"] == baseline_doc["scientific"] and original == same_original
     assert after_ir["display_curves"] == baseline_ir["display_curves"]
     assert after_ir["scales"] == baseline_ir["scales"]

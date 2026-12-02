@@ -96,7 +96,11 @@ def intent_schema(*, standalone: bool = True) -> dict[str, Any]:
         }
         from .contracts import native_review_schema
 
-        request["properties"].update(plan_id=DIGEST, peak_review_id=DIGEST, review=native_review_schema(viewport=True),
+        review = native_review_schema(viewport=True)
+        # A saved pre-custody request can still be replayed from its journal.
+        # Newly applied reviews require this exact operation's held witness.
+        review["properties"]["review_id"] = DIGEST
+        request["properties"].update(plan_id=DIGEST, peak_review_id=DIGEST, review=review,
                                      expected_generation={"type": "string", "pattern": "^[0-9a-f]{32}$"})
         request["allOf"] = [*field_values, {"oneOf": [
             {"required": ["property", "value"], "not": {"required": ["edits"]}},
