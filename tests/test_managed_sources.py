@@ -264,3 +264,61 @@ def test_resolution_graph_binds_final_canonical_document_after_content_interning
     binding = prepare_binding(store, canonical, output=tmp_path / "output").binding
     assert resolution["graph"] == binding["graph"]
     assert expanded["scientific"]["provenance"]["large_original_fact"] == {"text": "x" * 70000}
+
+
+def test_scientific_rebuild_reads_only_selected_transform_results(tmp_path, monkeypatch):
+    import json
+
+    from test_plot_ir import managed_example
+    from sciplot_core.plot_engine import managed_resolution
+    from sciplot_core.plot_ir import create_managed_document
+
+    template, binding, _ = managed_example()
+    paths = {}
+    for source in binding["data_sources"]:
+        name = source["source_id"]
+        path = paths[name] = tmp_path / f"{name}.csv"
+        path.write_text("Time,Signal\ns,V\n0,1\n1,2\n2,3\n")
+        source.update(path=str(path), sha256=file_sha256(path))
+    root = tmp_path / "store"
+
+    def resolve():
+        document = create_managed_document(template, binding, plot_id="cache-probe")
+        document = managed_resolution.resolved_metadata(document, rule_id="ordinary_xy", executors={})
+        return managed_resolution.resolve_science(root, document)
+
+    def cache_key(document, node):
+        executions = document["scientific"]["provenance"]["transform_execution"]
+        key = next(record["cache_key"] for record in executions if record["node_id"] == node)
+        return root / "transform-cache" / (key + ".result.json")
+
+    original, evidence = resolve()
+    assert evidence["executed"] == ["normalize-A", "normalize-B"]
+    retired = cache_key(original, "normalize-A")
+    paths["A"].write_text("Time,Signal\ns,V\n0,2\n1,3\n2,5\n")
+    binding["data_sources"][0]["sha256"] = file_sha256(paths["A"])
+    current, evidence = resolve()
+    assert evidence["executed"] == ["normalize-A"] and evidence["reused"] == ["normalize-B"]
+    current_a, current_b = (cache_key(current, f"normalize-{name}") for name in ("A", "B"))
+    assert retired != current_a and current_a.exists() and current_b.exists()
+    retired.write_bytes(b"not JSON")
+
+    opened = []
+    read = managed_resolution.read
+
+    def record_read(path):
+        opened.append(path)
+        return read(path)
+
+    monkeypatch.setattr(managed_resolution, "read", record_read)
+    rebuilt, evidence = resolve()
+    assert rebuilt == current and evidence["reused"] == ["normalize-A", "normalize-B"]
+    assert not evidence["executed"] and opened == [current_a, current_b]
+    assert retired.read_bytes() == b"not JSON"
+
+    selected = json.loads(current_b.read_bytes())
+    selected["sha256"] = "0" * 64
+    current_b.write_text(json.dumps(selected))
+    with pytest.raises(EngineError) as bad_seal:
+        resolve()
+    assert bad_seal.value.reason_code == "managed_transform_cache_corrupt"

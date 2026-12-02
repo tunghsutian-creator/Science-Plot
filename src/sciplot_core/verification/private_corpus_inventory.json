@@ -7,9 +7,9 @@
   "collection_audit": {
     "version": 1,
     "static_review_complete": true,
-    "nodeid_count": 10614,
-    "nodeids_sha256": "d1594eebb8e01e49eda4e1640f77c136efa39247fcb73f454e7f2153b0d15ea6",
-    "test_sources_sha256": "750ed039bd2c81c08dbe76af99d2f4c89394d4fdc6476dd498df566685989d69",
+    "nodeid_count": 10615,
+    "nodeids_sha256": "fb8a7ff6b169c3657faf00ed65e5ab2e67481e28e10b1b8fd29852f55f0f32b2",
+    "test_sources_sha256": "de7a6309999e5b43916359f8ccada50709a8dc7d26df8c4a59aa415aac70ceaf",
     "test_source_count": 679,
     "candidate_nodeids": [
       "tests/test_plot_template_native.py::test_legacy_paired_template_reauthored_as_managed_preserves_data_and_styles",
@@ -1756,6 +1756,7 @@
       "tests/test_managed_source_reconfirmation.py::test_two_regions_same_file_keep_independent_physical_rows_and_masks",
       "tests/test_managed_source_reconfirmation.py::test_unknown_expert_quantity_requires_new_exact_selector_fact_and_fresh_projection",
       "tests/test_managed_sources.py::test_resolution_graph_binds_final_canonical_document_after_content_interning",
+      "tests/test_managed_sources.py::test_scientific_rebuild_reads_only_selected_transform_results",
       "tests/test_mapping_candidate_roles.py::test_candidate_role_separation_does_not_relax_seeds_or_destinations[candidate_alias]",
       "tests/test_mapping_candidate_roles.py::test_candidate_role_separation_does_not_relax_seeds_or_destinations[candidate_missing]",
       "tests/test_mapping_candidate_roles.py::test_candidate_role_separation_does_not_relax_seeds_or_destinations[foreign_candidate]",
@@ -8516,6 +8517,10 @@
       {
         "nodeid": "tests/test_managed_sources.py::test_resolution_graph_binds_final_canonical_document_after_content_interning",
         "reason": "_document() writes literal UVvis.csv under tmp_path. resolved_example() supplies in-memory datasets. Added canonical-interning control uses request_for_figure(), synthetic 70k text and a temp CAS; make_binding/resolve_science do not invoke native."
+      },
+      {
+        "nodeid": "tests/test_managed_sources.py::test_scientific_rebuild_reads_only_selected_transform_results",
+        "reason": "Generated CSVs and synthetic transform outcomes verify exact selected reuse and retired cache isolation; no retained private data."
       },
       {
         "nodeid": "tests/test_mapping_numeric_replay.py::test_drifted_history_is_rejected_before_historical_numeric_preparation[ledger]",
