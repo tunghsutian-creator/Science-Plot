@@ -70,7 +70,7 @@ def test_explicit_portable_target_beyond_101_valid_candidates_is_not_truncated(t
         pytest.fail("A saved archive lookup must not invoke the native compiler.")
 
     monkeypatch.setattr(PersistentWorker, "run", no_worker)
-    find = _cli(capfd, "task", "find", source, "--search-root", root)
+    find = _cli(capfd, "task", "find", source, "--search-root", root, "--limit", 100)
     assert find["scan_complete"] and find["match_count"] == 101
     assert len(find["matches"]) == 100
     assert str(target) not in {row["target"] for row in find["matches"]}
