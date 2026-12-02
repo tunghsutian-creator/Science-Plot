@@ -578,7 +578,12 @@ def test_archive_plan_rejects_a_diverged_copy_but_not_a_sibling_edit(tmp_path):
     with pytest.raises(RemoteError) as saved_elsewhere:
         operation("plot.intent", plot=str(active), request=plan["apply_request"])
     assert saved_elsewhere.value.reason_code == "document_revision_conflict"
-    lookup = {**fields, "expected_revision": one["revision_token"]}
+    from sciplot_core.plot_protocol.socket_client import _recovery
+
+    recovery = _recovery({"id": "lost-reply", "method": "plot.intent",
+        "params": {"plot": str(active), "request": plan["apply_request"]}}, request_sent=True)
+    assert recovery["next_step"]["action"] == "plot.resume"
+    lookup = recovery["next_step"]["request"]
     with pytest.raises(RemoteError) as wrong_receipt:
         operation("plot.resume", plot=str(active), request=lookup)
     assert wrong_receipt.value.reason_code == "document_revision_conflict"

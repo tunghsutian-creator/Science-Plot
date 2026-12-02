@@ -796,4 +796,10 @@ def test_unknown_project_file_intent_outcome_offers_read_only_saved_key_lookup()
     assert sent["automatic_retry"] is False and sent["action"] == "plot.resume"
     assert sent["next_step"] == {"action": "plot.resume", "plot": "/tmp/work.sciplot",
                                  "request": {"plot_id": "one", "base_revision": 0, "idempotency_key": "keep"}}
+    revision = {"plot_id": "one", "authority": "managed", "revision": 0,
+                "scientific_hash": "a" * 64, "presentation_hash": "b" * 64}
+    original["expected_revision"] = revision
+    bound = _recovery(request, request_sent=True)
+    assert bound["next_step"] == {**sent["next_step"],
+                                  "request": {**sent["next_step"]["request"], "expected_revision": revision}}
     assert _recovery(request, request_sent=False)["next_step"]["action"] == "project.open"

@@ -54,10 +54,10 @@ def _copy_veusz_exports(
     *,
     output_dir: Path,
     output_base: str,
+    requested: tuple[str, ...],
     installed: list[Path] | None = None,
 ) -> tuple[list[Path], list[dict[str, Any]]]:
-    outputs: list[Path] = []
-    export_records: list[dict[str, Any]] = []
+    candidates: list[tuple[str, Path, Any]] = []
     raw_exports = payload.get("exports")
     if not isinstance(raw_exports, list):
         raise RuntimeError("Veusz export response must contain an `exports` list.")
@@ -77,6 +77,22 @@ def _copy_veusz_exports(
             raise RuntimeError(
                 f"Veusz reported a missing or empty `{fmt}` export: {source}"
             )
+        candidates.append((fmt, source, item.get("dpi")))
+
+    # A malformed manifest must not install any output from this panel.
+    received = Counter(fmt for fmt, _, _ in candidates)
+    expected = Counter(requested)
+    if received != expected:
+        missing = list((expected - received).elements())
+        unexpected = list((received - expected).elements())
+        raise RuntimeError(
+            "Veusz export response does not match the requested format set: "
+            f"missing={missing or 'none'}, unexpected={unexpected or 'none'}."
+        )
+
+    outputs: list[Path] = []
+    export_records: list[dict[str, Any]] = []
+    for fmt, source, dpi in candidates:
         destination = _export_destination(output_dir, output_base, fmt)
         destination.parent.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(prefix=".sciplot-export-", dir=destination.parent) as staging:
@@ -88,7 +104,7 @@ def _copy_veusz_exports(
         record = {
             "path": str(destination),
             "format": fmt,
-            "dpi": item.get("dpi"),
+            "dpi": dpi,
             "source": str(source),
             "exists": destination.exists(),
             "size_bytes": destination.stat().st_size if destination.exists() else 0,
@@ -96,20 +112,6 @@ def _copy_veusz_exports(
         outputs.append(destination)
         export_records.append(record)
     return outputs, export_records
-
-
-def _validate_export_records(
-    records: list[dict[str, Any]], *, requested: tuple[str, ...]
-) -> None:
-    received = tuple(str(record.get("format") or "") for record in records)
-    if Counter(received) == Counter(requested):
-        return
-    missing = list((Counter(requested) - Counter(received)).elements())
-    unexpected = list((Counter(received) - Counter(requested)).elements())
-    raise RuntimeError(
-        "Veusz export response does not match the requested format set: "
-        f"missing={missing or 'none'}, unexpected={unexpected or 'none'}."
-    )
 
 
 def _cleanup_worker_exports(panel_dir: Path) -> None:

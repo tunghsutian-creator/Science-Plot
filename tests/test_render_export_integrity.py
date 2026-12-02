@@ -17,15 +17,43 @@ def test_missing_worker_export_fails_closed(tmp_path: Path) -> None:
         render._copy_veusz_exports(
             {"exports": [{"format": "pdf", "path": str(tmp_path / "missing.pdf")}]},
             output_dir=tmp_path,
-            output_base="figure",
+            output_base="figure", requested=("pdf",),
         )
 
 
-def test_worker_export_set_must_match_request() -> None:
-    with pytest.raises(RuntimeError, match=r"missing=\['tiff_300'\]"):
-        render._validate_export_records(
-            [{"format": "pdf"}], requested=("pdf", "tiff_300")
-        )
+def test_worker_export_set_must_match_request(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from sciplot_core.render import panel_render
+
+    source = tmp_path / "sample.csv"
+    source.write_text("x,y\n0,1\n1,2\n", encoding="utf-8")
+    pdf, tiff = tmp_path / "rendered.pdf", tmp_path / "rendered.tiff"
+    pdf.write_bytes(b"pdf content")
+    tiff.write_bytes(b"tiff content")
+    pdf_record = {"format": "pdf", "path": str(pdf)}
+    tiff_record = {"format": "tiff_300", "path": str(tiff)}
+    empty = tmp_path / "empty.tiff"
+    empty.touch()
+    for index, (requested, exports, error) in enumerate([
+        (["pdf"], [pdf_record, tiff_record], r"unexpected=\['tiff_300'\]"),
+        (["pdf", "tiff_300"], [pdf_record], r"missing=\['tiff_300'\]"),
+        (["pdf"], [pdf_record, pdf_record], r"unexpected=\['pdf'\]"),
+        (["pdf", "tiff_300"], [pdf_record, {**tiff_record, "path": str(empty)}], "missing or empty"),
+    ]):
+        monkeypatch.setattr(panel_render, "_render_studio_exports", lambda *a, **k: {"exports": exports})
+        output = tmp_path / f"rejected_{index}"
+        with pytest.raises(RuntimeError, match=error):
+            render.render_to_dir(source, template="curve", output_dir=output, export_formats=requested)
+        assert not any(item.is_file() for item in output.iterdir())
+
+    monkeypatch.setattr(panel_render, "_render_studio_exports", lambda *a, **k: {
+        "exports": [pdf_record], "document": str(tmp_path / "document.vsz"),
+    })
+    output = tmp_path / "accepted"
+    result = render.render_to_dir(source, template="curve", output_dir=output, export_formats=["pdf"])
+    assert result["exports"][0]["format"] == "pdf"
+    assert {item.name: item.read_bytes() for item in output.iterdir() if item.is_file()} == {
+        "sample_curve.pdf": b"pdf content",
+    }
 
 
 def test_terminal_render_preserves_preexisting_files(
@@ -56,7 +84,7 @@ def test_terminal_render_preserves_preexisting_files(
     with pytest.raises(FileExistsError):
         render._copy_veusz_exports(
             {"exports": [{"format": "pdf", "path": str(source)}]},
-            output_dir=second, output_base="sample_curve",
+            output_dir=second, output_base="sample_curve", requested=("pdf",),
         )
     assert list(second.iterdir()) == [collision]
     assert collision.read_bytes() == b"previous figure"
