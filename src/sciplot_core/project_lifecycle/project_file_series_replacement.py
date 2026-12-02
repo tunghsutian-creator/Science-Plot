@@ -10,6 +10,7 @@ from sciplot_core.plot_engine.content_store import resolve_document_content
 from sciplot_core.plot_engine.managed_source_groups import source_groups
 from sciplot_core.plot_engine.managed_source_revision import source_value
 from sciplot_core.plot_engine.managed_sources import load_source_facts
+from sciplot_core.plot_engine.observed_peak_bindings import require_current_peak_sources
 from sciplot_core.plot_ir.figure_document import figure_spec
 from sciplot_core.plot_transforms import ordered_nodes
 from sciplot_core.semantic_sources.instrument_regions import InstrumentLayoutError, rheology_instrument_regions
@@ -151,6 +152,8 @@ def same_layout_source_change(document: dict[str, Any], source: dict[str, Any], 
     """Preserve selected region, physical columns, metadata and source-revision semantics."""
     source_id = source["source_id"]
     selection = source["table_selection"]
+    version = snapshot["file_sha256"]
+    require_current_peak_sources(document, [source], replacement_sha256=version)
     _require_same_instrument_interval(document, source, matches)
     confirmations = _rebind_literal_test(source, matches, {str(i): i for i in columns}, snapshot["file_sha256"])
     replacement = select_table(snapshot, selection, confirmations, read_path=read_path)
@@ -165,7 +168,6 @@ def same_layout_source_change(document: dict[str, Any], source: dict[str, Any], 
                               column_index=index)
     target = "source:" + source_id
     value = source_value(document, target)
-    version = snapshot["file_sha256"]
     if keep_locator and str(literal) == source["path"]:
         if version == source["sha256"]:
             raise EngineError("project_file_series_source_unchanged", "This is already the selected curve's original version.")

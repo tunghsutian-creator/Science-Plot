@@ -180,6 +180,9 @@ def prepare_source_revision(document: dict[str, Any], target: str, value: Any, *
     else:
         revised_path = path
     sha = after["sha256"]
+    from .observed_peak_bindings import require_current_peak_sources
+
+    require_current_peak_sources(document, sources, replacement_sha256=sha)
     if before["unit_context_bindings"]:
         from sciplot_core.foundation.json_hashing import canonical_json_sha256
 

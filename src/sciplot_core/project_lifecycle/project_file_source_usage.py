@@ -2,6 +2,7 @@
 from pathlib import Path
 from typing import Any
 
+from sciplot_core.plot_engine.observed_peak_bindings import peak_anchors_for_sources
 from sciplot_core.plot_ir.figure_document import figure_spec
 from sciplot_core.plot_transforms import ordered_nodes
 
@@ -24,7 +25,8 @@ def figure_source_usage(document: dict[str, Any], locator: Path, sha256: str) ->
             transforms.append({"output": node["output"], "kind": node["kind"],
                                "source_ids": sorted(selected.keys() & ancestors[node["output"]])})
     curves = []
-    for view in figure_spec(document)["views"]:
+    spec = figure_spec(document)
+    for view in spec["views"]:
         for layer in view["layers"]:
             mapping = science["mappings"].get(layer["id"])
             if mapping is None:
@@ -39,8 +41,10 @@ def figure_source_usage(document: dict[str, Any], locator: Path, sha256: str) ->
             if coordinates:
                 curves.append({"layer_id": layer["id"], "label": layer["label"], "role": layer["role"],
                                "coordinates": coordinates, "visible": layer.get("visible", True)})
+    anchors = peak_anchors_for_sources(spec["annotations"], selected.values())
     return {"plot_id": document["plot_id"], "revision_token": RevisionToken.of(document).to_payload(),
             "rule_id": science["provenance"]["managed"]["rule_id"], "curves": curves, "transforms": transforms,
+            **({"peak_anchors": anchors} if anchors else {}),
             "regions": [{"source_id": row["source_id"], "table_selection": row["table_selection"]}
                         for row in selected.values()]}
 
