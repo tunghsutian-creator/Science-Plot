@@ -243,8 +243,16 @@ def test_external_control_batch_keeps_one_focused_pass_and_defers_full_gate() ->
     assert plan["unowned_paths"] == []
     commands = [item["command"] for item in plan["checks"]]
     assert commands.count([sys.executable, "-m", "mypy"]) == 1
-    pytest_command = next(item for item in commands if "pytest" in item)
+    focused = [
+        item for item in commands
+        if item[:6] == [sys.executable, "-m", "pytest", "-q", "-m", "focused"]
+    ]
+    assert len(focused) == 1
+    pytest_command = next(check["command"] for check in plan["checks"]
+                          if check["check_id"] == "pytest_changed_owners")
+    assert focused[0] == pytest_command
     targets = pytest_command[6:]
+    assert set(TYPED_BEHAVIOR_PATHS.values()) <= set(targets)
     assert len(targets) == len(set(targets))
     assert "comprehensive" not in pytest_command
     assert plan["required_later"] == {
