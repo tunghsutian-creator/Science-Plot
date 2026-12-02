@@ -60,7 +60,8 @@ class ComposedProjectRepository(FileProjectRepository):
         existing = active.repositories.get(key)
         if existing is not None:
             return existing
-        selected = AttachedProjectRepository(attachment, new_sources=new_sources)
+        selected = AttachedProjectRepository(attachment, new_sources=new_sources,
+                                              logical_members=attachment.store.observation_only)
         active.repositories[key] = selected
         return selected
 

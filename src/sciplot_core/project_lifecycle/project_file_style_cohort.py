@@ -1,7 +1,7 @@
 """Review multiple exact scientific figures, then publish all presentation revisions once."""
 
 from collections.abc import Callable, Iterator
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, nullcontext
 from pathlib import Path
 import shutil
 from typing import TYPE_CHECKING, Any
@@ -23,6 +23,7 @@ from .context import digest
 from .contracts import RevisionToken
 from .errors import EngineError
 from .project_file import ProjectFileSaveUnconfirmed, ProjectFileSession
+from .project_file_metadata import _path as project_archive_path
 from .project_file_style_recipe import read_style_recipe
 from .project_file_summary import project_file_read_session, saved_project_file_entries, saved_project_file_figure
 from .style_cohort_contract import approval_digest, validate_request
@@ -92,6 +93,19 @@ def _pages(session: ProjectFileSession, snapshot: dict[str, Any], changed: list[
 def _guard(session: ProjectFileSession) -> None:
     if not session.matches_path(session.path, exact=True):
         raise EngineError(_CONFLICT, "The project changed during the style review; reopen it rather than applying old choices.")
+
+
+def _borrowed_plan(path: Path, mode: str, session: ProjectFileSession) -> ProjectFileSession:
+    invalid = EngineError(_CONFLICT, "Plan against the same open read-only project; reopen it rather than borrowing an obsolete selection.")
+    if mode != "plan" or not session.store.observation_only:
+        raise invalid
+    try:
+        same_file = project_archive_path(path) == session.path and session.matches_path(path)
+    except (OSError, ValueError) as exc:
+        raise invalid from exc
+    if not same_file:
+        raise invalid
+    return session
 
 
 def _review_scope(session: ProjectFileSession, request: dict[str, Any]) -> dict[str, Any]:
@@ -192,16 +206,19 @@ def _publish(session: ProjectFileSession, app: ProjectCommands, key: str, reques
 
 def _work(session: ProjectFileSession, service: "PlotService", request: dict[str, Any], app: ProjectCommands,
           key: str, preview_sink: PreviewSink | None) -> dict[str, Any]:
-    entries = saved_project_file_entries(session)
-    snapshot = session.store.observe_members(generation=session.opened_generation, projection=False).selected
-    donor = RevisionToken.from_payload(request["donor_revision"])
-    recipe = read_style_recipe(session, donor, selection=request.get("donor_selection"),
-                               saved_revision=request.get("saved_donor", False))
-    if recipe["fingerprint"] != request["recipe_sha256"]:
-        raise EngineError("project_file_style_cohort_recipe_changed", "Capture the exact selected donor recipe before preparing the targets.")
-    rows = [admit_member(session, service, entries, t, recipe, key) for t in request["targets"]]
-    changed = [member for member in rows if member.intent["edits"]]
-    pages, page_files = _pages(session, snapshot, changed)
+    # Checked finite reads only: never hold this proof over native review,
+    # staged adoption, publication or the final archive identity fence.
+    with session.store._validation_window():
+        entries = saved_project_file_entries(session, logical=True)
+        snapshot = session.store.observe_members(generation=session.opened_generation, projection=False).selected
+        donor = RevisionToken.from_payload(request["donor_revision"])
+        recipe = read_style_recipe(session, donor, entries=entries, logical=True,
+                                   selection=request.get("donor_selection"), saved_revision=request.get("saved_donor", False))
+        if recipe["fingerprint"] != request["recipe_sha256"]:
+            raise EngineError("project_file_style_cohort_recipe_changed", "Capture the exact selected donor recipe before preparing the targets.")
+        rows = [admit_member(session, service, entries, t, recipe, key) for t in request["targets"]]
+        changed = [member for member in rows if member.intent["edits"]]
+        pages, page_files = _pages(session, snapshot, changed)
     data = {"targets": [m.proposal for m in rows], "page_bindings": pages,
             "recipe_sha256": recipe["fingerprint"], "idempotency_key": request["idempotency_key"]}
     if request["mode"] == "apply":
@@ -233,14 +250,16 @@ def _work(session: ProjectFileSession, service: "PlotService", request: dict[str
 
 
 def project_file_style_cohort(path: Path, request: dict[str, Any], *,
-                              preview_sink: PreviewSink | None = None) -> dict[str, Any]:
+                              preview_sink: PreviewSink | None = None,
+                              plan_session: ProjectFileSession | None = None) -> dict[str, Any]:
     """Review or save a named cohort. A local sink stages images until plan success."""
     from sciplot_core.plot_engine.service import public_plot_service
 
     chosen = validate_request(request)
     key = "project-file-style-cohort:" + digest(chosen["idempotency_key"])
     mode = request["mode"]
-    with project_file_read_session(path, logical=mode == "preview") as session:
+    with (nullcontext(_borrowed_plan(path, mode, plan_session)) if plan_session is not None
+          else project_file_read_session(path, logical=mode in {"plan", "preview"})) as session:
         if session.project_id != chosen["expected_project_id"]:
             raise EngineError("project_file_identity_conflict", "Open the original project selected for this style cohort.")
         app = ProjectCommands(session.store)

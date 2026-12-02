@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from sciplot_core.plot_document import seal_document
+from sciplot_core.plot_document.requests import PatchRequest
 from sciplot_core.plot_engine.current import require_current
 from sciplot_core.plot_engine.current_unit_admission import prepare_current_update
 from sciplot_core.plot_engine.managed_state import resolved_ir
@@ -12,7 +13,7 @@ from sciplot_core.project_store.runtime import project_runtime
 
 from .archive_native_review import review_native_candidate, reviewed_comparison, without_review_locations
 from .attached_repository import AttachedProjectRepository
-from .context import digest, load_head, project_query, repository_scope, transaction_path
+from .context import digest, project_query, repository_scope, transaction_path
 from .contracts import RevisionToken
 from .errors import EngineError
 from .project_file import ProjectFileSession
@@ -31,17 +32,28 @@ class Member(NamedTuple):
     intent: dict[str, Any]
     before_ir: dict[str, Any] | None
     after_ir: dict[str, Any] | None
+    patch: PatchRequest | None
 
 
 def admit_member(session: ProjectFileSession, service: "PlotService", entries: list[dict[str, Any]],
                  target: dict[str, Any], recipe: dict[str, Any], key: str) -> Member:
     token = RevisionToken.from_payload(target["revision_token"])
-    owner, before = saved_project_file_figure(session, token.plot_id, exact_plot_id=True, entries=entries)
+    owner, head = saved_project_file_figure(session, token.plot_id, exact_plot_id=True, entries=entries,
+                                           logical=True, envelope=True)
+    before = head["document"]
     if RevisionToken.of(before) != token:
         raise EngineError("document_revision_conflict", "A selected style target is no longer at the reviewed revision.",
                           plot_id=token.plot_id)
+    with project_runtime(session.store), repository_scope(service.repository, capabilities=service.capabilities):
+        service.repository.select(owner.attachment)
+        return _prepare_member(owner, before, head["binding"], token, target, recipe, key, service)
+
+
+def _prepare_member(owner: AttachedProjectRepository, before: dict[str, Any], binding: dict[str, Any],
+                    token: RevisionToken, target: dict[str, Any], recipe: dict[str, Any], key: str,
+                    service: "PlotService") -> Member:
     root = owner.attachment.root
-    with project_runtime(session.store), repository_scope(service.repository, capabilities=service.capabilities), project_query(root):
+    with project_query(root):
         if (pending := owner.active(root)) and pending["phase"] not in {"complete", "rejected"}:
             raise EngineError("document_transaction_pending", "Finish the pending edit before applying group styles.",
                               plot_id=token.plot_id)
@@ -52,6 +64,7 @@ def admit_member(session: ProjectFileSession, service: "PlotService", entries: l
         intent = {"mode": "apply", "plot_id": token.plot_id, "base_revision": token.revision,
                   "idempotency_key": "style-cohort:" + digest([key, token.plot_id]), "edits": edits}
         visible_changes = []
+        patch = None
         if edits:
             patch, typed = compile_intent(before, intent)
             visible_changes = [{**edit, "before": proof["before"]}
@@ -59,7 +72,7 @@ def admit_member(session: ProjectFileSession, service: "PlotService", entries: l
             updated, changes, _, scientific = prepare_current_update(root, before, patch)
             if not changes or scientific or updated["scientific_hash"] != token.scientific_hash:
                 raise EngineError("project_file_style_cohort_science", "The style candidate must change only the intended presentation.")
-            require_current(service.backend, load_head(root)["binding"], input_document=before)
+            require_current(service.backend, binding, input_document=before)
             after = seal_document({**updated, "revision": token.revision + 1})
             before_ir, after_ir = resolved_ir(root, before), resolved_ir(root, after)
         else:
@@ -67,7 +80,7 @@ def admit_member(session: ProjectFileSession, service: "PlotService", entries: l
     return Member(owner, {"plot_id": token.plot_id, "old_revision": token.to_payload(),
                           "new_revision": RevisionToken.of(after).to_payload(),
                           "matched": matching["matches"], "unmatched": matching["skipped"], "changes": visible_changes},
-                  intent, before_ir, after_ir)
+                  intent, before_ir, after_ir, patch)
 
 
 def native_images(member: Member, compiler: "ManagedVeuszCompiler", retained: Path) -> tuple[dict[str, Any], dict[str, Any]]:

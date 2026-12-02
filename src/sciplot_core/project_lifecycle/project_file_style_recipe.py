@@ -83,9 +83,11 @@ def _checked_recipe(recipe: dict[str, Any]) -> None:
 
 
 def read_style_recipe(session: ProjectFileSession, expected_revision: RevisionToken, *,
-                      selection: list[dict[str, str]] | None = None, saved_revision: bool = False) -> dict[str, Any]:
+                      selection: list[dict[str, str]] | None = None, saved_revision: bool = False,
+                      entries: list[dict[str, Any]] | None = None, logical: bool = False) -> dict[str, Any]:
     """Use the caller's verified archive snapshot. Historical selection is explicit."""
-    owner, document = saved_project_file_figure(session, expected_revision.plot_id, exact_plot_id=True)
+    owner, document = saved_project_file_figure(session, expected_revision.plot_id, exact_plot_id=True,
+                                               entries=entries, logical=logical)
     if saved_revision and expected_revision.revision < document["revision"]:
         root = owner.attachment.root
         try:
@@ -121,11 +123,12 @@ def capture_style_recipe(path: Path, *, expected_project_id: str, expected_revis
                          selection: list[dict[str, str]] | None = None,
                          saved_revision: bool = False) -> dict[str, Any]:
     """Return the path-independent recipe; never create a sidecar or edit an archive."""
-    with project_file_read_session(path) as session:
+    with project_file_read_session(path, logical=True) as session:
         if session.project_id != expected_project_id:
             raise EngineError("project_file_identity_conflict", "The selected path does not contain the expected project.",
                               action="project.open")
-        recipe = read_style_recipe(session, expected_revision, selection=selection, saved_revision=saved_revision)
+        with session.store._validation_window():
+            recipe = read_style_recipe(session, expected_revision, selection=selection, saved_revision=saved_revision, logical=True)
         if not session.matches_path(path, exact=True):
             raise EngineError("style_recipe_revision_conflict", "The project changed while reading the donor; open it again.",
                               action="project.open")
