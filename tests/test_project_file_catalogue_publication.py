@@ -260,3 +260,98 @@ def test_catalogue_publication_uses_exact_order_and_same_native_paper_receipt(tm
     finally:
         w.close()
         QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+
+
+@pytest.mark.comprehensive
+def test_catalogue_flexural_review_lists_sealed_plotted_and_opt_in_original_files(tmp_path, monkeypatch):
+    from PyQt6 import QtCore, QtTest, QtWidgets
+    from test_project_file_flexural_editor import _curated
+    from test_project_file_source_editor import _run
+
+    from sciplot_core.plot_editor import PlotEditor
+    from sciplot_core.plot_editor_catalog import CatalogDialog
+    from sciplot_core.plot_editor_paper import CataloguePublication
+    from sciplot_core.task_papers import inspect_paper
+
+    raw = _curated(tmp_path)
+    archive = tmp_path / "Curated.sciplot"
+    task, confirmation = tmp_path / "source review", tmp_path / "confirm.json"
+    review, _ = _run("task", "create", raw, "--rule", "flexural_curve", "--project-file", archive, "--task-dir", task, "--full")
+    confirmation.write_text(json.dumps({"expected_question_id": review["question"]["question_id"], "confirm_plan": True}))
+    done, _ = _run("task", "resume", task, "--response", confirmation, "--full")
+    assert done["status"] == "complete"
+    raw.rename(tmp_path / "offline original sheets")
+    archive = archive.rename(tmp_path / "Moved flexural.sciplot")
+    archive_sha = sha256(archive.read_bytes()).hexdigest()
+    figures = done["result"]["figures"]
+    state = tmp_path / "application state"
+    output = tmp_path / "selected publication"
+    monkeypatch.setattr("platformdirs.user_state_path", lambda _name: state)
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", lambda *_a, **_k: (str(output), ""))
+
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    editor = PlotEditor(archive, socket_path=None, timeout=75)
+    editor.show()
+    [open_catalogue] = [button for button in editor.findChildren(QtWidgets.QPushButton)
+                        if button.text() == "管理项目图目录…"]
+    receipt_path, predicted, errors = [], [], []
+
+    def click(widget):
+        QtTest.QTest.mouseClick(widget, QtCore.Qt.MouseButton.LeftButton)
+
+    def guard(action):
+        dialog = app.activeModalWidget()
+        try:
+            action(dialog)
+        except Exception as error:
+            errors.append(error)
+            if dialog is not None:
+                dialog.reject()
+
+    def act(dialog):
+        assert isinstance(dialog, CataloguePublication)
+        for index, expected in enumerate(figures):
+            assert expected["plot_id"] in dialog.options.item(index, 0).toolTip()
+            assert not any(box.isChecked() for box in dialog.checks[index].values())
+            for format in ("pdf", "plotted_csv", "source_data"):
+                box = dialog.checks[index][format]
+                assert box.isEnabled()
+                box.setFocus()
+                QtTest.QTest.keyClick(box, QtCore.Qt.Key.Key_Space)
+        click(dialog.checks[0]["editable_vsz"])
+        click(dialog.choose)
+        assert not output.exists() and not state.exists()
+        assert dialog.publish.isEnabled(), dialog.status.text()
+        predicted.extend(line.strip() for line in dialog.manifest.toPlainText().splitlines() if line.startswith("  "))
+        click(dialog.publish)
+        assert "已出版 2 张图" in dialog.status.text(), dialog.status.text()
+        receipt_path.append(Path(dialog.manifest.toPlainText().split("共同回执：", 1)[1]))
+        click(dialog.cancel)
+
+    def select(dialog):
+        assert isinstance(dialog, CatalogDialog)
+        dialog.figures.selectAll()
+        assert dialog.selected_plot_ids() == [row["plot_id"] for row in figures]
+        QtCore.QTimer.singleShot(0, lambda: guard(act))
+        click(dialog.publish)
+        dialog.reject()
+
+    try:
+        QtCore.QTimer.singleShot(0, lambda: guard(select))
+        click(open_catalogue)
+        assert not errors, errors
+        receipt = inspect_paper(receipt_path[0])
+        assert receipt["ready_to_use"]
+        assert {path.name for path in output.iterdir()} == set(predicted)
+        assert [record["relative_path"] for item in receipt["result"]["items"] for record in item["exports"]] == predicted
+        assert len(list(output.glob("*.vsz"))) == 1 and not list(output.glob("*.tiff"))
+        for item in receipt["result"]["items"]:
+            pdf = next(record for record in item["exports"] if record["format"] == "pdf")
+            original = next(record for record in item["exports"] if record["format"] == "source_data")
+            text = Path(original["path"]).read_text()
+            assert "DO_NOT_EXPORT_R16" not in text and "Yield strength" not in text
+            assert raw.as_posix() not in text and pdf["sha256"] in text
+        assert sha256(archive.read_bytes()).hexdigest() == archive_sha
+    finally:
+        editor.close()
+        QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
