@@ -102,6 +102,7 @@ DOCUMENTATION_OWNER = ChangedOwner(
             "skill/references/performance-selection.md",
             "skill/references/source-append.md",
             "skill/references/saved-work-continuation.md",
+            "skill/references/portable-stress-relaxation.md",
             "skill/references/paper-figures.md",
             "skill/references/managed-delivery.md",
             "skill/references/panel-assembly.md",

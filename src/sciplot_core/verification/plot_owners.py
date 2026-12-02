@@ -114,6 +114,7 @@ PLOT_TEST_PATHS = (
     "tests/test_plot_protocol_native.py",
     "tests/test_plot_creation.py",
     "tests/test_project_file_append.py",
+    "tests/test_project_file_relaxation.py",
     "tests/test_project_file_intent.py",
     "tests/test_project_file_summary.py",
     "tests/test_project_file_source_correction.py",
