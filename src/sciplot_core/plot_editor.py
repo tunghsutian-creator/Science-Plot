@@ -11,7 +11,7 @@ from PyQt6 import QtCore, QtGui, QtWidgets
 
 from sciplot_core.archive_plot_view import archive_plot_view, editor_target_path
 from sciplot_core.plot_editor_dialogs import (
-    approve_edit, archive_export_actions, build_plot_editor_controls, confirm_archive_save,
+    approve_edit, archive_export_actions, archive_history_action, build_plot_editor_controls, confirm_archive_save,
     confirm_native_preview, editor_tick_text, editor_ticks_value, update_archive_figure_choices,
 )
 from sciplot_core.plot_editor_native_view import open_plot_view
@@ -71,6 +71,8 @@ class PlotEditor(QtWidgets.QMainWindow):
                 archive_export_actions(self, plot, self.status, lambda: self.summary, service=service)
                 if service is not None else (None, None, None))
             if service is not None:
+                archive_history_action(self, plot, self.status, lambda: self.summary if self.archive_request is None else {},
+                                       service=service, save=self._save_archive)
                 self.destroyed.connect(service.close)
                 self.pages_button = paper_pages_button(self, plot, lambda: self.archive_project_id, self.refresh_on_reopen)
                 self.body_layout.addWidget(self.pages_button)
@@ -362,7 +364,7 @@ class PlotEditor(QtWidgets.QMainWindow):
         """Close the draft only after a save or handoff to receipt recovery."""
         assert self._archive_service is not None
         try:
-            receipt = self._archive_service.intent(self.plot, pending)
+            receipt = (self._archive_service.rollback if "expected_target_revision" in pending else self._archive_service.intent)(self.plot, pending)
         except EngineError as exc:
             if exc.reason_code == "project_file_save_unconfirmed":
                 self._show_archive_unconfirmed(pending)

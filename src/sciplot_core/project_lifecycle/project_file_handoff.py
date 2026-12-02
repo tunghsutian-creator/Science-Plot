@@ -47,7 +47,8 @@ def _has_deferred_export(owner: AttachedProjectRepository, root: Path) -> bool:
         command = saved_command(tx)
         if command is None or transaction_path(root, command.idempotency_key) != journal:
             return False
-        if command.kind != "intent" and not is_archive_series_command(command):
+        restore = command.kind == "rollback" and command.original_payload.get("mode") == "apply"
+        if command.kind != "intent" and not (restore or is_archive_series_command(command)):
             return False
         fallback_ir = owner.read(path)["export"].get("ir_hash")
         if not isinstance(fallback_ir, str):

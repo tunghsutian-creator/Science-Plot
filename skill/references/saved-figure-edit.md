@@ -108,8 +108,26 @@ science/specification or object membership is not eligible for this shortcut.
 same request or use `plot export PLOT --json`, never create another edit to retry
 an export. Failed unapplied previews may advertise a bound discard request before
 correcting the intent. Unknown or uncertain applied work cannot be discarded.
-`plot rollback` appends a revision using target_revision/base_revision and a new
-idempotency key. Full diagnostics/history stay at returned local references.
+For directory-backed figures, `plot rollback` appends a revision using
+target_revision/base_revision and a new idempotency key. Full diagnostics/history
+stay at returned local references.
+
+For a standalone `.sciplot`, pass `{"mode":"history","plot_id":"..."}` to
+`plot rollback PROJECT.sciplot --request REQUEST.json --json`. History is
+read-only. It returns the current exact token, older tokens, and whether each
+revision still has the same scientific data. For another page of history, use
+the returned `next_before_revision` as `before_revision`.
+
+To compare a candidate, request `mode: "plan"` with `plot_id`,
+`base_revision`, `target_revision`, a new `idempotency_key`,
+`expected_project_id`, `expected_revision` (the current token), and
+`expected_target_revision` (the historical token). Check the native PNG preview
+and the changes. Send only the returned `apply_request`, unchanged, after
+approving the result. It saves a new presentation revision, not a scientific
+rollback or a history truncation. Cancellation and an unchanged presentation
+do not write the archive. If the reply is lost after saving, verify the stored
+key with `plot resume` rather than resubmitting or touching the source data.
+The desktop's **历史 → 查看历史 / 恢复样式…** uses the same review and save.
 
 Already-admitted native figures and explicitly supported native suites can retain
 `legacy_shadow` coverage; the label is not permission to start new edits on an

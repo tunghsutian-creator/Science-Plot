@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from base64 import b64decode
 from collections.abc import Callable
 from hashlib import sha256
 from pathlib import Path
@@ -13,7 +14,7 @@ from PyQt6 import QtCore, QtGui, QtWidgets
 from sciplot_core.archive_plot_view import export_archive_figure
 from sciplot_core.plot_engine.contracts import archive_intent_lookup_request
 from sciplot_core.plot_engine.service import PlotService
-from sciplot_core.plot_editor_presentation import EDIT_LABELS, edit_value_text, parse_major_ticks
+from sciplot_core.plot_editor_presentation import EDIT_LABELS, edit_value_text, editor_intent_address, parse_major_ticks
 from sciplot_core.plot_engine.typed_intent import LINE_COLOR
 from sciplot_core.project_lifecycle.contracts import RevisionToken
 from sciplot_core.project_lifecycle.errors import EngineError
@@ -291,3 +292,69 @@ def editor_ticks_value(text: str, status: QtWidgets.QLabel, *,
     except ValueError:
         status.setText("主刻度须为逗号分隔的有限数字，例如 0, 5, 10。")
         return None
+
+
+def archive_history_action(window: QtWidgets.QMainWindow, plot: Path, status: QtWidgets.QLabel,
+                           current: Callable[[], dict[str, Any]], *, service: PlotService,
+                           save: Callable[[dict[str, Any]], bool]) -> None:
+    """Review one old presentation of the current data; use the same save controls."""
+    def open_history() -> None:
+        selected = current()
+        if "revision_token" not in selected:
+            status.setText("请选择当前可编辑的图，并先处理未确认的保存。")
+            return
+        base = selected["revision_token"].to_payload()
+        query = {"mode": "history", "plot_id": selected["plot_id"], "expected_project_id": selected["project_id"]}
+        try:
+            while True:
+                history = service.rollback(plot, query)
+                if history["revision_token"] != base:
+                    raise ValueError("图已更新，请读取最新版本后核对历史。")
+                rows = history["history"]
+                if not rows:
+                    status.setText("此图没有更早的已提交版本。")
+                    return
+                labels = [f"r{row['revision_token']['revision']} · " + (
+                    "科研内容不同，不可恢复样式" if not row["same_science"] else
+                    "样式与当前相同" if row["same_presentation"] else "数据相同，可核对旧样式") for row in rows]
+                more = history["next_before_revision"]
+                if more is not None:
+                    labels.append("查看更多历史…")
+                chosen, accepted = QtWidgets.QInputDialog.getItem(
+                    window, "图形历史", "选择要核对的版本", labels, editable=False)
+                if not accepted:
+                    return
+                idx = labels.index(chosen)
+                if idx == len(rows):
+                    query["before_revision"] = more
+                    continue
+                row = rows[idx]
+                break
+            if not row["restorable"]:
+                status.setText("所选版本不能恢复样式。" if not row["same_science"] else "该版本的样式已是当前样式。")
+                return
+            target = row["revision_token"]
+            plan = service.rollback(plot, {**editor_intent_address(selected), "mode": "plan",
+                "expected_project_id": selected["project_id"], "expected_revision": base,
+                "expected_target_revision": target, "target_revision": target["revision"]})
+            if plan["status"] == "no_change":
+                status.setText("该版本的样式已是当前样式。")
+                return
+            sealed = plan["preview"]
+            data = b64decode(sealed["base64"], validate=True)
+            preview = QtGui.QPixmap()
+            if sha256(data).hexdigest() != sealed["sha256"] or not preview.loadFromData(data):
+                raise ValueError("原生预览校验失败。")
+            differences = plan["changes"]
+            changes = [f"{item['target']} · {item['property']}：{str(item['before'])[:80]} → {str(item['after'])[:80]}"
+                       for item in differences[:8]]
+            if len(differences) > 8:
+                changes.append(f"共 {len(differences)} 项样式差异，请核对完整预览。")
+            detail = "\n".join([f"恢复 r{target['revision']} 的样式，并保存为新修订。当前科研内容不变。", *changes])
+            if confirm(window, "核对恢复样式", detail, preview=preview):
+                save(plan["apply_request"])
+        except (OSError, ValueError, RuntimeError, KeyError) as exc:
+            status.setText(f"未恢复样式：{exc}")
+
+    action = window.menuBar().addMenu("历史").addAction("查看历史 / 恢复样式…")
+    action.triggered.connect(open_history)

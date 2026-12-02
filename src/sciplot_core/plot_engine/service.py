@@ -209,6 +209,10 @@ class PlotService(ProjectApplication):
         return super().intent(plot, request)
 
     def rollback(self, plot: Path, request: dict[str, Any]) -> dict[str, Any]:
+        if is_standalone_project(plot) and "mode" in request:
+            from sciplot_core.project_lifecycle.project_file_rollback import project_file_rollback
+
+            return project_file_rollback(self, plot, request)
         _require_directory_plot(plot, "rollback")
         self.require_editable(plot)
         return super().rollback(plot, request)

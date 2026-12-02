@@ -3,6 +3,7 @@
 from copy import deepcopy
 from pathlib import Path
 from .context import exists
+from .contracts import RevisionToken
 from typing import Any
 
 from sciplot_core.plot_document import seal_document
@@ -37,7 +38,29 @@ def presentation_diff(before: dict[str, Any], after: dict[str, Any]) -> list[dic
     return differences
 
 
-def rollback_managed(root: Path, request: dict[str, Any], backend: PlotBackend) -> dict[str, Any]:
+def presentation_restore(root: Path, current: dict[str, Any], target_revision: int, *,
+                         expected_target: dict[str, Any] | None = None) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Build a complete presentation candidate from the committed, same-science figure."""
+    target = load_revision(root, target_revision)["document"]
+    verify_document_content(root, target)
+    if expected_target is not None and RevisionToken.of(target).to_payload() != expected_target:
+        raise EngineError("document_rollback_target", "The exact historical revision changed; reopen its history.")
+    if (not is_managed(target) or target["plot_id"] != current["plot_id"]
+            or target["revision"] != target_revision):
+        raise EngineError("document_rollback_target", "The target revision does not identify this managed plot history.")
+    if current["scientific_hash"] != target["scientific_hash"]:
+        raise EngineError("document_scientific_rollback_unsupported", "Scientific history needs its explicit executor.")
+    candidate = deepcopy(current)
+    candidate["presentation"] = deepcopy(target["presentation"])
+    differences = presentation_diff(current["presentation"], candidate["presentation"])
+    if differences:
+        candidate["revision"] += 1
+    candidate = seal_document(candidate)
+    return candidate, differences
+
+
+def rollback_managed(root: Path, request: dict[str, Any], backend: PlotBackend, *,
+                     approved_review: dict[str, Any] | None = None) -> dict[str, Any]:
     """Caller holds the plot lease; retries retain their original frozen target."""
     saved = transaction_path(root, request["idempotency_key"])
     if exists(saved):
@@ -67,19 +90,8 @@ def rollback_managed(root: Path, request: dict[str, Any], backend: PlotBackend) 
         raise EngineError("document_transaction_pending", "Finish the existing transaction before rollback.")
     require_inputs(current)
     require_current(backend, head["binding"])
-    target = load_revision(root, request["target_revision"])["document"]
-    verify_document_content(root, target)
-    if (not is_managed(target) or target["plot_id"] != current["plot_id"]
-            or target["revision"] != request["target_revision"]):
-        raise EngineError("document_rollback_target", "The target revision does not identify this managed plot history.")
-    if current["scientific_hash"] != target["scientific_hash"]:
-        raise EngineError("document_scientific_rollback_unsupported", "Scientific history needs its explicit executor.")
-    candidate = deepcopy(current)
-    candidate["presentation"] = deepcopy(target["presentation"])
-    differences = presentation_diff(current["presentation"], candidate["presentation"])
-    if differences:
-        candidate["revision"] += 1
-    candidate = seal_document(candidate)
+    candidate, differences = presentation_restore(root, current, request["target_revision"],
+                                                  expected_target=request.get("expected_target_revision"))
     # Compilation validates every represented domain before transaction allocation.
     # It uses frozen CAS data and never invokes scientific preparation or transforms.
     resolved_ir(root, candidate)
@@ -89,5 +101,9 @@ def rollback_managed(root: Path, request: dict[str, Any], backend: PlotBackend) 
           "request_hash": digest(request), "rollback_request": deepcopy(request),
           "before": current, "document": candidate, "binding": head["binding"],
           "diff": differences, "risk": "review", "phase": "planned"}
+    if approved_review is not None:
+        if not differences:
+            raise EngineError("document_rollback_no_change", "This revision already has the requested presentation.")
+        tx.update(comparison_selection=approved_review, export_deferred=True)
     reserve(root, tx)
     return advance(root, tx, backend)

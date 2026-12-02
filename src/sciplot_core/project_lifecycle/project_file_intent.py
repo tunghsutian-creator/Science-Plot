@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 
 def _published_intent(
     owner: AttachedProjectRepository, request: dict[str, Any], *, lookup_only: bool = False,
-    expected_revision: RevisionToken | None = None,
+    expected_revision: RevisionToken | None = None, kind: str = "intent",
 ) -> dict[str, Any] | None:
     """Validate the original command against the archive journal without re-running it."""
     root = owner.attachment.root
@@ -42,7 +42,8 @@ def _published_intent(
             return None
         tx = owner.read(journal)
         command = saved_command(tx)
-        original = command.original_payload if command is not None and command.kind == "intent" else {}
+        owned_kinds = {"intent", "rollback"} if lookup_only else {kind}
+        original = command.original_payload if command is not None and command.kind in owned_kinds else {}
         if not original or (not lookup_only and original != request):
             raise EngineError("document_idempotency_conflict", "This key identifies another original command.",
                               action="use_original_request")
@@ -213,22 +214,27 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
             raise EngineError("project_file_edit_not_saved", "The edit could not complete; no file was replaced.",
                               action="inspect_project_file", **locator) from exc
 
-        document = edited["document"]
-        try:
-            session.save(expected_generation=generation)
-        except ProjectFileSaveUnconfirmed as exc:
-            raise EngineError("project_file_save_unconfirmed",
-                              "The project file may contain this edit. Check the saved key before repeating it.",
-                              action="plot.resume", revision=document["revision"], **locator,
-                              next_step={"action": "plot.resume", "plot": locator["project_file"],
-                                         "request": archive_intent_lookup_request({
-                                             **request, "expected_project_id": session.project_id,
-                                             "expected_revision": current_revision.to_payload(),
-                                         })}) from exc
-        except (ProjectConflict, WriterLeaseBusy, WriterLeaseChanged) as exc:
-            raise EngineError("project_file_save_conflict", "The current project file was not replaced by this edit.",
-                              action="inspect_project_file", **locator) from exc
-        except (OSError, ValueError) as exc:
-            raise EngineError("project_file_save_failed", "The edit was not saved; no file was replaced.",
-                              action="retry_same_request", **locator) from exc
-        return _receipt("saved", locator, document, current_revision=document["revision"], saved=True)
+        return publish_archive_edit(session, generation, edited["document"], locator, request, current_revision)
+
+
+def publish_archive_edit(session: ProjectFileSession, generation: str, document: dict[str, Any],
+                         locator: dict[str, Any], request: dict[str, Any], current_revision: RevisionToken) -> dict[str, Any]:
+    """Publish a completed private edit once and describe safe recovery on failure."""
+    try:
+        session.save(expected_generation=generation)
+    except ProjectFileSaveUnconfirmed as exc:
+        raise EngineError("project_file_save_unconfirmed",
+                          "The project file may contain this edit. Check the saved key before repeating it.",
+                          action="plot.resume", revision=document["revision"], **locator,
+                          next_step={"action": "plot.resume", "plot": locator["project_file"],
+                                     "request": archive_intent_lookup_request({
+                                         **request, "expected_project_id": session.project_id,
+                                         "expected_revision": current_revision.to_payload(),
+                                     })}) from exc
+    except (ProjectConflict, WriterLeaseBusy, WriterLeaseChanged) as exc:
+        raise EngineError("project_file_save_conflict", "The current project file was not replaced by this edit.",
+                          action="inspect_project_file", **locator) from exc
+    except (OSError, ValueError) as exc:
+        raise EngineError("project_file_save_failed", "The edit was not saved; no file was replaced.",
+                          action="retry_same_request", **locator) from exc
+    return _receipt("saved", locator, document, current_revision=document["revision"], saved=True)
