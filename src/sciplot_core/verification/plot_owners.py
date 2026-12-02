@@ -128,6 +128,7 @@ PLOT_TEST_PATHS = (
     "tests/test_project_file_frequency_trace.py",
     "tests/test_project_file_dma_trace_delivery.py",
     "tests/test_ftir_stack_style_native.py",
+    "tests/test_project_file_ftir_stack_delivery.py",
     "tests/test_project_file_logical_queries.py",
     "tests/test_project_file_flexural_source_data.py",
     "tests/test_flexural_native_archive.py",
