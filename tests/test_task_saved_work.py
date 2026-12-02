@@ -1128,19 +1128,21 @@ def test_standalone_saved_work_finds_bound_source_without_selecting_unrelated_fi
         assert observed == [(saved, True)]
 
         source_bytes = moved_source.read_bytes()
+        racing_source = tmp_path / "same data before race.csv"
+        racing_source.write_bytes(source_bytes)
         real_evidence = direct.project_file_continuation_evidence
 
         def replace_source(*args, **kwargs):
             receipt = real_evidence(*args, **kwargs)
-            moved_source.write_bytes(source_bytes + b"\nchanged after selected archive observation")
+            racing_source.write_bytes(source_bytes + b"\nchanged after selected archive observation")
             return receipt
 
         checks.setattr(direct, "project_file_continuation_evidence", replace_source)
         try:
-            changed = work.continue_saved_work(moved_source, search_roots=[projects], target=saved)
+            changed = work.continue_saved_work(racing_source, search_roots=[projects], target=saved)
             assert changed["reason_code"] == "source_changed_during_continuation" and "current" not in changed
         finally:
-            moved_source.write_bytes(source_bytes)
+            racing_source.unlink()
         assert observed == [(saved, True), (saved, True)]
     outside.unlink()
     alias.unlink()
