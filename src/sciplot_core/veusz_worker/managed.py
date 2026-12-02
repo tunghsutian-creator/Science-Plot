@@ -52,6 +52,33 @@ def fresh_document(ir: dict[str, Any]) -> Iterator[Any]:
             app.quit()
 
 
+@contextmanager
+def _audited_candidate(ir: dict[str, Any], candidate: Path) -> Iterator[tuple[Any, dict[str, Any], str]]:
+    """Audit the serialized native candidate, not the reference used to create it."""
+    with fresh_document(ir) as expected:
+        # Snapshot the IR-derived state before Save, so any mutation during
+        # serialization cannot also rewrite the reference used for audit.
+        reference = native_state(expected)
+        import_module("veusz.document").CommandInterface(expected).Save(str(candidate))
+    audited_hash = file_sha256(candidate)
+    with loaded_native_document(candidate, exact_scalar_grid=True) as loaded:
+        result = _inspect_loaded(ir, candidate, reference, loaded, audited_hash)
+        if result["status"] != "unchanged" or result["scientific_audit"]["status"] != "passed":
+            raise ValueError(f"Saved managed artifact failed native fidelity: {result}")
+        if result.get("publication_qa", {}).get("status", "passed") != "passed":
+            from sciplot_core.plot_document import DocumentError
+            error = DocumentError("publication_qa_failed", "Managed Figure publication QA failed: native text exceeds its resolved layout bounds.",
+                                  issues=result["publication_qa"].get("hard", []))
+            error.repair = {"action": "correct_layout", "issues": error.issues,
+                            "publication_qa": result["publication_qa"], "native_stage": "publication_qa",
+                            "save_completed": True, "scientific_audit_status": result["scientific_audit"]["status"],
+                            "preview_rendered": False, "canonical_document_published": False}
+            raise error
+        if file_sha256(candidate) != audited_hash:
+            raise ValueError("Managed native document changed after its compilation audit.")
+        yield loaded, result, audited_hash
+
+
 def compile_plot_ir(ir_path: Path, document: Path, preview: Path) -> dict[str, Any]:
     if document.resolve() == preview.resolve():
         raise ValueError("A compile preview cannot overwrite its native document.")
@@ -66,28 +93,7 @@ def compile_plot_ir(ir_path: Path, document: Path, preview: Path) -> dict[str, A
     with TemporaryDirectory(prefix=".sciplot-compile-", dir=document.parent) as staging:
         candidate = Path(staging) / "document.vsz"
         candidate_preview = Path(staging) / "preview.png"
-        with fresh_document(ir) as expected:
-            # Snapshot the IR-derived state before Save, so any mutation during
-            # serialization cannot also rewrite the reference used for audit.
-            reference = native_state(expected)
-            import_module("veusz.document").CommandInterface(expected).Save(str(candidate))
-        audited_hash = file_sha256(candidate)
-        with loaded_native_document(candidate, exact_scalar_grid=True) as loaded:
-            result = _inspect_loaded(ir, candidate, reference, loaded, audited_hash)
-            if result["status"] != "unchanged" or result["scientific_audit"]["status"] != "passed":
-                raise ValueError(f"Saved managed artifact failed native fidelity: {result}")
-            if result.get("publication_qa", {}).get("status", "passed") != "passed":
-                from sciplot_core.plot_document import DocumentError
-
-                error = DocumentError("publication_qa_failed", "Managed Figure publication QA failed: native text exceeds its resolved layout bounds.",
-                                      issues=result["publication_qa"].get("hard", []))
-                error.repair = {"action": "correct_layout", "issues": error.issues,
-                                "publication_qa": result["publication_qa"], "native_stage": "publication_qa",
-                                "save_completed": True, "scientific_audit_status": result["scientific_audit"]["status"],
-                                "preview_rendered": False, "canonical_document_published": False}
-                raise error
-            if file_sha256(candidate) != audited_hash:
-                raise ValueError("Managed native document changed after its compilation audit.")
+        with _audited_candidate(ir, candidate) as (loaded, result, audited_hash):
             image = _preview(loaded, candidate_preview)
         if file_sha256(candidate) != audited_hash:
             raise ValueError("Managed native document changed between its compilation audit and preview.")
@@ -108,6 +114,34 @@ def compile_plot_ir(ir_path: Path, document: Path, preview: Path) -> dict[str, A
             "ir_hash": ir["ir_hash"], "scientific_hash": ir["scientific_hash"],
             "native_state_hash": result["expected_native_state_hash"], "scientific_audit": result["scientific_audit"],
             "preview": image, **({"publication_qa": result["publication_qa"]} if "publication_qa" in result else {})}
+
+
+def render_panel_pdf(ir_path: Path, destination: Path) -> dict[str, Any]:
+    """Publish the PDF of one newly generated private, audited native panel."""
+    from sciplot_core.studio_core.native_export_adapter import paint_native_format
+
+    if destination.suffix.lower() != ".pdf" or destination.exists() or destination.is_symlink():
+        raise ValueError("A generated panel requires a new exact PDF path.")
+    ir, ir_sha256 = _read_ir(ir_path)
+    if ir["schema_version"] != 2:
+        raise ValueError("Private PDF-only panels require a Managed Figure with native layout QA.")
+    with TemporaryDirectory(prefix=".sciplot-panel-", dir=destination.parent) as staging:
+        candidate = Path(staging) / "document.vsz"
+        pdf = Path(staging) / "panel.pdf"
+        with _audited_candidate(ir, candidate) as (loaded, result, audited_hash):
+            paint_native_format(import_module("veusz.document").CommandInterface(loaded), "pdf", pdf)
+        if file_sha256(candidate) != audited_hash or file_sha256(ir_path) != ir_sha256:
+            raise ValueError("The generated panel's audited document or IR changed during PDF export.")
+        sha = file_sha256(pdf)
+        # Final page publication owns user-visible installation. This stage
+        # still never overwrites an existing candidate or returns partial bytes.
+        os.link(pdf, destination)
+        if file_sha256(destination) != sha:
+            raise ValueError("The generated panel PDF changed during publication.")
+    return {"kind": "sciplot_generated_panel_pdf", "pdf": str(destination), "pdf_sha256": sha,
+            "ir_hash": ir["ir_hash"], "scientific_hash": ir["scientific_hash"],
+            "native_state_hash": result["expected_native_state_hash"], "scientific_audit": result["scientific_audit"],
+            "publication_qa": result["publication_qa"]}
 
 
 def inspect_plot_ir(ir_path: Path, document: Path, *, preview: Path | None = None) -> dict[str, Any]:

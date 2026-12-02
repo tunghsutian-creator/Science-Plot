@@ -68,6 +68,19 @@ def _count_veusz_series(document_path: Path) -> int:
     return max(count - text.count("Add('xy', name='category_axis_label_provider'"), 0)
 
 
+def paint_native_format(interface: Any, fmt: str, destination: Path) -> None:
+    """Paint the ordinary export format from an already loaded native document."""
+    _, dpi = export_suffix(fmt)
+    kwargs: dict[str, Any] = {"page": [0]}
+    if dpi is not None:
+        kwargs["dpi"] = dpi
+    if fmt == "pdf":
+        kwargs["pdfdpi"] = 72
+    interface.Export(str(destination), **kwargs)
+    if not destination.is_file() or destination.stat().st_size <= 0:
+        raise RuntimeError(f"Veusz did not create a non-empty {fmt} export.")
+
+
 def export_studio_document(
     document_path: Path,
     *,
@@ -163,24 +176,12 @@ def _export_studio_document(
                 interface = CommandInterface(doc)
                 export_dir.mkdir(parents=True, exist_ok=True)
                 for fmt in normalized_formats:
-                    suffix, dpi = export_suffix(fmt)
+                    suffix, _ = export_suffix(fmt)
                     output_path = export_dir / f"{document_path.stem}{suffix}"
                     temporary_path = export_dir / (
                         f".{document_path.stem}.{uuid4().hex}{suffix}"
                     )
-                    kwargs: dict[str, Any] = {"page": [0]}
-                    if dpi is not None:
-                        kwargs["dpi"] = dpi
-                    if fmt == "pdf":
-                        kwargs["pdfdpi"] = 72
-                    interface.Export(str(temporary_path), **kwargs)
-                    if (
-                        not temporary_path.is_file()
-                        or temporary_path.stat().st_size <= 0
-                    ):
-                        raise RuntimeError(
-                            f"Veusz did not create a non-empty {fmt} export."
-                        )
+                    paint_native_format(interface, fmt, temporary_path)
                     pending_exports.append(
                         {
                             "format": fmt,

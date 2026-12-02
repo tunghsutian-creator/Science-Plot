@@ -111,3 +111,77 @@ def test_managed_compile_stages_native_until_audited_and_rendered(tmp_path, monk
     assert snapshots == [ir] and builds == [ir]
     assert source.read_bytes() == b"original user bytes\n"
     assert staged and not staged[0].exists()
+
+
+@pytest.mark.parametrize("failure", [None, "save", "scientific", "layout", "paint", "ir_drift", "native_drift", "occupied"])
+def test_generated_panel_paints_only_the_audited_reloaded_native(tmp_path, monkeypatch, failure):
+    from sciplot_core.studio_core import native_export_adapter
+
+    final = tmp_path / "panel.pdf"
+    ir_path = tmp_path / "sealed-ir.json"
+    ir_path.write_bytes(b"sealed IR")
+    ir = {"schema_version": 2, "scientific_hash": "immutable science", "ir_hash": "exact IR"}
+    original = b"actual Save"
+    events, saves = [], []
+    expected, reopened = object(), object()
+    monkeypatch.setattr(managed, "_read_ir", lambda _: (ir, file_sha256(ir_path)))
+    monkeypatch.setattr(managed, "fresh_document", lambda _: nullcontext(expected))
+    monkeypatch.setattr(managed, "native_state", lambda model: {"reference": model})
+    monkeypatch.setattr(managed, "_preview", lambda *_: pytest.fail("A PDF-only panel must not paint a PNG"))
+
+    def save(path):
+        assert not final.exists()
+        candidate = Path(path)
+        saves.append(candidate)
+        events.append("save")
+        candidate.write_bytes(original)
+        if failure == "save":
+            raise RuntimeError("interrupted Save")
+
+    def load(candidate, *, exact_scalar_grid):
+        assert exact_scalar_grid and candidate.read_bytes() == original
+        events.append("reload")
+        return nullcontext(reopened)
+
+    def inspect(validated, candidate, reference, loaded, before):
+        assert validated == ir and reference == {"reference": expected}
+        assert loaded is reopened and before == file_sha256(candidate)
+        events.append("audit")
+        return {"status": "unchanged", "expected_native_state_hash": "exact native",
+                "scientific_audit": {"status": "failed" if failure == "scientific" else "passed"},
+                "publication_qa": {"status": "failed" if failure == "layout" else "passed"}}
+
+    def paint(model, fmt, path):
+        assert model is reopened and fmt == "pdf" and not final.exists()
+        events.append("paint")
+        path.write_bytes(b"complete PDF")
+        if failure == "paint":
+            raise RuntimeError("renderer terminated")
+        if failure == "ir_drift":
+            ir_path.write_bytes(b"changed IR")
+        if failure == "native_drift":
+            saves[0].write_bytes(b"changed native")
+        if failure == "occupied":
+            final.write_bytes(b"outside producer")
+
+    monkeypatch.setattr(managed, "import_module", lambda _: SimpleNamespace(
+        CommandInterface=lambda model: SimpleNamespace(Save=save) if model is expected else model))
+    monkeypatch.setattr(managed, "loaded_native_document", load)
+    monkeypatch.setattr(managed, "_inspect_loaded", inspect)
+    monkeypatch.setattr(native_export_adapter, "paint_native_format", paint)
+
+    if failure:
+        with pytest.raises((RuntimeError, ValueError, FileExistsError)):
+            managed.render_panel_pdf(ir_path, final)
+        if failure == "occupied":
+            assert final.read_bytes() == b"outside producer"
+        else:
+            assert not final.exists()
+        if failure in {"scientific", "layout"}:
+            assert events == ["save", "reload", "audit"]
+    else:
+        reply = managed.render_panel_pdf(ir_path, final)
+        assert events == ["save", "reload", "audit", "paint"]
+        assert reply["scientific_hash"] == ir["scientific_hash"] and reply["ir_hash"] == ir["ir_hash"]
+        assert reply["pdf_sha256"] == file_sha256(final) and reply["native_state_hash"] == "exact native"
+    assert len(saves) == 1 and not list(tmp_path.glob(".sciplot-panel-*"))

@@ -66,6 +66,7 @@ def _parent(path: Path) -> Iterator[int]:
 def _argument(argv: list[str], role: str, output: bool) -> Path:
     command = argv[0] if argv else ""
     positional = {("compile-plot-ir", "ir", False): 1, ("compile-plot-ir", "document", True): 2,
+        ("render-panel-pdf", "ir", False): 1, ("render-panel-pdf", "pdf", True): 2,
         ("inspect-plot-ir", "ir", False): 1, ("inspect-plot-ir", "document", False): 2,
         ("preview-document", "document", False): 1, ("export-document", "document", False): 1,
         ("audit-spec-data", "document", False): 1,
@@ -182,6 +183,7 @@ def bound_native_artifacts(value: Any, argv: list[str], resolver: ProjectSourceR
             if argv[:1] == ["inspect-plot-ir"] and len(argv) != 3 and not inspect_preview:
                 raise ProjectStoreError("A native inspection requires exact IR and document arguments, plus one optional preview.")
             required = {"compile-plot-ir": ({"ir"}, {"document", "preview"}),
+                "render-panel-pdf": ({"ir"}, {"pdf"}),
                 "inspect-plot-ir": ({"ir", "document"}, {"preview"} if inspect_preview else set()),
                 "preview-document": ({"document"}, {"out"}),
                 "export-document": ({"document"}, set()), "inspect-document-state": ({"document"}, set())}

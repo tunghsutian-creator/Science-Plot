@@ -285,19 +285,25 @@ def _reflow_managed_head(root: Path, head: dict[str, Any], output: Path,
         raise ValueError("Assembly reflow changed canonical datasets.")
     compiler = ManagedVeuszCompiler(warm=False)
     try:
-        portable: dict[str, Any] = {}
-        if not pdf_only:
-            native = Path(head["binding"]["document"])
-            if native.exists():
-                compiler._require_exact(original_ir, native)
-                portable = save_portable_copy(native, output / "original/document.vsz", imports=output / "original/imports")
-                (output / "source.vsz").write_bytes(native.read_bytes())
-            else:
-                built = compiler.compile_ir(original_ir, output / "original")
-                portable = {"status": "compiled_from_canonical", "native_state_hash": built["native_state_hash"]}
+        if pdf_only:
+            rendered = compiler.render_panel_pdf(reflowed_ir, output / "panel.pdf")
+            if display_curves is not None:
+                _capture_display_curves(reflowed_ir, display_curves)
+            return {"status": "passed", "authority": "managed_document",
+                    "scientific_hash": rendered["scientific_hash"], "source_ir_hash": original_ir["ir_hash"],
+                    "reflowed_ir_hash": rendered["ir_hash"], "scientific_audit": rendered["scientific_audit"],
+                    "publication_qa": rendered["publication_qa"], "native_state_hash": rendered["native_state_hash"],
+                    "pdf": "panel.pdf"}
+        native = Path(head["binding"]["document"])
+        if native.exists():
+            compiler._require_exact(original_ir, native)
+            portable = save_portable_copy(native, output / "original/document.vsz", imports=output / "original/imports")
+            (output / "source.vsz").write_bytes(native.read_bytes())
+        else:
+            built = compiler.compile_ir(original_ir, output / "original")
+            portable = {"status": "compiled_from_canonical", "native_state_hash": built["native_state_hash"]}
         built = compiler.compile_ir(reflowed_ir, output / "reflowed")
-        formats = ("pdf",) if pdf_only else ("pdf", "tiff_300")
-        exported = compiler.export_ir(reflowed_ir, Path(built["document"]), output / "reflowed/exports", formats=formats)
+        exported = compiler.export_ir(reflowed_ir, Path(built["document"]), output / "reflowed/exports")
         qa = exported.get("publication_qa")
         if qa is None:
             with loaded_native_document(Path(built["document"])) as loaded:
@@ -310,10 +316,6 @@ def _reflow_managed_head(root: Path, head: dict[str, Any], output: Path,
                     "source_ir_hash": original_ir["ir_hash"], "reflowed_ir_hash": reflowed_ir["ir_hash"],
                     "scientific_audit": exported["scientific_audit"], "publication_qa": qa,
                     "native_state_hash": built["native_state_hash"], "pdf": "panel.pdf"}
-        if pdf_only:
-            if display_curves is not None:
-                _capture_display_curves(reflowed_ir, display_curves)
-            return evidence
         (output / "canonical-document.json").write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
         (output / "reflowed-document.json").write_text(json.dumps(candidate, indent=2) + "\n", encoding="utf-8")
         (output / "resolved-datasets.json").write_text(json.dumps(datasets, indent=2) + "\n", encoding="utf-8")

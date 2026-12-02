@@ -104,6 +104,20 @@ class ManagedVeuszCompiler:
                                      result["preview"]["path"]: result["preview"]["sha256"]}
         return result
 
+    def render_panel_pdf(self, ir: dict[str, Any], destination: Path) -> dict[str, Any]:
+        """Generate and audit a PDF-only panel; never adopt a caller's VSZ."""
+        destination = destination.parent.resolve() / destination.name
+        ir_path = self._write_ir(ir, destination.parent)
+        arguments = ["render-panel-pdf", str(ir_path), str(destination)]
+        with artifact_scope(arguments, inputs={"ir": ir_path}, outputs={"pdf": destination}):
+            result = self._run(arguments)
+        if (result["kind"] != "sciplot_generated_panel_pdf" or result["pdf"] != str(destination)
+                or result["ir_hash"] != ir["ir_hash"] or result["scientific_hash"] != ir["scientific_hash"]
+                or result["scientific_audit"]["status"] != "passed" or result["publication_qa"]["status"] != "passed"
+                or file_sha256(destination) != result["pdf_sha256"]):
+            raise ValueError("The generated panel PDF does not match its audited PlotIR or export bytes.")
+        return result
+
     def inspect_ir(self, ir: dict[str, Any], document: Path, *, preview: Path | None = None) -> dict[str, Any]:
         document = document.expanduser().resolve()
         ir_path = self._write_ir(ir, document.parent)

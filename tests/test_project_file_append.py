@@ -579,7 +579,13 @@ def test_saved_same_archive_assembly_exports_exact_native_figures(ordinary_archi
     pdf_argv = ["compose", "archive-export-pdf", str(moved), "--expected-revision", "0", "--out"]
     from sciplot_core import native_process
 
+    commands = []
+
     class ObservedWorker(native_process.PersistentWorker):
+        def run(self, command, **kwargs):
+            commands.append(command[3])
+            return super().run(command, **kwargs)
+
         def close(self):
             assert native_process.active_worker() is None
             super().close()
@@ -590,6 +596,7 @@ def test_saved_same_archive_assembly_exports_exact_native_figures(ordinary_archi
     code, receipt = cli(*pdf_argv, str(output), "--json")
     assert code == 0 and receipt["revision"] == 0
     assert closed_starts == [1]
+    assert commands == ["render-panel-pdf", "render-panel-pdf"]
     assert [item["evidence"]["source"] for item in receipt["panels"]] == [row["source"]["binding"] for row in panels]
     assert all(item["evidence"]["publication_qa"] == "passed"
                and item["evidence"]["physical_size"]["scale"] == 1.0 for item in receipt["panels"])

@@ -172,6 +172,14 @@ editable placement. This entry does not support sources in other project
 files, historical-revision re-export, a GUI, or the full portable package.
 The directory-backed and image/PDF composition routes remain separate.
 
+Same-archive PDF export generates each scientific panel in one native job:
+it saves and reloads a private VSZ, checks exact native scientific and layout
+fidelity against the canonical IR, then paints the vector PDF from that same
+audited native model. It does not generate a preview PNG or treat an existing
+user VSZ as a generated panel. The render admits only one exact IR and one
+unused PDF path; page publication still checks the saved source revisions and
+publishes the complete output without overwriting another file.
+
 ### Submit a saved page with Source Data
 
 `sciplot compose archive-export-source-data paper.sciplot --page main --expected-revision 2 --out submission`

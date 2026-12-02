@@ -299,3 +299,31 @@ assert selected_source_resolver() is None
                                text=True, capture_output=True, check=True, timeout=30)
     assert json.loads(child.stdout) == {"ir": ir.read_text(), "document": str(document)}
     assert not document.exists() and not preview.exists() and store.snapshot() == before
+
+
+def test_generated_pdf_admits_only_exact_ir_and_a_new_pdf_path(tmp_path, monkeypatch):
+    from sciplot_core.native_process.protocol import validate_request
+
+    store, before, ir, document, _preview, _argv, inputs, _outputs = metadata_fixture(tmp_path)
+    pdf = document.with_name("panel.pdf")
+    argv = ["render-panel-pdf", str(ir), str(pdf)]
+    outputs = (NativeArtifactOutput("pdf", pdf),)
+    monkeypatch.setattr(os, "getppid", os.getpid)
+    with pytest.raises(ValueError, match="exactly one IR"):
+        validate_request({"id": "wrong", "argv": [*argv, str(document)]})
+    assert validate_request({"id": "exact", "argv": argv}) == ("exact", argv)
+    with project_runtime(store):
+        with pytest.raises(ProjectStoreError, match="complete closed"):
+            with native_artifact_runtime(argv, inputs=inputs):
+                pytest.fail("Cannot write an unadmitted PDF output")
+        with native_artifact_runtime(argv, inputs=inputs, outputs=outputs), native_runtime_binding(argv) as reference:
+            with worker_project_runtime(reference, argv):
+                assert resolve_native_artifact(ir, role="ir") == ir
+                assert resolve_native_artifact(pdf, role="pdf", output=True) == pdf
+                with pytest.raises(ProjectConflict, match="different argument role"):
+                    resolve_native_artifact(pdf, role="document", output=True)
+        pdf.write_bytes(b"other publication")
+        with pytest.raises(ProjectConflict, match="must be a new file"):
+            with native_artifact_runtime(argv, inputs=inputs, outputs=outputs):
+                pytest.fail("Cannot replace an existing PDF")
+    assert pdf.read_bytes() == b"other publication" and store.snapshot() == before
