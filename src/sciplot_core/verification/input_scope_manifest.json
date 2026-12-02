@@ -10168,7 +10168,11 @@
         "tests/test_approved_native_edit_audit.py::test_transient_inspection_requires_same_proof_owner_identity_bytes_and_lifetime",
         "tests/test_project_file_append.py::test_original_creation_recovery_replays_r0_without_fresh_axis_targets",
         "tests/test_project_file_logical_label_plan.py::test_exact_axis_label_metadata_plan_observes_only_and_retains_existing_apply_request[10000-ordinary_xy]",
-        "tests/test_project_file_logical_label_plan.py::test_exact_axis_label_metadata_plan_observes_only_and_retains_existing_apply_request[60-dsc_curve]"
+        "tests/test_project_file_logical_label_plan.py::test_exact_axis_label_metadata_plan_observes_only_and_retains_existing_apply_request[60-dsc_curve]",
+        "tests/test_macos_release.py::test_candidate_requires_the_relocated_daily_first_figure[failed]",
+        "tests/test_macos_release.py::test_candidate_requires_the_relocated_daily_first_figure[missing]",
+        "tests/test_macos_release.py::test_candidate_requires_the_relocated_daily_first_figure[passed]",
+        "tests/test_macos_release.py::test_welcome_connection_checks_relocated_snippets_without_config_or_launch"
       ],
       "comprehensive": [
         "tests/test_annotation_operations_native.py::test_initial_crop_can_be_reviewed_and_exported_without_regeneration",
