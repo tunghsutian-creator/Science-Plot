@@ -14,7 +14,7 @@ CROP = {"oneOf": [{"type": "null"}, {"type": "array", "minItems": 4, "maxItems":
 
 
 PAGE_ID = {"type": "string", "pattern": r"^[a-z0-9][a-z0-9_-]{0,63}(?![\s\S])"}
-PAGE_NAME = {"type": "string", "minLength": 1, "maxLength": 80, "pattern": r"^[^\u0000-\u001f\u007f]*$"}
+PAGE_NAME: dict[str, Any] = {"type": "string", "minLength": 1, "maxLength": 80, "pattern": r"^[^\u0000-\u001f\u007f]*$"}
 ARCHIVE_PAGE_PREFIX = ".sciplot_assembly/pages/"
 ARCHIVE_LAYOUT_MEMBER = ".sciplot_assembly/layout.json"
 ARCHIVE_FIGURE_FIELDS = ("project_id", "plot_id", "revision", "scientific_hash", "presentation_hash")

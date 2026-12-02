@@ -251,8 +251,9 @@ def compose_archive(request: dict[str, Any]) -> dict[str, Any]:
                             {page_id: members[page_id]} if page_id in members else {})
         if all_pages:
             entries = saved_project_file_entries(session) if pages else None
-            selected = {}
-            summaries, issues = [], []
+            selected: dict[str, tuple[AttachedProjectRepository, dict[str, Any]]] = {}
+            summaries: list[dict[str, Any]] = []
+            issues: list[dict[str, Any]] = []
             for key, (name, document, _) in pages.items():
                 _, stale = _selections(session, document["panels"], entries=entries, selected=selected)
                 summaries.append({"page_id": key, "name": name, "revision": document["revision"],

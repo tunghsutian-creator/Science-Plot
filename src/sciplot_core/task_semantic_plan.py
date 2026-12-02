@@ -82,7 +82,7 @@ def _coordinate_decisions(sources: list[dict[str, Any]], intent: dict[str, Any],
                              "condition": frequency_condition(block) if adapter == "rheology_frequency" else {},
                              "coordinates": {}})
     decisions: list[dict[str, Any]] = []
-    unresolved: list[TaskControlError] = []
+    unresolved: list[tuple[str, TaskControlError, dict[str, Any], dict[str, Any]]] = []
     for role in ("x", "y"):
         groups = []
         index = 0
@@ -139,25 +139,26 @@ def _coordinate_decisions(sources: list[dict[str, Any]], intent: dict[str, Any],
                               "message": "Select the exact observed original column header for this coordinate; units alone do not choose a response."})
             continue
         error = TaskControlError("semantic_coordinate_mapping_required", "This source needs a more specific original coordinate binding. Revise this same draft with exact original headers/column_id; no column was silently selected.")
-        error.issues = [{"path": "/intent/" + role, "constraint": "unique_original_coordinate", "source_blocks": groups}]
-        error.repair = {"action": "choose_original_coordinate", "supported_selectors": ["intent." + role + ".header", "intent." + role + ".headers", "intent." + role + ".column_id"],
+        issue = {"path": "/intent/" + role, "constraint": "unique_original_coordinate", "source_blocks": groups}
+        repair: dict[str, Any] = {"action": "choose_original_coordinate", "supported_selectors": ["intent." + role + ".header", "intent." + role + ".headers", "intent." + role + ".column_id"],
                         "draft_correction": {"action": "revise_intent", "message": "Use exact observed headers (headers lists may bind differently named sample blocks), preserving the declared quantity. A known component cannot be relabelled as magnitude. Missing original units require a separately confirmed source_unit."}}
         derivations = [group for group in groups if "available_derivation" in group]
         if derivations:
-            error.repair["available_derivations"] = derivations
-            error.repair["draft_correction"] = {
+            repair["available_derivations"] = derivations
+            repair["draft_correction"] = {
                 "action": "revise_intent", "omit_fields": ["intent." + role + ".header", "intent." + role + ".headers", "intent." + role + ".column_id"],
                 "message": "To request the advertised source-derived quantity, retain its quantity/unit and omit a selector naming a different measured component. Revise this same task with its current expected_intent_revision; never relabel a real or imaginary component as magnitude."}
-        unresolved.append(error)
+        unresolved.append((role, error, issue, repair))
     if unresolved:
-        first = unresolved[0]
+        _, first, issue, repair = unresolved[0]
         if len(unresolved) == 1 and not decisions:
+            first.issues, first.repair = [issue], repair
             raise first
-        repairs = {error.issues[0]["path"].rsplit("/", 1)[-1]: error.repair for error in unresolved}
-        first.issues = [issue for error in unresolved for issue in error.issues]
+        repairs = {role: repair for role, _, _, repair in unresolved}
+        first.issues = [issue for _, _, issue, _ in unresolved]
         first.repair = {
             "action": "choose_original_coordinate",
-            "supported_selectors": [selector for error in unresolved for selector in error.repair["supported_selectors"]],
+            "supported_selectors": [selector for repair in repairs.values() for selector in repair["supported_selectors"]],
             "coordinate_repairs": repairs,
             "coordinate_choices": decisions,
             "draft_correction": {"action": "revise_intent",
