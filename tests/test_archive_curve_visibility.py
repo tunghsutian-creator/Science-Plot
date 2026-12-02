@@ -2,6 +2,7 @@
 
 from contextlib import closing
 import json
+from typing import Any
 
 import pytest
 
@@ -9,7 +10,7 @@ from sciplot_core.cli import main
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.plot_document import DocumentError
 from sciplot_core.plot_engine.current_unit_admission import prepare_current_update
-from sciplot_core.plot_engine.curve_visibility import SERIES_VISIBLE, series_visibility_effects, series_visibility_targets
+from sciplot_core.plot_engine.curve_visibility import SERIES_VISIBLE, series_visibility_targets
 from sciplot_core.plot_engine.managed_state import resolved_ir
 from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.plot_engine.typed_intent import compile_intent, validate_intent
@@ -19,6 +20,31 @@ from sciplot_core.project_lifecycle.context import repository_scope
 from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.project_lifecycle.project_file_summary import project_file_figure
 from sciplot_core.project_store.runtime import project_runtime
+
+
+def _physical_display(ir: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    # Only project already resolved IR. The existing current-view and legend
+    # owners decide geometry, numeric endpoints, ticks, and effective entries.
+    return {
+        "layers": {layer["id"]: layer.get("visible", True)
+                   for view in ir["views"] for layer in view["layers"]},
+        "domains": {scale["id"]: scale["domain"] for scale in ir["scales"]},
+        "ticks": {axis["id"]: axis["ticks"] for view in ir["views"] for axis in view["axes"]},
+        "legends": {
+            guide["id"]: {"location": guide["location"], "columns": guide["columns"],
+                          "entries": [{key: entry[key] for key in ("layer_id", "label")}
+                                      for entry in guide["entries"]] if guide["visible"] else []}
+            for guide in ir["guides"]
+        },
+    }
+
+
+def series_visibility_effects(before_ir: dict[str, Any], after_ir: dict[str, Any]) -> dict[str, Any]:
+    """Project display effects from the exact native-approved pair, never raw data."""
+    before, after = _physical_display(before_ir), _physical_display(after_ir)
+    return {kind: {key: {"before": known[key], "after": value}
+                   for key, value in after[kind].items() if value != known[key]}
+            for kind, known in before.items()}
 
 
 def _archive(tmp_path, capsys, count):
