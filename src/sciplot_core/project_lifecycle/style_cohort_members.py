@@ -1,5 +1,6 @@
 """Member admission and native review for the atomic style-only archive operation."""
 
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from sciplot_core.plot_document import seal_document
@@ -9,7 +10,7 @@ from sciplot_core.plot_engine.managed_state import resolved_ir
 from sciplot_core.plot_engine.typed_intent import compile_intent
 from sciplot_core.project_store.runtime import project_runtime
 
-from .archive_native_review import review_native_candidate
+from .archive_native_review import review_native_candidate, reviewed_comparison
 from .attached_repository import AttachedProjectRepository
 from .context import digest, load_head, project_query, repository_scope, transaction_path
 from .contracts import RevisionToken
@@ -69,11 +70,11 @@ def admit_member(session: ProjectFileSession, service: "PlotService", entries: l
                   intent, before_ir, after_ir)
 
 
-def native_images(member: Member, compiler: "ManagedVeuszCompiler") -> tuple[dict[str, Any], dict[str, Any]]:
+def native_images(member: Member, compiler: "ManagedVeuszCompiler", retained: Path) -> tuple[dict[str, Any], dict[str, Any]]:
     if member.before_ir is None or member.after_ir is None:
         raise EngineError("project_file_style_cohort_no_change", "This target has no changed presentation to review.")
     return (review_native_candidate(member.before_ir, compiler=compiler),
-            review_native_candidate(member.after_ir, compiler=compiler))
+            review_native_candidate(member.after_ir, compiler=compiler, directory=retained))
 
 
 def review_identity(member: Member, images: tuple[dict[str, Any], dict[str, Any]]) -> dict[str, Any]:
@@ -85,7 +86,8 @@ def review_identity(member: Member, images: tuple[dict[str, Any], dict[str, Any]
 
 
 def prepare_member_write(service: "PlotService", session: ProjectFileSession, member: Member,
-                         snapshot: dict[str, Any], review: dict[str, Any]
+                         snapshot: dict[str, Any], review: dict[str, Any], *,
+                         asset_directory: Path, assets: dict[str, Any], review_id: str,
                          ) -> tuple[dict[str, bytes | None], dict[str, str | None], set[str]]:
     """Run the original canonical edit and audit into a private nonpublishing overlay."""
     before, after = member.proposal["old_revision"], member.proposal["new_revision"]
@@ -94,16 +96,22 @@ def prepare_member_write(service: "PlotService", session: ProjectFileSession, me
             review["before"]["ir_hash"] != member.before_ir["ir_hash"] or review["after"]["ir_hash"] != member.after_ir["ir_hash"]
             or review["before"]["compiler_identity"] != review["after"]["compiler_identity"]):
         raise EngineError("project_file_style_cohort_approval_changed", "A target no longer produces its approved style candidate.")
-    comparison = {"baseline": before, "export": False, "changed": True, "presentation_hash": after["presentation_hash"],
-                  **{key: value for key, value in review["after"].items() if key != "png_sha256"}}
+    proof = {"presentation_hash": after["presentation_hash"],
+             **{key: value for key, value in review["after"].items() if key != "png_sha256"}}
+    comparison = reviewed_comparison(asset_directory, assets, baseline=before, review=proof, operation_id=review_id)
     with project_runtime(session.store), repository_scope(service.repository, capabilities=service.capabilities):
         private = service.repository.select(member.owner.attachment)
         root = private.attachment.root
         with private.prepare_existing_member(snapshot) as batch:
             result = service._apply_intent(root, member.intent, defer_export=True, comparison=comparison)
             if result["status"] != "complete":
+                native_error = (result.get("error") or {}).get("reason_code")
+                if native_error in {"comparison_candidate_changed", "comparison_compiler_changed", "comparison_candidate_unavailable"}:
+                    raise EngineError("project_file_style_cohort_review_unavailable",
+                                      "The exact native candidate could not be adopted. Review again.",
+                                      action="review_again", plot_id=before["plot_id"], native_error=native_error)
                 raise EngineError("project_file_style_cohort_not_saved", "A private candidate did not complete; no figure was saved.",
-                                  plot_id=before["plot_id"], native_error=(result.get("error") or {}).get("reason_code"))
+                                  plot_id=before["plot_id"], native_error=native_error)
             if RevisionToken.of(private.load_head(root)["document"]).to_payload() != after:
                 raise EngineError("project_file_style_cohort_not_saved", "A private candidate did not produce its reviewed revision.",
                                   plot_id=before["plot_id"])
@@ -111,5 +119,9 @@ def prepare_member_write(service: "PlotService", session: ProjectFileSession, me
             if journal["review"]["preview"]["sha256"] != review["after"]["png_sha256"]:
                 raise EngineError("project_file_style_cohort_approval_changed", "The native candidate image changed before save.",
                                   plot_id=before["plot_id"])
+            # Only completed member transactions leave this private overlay.
+            # Keep the decision and hashes, not a live review-directory pointer.
+            journal["comparison_selection"].pop("assets", None)
+            private.persist(root, journal)
             private.runtime_path(root / "export-cache.json").unlink(missing_ok=True)
             return dict(batch.writes), dict(batch.reads), set(batch.directories)

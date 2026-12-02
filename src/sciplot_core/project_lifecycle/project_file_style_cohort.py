@@ -1,8 +1,9 @@
 """Review multiple exact scientific figures, then publish all presentation revisions once."""
 
-from collections.abc import Callable
-from contextlib import closing
+from collections.abc import Callable, Iterator
+from contextlib import closing, contextmanager
 from pathlib import Path
+import shutil
 from typing import TYPE_CHECKING, Any
 
 from sciplot_core.foundation.writer_lease import WriterLeaseBusy, WriterLeaseChanged
@@ -12,6 +13,9 @@ from sciplot_core.plot_backends.managed import ManagedVeuszCompiler
 from sciplot_core.project_commands import MembershipRead, PreparedMutation, ProjectCommand, ProjectCommands
 from sciplot_core.project_store.errors import ProjectConflict
 
+from .archive_native_review import (
+    archive_review_scope, hold_native_review, read_review_preview, stage_native_review, store_native_review, store_review_preview,
+)
 from .attachment_index import INDEX
 from .context import digest
 from .contracts import RevisionToken
@@ -28,6 +32,8 @@ if TYPE_CHECKING:
 
 _UNCONFIRMED = "project_file_style_cohort_unconfirmed"
 _CONFLICT = "project_file_style_cohort_conflict"
+_REVIEW_CHANGED = "project_file_style_cohort_approval_changed"
+_REVIEW_UNAVAILABLE = "project_file_style_cohort_review_unavailable"
 PreviewSink = Callable[[str, dict[str, Any], dict[str, Any]], None]
 
 
@@ -86,9 +92,46 @@ def _guard(session: ProjectFileSession) -> None:
         raise EngineError(_CONFLICT, "The project changed during the style review; reopen it rather than applying old choices.")
 
 
+def _review_scope(session: ProjectFileSession, request: dict[str, Any]) -> dict[str, Any]:
+    return archive_review_scope(session, "style_cohort",
+        {key: value for key, value in request.items() if key not in {"plan_id", "review_id"}})
+
+
+@contextmanager
+def _retained(session: ProjectFileSession, request: dict[str, Any]) -> Iterator[tuple[Path, list[dict[str, Any]]]]:
+    ticket = request.get("review_id")
+    if ticket is None:
+        raise EngineError(_REVIEW_UNAVAILABLE, "The exact native cohort review is unavailable. Review again.")
+    try:
+        with hold_native_review(ticket) as (stage, stored):
+            if stored.get("scope") != _review_scope(session, request):
+                raise EngineError(_REVIEW_CHANGED, "The exact reviewed cohort, file or approved figures changed.")
+            members = stored["members"]
+            if [item["pin"] for item in members] != request["review"]:
+                raise EngineError(_REVIEW_CHANGED, "The exact reviewed cohort or member order changed.")
+            yield stage, members
+    except EngineError as exc:
+        if exc.reason_code not in {"project_file_native_review_unavailable", "project_file_native_review_changed"}:
+            raise
+        raise EngineError(_REVIEW_UNAVAILABLE, "The exact native cohort review is unavailable. Review again.") from exc
+
+
+def _preview(session: ProjectFileSession, request: dict[str, Any], plot_id: str) -> dict[str, Any]:
+    with _retained(session, request) as (stage, members):
+        for index, member in enumerate(members):
+            if member["pin"]["plot_id"] == plot_id:
+                directory = stage / f"member-{index}"
+                before = read_review_preview(directory, member["before_preview"])
+                after = read_review_preview(directory, member["after_assets"]["preview"])
+                _guard(session)
+                return _receipt(session, "review", session.opened_generation, plot_id=plot_id,
+                                before_preview=before, preview=after)
+        raise EngineError("project_file_style_cohort_no_change", "Choose one changed target from this reviewed cohort.")
+
+
 def _publish(session: ProjectFileSession, app: ProjectCommands, key: str, request: dict[str, Any],
              snapshot: dict[str, Any], rows: list[Member], changed: list[Member], data: dict[str, Any],
-             page_files: list[str], service: "PlotService") -> dict[str, Any]:
+             page_files: list[str], service: "PlotService", stage: Path, members: list[dict[str, Any]]) -> dict[str, Any]:
     review = request["review"]
     if [r["plot_id"] for r in review] != [m.proposal["plot_id"] for m in changed]:
         raise EngineError("project_file_style_cohort_approval_changed", "The changed targets and their order must match the exact reviewed cohort.")
@@ -99,8 +142,9 @@ def _publish(session: ProjectFileSession, app: ProjectCommands, key: str, reques
         own = member.owner.attachment
         head = own.logical(own.root / "head.json")
         reads[head] = snapshot["files"][head]["sha256"]
-    for member, pin in zip(changed, review, strict=True):
-        payload, expected, prefixes = prepare_member_write(service, session, member, snapshot, pin)
+    for index, (member, retained) in enumerate(zip(changed, members, strict=True)):
+        payload, expected, prefixes = prepare_member_write(service, session, member, snapshot, retained["pin"],
+            asset_directory=stage / f"member-{index}", assets=retained["after_assets"], review_id=request["review_id"])
         if writes.keys() & payload.keys():
             raise EngineError(_CONFLICT, "Two figures occupied the same logical write; no project file was saved.")
         if any(name in reads and reads[name] != sha for name, sha in expected.items()):
@@ -132,8 +176,8 @@ def _publish(session: ProjectFileSession, app: ProjectCommands, key: str, reques
     return _receipt(session, "saved", publication["generation"], **result)
 
 
-def _work(session: ProjectFileSession, service: "PlotService", operation: dict[str, Any],
-          request: dict[str, Any], app: ProjectCommands, key: str, preview_sink: PreviewSink | None) -> dict[str, Any]:
+def _work(session: ProjectFileSession, service: "PlotService", request: dict[str, Any], app: ProjectCommands,
+          key: str, preview_sink: PreviewSink | None) -> dict[str, Any]:
     entries = saved_project_file_entries(session)
     snapshot = session.store.observe_members(generation=session.opened_generation, projection=False).selected
     donor = RevisionToken.from_payload(request["donor_revision"])
@@ -141,40 +185,36 @@ def _work(session: ProjectFileSession, service: "PlotService", operation: dict[s
                                saved_revision=request.get("saved_donor", False))
     if recipe["fingerprint"] != request["recipe_sha256"]:
         raise EngineError("project_file_style_cohort_recipe_changed", "Capture the exact selected donor recipe before preparing the targets.")
-    if operation["mode"] == "preview":
-        plot_id = operation["plot_id"]
-        selected = [t for t in request["targets"] if t["revision_token"]["plot_id"] == plot_id]
-        pins = [r for r in request["review"] if r["plot_id"] == plot_id]
-        if len(selected) != 1 or len(pins) != 1:
-            raise EngineError("project_file_style_cohort_no_change", "Choose one changed target from this reviewed cohort.")
-        member = admit_member(session, service, entries, selected[0], recipe, key)
-        with closing(ManagedVeuszCompiler()) as compiler:
-            before, after = native_images(member, compiler)
-        if review_identity(member, (before, after)) != pins[0]:
-            raise EngineError("project_file_style_cohort_approval_changed", "The native images no longer match the exact approved candidate.")
-        _guard(session)
-        return _receipt(session, "review", session.opened_generation, plot_id=plot_id,
-                        before_preview=before["preview"], preview=after["preview"])
     rows = [admit_member(session, service, entries, t, recipe, key) for t in request["targets"]]
     changed = [member for member in rows if member.intent["edits"]]
     pages, page_files = _pages(session, snapshot, changed)
     data = {"targets": [m.proposal for m in rows], "page_bindings": pages,
             "recipe_sha256": recipe["fingerprint"], "idempotency_key": request["idempotency_key"]}
     if request["mode"] == "apply":
-        return _publish(session, app, key, request, snapshot, rows, changed, data, page_files, service)
+        with _retained(session, request) as (stage, members):
+            saved = _publish(session, app, key, request, snapshot, rows, changed, data, page_files, service, stage, members)
+            shutil.rmtree(stage, ignore_errors=True)
+            return saved
     if not changed:
         _guard(session)
         return _receipt(session, "no_change", session.opened_generation, **data)
-    review = []
-    with closing(ManagedVeuszCompiler()) as compiler:
-        for member in changed:
-            images = native_images(member, compiler)
-            review.append(review_identity(member, images))
+    members = []
+    with stage_native_review() as stage, closing(ManagedVeuszCompiler()) as compiler:
+        for index, member in enumerate(changed):
+            directory = stage / f"member-{index}"
+            directory.mkdir(mode=0o700)
+            prior, after = native_images(member, compiler, directory)
+            pin = review_identity(member, (prior, after))
+            if pin["before"]["compiler_identity"] != pin["after"]["compiler_identity"]:
+                raise EngineError(_REVIEW_CHANGED, "The native compiler changed during review.")
+            before_preview = store_review_preview(directory, "before.png", prior["preview"])
+            members.append({"pin": pin, "before_preview": before_preview, "after_assets": after["assets"]})
             if preview_sink is not None:
-                preview_sink(member.proposal["plot_id"], images[0]["preview"], images[1]["preview"])
-    apply = {**request, "mode": "apply", "review": review}
-    apply["plan_id"] = approval_digest(apply)
-    _guard(session)
+                preview_sink(pin["plot_id"], prior["preview"], after["preview"])
+        apply = {**request, "mode": "apply", "review": [item["pin"] for item in members]}
+        _guard(session)
+        apply["review_id"] = store_native_review(stage, {"scope": _review_scope(session, apply), "members": members})
+        apply["plan_id"] = approval_digest(apply)
     return _receipt(session, "needs_review", session.opened_generation, **data, apply_request=apply)
 
 
@@ -189,15 +229,23 @@ def project_file_style_cohort(path: Path, request: dict[str, Any], *,
         if session.project_id != chosen["expected_project_id"]:
             raise EngineError("project_file_identity_conflict", "Open the original project selected for this style cohort.")
         app = ProjectCommands(session.store)
-        if request["mode"] in {"lookup", "apply"}:
+        mode = request["mode"]
+        if mode in {"lookup", "apply", "cancel"}:
             prior = _saved(session, app, key, chosen)
             if prior is not None:
                 _guard(session)
                 return prior
-            if request["mode"] == "lookup":
+            if mode == "lookup":
                 _guard(session)
                 return _receipt(session, "not_saved", session.opened_generation, idempotency_key=chosen["idempotency_key"])
         if session.opened_generation != chosen["expected_generation"]:
             raise EngineError("project_file_generation_conflict", "The reviewed project generation changed; prepare a new cohort.")
+        if mode == "preview":
+            return _preview(session, chosen, request["plot_id"])
+        if mode == "cancel":
+            with _retained(session, chosen) as (stage, _members):
+                _guard(session)
+                shutil.rmtree(stage)
+            return _receipt(session, "canceled", session.opened_generation)
         with closing(public_plot_service()) as service, runtime_proof_scope():
-            return _work(session, service, request, chosen, app, key, preview_sink)
+            return _work(session, service, chosen, app, key, preview_sink)

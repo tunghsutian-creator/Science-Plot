@@ -34,11 +34,14 @@ def request_schema() -> dict[str, Any]:
     review = closed({"plot_id": IDENTIFIER, "proposal_sha256": DIGEST, "before": proof, "after": proof})
     decided = {"plan_id": DIGEST, "review": {"type": "array", "minItems": 1, "maxItems": 12, "uniqueItems": True,
                                             "items": review}}
-    approved = closed({"mode": {"const": "apply"}, **base, **decided}, ["mode", *required, *decided])
+    # Older completed cohorts keep their exact replay/lookup request. An
+    # unfinished older approval lacks custody and requires a new review.
+    approved = closed({"mode": {"const": "apply"}, **base, **decided, "review_id": DIGEST},
+                      ["mode", *required, *decided])
     return {"oneOf": [
         closed({"mode": {"const": "plan"}, **base}, ["mode", *required]),
         approved,
-        closed({"mode": {"const": "lookup"}, "approval": approved}),
+        closed({"mode": {"enum": ["lookup", "cancel"]}, "approval": approved}),
         closed({"mode": {"const": "preview"}, "approval": approved, "plot_id": IDENTIFIER}),
     ]}
 
