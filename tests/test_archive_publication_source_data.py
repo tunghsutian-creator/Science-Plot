@@ -204,3 +204,60 @@ def test_shifted_tts_publishes_explicit_exclusion_not_unrelated_rows(tmp_path, c
     assert not any(r["row_0"] == "6" or r["raw_value"] == "9999" for r in rows)
     xs = [(float(r["raw_value"]), float(r["plotted_value"])) for r in rows if r["record"] == "coordinate" and r["quantity"] == "x"]
     assert xs == [(10., 25.), (1.,2.5), (1.,1.), (10.,10.)]
+
+
+@pytest.mark.comprehensive
+def test_stacked_ftir_publishes_science_and_native_display_coordinates(tmp_path, capsys):
+    from sciplot_core.project_lifecycle.project_file import create_project_file
+    from sciplot_core.project_store.repository import FileProjectStore
+
+    def cli(*args):
+        status = main([*map(str, args), "--json"])
+        result = json.loads(capsys.readouterr().out)
+        assert status == 0, json.dumps(result, ensure_ascii=False)
+        return result
+
+    source = tmp_path / "stack.csv"
+    source.write_text("Wavenumber,Transmittance,Wavenumber,Transmittance\ncm^-1,%,cm^-1,%\nA,A,B,B\n"
+                      "1500,90,1300,10\n400,66,500,13\n1000,92,1100,11\n")
+    digest = _sha(source)
+    project = tmp_path / "stack.sciplot"
+    saved = cli("task", "create", source, "--rule", "ftir_spectrum", "--curve-display", "stacked_offset",
+                "--task-dir", tmp_path / "task", "--full")
+    plot = saved["result"]
+    store = FileProjectStore(Path(saved["project"]).parents[1])
+    create_project_file(project, store, expected_generation=store.snapshot()["generation"])
+    source.unlink()
+    ops = [{"op": "create_page", "name": "Stacked FTIR", "rows": 1, "columns": 3,
+            "width_mm": 390, "height_mm": 140},
+           {"op": "add_figure", "id": "narrow", "plot_id": plot["plot_id"], "row": 0, "column": 0},
+           {"op": "add_figure", "id": "wide", "plot_id": plot["plot_id"], "row": 0, "column": 1, "column_span": 2}]
+    cli("compose", "archive-apply", project, "--page", "stack", "--operations", json.dumps(ops))
+    receipt = cli("compose", "archive-export-source-data", project, "--page", "stack", "--expected-revision", 0,
+                  "--out", tmp_path / "submission")
+    assert Path(receipt["pdf"]).read_bytes().startswith(b"%PDF")
+    assert {item["evidence"]["source"]["scientific_hash"] for item in receipt["panels"]} == {plot["scientific_hash"]}
+    assert len({item["evidence"]["physical_size"]["actual_mm"][0] for item in receipt["panels"]}) == 2
+    with Path(receipt["source_data"]).open(newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    assert len(rows) == 24
+    assert {r["source_sha256"] for r in rows} == {digest}
+    assert {r["display_policy"] for r in rows} == {"spectral_stack_v1"}
+    plotted = {}
+    for panel in ("narrow", "wide"):
+        for sample, expected_x, measured in (("A", [1500,400,1000], [90,66,92]),
+                                               ("B", [1300,500,1100], [10,13,11])):
+            selected = [r for r in rows if (r["panel_id"], r["sample"]) == (panel, sample)]
+            x = [r for r in selected if r["quantity"] == "x"]
+            y = [r for r in selected if r["quantity"] == "y"]
+            for field in ("raw_value", "mapped_value", "plotted_value"):
+                assert [float(r[field]) for r in x] == expected_x
+            for field in ("raw_value", "mapped_value"):
+                assert [float(r[field]) for r in y] == measured
+            assert all(r["raw_unit"] == r["mapped_unit"] == r["plotted_unit"] == "%" for r in y)
+            assert all("Display-only" in r["notes"] for r in y)
+            plotted[panel, sample] = [float(r["plotted_value"]) for r in y]
+    assert plotted["narrow", "A"] == pytest.approx([26.548, 2.548, 28.548])
+    assert plotted["narrow", "B"] == pytest.approx([71.952, 74.952, 72.952])
+    assert plotted["narrow", "A"] == plotted["wide", "A"]
+    assert plotted["narrow", "B"] == plotted["wide", "B"]

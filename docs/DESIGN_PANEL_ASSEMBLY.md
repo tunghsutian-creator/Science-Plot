@@ -177,7 +177,9 @@ The directory-backed and image/PDF composition routes remain separate.
 `sciplot compose archive-export-source-data paper.sciplot --page main --expected-revision 2 --out submission`
 creates **Figure.pdf** and **Source Data.csv** together in a new folder. The CSV identifies the page revision,
 panel, plot revision, scientific hash and SHA-256 of the actual PDF. It includes only the selected page:
-ordinary measured curves give original zero-based row/column, value, unit and plotted value; supported
+ordinary measured curves give original zero-based row/column, values and units. For stacked FTIR
+curves, `mapped_value` is the unchanged scientific response and `plotted_value` is the exact native
+coordinate after the recorded display-only baseline and offset (`display_policy`); supported
 replicate groups distinguish observations, excluded missing cells, mean, sample SD and n. Prepared TTS
 rows use the saved shifts, not a new fit. Unrecorded provenance is marked missing, never read from pixels.
 For an external panel the CSV gives its embedded asset digest and type. An optional `citation_doi` in

@@ -233,7 +233,8 @@ def reflow_managed(source: dict[str, Any], output: Path, width_mm: float, height
 
 
 def _reflow_managed_head(root: Path, head: dict[str, Any], output: Path,
-                         width_mm: float, height_mm: float, *, pdf_only: bool = False) -> dict[str, Any]:
+                         width_mm: float, height_mm: float, *, pdf_only: bool = False,
+                         stack_curves: dict[str, Any] | None = None) -> dict[str, Any]:
     """Reflow an admitted ManagedPlot head using its caller's active source scope."""
     from sciplot_core.plot_backends.managed import ManagedVeuszCompiler
     from sciplot_core.plot_document import seal_document
@@ -288,6 +289,17 @@ def _reflow_managed_head(root: Path, head: dict[str, Any], output: Path,
                     "scientific_audit": exported["scientific_audit"], "publication_qa": qa,
                     "native_state_hash": built["native_state_hash"], "pdf": "panel.pdf"}
         if pdf_only:
+            if stack_curves is not None and "display_curves" in reflowed_ir:
+                for view in reflowed_ir["views"]:
+                    if "display_stack" not in view:
+                        continue
+                    for layer in view["layers"]:
+                        if layer.get("visible", True):
+                            mark, = layer["marks"]
+                            stack_curves[layer["id"]] = {
+                                "policy": view["display_stack"],
+                                **reflowed_ir["display_curves"][mark["id"]]["curve"],
+                            }
             return evidence
         (output / "canonical-document.json").write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
         (output / "reflowed-document.json").write_text(json.dumps(candidate, indent=2) + "\n", encoding="utf-8")

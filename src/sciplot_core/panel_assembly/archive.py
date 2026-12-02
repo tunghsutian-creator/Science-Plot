@@ -110,7 +110,7 @@ def _summary(session: ProjectFileSession, document: dict[str, Any], solved: dict
 
 def _export(session: ProjectFileSession, document: dict[str, Any], solved: dict[str, Any],
             selected: dict[str, tuple[AttachedProjectRepository, dict[str, Any]]], out: str, *,
-            assets: dict[str, bytes]) -> dict[str, Any]:
+            assets: dict[str, bytes], stack_curves: dict[str, Any] | None = None) -> dict[str, Any]:
     from sciplot_core.native_process import PersistentWorker
     from sciplot_core.plot_engine.managed_state import require_inputs
     from sciplot_core.project_lifecycle.capabilities import COMPATIBILITY_CAPABILITIES
@@ -140,7 +140,8 @@ def _export(session: ProjectFileSession, document: dict[str, Any], solved: dict[
             with project_runtime(session.store), repository_scope(owner, capabilities=COMPATIBILITY_CAPABILITIES), owner.query_scope(root):
                 head = owner.load_head(root)
                 require_inputs(head["document"])
-                evidence = _reflow_managed_head(root, head, folder, width, height, pdf_only=True)
+                display = None if stack_curves is None else stack_curves.setdefault(panel["id"], {})
+                evidence = _reflow_managed_head(root, head, folder, width, height, pdf_only=True, stack_curves=display)
             if evidence["publication_qa"]["status"] != "passed" or evidence["scientific_hash"] != sealed["scientific_hash"]:
                 raise AssemblyError("assembly_native_qa_failed", "Native panel reflow did not preserve the required scientific evidence.")
             physical = _place_scientific(page, folder / "panel.pdf", panel["content_mm"], panel["cell_mm"])
@@ -318,8 +319,8 @@ def compose_archive(request: dict[str, Any]) -> dict[str, Any]:
             return _summary(session, before, solved, status="ready", mismatches=mismatches, page_id=page_id, name=name)
         _require_current(mismatches)
 
-        def render(out: str) -> dict[str, Any]:
-            return _export(session, before, solved, selected, out, assets=verified)
+        def render(out: str, stack_curves: dict[str, Any] | None = None) -> dict[str, Any]:
+            return _export(session, before, solved, selected, out, assets=verified, stack_curves=stack_curves)
 
         if action == "archive-export-source-data":
             from .archive_source_data import publish_page
