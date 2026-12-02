@@ -11,9 +11,10 @@ from sciplot_core.workflow.native_suite_generation import command_for, mutation,
 def _prepared_mutation(store: Any, candidate: ProjectMutation, sources: list[dict[str, Any]]) -> PreparedMutation:
     from sciplot_core.project_commands import PreparedSource
     from sciplot_core.workflow.native_suite_generation import candidate_file, source_versions
+    current = store.snapshot()
     prepared = []
-    for source in source_versions(store, sources):
-        registered = store.snapshot()["sources"].get(source["source_id"], {}).get(source["version"])
+    for source in source_versions(current, sources):
+        registered = current["sources"].get(source["source_id"], {}).get(source["version"])
         path = (store.resolve_path(source["path"], expected_sha256=source["version"], source_id=source["source_id"])
                 if registered is not None else Path(source["path"]))
         captured = candidate_file(path, source["version"], unaliased=False)

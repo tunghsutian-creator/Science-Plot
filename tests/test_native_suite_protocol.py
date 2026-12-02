@@ -89,3 +89,68 @@ def test_native_object_delta_and_selected_export_share_public_transports(suite, 
                 engine_pid = read_owner(socket)["pid"]
             if engine_pid is not None:
                 os.kill(engine_pid, signal.SIGTERM)
+
+
+def test_native_suite_candidates_use_one_snapshot_without_reusing_source_bytes(tmp_path, monkeypatch):
+    from sciplot_core.foundation.file_hashing import file_sha256
+    from sciplot_core.project_commands import PreparedMutation, PreparedSource, ProjectCommand, ProjectCommands, ProjectMutation
+    from sciplot_core.project_store import FileProjectStore
+    from sciplot_core.workflow.native_suite_creation_facts import _prepared_mutation
+    from sciplot_core.workflow.native_suite_generation import mutation
+
+    paths = [tmp_path / f"{i}.csv" for i in range(8)]
+    for i, path in enumerate(paths):
+        path.write_text(f"x,y\n{i},2\n")
+        path.chmod(0o640)
+    store = FileProjectStore(tmp_path)
+    baseline = store.snapshot(import_legacy=True)
+    sources = [{"path": str(path), "sha256": file_sha256(path)} for path in paths]
+    expected_sources = tuple(
+        PreparedSource(baseline["files"][path.name]["file_id"], str(path), supplied["sha256"],
+                       path.read_bytes(), mode=0o640)
+        for path, supplied in zip(paths, sources, strict=True)
+    )
+    expected = PreparedMutation.from_values({}, {"native": "prepared"}, prepared_sources=expected_sources)
+    snapshot = store.snapshot
+    calls = []
+
+    def observed_snapshot(*args, **kwargs):
+        value = snapshot(*args, **kwargs)
+        calls.append(value["generation"])
+        return value
+
+    monkeypatch.setattr(store, "snapshot", observed_snapshot)
+    captured = _prepared_mutation(store, ProjectMutation({}, {"native": "prepared"}), sources)
+    assert captured.prepared_digest == expected.prepared_digest
+    assert calls == [baseline["generation"]]
+    calls.clear()
+    normal = mutation(store, {}, {"native": "prepared"}, sources=sources)
+    assert normal.sources == [
+        {"source_id": source.source_id, "path": source.locator, "version": source.version}
+        for source in expected_sources
+    ]
+    assert calls == [baseline["generation"]]
+
+    def drift_after_snapshot(*args, **kwargs):
+        value = snapshot(*args, **kwargs)
+        paths[-1].write_text("x,y\n9,9\n")
+        return value
+
+    monkeypatch.setattr(store, "snapshot", drift_after_snapshot)
+    with pytest.raises(ValueError, match="differs from the registered generation"):
+        _prepared_mutation(store, ProjectMutation({}, {"native": "prepared"}), sources)
+    assert snapshot()["generation"] == baseline["generation"]
+
+    paths[-1].write_bytes(expected_sources[-1].data)
+    monkeypatch.setattr(store, "snapshot", observed_snapshot)
+    app = ProjectCommands(store)
+    candidate = _prepared_mutation(store, ProjectMutation({"result.json": b"old candidate"}, {}), sources)
+    common = {"project_id": baseline["project_id"], "expected_generation": baseline["generation"],
+              "read_set": {"result.json": None}, "write_set": ["result.json"]}
+    stale = ProjectCommand.create("semantic_record", "stale-result", **common,
+                                  request={"prepared_digest": candidate.prepared_digest})
+    winner = ProjectCommand.create("semantic_record", "winning-result", **common, request={})
+    app.execute(winner, lambda: ProjectMutation({"result.json": b"new result"}, {}))
+    with pytest.raises(ValueError, match="changed|generation"):
+        app.publish_prepared(stale, candidate)
+    assert (tmp_path / "result.json").read_bytes() == b"new result"
