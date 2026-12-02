@@ -12,6 +12,7 @@ from uuid import uuid4
 from PyQt6 import QtCore, QtWidgets
 
 from sciplot_core.plot_document import DocumentError
+from sciplot_core.plot_engine.scalar_color import SCALAR_COLOR_RANGE
 from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.plot_engine.typed_intent import (
     DISPLAY_LABEL, LINE_COLOR, LINE_STYLE_PROPERTIES, LINE_WIDTH, POINT_COLOR, POINT_MARKER,
@@ -22,8 +23,6 @@ from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.project_lifecycle.project_file import ProjectFileSession
 from sciplot_core.project_lifecycle.project_file_intent import project_file_intent
 
-
-SCALAR_COLOR_RANGE = "scalar.color_range"
 
 EDIT_LABELS = {
     "axis.label": "坐标轴标题", "axis.ticks": "主刻度", SCALE_DOMAIN: "显示范围", "annotation.text": "图上文字",
