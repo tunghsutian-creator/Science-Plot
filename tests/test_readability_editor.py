@@ -115,7 +115,7 @@ def test_native_readability_editor_and_official_daily_same_saved_figure(tmp_path
         later(lambda dialog: verify(dialog, save))
         click(draft.review)
         assert plans, draft.message.text()
-        if not save:
+        if not save or errors:
             click(draft.close_draft)
 
     try:
