@@ -19,8 +19,9 @@ from sciplot_core.project_lifecycle.project_file_curve_trace import read_curve_t
 from sciplot_core.project_lifecycle.project_file_frequency_trace import frequency_proof_check
 
 from .errors import AssemblyError
-from .archive_selected_rows import flexural_source_role, frequency_source_metric, selected_figure_evidence
-from sciplot_core.plot_document.replicates import VALUES_RULE
+from .archive_replicate_rows import _replicate_rows as _replicate_rows, figure_replicate_rows
+from .archive_selected_rows import flexural_source_role, frequency_source_metric, replicate_source_targets, selected_figure_evidence
+from sciplot_core.plot_document.replicates import RULE as REPLICATES, VALUES_RULE
 from sciplot_core.plot_document.stress_relaxation import EVIDENCE as RELAXATION_EVIDENCE, RULE as RELAXATION
 
 FIELDS = ("project_id page_id page_revision pdf_sha256 panel_id panel_label plot_id plot_revision "
@@ -96,22 +97,6 @@ def _interpolated_rows(context: dict[str, Any], projection: dict[str, Any]) -> I
                    "notes": "Display gap; not an observation." if gap else "Display coordinate; not an observation."}
 
 
-def _replicate_rows(evidence: dict[str, Any], group: dict[str, Any]) -> Iterator[dict[str, Any]]:
-    common = {"source_sha256": evidence["sha256"], "sheet": evidence["sheet"], "sample": group["sample"],
-              "condition": group["condition"], "quantity": group["quantity"]}
-    for observation in group["observations"]:
-        yield {**common, "record": "replicate", "raw_value": observation["value"], "raw_unit": group["unit"],
-               "row_0": observation["row_index"], "column_0": observation["column_index"]}
-    for omission in group["excluded"]:
-        yield {**common, "record": "excluded", "row_0": omission["row_index"],
-               "column_0": omission["column_index"], "notes": "Missing source cell; excluded by the selected missing-value policy."}
-    for statistic, definition, unit in (("mean", "arithmetic mean", group["unit"]),
-                                        ("sample_sd", "sample standard deviation (n - 1)", group["unit"]),
-                                        ("n", "number of included observations", "count")):
-        yield {**common, "record": statistic, "statistic_value": group[statistic], "statistic_unit": unit,
-               "operation": definition}
-
-
 def _figure_rows(session: Any, owner: Any, document: dict[str, Any], display_curves: dict[str, Any]) -> Iterator[dict[str, Any]]:
     spec = figure_spec(document)
     layers = [layer for view in spec["views"] for layer in view["layers"] if layer.get("visible", True)]
@@ -147,23 +132,8 @@ def _figure_rows(session: Any, owner: Any, document: dict[str, Any], display_cur
                        "raw_unit": member["unit"], "mapped_unit": member["mapped_unit"], "plotted_unit": member["mapped_unit"],
                        "notes": "Original missing value; line remains broken." if value is None else ""}
         return
-    if document["scientific"]["provenance"]["managed"].get("rule_id") == "categorical_replicates":
-        root = owner.attachment.root
-        with repository_scope(owner), owner.query_scope(root):
-            evidence = resolve_provenance_value(root, document, "replicate_evidence")
-            datasets = resolve_provenance_value(root, document, "datasets")
-        groups = {group["dataset_id"]: group for group in evidence["groups"]}
-        for layer in layers:
-            group = groups[layer["dataset_id"]]
-            common = {"layer_id": layer["id"], "series_label": layer["label"]}
-            for row in _replicate_rows(evidence, group):
-                yield {**common, **row}
-            for quantity in ("y", "y_low", "y_high"):
-                column = datasets[layer["dataset_id"]]["columns"][layer["mappings"][quantity]]
-                value, = column["values"]
-                yield {**common, "sample": group["sample"], "condition": group["condition"],
-                       "record": "plotted_summary", "quantity": quantity, "source_label": column["label"],
-                       "plotted_value": value, "plotted_unit": column["unit"]}
+    if document["scientific"]["provenance"]["managed"].get("rule_id") == REPLICATES:
+        yield from figure_replicate_rows(session, owner, document, spec, layers)
         return
     frequency_proof = frequency_proof_check(owner, document, spec)
     for layer in layers:
@@ -247,7 +217,9 @@ def supports_figure_source_data(document: dict[str, Any], *, standalone: bool = 
     rule = provenance["managed"].get("rule_id")
     known = rule in {"dsc_curve", "ftir_spectrum"} or rule == RELAXATION and RELAXATION_EVIDENCE in provenance
     frequency = standalone and len(views) == 1 and frequency_source_metric(document, spec, layers) is not None
-    return bool(standalone and flexural_source_role(document, spec, layers)) or ((known or frequency) and bool(layers) and all("display_stack" not in view for view in views)
+    if standalone and (flexural_source_role(document, spec, layers) or replicate_source_targets(document, spec)):
+        return True
+    return ((known or frequency) and bool(layers) and all("display_stack" not in view for view in views)
             and all(layer["role"] == "measurement" and layer["marks"] and all(
                 mark["type"] in {"line", "point"} and "interpolation" not in mark for mark in layer["marks"])
                     for layer in layers))
