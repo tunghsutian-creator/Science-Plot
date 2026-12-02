@@ -2028,8 +2028,8 @@ the same.
 
 The unused `studio_core.document_archive` module and private
 `semantic_sources.series_labels._constant_sample_label` helper are retired.
-Manual-edit preservation remains in the live figure-set transaction in
-`figure_set_storage`, including backup hashes, history and rollback; the other
+Manual-edit history is captured in the private figure-set candidate and published
+with its native members by ProjectCommands; the other
 sample-label helpers retain their existing reader callers. The retired source
 paths remain classified by their existing verification owners so a deletion
 cannot bypass the changed-file guard. Worker entrypoints, registered CLI modes,

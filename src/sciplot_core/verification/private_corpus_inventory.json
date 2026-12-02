@@ -9,7 +9,7 @@
     "static_review_complete": true,
     "nodeid_count": 10660,
     "nodeids_sha256": "c670e13699af082f94b5c9a11a35df7df27b0952fb2dd7c1457e083abb6cdf6f",
-    "test_sources_sha256": "f2825777f6777238b132128958e8911912149f3d9137014aa16be2cb91440f31",
+    "test_sources_sha256": "7509b81fba402505f6700461231cfda173adb1111e533f76475d7dfe4b03b9bc",
     "test_source_count": 681,
     "candidate_nodeids": [
       "tests/test_plot_template_native.py::test_legacy_paired_template_reauthored_as_managed_preserves_data_and_styles",
