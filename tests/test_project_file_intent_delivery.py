@@ -66,7 +66,7 @@ def test_exact_axis_edit_delivers_real_native_and_offline_rows_once(tmp_path, mo
             **approved, "delivery": {**approved["delivery"], "formats": ["pdf"]},
         }))
         _reject("plot_intent_plan_required", lambda: service.intent(archive, {
-            key: value for key, value in approved.items() if key != "plan_id",
+            key: value for key, value in approved.items() if key != "plan_id"
         }))
         _reject("plot_intent_invalid", lambda: service.intent(archive, {
             **request, "delivery": {**request["delivery"], "formats": ["tiff_300"]},
