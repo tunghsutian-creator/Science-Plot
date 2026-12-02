@@ -87,7 +87,10 @@ def test_official_stdio_client_discovery_and_error_recovery():
             request = recovery["properties"]["request"]
             assert request["additionalProperties"] is False
             assert set(request["required"]) == {"plot_id", "base_revision", "idempotency_key"}
-            assert set(request["properties"]) == {*request["required"], "expected_revision"}
+            assert set(request["properties"]) == {*request["required"], "expected_project_id", "expected_revision"}
+            assert request["properties"]["expected_project_id"] == {
+                "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            }
             assert request["properties"]["expected_revision"]["additionalProperties"] is False
             caps = await _call(client, "sciplot_capabilities", {})
             assert caps["transport"] == "mcp_stdio"
@@ -124,6 +127,7 @@ def test_official_stdio_client_discovery_and_error_recovery():
                     "sciplot_project_file_append", "sciplot_project_file_add_series", "sciplot_project_file_replace_series_source",
                     "sciplot_project_file_save_as"} <= daily.keys()
             assert daily.keys() < discovered.keys()
+            assert daily["sciplot_plot_resume"].input_schema == recovery
             for tool in daily_tools:
                 Draft202012Validator.check_schema(tool.input_schema)
             append_validator = Draft202012Validator(daily["sciplot_project_file_append"].input_schema)
