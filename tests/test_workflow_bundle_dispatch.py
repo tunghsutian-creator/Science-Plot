@@ -7,7 +7,6 @@ from typing import Any
 import pytest
 
 from public_multitask_inputs import mechanical_source
-import sciplot_core.workflow as workflow_facade
 import sciplot_core.workflow.auto_split as auto_split
 import sciplot_core.workflow.impact_bundle as impact_bundle
 from sciplot_core.materials_rules import get_rule
@@ -437,11 +436,11 @@ def test_impact_bundle_checks_rule_before_resolving_impact_template(
     )
 
     assert (
-        impact_bundle._render_veusz_impact_bundle(
+        impact_bundle._render_canonical_veusz_impact_bundle(
             tmp_path / "prepared.csv",
             output_dir=tmp_path / "out",
             options={},
-            export_formats=["gif"],
+            export_formats=("gif",),
             request={
                 "rule_id": "tensile_curve",
                 "template": "curve",
@@ -456,11 +455,11 @@ def test_impact_facade_checks_persisted_plan_before_export_formats(
     tmp_path: Path,
 ) -> None:
     with pytest.raises(ValueError, match="ResolvedFigurePlan payload"):
-        workflow_facade._render_veusz_impact_bundle(
+        impact_bundle._render_canonical_veusz_impact_bundle(
             tmp_path / "prepared.csv",
             output_dir=tmp_path / "out",
             options={},
-            export_formats=["gif"],
+            export_formats=("gif",),
             request={
                 "rule_id": "impact_metric",
                 "template": "box_strip",

@@ -1,13 +1,11 @@
 """Known pre-render repair evidence survives without replacing a saved figure."""
 
-from functools import partial
 import json
 
 import pytest
 
 from sciplot_core.project_store import FileProjectStore
 from sciplot_core.workflow.one_step_entry import run_one_step
-from sciplot_core.workflow.request_run import run_request
 
 
 def test_existing_project_keeps_new_intervention_and_previous_usable_generation(tmp_path, monkeypatch):
@@ -37,8 +35,8 @@ def test_existing_project_keeps_new_intervention_and_previous_usable_generation(
         pytest.fail("A pre-render intervention must not invoke native rendering")
 
     monkeypatch.setattr("sciplot_core.workflow.request_run.execute_request_render", forbidden)
-    result = run_one_step(source, output_root=tmp_path / "outputs", project_name="example",
-                          _request_runner=partial(run_request, _classifier=unknown))
+    monkeypatch.setattr("sciplot_core.workflow.request_run.classify_source", unknown)
+    result = run_one_step(source, output_root=tmp_path / "outputs", project_name="example")
     run = project / "runs/run_002"
     assert len(calls) == 1
     assert result["run_output"] == str(run)

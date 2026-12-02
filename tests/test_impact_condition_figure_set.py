@@ -33,9 +33,10 @@ from sciplot_core.studio import (
     prepare_studio_document,
 )
 from sciplot_core import workflow
-from sciplot_core.workflow import (
+from sciplot_core.workflow import impact_bundle
+from sciplot_core.workflow.impact_bundle import (
     _impact_condition_sources,
-    _render_veusz_impact_bundle,
+    _render_canonical_veusz_impact_bundle,
 )
 
 
@@ -669,7 +670,7 @@ def test_impact_bundle_renders_the_same_semantic_source_with_selected_template(
     rendered_formats: list[tuple[str, ...]] = []
 
     monkeypatch.setattr(
-        workflow,
+        impact_bundle,
         "_impact_condition_sources",
         lambda *_args, **_kwargs: [
             ("impact_2mm", metric_source, {"series_order": ["E0", "E2"]})
@@ -703,13 +704,13 @@ def test_impact_bundle_renders_the_same_semantic_source_with_selected_template(
             "terminal_render_requests": [],
         }
 
-    monkeypatch.setattr(workflow, "render_to_dir", fake_render_to_dir)
+    monkeypatch.setattr(impact_bundle, "render_to_dir", fake_render_to_dir)
 
-    result = _render_veusz_impact_bundle(
+    result = _render_canonical_veusz_impact_bundle(
         tmp_path,
         output_dir=tmp_path / "out",
         options={},
-        export_formats="pdf",
+        export_formats=("pdf", "tiff_300"),
         request={"rule_id": "impact_metric", "template": template},
     )
 
@@ -950,11 +951,11 @@ def test_impact_point_line_terminal_render_keeps_semantic_overlay_context(
                 index=False,
             )
 
-    result = _render_veusz_impact_bundle(
+    result = _render_canonical_veusz_impact_bundle(
         source,
         output_dir=tmp_path / "out",
         options={"size": "60x55"},
-        export_formats=["pdf"],
+        export_formats=("pdf", "tiff_300"),
         request={
             "rule_id": "impact_metric",
             "template": "point_line",

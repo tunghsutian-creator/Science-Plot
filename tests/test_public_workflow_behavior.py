@@ -245,7 +245,9 @@ def test_generated_dsc_metrics_never_assign_transition_identity(tmp_path: Path) 
 
 
 @pytest.mark.comprehensive
-def test_generated_temperature_native_delivers_exact_two_metric_documents(tmp_path: Path) -> None:
+def test_generated_temperature_native_delivers_exact_two_metric_documents(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from sciplot_core import workflow
     from sciplot_core.batch.review_index import write_review_index
 
@@ -257,7 +259,20 @@ def test_generated_temperature_native_delivers_exact_two_metric_documents(tmp_pa
                                    "template": "point_line", "explicit_template_selection": True,
                                    "explicit_render_option_keys": [], "exports": ["pdf", "tiff_300"],
                                    "review_notes": ['核对 <G′> & "温度"']}))
+    publication_names = {"publication_intent.json", "transform_ledger.json",
+                         "journal_profile.json", "publication_qa.json"}
+    publication_writes = []
+    write_text = Path.write_text
+
+    def observe_write(path, *args, **kwargs):
+        if path.name in publication_names:
+            publication_writes.append(path.name)
+        return write_text(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "write_text", observe_write)
     manifest = workflow.run_request(request)
+    assert sorted(publication_writes) == sorted(publication_names)
+    assert {Path(item).name for item in manifest["publication_artifacts"].values()} == publication_names
     plan = ResolvedFigurePlan.from_payload(manifest["resolved_figure_plan"])
     assert plan.selected_figure_ids == ("storage_modulus_vs_temperature", "tan_delta_vs_temperature")
     assert len(manifest["result"]["veusz_documents"]) == 2

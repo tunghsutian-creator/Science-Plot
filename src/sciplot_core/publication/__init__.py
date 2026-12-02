@@ -52,6 +52,7 @@ from sciplot_core.publication.transform_ledger import (  # noqa: F401
 )
 from sciplot_core.publication.write import (  # noqa: F401
     write_publication_artifacts,
+    write_publication_qa,
 )
 
 __all__ = [
@@ -76,4 +77,5 @@ __all__ = [
     "link_intent_to_transform_ledger",
     "resolve_publication_profile",
     "write_publication_artifacts",
+    "write_publication_qa",
 ]

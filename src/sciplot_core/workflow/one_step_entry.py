@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 from sciplot_core.foundation.json_values import json_safe
 from sciplot_core.output_contract import REQUEST_DELIVERY_ROOT_KEY
@@ -39,7 +38,6 @@ def run_one_step(
     rule_id: str | None = None,
     template: str | None = None,
     _observed_plan: PlanPreviewResolution | None = None,
-    _request_runner: Callable[..., dict[str, Any]] = run_request,
 ) -> dict[str, Any]:
     input_path = input_path.expanduser().resolve()
     output_root = output_root.expanduser().resolve()
@@ -97,7 +95,7 @@ def run_one_step(
             json.dumps(json_safe(request), indent=2, ensure_ascii=False), encoding="utf-8"
         )
     try:
-        manifest = _request_runner(
+        manifest = run_request(
             request_path,
             _new_creation=True,
             **({"_incoming_request": request} if registered else {}),

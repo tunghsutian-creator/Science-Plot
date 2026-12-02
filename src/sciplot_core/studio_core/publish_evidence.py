@@ -13,6 +13,7 @@ from sciplot_core.publication import (
     get_publication_profile,
     link_intent_to_transform_ledger,
     write_publication_artifacts,
+    write_publication_qa,
 )
 from sciplot_core.study_model import (
     attach_run_artifacts_to_study_model,
@@ -138,13 +139,7 @@ def build_studio_publication_evidence(
     publication_qa = (
         qa.get("publication") if isinstance(qa.get("publication"), dict) else {}
     )
-    publication_artifacts = write_publication_artifacts(
-        output_dir,
-        publication_intent=publication_intent,
-        transform_ledger=transform_ledger,
-        publication_profile=publication_profile,
-        publication_qa=publication_qa,
-    )
+    publication_artifacts["publication_qa"] = write_publication_qa(output_dir, publication_qa)
     study_model = attach_run_artifacts_to_study_model(
         study_model,
         output_dir=output_dir,

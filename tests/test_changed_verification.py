@@ -798,7 +798,7 @@ def test_workflow_export_format_type_owner_has_the_exact_scoped_paths() -> None:
 
 def test_workflow_facade_selects_impact_export_compatibility_evidence() -> None:
     payload = build_changed_verification_plan(
-        ["src/sciplot_core/workflow/__init__.py"],
+        ["src/sciplot_core/workflow/impact_bundle.py"],
         repo_root=REPO_ROOT,
     )
 

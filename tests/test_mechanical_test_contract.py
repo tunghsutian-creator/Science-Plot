@@ -10,7 +10,7 @@ from sciplot_core.policy import DEFAULT_PALETTE_COLORS, mechanical_axis_labels
 from sciplot_core.semantic import prepare_semantic_source
 from sciplot_core.studio import _apply_domain_render_defaults
 from sciplot_core.study_model import experiment_recommendation_payload
-from sciplot_core.workflow import _mechanical_summary_sources
+from sciplot_core.workflow.mechanical_bundle import _mechanical_summary_sources
 
 
 def _write_curve(path: Path, *, stress_label: str, values: list[float]) -> None:

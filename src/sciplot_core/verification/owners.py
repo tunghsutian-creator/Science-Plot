@@ -111,7 +111,7 @@ CHANGED_OWNERS = (
             "src/sciplot_core/workflow/__init__.py",
             "src/sciplot_core/workflow/one_step_entry.py",
             'src/sciplot_core/cli/__init__.py',
-            'src/sciplot_core/cli/dispatch/rendering.py',
+            'src/sciplot_core/workflow/impact_bundle.py',
         }),
         owned_test_paths=frozenset({
             "tests/test_autoplot_run.py",

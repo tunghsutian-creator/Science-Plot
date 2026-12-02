@@ -493,8 +493,7 @@ def test_one_step_new_runs_keep_actual_selection_across_auto_explicit_and_new_re
         classifications.append((kwargs["requested_rule_id"], result["reason"]))
         return result
 
-    def run(request_path, **context):
-        return request_run.run_request(request_path, _classifier=classified, **context)
+    monkeypatch.setattr(request_run, "classify_source", classified)
 
     def invoke(selected_source=source, *, rule=None, template=None):
         with pytest.raises(BeforeNative):
@@ -504,7 +503,6 @@ def test_one_step_new_runs_keep_actual_selection_across_auto_explicit_and_new_re
                 project_name="same figure",
                 rule_id=rule,
                 template=template,
-                _request_runner=run,
             )
         canonical = json.loads(path.read_text())
         snapshot = json.loads(

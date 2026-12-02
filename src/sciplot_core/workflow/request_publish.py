@@ -18,6 +18,7 @@ from sciplot_core.publication import (
     build_transform_ledger,
     link_intent_to_transform_ledger,
     write_publication_artifacts,
+    write_publication_qa,
 )
 from sciplot_core.publish_state import build_publish_state
 from sciplot_core.qa.run import run_qa
@@ -119,13 +120,7 @@ def publish_request_result(
     )
     publication_qa_value = qa.get("publication")
     publication_qa = publication_qa_value if isinstance(publication_qa_value, dict) else {}
-    publication_artifacts = write_publication_artifacts(
-        output_dir,
-        publication_intent=publication_intent,
-        transform_ledger=transform_ledger,
-        publication_profile=publication_profile,
-        publication_qa=publication_qa,
-    )
+    publication_artifacts["publication_qa"] = write_publication_qa(output_dir, publication_qa)
     figures = _figures_from_result(result)
     analysis_metrics = (
         result.get("analysis_metrics")

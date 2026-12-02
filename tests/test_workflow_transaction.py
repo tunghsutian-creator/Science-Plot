@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from sciplot_core.workflow import project_state, request_io, request_run
 from sciplot_core import workflow
 
 
@@ -61,7 +62,7 @@ def test_direct_request_refuses_unverified_output_before_generation(
         input_path=input_path,
         output_dir=output_dir,
     )
-    monkeypatch.setattr(workflow, "classify_source", lambda *_a, **_k: pytest.fail("collision reached generation"))
+    monkeypatch.setattr(request_run, "classify_source", lambda *_a, **_k: pytest.fail("collision reached generation"))
 
     with pytest.raises(ValueError, match="Output already contains unverified files") as error:
         workflow.run_request(request_path)
@@ -85,7 +86,7 @@ def test_new_output_keeps_partial_failure_diagnostics(
         input_path=input_path,
         output_dir=output_dir,
     )
-    monkeypatch.setattr(workflow, "classify_source", _raise_after_output_setup)
+    monkeypatch.setattr(request_run, "classify_source", _raise_after_output_setup)
 
     with pytest.raises(RuntimeError, match="synthetic failure"):
         workflow.run_request(request_path)
@@ -104,12 +105,12 @@ def test_private_managed_transaction_restores_on_failure_and_replaces_on_success
     unrelated.write_text("unchanged", encoding="utf-8")
 
     with pytest.raises(RuntimeError, match="private generation failed"):
-        with workflow._managed_output_transaction(output_dir, private=True):
+        with request_io._managed_output_transaction(output_dir, private=True):
             (output_dir / "manifest.json").write_text("partial", encoding="utf-8")
             raise RuntimeError("private generation failed")
     assert (output_dir / "manifest.json").read_text(encoding="utf-8") == "old"
 
-    with workflow._managed_output_transaction(output_dir, private=True):
+    with request_io._managed_output_transaction(output_dir, private=True):
         assert not (output_dir / "manifest.json").exists()
         assert unrelated.read_text(encoding="utf-8") == "unchanged"
         (output_dir / "manifest.json").write_text("new", encoding="utf-8")
@@ -124,8 +125,8 @@ def test_private_managed_transaction_restores_on_failure_and_replaces_on_success
 def test_next_run_dir_atomically_reserves_each_run(tmp_path: Path) -> None:
     project = tmp_path / "project"
 
-    first = workflow._next_run_dir(project)
-    second = workflow._next_run_dir(project)
+    first = project_state._next_run_dir(project)
+    second = project_state._next_run_dir(project)
 
     assert first.name == "run_001"
     assert second.name == "run_002"

@@ -18,7 +18,6 @@ from sciplot_core.figure_plan import (
     resolved_figure_plan_from_payload,
 )
 from sciplot_core.materials_rules.catalog import resolve_rule_template
-from sciplot_core.policy import normalize_export_formats
 from sciplot_core.render import render_to_dir
 from sciplot_core.semantic_sources.impact_sources import (
     read_impact_condition_payloads,
@@ -129,36 +128,6 @@ def _resolve_impact_bundle_context(
     if figure_plan is None and request.get("resolved_figure_plan") is not None:
         figure_plan = resolved_figure_plan_from_payload(request["resolved_figure_plan"])
     return impact_template, figure_plan
-
-
-def _render_veusz_impact_bundle(
-    source_input: Path,
-    *,
-    output_dir: Path,
-    options: dict[str, Any],
-    export_formats: object,
-    request: dict[str, Any],
-    _source_builder: Callable[..., list[tuple[str, Path, dict[str, Any]]]] = (
-        _impact_condition_sources
-    ),
-    _renderer: Callable[..., dict[str, Any]] = render_to_dir,
-    _resolved_figure_plan: ResolvedFigurePlan | None = None,
-) -> dict[str, Any] | None:
-    context = _resolve_impact_bundle_context(request, _resolved_figure_plan)
-    if context is None:
-        return None
-    impact_template, figure_plan = context
-    return _render_resolved_impact_bundle(
-        source_input,
-        output_dir=output_dir,
-        options=options,
-        export_formats=normalize_export_formats(export_formats),
-        request=request,
-        impact_template=impact_template,
-        figure_plan=figure_plan,
-        source_builder=_source_builder,
-        renderer=_renderer,
-    )
 
 
 def _render_canonical_veusz_impact_bundle(

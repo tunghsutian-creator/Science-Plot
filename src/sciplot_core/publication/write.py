@@ -13,7 +13,6 @@ def write_publication_artifacts(
     publication_intent: dict[str, Any],
     transform_ledger: dict[str, Any],
     publication_profile: dict[str, Any],
-    publication_qa: dict[str, Any] | None = None,
 ) -> dict[str, str]:
     output_dir.mkdir(parents=True, exist_ok=True)
     artifacts = {
@@ -26,12 +25,15 @@ def write_publication_artifacts(
         "transform_ledger": transform_ledger,
         "journal_profile": publication_profile,
     }
-    if publication_qa is not None:
-        artifacts["publication_qa"] = output_dir / "publication_qa.json"
-        payloads["publication_qa"] = publication_qa
     for key, path in artifacts.items():
         path.write_text(
             json.dumps(payloads[key], indent=2, ensure_ascii=False) + "\n",
             encoding="utf-8",
         )
     return {key: str(path) for key, path in artifacts.items()}
+
+
+def write_publication_qa(output_dir: Path, publication_qa: dict[str, Any]) -> str:
+    path = output_dir / "publication_qa.json"
+    path.write_text(json.dumps(publication_qa, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return str(path)

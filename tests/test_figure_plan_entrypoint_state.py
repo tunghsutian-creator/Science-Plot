@@ -177,17 +177,24 @@ def test_studio_publication_evidence_binds_completed_plan_to_study_model(
         "link_intent_to_transform_ledger",
         lambda intent, _ledger: intent,
     )
-    monkeypatch.setattr(
-        evidence_module,
-        "write_publication_artifacts",
-        lambda *_args, **_kwargs: {},
-    )
+    publication_names = {"publication_intent.json", "transform_ledger.json",
+                         "journal_profile.json", "publication_qa.json"}
+    publication_writes = []
+    write_text = Path.write_text
+
+    def observe_write(path, *args, **kwargs):
+        if path.name in publication_names:
+            publication_writes.append(path.name)
+        return write_text(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "write_text", observe_write)
     monkeypatch.setattr(
         evidence_module,
         "_write_studio_analysis_report",
         lambda *_args, **_kwargs: None,
     )
     def record_qa(_output_dir, **kwargs):
+        assert sorted(publication_writes) == sorted(publication_names - {"publication_qa.json"})
         assert kwargs["export_artifacts"] is snapshot_exports
         return {"status": "passed", "publication": {}}
 
@@ -292,6 +299,7 @@ def test_studio_publication_evidence_binds_completed_plan_to_study_model(
     assert len(snapshot_calls) == 1
     assert snapshot_calls[0]["figure_set"] is inventory.figure_set
     assert snapshot_calls[0]["verified_spec_hashes"] == inventory.figure_set_spec_hashes
+    assert sorted(publication_writes) == sorted(publication_names)
 
 
 def test_workflow_projects_completed_plan_into_intake_top_level_and_last_run(

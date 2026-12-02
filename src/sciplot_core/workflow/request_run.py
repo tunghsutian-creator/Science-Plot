@@ -61,7 +61,7 @@ if TYPE_CHECKING:
 def run_request(
     request_path: Path,
     *,
-    _classifier: Callable[..., dict[str, Any]] = classify_source,
+    _classifier: Callable[..., dict[str, Any]] | None = None,
     _new_creation: bool = False,
     _previous_request: dict[str, Any] | None = None,
     _incoming_request: dict[str, Any] | None = None,
@@ -69,6 +69,7 @@ def run_request(
 ) -> dict[str, Any]:
     """Execute a request transactionally under its declared output path."""
 
+    classifier = classify_source if _classifier is None else _classifier
     request_path = request_path.expanduser().resolve()
     source_request = _load_request(request_path) if _incoming_request is None else deepcopy(_incoming_request)
     from sciplot_core.workflow.project_requests import recognized_project, run_project_request
@@ -78,7 +79,7 @@ def run_request(
 
     if recognized_project(request_path):
         return run_project_request(request_path, source_request, execute=_run_request_in_managed_output,
-            classifier=_classifier, new_creation=_new_creation, previous_request=_previous_request,
+            classifier=classifier, new_creation=_new_creation, previous_request=_previous_request,
             **({"observed_plan": _observed_plan} if _observed_plan is not None else {}))
     if _incoming_request is not None:
         raise ValueError("An incoming project intent requires the exact registered project request.")
@@ -118,7 +119,7 @@ def run_request(
                 source_request=source_request,
                 base_dir=base_dir,
                 output_dir=output_dir,
-                classifier=_classifier,
+                classifier=classifier,
                 new_creation=_new_creation,
                 previous_request=_previous_request,
                 frequency_authority=authority,
