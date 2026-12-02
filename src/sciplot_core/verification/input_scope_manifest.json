@@ -10027,7 +10027,8 @@
         "tests/test_scalar_figure_core.py::test_scalar_witness_cannot_be_resealed_with_changed_zero_sign",
         "tests/test_categorical_values_archive.py::test_given_values_archive_plans_once_from_the_managed_original_binding",
         "tests/test_changed_verification.py::test_integration_gaps_route_to_precise_behavior_without_admitting_unknowns",
-        "tests/test_input_scope.py::test_compact_manifest_preserves_scope_selection_and_rejects_ambiguous_nodes"
+        "tests/test_input_scope.py::test_compact_manifest_preserves_scope_selection_and_rejects_ambiguous_nodes",
+        "tests/test_plot_typed_intent.py::test_atomic_presentation_batch_admission_resolves_compare_and_reject_collisions"
       ],
       "comprehensive": [
         "tests/test_annotation_operations_native.py::test_initial_crop_can_be_reviewed_and_exported_without_regeneration",
@@ -10577,7 +10578,8 @@
         "tests/test_managed_stroke_footprints.py::test_native_xy_stroke_width_and_clipping_without_guessing_dash_phase[graph-edge-bleed]",
         "tests/test_managed_stroke_footprints.py::test_native_xy_stroke_width_and_clipping_without_guessing_dash_phase[width-only]",
         "tests/test_managed_stroke_footprints.py::test_native_annotation_qa_counts_only_drawn_marker_anchors[False]",
-        "tests/test_managed_stroke_footprints.py::test_native_annotation_qa_counts_only_drawn_marker_anchors[True]"
+        "tests/test_managed_stroke_footprints.py::test_native_annotation_qa_counts_only_drawn_marker_anchors[True]",
+        "tests/test_project_file_intent.py::test_archive_presentation_batch_from_raw_source_commits_once_and_exports_exact_revision"
       ]
     },
     "private": {
