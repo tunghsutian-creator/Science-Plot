@@ -1,5 +1,7 @@
 """Save admitted Managed figures through the standalone archive owner."""
 
+from contextlib import contextmanager, nullcontext
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -8,6 +10,8 @@ from sciplot_core.foundation.source_locations import source_location_scope
 from sciplot_core.foundation.writer_lease import WriterLeaseBusy, WriterLeaseChanged
 from sciplot_core.plot_document.bound_heatmap import BOUND_HEATMAP_RULE
 from sciplot_core.plot_document.schema import PROJECT_FILE_RULES
+from sciplot_core.plot_document.stress_relaxation import EVIDENCE, RULE as RELAXATION, validate_relaxation_binding
+from sciplot_core.plot_engine.content_store import resolve_provenance_value
 from sciplot_core.plot_document.replicates import CATEGORICAL_OUTPUT_PREFIX
 from sciplot_core.plot_engine.contracts import validate_create
 from sciplot_core.project_store.errors import ProjectConflict
@@ -17,7 +21,7 @@ from sciplot_core.source_tables.read_session import table_read_session
 
 from .attached_repository import AttachedProjectRepository
 from .attachment_import import entry_for
-from .attachment_sources import AttachmentSourceResolver
+from .attachment_sources import AttachmentSourceResolver, capture_source
 from .attachment_index import Attachment, attachment_id, read_index
 from .context import digest, repository_scope
 from .contracts import RevisionToken
@@ -30,7 +34,9 @@ from .targets import ManagedCreationLocation
 def _admit_project_figure(request: dict[str, Any]) -> dict[str, Any]:
     request = validate_create(request)
     rules = (*PROJECT_FILE_RULES, *CATEGORICAL_OUTPUT_PREFIX, BOUND_HEATMAP_RULE)
-    if request.get("rule_id") not in rules or request.get("storage") != "project_store_v2":
+    rule = request.get("rule_id")
+    relaxation = rule == RELAXATION and validate_relaxation_binding(request["data_binding"]) is not None
+    if (rule not in rules and not relaxation) or request.get("storage") != "project_store_v2":
         raise EngineError("project_file_append_unsupported", "Supply a resolved archive-supported Managed creation request.",
                           supported_rules=list(rules))
     return request
@@ -54,6 +60,24 @@ def _saved(store: FileProjectStore, entry: dict[str, Any], request: dict[str, An
     return document
 
 
+@contextmanager
+def _relaxation_original(store: FileProjectStore, source: dict[str, Any]):
+    path, version = Path(source["path"]), source["sha256"]
+    try:
+        data, _ = capture_source(path)
+    except OSError as exc:
+        raise EngineError("stress_relaxation_original_unavailable",
+                          "Restore the original CSV/TSV selected for this relaxation figure.") from exc
+    if sha256(data).hexdigest() != version:
+        raise EngineError("stress_relaxation_original_changed",
+                          "The original bytes differ from the selected SHA. Review the current source before saving.")
+    with TemporaryDirectory(prefix=".relaxation-original-", dir=store.root / STORE) as temporary:
+        admitted = Path(temporary) / path.name
+        admitted.write_bytes(data)
+        admitted.chmod(0o400)
+        yield admitted
+
+
 def _seal(store: FileProjectStore, snapshot: dict[str, Any], key: str, request: dict[str, Any],
           capabilities: dict[str, Any] | None, *, read_path: Path | None = None) -> dict[str, Any]:
     identity = attachment_id(snapshot["project_id"], key)
@@ -65,28 +89,33 @@ def _seal(store: FileProjectStore, snapshot: dict[str, Any], key: str, request: 
     entry["output_owner"] = "derived"
     attachment = Attachment(store, entry)
     sources = request["data_binding"]["data_sources"]
-    pending = tuple(dict(source, actual=str(read_path)) if read_path is not None else source for source in sources)
-    owner = AttachedProjectRepository(attachment, new_sources=pending)
-    location = ManagedCreationLocation(attachment.root, attachment.cache / "output", plot_id)
-    # One held source scope records the exact bytes and revision in the same
-    # ProjectCommands batch that registers this figure.
-    with (
-        table_read_session(),
-        repository_scope(owner, capabilities=capabilities),
-        owner.backend_scope(),
-        owner.storage_batch(location.root),
-        committed_managed_creation(request, location=location) as head,
-    ):
-        document: dict[str, Any] = head["document"]
-        return document
+    original = (_relaxation_original(store, sources[0])
+                if request["rule_id"] == RELAXATION and read_path is None else nullcontext(read_path))
+    with original as admitted_path:
+        pending = tuple(dict(source, actual=str(admitted_path)) if admitted_path is not None else source for source in sources)
+        owner = AttachedProjectRepository(attachment, new_sources=pending)
+        location = ManagedCreationLocation(attachment.root, attachment.cache / "output", plot_id)
+        # One held source scope records the exact bytes and revision in the
+        # same ProjectCommands batch that registers this figure.
+        with (table_read_session(), repository_scope(owner, capabilities=capabilities), owner.backend_scope(),
+              owner.storage_batch(location.root), committed_managed_creation(request, location=location) as head):
+            document: dict[str, Any] = head["document"]
+            return document
 
 
 def _result(kind: str, status: str, path: Path, project_id: str, generation: str,
-            document: dict[str, Any]) -> dict[str, Any]:
+            document: dict[str, Any], *, store: FileProjectStore, key: str) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    if EVIDENCE in document["scientific"]["provenance"]:
+        entry = read_index(store)["attachments"][attachment_id(project_id, key)]
+        owner = AttachedProjectRepository(Attachment(store, entry))
+        root = owner.attachment.root
+        with repository_scope(owner), owner.query_scope(root):
+            result["stress_relaxation"] = resolve_provenance_value(root, document, EVIDENCE)["analysis"]
     target = str(path)
     return {"kind": kind, "version": 1, "status": status, "project_file": target,
             "project_id": project_id, "generation": generation,
-            "revision_token": RevisionToken.of(document).to_payload(),
+            "revision_token": RevisionToken.of(document).to_payload(), **result,
             **{name: document[name] for name in ("plot_id", "revision", "scientific_hash", "presentation_hash")},
             "next_step": {"action": "project.open", "arguments": {"target": target, "figure_id": document["plot_id"],
                                                                   "description": {"scope": "summary"}}}}
@@ -107,7 +136,7 @@ def project_file_create_xy(path: Path, request: dict[str, Any], *,
                 entry = index["attachments"].get(attachment_id(session.project_id, key))
                 if entry is not None:
                     return _result(kind, "already_saved", session.path, session.project_id, session.opened_generation,
-                                   _saved(session.store, entry, request))
+                                   _saved(session.store, entry, request), store=session.store, key=key)
         except EngineError:
             raise
         except (OSError, ValueError):
@@ -128,11 +157,11 @@ def project_file_create_xy(path: Path, request: dict[str, Any], *,
             raise EngineError("project_file_save_unconfirmed",
                               "The file may contain this figure. Retry the same request to check its saved key.",
                               action="retry_same_request", plot_id=document["plot_id"]) from exc
-        return _result(kind, "saved", path, receipt.project_id, receipt.generation, document)
+        return _result(kind, "saved", path, receipt.project_id, receipt.generation, document, store=store, key=key)
 
 
 def project_file_append_xy(path: Path, request: dict[str, Any], *, expected_generation: str,
-                           capabilities: dict[str, Any] | None) -> dict[str, Any]:
+                           capabilities: dict[str, Any] | None, expected_project_id: str | None = None) -> dict[str, Any]:
     """Seal one new figure in a private Store batch and publish the accepted generation."""
     from sciplot_core.plot_document.validation import validate_wire
 
@@ -147,7 +176,8 @@ def project_file_append_xy(path: Path, request: dict[str, Any], *, expected_gene
 
     with open_project_file(path) as session:
         store = session.store
-        if named and request["expected_project_id"] != session.project_id:
+        identity = request["expected_project_id"] if named else expected_project_id
+        if identity is not None and identity != session.project_id:
             raise EngineError("project_file_identity_conflict", "Open the project that supplied the exact sealed original.")
         snapshot = store.snapshot()
         generation = snapshot["generation"]
@@ -206,4 +236,4 @@ def project_file_append_xy(path: Path, request: dict[str, Any], *, expected_gene
                 raise EngineError("project_file_save_failed", "The append could not be saved.",
                                   action="retry_same_request") from exc
             status = "saved"
-        return _result("sciplot_project_file_append", status, session.path, session.project_id, generation, document)
+        return _result("sciplot_project_file_append", status, session.path, session.project_id, generation, document, store=store, key=key)

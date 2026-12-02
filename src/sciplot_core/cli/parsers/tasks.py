@@ -87,6 +87,8 @@ def register_task_commands(subparsers: Any) -> None:
     create.add_argument("--profile", type=Path)
     create.add_argument("--choose-columns", action="store_true", help="Review original pair/sample groups in the same task before plotting.")
     create.add_argument("--xscale", choices=("log", "linear"), help="Explicit stress-relaxation time scale; keep source normalization and zero-time evidence.")
+    create.add_argument("--relaxation", type=Path, help="Use an exact original SHA and selected stress-relaxation series JSON with --project-file or --append-to.")
+    create.add_argument("--expected-project-id", help="Required for a measured relaxation append; use the identity returned by plot open.")
     create.add_argument("--out", type=Path)
     archive = create.add_mutually_exclusive_group()
     archive.add_argument("--project-file", type=Path, help="Save the first supported scientific curve into one new .sciplot; no export.")

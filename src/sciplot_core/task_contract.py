@@ -70,10 +70,12 @@ def task_request_schema(*, selected_formats: bool = True) -> dict[str, Any]:
     from sciplot_core.task_categorical_contract import categorical_request_schema
     from sciplot_core.task_bound_heatmap import heatmap_request_schema
 
+    from sciplot_core.task_relaxation import relaxation_request_schema
+
     semantic = semantic_request_schema()
     if not selected_formats:
         semantic["properties"].pop("formats")
-    return {"oneOf": [*variants, semantic, categorical_request_schema(), heatmap_request_schema()]}
+    return {"oneOf": [*variants, semantic, categorical_request_schema(), heatmap_request_schema(), relaxation_request_schema()]}
 
 
 def task_response_schema() -> dict[str, Any]:
@@ -147,6 +149,10 @@ def validate_task_request(value: dict[str, Any]) -> dict[str, Any]:
         from sciplot_core.task_bound_heatmap import validate_heatmap_request
 
         return validate_heatmap_request(value)
+    if action == "create" and "relaxation" in value:
+        from sciplot_core.task_relaxation import validate_relaxation_request
+
+        return validate_relaxation_request(value)
     if action == "create" and "categorical" in value:
         from sciplot_core.task_categorical_contract import validate_categorical_request
 

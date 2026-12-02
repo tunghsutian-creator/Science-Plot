@@ -33,7 +33,11 @@ def compile_document(document: Any, datasets: dict[str, dict[str, Any]] | None =
         fail("managed_datasets_unresolved", "Resolve the sealed scientific dataset payload before compilation.", "/scientific/provenance/datasets", "resolved_datasets")
     science = document["scientific"]
     prepared = prepared_tts_reference(science["provenance"].get("binding", {}))
-    if prepared is None:
+    from sciplot_core.plot_document.stress_relaxation import RULE as RELAXATION
+
+    if RELAXATION in science["provenance"].get("binding", {}):
+        expected_ids = {mapping["x"]["source_id"] for mapping in science["mappings"].values()}
+    elif prepared is None:
         expected_ids = {source["source_id"] for source in science["data_sources"]}
         expected_ids.update(node["output"] for node in science["transforms"])
     else:

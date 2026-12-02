@@ -19,6 +19,7 @@ from sciplot_core.project_lifecycle.project_file_curve_trace import read_curve_t
 
 from .errors import AssemblyError
 from sciplot_core.plot_document.replicates import VALUES_RULE
+from sciplot_core.plot_document.stress_relaxation import EVIDENCE as RELAXATION_EVIDENCE, RULE as RELAXATION
 
 FIELDS = ("project_id page_id page_revision pdf_sha256 panel_id panel_label plot_id plot_revision "
           "scientific_hash layer_id series_label sample condition record quantity point_index source_sha256 "
@@ -41,6 +42,12 @@ def _curve_rows(trace: dict[str, Any], stack: dict[str, Any] | None, interpolate
                        "sheet": raw["table_selection"]["sheet"], "column_0": raw["column_index"],
                        "source_sha256": raw["sha256"], "source_label": raw["column_label"],
                        "notes": item["reason"]}
+    relaxation = trace.get("stress_relaxation")
+    if relaxation is not None:
+        from .archive_relaxation_rows import relaxation_rows
+
+        yield from relaxation_rows(trace, relaxation)
+        return
     for point in trace["points"]:
         common = {"point_index": point["point_index"], "sample": trace["sample"]}
         for axis, origin in trace["coordinates"].items():
@@ -211,7 +218,9 @@ def supports_figure_source_data(document: dict[str, Any]) -> bool:
     """Admit raw named curves for which mapped and native plotted values coincide."""
     views = figure_spec(document)["views"]
     layers = [layer for view in views for layer in view["layers"] if layer.get("visible", True)]
-    return (document["scientific"]["provenance"]["managed"].get("rule_id") in {"dsc_curve", "ftir_spectrum"}
+    provenance = document["scientific"]["provenance"]
+    rule = provenance["managed"].get("rule_id")
+    return ((rule in {"dsc_curve", "ftir_spectrum"} or rule == RELAXATION and RELAXATION_EVIDENCE in provenance)
             and bool(layers) and all("display_stack" not in view for view in views)
             and all(layer["role"] == "measurement" and layer["marks"] and all(
                 mark["type"] in {"line", "point"} and "interpolation" not in mark for mark in layer["marks"])
@@ -221,7 +230,7 @@ def supports_figure_source_data(document: dict[str, Any]) -> bool:
 def require_figure_source_data(document: dict[str, Any]) -> None:
     if not supports_figure_source_data(document):
         raise EngineError("figure_handoff_source_data_unsupported",
-                          "Selected Source Data currently supports plain archived DSC and FTIR measurement curves. "
+                          "Selected Source Data currently supports plain archived DSC, FTIR and stress-relaxation measurement curves. "
                           "Use the existing plotted CSV or supported saved-page evidence for other figures.")
 
 
@@ -233,7 +242,7 @@ def write_figure_source_data(path: Path, digest: str, *, session: Any, owner: An
 
     def rows() -> Iterator[dict[str, Any]]:
         for row in _figure_rows(session, owner, document, {}):
-            if row["record"] != "coordinate":
+            if row["record"] not in {"coordinate", "relaxation_control", "relaxation_1e"}:
                 raise EngineError("figure_handoff_source_data_unready",
                                   "The selected figure does not have complete original X/Y observation evidence.")
             yield {**base, **row}

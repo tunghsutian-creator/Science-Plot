@@ -28,7 +28,14 @@ def validate_managed(document: Any) -> dict[str, Any]:
     from sciplot_core.plot_document.replicates import CATEGORICAL_OUTPUT_PREFIX
 
     categorical = {key: binding_provenance[key] for key in CATEGORICAL_OUTPUT_PREFIX if key in binding_provenance}
+    from sciplot_core.plot_document.stress_relaxation import RULE as RELAXATION
+
     rule = marker.get("rule_id")
+    relaxation = {RELAXATION: binding_provenance[RELAXATION]} if RELAXATION in binding_provenance else {}
+    if ((rule == RELAXATION and not relaxation)
+            or relaxation and (rule not in (None, RELAXATION) or categorical or prepared is not None)):
+        fail("stress_relaxation_selection_invalid", "Use the exact stress-relaxation binding owner.",
+             "/scientific/provenance", "relaxation_rule")
     if (rule in CATEGORICAL_OUTPUT_PREFIX and rule not in categorical) or (categorical and rule is not None and rule not in categorical):
         fail("categorical_source_mismatch", "Use the exact categorical data owner.", "/scientific/provenance", "rule")
     if rule == PREPARED_TTS_RULE and prepared is None or prepared is not None and rule not in (None, PREPARED_TTS_RULE):
@@ -36,7 +43,7 @@ def validate_managed(document: Any) -> dict[str, Any]:
              "/scientific/provenance/managed", "prepared_rule")
     validate_binding({"kind": "sciplot_binding", "schema_version": 1, "template_id": marker["template_id"],
         "data_sources": scientific["data_sources"], "slots": scientific["mappings"], "transforms": scientific["transforms"],
-        "guards": scientific["guards"], "provenance": {**categorical, **({"prepared_tts": prepared} if prepared is not None else {})}})
+        "guards": scientific["guards"], "provenance": {**categorical, **relaxation, **({"prepared_tts": prepared} if prepared is not None else {})}})
     sorted_nodes = ordered_nodes(scientific["transforms"], [source["source_id"] for source in scientific["data_sources"]])
     if scientific["guards"]:
         fail("managed_guard_unsupported", "Custom scientific guards require an implemented executor.", "/scientific/guards", "supported_guards")
@@ -48,9 +55,9 @@ def validate_managed(document: Any) -> dict[str, Any]:
             fail("managed_unused_transform", "Managed documents cannot retain unreferenced scientific transforms.", "/scientific/transforms", "used_dependency")
         needed.update(node["inputs"])
     unused = [source["source_id"] for source in scientific["data_sources"] if source["source_id"] not in needed]
-    if prepared is None and not categorical and unused:
+    if prepared is None and not categorical and not relaxation and unused:
         fail("managed_unused_source", "Only sources used by the plot's dependency graph may be bound.", "/scientific/data_sources", "used_dependency", unused=unused)
-    if prepared is None and any("table_selection" not in source for source in scientific["data_sources"]):
+    if prepared is None and not relaxation and any("table_selection" not in source for source in scientific["data_sources"]):
         fail("managed_table_selection_required", "Managed sources require explicit original table regions.", "/scientific/data_sources", "explicit_region")
     from .figure_document import is_figure, validate_figure_document
 
@@ -61,6 +68,12 @@ def validate_managed(document: Any) -> dict[str, Any]:
             if any(layers[identifier]["role"] != entry["role"] for identifier, entry in prepared["curves"].items()):
                 fail("prepared_tts_reference_invalid", "A prepared layer cannot change its scientific role.",
                      "/scientific/provenance/figure_spec", "prepared_role")
+        if relaxation and any(layer["role"] != "measurement" for view in spec["views"] for layer in view["layers"]):
+            fail("stress_relaxation_selection_invalid", "Relaxation layers represent measured observations.",
+                 "/scientific/provenance/figure_spec", "measurement_role")
+    elif relaxation:
+        fail("stress_relaxation_selection_invalid", "Relaxation needs an editable FigureSpec.",
+             "/scientific/provenance/figure_spec", "relaxation_figure")
     elif prepared is not None:
         fail("prepared_tts_reference_invalid", "Prepared TTS needs an editable FigureSpec.",
              "/scientific/provenance/figure_spec", "prepared_figure")

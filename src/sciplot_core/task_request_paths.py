@@ -24,7 +24,7 @@ def normalize_task_paths(request: dict[str, Any]) -> tuple[str | None, dict[str,
         archive_target = str(target)
         if "source" in request:
             request["source"] = str(canonical_path(Path(request["source"])))
-            digest = None if "heatmap" in request else source_tree_sha256(Path(request["source"]))
+            digest = None if ("heatmap" in request or "relaxation" in request) else source_tree_sha256(Path(request["source"]))
         else:
             request["sources"] = [str(canonical_semantic_source(Path(value))) for value in request["sources"]]
             digest = None
@@ -65,6 +65,9 @@ def bind_archive_creation_sources(
             raise TaskControlError("path_not_found", "Choose a .sciplot filename in an existing folder.")
     if "sources" in request:
         return normalize_sources(request)
+    if "relaxation" in request:
+        # The exact user-observed SHA is bound before the private native transaction captures it.
+        return {request["source"]: request["relaxation"]["expected_source_sha256"]}
     if "heatmap" in request:
         return normalize_sources({"sources": [request["source"]]})
     if digest is None:

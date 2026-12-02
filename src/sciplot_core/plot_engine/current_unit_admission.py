@@ -56,6 +56,13 @@ def admit_current_units(root: Path, document: dict[str, Any], *, previous: dict[
     require_inputs(document)
     science = document["scientific"]
     rule = science["provenance"]["managed"]["rule_id"]
+    from sciplot_core.plot_document.stress_relaxation import RULE as RELAXATION
+
+    if rule == RELAXATION:
+        if previous is not None:
+            raise EngineError("stress_relaxation_science_edit_unsupported",
+                              "Create a new stress-relaxation figure to change its original or normalization protocol.")
+        return  # The specialized resolver binds physical units to admitted original bytes before any archive save.
     if rule == BOUND_HEATMAP_RULE:
         if previous is not None:
             raise EngineError("bound_heatmap_science_edit_unsupported", "Create a new heatmap to change its source or grid.")

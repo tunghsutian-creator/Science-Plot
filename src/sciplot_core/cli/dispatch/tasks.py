@@ -204,6 +204,10 @@ def dispatch_task(args: Any) -> int:
         from sciplot_core.task_shortcuts import create_task
 
         create_options: dict[str, Any] = {}
+        if args.relaxation is not None:
+            create_options["relaxation"] = _object(args.relaxation)
+        if args.expected_project_id is not None:
+            create_options["expected_project_id"] = args.expected_project_id
         for field in ("curve_display", "summary_statistic"):
             if getattr(args, field) is not None:
                 create_options[field] = getattr(args, field)

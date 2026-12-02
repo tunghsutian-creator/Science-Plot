@@ -14,6 +14,9 @@ from .attached_repository import AttachedProjectRepository
 from .context import repository_scope
 from .errors import EngineError
 from .project_file import ProjectFileSession
+from .project_file_relaxation_evidence import (
+    read_stress_relaxation_report as read_stress_relaxation_report, relaxation_curve_trace,
+)
 
 
 def _unavailable() -> NoReturn:
@@ -98,6 +101,10 @@ def _prepared_coordinates(document: dict[str, Any], datasets: dict[str, Any], la
 def read_curve_trace(session: ProjectFileSession, owner: AttachedProjectRepository,
                      document: dict[str, Any], selector: dict[str, Any], *, all_points: bool = False) -> dict[str, Any]:
     rule = document["scientific"]["provenance"]["managed"].get("rule_id")
+    from sciplot_core.plot_document.stress_relaxation import RULE as RELAXATION
+
+    if rule == RELAXATION:
+        return relaxation_curve_trace(session, owner, document, selector, all_points=all_points)
     if rule not in (*PROJECT_FILE_RULES, PREPARED_TTS_RULE):
         _unavailable()
     layer_id = selector["target"]

@@ -71,9 +71,25 @@ def create_task(
     sources: list[Path] | None = None, intent: dict[str, Any] | None = None,
     curve_display: str | None = None, summary_statistic: str | None = None,
     project_file: Path | None = None, append_to: Path | None = None,
-    expected_generation: str | None = None,
+    expected_generation: str | None = None, expected_project_id: str | None = None,
+    relaxation: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Start from original input; scientific choices stay with ordinary creation."""
+    if relaxation is not None:
+        if (source is None or rule_id not in (None, "stress_relaxation") or choose_columns or
+                any(value is not None for value in (template, profile, out, xscale, sources, intent, curve_display, summary_statistic))):
+            raise TaskControlError("invalid_relaxation_request", "Use one original, one relaxation selection and one exact archive target.")
+        request = {"version": 1, "action": "create", "source": str(source), "relaxation": relaxation}
+        if project_file is not None:
+            request["project_file"] = str(project_file)
+        if append_to is not None:
+            request["append_to"] = str(append_to)
+        for field, value in (("expected_project_id", expected_project_id), ("expected_generation", expected_generation)):
+            if value is not None:
+                request[field] = value
+        return start_task(request, task_dir=task_dir)
+    if expected_project_id is not None:
+        raise TaskControlError("invalid_project_file_target", "This project ID guard is available with an exact stress-relaxation selection.")
     if project_file is not None or append_to is not None or expected_generation is not None:
         if ((intent is None and append_to is not None) or out is not None or (project_file is not None and append_to is not None)
                 or (append_to is None) != (expected_generation is None)
@@ -85,7 +101,7 @@ def create_task(
         if source is not None and sources:
             raise TaskControlError("invalid_semantic_sources", "Use the positional source or repeated --source, not both.")
         paths = sources or ([source] if source is not None else [])
-        request: dict[str, Any] = {"version": 1, "action": "create", "sources": [str(path) for path in paths], "intent": intent}
+        request = {"version": 1, "action": "create", "sources": [str(path) for path in paths], "intent": intent}
         if out is not None:
             request["out"] = str(out)
     else:

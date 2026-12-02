@@ -191,6 +191,7 @@ def save_archive_task(root: Path, state: dict[str, Any], archive_target: str) ->
     if "append_to" in state["request"]:
         result = project_file_append_xy(Path(archive_target), state["managed_request"],
                                         expected_generation=state["request"]["expected_generation"],
+                                        expected_project_id=state["request"].get("expected_project_id"),
                                         capabilities=capability_profile())
     else:
         result = project_file_create_xy(Path(archive_target), state["managed_request"],

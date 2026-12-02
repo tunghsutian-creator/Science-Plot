@@ -172,7 +172,7 @@ def task_summary(state: dict[str, Any]) -> dict[str, Any]:
         "next_step": next_step,
         "model_calls_by_sciplot": 0,
         "external_model_tokens": None,
-        "ready_to_use": False if prepared or "intent" in state["request"] or "heatmap" in state["request"] else None,
+        "ready_to_use": False if prepared or {"intent", "heatmap", "relaxation"} & state["request"].keys() else None,
         "readiness_evaluated": False,
         "completion_scope": (
             "prepared_project" if prepared else

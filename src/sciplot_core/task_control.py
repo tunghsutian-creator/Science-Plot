@@ -189,9 +189,11 @@ def _resume(root: Path, state: dict[str, Any], response: dict[str, Any], *, _pub
 
         resume(root, state, response)
         return
-    if "heatmap" in state["request"]:
+    if {"heatmap", "relaxation"} & state["request"].keys():
+        if state["status"] in {"complete", "cancelled"}:
+            return
         if response != {"retry": True} or response.get("retry") is not True:
-            raise TaskControlError("invalid_task_response", "Retry the exact saved request or start a new task with corrected heatmap bindings.")
+            raise TaskControlError("invalid_task_response", "Retry the exact archive request or start a new one with corrected original bindings.")
         run_creation(root, state)
         return
     if state.get("defer_creation_export") is True and "prepared_creation" in state and response == {"retry": True}:

@@ -74,6 +74,11 @@ def validate_binding(binding: Any) -> dict[str, Any]:
     prepared = validate_prepared_tts_reference(binding)
     if prepared is not None:
         outputs.extend(item["dataset_id"] for item in prepared["curves"].values())
+    from .stress_relaxation import dataset_id, validate_relaxation_binding
+
+    relaxation = validate_relaxation_binding(binding)
+    if relaxation is not None:
+        outputs.extend(dataset_id(item["index"]) for item in relaxation["series"])
     for name, slot in binding["slots"].items():
         for axis in ("x", "y"):
             if slot[axis]["source_id"] not in sources + outputs:

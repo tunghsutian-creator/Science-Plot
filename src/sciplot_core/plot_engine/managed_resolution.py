@@ -33,6 +33,24 @@ def resolve_science(root: Path, document: dict[str, Any]) -> tuple[dict[str, Any
             **{("categorical_value_evidence" if given else "replicate_evidence"): evidence})
         canonical = intern_document(root, seal_document(document))
         return canonical, {"executed": [], "reused": [], "graph": dependency_graph(canonical, datasets)}
+    from sciplot_core.plot_document.stress_relaxation import EVIDENCE, RULE as RELAXATION
+
+    if marker["rule_id"] == RELAXATION:
+        from sciplot_core.plot_ir import validate_managed
+        from sciplot_core.plot_grammar.current_view import resolve_current_view
+        from sciplot_core.plot_ir.figure_document import figure_spec, store_spec
+
+        from .stress_relaxation_sources import resolve_stress_relaxation
+
+        document = validate_managed(document)
+        datasets, evidence = resolve_stress_relaxation(document)
+        spec = figure_spec(document)
+        clocks = {row["display_clock"] for row in evidence["analysis"]["series"]}
+        if clocks != {"source_time_s"}:
+            raise EngineError("stress_relaxation_clock_unsupported", "This measurement needs one admitted original display clock.")
+        document["scientific"]["provenance"].update(datasets=datasets, transform_execution=[], **{EVIDENCE: evidence})
+        canonical = intern_document(root, store_spec(document, resolve_current_view(spec, datasets)))
+        return canonical, {"executed": [], "reused": [], "graph": dependency_graph(canonical, datasets)}
     if marker["rule_id"] == PREPARED_TTS_RULE:
         from sciplot_core.plot_ir import validate_managed
 

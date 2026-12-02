@@ -5,6 +5,7 @@ from typing import Any
 from sciplot_core.plot_document.dependency import validate_dependency_graph
 from sciplot_core.plot_document.prepared_tts import prepared_tts_reference
 from sciplot_core.plot_document.replicates import RULE, VALUES_RULE
+from sciplot_core.plot_document.stress_relaxation import RULE as RELAXATION, dataset_id
 
 from .datasets import dataset_hash
 from .schema import ordered_nodes
@@ -26,6 +27,18 @@ def dependency_graph(document: dict[str, Any], datasets: dict[str, dict[str, Any
             nodes.append({"id": owners[name], "kind": "transform", "dependencies": [raw],
                           "parameters": {"operation": "read_original_categorical_values" if measured else "arithmetic_mean_sample_sd_ddof_1"},
                           "version": "categorical-values-1" if measured else "categorical-replicates-1", "content_hash": dataset_hash(dataset)})
+    elif RELAXATION in provenance:
+        source, = sources
+        raw = owners[source["source_id"]]
+        nodes = [{"id": raw, "kind": "source", "dependencies": [], "parameters": {},
+                  "version": "original-bytes-1", "content_hash": source["sha256"]}]
+        spec = provenance[RELAXATION]
+        for item in spec["series"]:
+            name = dataset_id(item["index"])
+            owners[name] = "relaxation:" + name
+            nodes.append({"id": owners[name], "kind": "transform", "dependencies": [raw],
+                          "parameters": {"series": item, "normalization": spec.get("normalization"), "display_scale": spec["xscale"]},
+                          "version": "stress-relaxation-1", "content_hash": dataset_hash(datasets[name])})
     elif prepared is None:
         nodes = [{"id": owners[source["source_id"]], "kind": "source", "dependencies": [],
                   "parameters": {"source_sha256": source["sha256"], "table_selection": source["table_selection"]},
