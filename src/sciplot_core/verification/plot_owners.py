@@ -124,6 +124,7 @@ PLOT_TEST_PATHS = (
     "tests/test_project_file_frequency_trace.py",
     "tests/test_project_file_logical_queries.py",
     "tests/test_project_file_flexural_source_data.py",
+    "tests/test_flexural_native_archive.py",
     "tests/test_measured_peak_native.py",
     "tests/test_project_file_peak_intent.py",
     "tests/test_project_file_peak_source_guard.py",

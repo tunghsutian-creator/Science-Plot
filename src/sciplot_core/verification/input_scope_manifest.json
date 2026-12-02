@@ -10080,7 +10080,16 @@
         "tests/test_project_file.py::test_logical_observation_checks_unselected_history_and_pending_closure[pending_native_binding]",
         "tests/test_project_file.py::test_logical_observation_checks_unselected_history_and_pending_closure[prepared_blob]",
         "tests/test_project_file.py::test_logical_observation_keeps_sealed_pending_authority_without_projecting_or_writing",
-        "tests/test_project_file_catalog.py::test_catalogue_stale_archive_vetoes_pack_but_late_collision_still_checks_sha"
+        "tests/test_project_file_catalog.py::test_catalogue_stale_archive_vetoes_pack_but_late_collision_still_checks_sha",
+        "tests/test_curated_mechanical_workbooks.py::test_bad_flexural_quantity_sheet_or_units_never_resolve[ambiguous-mechanical_source_contract_invalid-Ambiguous All_Specimens]",
+        "tests/test_curated_mechanical_workbooks.py::test_bad_flexural_quantity_sheet_or_units_never_resolve[axis-mechanical_source_contract_invalid-unambiguous original]",
+        "tests/test_curated_mechanical_workbooks.py::test_bad_flexural_quantity_sheet_or_units_never_resolve[partial-mechanical_source_contract_invalid-cannot fall back]",
+        "tests/test_curated_mechanical_workbooks.py::test_bad_flexural_quantity_sheet_or_units_never_resolve[summary_unit-mechanical_summary_unit_unverified-required unit]",
+        "tests/test_curated_mechanical_workbooks.py::test_bad_flexural_quantity_sheet_or_units_never_resolve[unit-mechanical_curve_unit_or_points_invalid-explicit unit]",
+        "tests/test_curated_mechanical_workbooks.py::test_bad_flexural_quantity_sheet_or_units_never_resolve[yield-mechanical_source_contract_invalid-not yield]",
+        "tests/test_curated_mechanical_workbooks.py::test_curated_flexural_exact_original_cells_retain_gap_and_independent_specimens",
+        "tests/test_flexural_archive_creation.py::test_flexural_review_rejects_wrong_question_cancel_and_corrupted_source",
+        "tests/test_flexural_native_archive.py::test_box_summary_includes_literal_fences_and_keeps_the_observed_extent"
       ],
       "comprehensive": [
         "tests/test_annotation_operations_native.py::test_initial_crop_can_be_reviewed_and_exported_without_regeneration",
@@ -10713,7 +10722,12 @@
         "tests/test_project_file_frequency_trace.py::test_standard_frequency_curves_keep_offline_contributors_for_each_metric_and_revision",
         "tests/test_project_file_handoff.py::test_current_archive_handoff_refuses_new_revision_after_native_staging",
         "tests/test_project_file_logical_queries.py::test_public_logical_queries_do_not_scan_or_restore_physical_projection",
-        "tests/test_project_file_logical_queries.py::test_real_paper_keeps_frequency_placeholders_without_discarding_contributor_rows"
+        "tests/test_project_file_logical_queries.py::test_real_paper_keeps_frequency_placeholders_without_discarding_contributor_rows",
+        "tests/test_curated_mechanical_workbooks.py::test_legacy_public_flexural_reordered_strength_is_correct_and_gap_blocks",
+        "tests/test_flexural_archive_creation.py::test_reviewed_flexural_creation_saves_one_atomic_group_and_recovers_without_workbooks",
+        "tests/test_flexural_native_archive.py::test_flexural_archive_native_gap_and_box_fences",
+        "tests/test_project_file_flexural_editor.py::test_reviewed_flexural_archive_uses_one_native_chooser_and_exact_daily_delivery",
+        "tests/test_project_file_flexural_source_data.py::test_exact_curated_flexural_native_deliveries_share_their_sparse_sealed_witness"
       ]
     },
     "private": {
