@@ -162,9 +162,9 @@ def read_review_preview(stage: Path, asset: dict[str, Any]) -> dict[str, str]:
     return _inline_preview(bitmap, asset["sha256"])
 
 
-def reviewed_comparison(stage: Path, assets: dict[str, Any], *, baseline: dict[str, Any],
-                        review: dict[str, Any], operation_id: str) -> dict[str, Any]:
-    """Bind held files for the existing Managed adopter and independent audit."""
+def verify_review_assets(stage: Path, assets: dict[str, Any], *, review: dict[str, Any],
+                         check_hashes: bool = False) -> Path:
+    """Check the exact file set in the held private stage before it can be used."""
     try:
         reject_symlink_path(stage)
         _private_directory(stage)
@@ -174,16 +174,22 @@ def reviewed_comparison(stage: Path, assets: dict[str, Any], *, baseline: dict[s
         if (set(checks) != {"document.vsz", f"plot-ir-{review['ir_hash']}.json", preview_path.name}
                 or checks[preview_path.name] != preview["sha256"]):
             raise _changed()
-        for name in checks:
-            # Existing adoption checks exact hashes and IR contents while
-            # copying. Here establish path/owner trust, not a duplicate SHA.
-            read_review_file(_asset_path(stage, name))
+        for name, sha in checks.items():
+            read_review_file(_asset_path(stage, name), expected=sha if check_hashes else None)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise _changed() from exc
+    return preview_path
+
+
+def reviewed_comparison(stage: Path, assets: dict[str, Any], *, baseline: dict[str, Any],
+                        review: dict[str, Any], operation_id: str) -> dict[str, Any]:
+    """Bind held files for the existing Managed adopter and independent audit."""
+    # Exact hashes and IR content are rechecked while copying, at time of use.
+    preview_path = verify_review_assets(stage, assets, review=review)
     return {**review, "baseline": baseline, "export": False, "changed": True,
             "operation_id": operation_id,
             "assets": {**assets, "directory": str(stage),
-                       "preview": {"path": str(preview_path), "sha256": preview["sha256"]}}}
+                       "preview": {"path": str(preview_path), "sha256": assets["preview"]["sha256"]}}}
 
 
 def without_review_locations(transaction: dict[str, Any]) -> dict[str, Any]:

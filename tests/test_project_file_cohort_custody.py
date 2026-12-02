@@ -80,6 +80,7 @@ def test_cohort_reuses_selected_inspected_review_and_one_archive_save(tmp_path, 
     from sciplot_core.project_lifecycle.application import ProjectApplication
     from sciplot_core.project_store.io import owned_io
     from sciplot_core.project_store.runtime import selected_project_store
+    from sciplot_core.project_lifecycle import project_file_style_cohort as cohort
 
     cache = tmp_path / "review cache"
     monkeypatch.setattr(archive_review_storage, "user_cache_path", lambda _family: cache)
@@ -131,6 +132,20 @@ def test_cohort_reuses_selected_inspected_review_and_one_archive_save(tmp_path, 
     assert selected["preview"]["sha256"] == approval["review"][-1]["after"]["png_sha256"]
     assert (file_sha256(archive), archive.stat().st_ino) == fence
 
+    work, custody = [], []
+    original_work, original_custody = cohort._work, cohort.hold_native_review
+
+    def observe_work(*args, **kwargs):
+        work.append(1)
+        return original_work(*args, **kwargs)
+
+    def observe_custody(review_id, **kwargs):
+        custody.append(review_id)
+        return original_custody(review_id, **kwargs)
+
+    monkeypatch.setattr(cohort, "_work", observe_work)
+    monkeypatch.setattr(cohort, "hold_native_review", observe_custody)
+
     if count == 2:
         clone = tmp_path / "Same bytes, not original path.sciplot"
         shutil.copyfile(archive, clone)
@@ -157,19 +172,31 @@ def test_cohort_reuses_selected_inspected_review_and_one_archive_save(tmp_path, 
         assert run(view, code=1)["reason_code"] == "project_file_style_cohort_review_unavailable"
         viewed.write_bytes(bytes_before)
         assert not events and (file_sha256(archive), archive.stat().st_ino) == fence
-        binary = stage / f"member-{count - 1}" / "document.vsz"
-        original = binary.read_bytes()
-        binary.write_bytes(original + b"\n# different approved native")
-        assert run(approval, code=1)["reason_code"] == "project_file_style_cohort_review_unavailable"
-        binary.write_bytes(original)
-        assert not any(command == "compile-plot-ir" for command, _ in events)
-        assert (file_sha256(archive), archive.stat().st_ino) == fence
-        expiry = time.time() - 13 * 3600
-        events.clear()
-        os.utime(stage, (expiry, expiry))
-        assert run(view, code=1)["reason_code"] == "project_file_style_cohort_review_unavailable"
-        os.utime(stage, None)
-        assert not events
+    binary = stage / f"member-{count - 1}" / "document.vsz"
+    original = binary.read_bytes()
+    binary.write_bytes(original + b"\n# different approved native")
+    assert run(approval, code=1)["reason_code"] == "project_file_style_cohort_review_unavailable"
+    binary.write_bytes(original)
+    assert not work and not events
+    assert (file_sha256(archive), archive.stat().st_ino) == fence
+
+    expiry = time.time() - 13 * 3600
+    os.utime(stage, (expiry, expiry))
+    assert run(view, code=1)["reason_code"] == "project_file_style_cohort_review_unavailable"
+    assert run(approval, code=1)["reason_code"] == "project_file_style_cohort_review_unavailable"
+    os.utime(stage, None)
+    assert not work and not events
+
+    missing = stage.with_name("temporarily absent")
+    stage.rename(missing)
+    assert run(approval, code=1)["repair"]["action"] == "review_again"
+    missing.rename(stage)
+    sticky = dict(approval, expected_generation="f" * len(approval["expected_generation"]))
+    sticky["plan_id"] = approval_digest(sticky)
+    assert run(sticky, code=1)["reason_code"] == "project_file_generation_conflict"
+    assert not work and not events
+    assert (file_sha256(archive), archive.stat().st_ino) == fence
+    custody.clear()
 
     outer, inner, typed_patches = [], [], []
     save = ProjectFileSession.save
@@ -202,6 +229,7 @@ def test_cohort_reuses_selected_inspected_review_and_one_archive_save(tmp_path, 
         receipt = run(approval)
     assert receipt["status"] == "saved" and not stage.exists() and len(outer) == len(inner) == 1
     assert typed_patches == [pin["plot_id"] for pin in approval["review"]]
+    assert custody == [approval["review_id"]] and work == [1]
     assert [event for event, _ in events] == ["inspect-plot-ir"] * count
     assert [stamp for _, stamp in events] == [f"plot-ir-{pin['after']['ir_hash']}.json" for pin in approval["review"]]
     assert all(row["new_revision"] == rev(row["old_revision"])

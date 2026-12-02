@@ -17,6 +17,7 @@ from sciplot_core.project_store.errors import ProjectConflict
 
 from .archive_native_review import (
     archive_review_scope, hold_native_review, read_review_preview, stage_native_review, store_native_review, store_review_preview,
+    verify_review_assets,
 )
 from .attachment_index import INDEX
 from .context import digest
@@ -38,6 +39,7 @@ _CONFLICT = "project_file_style_cohort_conflict"
 _REVIEW_CHANGED = "project_file_style_cohort_approval_changed"
 _REVIEW_UNAVAILABLE = "project_file_style_cohort_review_unavailable"
 PreviewSink = Callable[[str, dict[str, Any], dict[str, Any]], None]
+RetainedCohort = tuple[Path, list[dict[str, Any]]]
 
 
 def _receipt(session: ProjectFileSession, status: str, generation: str, **data: Any) -> dict[str, Any]:
@@ -114,7 +116,8 @@ def _review_scope(session: ProjectFileSession, request: dict[str, Any]) -> dict[
 
 
 @contextmanager
-def _retained(session: ProjectFileSession, request: dict[str, Any]) -> Iterator[tuple[Path, list[dict[str, Any]]]]:
+def _retained(session: ProjectFileSession, request: dict[str, Any], *,
+              verify_assets: bool = False) -> Iterator[RetainedCohort]:
     ticket = request.get("review_id")
     if ticket is None:
         raise EngineError(_REVIEW_UNAVAILABLE, "The exact native cohort review is unavailable. Review again.",
@@ -128,12 +131,32 @@ def _retained(session: ProjectFileSession, request: dict[str, Any]) -> Iterator[
             if [item["pin"] for item in members] != request["review"]:
                 raise EngineError(_REVIEW_CHANGED, "The exact reviewed cohort or member order changed.",
                                   action="review_again")
+            if verify_assets:
+                _verify_reviewed_members(stage, members)
             yield stage, members
     except EngineError as exc:
         if exc.reason_code not in {"project_file_native_review_unavailable", "project_file_native_review_changed"}:
             raise
         raise EngineError(_REVIEW_UNAVAILABLE, "The exact native cohort review is unavailable. Review again.",
                           action="review_again") from exc
+
+
+def _verify_reviewed_members(stage: Path, members: list[dict[str, Any]]) -> None:
+    # Fail an unavailable unpublished cohort before any donor or target work.
+    # Native adoption still checks the actual bytes it copies and inspects.
+    for index, retained in enumerate(members):
+        directory = stage / f"member-{index}"
+        try:
+            require_private_directory(directory)
+            read_review_file(directory / "before.png", expected=retained["pin"]["before"]["png_sha256"])
+        except (AssemblyError, OSError) as exc:
+            raise EngineError(_REVIEW_UNAVAILABLE, "An exact before image changed or disappeared. Review the cohort again.",
+                              action="review_again") from exc
+        after, assets = retained["pin"]["after"], retained["after_assets"]
+        if assets["preview"]["sha256"] != after["png_sha256"]:
+            raise EngineError(_REVIEW_CHANGED, "The exact after image no longer matches its approved member.",
+                              action="review_again")
+        verify_review_assets(directory, assets, review=after, check_hashes=True)
 
 
 def _preview(session: ProjectFileSession, request: dict[str, Any], plot_id: str) -> dict[str, Any]:
@@ -155,14 +178,6 @@ def _publish(session: ProjectFileSession, app: ProjectCommands, key: str, reques
     review = request["review"]
     if [r["plot_id"] for r in review] != [m.proposal["plot_id"] for m in changed]:
         raise EngineError("project_file_style_cohort_approval_changed", "The changed targets and their order must match the exact reviewed cohort.")
-    for index, retained in enumerate(members):
-        directory = stage / f"member-{index}"
-        try:
-            require_private_directory(directory)
-            read_review_file(directory / "before.png", expected=retained["pin"]["before"]["png_sha256"])
-        except (AssemblyError, OSError) as exc:
-            raise EngineError(_REVIEW_UNAVAILABLE, "An exact before image changed or disappeared. Review the cohort again.",
-                              action="review_again") from exc
     writes: dict[str, bytes | None] = {}
     reads = {name: snapshot["files"][name]["sha256"] for name in [INDEX, *page_files]}
     directories: set[str] = set()
@@ -205,7 +220,7 @@ def _publish(session: ProjectFileSession, app: ProjectCommands, key: str, reques
 
 
 def _work(session: ProjectFileSession, service: "PlotService", request: dict[str, Any], app: ProjectCommands,
-          key: str, preview_sink: PreviewSink | None) -> dict[str, Any]:
+          key: str, preview_sink: PreviewSink | None, *, retained: RetainedCohort | None = None) -> dict[str, Any]:
     # Checked finite reads only: never hold this proof over native review,
     # staged adoption, publication or the final archive identity fence.
     with session.store._validation_window():
@@ -222,10 +237,11 @@ def _work(session: ProjectFileSession, service: "PlotService", request: dict[str
     data = {"targets": [m.proposal for m in rows], "page_bindings": pages,
             "recipe_sha256": recipe["fingerprint"], "idempotency_key": request["idempotency_key"]}
     if request["mode"] == "apply":
-        with _retained(session, request) as (stage, members):
-            saved = _publish(session, app, key, request, snapshot, rows, changed, data, page_files, service, stage, members)
-            shutil.rmtree(stage, ignore_errors=True)
-            return saved
+        assert retained is not None
+        stage, members = retained
+        saved = _publish(session, app, key, request, snapshot, rows, changed, data, page_files, service, stage, members)
+        shutil.rmtree(stage, ignore_errors=True)
+        return saved
     if not changed:
         _guard(session)
         return _receipt(session, "no_change", session.opened_generation, **data)
@@ -280,5 +296,6 @@ def project_file_style_cohort(path: Path, request: dict[str, Any], *,
                 _guard(session)
                 shutil.rmtree(stage)
             return _receipt(session, "canceled", session.opened_generation)
-        with closing(public_plot_service()) as service, runtime_proof_scope():
-            return _work(session, service, chosen, app, key, preview_sink)
+        custody = _retained(session, chosen, verify_assets=True) if mode == "apply" else nullcontext(None)
+        with custody as retained, closing(public_plot_service()) as service, runtime_proof_scope():
+            return _work(session, service, chosen, app, key, preview_sink, retained=retained)
