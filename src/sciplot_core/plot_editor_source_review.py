@@ -9,6 +9,7 @@ from uuid import uuid4
 
 from PyQt6 import QtCore, QtGui, QtWidgets
 
+from sciplot_core.dma_temperature_contract import DMA_TEMPERATURE_RULE_ID
 from sciplot_core.plot_editor_dialogs import NativePairReview, confirm
 from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.project_lifecycle.capabilities import COMPATIBILITY_CAPABILITIES
@@ -21,6 +22,7 @@ SavePending = Callable[[dict[str, Any]], None]
 _RULES = {
     "dsc_curve": "DSC 温度 / 热流",
     "ftir_spectrum": "FTIR 波数 / 光谱",
+    DMA_TEMPERATURE_RULE_ID: "DMA 实测温度 / 储能模量 E′",
 }
 
 
@@ -59,6 +61,8 @@ def capture_originals(parent: QtWidgets.QWidget, archive: Path, catalog: dict[st
 def science_roles(rule: str, spectrum: str) -> tuple[dict[str, str], dict[str, str]]:
     if rule == "dsc_curve":
         return {"quantity": "temperature"}, {"quantity": "heat_flow"}
+    if rule == DMA_TEMPERATURE_RULE_ID:
+        return {"quantity": "temperature", "unit": "C"}, {"quantity": "storage_modulus", "unit": "MPa"}
     return {"quantity": "wavenumber", "direction": "descending"}, {"quantity": spectrum}
 
 
@@ -79,6 +83,8 @@ def append_original_figure(parent: QtWidgets.QWidget, archive: Path, catalog: di
     for block in result["blocks"]:
         rows = f"[{block['data_start_row']}, {block['data_end_row']})"
         lines.append(f"{block['sample']} · {block['table_id']} / {block['block_id']} · 行 {rows}")
+        if rule == DMA_TEMPERATURE_RULE_ID:
+            lines.append(f"  有效测点 {block['finite_pair_count']} · 缺测 {block['missing_pair_count']}")
         for axis, coordinate in block["coordinates"].items():
             source_unit, unit = coordinate["source_unit"], coordinate["unit"]
             line = f"  {axis.upper()}：列 {coordinate['column_index']} · {coordinate['header']} · {source_unit}"

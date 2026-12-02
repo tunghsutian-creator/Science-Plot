@@ -76,9 +76,9 @@ _DAILY_CONTRACTS: dict[str, tuple[str, dict[str, Any], str]] = {
              "properties": {"rule_id": {"enum": list(PROJECT_FILE_RULES)}, "storage": {"const": "project_store_v2"}}},
             legacy_archived_append_schema(),
             {"type": "object", "required": ["mode", "expected_project_id", "idempotency_key", "archived_source", "blocks", "rule_id", "x", "y"],
-             "properties": {"rule_id": {"enum": ["dsc_curve", "ftir_spectrum"]}, "mode": {"enum": ["plan", "apply", "lookup"]}}},
+             "properties": {"rule_id": {"enum": ["dsc_curve", "ftir_spectrum", "dma_temperature_sweep"]}, "mode": {"enum": ["plan", "apply", "lookup"]}}},
         ]},
-        "For offline named DSC/FTIR use mode plan, archived_source {source_id,sha256}, blocks [{table_id,block_id,x_column_index,y_column_index}], x/y {quantity}, and descending x.direction for FTIR. Apply the returned request unchanged after review. Lookup replaces only mode and never writes. Legacy ordinary XY uses one sealed block.",
+        "For named DSC, FTIR or measured DMA E′ vs temperature use mode plan, archived_source {source_id,sha256}, blocks [{table_id,block_id,x_column_index,y_column_index}], x/y {quantity}; use temperature/storage_modulus for DMA and descending x.direction for FTIR. Apply the returned request unchanged after review. Lookup replaces only mode and never writes. Legacy ordinary XY uses one sealed block.",
     ),
 }
 
@@ -238,7 +238,7 @@ def tool_definitions(profile: ToolProfile = "expert") -> list[Tool]:
         {"request": managed_delivery_schema()}, ["request"], idempotent=True)
     add("project_open", "Read saved .sciplot evidence without rendering: original curves, extrema, relaxation, terminal frequency, or grouped replicates.",
         {"target": semantic_path, "figure_id": string, "description": open_description}, ["target"], idempotent=True)
-    add("project_file_append", "Append one independent figure to an existing .sciplot file. Use the confirmed archive-supported Managed request, one sealed ordinary XY block, or plan and approve named DSC/FTIR from exact sealed blocks. Supply the project generation. Lookup an exact approved named request without writing. Open the new figure with next_step.arguments.",
+    add("project_file_append", "Append one independent figure to an existing .sciplot file. Use the confirmed archive-supported Managed request, one sealed ordinary XY block, or plan and approve named DSC, FTIR or measured DMA E′ vs temperature from exact sealed blocks. Supply the project generation. Lookup an exact approved named request without writing. Open the new figure with next_step.arguments.",
         {"target": {**semantic_path, "description": "Exact existing .sciplot file."},
          "request": {"oneOf": [create_schema(), archived_append_schema()]}, "expected_generation": {**string, "description": "Generation returned by project_open or project_file_sources."}},
         ["target", "request", "expected_generation"], idempotent=True, destructive=True)

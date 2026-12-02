@@ -306,7 +306,7 @@ Use the actual zero-based physical column indices. Supply `unit` or
 key after a lost reply. Keep the source embedded; no separate workbook
 or reconstruction from a previously plotted series is needed.
 
-For **named DSC or FTIR from the sealed original**, use the same command or
+For **named DSC, FTIR or measured DMA from the sealed original**, use the same command or
 MCP tool with a plan, not the ordinary single-block request. Take all IDs and
 physical columns from the observed source. Multiple blocks can come from one
 exact original and worksheet. The old path or filename is not needed.
@@ -328,7 +328,10 @@ exact original and worksheet. The old path or filename is not needed.
 ```
 
 DSC uses rule `dsc_curve`, X `temperature` and Y `heat_flow`; FTIR Y may
-be `transmittance` when that is the original measured quantity. The plan
+be `transmittance` when that is the original measured quantity. For DMA use
+`dma_temperature_sweep`, X `temperature` (measured absolute temperature, not
+the ramp rate or nominal schedule) and Y `storage_modulus`. Review each
+sample’s exact column pair, original and mapped units, and gaps. The plan
 does not write or change the source. Check its sample, physical rows, exact
 columns and units. Submit its returned `apply_request` unchanged with the
 same generation after approval. To check uncertain completion without
