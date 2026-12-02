@@ -124,7 +124,7 @@ def compile_figure(spec: Any, datasets: dict[str, dict[str, Any]], *, scientific
         fail("figure_stale_domain_projection", "Resolve the current endpoint rules and automatic ticks before sealing or compiling this document.",
              "/scales/domain", "current_projection")
     warnings = _viewport_warnings(spec, geometry) if is_current_view(spec) else _data_qa(spec, datasets)
-    return _compile_projected(spec, datasets, display, warnings, scientific_hash=scientific_hash,
+    return _compile_projected(spec, datasets, display, geometry, warnings, scientific_hash=scientific_hash,
                               presentation_hash=presentation_hash)
 
 
@@ -154,7 +154,7 @@ def fit_figure_width(
         spec["layout"]["width_mm"] = width
         candidate = validate_figure_spec(spec)
         try:
-            _compile_projected(candidate, datasets, display, warnings, scientific_hash="0" * 64, presentation_hash="0" * 64)
+            _compile_projected(candidate, datasets, display, geometry, warnings, scientific_hash="0" * 64, presentation_hash="0" * 64)
         except ValueError as exc:
             code = getattr(exc, "reason_code", "")
             if code not in {"figure_layout_legend_no_space", "layout_insufficient_plot_space", "layout_invalid_plot_extent"}:
@@ -167,7 +167,7 @@ def fit_figure_width(
 
 
 def _compile_projected(spec: dict[str, Any], datasets: dict[str, dict[str, Any]], display: dict[str, Any],
-                       data_warnings: list[dict[str, Any]], *, scientific_hash: str,
+                       geometry: dict[str, list[Geometry]], data_warnings: list[dict[str, Any]], *, scientific_hash: str,
                        presentation_hash: str) -> dict[str, Any]:
     from .ir import _seal_compiled_figure
 
@@ -215,7 +215,7 @@ def _compile_projected(spec: dict[str, Any], datasets: dict[str, dict[str, Any]]
     layout = solve_layout({**spec["composition"], **layout_input}, spec["views"], flat_axes, guides,
                           panel_margins_mm=panel_margins, secondary_axis_policy=spec.get("axis_layout_policy"))
     if resolver.binding is not None:
-        resolve_house_legends(spec, guides, datasets, layout, resolver)
+        resolve_house_legends(spec, guides, datasets, layout, resolver, geometry)
     axes = {axis["id"]: axis for axis in resolve_axis_text(layout, flat_axes, spec["scales"])}
     for view in views:
         view["axes"] = [axes[axis["id"]] for axis in view["axes"]]

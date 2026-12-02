@@ -2,11 +2,13 @@
 from typing import Any
 
 from sciplot_core.plot_document.errors import fail
+from .domain_values import CURRENT_VIEW_V2
 from .house import StyleResolver, require_legacy_semantics
+from .mark_geometry import Geometry, Point, layer_geometry
 
 
 def resolve_house_legends(spec: dict[str, Any], guides: list[dict[str, Any]], datasets: dict[str, Any],
-                          layout: dict[str, Any], resolver: StyleResolver) -> None:
+                          layout: dict[str, Any], resolver: StyleResolver, geometry: dict[str, list[Geometry]]) -> None:
     if not resolver.current:
         require_legacy_semantics(spec["rendering_contract"])
 
@@ -31,18 +33,25 @@ def resolve_house_legends(spec: dict[str, Any], guides: list[dict[str, Any]], da
                 scale = scales[selected[0][dimension + "_scale"]]
                 options.update({dimension + "_min": scale["domain"][0], dimension + "_max": scale["domain"][1],
                                 dimension + "scale": scale["transform"], "reverse_" + dimension: scale["direction"] == "descending"})
+            paths = None
+            if resolver.current and spec.get("domain_semantics") == CURRENT_VIEW_V2 and all(
+                mark["type"] in {"line", "point"} for layer in selected for mark in layer["marks"]
+            ):
+                # Layout shares the exact line runs and point anchors already
+                # projected for domains and viewport validation.
+                paths = [item.points for layer in selected for item in geometry[layer["id"]]]
             curves = []
             for entry, layer in zip(guide["entries"], selected, strict=True):
-                if "y" in layer["mappings"]:
+                if paths is not None:
+                    pairs = []
+                elif "y" in layer["mappings"]:
                     columns = datasets[layer["dataset_id"]]["columns"]
                     pairs = [(x, y) for x, y in zip(columns[layer["mappings"]["x"]]["values"],
                         columns[layer["mappings"]["y"]]["values"], strict=True) if x is not None and y is not None]
                 else:
-                    from .mark_geometry import layer_geometry
-
                     pairs = [point for mark in layer_geometry(layer, datasets) for point in mark.points]
                 curves.append((entry["label"], pairs))
-            placement, anchor = _placement(curves, options, resolver)
+            placement, anchor = _placement(curves, options, resolver, paths=paths)
             guide["position_fraction"] = anchor
             guide["location"] = {"upper_right": "top-right", "upper_left": "top-left",
                                  "lower_right": "bottom-right", "lower_left": "bottom-left"}[placement["position"]]
@@ -51,8 +60,8 @@ def resolve_house_legends(spec: dict[str, Any], guides: list[dict[str, Any]], da
                for entry in guide["entries"]):
             guide["text_layout"] = "legend-metric-flow"
 
-def _placement(curves: list[tuple[str, list[tuple[float, float]]]], options: dict[str, Any],
-               resolver: StyleResolver) -> tuple[dict[str, Any], list[float]]:
+def _placement(curves: list[tuple[str, list[Point]]], options: dict[str, Any],
+               resolver: StyleResolver, *, paths: list[tuple[Point, ...]] | None) -> tuple[dict[str, Any], list[float]]:
     if resolver.current:
         from sciplot_core.rendering_contract import contract_value
         from sciplot_core.rendering_contract.current_inside_best import (
@@ -65,7 +74,7 @@ def _placement(curves: list[tuple[str, list[tuple[float, float]]]], options: dic
                         for side in ("left", "right", "top", "bottom")},
             font_size_pt=float(contract_value("legend.font_size_pt", binding)),
             key_length_mm=float(contract_value("legend.key_length_mm", binding)),
-            frame_visible=bool(contract_value("legend.frame_visible", binding)))
+            frame_visible=bool(contract_value("legend.frame_visible", binding)), paths=paths)
         if geometry is not None:
             samples, footprint = geometry
             placement = score_inside_best(samples, footprint,
@@ -74,6 +83,7 @@ def _placement(curves: list[tuple[str, list[tuple[float, float]]]], options: dic
             resolver.trace["rendering:inside_best_binding"] = {
                 "algorithm_id": contract_value("legend.inside_best_algorithm", binding),
                 "rendering_contract": binding,
+                **({"geometry_policy": "display_paths_v1"} if paths is not None else {}),
             }
             return placement, anchor_fraction(placement)
         if "rendering:legacy_legend_binding" not in resolver.trace:

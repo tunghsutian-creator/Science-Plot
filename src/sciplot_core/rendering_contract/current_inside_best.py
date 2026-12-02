@@ -2,27 +2,30 @@
 import math
 from typing import Any
 
+from sciplot_core.foundation.rectangle_geometry import Point, clip_segment
+
 from .native_key_budget import native_key_budget
 
 
 def inside_best_geometry(
-    curves: list[tuple[str, list[tuple[float, float]]]],
+    curves: list[tuple[str, list[Point]]],
     options: dict[str, Any],
     *,
     margins_mm: dict[str, float],
     font_size_pt: float,
     key_length_mm: float,
     frame_visible: bool,
-) -> tuple[list[tuple[float, float]], dict[str, float | int]] | None:
+    paths: list[tuple[Point, ...]] | None = None,
+) -> tuple[list[Point], dict[str, float | int]] | None:
     """Project explicit axes and the retained physical footprint model.
 
-    A relatively degenerate axis still needs the retained range fallback (which
-    can extend a log domain to anchored decades). Ordinary explicit axes do not
-    use that branch. Project each axis in its actual displayed direction.
+    Projected paths are already split at gaps, including point-only anchors.
+    Older callers keep the retained preparation and near-degenerate fallback.
+    Both project each axis in the actual displayed direction.
     """
     bounds = [(float(options[f"{axis}_min"]), float(options[f"{axis}_max"]))
               for axis in ("x", "y")]
-    if any(math.isclose(lo, hi) for lo, hi in bounds):
+    if paths is None and any(math.isclose(lo, hi) for lo, hi in bounds):
         return None
     transforms = [options[f"{axis}scale"] for axis in ("x", "y")]
     for index, axis in enumerate(("x", "y")):
@@ -30,26 +33,47 @@ def inside_best_geometry(
             bounds[index] = bounds[index][::-1]
     axis_ranges = [(math.log10(lo), math.log10(hi)) if transform == "log" else (lo, hi)
                    for (lo, hi), transform in zip(bounds, transforms, strict=True)]
-    samples: list[tuple[float, float]] = []
-    for _label, coordinates in curves:
-        previous = None
-        for x_value, y_value in coordinates:
-            x, y = float(x_value), float(y_value)
-            if (transforms[0] == "log" and x <= 0.) or (transforms[1] == "log" and y <= 0.):
-                continue
-            values = [math.log10(value) if scale == "log" else value
-                      for value, scale in zip((x, y), transforms, strict=True)]
-            (x_low, x_high), (y_low, y_high) = axis_ranges
-            point = ((values[0] - x_low) / (x_high - x_low), (values[1] - y_low) / (y_high - y_low))
-            if not all(math.isfinite(part) and 0. <= part <= 1. for part in point):
-                continue
-            samples.append(point)
-            if previous is not None:
-                for step in range(1, 5):
-                    fraction = step / 5.0
-                    samples.append((previous[0] + (point[0] - previous[0]) * fraction,
-                                    previous[1] + (point[1] - previous[1]) * fraction))
-            previous = point
+
+    def project(coordinates: Point) -> Point:
+        values = [math.log10(value) if scale == "log" else value
+                  for value, scale in zip(coordinates, transforms, strict=True)]
+        (x_low, x_high), (y_low, y_high) = axis_ranges
+        return (values[0] - x_low) / (x_high - x_low), (values[1] - y_low) / (y_high - y_low)
+
+    samples: list[Point] = []
+    if paths is not None:
+        # Real display runs break at missing rows. Clip each actual segment
+        # before scoring; outside endpoints may bound a visible segment.
+        for path in paths:
+            normalized = tuple(map(project, path))
+            if len(normalized) == 1 and _in_view(normalized[0]):
+                samples.append(normalized[0])
+            last = None
+            for a, b in zip(normalized, normalized[1:], strict=False):
+                if _in_view(a) and _in_view(b):
+                    segment = (a, b)
+                else:
+                    segment = clip_segment(a, b, [0., 0., 1., 1.])
+                if segment is not None:
+                    start, end = segment
+                    if start != last:
+                        samples.append(start)
+                    samples.append(end)
+                    samples.extend(_segment_samples(start, end))
+                    last = end
+    else:
+        for _label, coordinates in curves:
+            previous = None
+            for x, y in coordinates:
+                if (transforms[0] == "log" and x <= 0.) or (transforms[1] == "log" and y <= 0.):
+                    continue
+                point = project((x, y))
+                if not _in_view(point):
+                    continue
+                samples.append(point)
+                if previous is not None:
+                    samples.extend(_segment_samples(previous, point))
+                previous = point
     width_mm, height_mm = (max(1, int(float(size))) for size in options["size"].split("x", maxsplit=1))
     graph_width = max(float(width_mm) - margins_mm["left"] - margins_mm["right"], 1.)
     graph_height = max(float(height_mm) - margins_mm["top"] - margins_mm["bottom"], 1.)
@@ -65,6 +89,15 @@ def inside_best_geometry(
                      "graph_width_mm": graph_width, "graph_height_mm": graph_height,
                      "box_width_mm": min(box_width, graph_width * .92),
                      "box_height_mm": min(box_height, graph_height * .82)}
+
+
+def _in_view(point: Point) -> bool:
+    return all(0. <= coordinate <= 1. for coordinate in point)
+
+
+def _segment_samples(a: Point, b: Point) -> list[Point]:
+    return [(a[0] + (b[0] - a[0]) * (step / 5.0), a[1] + (b[1] - a[1]) * (step / 5.0))
+            for step in range(1, 5)]
 
 
 def score_inside_best(samples: list[tuple[float, float]], footprint: dict[str, float | int],
