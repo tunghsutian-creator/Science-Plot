@@ -8,7 +8,7 @@ from typing import Any
 
 from sciplot_core.plot_document.errors import fail
 
-from .decorations import PT_MM, guide_size, text_width_mm
+from .decorations import PT_MM, guide_metrics, text_width_mm
 
 
 def _fraction(value: float, scale: dict[str, Any]) -> float:
@@ -62,7 +62,7 @@ def resolve_guides(layout: dict[str, Any], guides: list[dict[str, Any]]) -> list
     panels = {panel["view_id"]: panel for panel in layout["panels"]}
     result = deepcopy(guides)
     for guide in result:
-        width, height = guide_size(guide)
+        width, height, inset = guide_metrics(guide)
         view_id = guide.get("view_id")
         if view_id is None:
             rectangle = layout["figure_guide_bounds_mm"]
@@ -77,8 +77,8 @@ def resolve_guides(layout: dict[str, Any], guides: list[dict[str, Any]]) -> list
                 fail("figure_layout_guide_location", "View legends need a view-corner location.", "/guides", "guide_scope")
             if guide["visible"] and (width + 2.0 > plot_width or height + 2.0 > plot_height):
                 fail("figure_layout_legend_no_space", "The view legend exceeds its plot area.", "/guides", "legend_space", guide_id=guide["id"])
-            x = x0 + 1.0 if guide["location"].endswith("left") else x0 + plot_width - width - 1.0
-            y = y0 + 1.0 if guide["location"].startswith("top") else y0 + plot_height - height - 1.0
+            x = x0 + inset if guide["location"].endswith("left") else x0 + plot_width - width - inset
+            y = y0 + inset if guide["location"].startswith("top") else y0 + plot_height - height - inset
             rectangle = [x, y, width, height]
         guide["rect_mm"] = list(rectangle)
         columns = int(guide["columns"])

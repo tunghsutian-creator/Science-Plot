@@ -133,8 +133,11 @@ def test_native_line_only_key_avoids_visible_band_omitted_from_legend(tmp_path):
     spec["annotations"] = []
     spec["views"][0]["layers"][1]["legend"]["visible"] = False
     spec["views"][0]["layers"][2]["legend"]["visible"] = False
-    low = datasets["raw:Bounds"]["columns"]["low"]
-    low["values"] = [1.05 if value is not None else None for value in low["values"]]
+    # This thin band lies just below the old 1 mm generic inset's
+    # predicted key, but across the real native text at the top-right.
+    band = datasets["raw:Bounds"]["columns"]
+    band["low"]["values"] = [1.60, 1.60, None, 1.60, 1.60, 1.60]
+    band["high"]["values"] = [1.61] * 6
     auto = resolve(resolve_current_view(spec, datasets), datasets)
     guide = auto["guides"][0]
     assert guide["text_layout"] == "legend-metric-flow" and guide["location"] == "bottom-right"

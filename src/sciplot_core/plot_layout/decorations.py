@@ -77,7 +77,8 @@ def decoration_budget(axes: list[dict[str, Any]], hidden: set[str], *, panel_lab
     return budget
 
 
-def guide_size(guide: dict[str, Any]) -> tuple[float, float]:
+def guide_metrics(guide: dict[str, Any]) -> tuple[float, float, float]:
+    """Budget width, height and inset in mm; native text is measured separately."""
     font = float(guide["style"]["font_size_pt"])
     labels = [str(entry["label"]) for entry in guide.get("entries", [])]
     columns = int(guide["columns"])
@@ -86,12 +87,17 @@ def guide_size(guide: dict[str, Any]) -> tuple[float, float]:
         # Flow keys use configured native chrome, not the placeholder symbols
         # and 13 mm padding reserved for individually positioned labels.
         style = guide["style"]
-        width, height, _ = native_key_budget(
+        # Native corner keys inset by one line-height on both axes.
+        return native_key_budget(
             label_cells=max((_text_cells(label) for label in labels), default=0),
             font_size_pt=font, key_length_mm=float(style["key_length_mm"]),
             columns=columns, rows=max(1, rows), frame_visible=bool(style["frame_visible"]),
             margin_size=float(style["margin_size"]),
         )
-        return width, height
     cell_width = max((text_width_mm(label, font) for label in labels), default=0.0) + 9.0
-    return columns * cell_width + 4.0, rows * font * PT_MM * 1.8 + 4.0
+    return columns * cell_width + 4.0, rows * font * PT_MM * 1.8 + 4.0, 1.0
+
+
+def guide_size(guide: dict[str, Any]) -> tuple[float, float]:
+    width, height, _ = guide_metrics(guide)
+    return width, height
