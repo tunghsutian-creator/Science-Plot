@@ -1,5 +1,4 @@
 """Known byte versions survive protected external and host/literal readers."""
-import io
 import json
 from pathlib import Path
 
@@ -10,7 +9,7 @@ from test_panel_assembly_export import add
 from test_project_store import fixture_store
 
 from sciplot_core.foundation.file_hashing import file_sha256
-from sciplot_core.panel_assembly import export, preview
+from sciplot_core.panel_assembly import export
 from sciplot_core.panel_assembly.model import new_document
 from sciplot_core.panel_assembly.sources import capture_source
 from sciplot_core.project_commands import PreparedSource, ProjectCommand, ProjectCommands, ProjectMutation
@@ -41,17 +40,13 @@ def image(tmp_path):
     return store, path, source
 
 
-@pytest.mark.parametrize("reader", ["preview", "public_preview", "package", "composition"])
+@pytest.mark.parametrize("reader", ["package", "composition"])
 def test_bound_image_readers_use_the_registered_byte_version(image, tmp_path, reader):
     store, path, source = image
     original = path.read_bytes()
     before = store.snapshot()["generation"]
     with project_runtime(store):
-        if reader in {"preview", "public_preview"}:
-            payload = (preview._image_preview(source) if reader == "preview" else preview.render_preview(source))
-            with Image.open(io.BytesIO(payload)) as result:
-                assert result.size == (100, 60)
-        elif reader == "package":
+        if reader == "package":
             records = export._source_package(source, tmp_path / "packaged")
             assert len(records) == 1 and records[0]["sha256"] == file_sha256(path)
         else:
@@ -134,9 +129,12 @@ def test_categorical_disclosure_uses_its_bound_file_hash_not_its_composite(tmp_p
     assert result["source_sha256"] == declaration["source_sha256"]
 
 
-@pytest.mark.parametrize("reader", ["public_preview", "composition"])
-@pytest.mark.parametrize("change", ["wrong_hash", "source_drift", "foreign_equal_bytes"])
-def test_current_image_reader_refuses_wrong_versions_and_foreign_members(image, tmp_path, reader, change):
+@pytest.mark.parametrize("change", [
+    pytest.param("wrong_hash", id="wrong_hash-composition"),
+    pytest.param("source_drift", id="source_drift-composition"),
+    pytest.param("foreign_equal_bytes", id="foreign_equal_bytes-composition"),
+])
+def test_current_image_reader_refuses_wrong_versions_and_foreign_members(image, tmp_path, change):
     from copy import deepcopy
 
     store, path, original_source = image
@@ -151,10 +149,7 @@ def test_current_image_reader_refuses_wrong_versions_and_foreign_members(image, 
         foreign.write_bytes(path.read_bytes())
         source["path"] = str(foreign)
     with project_runtime(store), pytest.raises(ValueError):
-        if reader == "public_preview":
-            preview.render_preview(source)
-        else:
-            export.export_document(add(new_document(), source), tmp_path / "rejected")
+        export.export_document(add(new_document(), source), tmp_path / "rejected")
     assert store.snapshot()["generation"] == before and not (tmp_path / "rejected").exists()
 
 

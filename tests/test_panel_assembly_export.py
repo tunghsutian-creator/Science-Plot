@@ -1,7 +1,6 @@
 """Frozen source authority, physical image composition and publication failure guards."""
 
 from copy import deepcopy
-import io
 import json
 from pathlib import Path
 import shutil
@@ -16,7 +15,6 @@ from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.panel_assembly.errors import AssemblyError
 from sciplot_core.panel_assembly.export import export_document, export_pdf
 from sciplot_core.panel_assembly.model import apply_operations, new_document, resolve_document
-from sciplot_core.panel_assembly.preview import render_preview
 from sciplot_core.panel_assembly.sources import assert_source_current, capture_source
 from sciplot_core.veusz_runtime import veusz_worker_environment
 
@@ -199,9 +197,10 @@ def test_vector_pdf_diagram_is_supported_and_multipage_is_refused(tmp_path, monk
             positions = [point * rotated.rotation_matrix for point in (pymupdf.Point(80, 33), pymupdf.Point(98, 28))]
             bounds = rotated.rect
             assert len(list(rotated.annots())) == 2
+            # Sample the original PDF independently of the compositor.
+            pixels = rotated.get_pixmap(matrix=pymupdf.Matrix(2, 2), alpha=False)
+            displayed = Image.frombytes("RGB", (pixels.width, pixels.height), pixels.samples)
         source = capture_source({"kind": "image", "path": str(path)})
-        with Image.open(io.BytesIO(render_preview(source))) as image:
-            displayed = image.convert("RGB")
         crop = [.2, .15, .85, .93]
         document = add(new_document(rows=1, columns=2, width_mm=124, height_mm=45), source, crop=crop)
         document = add(document, capture_source({"kind": "image", "path": str(tmp_path / "diagram.pdf")}),
@@ -237,12 +236,12 @@ def test_vector_pdf_diagram_is_supported_and_multipage_is_refused(tmp_path, monk
                 fx = (point.x / bounds.width - crop[0]) / (crop[2] - crop[0])
                 fy = (point.y / bounds.height - crop[1]) / (crop[3] - crop[1])
                 assert 0 < fx < 1 and 0 < fy < 1
-                preview_pixel = displayed.getpixel((int(displayed.width * point.x / bounds.width),
+                source_pixel = displayed.getpixel((int(displayed.width * point.x / bounds.width),
                                                     int(displayed.height * point.y / bounds.height)))
                 if index == 0:
-                    assert preview_pixel == (0, 255, 255)  # visible markup is part of the reference
+                    assert source_pixel == (0, 255, 255)  # visible markup is part of the reference
                 else:
-                    assert preview_pixel != (255, 0, 255)  # NoView markup is not
+                    assert source_pixel != (255, 0, 255)  # NoView markup is not
                 samples.append((fx, fy))
             for fx, fy in samples:
                 source_pos = (
@@ -322,10 +321,7 @@ def test_image_crop_deterministic_pdf_tiff_physical_size_and_source_bytes(tmp_pa
     Image.new("CMYK", (100, 50), (0, 255, 255, 0)).save(cmyk)
     original = cmyk.read_bytes()
     source = capture_source({"kind": "image", "path": str(cmyk)})
-    with Image.open(io.BytesIO(render_preview(source))) as preview:
-        assert preview.mode == "RGB"
-        expected = preview.getpixel((50, 25))
-    assert expected == (255, 0, 0)
+    expected = (255, 0, 0)  # Magenta and yellow, no cyan or black.
     document = add(new_document(rows=1, columns=1, width_mm=60, height_mm=45), source, crop=[.1, .1, .9, .9])
     output = export_document(document, tmp_path / "cmyk", dpi=100)
     with Image.open(output["tiff"]) as tiff:

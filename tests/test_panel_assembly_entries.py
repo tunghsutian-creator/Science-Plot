@@ -302,8 +302,9 @@ def test_saved_layout_labels_crop_and_source_replacement_survive_without_a_windo
 def test_retired_desktop_modules_are_absent_while_core_assembly_remains():
     root = Path(__file__).resolve().parents[1] / "src/sciplot_core/panel_assembly"
     assert not list(root.glob("desktop*.py"))
+    assert not (root / "preview.py").exists()
     assert all((root / name).is_file() for name in (
-        "model.py", "history.py", "storage.py", "service.py", "preview.py", "native.py", "export.py", "sources.py"))
+        "model.py", "history.py", "storage.py", "service.py", "native.py", "export.py", "sources.py"))
 
 
 @pytest.mark.comprehensive

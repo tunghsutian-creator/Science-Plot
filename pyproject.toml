@@ -143,7 +143,6 @@ files = [
   "src/sciplot_core/panel_assembly/native.py",
   "src/sciplot_core/panel_assembly/native_styles.py",
   "src/sciplot_core/panel_assembly/export.py",
-  "src/sciplot_core/panel_assembly/preview.py",
   "src/sciplot_core/cli/parsers/composition.py",
   "src/sciplot_core/cli/dispatch/composition.py",
   "src/sciplot_core/verification/assembly_owners.py",
