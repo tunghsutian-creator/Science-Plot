@@ -985,3 +985,192 @@ def test_daily_mcp_ftir_standalone_pending_choice_saves_only_approved_blocks(tmp
     source.unlink()
     with project_file_figure(archived, plot_id) as (_session, _owner, document):
         assert {mapping["sample"] for mapping in document["scientific"]["mappings"].values()} == {"A", "C"}
+
+
+@pytest.mark.comprehensive
+def test_sealed_named_dsc_and_ftir_keep_exact_rows_and_native_delivery(tmp_path, monkeypatch, capsys):
+    import pymupdf
+
+    from sciplot_core.cli import main
+    from sciplot_core.foundation.file_hashing import file_sha256
+    from sciplot_core.project_lifecycle.project_file import ProjectFileSaveUnconfirmed, ProjectFileSession
+
+    ftir = tmp_path / "old spectrometer filename.csv"
+    ftir.write_text("Wavenumber,Transmittance,Wavenumber,Transmittance,Wavenumber,Transmittance\n"
+                    "cm^-1,%,cm^-1,%,cm^-1,%\nE3,E3,E0,E0,E2,E2\n"
+                    "1550,90,1300,10,1700,51\n430,66,500,13,450,38\n1000,92,1100,11,1200,57\n")
+    dsc = tmp_path / "old calorimeter filename.csv"
+    dsc.write_text("Temperature,Heat Flow\nC,W/g\nCooling,Cooling\n"
+                   "66,-0.023\n61,0.008\n61,\n53,-0.016\n")
+    hashes = {name: file_sha256(name) for name in (ftir, dsc)}
+
+    def cli(*args, ok=True):
+        code = main([*map(str, args), "--json"])
+        reply = json.loads(capsys.readouterr().out)
+        assert (code == 0) == ok, reply
+        return reply
+
+    def file(name, obj):
+        output = tmp_path / (name + ".json")
+        output.write_text(json.dumps(obj))
+        return output
+
+    original = tmp_path / "Independent archive.sciplot"
+    d = cli("task", "create", dsc, "--rule", "dsc_curve", "--x", "temperature", "--y", "heat_flow",
+            "--project-file", original, "--task-dir", tmp_path / "dsc-live", "--full")["result"]
+    cli("task", "create", ftir, "--rule", "ftir_spectrum", "--x", "wavenumber", "--x-direction", "descending",
+        "--y", "transmittance", "--curve-display", "raw_overlay", "--append-to", original,
+        "--expected-generation", d["generation"], "--task-dir", tmp_path / "ftir-live", "--full")
+    reference = tmp_path / "Reference native.sciplot"
+    reference_ftir = cli("task", "create", ftir, "--rule", "ftir_spectrum", "--x", "wavenumber",
+                        "--x-direction", "descending", "--y", "transmittance", "--curve-display", "raw_overlay",
+                        "--source-block", "source:0/table:0/block:0", "--source-block", "source:0/table:0/block:2",
+                        "--project-file", reference, "--task-dir", tmp_path / "ftir-live-selected", "--full")["result"]
+    moved = original.rename(tmp_path / "Moved independent archive.sciplot")
+    ftir.unlink()
+    dsc.unlink()
+    # A same-name replacement is intentionally not a matching original.
+    ftir.write_text("Wavenumber,Transmittance\ncm^-1,%\n99999,1234\n88888,5678\n")
+    base = cli("project", "sources", moved)
+    by_hash = {item["sha256"]: item["source_id"] for item in base["sources"]}
+    assert set(by_hash) == set(hashes.values())
+
+    def append(request, generation, *, ok=True):
+        return cli("plot", "append", moved, "--expected-generation", generation,
+                   "--request", file("append", request), "--direct", ok=ok)
+
+    def block(i, x, y):
+        return {"table_id": "table:0", "block_id": f"block:{i}", "x_column_index": x, "y_column_index": y}
+
+    def draft(source, name, blocks, x, y):
+        sha = hashes[source]
+        return {"mode": "plan", "expected_project_id": base["project_id"],
+                "idempotency_key": "archive-named:" + name, "rule_id": name,
+                "archived_source": {"source_id": by_hash[sha], "sha256": sha}, "blocks": blocks,
+                "x": x, "y": {"quantity": y}}
+
+    plan_ftir = draft(ftir, "ftir_spectrum", [block(2, 4, 5), block(0, 0, 1)],
+                      {"quantity": "wavenumber", "direction": "descending"}, "transmittance")
+    plan_dsc = draft(dsc, "dsc_curve", [block(0, 0, 1)], {"quantity": "temperature"}, "heat_flow")
+    generation = base["generation"]
+    before = moved.read_bytes()
+    ftir_review = append(plan_ftir, generation)
+    stale_dsc_review = append(plan_dsc, generation)
+    assert ftir_review["status"] == stale_dsc_review["status"] == "needs_review"
+    assert moved.read_bytes() == before
+    assert [(item["sample"], item["coordinates"]["y"]["column_index"]) for item in ftir_review["blocks"]] == [
+        ("E3", 1), ("E2", 5)]
+    assert all(item["data_start_row"] == 3 and item["data_end_row"] == 6 for item in ftir_review["blocks"])
+    assert str(ftir) not in json.dumps(ftir_review)
+    assert str(dsc) not in json.dumps(stale_dsc_review)
+    approval = ftir_review["apply_request"]
+    lookup = {**approval, "mode": "lookup"}
+    assert append(lookup, generation)["status"] == "not_found"
+    assert append({**approval, "approval_id": "0" * 64}, generation, ok=False)["reason_code"] == (
+        "project_file_archived_named_approval_changed")
+    assert append({**plan_ftir, "expected_project_id": "different-project"}, generation, ok=False)["reason_code"] == (
+        "project_file_identity_conflict")
+    wrong = {**plan_ftir, "blocks": [block(0, 4, 5)]}
+    assert append(wrong, generation, ok=False)["reason_code"] == "semantic_coordinate_mapping_required"
+    wrong_sha = {**plan_ftir, "archived_source": {**plan_ftir["archived_source"], "sha256": "f" * 64}}
+    assert append(wrong_sha, generation, ok=False)["reason_code"] == "project_file_source_not_found"
+    for update in ({"rule_id": "tga_curve"}, {"curve_display": "stacked"},
+                   {"x": {"quantity": "wavenumber", "direction": "ascending"}}):
+        assert append({**plan_ftir, **update}, generation, ok=False)["reason_code"] == "project_file_archived_append_invalid"
+    assert moved.read_bytes() == before
+
+    real_save = ProjectFileSession.save
+    writes = []
+
+    def lost_reply(self, *_args, **kwargs):
+        writes.append(self.path)
+        real_save(self, *_args, **kwargs)
+        raise ProjectFileSaveUnconfirmed("simulated lost HTTP/stdio reply after physical save")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ProjectFileSession, "save", lost_reply)
+        assert append(approval, generation, ok=False)["reason_code"] == "project_file_save_unconfirmed"
+        assert writes == [moved]
+        recovered = append(lookup, generation)
+        assert recovered["status"] == "already_saved"
+        assert append(approval, generation) == recovered
+        assert writes == [moved]
+    assert recovered["generation"] != generation
+    after_ftir = moved.read_bytes()
+    assert append(stale_dsc_review["apply_request"], generation, ok=False)["reason_code"] == "project_file_generation_conflict"
+    assert append(stale_dsc_review["apply_request"], recovered["generation"], ok=False)["reason_code"] == (
+        "project_file_archived_named_approval_changed")
+    assert moved.read_bytes() == after_ftir
+    dsc_review = append(plan_dsc, recovered["generation"])
+    saved_dsc = append(dsc_review["apply_request"], recovered["generation"])
+    assert saved_dsc["status"] == "saved"
+    final = moved.read_bytes()
+    assert cli("project", "sources", moved)["sources"] == base["sources"]
+    assert file_sha256(ftir) != hashes[ftir] and not dsc.exists()
+
+    def inspect(archive, receipt, rule, expected, source_hash):
+        head = cli("plot", "open", archive, "--figure", receipt["plot_id"], "--direct")
+        assert head["revision_token"] == receipt["revision_token"]
+        with project_file_figure(archive, receipt["plot_id"]) as (_, _, document):
+            assert document["scientific"]["provenance"]["managed"]["rule_id"] == rule
+            scales = {scale["dimension"]: scale for scale in figure_spec(document)["scales"]}
+            if rule == "ftir_spectrum":
+                assert scales["x"]["direction"] == "descending"
+            assert {source["sha256"] for source in document["scientific"]["data_sources"]} == {source_hash}
+        observed = {}
+        for target, info in head["edit_targets"].items():
+            if info["kind"] != "layer":
+                continue
+            trace = cli("plot", "open", archive, "--figure", receipt["plot_id"], "--scope", "curve_trace",
+                        "--target-id", target, "--point-start", 0, "--point-end",
+                        4 if rule == "dsc_curve" else 3, "--direct")
+            x, y, x_col, y_col, y_unit = expected[trace["sample"]]
+            for role, values, column in (("x", x, x_col), ("y", y, y_col)):
+                assert [point["original"][role]["row_index"] for point in trace["points"]] == list(range(3, 3 + len(values)))
+                assert [point["original"][role]["value"] for point in trace["points"]] == values
+                assert [point["mapped"][role] for point in trace["points"]] == values
+                assert trace["coordinates"][role]["original"]["column_index"] == column
+                assert trace["coordinates"][role]["original"]["sha256"] == source_hash
+            assert trace["coordinates"]["y"]["original"]["unit"] == y_unit
+            observed[trace["sample"]] = expected[trace["sample"]]
+        assert observed == expected
+        output = tmp_path / (archive.stem + " " + rule + " " + receipt["plot_id"].replace(":", "-"))
+        delivery = cli("plot", "export", archive, "--plot-id", receipt["plot_id"], "--revision", 0,
+                       "--revision-token", file("revision", receipt["revision_token"]), "--output-dir", output, "--direct")
+        pdf, = [item for item in delivery["exports"] if item["format"] == "pdf"]
+        with pymupdf.open(pdf["path"]) as document:
+            assert document[0].get_drawings() and not document[0].get_images()
+            return (tuple(document[0].rect), document[0].get_text(), document[0].get_pixmap().samples)
+
+    dsc_expected = {"Cooling": ([66., 61., 61., 53.], [-.023, .008, None, -.016], 0, 1, "W/g")}
+    ftir_expected = {"E3": ([1550., 430., 1000.], [90., 66., 92.], 0, 1, "%"),
+                     "E2": ([1700., 450., 1200.], [51., 38., 57.], 4, 5, "%")}
+    assert inspect(moved, recovered, "ftir_spectrum", ftir_expected, hashes[ftir]) == inspect(
+        reference, reference_ftir, "ftir_spectrum", ftir_expected, hashes[ftir])
+    assert inspect(moved, saved_dsc, "dsc_curve", dsc_expected, hashes[dsc]) == inspect(
+        moved, d, "dsc_curve", dsc_expected, hashes[dsc])
+    assert moved.read_bytes() == final
+
+
+def test_sealed_named_append_expert_wire_remains_closed_and_compact_daily_guides():
+    from jsonschema import Draft202012Validator
+    from sciplot_core.mcp_server.schemas import discovery_tool, tool_definitions
+
+    expert = next(tool for tool in tool_definitions("expert") if tool.name == "sciplot_project_file_append")
+    daily = discovery_tool(expert)
+    req = {"target": "/tmp/closed.sciplot", "expected_generation": "observed", "request": {
+        "mode": "plan", "expected_project_id": "project", "idempotency_key": "select-then-apply",
+        "rule_id": "ftir_spectrum", "archived_source": {"source_id": "0" * 32, "sha256": "1" * 64},
+        "blocks": [{"table_id": "table:0", "block_id": "block:2", "x_column_index": 4, "y_column_index": 5}],
+        "x": {"quantity": "wavenumber", "direction": "descending"}, "y": {"quantity": "transmittance"}}}
+    for tool in (expert, daily):
+        assert Draft202012Validator(tool.input_schema).is_valid(req)
+    validator = Draft202012Validator(expert.input_schema)
+    inner = req["request"]
+    for override in ({"mode": "apply"}, {"mode": "lookup"}, {"approval_id": "2" * 64},
+                     {"curve_display": "stacked"}, {"x": {"quantity": "temperature", "direction": "descending"}},
+                     {"y": {"quantity": "heat_flow"}}, {"blocks": [{"table_id": "table:0", "block_id": "block:2",
+                                                                  "x_column_index": 4, "y_column_index": 5, "extra": 3}]}):
+        assert not validator.is_valid({**req, "request": {**inner, **override}})
+    for mode in ("apply", "lookup"):
+        assert validator.is_valid({**req, "request": {**inner, "mode": mode, "approval_id": "2" * 64}})

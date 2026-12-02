@@ -137,6 +137,7 @@ def project_file_append_xy(path: Path, request: dict[str, Any], *, expected_gene
     from sciplot_core.plot_document.validation import validate_wire
 
     archived = "archived_source" in request
+    named = archived and "mode" in request
     if archived:
         from .project_file_archived_append import archived_append_schema
 
@@ -146,6 +147,8 @@ def project_file_append_xy(path: Path, request: dict[str, Any], *, expected_gene
 
     with open_project_file(path) as session:
         store = session.store
+        if named and request["expected_project_id"] != session.project_id:
+            raise EngineError("project_file_identity_conflict", "Open the project that supplied the exact sealed original.")
         snapshot = store.snapshot()
         generation = snapshot["generation"]
         prefix = "project-file-append-sealed:" if archived else "project-file-append:"
@@ -153,22 +156,40 @@ def project_file_append_xy(path: Path, request: dict[str, Any], *, expected_gene
         index = read_index(store, snapshot)
         entry = index["attachments"].get(attachment_id(session.project_id, key))
         status = "already_saved"
+        mode = request.get("mode") if named else None
+        if mode == "lookup":
+            if entry is None:
+                if not session.matches_path(session.path):
+                    raise EngineError("project_file_generation_conflict", "Read the latest project before checking this approval.")
+                return {"kind": "sciplot_project_file_append", "version": 1, "status": "not_found",
+                        "project_id": session.project_id, "generation": generation}
+            request = {**request, "mode": "apply"}
         if entry is not None:
+            if mode == "plan":
+                raise EngineError("document_idempotency_conflict", "Check the saved approval or use a different new operation key.")
             document = _saved(store, entry, request, archived=archived)
+            if named and not session.matches_path(session.path):
+                raise EngineError("project_file_generation_conflict", "Read the latest project before checking the saved figure.")
         else:
             if generation != expected_generation:
                 raise EngineError("project_file_generation_conflict", "Read the current project generation before appending.",
                                   action="inspect_project_file", current_generation=generation)
             if archived:
-                from .project_file_archived_append import compile_archived_append
+                from .project_file_archived_append import compile_archived_append, named_archived_selection
                 from .project_file_sources import archived_source
 
                 selector = request["archived_source"]
                 with archived_source(session, selector["source_id"], selector["sha256"]) as (literal, read_path):
                     pending = {**selector, "path": str(literal), "actual": str(read_path)}
                     with source_location_scope(AttachmentSourceResolver(store, (pending,), generation=generation)):
-                        compiled = _admit_project_figure(compile_archived_append(request, literal=literal, read_path=read_path))
-                    document = _seal(store, snapshot, key, compiled, capabilities, read_path=read_path)
+                        prepared = (named_archived_selection(request, literal=literal, read_path=read_path, generation=generation)
+                                    if named else compile_archived_append(request, literal=literal, read_path=read_path))
+                    if mode == "plan":
+                        if not session.matches_path(session.path):
+                            raise EngineError("project_file_generation_conflict", "The project changed while reviewing the original.")
+                        return {"kind": "sciplot_project_file_append", "version": 1, "project_id": session.project_id,
+                                "generation": generation, **prepared}
+                    document = _seal(store, snapshot, key, _admit_project_figure(prepared), capabilities, read_path=read_path)
             else:
                 document = _seal(store, snapshot, key, request, capabilities)
             generation = store.snapshot()["generation"]

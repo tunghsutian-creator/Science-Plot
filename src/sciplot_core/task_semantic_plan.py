@@ -174,15 +174,17 @@ def prepare_plan(paths: list[Path], intent: dict[str, Any], *, ftir_block_choice
 
 
 def prepare_verified_curve_plan(
-    path: Path, intent: dict[str, Any], *, pairs: list[dict[str, int]],
+    path: Path, intent: dict[str, Any], *,
+    pairs: list[dict[str, int]] | dict[tuple[str, str], dict[str, int]],
+    read_path: Path | None = None,
 ) -> dict[str, Any]:
     """Compile proved selected pairs against literal original layout evidence."""
 
-    return _prepare_plan([path], intent, verified_pairs=pairs)
+    return _prepare_plan([path], intent, verified_pairs=pairs, read_path=read_path)
 
 
 def _prepare_plan(paths: list[Path], intent: dict[str, Any], *,
-                  verified_pairs: list[dict[str, int]] | None = None,
+                  verified_pairs: list[dict[str, int]] | dict[tuple[str, str], dict[str, int]] | None = None,
                   ftir_block_choice: bool = False,
                   read_path: Path | None = None) -> dict[str, Any]:
     from sciplot_core.source_inspection.semantic_evidence import inspect_semantic_tables
@@ -209,6 +211,13 @@ def _prepare_plan(paths: list[Path], intent: dict[str, Any], *,
                   "scientific_identity": evidence["scientific_identity"]}
         sources.append(source)
     sources, selection = select_source_blocks(sources, intent.get("selection"))
+    if isinstance(verified_pairs, dict):
+        # The source planner retains physical block order, not the caller's
+        # ordering. Match each proved coordinate pair by its qualified block.
+        selected = [(item["table_id"], item["block_id"]) for item in selection["selected"]]
+        if len(selected) != len(verified_pairs) or set(selected) != verified_pairs.keys():
+            raise TaskControlError("semantic_coordinate_mapping_required", "Each selected original block needs exactly one physical coordinate pair.")
+        verified_pairs = [verified_pairs[key] for key in selected]
     if scope is not None:
         selection["observation_scope"] = list(scope.values())
     for source in sources:

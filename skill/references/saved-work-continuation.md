@@ -306,6 +306,36 @@ Use the actual zero-based physical column indices. Supply `unit` or
 key after a lost reply. Keep the source embedded; no separate workbook
 or reconstruction from a previously plotted series is needed.
 
+For **named DSC or FTIR from the sealed original**, use the same command or
+MCP tool with a plan, not the ordinary single-block request. Take all IDs and
+physical columns from the observed source. Multiple blocks can come from one
+exact original and worksheet. The old path or filename is not needed.
+
+```json
+{
+  "mode": "plan",
+  "expected_project_id": "<returned project_id>",
+  "idempotency_key": "reviewed-spectra",
+  "rule_id": "ftir_spectrum",
+  "archived_source": {"source_id": "<returned source_id>", "sha256": "<returned sha256>"},
+  "blocks": [
+    {"table_id": "table:0", "block_id": "block:0", "x_column_index": 0, "y_column_index": 1},
+    {"table_id": "table:0", "block_id": "block:2", "x_column_index": 4, "y_column_index": 5}
+  ],
+  "x": {"quantity": "wavenumber", "direction": "descending"},
+  "y": {"quantity": "absorbance"}
+}
+```
+
+DSC uses rule `dsc_curve`, X `temperature` and Y `heat_flow`; FTIR Y may
+be `transmittance` when that is the original measured quantity. The plan
+does not write or change the source. Check its sample, physical rows, exact
+columns and units. Submit its returned `apply_request` unchanged with the
+same generation after approval. To check uncertain completion without
+writing, change only its mode to `lookup`; it returns `already_saved` or
+`not_found`. A new plan uses the latest generation. Use the saved revision
+token to open and export the actual named figure.
+
 ### Check one saved curve against its original observations
 
 Use the exact layer ID from `plot open`'s `edit_targets` in a `.sciplot`.

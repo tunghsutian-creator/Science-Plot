@@ -7,7 +7,7 @@ from typing import Any, Literal
 from mcp.types import Tool, ToolAnnotations
 
 from sciplot_core.plot_document.schema import PROJECT_FILE_RULES
-from sciplot_core.project_lifecycle.project_file_archived_append import archived_append_schema
+from sciplot_core.project_lifecycle.project_file_archived_append import archived_append_schema, legacy_archived_append_schema
 from sciplot_core.studio_core.annotation_schema import annotation_operation_capabilities
 from sciplot_core.task_schema_compaction import compact_schema
 
@@ -69,9 +69,11 @@ _DAILY_CONTRACTS: dict[str, tuple[str, dict[str, Any], str]] = {
             {"type": "object", "required": ["idempotency_key", "template_definition", "data_binding", "rule_id", "storage"],
              "not": {"required": ["archived_source"]},
              "properties": {"rule_id": {"enum": list(PROJECT_FILE_RULES)}, "storage": {"const": "project_store_v2"}}},
-            archived_append_schema(),
+            legacy_archived_append_schema(),
+            {"type": "object", "required": ["mode", "expected_project_id", "idempotency_key", "archived_source", "blocks", "rule_id", "x", "y"],
+             "properties": {"rule_id": {"enum": ["dsc_curve", "ftir_spectrum"]}, "mode": {"enum": ["plan", "apply", "lookup"]}}},
         ]},
-        "Use a confirmed archive-supported Managed request, or select one ordinary XY block and zero-based columns from project_file_sources. Keep the request and key unchanged on retry.",
+        "For offline named DSC/FTIR use mode plan, archived_source {source_id,sha256}, blocks [{table_id,block_id,x_column_index,y_column_index}], x/y {quantity}, and descending x.direction for FTIR. Apply the returned request unchanged after review. Lookup replaces only mode and never writes. Legacy ordinary XY uses one sealed block.",
     ),
 }
 
@@ -182,7 +184,7 @@ def tool_definitions(profile: ToolProfile = "expert") -> list[Tool]:
         {"request": managed_delivery_schema()}, ["request"], idempotent=True)
     add("project_open", "Read one saved figure. Pass figure_id for a selected member. A .sciplot summary includes its generation, revision_token and exact edit_targets; a prepared suite lists migration candidates. Supported ordinary XY and rheology curve_trace reads exact original columns and mapped values by layer ID without rendering. Managed and bound native figures advertise summary/edit scopes; archived legacy is read-only.",
         {"target": semantic_path, "figure_id": string, "description": open_description}, ["target"], idempotent=True)
-    add("project_file_append", "Append one independent figure to an existing .sciplot file. Use the confirmed archive-supported Managed request, or reuse a sealed ordinary XY block identified by project_file_sources. Supply the current project generation. A retry of the same request returns its saved plot. Open the new figure with next_step.arguments.",
+    add("project_file_append", "Append one independent figure to an existing .sciplot file. Use the confirmed archive-supported Managed request, one sealed ordinary XY block, or plan and approve named DSC/FTIR from exact sealed blocks. Supply the project generation. Lookup an exact approved named request without writing. Open the new figure with next_step.arguments.",
         {"target": {**semantic_path, "description": "Exact existing .sciplot file."},
          "request": {"oneOf": [create_schema(), archived_append_schema()]}, "expected_generation": {**string, "description": "Generation returned by project_open or project_file_sources."}},
         ["target", "request", "expected_generation"], idempotent=True, destructive=True)
