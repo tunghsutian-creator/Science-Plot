@@ -613,3 +613,30 @@ the **unchanged** `apply_request`; it makes one project generation for all
 actual changes, never copies source data or rebinds paper panels. If the
 reply was lost, use `{"mode":"lookup","approval": <apply_request>}` for
 read-only confirmation of the original operation.
+
+### Seal complete original tables without making a figure
+
+Use an existing `.sciplot`, not a source folder. Send
+`project source-capture PROJECT.sciplot --request REQUEST.json --json` (Daily
+MCP `sciplot_project_file_source_capture`, same request) with `mode: "plan"`,
+`expected_project_id`, `expected_generation`, `idempotency_key`, and ordered
+absolute `paths` for the explicitly selected CSV, TSV, or standard XLSX
+originals. Accepts 1–8 files, up to 32 MiB per file and 64 MiB total.
+
+Read the disclosure first. This retains each exact **complete original**,
+including hidden and very hidden workbook sheets and any embedded workbook
+contents, not just a table or selected cells. The preview lists sheet names
+and visibility but does not reveal their values. It creates no temporary plot
+or published output. After consent, send only the complete `apply_request`
+unchanged. A `no_change` reply means the selected bytes are already retained
+under the version shown; it needs no apply. Identical bytes in the same
+format reuse that exact stored version. Different originals with the same
+basename are not identified by name. A changed file at an already-known
+exact location retains the old version alongside the newly approved version.
+
+Use the returned `source_id` and `sha256` to browse the saved version or
+continue a separately reviewed draw. If the capture reply was lost, use
+`{"mode":"lookup","approval": <apply_request>}` with the current location of
+the same project. This is read-only and works after the original source
+paths have disappeared. Capture approval is not approval to export an
+original workbook.

@@ -51,6 +51,10 @@ _DAILY_CONTRACTS: dict[str, tuple[str, dict[str, Any], str]] = {
         "request", {"type": "object"},
         "Read without request. To save names/order, use observed project/generation, a unique key and every plot ID once.",
     ),
+    "sciplot_project_file_source_capture": (
+        "request", {"type": "object", "required": ["mode"]},
+        "Plan with existing project ID/generation, idempotency key and explicit absolute paths. Discloses whole originals including hidden sheets. Apply the exact returned request after approval; lookup uses that approval and never writes.",
+    ),
     "sciplot_project_file_style_cohort": (
         "request", {"type": "object", "required": ["mode"]},
         "Plan with exact project generation, donor revision and recipe fingerprint, then selected target revision tokens with unmatched reject/skip. Use preview with one changed plot ID and the exact apply_request as approval; apply unchanged only after approval. Lookup takes that same approval and never writes.",
@@ -191,6 +195,9 @@ def tool_definitions(profile: ToolProfile = "expert") -> list[Tool]:
     from sciplot_core.project_lifecycle.project_file_catalog import request_schema as catalog_request_schema
     add("project_file_catalog", "Read .sciplot figure names and order, or update them without modifying figures.",
         {"target": semantic_path, "request": catalog_request_schema()}, ["target"], idempotent=True, destructive=True)
+    from sciplot_core.project_lifecycle.project_file_source_capture import request_schema as source_capture_schema
+    add("project_file_source_capture", "Capture exact complete CSV, TSV or standard XLSX originals into an existing .sciplot without creating figures. Plan, apply the reviewed request, or confirm an exact saved receipt.",
+        {"target": semantic_path, "request": source_capture_schema()}, ["target", "request"], idempotent=True, destructive=True)
     from sciplot_core.project_lifecycle.style_cohort_contract import request_schema as style_cohort_schema
     add("project_file_style_cohort", "Review exact selected archive figures under one named donor recipe, then save all approved style-only edits once. Request individual native before/after previews or look up the exact apply receipt without writing. Never changes data or rebinds pages.",
         {"target": semantic_path, "request": style_cohort_schema()}, ["target", "request"], idempotent=True, destructive=True)

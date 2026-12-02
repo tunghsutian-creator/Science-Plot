@@ -73,6 +73,10 @@ def invoke_owner(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         from sciplot_core.project_lifecycle.project_file_catalog import project_file_catalog
 
         return project_file_catalog(Path(arguments["target"]), arguments.get("request"))
+    if name == "sciplot_project_file_source_capture":
+        from sciplot_core.project_lifecycle.project_file_source_capture import project_file_source_capture
+
+        return project_file_source_capture(Path(arguments["target"]), arguments["request"])
     if name == "sciplot_project_file_style_cohort":
         from sciplot_core.project_lifecycle.project_file_style_cohort import project_file_style_cohort
 

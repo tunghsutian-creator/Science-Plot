@@ -50,6 +50,12 @@ def dispatch_project_control(args: Any) -> int:
 
         _print_json(project_file_catalog(args.target, _object(args.request) if args.request is not None else None))
         return 0
+    if action == "source-capture":
+        from sciplot_core.cli.dispatch.tasks import _object
+        from sciplot_core.project_lifecycle.project_file_source_capture import project_file_source_capture
+
+        _print_json(project_file_source_capture(args.target, _object(args.request)))
+        return 0
     if action == "style-cohort":
         from sciplot_core.cli.dispatch.tasks import _object
         from sciplot_core.project_lifecycle.project_file_style_cohort import project_file_style_cohort

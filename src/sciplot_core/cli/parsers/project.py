@@ -95,6 +95,10 @@ def register_project_commands(subparsers: Any) -> None:
     save_as.add_argument("--revision", required=True, type=int)
     save_as.add_argument("--out", required=True, type=Path, help="An unused project path outside the original project.")
     save_as.add_argument("--json", action="store_true")
+    capture = actions.add_parser("source-capture", help="Review and seal complete original tables into an existing .sciplot.")
+    capture.add_argument("target", type=Path, help="Exact existing .sciplot file.")
+    capture.add_argument("--request", required=True, type=Path, help="JSON plan, exact approved apply, or read-only lookup.")
+    capture.add_argument("--json", action="store_true")
     cohort = actions.add_parser("style-cohort", help="Review and atomically apply one style recipe to exact saved figures.")
     cohort.add_argument("target", type=Path, help="Exact existing .sciplot file.")
     cohort.add_argument("--request", type=Path, required=True,
