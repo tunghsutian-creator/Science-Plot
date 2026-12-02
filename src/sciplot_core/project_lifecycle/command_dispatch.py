@@ -7,7 +7,7 @@ from sciplot_core.plot_document.requests import RequestInput, admit_patch
 from .admission import usecase
 from .contracts import RevisionToken, NormalizedCommand, AuthorityMode
 from .context import command_scope, exists, external_project_session, read, transaction_path, load_head
-from .paths import canonical_path
+from sciplot_core.foundation.canonical_paths import canonical_path
 from .ports import ProjectRepository
 
 

@@ -15,7 +15,7 @@ from .admission import usecase
 from .context import active, load_head, project_query
 from .contracts import RevisionToken
 from .errors import EngineError
-from .paths import canonical_path
+from sciplot_core.foundation.canonical_paths import canonical_path
 from .ports import ProjectRepository
 from .recovery import project_recovery
 from .targets import ManagedCreationLocation

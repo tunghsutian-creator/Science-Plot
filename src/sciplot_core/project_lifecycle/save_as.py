@@ -25,7 +25,7 @@ from .contracts import RevisionToken
 from .errors import EngineError
 from .managed_creation import bind_managed_member
 from .managed_store_target import MANAGED_STORE_CLAIM, open_claimed_store
-from .paths import canonical_path
+from sciplot_core.foundation.canonical_paths import canonical_path
 from .repository import digest
 
 if TYPE_CHECKING:

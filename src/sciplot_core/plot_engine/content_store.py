@@ -4,7 +4,7 @@ from typing import Any
 import json as json
 
 from sciplot_core.plot_document import seal_document, validate_document
-from sciplot_core.project_lifecycle.paths import canonical_path
+from sciplot_core.foundation.canonical_paths import canonical_path
 from sciplot_core.project_lifecycle.context import content_snapshot, publish_content
 from sciplot_core.project_lifecycle import content_references as _format
 from sciplot_core.project_lifecycle.content_references import (

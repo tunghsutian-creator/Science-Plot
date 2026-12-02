@@ -11,7 +11,7 @@ from collections.abc import Iterator
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.foundation.json_io import atomic_write_json, read_json_object
 from sciplot_core.plot_document import validate_document
-from .paths import canonical_path
+from sciplot_core.foundation.canonical_paths import canonical_path
 from .ports import ProjectRepository as ProjectRepository
 
 from sciplot_core.project_lifecycle.errors import EngineError

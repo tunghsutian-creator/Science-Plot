@@ -5,7 +5,7 @@ from pathlib import Path
 from .context import exists
 from typing import Any
 
-from sciplot_core.project_lifecycle.paths import canonical_path
+from sciplot_core.foundation.canonical_paths import canonical_path
 from sciplot_core.project_lifecycle.context import external_project_session
 
 from sciplot_core.plot_engine.backend import PlotBackend

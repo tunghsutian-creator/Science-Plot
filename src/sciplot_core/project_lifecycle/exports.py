@@ -9,7 +9,7 @@ from sciplot_core.plot_engine.backend import PlotBackend
 from sciplot_core.plot_engine.cache_identity import build_key
 from sciplot_core.plot_engine.current import artifact_files, evidence_current, require_current
 from sciplot_core.project_lifecycle.execution import advance
-from sciplot_core.project_lifecycle.context import active, digest, persist, read, reserve, write
+from sciplot_core.project_lifecycle.context import active, digest, read, reserve, write
 from sciplot_core.project_lifecycle.errors import EngineError
 
 
@@ -56,5 +56,4 @@ def export_head(root: Path, head: dict[str, Any], backend: PlotBackend) -> dict[
     tx = {"id": digest(key), "request": request, "request_hash": digest(request), "document": document,
           "before": document, "binding": head["binding"], "diff": [], "risk": "presentation", "phase": "committed"}
     reserve(root, tx)
-    persist(root, tx)
     return advance(root, tx, backend)

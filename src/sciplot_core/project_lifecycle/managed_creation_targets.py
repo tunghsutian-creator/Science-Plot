@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Any
 
 from .errors import EngineError
-from .paths import canonical_path
+from sciplot_core.foundation.canonical_paths import canonical_path
 from .ports import ProjectRepository
 from .repository import FileProjectRepository, digest
 from .targets import ManagedCreationLocation

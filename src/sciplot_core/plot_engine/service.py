@@ -11,7 +11,8 @@ from sciplot_core.plot_document.requests import RequestInput, admit_patch
 from sciplot_core.project_lifecycle.admission import usecase
 from sciplot_core.project_lifecycle.application import ProjectApplication
 from sciplot_core.project_lifecycle.composition import components
-from sciplot_core.project_lifecycle.paths import canonical_path, is_standalone_project
+from sciplot_core.foundation.canonical_paths import canonical_path
+from sciplot_core.project_lifecycle.paths import is_standalone_project
 from sciplot_core.project_lifecycle.ports import ProjectRepository, ProjectTargets
 from sciplot_core.project_lifecycle.target_adapter import FilesystemProjectTargets, PublicFilesystemProjectTargets
 

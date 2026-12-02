@@ -7,7 +7,7 @@ from sciplot_core.project_store.io import observe_existing_store
 from .contracts import RevisionToken
 from .errors import EngineError
 from .head_observation import observe_plot_head, require_matching_figure
-from .paths import canonical_path
+from sciplot_core.foundation.canonical_paths import canonical_path
 from .ports import ProjectRepository
 from .managed_creation_targets import managed_creation_target, source_control_parent
 from .repository import document_root, transaction_path

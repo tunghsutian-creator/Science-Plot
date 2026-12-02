@@ -33,6 +33,7 @@ class MemoryRepository(FileProjectRepository):
         self.values = {}
         self.content = {}
         self.writes = []
+        self.transaction_writes = []
 
     def exists(self, path):
         return str(path) in self.values or str(path) in self.content or path.exists()
@@ -42,6 +43,8 @@ class MemoryRepository(FileProjectRepository):
 
     def write(self, path, payload):
         self.writes.append(str(path))
+        if path.name == "transaction.json":
+            self.transaction_writes.append((str(path), payload["phase"]))
         self.values[str(path)] = deepcopy(payload)
 
     def content_snapshot(self, path):
@@ -255,6 +258,14 @@ def test_legacy_import_and_readers_use_injected_repository(tmp_path, monkeypatch
     assert description["coverage"]["mode"] == "legacy_shadow"
     assert repo.load_head(root)["transaction"] == "import"
     assert app.patch(root, request())["revision"] == 1
+    from sciplot_core.project_lifecycle.exports import export_head
+    before_export = len(repo.transaction_writes)
+    with repository_scope(repo):
+        exported = export_head(root, repo.load_head(root), backend)
+    phases = [phase for _, phase in repo.transaction_writes[before_export:]]
+    assert exported["ready_to_use"] and exported["revision"] == 1
+    assert phases[0] == "committed" and phases.count("committed") == 1
+    assert phases[-1] == "complete" and "exporting" in phases[1:-1]
     assert not (root / "head.json").exists()
 
 
@@ -267,8 +278,12 @@ def test_compatibility_modules_contain_no_retained_state_machine_or_writer():
     retired = ("creation", "creation_results", "execution", "exports", "managed_creation",
                "managed_rollback", "publication_repair", "receipts", "recovery", "reimport", "template_creation", "storage")
     for module in retired:
-        tree = ast.parse((source / "plot_engine" / (module + ".py")).read_text())
-        assert not any(isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) for node in ast.walk(tree))
+        path = source / "plot_engine" / (module + ".py")
+        if module == "storage":
+            tree = ast.parse(path.read_text())
+            assert not any(isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) for node in ast.walk(tree))
+        else:
+            assert not path.exists(), f"Retired lifecycle shim returned: {path.name}"
     completed = subprocess.run([sys.executable, "-c", "import sys; from sciplot_core.project_lifecycle.application import ProjectApplication; "
         "assert not any(m.startswith(('PySide', 'veusz', 'sciplot_core.plot_backends')) for m in sys.modules)"],
         capture_output=True, text=True, check=False)

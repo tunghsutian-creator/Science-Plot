@@ -1,6 +1,7 @@
 """Observed raw input versions advance immutable witnesses without raw writes."""
 
 import hashlib
+import json
 import pytest
 
 from sciplot_core.project_commands import ProjectCommand, ProjectCommands, ProjectMutation
@@ -97,6 +98,13 @@ def test_readonly_capture_and_cold_refresh_keep_exact_original_binding(tmp_path)
     cold = FileProjectStore.import_bundle(tmp_path / "bundle", tmp_path / "cold")
     store.root.rename(tmp_path / "original-offline")
     current = cold.snapshot()
+    sidecar = cold.root / ".sciplot_store" / "local_sources.json"
+    original_sidecar = (sidecar.read_bytes(), sidecar.stat().st_ino)
+    note = ProjectCommand.create("semantic_record", "non-source observation", project_id=current["project_id"],
+        expected_generation=current["generation"], read_set={"note.txt": None}, write_set=["note.txt"], request={})
+    ProjectCommands(cold).execute(note, lambda: ProjectMutation({"note.txt": b"ordinary edit"}, {}))
+    assert (sidecar.read_bytes(), sidecar.stat().st_ino) == original_sidecar
+    current = cold.snapshot()
     selected = cold.root / "source.csv"
     selected.write_bytes(b"cold newly observed bytes")
     prior = before["files"]["source.csv"]["sha256"]
@@ -114,6 +122,10 @@ def test_readonly_capture_and_cold_refresh_keep_exact_original_binding(tmp_path)
         source_adoptions=[SourceAdoption("source.csv", identity, prior, observed["version"])])
     original = selected.stat()
     ProjectCommands(cold).publish_prepared(command, mutation)
+    assert json.loads(sidecar.read_text())["versions"][identity][observed["version"]] == observed["version"]
+    updated_sidecar = (sidecar.read_bytes(), sidecar.stat().st_ino)
+    assert ProjectCommands(cold).publish_prepared(command, mutation)["phase"] == "complete"
+    assert (sidecar.read_bytes(), sidecar.stat().st_ino) == updated_sidecar
     assert selected.stat().st_mtime_ns == original.st_mtime_ns
     assert selected.read_bytes() == observed["data"]
     assert cold.snapshot()["outside_changes"] == {}
