@@ -7,7 +7,6 @@ from typing import Any
 from PyQt6 import QtCore, QtWidgets
 
 from sciplot_core.archive_plot_view import ArchiveNativeView
-from sciplot_core.project_lifecycle.attached_repository import AttachedProjectRepository
 
 _ERRORS = (OSError, ValueError, RuntimeError, KeyError)
 
@@ -69,8 +68,7 @@ def archive_flexural_action(window: QtWidgets.QMainWindow, path: Path, status: Q
             from sciplot_core.panel_assembly.archive_flexural_rows import read_flexural_evidence
 
             require_current()
-            owner = AttachedProjectRepository(view.owner.attachment, logical_members=True)
-            evidence = read_flexural_evidence(view.session, owner, view.document)
+            evidence = read_flexural_evidence(view.session, view.owner, view.document)
             require_current()
             details = _render(evidence)
         except _ERRORS as exc:
