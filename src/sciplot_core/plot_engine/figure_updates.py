@@ -9,8 +9,9 @@ from sciplot_core.plot_grammar.current_view import is_current_view, resolve_curr
 
 from sciplot_core.project_lifecycle.errors import EngineError
 from .peak_intent import PEAK_EDIT
+from .scalar_color import SCALAR_COLOR_RANGE, require_scalar_color_range, scalar_color_marks
 
-PROPERTIES = {PEAK_EDIT, "theme", "layout", "scale.domain", "axis.ticks", "axis.label", "style",
+PROPERTIES = {PEAK_EDIT, SCALAR_COLOR_RANGE, "theme", "layout", "scale.domain", "axis.ticks", "axis.label", "style",
               "legend.location", "annotation.text", "annotation.x", "annotation.y",
               "series.display_label", "series.visible", "legend.columns", "legend.order"}
 _PROPERTY_NAMES = {
@@ -156,6 +157,21 @@ def prepare_figure_update(document: dict[str, Any], request: dict[str, Any], *,
         risk = "scientific" if updated["scientific_hash"] != document["scientific_hash"] else "review"
         return updated, [{"target": target, "property": PEAK_EDIT, "before": before, "after": after,
                           "risk": risk}], risk, False
+    if any(change["property"] == SCALAR_COLOR_RANGE for change in request["changes"]):
+        marks = scalar_color_marks(document, spec)
+        if len(request["changes"]) != 1:
+            raise EngineError("plot_intent_scalar_color_single_mark", "Review one exact scalar color interval at a time.")
+        change, = request["changes"]
+        if len(change["target"]) != 1 or change["target"][0] not in marks:
+            raise EngineError("plot_intent_unknown_target", "Use the exact scalar mark ID shown in the current figure.")
+        target, = change["target"]
+        _, mark = marks[target]
+        before, after = mark["color_range"], require_scalar_color_range(change["value"])
+        if before == after:
+            return document, [], "presentation", False
+        mark["color_range"] = after
+        return store_spec(document, spec), [{"target": target, "property": SCALAR_COLOR_RANGE,
+            "before": before, "after": after, "risk": "presentation"}], "presentation", False
     original_spec = deepcopy(spec)
     requested_scientific = False
     index = {spec["id"]: (spec, "figure")}

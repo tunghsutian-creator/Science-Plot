@@ -14,6 +14,7 @@ from sciplot_core.plot_engine.description_scope import (
     FREQUENCY_TERMINAL_SCOPE, GROUPED_REPLICATES_SCOPE, OBSERVED_PEAKS_SCOPE, RELAXATION_SCOPE, edit_target_summary,
 )
 from sciplot_core.plot_engine.figure_updates import figure_property_names
+from sciplot_core.plot_engine.scalar_color import SCALAR_COLOR_RANGE, scalar_color_context
 from sciplot_core.plot_engine.typed_intent import (
     DISPLAY_LABEL, LINE_STYLE_PROPERTIES, POINT_STYLE_PROPERTIES, SCALE_DOMAIN,
     display_label_targets, measured_curve_styles, viewport_targets,
@@ -30,7 +31,7 @@ from .project_file import ProjectFileSession, open_project_file, open_project_fi
 
 
 PROJECT_FILE_AXIS_PROPERTIES = {"axis.label", "axis.ticks"}
-PROJECT_FILE_EDIT_PROPERTIES = PROJECT_FILE_AXIS_PROPERTIES | {"annotation.text", SCALE_DOMAIN, DISPLAY_LABEL, *LINE_STYLE_PROPERTIES, *POINT_STYLE_PROPERTIES}
+PROJECT_FILE_EDIT_PROPERTIES = PROJECT_FILE_AXIS_PROPERTIES | {"annotation.text", SCALE_DOMAIN, DISPLAY_LABEL, SCALAR_COLOR_RANGE, *LINE_STYLE_PROPERTIES, *POINT_STYLE_PROPERTIES}
 
 
 @contextmanager
@@ -289,7 +290,7 @@ def project_file_summary(path: Path, figure_id: str | None,
                 from .project_file_grouped_replicates import read_grouped_replicates
 
                 return {**read_grouped_replicates(session, owner, document, description), **revision_observation}
-            return {**_summarize(session, document, observation_only=pinned), **revision_observation}
+            return {**_summarize(session, document, owner=owner, observation_only=pinned), **revision_observation}
     except EngineError as exc:
         if exc.repair["action"] == "select_figure":
             target = exc.repair["project_file"]
@@ -336,7 +337,8 @@ def prepared_archive_handoff(session: ProjectFileSession) -> dict[str, Any] | No
                                       "idempotency_key": f"prepared-native-suite:{generation}"}}}
 
 
-def _summarize(session: ProjectFileSession, document: dict[str, Any], *, observation_only: bool = False) -> dict[str, Any]:
+def _summarize(session: ProjectFileSession, document: dict[str, Any], *, owner: AttachedProjectRepository | None = None,
+               observation_only: bool = False) -> dict[str, Any]:
     identity = {"kind": "sciplot_project_file_summary", "version": 1, "read_only": True,
                 "project_file": str(session.path), "project_id": session.project_id, "generation": session.opened_generation,
                 "revision_token": RevisionToken.of(document).to_payload(),
@@ -346,6 +348,7 @@ def _summarize(session: ProjectFileSession, document: dict[str, Any], *, observa
     from .project_file_observed_peaks import observed_peak_targets
 
     spec = figure_spec(document)
+    scalar_colors = scalar_color_context(owner, document, spec) if owner is not None else {}
     identity.update(grouped_replicate_report(session, document, spec))
 
     terminal = frequency_terminal_targets(document, spec)
@@ -376,6 +379,9 @@ def _summarize(session: ProjectFileSession, document: dict[str, Any], *, observa
     viewports = viewport_targets(spec)
     targets.update({target: [SCALE_DOMAIN] for target in viewports})
     edits = edit_target_summary(objects, targets, {})
+    for mark_id, scalar in scalar_colors.items():
+        edits[mark_id] = {"kind": "mark", "label": scalar["label"], "properties": [SCALAR_COLOR_RANGE],
+                          "scalar_color": {key: scalar[key] for key in ("unit", "range")}}
     for target, fields in curve_styles.items():
         edits[target]["style_values"] = fields
     for target, viewport in viewports.items():
