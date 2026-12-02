@@ -307,6 +307,15 @@ def project_file_summary(path: Path, figure_id: str | None,
         raise
 
 
+def axis_edit_targets(document: dict[str, Any], spec: dict[str, Any]) -> dict[str, Any]:
+    """Project exact editable axis IDs and properties without opening source or native bytes."""
+    objects = document["presentation"]["objects"]
+    properties = {target: [prop for prop in available if prop in PROJECT_FILE_AXIS_PROPERTIES]
+                  for target, available in figure_property_names(spec).items()
+                  if "axis.label" in available and objects[target]["kind"] == "axis"}
+    return edit_target_summary(objects, properties, {})
+
+
 def _summarize(session: ProjectFileSession, document: dict[str, Any], *, owner: AttachedProjectRepository | None = None,
                observation_only: bool = False) -> dict[str, Any]:
     identity = {"kind": "sciplot_project_file_summary", "version": 1, "read_only": True,
@@ -342,10 +351,7 @@ def _summarize(session: ProjectFileSession, document: dict[str, Any], *, owner: 
         return {**identity, "curve_trace_targets": curve_trace_targets(document)}
 
     objects = document["presentation"]["objects"]
-    targets = {target: [prop for prop in properties if prop in PROJECT_FILE_AXIS_PROPERTIES]
-               for target, properties in figure_property_names(spec).items()
-               if "axis.label" in properties and objects[target]["kind"] == "axis"}
-    targets.update({item["id"]: ["annotation.text"] for item in spec["annotations"] if "observed_peak" not in item})
+    targets = {item["id"]: ["annotation.text"] for item in spec["annotations"] if "observed_peak" not in item}
     curve_styles = measured_curve_styles(document, spec, include_ftir_stack=True)
     targets.update({target: [DISPLAY_LABEL, *curve_styles.get(target, {})] for target in display_label_targets(spec)})
     viewports = viewport_targets(spec)
@@ -355,7 +361,7 @@ def _summarize(session: ProjectFileSession, document: dict[str, Any], *, owner: 
     visibility = series_visibility_targets(document, spec)
     for target in visibility:
         targets[target].append(SERIES_VISIBLE)
-    edits = edit_target_summary(objects, targets, {})
+    edits = {**axis_edit_targets(document, spec), **edit_target_summary(objects, targets, {})}
     for target, context in visibility.items():
         edits[target]["series_visibility"] = context
     for target, context in legends.items():
