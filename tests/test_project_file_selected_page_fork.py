@@ -308,6 +308,10 @@ def test_approved_selected_plate_forks_offline_with_exact_native_science(tmp_pat
     # No origin archive or host raw files are present while reopening this copy.
     before_edit = _delivery(publish(copied, "Native independently editable plate", 0, head=current))
     assert before_edit == original_render
+    with ZipFile(copied) as portable:
+        bundled = json.loads(portable.read("bundle.json"))["members"]
+        assert not {digest for name, (digest, _) in authored.items() if name not in asserted_assets | asserted_raw} & {
+            row["sha256"] for row in bundled.values()}
     with project_file_read_session(copied) as copy:
         store = copy.store
         snapshot = store.observe_members(projection=False).selected
