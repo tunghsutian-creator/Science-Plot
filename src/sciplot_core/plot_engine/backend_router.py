@@ -15,6 +15,9 @@ class BackendRouter:
     def native_scope(self) -> Any:
         return self.managed.native_scope()
 
+    def edit_inspection_scope(self) -> Any:
+        return self.managed.edit_inspection_scope()
+
     def close(self) -> None:
         failure = None
         for backend in (self.managed, self.legacy):

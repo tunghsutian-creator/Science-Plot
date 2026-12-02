@@ -8,6 +8,7 @@ from uuid import uuid4
 
 from sciplot_core.foundation.file_hashing import existing_file_sha256, file_sha256
 from sciplot_core.native_process import runtime_proof_scope
+from sciplot_core.plot_backends.approved_native_audit import edit_inspection_scope, final_edit_inspection, has_edit_inspection
 from sciplot_core.plot_backends.managed import ManagedVeuszCompiler, compiler_identity
 from sciplot_core.plot_document import validate_document
 
@@ -88,6 +89,9 @@ class ManagedBackend:
 
     def close(self) -> None:
         self.compiler.close()
+
+    def edit_inspection_scope(self) -> Any:
+        return edit_inspection_scope(self.compiler)
 
     def _owned_intent(self, binding: dict[str, Any]) -> dict[str, Any] | None:
         native = Path(binding["document"])
@@ -330,7 +334,8 @@ class ManagedBackend:
                     or compiler_identity() != review["compiler_identity"]):
                 raise EngineError("comparison_candidate_changed", "The selected native artifact failed its exact reopen audit.")
         else:
-            self._ensure(candidate)
+            with final_edit_inspection(self.compiler, candidate):
+                self._ensure(candidate)
         return {"status": "adopted_managed_artifact", "_managed_binding": deepcopy(candidate)}
 
     def refresh_binding(self, binding: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
@@ -371,7 +376,9 @@ class ManagedBackend:
                     return result
         if ir["ir_hash"] != binding["ir_hash"]:
             raise EngineError("managed_ir_conflict", "Canonical state does not reproduce the bound PlotIR identity.")
-        result = self.compiler.export_ir(ir, native, output, formats=formats)
+        retained = frozen_ir is None and has_edit_inspection(self.compiler)
+        result = self.compiler.export_ir(ir, native, output, formats=formats,
+            **({"edited_canonical_sha256": binding["canonical_sha256"]} if retained else {}))
         seal_export_ir(binding, ir, result)
         return result
 

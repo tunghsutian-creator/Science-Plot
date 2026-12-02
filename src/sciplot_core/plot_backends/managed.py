@@ -9,12 +9,17 @@ from typing import Any
 from uuid import uuid4
 
 from sciplot_core.foundation.file_hashing import file_sha256
-from sciplot_core.native_process import PersistentWorker, fence_cold_runtime, run_worker, runtime_proof_identity
+from sciplot_core.native_process import (
+    PersistentWorker, fence_cold_runtime, run_worker, runtime_proof_identity, runtime_proof_scope,
+)
 from sciplot_core.plot_document import DocumentError
 from sciplot_core.plot_backends.managed_plan import validate_capabilities
 from sciplot_core.studio_core.export_execution import export_studio_document
 from sciplot_core.source_coverage.native_file_snapshots import observed_native_document
 from sciplot_core.veusz_runtime import veusz_worker_environment
+from .approved_native_audit import (
+    awaits_edit_inspection, retain_edit_inspection, take_edit_inspection,
+)
 from .managed_artifacts import artifact_scope
 
 
@@ -132,11 +137,17 @@ class ManagedVeuszCompiler:
         arguments = ["inspect-plot-ir", str(ir_path), str(document)]
         if preview is not None:
             arguments.extend(("--preview", str(preview)))
-        with artifact_scope(arguments, inputs={"ir": ir_path, "document": document},
-                            outputs={"preview": preview} if preview is not None else None):
-            result = self._run(arguments)
-        if result["ir_hash"] != ir["ir_hash"]:
-            raise ValueError("Managed inspection response does not match its requested IR identity.")
+        retain = preview is None and awaits_edit_inspection(self)
+        with (self.native_scope() if retain else nullcontext()), (runtime_proof_scope() if retain else nullcontext()):
+            renderer = compiler_identity() if retain else None
+            with artifact_scope(arguments, inputs={"ir": ir_path, "document": document},
+                                outputs={"preview": preview} if preview is not None else None):
+                result = self._run(arguments)
+            if result["ir_hash"] != ir["ir_hash"]:
+                raise ValueError("Managed inspection response does not match its requested IR identity.")
+            if renderer is not None:
+                self._fence_runtime()
+                retain_edit_inspection(self, ir, ir_path, document, result, renderer)
         return result
 
     def _require_exact(self, ir: dict[str, Any], document: Path, *, preview: Path | None = None) -> dict[str, Any]:
@@ -151,10 +162,25 @@ class ManagedVeuszCompiler:
         return result
 
     def export_ir(self, ir: dict[str, Any], document: Path, output: Path, *,
-                  formats: tuple[str, ...] = ("pdf", "tiff_300")) -> dict[str, Any]:
+                  formats: tuple[str, ...] = ("pdf", "tiff_300"),
+                  edited_canonical_sha256: str | None = None) -> dict[str, Any]:
         renderer = compiler_identity()
-        before = self._require_exact(ir, document)
-        return self._export_audited_ir(ir, document, output, formats, before, renderer)
+        audit = (take_edit_inspection(self, canonical_sha256=edited_canonical_sha256, ir=ir,
+                                     document=document, renderer=renderer)
+                 if edited_canonical_sha256 is not None and formats else None)
+        if audit is None:
+            before = self._require_exact(ir, document)
+            return self._export_audited_ir(ir, document, output, formats, before, renderer)
+        with self.native_scope(), runtime_proof_scope():
+            self._fence_runtime()
+            if compiler_identity() != audit.renderer:
+                before = self._require_exact(ir, document)
+                return self._export_audited_ir(ir, document, output, formats, before, compiler_identity())
+            result = self._export_audited_ir(ir, document, output, formats, audit.inspection, audit.renderer)
+            if not audit.matches_bytes():
+                raise ValueError("The independently inspected Managed IR or native document changed during export.")
+            self._fence_runtime()
+            return result
 
     def _export_fresh_ir(self, ir: dict[str, Any], document: Path, output: Path, formats: tuple[str, ...],
                          built: dict[str, Any]) -> dict[str, Any]:
@@ -172,11 +198,14 @@ class ManagedVeuszCompiler:
         result = self._export_audited_ir(ir, document, output, formats, built, renderer)
         if file_sha256(ir_path) != built["ir_sha256"]:
             raise ValueError("The audited Managed IR changed during export.")
+        self._fence_runtime()
+        return result
+
+    def _fence_runtime(self) -> None:
         if self._worker is not None:
             self._worker.require_current_runtime()
         else:
             fence_cold_runtime()
-        return result
 
     def _export_audited_ir(self, ir: dict[str, Any], document: Path, output: Path, formats: tuple[str, ...],
                            before: dict[str, Any], renderer: dict[str, str]) -> dict[str, Any]:
