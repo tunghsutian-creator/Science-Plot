@@ -10104,7 +10104,24 @@
         "tests/test_segmented_summary_legend.py::test_grouped_bar_rectangles_use_signed_bounds_at_a_visible_zero[positive_whisker]",
         "tests/test_segmented_summary_legend.py::test_grouped_bar_rectangles_use_signed_bounds_at_a_visible_zero[reversed]",
         "tests/test_segmented_summary_legend.py::test_grouped_bar_rectangles_use_signed_bounds_at_a_visible_zero[signed]",
-        "tests/test_segmented_summary_legend.py::test_grouped_bar_rectangles_use_signed_bounds_at_a_visible_zero[zero_top]"
+        "tests/test_segmented_summary_legend.py::test_grouped_bar_rectangles_use_signed_bounds_at_a_visible_zero[zero_top]",
+        "tests/test_dma_temperature_physical_rows.py::test_dma_explicit_header_and_kelvin_alone_cannot_claim_measured_temperature[Ambient Temperature (K)]",
+        "tests/test_dma_temperature_physical_rows.py::test_dma_explicit_header_and_kelvin_alone_cannot_claim_measured_temperature[Programmed Temperature (K)]",
+        "tests/test_dma_temperature_physical_rows.py::test_dma_explicit_header_and_kelvin_alone_cannot_claim_measured_temperature[Setpoint Temperature (K)]",
+        "tests/test_dma_temperature_physical_rows.py::test_dma_explicit_header_and_kelvin_alone_cannot_claim_measured_temperature[Temperature (programmed) [K]]",
+        "tests/test_dma_temperature_physical_rows.py::test_dma_explicit_header_and_kelvin_alone_cannot_claim_measured_temperature[Temperature (set) (K)]",
+        "tests/test_dma_temperature_physical_rows.py::test_dma_explicit_header_and_kelvin_alone_cannot_claim_measured_temperature[Temperature Derivative (K)]",
+        "tests/test_dma_temperature_physical_rows.py::test_dma_explicit_header_and_kelvin_alone_cannot_claim_measured_temperature[Temperature Ramp Rate (K)]",
+        "tests/test_dma_temperature_physical_rows.py::test_dma_explicit_header_and_kelvin_alone_cannot_claim_measured_temperature[Temperature Rate (\\xb0C)]",
+        "tests/test_dma_temperature_physical_rows.py::test_dma_rejects_contradictory_or_unsupported_temperature_evidence[Temperature (K) (\\xb0C)--Conflicting DMA temperature units]",
+        "tests/test_dma_temperature_physical_rows.py::test_dma_rejects_contradictory_or_unsupported_temperature_evidence[Temperature (K)-\\xb0C,Pa\\n-Conflicting DMA temperature units]",
+        "tests/test_dma_temperature_physical_rows.py::test_dma_rejects_contradictory_or_unsupported_temperature_evidence[Temperature (K)-\\xb0F,Pa\\n-Unsupported DMA temperature unit]",
+        "tests/test_dma_temperature_physical_rows.py::test_dma_rejects_contradictory_or_unsupported_temperature_evidence[Temperature (K/min)-K,Pa\\n-Unsupported DMA temperature unit]",
+        "tests/test_dma_temperature_physical_rows.py::test_dma_rejects_contradictory_or_unsupported_temperature_evidence[Temperature (\\xb0F) (K)--Unsupported DMA temperature unit]",
+        "tests/test_dma_temperature_physical_rows.py::test_dma_rejects_contradictory_or_unsupported_temperature_evidence[Temperature--Missing DMA temperature unit]",
+        "tests/test_dma_temperature_physical_rows.py::test_dma_requires_explicit_physical_identity_for_literal_duplicate",
+        "tests/test_dma_temperature_physical_rows.py::test_dma_uses_one_exact_ordered_physical_pair_per_sample",
+        "tests/test_managed_dma_temperature.py::test_dma_plan_does_not_allow_a_caller_to_override_physical_quantity_or_pair"
       ],
       "comprehensive": [
         "tests/test_annotation_operations_native.py::test_initial_crop_can_be_reviewed_and_exported_without_regeneration",
@@ -10761,7 +10778,16 @@
         "tests/test_selected_paper_source_data.py::test_ordered_flexural_evidence_matches_direct_after_originals_move[2]",
         "tests/test_selected_paper_source_data.py::test_ordered_paper_does_not_promote_ordinary_xy_to_sparse_source_data",
         "tests/test_task_papers_native.py::test_archive_paper_mixed_editable_snapshot_recovers_after_install_and_reopens_after_move",
-        "tests/test_task_papers_native.py::test_archive_paper_refuses_mixed_editable_heatmap_without_a_partial_delivery"
+        "tests/test_task_papers_native.py::test_archive_paper_refuses_mixed_editable_heatmap_without_a_partial_delivery",
+        "tests/test_dma_archive_review.py::test_dma_archive_scientific_cancellation_rate_and_changed_original_do_not_save",
+        "tests/test_dma_archive_review.py::test_dma_sealed_source_review_append_and_lookup_keep_unselected_saved_figure",
+        "tests/test_dma_archive_review.py::test_reviewed_dma_native_archive_can_recover_exact_save_without_original[10-501]",
+        "tests/test_dma_archive_review.py::test_reviewed_dma_native_archive_can_recover_exact_save_without_original[2-13]",
+        "tests/test_managed_dma_temperature.py::test_measured_dma_resolves_original_pairs_and_paints_native_gaps[10-501]",
+        "tests/test_managed_dma_temperature.py::test_measured_dma_resolves_original_pairs_and_paints_native_gaps[2-13]",
+        "tests/test_project_file_dma_editor.py::test_native_dma_workbench_approves_exact_pairs_then_daily_and_cli_observe_offline",
+        "tests/test_project_file_dma_trace_delivery.py::test_moved_dma_trace_paper_source_and_independent_native_share_bound_coordinates[10-501]",
+        "tests/test_project_file_dma_trace_delivery.py::test_moved_dma_trace_paper_source_and_independent_native_share_bound_coordinates[2-13]"
       ]
     },
     "private": {

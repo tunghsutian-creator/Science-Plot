@@ -7,10 +7,10 @@
   "collection_audit": {
     "version": 1,
     "static_review_complete": true,
-    "nodeid_count": 10919,
-    "nodeids_sha256": "87bcc11193633b360e05bb229f23974e030af06a9344968e628c687ed14a1d9d",
-    "test_sources_sha256": "2c923c031a57cad035006d45ed16f6589f617ae4066e9efd2ada7ab945f05391",
-    "test_source_count": 737,
+    "nodeid_count": 10945,
+    "nodeids_sha256": "41267175f46bed5d925675f30ec4d8239b11fc3fef325af89e249f81b467c78c",
+    "test_sources_sha256": "a344c89c2450757e3d765cc8e64d1f31e7774380ddec696b68e819708ca09db8",
+    "test_source_count": 741,
     "candidate_nodeids": [
       "tests/test_evidence_reports.py::test_directory_fixture_requires_all_declared_fixture_members",
       "tests/test_intake_review_recovery.py::test_preview_does_not_turn_numeric_measurements_into_column_names",
@@ -6240,7 +6240,33 @@
       "tests/test_selected_paper_source_data.py::test_ordered_flexural_evidence_matches_direct_after_originals_move[2]",
       "tests/test_selected_paper_source_data.py::test_ordered_paper_does_not_promote_ordinary_xy_to_sparse_source_data",
       "tests/test_task_papers_native.py::test_archive_paper_mixed_editable_snapshot_recovers_after_install_and_reopens_after_move",
-      "tests/test_task_papers_native.py::test_archive_paper_refuses_mixed_editable_heatmap_without_a_partial_delivery"
+      "tests/test_task_papers_native.py::test_archive_paper_refuses_mixed_editable_heatmap_without_a_partial_delivery",
+      "tests/test_dma_archive_review.py::test_dma_archive_scientific_cancellation_rate_and_changed_original_do_not_save",
+      "tests/test_dma_archive_review.py::test_dma_sealed_source_review_append_and_lookup_keep_unselected_saved_figure",
+      "tests/test_dma_archive_review.py::test_reviewed_dma_native_archive_can_recover_exact_save_without_original[10-501]",
+      "tests/test_dma_archive_review.py::test_reviewed_dma_native_archive_can_recover_exact_save_without_original[2-13]",
+      "tests/test_dma_temperature_physical_rows.py::test_dma_explicit_header_and_kelvin_alone_cannot_claim_measured_temperature[Ambient Temperature (K)]",
+      "tests/test_dma_temperature_physical_rows.py::test_dma_explicit_header_and_kelvin_alone_cannot_claim_measured_temperature[Programmed Temperature (K)]",
+      "tests/test_dma_temperature_physical_rows.py::test_dma_explicit_header_and_kelvin_alone_cannot_claim_measured_temperature[Setpoint Temperature (K)]",
+      "tests/test_dma_temperature_physical_rows.py::test_dma_explicit_header_and_kelvin_alone_cannot_claim_measured_temperature[Temperature (programmed) [K]]",
+      "tests/test_dma_temperature_physical_rows.py::test_dma_explicit_header_and_kelvin_alone_cannot_claim_measured_temperature[Temperature (set) (K)]",
+      "tests/test_dma_temperature_physical_rows.py::test_dma_explicit_header_and_kelvin_alone_cannot_claim_measured_temperature[Temperature Derivative (K)]",
+      "tests/test_dma_temperature_physical_rows.py::test_dma_explicit_header_and_kelvin_alone_cannot_claim_measured_temperature[Temperature Ramp Rate (K)]",
+      "tests/test_dma_temperature_physical_rows.py::test_dma_explicit_header_and_kelvin_alone_cannot_claim_measured_temperature[Temperature Rate (\\xb0C)]",
+      "tests/test_dma_temperature_physical_rows.py::test_dma_rejects_contradictory_or_unsupported_temperature_evidence[Temperature (K) (\\xb0C)--Conflicting DMA temperature units]",
+      "tests/test_dma_temperature_physical_rows.py::test_dma_rejects_contradictory_or_unsupported_temperature_evidence[Temperature (K)-\\xb0C,Pa\\n-Conflicting DMA temperature units]",
+      "tests/test_dma_temperature_physical_rows.py::test_dma_rejects_contradictory_or_unsupported_temperature_evidence[Temperature (K)-\\xb0F,Pa\\n-Unsupported DMA temperature unit]",
+      "tests/test_dma_temperature_physical_rows.py::test_dma_rejects_contradictory_or_unsupported_temperature_evidence[Temperature (K/min)-K,Pa\\n-Unsupported DMA temperature unit]",
+      "tests/test_dma_temperature_physical_rows.py::test_dma_rejects_contradictory_or_unsupported_temperature_evidence[Temperature (\\xb0F) (K)--Unsupported DMA temperature unit]",
+      "tests/test_dma_temperature_physical_rows.py::test_dma_rejects_contradictory_or_unsupported_temperature_evidence[Temperature--Missing DMA temperature unit]",
+      "tests/test_dma_temperature_physical_rows.py::test_dma_requires_explicit_physical_identity_for_literal_duplicate",
+      "tests/test_dma_temperature_physical_rows.py::test_dma_uses_one_exact_ordered_physical_pair_per_sample",
+      "tests/test_managed_dma_temperature.py::test_dma_plan_does_not_allow_a_caller_to_override_physical_quantity_or_pair",
+      "tests/test_managed_dma_temperature.py::test_measured_dma_resolves_original_pairs_and_paints_native_gaps[10-501]",
+      "tests/test_managed_dma_temperature.py::test_measured_dma_resolves_original_pairs_and_paints_native_gaps[2-13]",
+      "tests/test_project_file_dma_editor.py::test_native_dma_workbench_approves_exact_pairs_then_daily_and_cli_observe_offline",
+      "tests/test_project_file_dma_trace_delivery.py::test_moved_dma_trace_paper_source_and_independent_native_share_bound_coordinates[10-501]",
+      "tests/test_project_file_dma_trace_delivery.py::test_moved_dma_trace_paper_source_and_independent_native_share_bound_coordinates[2-13]"
     ],
     "synthetic_candidates": [
       {
@@ -30498,6 +30524,110 @@
       {
         "nodeid": "tests/test_task_papers_native.py::test_archive_paper_refuses_mixed_editable_heatmap_without_a_partial_delivery",
         "reason": "Generated verified reusable archived figures exercise real mixed format install/recovery and deliberate refusal."
+      },
+      {
+        "nodeid": "tests/test_dma_archive_review.py::test_dma_archive_scientific_cancellation_rate_and_changed_original_do_not_save",
+        "reason": "Synthetic approved DMA original and actual archive create, compare-and-swap append, refusal and offline exact recovery."
+      },
+      {
+        "nodeid": "tests/test_dma_archive_review.py::test_dma_sealed_source_review_append_and_lookup_keep_unselected_saved_figure",
+        "reason": "Synthetic approved DMA original and actual archive create, compare-and-swap append, refusal and offline exact recovery."
+      },
+      {
+        "nodeid": "tests/test_dma_archive_review.py::test_reviewed_dma_native_archive_can_recover_exact_save_without_original[10-501]",
+        "reason": "Synthetic approved DMA original and actual archive create, compare-and-swap append, refusal and offline exact recovery."
+      },
+      {
+        "nodeid": "tests/test_dma_archive_review.py::test_reviewed_dma_native_archive_can_recover_exact_save_without_original[2-13]",
+        "reason": "Synthetic approved DMA original and actual archive create, compare-and-swap append, refusal and offline exact recovery."
+      },
+      {
+        "nodeid": "tests/test_dma_temperature_physical_rows.py::test_dma_explicit_header_and_kelvin_alone_cannot_claim_measured_temperature[Ambient Temperature (K)]",
+        "reason": "Exact synthetic raw positions, actual measurement roles, units, comparable physical rows and missing policy."
+      },
+      {
+        "nodeid": "tests/test_dma_temperature_physical_rows.py::test_dma_explicit_header_and_kelvin_alone_cannot_claim_measured_temperature[Programmed Temperature (K)]",
+        "reason": "Exact synthetic raw positions, actual measurement roles, units, comparable physical rows and missing policy."
+      },
+      {
+        "nodeid": "tests/test_dma_temperature_physical_rows.py::test_dma_explicit_header_and_kelvin_alone_cannot_claim_measured_temperature[Setpoint Temperature (K)]",
+        "reason": "Exact synthetic raw positions, actual measurement roles, units, comparable physical rows and missing policy."
+      },
+      {
+        "nodeid": "tests/test_dma_temperature_physical_rows.py::test_dma_explicit_header_and_kelvin_alone_cannot_claim_measured_temperature[Temperature (programmed) [K]]",
+        "reason": "Exact synthetic raw positions, actual measurement roles, units, comparable physical rows and missing policy."
+      },
+      {
+        "nodeid": "tests/test_dma_temperature_physical_rows.py::test_dma_explicit_header_and_kelvin_alone_cannot_claim_measured_temperature[Temperature (set) (K)]",
+        "reason": "Exact synthetic raw positions, actual measurement roles, units, comparable physical rows and missing policy."
+      },
+      {
+        "nodeid": "tests/test_dma_temperature_physical_rows.py::test_dma_explicit_header_and_kelvin_alone_cannot_claim_measured_temperature[Temperature Derivative (K)]",
+        "reason": "Exact synthetic raw positions, actual measurement roles, units, comparable physical rows and missing policy."
+      },
+      {
+        "nodeid": "tests/test_dma_temperature_physical_rows.py::test_dma_explicit_header_and_kelvin_alone_cannot_claim_measured_temperature[Temperature Ramp Rate (K)]",
+        "reason": "Exact synthetic raw positions, actual measurement roles, units, comparable physical rows and missing policy."
+      },
+      {
+        "nodeid": "tests/test_dma_temperature_physical_rows.py::test_dma_explicit_header_and_kelvin_alone_cannot_claim_measured_temperature[Temperature Rate (\\xb0C)]",
+        "reason": "Exact synthetic raw positions, actual measurement roles, units, comparable physical rows and missing policy."
+      },
+      {
+        "nodeid": "tests/test_dma_temperature_physical_rows.py::test_dma_rejects_contradictory_or_unsupported_temperature_evidence[Temperature (K) (\\xb0C)--Conflicting DMA temperature units]",
+        "reason": "Exact synthetic raw positions, actual measurement roles, units, comparable physical rows and missing policy."
+      },
+      {
+        "nodeid": "tests/test_dma_temperature_physical_rows.py::test_dma_rejects_contradictory_or_unsupported_temperature_evidence[Temperature (K)-\\xb0C,Pa\\n-Conflicting DMA temperature units]",
+        "reason": "Exact synthetic raw positions, actual measurement roles, units, comparable physical rows and missing policy."
+      },
+      {
+        "nodeid": "tests/test_dma_temperature_physical_rows.py::test_dma_rejects_contradictory_or_unsupported_temperature_evidence[Temperature (K)-\\xb0F,Pa\\n-Unsupported DMA temperature unit]",
+        "reason": "Exact synthetic raw positions, actual measurement roles, units, comparable physical rows and missing policy."
+      },
+      {
+        "nodeid": "tests/test_dma_temperature_physical_rows.py::test_dma_rejects_contradictory_or_unsupported_temperature_evidence[Temperature (K/min)-K,Pa\\n-Unsupported DMA temperature unit]",
+        "reason": "Exact synthetic raw positions, actual measurement roles, units, comparable physical rows and missing policy."
+      },
+      {
+        "nodeid": "tests/test_dma_temperature_physical_rows.py::test_dma_rejects_contradictory_or_unsupported_temperature_evidence[Temperature (\\xb0F) (K)--Unsupported DMA temperature unit]",
+        "reason": "Exact synthetic raw positions, actual measurement roles, units, comparable physical rows and missing policy."
+      },
+      {
+        "nodeid": "tests/test_dma_temperature_physical_rows.py::test_dma_rejects_contradictory_or_unsupported_temperature_evidence[Temperature--Missing DMA temperature unit]",
+        "reason": "Exact synthetic raw positions, actual measurement roles, units, comparable physical rows and missing policy."
+      },
+      {
+        "nodeid": "tests/test_dma_temperature_physical_rows.py::test_dma_requires_explicit_physical_identity_for_literal_duplicate",
+        "reason": "Exact synthetic raw positions, actual measurement roles, units, comparable physical rows and missing policy."
+      },
+      {
+        "nodeid": "tests/test_dma_temperature_physical_rows.py::test_dma_uses_one_exact_ordered_physical_pair_per_sample",
+        "reason": "Exact synthetic raw positions, actual measurement roles, units, comparable physical rows and missing policy."
+      },
+      {
+        "nodeid": "tests/test_managed_dma_temperature.py::test_dma_plan_does_not_allow_a_caller_to_override_physical_quantity_or_pair",
+        "reason": "Synthetic true Managed measured DMA pair inference, strict refusals and native rendering with scientific gaps."
+      },
+      {
+        "nodeid": "tests/test_managed_dma_temperature.py::test_measured_dma_resolves_original_pairs_and_paints_native_gaps[10-501]",
+        "reason": "Synthetic true Managed measured DMA pair inference, strict refusals and native rendering with scientific gaps."
+      },
+      {
+        "nodeid": "tests/test_managed_dma_temperature.py::test_measured_dma_resolves_original_pairs_and_paints_native_gaps[2-13]",
+        "reason": "Synthetic true Managed measured DMA pair inference, strict refusals and native rendering with scientific gaps."
+      },
+      {
+        "nodeid": "tests/test_project_file_dma_editor.py::test_native_dma_workbench_approves_exact_pairs_then_daily_and_cli_observe_offline",
+        "reason": "Synthetic actual Qt, official Daily and CLI measured-DMA offline cross-surface outcome."
+      },
+      {
+        "nodeid": "tests/test_project_file_dma_trace_delivery.py::test_moved_dma_trace_paper_source_and_independent_native_share_bound_coordinates[10-501]",
+        "reason": "Synthetic moved archive at two scales with actual native and selected sparse evidence."
+      },
+      {
+        "nodeid": "tests/test_project_file_dma_trace_delivery.py::test_moved_dma_trace_paper_source_and_independent_native_share_bound_coordinates[2-13]",
+        "reason": "Synthetic moved archive at two scales with actual native and selected sparse evidence."
       }
     ],
     "review_method": "2026-11-10: actual unfiltered collect-only confirmed 10236 unique nodes, 9740 focused and 496 comprehensive, zero test reports and unchanged Python inputs. Thirty-six added storage lifecycle and changed-runner controls use generated data only and are public-focused. Eighteen unchanged registered Python fixture helpers were adopted by original SHA; no raw or golden data was copied. All 165 private cases, 210 dependencies, 23 directory roles, 111 historical duties and remaining full/scientific access obligations are retained. Static disposition is not full execution or scientific acceptance. 2026-11-10 storage closure: actual zero-body unfiltered10342-node collection,81 additive generated public-focused cases, original tiers/private dependencies/duties retained. Synthetic host providers isolate unit paths; production has no test-environment placement exemption. Static review is not full/private scientific acceptance. 2026-11-10 CI workspace correction: original10342 full collection plus complete11-node policy-module collection gives10345, three additive generated focused allocator controls. The actual unchanged12-node staged native preflight must freshly confirm full scope before any body; no historical node, tier or scientific duty removed. 2026-11-10 callback migration closure: complete50-node collection for four consumer modules remains exact (49 original focused bodies PASS,one original comprehensive deselected). Five test doubles explicitly accept their real namespace parameter and check containment; no production code,scientific assertion,node,tier,dependency or duty change. Only current test-byte binding changes; earlier c29112-node receipt remains historical under its own SHA. 2026-11-10 public capture carrier consumer: the actual guarded child now receives build_check_spec prepared environment; dropping only the workspace carrier is explicitly refused in the same original node. Thirty unchanged module node IDs, no production guard,scientific assertion,scope classification or dependency change. Previous5299705 successful bodies and one failure remain historical,not a new-SHA pass. 2026-11-11 targeted correctness remediation: actual unfiltered 10370-node collection, zero executed bodies, 25 additive generated public-focused controls. Original private cases, dependencies, tiers, and responsibilities remain unchanged. Static test-byte binding only; no new full-suite or scientific acceptance claim. 2026-11-16: unfiltered collect-only confirmed 10372 nodes, zero bodies, two new generated public-focused worksheet controls. Existing tiers, private dependencies and scientific responsibilities unchanged. 2026-12-02 E operations audit: actual unfiltered collect-only confirmed 10616 unique nodes with two generated public-focused controls for Mac dependency constraints and archive extraction cleanup. All baseline node IDs, tiers and private dependencies remain unchanged; no release or private access claim. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 3 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 0 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 17 fixture-scoped public cases; old declarations and private data duties retained. Core plotting 2026-12-02 unfiltered collect-only: 9 synthetic public tests added; 10 nodes exclusive to retired preview removed, private declarations unchanged. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 1 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 2 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 3 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 15 fixture-scoped public cases; old declarations and private data duties retained. Retired the disconnected direct-writer stub test; equivalent no-legacy-write invariant is covered in test_cold_decision_and_reply_loss_never_repeat_native alongside the active publication path. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 2 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 5 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 2 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 0 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 0 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 5 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 2 fixture-scoped public cases; old declarations and private data duties retained.",
