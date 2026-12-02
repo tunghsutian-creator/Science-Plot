@@ -194,7 +194,7 @@ def start_group(request: dict[str, Any], *, group_dir: Path, base_dir: Path | No
                                            **({"defer_creation_export": True} if item.get("presentation") else {})}]}
                                for item in request["items"]]}
             if admission is not None:
-                state["archive_batch"] = admission
+                state["archive_batch"] = {**admission, "store_catalog": True}
             save_group(root, state)
             _run(root, state)
         return group_overview(root, state)

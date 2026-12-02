@@ -38,6 +38,15 @@ def read_index(store: FileProjectStore, snapshot: dict[str, Any] | None = None) 
     return validate_index(json.loads(data), current["project_id"])
 
 
+def valid_catalog_name(value: object) -> bool:
+    return isinstance(value, str) and bool(value.strip()) and len(value) <= 200 and value.isprintable()
+
+
+def catalog_entries(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Order named and legacy attachments without inventing stored ranks."""
+    return [entry for _, entry in sorted(enumerate(entries), key=lambda pair: pair[1].get("catalog_order", pair[0]))]
+
+
 def validate_index(value: Any, project_id: str) -> dict[str, Any]:
     if (not isinstance(value, dict) or set(value) != {"kind", "version", "project_id", "attachments"}
             or value["kind"] != "sciplot_semantic_attachment_index" or value["version"] != 1
@@ -50,6 +59,8 @@ def validate_index(value: Any, project_id: str) -> dict[str, Any]:
                 or not isinstance(item.get("origin_root"), str) or not Path(item["origin_root"]).is_absolute()
                 or not isinstance(item.get("project_origin"), str) or not Path(item["project_origin"]).is_absolute()
                 or not isinstance(item.get("plot_id"), str) or not isinstance(item.get("figure_id"), str)
+                or "catalog_name" in item and not valid_catalog_name(item["catalog_name"])
+                or "catalog_order" in item and (type(item["catalog_order"]) is not int or item["catalog_order"] < 0)
                 or item.get("publication_output") is not None and (
                     not isinstance(item["publication_output"], str) or not Path(item["publication_output"]).is_absolute())
                 or item.get("history_root") is not None and not Path(item["history_root"]).is_absolute()):

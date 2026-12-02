@@ -10,6 +10,7 @@ from typing import Any
 from PyQt6 import QtCore, QtGui, QtWidgets
 
 from sciplot_core.archive_plot_view import archive_plot_view, editor_target_path
+from sciplot_core.plot_editor_catalog import catalog_button
 from sciplot_core.plot_editor_dialogs import (
     approve_edit, archive_export_actions, archive_history_action, build_plot_editor_controls, confirm_archive_save,
     confirm_native_preview, editor_tick_text, editor_ticks_value, update_archive_figure_choices,
@@ -76,6 +77,7 @@ class PlotEditor(QtWidgets.QMainWindow):
                 self.destroyed.connect(service.close)
                 self.pages_button = paper_pages_button(self, plot, lambda: self.archive_project_id, self.refresh_on_reopen)
                 self.body_layout.addWidget(self.pages_button)
+                self.body_layout.addWidget(catalog_button(self, plot, self.status, lambda: self.archive_project_id if self.archive_request is None else None, self.refresh_on_reopen))
             self._refresh(initial=True)
         except Exception:
             if self._archive_service is not None:

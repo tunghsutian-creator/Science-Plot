@@ -95,10 +95,13 @@ def _copy_sources(sources: tuple[PreparedSource, ...], project_id: str) -> tuple
 def _prepare_group(
     store: FileProjectStore, snapshot: dict[str, Any], key: str, figure_ids: tuple[str, ...],
     requests: dict[str, dict[str, Any]], sources: tuple[PreparedSource, ...], *, capabilities: dict[str, Any] | None,
+    catalog_names: dict[str, str] | None = None,
 ) -> PreparedMutation:
     if set(requests) != set(figure_ids):
         raise EngineError("project_file_group_incomplete", "Prepare every selected figure exactly once.")
     index = read_index(store, snapshot)
+    entries = index["attachments"].values()
+    next_rank = 1 + max((entry.get("catalog_order", i) for i, entry in enumerate(entries)), default=-1)
     writes: dict[str, bytes | None] = {}
     figures = []
     with table_read_session(), prepared_source_views(store, sources) as pending:
@@ -114,6 +117,11 @@ def _prepare_group(
             plot_id = "plot:" + digest([snapshot["project_id"], owner_key])[:24]
             entry = entry_for(store, key=owner_key, figure_id=figure_id, plot_id=plot_id, origin=origin,
                               managed_output=str(output))
+            if catalog_names is not None:
+                entry["catalog_order"] = next_rank
+                next_rank += 1
+                if name := catalog_names.get(figure_id):
+                    entry["catalog_name"] = name
             attachment = Attachment(store, entry)
             owner = AttachedProjectRepository(attachment, new_sources=pending)
             document = new_managed_member(request, plot_id)
@@ -192,13 +200,15 @@ def project_file_create_managed_group(
 
 def append_managed_group(path: Path, *, project_id: str, expected_generation: str,
                          group_key: str, requests: dict[str, dict[str, Any]],
-                         capabilities: dict[str, Any] | None) -> dict[str, Any]:
+                         capabilities: dict[str, Any] | None,
+                         catalog_names: dict[str, str] | None = None) -> dict[str, Any]:
     """Commit all independently admitted original figures to one existing file."""
     figure_ids = tuple(requests)
     if not 2 <= len(requests) <= 32 or any(r.get("rule_id") != "ordinary_xy" for r in requests.values()):
         raise EngineError("project_file_group_member_invalid", "One archive batch requires 2–32 ordinary XY figures.")
     key = "project-file-append-group:" + digest(group_key)
-    identity = digest({"project_id": project_id, "expected_generation": expected_generation, "items": list(requests.items())})
+    identity = digest({"project_id": project_id, "expected_generation": expected_generation, "items": list(requests.items()),
+                       **({"catalog_names": catalog_names} if catalog_names is not None else {})})
     with project_file_read_session(path) as session:
         if session.project_id != project_id:
             raise EngineError("project_file_identity_conflict", "Open the original project chosen for this archive batch.")
@@ -221,7 +231,8 @@ def append_managed_group(path: Path, *, project_id: str, expected_generation: st
         for literal, version in sorted(pins & sealed):
             _read_source(Path(literal), version)
         captured = prepared_sources(session.store, sources, snapshot=snapshot, force=pins)
-        mutation = _prepare_group(session.store, snapshot, key, figure_ids, requests, captured, capabilities=capabilities)
+        mutation = _prepare_group(session.store, snapshot, key, figure_ids, requests, captured,
+                                  capabilities=capabilities, catalog_names=catalog_names)
         command = ProjectCommand.create("semantic_record", key, project_id=project_id,
             expected_generation=expected_generation,
             read_set={name: snapshot["files"].get(name, {}).get("sha256") for name in mutation.writes},

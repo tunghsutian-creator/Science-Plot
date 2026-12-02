@@ -1,0 +1,135 @@
+"""Native editor for the same project catalogue seen by CLI and MCP."""
+
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+from PyQt6 import QtCore, QtWidgets
+
+from sciplot_core.project_lifecycle.errors import EngineError
+from sciplot_core.project_lifecycle.project_file_catalog import project_file_catalog
+
+
+class CatalogDialog(QtWidgets.QDialog):
+    def __init__(self, parent: QtWidgets.QWidget, record: dict[str, Any]) -> None:
+        super().__init__(parent)
+        self.record = record
+        self.path = Path(record["project_file"])
+        self.setWindowTitle("项目图目录")
+        self.resize(510, 480)
+        layout = QtWidgets.QVBoxLayout(self)
+        self.figures = QtWidgets.QListWidget()
+        self.figures.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.ExtendedSelection)
+        layout.addWidget(self.figures)
+        for row in record["items"]:
+            item = QtWidgets.QListWidgetItem()
+            item.setData(QtCore.Qt.ItemDataRole.UserRole, row)
+            self._display(item, row)
+            self.figures.addItem(item)
+        row_controls = QtWidgets.QHBoxLayout()
+        self.name = QtWidgets.QLineEdit()
+        self.name.setAccessibleName("项目图名称")
+        self.name.setPlaceholderText("选择一张图改名；留空恢复自动名称")
+        self.name.setMaxLength(200)
+        row_controls.addWidget(self.name)
+        for delta, label in ((-1, "上移"), (1, "下移")):
+            button = QtWidgets.QPushButton(label)
+            button.clicked.connect(lambda _=False, offset=delta: self._move(offset))
+            row_controls.addWidget(button)
+        layout.addLayout(row_controls)
+        box = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Save
+                                         | QtWidgets.QDialogButtonBox.StandardButton.Cancel)
+        box.accepted.connect(self.accept)
+        box.rejected.connect(self.reject)
+        layout.addWidget(box)
+        self.figures.itemSelectionChanged.connect(self._selected)
+        self.name.textEdited.connect(self._edit_name)
+        self._selected()
+
+    @staticmethod
+    def _display(item: QtWidgets.QListWidgetItem, row: dict[str, Any]) -> None:
+        item.setText(f'{row["name"] or row["label"]}   [{row["figure_id"]}]')
+
+    def _selected(self) -> None:
+        selected = self.figures.selectedItems()
+        one = len(selected) == 1
+        self.name.setEnabled(one)
+        with QtCore.QSignalBlocker(self.name):
+            self.name.setText((selected[0].data(QtCore.Qt.ItemDataRole.UserRole)["name"] or "") if one else "")
+
+    def _edit_name(self, text: str) -> None:
+        selected = self.figures.selectedItems()
+        if len(selected) == 1:
+            item = selected[0]
+            row = item.data(QtCore.Qt.ItemDataRole.UserRole)
+            row["name"] = text.strip() or None
+            item.setData(QtCore.Qt.ItemDataRole.UserRole, row)
+            self._display(item, row)
+
+    def _move(self, offset: int) -> None:
+        selected = self.figures.selectedItems()
+        if len(selected) != 1:
+            return
+        current = self.figures.row(selected[0])
+        target = current + offset
+        if 0 <= target < self.figures.count():
+            item = self.figures.takeItem(current)
+            self.figures.insertItem(target, item)
+            self.figures.setCurrentItem(item)
+
+    def _rows(self) -> list[dict[str, Any]]:
+        return [self.figures.item(i).data(QtCore.Qt.ItemDataRole.UserRole) for i in range(self.figures.count())]
+
+    def selected_plot_ids(self) -> list[str]:
+        indexes = sorted(self.figures.row(item) for item in self.figures.selectedItems())
+        return [self.figures.item(i).data(QtCore.Qt.ItemDataRole.UserRole)["plot_id"] for i in indexes]
+
+    def request(self) -> dict[str, Any]:
+        return {"expected_project_id": self.record["project_id"], "expected_generation": self.record["generation"],
+                "idempotency_key": uuid4().hex,
+                "items": [{key: row[key] for key in ("plot_id", "name")} for row in self._rows()]}
+
+
+def catalog_button(parent: QtWidgets.QWidget, path: Path, status: QtWidgets.QLabel,
+                   available: Callable[[], str | None], refresh: Callable[[], None]) -> QtWidgets.QPushButton:
+    title = "管理项目图目录…"
+    button = QtWidgets.QPushButton(title)
+    pending: dict[str, Any] | None = None
+
+    def open_catalog() -> None:
+        nonlocal pending
+        project_id = available()
+        if project_id is None:
+            status.setText("请先确认待处理的写入，或打开包含可编辑图的项目。")
+            return
+        try:
+            if pending is None:
+                record = project_file_catalog(path)
+                if record["project_id"] != project_id:
+                    raise ValueError("该路径上的项目已被替换，请重新打开。")
+                if not record["items"]:
+                    status.setText("这个项目还没有保存的图。")
+                    return
+                dialog = CatalogDialog(parent, record)
+                try:
+                    if dialog.exec() != QtWidgets.QDialog.DialogCode.Accepted:
+                        return
+                    pending = dialog.request()
+                finally:
+                    dialog.deleteLater()
+            result = project_file_catalog(path, pending)
+        except (ValueError, OSError, RuntimeError) as error:
+            uncertain = isinstance(error, EngineError) and error.reason_code == "project_file_catalog_unconfirmed"
+            if not uncertain:
+                pending = None
+            button.setText("核对目录保存…" if uncertain else title)
+            status.setText(str(error))
+            return
+        pending = None
+        button.setText(title)
+        if result["status"] != "unchanged":
+            refresh()
+
+    button.clicked.connect(open_catalog)
+    return button

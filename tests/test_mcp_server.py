@@ -22,7 +22,7 @@ PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4
 
 def test_tool_discovery_uses_closed_shared_operation_schema():
     tools = {item.name: item for item in tool_definitions()}
-    assert len(tools) == 58
+    assert len(tools) == 59
     daily = {item.name: item for item in tool_definitions("daily")}
     for operation, required in {
         "bundle_export": {"project", "output_dir"},
@@ -31,6 +31,7 @@ def test_tool_discovery_uses_closed_shared_operation_schema():
         "file_save_as": {"target", "output_file", "expected_project_id", "expected_generation"},
         "file_append": {"target", "request", "expected_generation"},
         "file_sources": {"target", "query"},
+        "file_catalog": {"target"},
     }.items():
         name = f"sciplot_project_{operation}"
         assert daily[name] == tools[name]

@@ -19,7 +19,7 @@ from sciplot_core.plot_ir.figure_document import figure_spec, is_figure
 from sciplot_core.project_store.errors import ProjectConflict
 
 from .attached_repository import AttachedProjectRepository
-from .attachment_index import Attachment, read_index
+from .attachment_index import Attachment, catalog_entries, read_index
 from .contracts import RevisionToken
 from .errors import EngineError
 from .head_observation import observe_plot_head
@@ -100,15 +100,20 @@ def _figure_choice_label(document: dict[str, Any]) -> str:
 def figure_choices(session: ProjectFileSession, entries: list[dict[str, Any]], *,
                    selected: dict[str, Any] | None = None, include_content: bool = False) -> list[dict[str, Any]]:
     """Build menu labels from saved heads, never from raw sources or rendered plots."""
-    choices = [{key: entry[key] for key in ("figure_id", "plot_id")} for entry in entries]
-    if len(choices) < 2 and not include_content:
+    entries = catalog_entries(entries)
+    choices = [{key: entry[key] for key in ("figure_id", "plot_id", "catalog_name") if key in entry} for entry in entries]
+    if len(choices) < 2 and not include_content and not any("catalog_name" in entry for entry in entries):
         return choices
     with session.store._validation_window():
         for choice, entry in zip(choices, entries, strict=True):
+            label = choice.get("catalog_name", "")
+            if label and not include_content:
+                choice["label"] = label
+                continue
             try:
                 document = (selected if selected is not None and choice["plot_id"] == selected["plot_id"]
                             else _read_saved_project_file_figure(session, entry)[1])
-                label = _figure_choice_label(document)
+                label = label or _figure_choice_label(document)
                 if include_content:
                     choice.update({key: document[key] for key in ("revision", "scientific_hash", "presentation_hash")})
             except (KeyError, ValueError):
@@ -116,12 +121,15 @@ def figure_choices(session: ProjectFileSession, entries: list[dict[str, Any]], *
                 label = ""
             choice["label"] = label or choice["figure_id"]
     labels = Counter(choice["label"] for choice in choices)
+    figure_ids = Counter(choice["figure_id"] for choice in choices)
     prefixes = [choice["plot_id"].removeprefix("plot:")[:8] for choice in choices]
     short_ids = Counter((choice["label"], prefix) for choice, prefix in zip(choices, prefixes, strict=True))
     for choice, prefix in zip(choices, prefixes, strict=True):
         label = choice["label"]
         if labels[label] > 1:
-            identity = prefix if short_ids[label, prefix] == 1 else choice["plot_id"]
+            explicit_name = "catalog_name" in choice
+            unique_figure = explicit_name and figure_ids[choice["figure_id"]] == 1
+            identity = choice["figure_id"] if unique_figure else prefix if short_ids[label, prefix] == 1 else choice["plot_id"]
             choice["label"] = f"{label} · {identity}"
     return choices
 

@@ -446,6 +446,23 @@ destination before trying a different name. In daily or expert MCP use
 `expected_project_id` and `expected_generation`.
 
 
+## Find and organize a figure inside a standalone project
+
+The editor's **管理项目图目录** uses the same saved names and ordering as
+`sciplot project catalog PAPER.sciplot --json` and the daily MCP tool
+`sciplot_project_file_catalog`. A catalogue name is not a curve, axis title or
+plot ID. Select a figure by its returned `plot_id` even if two names match.
+
+Read first, then intentionally save a new order/name set with `--request`
+(MCP: `request`). Supply the observed `expected_project_id`,
+`expected_generation`, a unique `idempotency_key` and one
+`items: [{plot_id, name}, …]` entry per current plot in the desired order.
+Use `name: null` to restore the automatic label. This saves the whole catalogue
+once, without changing figure revisions, measurements, existing page bindings
+or exports. A stale generation needs a fresh review. After an uncertain save,
+retry the identical request. Groups of original tables added to one archive
+save each explicit group label at the same time as its new figure.
+
 ## Keep a whole PDF or photo inside a saved layout
 
 For a portable paper layout, inspect the current project with

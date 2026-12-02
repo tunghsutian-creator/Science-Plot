@@ -24,7 +24,7 @@ _DAILY_TOOLS = frozenset({
     "project_bundle_export", "project_bundle_import", "project_save_as", "project_file_save_as", "project_file_sources", "project_file_append", "project_file_add_series", "project_file_replace_series_source", "plot_describe", "plot_patch", "plot_intent",
     "plot_decide", "plot_resume", "plot_export", "plot_deliver", "preview", "annotation_inspect", "export",
     "compose_capabilities", "compose", "paper_capabilities", "paper_start", "paper_inspect", "paper_resume",
-    "pdf_review_create", "pdf_review_read", "read_result",
+    "pdf_review_create", "pdf_review_read", "read_result", "project_file_catalog",
 })
 
 # Exact nested variants are available on demand or in owner-returned templates.
@@ -42,6 +42,10 @@ _DAILY_CONTRACTS: dict[str, tuple[str, dict[str, Any], str]] = {
     "sciplot_plot_decide": (
         "request", {"type": "object", "minProperties": 1},
         "Use the current decision or recovery request returned by the plot owner, with its exact guard fields. Do not invent a decision or accept an unreviewed preview.",
+    ),
+    "sciplot_project_file_catalog": (
+        "request", {"type": "object"},
+        "Read without request. To save names/order, use observed project/generation, a unique key and every plot ID once.",
     ),
     "sciplot_paper_start": (
         "request", {"type": "object", "required": ["version", "title", "out", "items"]},
@@ -165,6 +169,9 @@ def tool_definitions(profile: ToolProfile = "expert") -> list[Tool]:
         {"target": {**semantic_path, "description": "Exact existing .sciplot file."},
          "request": {"oneOf": [create_schema(), archived_append_schema()]}, "expected_generation": {**string, "description": "Generation returned by project_open or project_file_sources."}},
         ["target", "request", "expected_generation"], idempotent=True, destructive=True)
+    from sciplot_core.project_lifecycle.project_file_catalog import request_schema as catalog_request_schema
+    add("project_file_catalog", "Read .sciplot figure names and order, or update them without modifying figures.",
+        {"target": semantic_path, "request": catalog_request_schema()}, ["target"], idempotent=True, destructive=True)
     from sciplot_core.project_lifecycle.project_file_sources import project_file_sources_schema
     from sciplot_core.project_lifecycle.project_file_series import project_file_series_schema
 

@@ -28,6 +28,10 @@ def register_project_commands(subparsers: Any) -> None:
     sources.add_argument("target", type=Path, help="Exact existing .sciplot file.")
     sources.add_argument("--query", type=Path, help="JSON file with source_id, sha256 and optional exact sheet and row bounds. Omit to list sealed sources.")
     sources.add_argument("--json", action="store_true")
+    catalog = actions.add_parser("catalog", help="Read or update display names and order in an exact saved .sciplot.")
+    catalog.add_argument("target", type=Path)
+    catalog.add_argument("--request", type=Path, help="Exact project ID, generation, unique key and ordered plot IDs/names.")
+    catalog.add_argument("--json", action="store_true")
     create = actions.add_parser(
         "create",
         help="Create an editable project and delivery from an exact source plan.",

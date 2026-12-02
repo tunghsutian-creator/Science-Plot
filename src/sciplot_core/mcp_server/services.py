@@ -69,6 +69,10 @@ def invoke_owner(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
 
         return save_managed_as(Path(arguments["plot"]), Path(arguments["output_dir"]),
                                plot_id=arguments["plot_id"], revision=arguments["revision"])
+    if name == "sciplot_project_file_catalog":
+        from sciplot_core.project_lifecycle.project_file_catalog import project_file_catalog
+
+        return project_file_catalog(Path(arguments["target"]), arguments.get("request"))
     if name == "sciplot_project_file_sources":
         from sciplot_core.project_lifecycle.project_file_sources import inspect_project_file_sources
 

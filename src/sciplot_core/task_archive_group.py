@@ -68,9 +68,12 @@ def publish_ready_batch(root: Path, state: dict[str, Any]) -> None:
 
     # Look up the frozen command before accessing an original table, so a
     # completed batch can be recovered after the raw originals are offline.
+    # Old frozen checkpoints retain their original byte identity on replay.
+    names = ({item["id"]: " ".join("".join(c for c in item["label"] if c.isprintable() or c.isspace()).split())
+              for item in state["request"]["items"]} if batch.get("store_catalog") else None)
     receipt = append_managed_group(Path(batch["project_file"]), project_id=batch["project_id"],
                                    expected_generation=batch["expected_generation"], group_key=str(root),
-                                   requests=requests, capabilities=capability_profile())
+                                   requests=requests, capabilities=capability_profile(), catalog_names=names)
     for (item, child, expected), figure in zip(children, receipt["figures"], strict=True):
         with external_project_session(child):
             record = load_task(child)
