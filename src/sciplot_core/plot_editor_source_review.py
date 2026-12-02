@@ -107,9 +107,9 @@ def review_shared_source(parent: QtWidgets.QWidget, service: PlotService, archiv
         return service.add_series_project_file(archive, value, replace=True)
 
     ticket = perform(request)
-    approval = ticket["apply_request"]
     if ticket["status"] != "needs_review":
         raise ValueError("未取得逐图原生预览，未保存更正。")
+    approval = ticket["apply_request"]
     # Save, lookup and cancel all use the owner of the exact prepared correction.
     dialog = None
     handoff = 0x52
@@ -133,7 +133,9 @@ def review_shared_source(parent: QtWidgets.QWidget, service: PlotService, archiv
             return None, ("尚未保存。复制以下审核凭证给 AI，先读取逐图原生预览，再确认或取消：\n"
                           + json.dumps({"target": str(archive), "request": {**approval, "mode": "review_preview"}}, ensure_ascii=False))
         if chosen != QtWidgets.QDialog.DialogCode.Accepted:
-            perform({**approval, "mode": "cancel"})
+            cancelled = perform({**approval, "mode": "cancel"})
+            if cancelled["status"] == "already_saved":
+                return cancelled, ""
             return None, "已取消，未提交此次更正。"
         try:
             receipt = perform(approval)

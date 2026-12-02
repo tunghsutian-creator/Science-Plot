@@ -484,8 +484,8 @@ def test_existing_editor_reviews_exact_old_source_and_daily_approves_same_ticket
             return await call(client, name, {**args, "request": {**request, "mode": "approve"}})
 
     try:
-        [action] = [item for menu in window.menuBar().findChildren(QtWidgets.QMenu)
-                    for item in menu.actions() if "恢复样式" in item.text()]
+        [action] = [item for menu in window.menuBar().actions() if menu.text() == "历史"
+                    for item in menu.menu().actions() if "恢复样式" in item.text()]
         [source_button] = [button for button in window.findChildren(QtWidgets.QPushButton)
                            if button.text() == "项目原始数据…"]
         window.label.setModified(True)
@@ -538,9 +538,7 @@ def test_existing_editor_reviews_exact_old_source_and_daily_approves_same_ticket
         assert not errors, errors
         assert "已确认一次保存 2 张图" in window.status.text()
         assert window.summary["revision"] == 3
-        # The archive's one public replacement may contain multiple Store
-        # generations internally; each figure advances by one logical revision.
-        assert _state(archive)[0] > sequence
+        assert _state(archive)[0] == sequence + 1
     finally:
         window.close()
         QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)

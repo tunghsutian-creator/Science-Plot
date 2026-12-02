@@ -499,7 +499,7 @@ def archive_history_action(window: QtWidgets.QMainWindow, plot: Path, status: Qt
                     status.setText("此图没有更早的已提交版本。")
                     return
                 labels = [f"r{row['revision_token']['revision']} · " + (
-                    "科研内容不同，不可恢复样式" if not row["same_science"] else
+                    "查看旧原值与图；不恢复样式" if not row["same_science"] else
                     "样式与当前相同" if row["same_presentation"] else "数据相同，可核对旧样式") for row in rows]
                 more = history["next_before_revision"]
                 if more is not None:
