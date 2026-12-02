@@ -78,7 +78,7 @@ def create_task(
         if ((intent is None and append_to is not None) or out is not None or (project_file is not None and append_to is not None)
                 or (append_to is None) != (expected_generation is None)
                 or (append_to is not None and not expected_generation)):
-            raise TaskControlError("invalid_project_file_target", "Use ordinary XY intent and either --project-file NEW.sciplot, or --append-to FILE.sciplot with --expected-generation; neither accepts --out.")
+            raise TaskControlError("invalid_project_file_target", "Use scientific coordinate intent and either --project-file NEW.sciplot, or --append-to FILE.sciplot with --expected-generation; neither accepts --out.")
     if intent is not None:
         if template is not None or profile is not None or choose_columns or xscale is not None:
             raise TaskControlError("invalid_semantic_intent", "Semantic attachment creation cannot also select an ordinary template/profile/XY discovery route.")

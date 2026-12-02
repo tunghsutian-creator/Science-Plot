@@ -81,16 +81,16 @@ def semantic_request_schema() -> dict[str, Any]:
                    "formats": {**figure_formats_schema(require_pdf=True),
                                "description": "Deliver only the selected files (PDF, optionally 300 dpi TIFF); omitted retains the native snapshot."},
                    "project_file": {"type": "string", "minLength": 1,
-                                    "description": "New .sciplot file for an ordinary XY or registered rheology frequency figure. Save only; does not export."},
+                                    "description": "New .sciplot for a supported scientific curve. Save only; does not export."},
                    "append_to": {"type": "string", "minLength": 1,
-                                 "description": "Existing .sciplot file for one independent ordinary XY or registered rheology frequency figure. Save only; does not export."},
+                                 "description": "Append an independent supported scientific curve to an existing .sciplot. Save only; does not export."},
                    "expected_generation": {"type": "string", "minLength": 1,
                                             "description": "Generation read from project_open for the existing .sciplot file."},
                    "choose_columns": {"const": True, "description": "Ask which exact observed FTIR blocks to overlay before creating a plot."},
                    "task_dir": {"type": "string", "minLength": 1, "deprecated": True}},
                   ["version", "action", "sources", "intent"])
     schema["dependentRequired"] = {"append_to": ["expected_generation"], "expected_generation": ["append_to"]}
-    incompatible = [{"required": [key]} for key in ("out", "formats", "choose_columns")]
+    incompatible = [{"required": [key]} for key in ("out", "formats")]
     save_only = {
         "not": {"anyOf": incompatible},
         "properties": {"intent": {"properties": {"rule_id": {"enum": list(PROJECT_FILE_RULES)}}}},

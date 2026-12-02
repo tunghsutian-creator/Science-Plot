@@ -13,7 +13,7 @@ def register_plot_commands(subparsers: Any) -> None:
             action.add_argument("target", type=Path, help="Saved figure target or a .sciplot file (read-only summary and generation).")
             action.add_argument("--figure", dest="figure_id", help="Exact saved figure or plot ID; required if selection is ambiguous.")
         elif name == "append":
-            action.add_argument("target", type=Path, help="Existing .sciplot file to receive one ordinary XY or registered rheology frequency figure.")
+            action.add_argument("target", type=Path, help="Existing .sciplot for one supported independent figure.")
             action.add_argument("--expected-generation", required=True, help="Current generation returned by plot open for this file.")
         elif name in {"add-series", "replace-series-source"}:
             action.add_argument("target", type=Path, help="Existing .sciplot file; only the selected figure is changed.")

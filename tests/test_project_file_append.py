@@ -850,3 +850,140 @@ def test_mixed_archive_assembly_exports_native_and_unmodified_stored_assets(ordi
         assert "Vector diagram" in page.get_text()
         assert any(shape.get("color") == (1, 0, 0) for shape in page.get_drawings())
         assert any(image["width"] == 14 and image["height"] == 20 for image in page.get_image_info())
+
+
+@pytest.mark.comprehensive
+def test_saved_dsc_and_ftir_keep_native_science_after_originals_move(tmp_path, capsys):
+    import pymupdf
+
+    from sciplot_core.cli import main
+
+    dsc = tmp_path / "cooling.csv"
+    dsc.write_text("Temperature,Heat Flow\nC,W/g\nCooling,Cooling\n66,-0.023\n61,0.008\n61,\n53,-0.016\n")
+    ftir = tmp_path / "two spectra.csv"
+    ftir.write_text("Wavenumber,Transmittance,Wavenumber,Transmittance\ncm^-1,%,cm^-1,%\nA,A,B,B\n"
+                    "1500,90,1300,10\n400,66,500,13\n1000,92,1100,11\n")
+    archive = tmp_path / "Measurements.sciplot"
+    cases = [
+        (dsc, ["--rule", "dsc_curve", "--x", "temperature", "--y", "heat_flow"],
+         {"Cooling": ([66., 61., 61., 53.], [-.023, .008, None, -.016], "W/g")}),
+        (ftir, ["--rule", "ftir_spectrum", "--x", "wavenumber", "--x-direction", "descending",
+                "--y", "transmittance", "--curve-display", "raw_overlay"],
+         {"A": ([1500., 400., 1000.], [90., 66., 92.], "%"),
+          "B": ([1300., 500., 1100.], [10., 13., 11.], "%")}),
+    ]
+    originals = {source: source.read_bytes() for source in (dsc, ftir)}
+
+    def cli(*args, ok=True):
+        code = main([*map(str, args), "--json"])
+        reply = json.loads(capsys.readouterr().out)
+        assert (code == 0) == ok, json.dumps(reply, ensure_ascii=False)
+        return reply
+
+    heads = []
+    for source, args, expected in cases:
+        directory = tmp_path / ("old " + source.stem)
+        legacy = cli("task", "create", source, *args, "--out", directory,
+                     "--task-dir", tmp_path / ("legacy-" + source.stem), "--full")
+        assert legacy["status"] == "complete", legacy
+        destination = (["--project-file", archive] if not heads else
+                       ["--append-to", archive, "--expected-generation", heads[-1][0]["generation"]])
+        saved = cli("task", "create", source, *args, *destination,
+                    "--task-dir", tmp_path / ("portable-" + source.stem), "--full")
+        assert saved["status"] == "complete", saved
+        result = saved["result"]
+        assert result["status"] == "saved" and result["revision"] == 0
+        assert result["project_file"] == str(archive)
+        heads.append((result, args[1], expected, next((directory / "pdf").glob("*.pdf"))))
+    assert heads[0][0]["project_id"] == heads[1][0]["project_id"]
+    stale_bytes = archive.read_bytes()
+    refused = cli("task", "create", ftir, *cases[1][1], "--append-to", archive, "--expected-generation",
+                  heads[0][0]["generation"], "--task-dir", tmp_path / "stale", "--full", ok=False)
+    assert refused["blocker"]["reason_code"] == "project_file_generation_conflict", refused
+    assert archive.read_bytes() == stale_bytes
+
+    moved = archive.rename(tmp_path / "Continued.sciplot")
+    for source, original in originals.items():
+        assert source.read_bytes() == original
+        source.unlink()
+    for result, rule_id, expected, old_pdf in heads:
+        plot_id = result["plot_id"]
+        head = cli("plot", "open", moved, "--figure", plot_id, "--direct")
+        assert head["revision_token"] == result["revision_token"]
+        with project_file_figure(moved, plot_id) as (session, owner, document):
+            assert document["scientific"]["provenance"]["managed"]["rule_id"] == rule_id
+            assert session.project_id == result["project_id"]
+            if rule_id == "ftir_spectrum":
+                figure = figure_spec(document)
+                xaxis = next(axis for axis in figure["views"][0]["axes"] if axis["id"] == "axis:x")
+                scale = next(scale for scale in figure["scales"] if scale["id"] == xaxis["scale_id"])
+                assert scale["direction"] == "descending"
+        seen = {}
+        for layer, spec in head["edit_targets"].items():
+            if spec["kind"] != "layer":
+                continue
+            trace = cli("plot", "open", moved, "--figure", plot_id, "--scope", "curve_trace",
+                        "--target-id", layer, "--point-start", 0, "--point-end",
+                        4 if rule_id == "dsc_curve" else 3, "--direct")
+            trace_expected = expected[trace["sample"]]
+            assert trace["coordinates"]["y"]["original"]["unit"] == trace_expected[2]
+            for axis, values in zip(("x", "y"), trace_expected[:2], strict=True):
+                assert [point["original"][axis]["row_index"] for point in trace["points"]] == list(range(3, 3 + len(values)))
+                assert [point["original"][axis]["value"] for point in trace["points"]] == values
+                assert [point["mapped"][axis] for point in trace["points"]] == values
+            seen[trace["sample"]] = trace_expected
+        assert seen == expected
+        revision = tmp_path / f"{rule_id}-revision.json"
+        revision.write_text(json.dumps(head["revision_token"]))
+        output = tmp_path / rule_id
+        cli("plot", "export", moved, "--output-dir", output, "--plot-id", plot_id, "--revision", 0,
+            "--revision-token", revision, "--direct")
+        new_pdf, = output.glob("*.pdf")
+        with pymupdf.open(new_pdf) as after, pymupdf.open(old_pdf) as before:
+            assert len(before) == len(after) == 1
+            assert after[0].rect == before[0].rect
+            assert after[0].get_text() == before[0].get_text()
+            assert after[0].get_drawings() and after[0].get_pixmap().samples == before[0].get_pixmap().samples
+    assert moved.read_bytes() == stale_bytes
+
+
+@pytest.mark.comprehensive
+def test_daily_mcp_ftir_standalone_pending_choice_saves_only_approved_blocks(tmp_path, monkeypatch):
+    import anyio
+    from mcp import Client
+    from test_mcp_stdio import _call, _parameters
+
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "local-state"))
+    source = tmp_path / "spectra.csv"
+    source.write_text("Wavenumber,Absorbance,Wavenumber,Absorbance,Wavenumber,Absorbance\n"
+                      "cm^-1,a.u.,cm^-1,a.u.,cm^-1,a.u.\nA,A,B,B,C,C\n"
+                      "1500,0.2,1300,0.5,1300,0.6\n400,0.3,500,0.6,600,0.7\n1000,0.4,1100,0.7,1200,0.8\n")
+    archived = tmp_path / "Chosen spectra.sciplot"
+    request = {"version": 1, "action": "create", "sources": [str(source)], "project_file": str(archived),
+               "choose_columns": True, "curve_display": "raw_overlay", "intent": {
+                   "rule_id": "ftir_spectrum", "x": {"quantity": "wavenumber", "direction": "descending", "unit": "cm^-1"},
+                   "y": {"quantity": "absorbance", "unit": "a.u."}}}
+
+    async def scenario():
+        async with Client(_parameters(cli=True, profile="daily"), read_timeout_seconds=60) as client:
+            capabilities = await _call(client, "sciplot_task_capabilities", {"section": "request", "name": "create"})
+            supported = capabilities["scientific_presentation"]["saved_scientific_curves"]["rule_ids"]
+            assert {"dsc_curve", "ftir_spectrum"} <= set(supported) and "tga_curve" not in supported
+            draft = await _call(client, "sciplot_task_start", {"request": request})
+            assert draft["status"] == "needs_input" and not archived.exists()
+            question = draft["question"]
+            decision, = question["plan"]["decisions"]
+            a, _, c = decision["options"]
+            assert [block["block_id"] for block in (a, c)] == ["block:0", "block:2"]
+            response = {"expected_question_id": question["question_id"], "confirm_plan": True, "choices": {"blocks": [a, c]}}
+            stale = await client.call_tool("sciplot_task_resume", {"task": draft["task_dir"],
+                "response": {**response, "expected_question_id": "f" * 64}})
+            assert stale.is_error and not archived.exists()
+            saved = await _call(client, "sciplot_task_resume", {"task": draft["task_dir"], "response": response})
+            assert saved["status"] == "complete" and archived.is_file()
+            return saved["result"]["plot_id"]
+
+    plot_id = anyio.run(scenario)
+    source.unlink()
+    with project_file_figure(archived, plot_id) as (_session, _owner, document):
+        assert {mapping["sample"] for mapping in document["scientific"]["mappings"].values()} == {"A", "C"}

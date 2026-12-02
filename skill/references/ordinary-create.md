@@ -312,6 +312,26 @@ skill/scripts/sciplot task create /absolute/original.csv --intent INTENT.json --
 Use this example only when those meanings and the original coordinate units are
 established. Source context does not fill an absent unit or choose a column.
 
+When the acquisition rule is established, keep the explicit rule in the same
+single-file transaction:
+
+```bash
+skill/scripts/sciplot task create /absolute/dsc.csv --rule dsc_curve --x temperature --y heat_flow --project-file /chosen/Study.sciplot --json
+skill/scripts/sciplot task create /absolute/ftir.csv --rule ftir_spectrum --x wavenumber --x-direction descending --y absorbance --append-to /chosen/Study.sciplot --expected-generation GENERATION --json
+```
+
+Read the current generation from the target `.sciplot`. Use transmittance
+instead of absorbance only if that is the measured response. These operations
+save the independently editable figures; exports are separate. Reopen the
+returned exact plot ID to read its original-coordinate trace. An FTIR
+descending axis does not change source row order. The standalone semantic FTIR
+entry saves raw overlays; keep using the established directory route for stacked
+creation. To choose only named raw-overlay spectra,
+use the semantic JSON `task start` request (also accepted by daily MCP):
+`choose_columns: true`, `curve_display: "raw_overlay"` and the same FTIR
+coordinate intent. Inspect and confirm the exact block choices in that task
+before it saves. Ordinary archive batch ingestion remains ordinary XY only.
+
 For example, replace the paths and choices with the user's actual intent:
 
 ```bash

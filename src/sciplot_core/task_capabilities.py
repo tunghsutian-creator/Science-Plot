@@ -83,6 +83,7 @@ def task_capabilities(*, section: str | None = None, name: str | None = None,
         if section == "request" and name == "create":
             from sciplot_core.materials_rules.catalog import get_rule
             from sciplot_core.materials_rules.impact_presentation import impact_statistics_by_template
+            from sciplot_core.plot_document.schema import PROJECT_FILE_RULES
 
             impact = get_rule("impact_metric")
             response["scientific_presentation"] = {
@@ -94,6 +95,10 @@ def task_capabilities(*, section: str | None = None, name: str | None = None,
                                         "n_disclosure": "source_spec_bound_summary_csv"}},
                 "semantic_xy": {"curve_display": "raw_overlay", "summary_statistic": "raw_only", "x_scale": "numeric",
                                 "omitted_rule_id": "ordinary_xy", "source_context": "Optional user acquisition context is archived verbatim; it does not select an experiment or calculation."},
+                "saved_scientific_curves": {"rule_ids": list(PROJECT_FILE_RULES),
+                    "target": "project_file_or_append_to_with_expected_generation",
+                    "save_only": True,
+                    "selection": "use the exact semantic plan; FTIR raw-overlay block choice is supported"},
                 "ordinary_categorical": {"request_field": "categorical", "rule_id": None,
                     "source": "one_original_file_and_explicit_table_columns",
                     "given_values": "point_line_without_errors_or_aggregation",

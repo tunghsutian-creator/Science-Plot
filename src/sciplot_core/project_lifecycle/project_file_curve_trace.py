@@ -98,9 +98,7 @@ def _prepared_coordinates(document: dict[str, Any], datasets: dict[str, Any], la
 def read_curve_trace(session: ProjectFileSession, owner: AttachedProjectRepository,
                      document: dict[str, Any], selector: dict[str, Any], *, all_points: bool = False) -> dict[str, Any]:
     rule = document["scientific"]["provenance"]["managed"].get("rule_id")
-    # Internal publication also traces bound FTIR science; native spectral
-    # stacking is a separate presentation projection, not a source transform.
-    if rule not in (*PROJECT_FILE_RULES, PREPARED_TTS_RULE) and not (all_points and rule == "ftir_spectrum"):
+    if rule not in (*PROJECT_FILE_RULES, PREPARED_TTS_RULE):
         _unavailable()
     layer_id = selector["target"]
     layers = {layer["id"]: layer for view in figure_spec(document)["views"] for layer in view["layers"]}
