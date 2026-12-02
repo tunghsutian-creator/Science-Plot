@@ -109,9 +109,10 @@ def test_flexural_archive_native_gap_and_box_fences(tmp_path):
             graphs = native_document.basewidget.children[0].children
             plot_graph = next(graph for graph in graphs if graph.typename == "graph")
             if index == 0:
-                for line in (artist for artist in plot_graph.children if artist.typename == "xy"):
-                    if line.settings.PlotLine.hide:
-                        continue
+                lines = [artist for artist in plot_graph.children if artist.typename == "xy"
+                         and artist.name.startswith("mark_") and not artist.settings.PlotLine.hide]
+                assert len(lines) == 2
+                for line in lines:
                     x = line.settings.get("xData").getData(native_document).data.tolist()
                     y = line.settings.get("yData").getData(native_document).data.tolist()
                     assert x == [0., 2., 2., 1., 3., 2.5]
