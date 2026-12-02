@@ -1,6 +1,5 @@
 """Capture exact selected figures and their already sealed original bytes."""
 
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from sciplot_core.panel_assembly.document import archive_figure_binding
