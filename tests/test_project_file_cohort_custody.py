@@ -248,3 +248,105 @@ def test_cohort_reuses_selected_inspected_review_and_one_archive_save(tmp_path, 
             assert str(cache) not in json.dumps(journal)
     assert run({"mode": "lookup", "approval": approval})["status"] == run(approval)["status"] == "already_saved"
     assert (file_sha256(archive), archive.stat().st_ino) == after
+    _assert_saved_lookup(tmp_path, archive, approval, receipt, run, capfd, monkeypatch, count)
+
+
+def _assert_saved_lookup(tmp_path, archive, approval, receipt, run, capfd, monkeypatch, count):
+    from sciplot_core.project_lifecycle.attached_repository import AttachedProjectRepository
+    from sciplot_core.project_lifecycle import project_file_style_cohort as cohort
+    from sciplot_core.project_store import projection
+    from sciplot_core.project_store.repository import FileProjectStore
+
+    token = receipt["targets"][0]["new_revision"]
+    expected = {**receipt, "status": "already_saved"}
+    lookup = {"mode": "lookup", "approval": approval}
+    cancel_saved = {"mode": "cancel", "approval": approval}
+    reads = []
+    original_revision = AttachedProjectRepository.load_revision
+    observe = FileProjectStore.observe_members
+
+    def history(owner, root, revision):
+        reads.append((owner.attachment.entry["plot_id"], revision))
+        return original_revision(owner, root, revision)
+
+    def no_projection(store, *args, **kwargs):
+        assert store.observation_only and kwargs.get("projection") is False and not kwargs.get("physical")
+        return observe(store, *args, **kwargs)
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Durable receipt lookup may not project, save, paint, or consult the consumed review stage.")
+
+    def fence():
+        return file_sha256(archive), archive.stat().st_ino
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(AttachedProjectRepository, "load_revision", history)
+        scoped.setattr(FileProjectStore, "observe_members", no_projection)
+        scoped.setattr(projection, "install", forbidden)
+        scoped.setattr(ProjectFileSession, "save", forbidden)
+        scoped.setattr(PersistentWorker, "run", forbidden)
+        scoped.setattr(cohort, "_retained", forbidden)
+        before = fence()
+        assert run(lookup) == run(cancel_saved) == expected
+        assert not reads and fence() == before
+
+    patch = tmp_path / "advance-a-result.json"
+    patch.write_text(json.dumps({"mode": "apply", "plot_id": token["plot_id"], "base_revision": token["revision"],
+        "idempotency_key": "later exact axis title", "property": "axis.label", "target_id": "axis:x", "value": "Later time"}))
+    assert main(["plot", "intent", str(archive), "--request", str(patch), "--direct", "--json"]) == 0
+    later = json.loads(capfd.readouterr().out)
+    assert later["revision"] == token["revision"] + 1 and later["scientific_hash"] == token["scientific_hash"]
+    moved = archive.rename(tmp_path / "Moved completed cohort.sciplot")
+    expected["project_file"] = str(moved)
+    signature = file_sha256(moved), moved.stat().st_ino
+    with monkeypatch.context() as scoped:
+        scoped.setattr(AttachedProjectRepository, "load_revision", history)
+        scoped.setattr(FileProjectStore, "observe_members", no_projection)
+        scoped.setattr(projection, "install", forbidden)
+        scoped.setattr(ProjectFileSession, "save", forbidden)
+        scoped.setattr(PersistentWorker, "run", forbidden)
+        scoped.setattr(cohort, "_retained", forbidden)
+        assert run(lookup, target=moved) == expected
+        assert reads == [(token["plot_id"], token["revision"])]
+        fake = {**approval, "recipe_sha256": "f" * 64}
+        fake["plan_id"] = approval_digest(fake)
+        assert run({"mode": "lookup", "approval": fake}, target=moved, code=1)["reason_code"] == "document_idempotency_conflict"
+        wrong_project = {**approval, "expected_project_id": "not-this-project"}
+        wrong_project["plan_id"] = approval_digest(wrong_project)
+        assert run({"mode": "lookup", "approval": wrong_project}, target=moved, code=1)["reason_code"] == "project_file_identity_conflict"
+        absent = {**approval, "idempotency_key": "unpublished-other-cohort"}
+        absent["plan_id"] = approval_digest(absent)
+        assert run({"mode": "lookup", "approval": absent}, target=moved)["status"] == "not_saved"
+
+    if count == 2:
+        import hashlib
+        from zipfile import ZipFile
+
+        import anyio
+        from test_mcp_stdio import Client, _call, _parameters
+
+        async def daily():
+            async with Client(_parameters(cli=True, profile="daily"), read_timeout_seconds=60) as client:
+                assert await _call(client, "sciplot_project_file_style_cohort", {
+                    "target": str(moved), "request": lookup}) == expected
+
+        anyio.run(daily)
+        with project_file_figure(moved, token["plot_id"], logical=True) as (session, owner, _document):
+            prior = owner.attachment.logical(owner.attachment.root / "revisions" / f"{token['revision']:08}.json")
+            sha = session.store.observe_members(projection=False).selected["files"][prior]["sha256"]
+        member = f"objects/{sha[:2]}/{sha}"
+        damaged = tmp_path / "Generated damaged historical member.sciplot"
+        # Damage only a disposable synthetic archive's retained older member.
+        with ZipFile(moved, "r") as src, ZipFile(damaged, "w") as target:
+            header = json.loads(src.read("bundle.json"))
+            invalid = src.read("store/" + member) + b" "
+            header["members"][member].update(sha256=hashlib.sha256(invalid).hexdigest(), size=len(invalid))
+            for item in src.infolist():
+                data = json.dumps(header).encode() if item.filename == "bundle.json" else (
+                    invalid if item.filename == "store/" + member else src.read(item))
+                target.writestr(item, data)
+        broken = file_sha256(damaged), damaged.stat().st_ino
+        assert run(lookup, target=damaged, code=1)["reason_code"] in {
+            "project_file_open_conflict", "project_file_invalid", "project_file_style_cohort_unconfirmed"}
+        assert (file_sha256(damaged), damaged.stat().st_ino) == broken
+    assert (file_sha256(moved), moved.stat().st_ino) == signature
