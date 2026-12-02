@@ -33,13 +33,14 @@ PROJECT_CORE_OWNERS = (
     ChangedOwner(
         owner_id="managed_native_plot_editor",
         exact_paths=frozenset({"src/sciplot_core/plot_editor.py", "src/sciplot_core/plot_editor_dialogs.py",
-                               "src/sciplot_core/archive_plot_view.py"}),
-        owned_test_paths=frozenset({"tests/test_project_file_editor.py"}),
+                               "src/sciplot_core/archive_plot_view.py", "src/sciplot_core/plot_editor_pages.py"}),
+        owned_test_paths=frozenset({"tests/test_project_file_editor.py", "tests/test_plot_editor_paper_pages.py"}),
         pytest_targets=(
             "tests/test_managed_description_scopes.py::test_omitted_full_and_compact_open_describe_equivalence",
             "tests/test_managed_description_scopes.py::test_compact_reads_keep_native_stale_and_pending_guards",
             "tests/test_current_view.py::test_fixed_ticks_conflict_is_atomic_and_same_property_can_restore_auto",
             "tests/test_project_file_editor.py",
+            "tests/test_plot_editor_paper_pages.py",
         ),
         handoff_gates=("doctor",), final_milestone_gates=("smoke",),
         release_gates=("full_pytest",),
