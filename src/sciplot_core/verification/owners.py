@@ -233,6 +233,7 @@ CHANGED_OWNERS = (
                 "src/sciplot_core/semantic_sources/rheology_frequency_metrics.py",
                 "src/sciplot_core/semantic_sources/rheology_units.py",
                 "src/sciplot_core/semantic_sources/rheology_interval.py",
+                "src/sciplot_core/semantic_sources/rheology_interval_units.py",
                 "src/sciplot_core/semantic_sources/rheology_sweep_domain.py",
                 "src/sciplot_core/semantic_sources/rheology_sweep_sources.py", "src/sciplot_core/semantic_sources/rheology_sweep_columns.py",
                 # Keep deletion diffs for the retired temperature adapter owned.
