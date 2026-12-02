@@ -285,7 +285,7 @@ def test_frequency_managed_native_delivery_replays_registered_storage_modulus(tm
         # actual values against each mapped IR dataset.
         compiler = ManagedVeuszCompiler(warm=False)
         try:
-            assert compiler.audit_ir(edited_ir, Path(edited["binding"]["document"]))["status"] == "passed"
+            assert compiler._require_exact(edited_ir, Path(edited["binding"]["document"]))["scientific_audit"]["status"] == "passed"
         finally:
             compiler.close()
         # The house policy chooses the first width that fits the legend. Check

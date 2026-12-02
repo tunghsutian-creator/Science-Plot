@@ -107,7 +107,8 @@ with loaded_native_document(Path(sys.argv[1])) as doc:
         assert observed["semantic_diff"] == []
         if mode == "expression":
             assert observed["scientific_audit"]["status"] == "failed"
-        with pytest.raises(DocumentError):
-            compiler.audit_ir(ir, modified)
+        with pytest.raises(DocumentError) as rejected:
+            compiler._require_exact(ir, modified)
+        assert rejected.value.reason_code == "external_mutation"
     finally:
         compiler.close()

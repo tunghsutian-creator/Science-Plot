@@ -64,7 +64,7 @@ def test_dma_managed_composes_canonical_pressure_steps_without_clipping_observat
             native_value = old.points[index][1]
             assert abs(values[index] - native_value) == 2 * math.ulp(native_value)
         assert min(values) == -.005
-        assert compiler.audit_ir(ir, Path(head["binding"]["document"]))["status"] == "passed"
+        assert compiler._require_exact(ir, Path(head["binding"]["document"]))["scientific_audit"]["status"] == "passed"
         with pymupdf.open(next(p["path"] for p in result["exports"] if p["format"] == "pdf")) as pdf:
             assert pdf[0].get_drawings()
     finally:
