@@ -10483,7 +10483,8 @@
       "tests/test_scientific_input_units.py::test_rheology_sweep_accepts_space_viscosity_product_and_converts_only_when_needed[Pa s-2500-Pa_s_to_mPa_s]",
       "tests/test_scientific_input_units.py::test_rheology_sweep_accepts_space_viscosity_product_and_converts_only_when_needed[mPa s-2.5-identity]",
       "tests/test_output_package_contract.py::test_package_readiness_requires_files_but_accepts_a_raw_archive_directory",
-      "tests/test_managed_sources.py::test_scientific_rebuild_reads_only_selected_transform_results"
+      "tests/test_managed_sources.py::test_scientific_rebuild_reads_only_selected_transform_results",
+      "tests/test_native_suite_project_commands.py::test_frozen_preview_retry_never_replaces_a_winning_output_commit"
     ],
     "private": [
       "tests/test_delivery_recovery_native.py::test_visible_native_style_recovery_then_normal_project_delivery",
@@ -20747,7 +20748,8 @@
       "tests/test_scientific_input_units.py::test_rheology_sweep_accepts_space_viscosity_product_and_converts_only_when_needed[Pa s-2500-Pa_s_to_mPa_s]",
       "tests/test_scientific_input_units.py::test_rheology_sweep_accepts_space_viscosity_product_and_converts_only_when_needed[mPa s-2.5-identity]",
       "tests/test_output_package_contract.py::test_package_readiness_requires_files_but_accepts_a_raw_archive_directory",
-      "tests/test_managed_sources.py::test_scientific_rebuild_reads_only_selected_transform_results"
+      "tests/test_managed_sources.py::test_scientific_rebuild_reads_only_selected_transform_results",
+      "tests/test_native_suite_project_commands.py::test_frozen_preview_retry_never_replaces_a_winning_output_commit"
     ],
     "comprehensive": [
       "tests/test_annotation_operations_native.py::test_initial_crop_can_be_reviewed_and_exported_without_regeneration",

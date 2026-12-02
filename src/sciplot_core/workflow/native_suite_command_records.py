@@ -20,9 +20,12 @@ def _key(context: dict[str, Any], request: dict[str, Any]) -> str:
     return command_key("native_patch", {"figure": context["figure_id"], "key": request["idempotency_key"]})
 
 
+def _preview_export_attempts(app: ProjectCommands, parent: dict[str, Any]) -> list[dict[str, Any]]:
+    return [item for item in app.commands()
+            if item.get("metadata", {}).get("request", {}).get("adapter") == "native_preview_export"
+            and item["metadata"]["request"].get("parent") == parent["command_digest"]]
+
+
 def _preview_export(app: ProjectCommands, parent: dict[str, Any]) -> dict[str, Any] | None:
-    records = [item for item in app.commands()
-               if item.get("metadata", {}).get("request", {}).get("adapter") == "native_preview_export"
-               and item["metadata"]["request"].get("parent") == parent["command_digest"]
-               and item["phase"] == "complete"]
-    return records[-1] if records else None
+    return next((item for item in reversed(_preview_export_attempts(app, parent))
+                 if item["phase"] == "complete"), None)

@@ -7,9 +7,9 @@
   "collection_audit": {
     "version": 1,
     "static_review_complete": true,
-    "nodeid_count": 10644,
-    "nodeids_sha256": "b7e75d100aca72ccacb66a820889a2a85053726dd781eeee552af0e6d42192ea",
-    "test_sources_sha256": "31ecb9d8ba9190977ca77c7e7812b23cca2bfa9e9ac1abe22a728cf351195a0e",
+    "nodeid_count": 10645,
+    "nodeids_sha256": "ee325ef5dba63d752d499c5e985769e340bf75caa2bd6b558a3d749bf0d8691e",
+    "test_sources_sha256": "2252d834c0f48e7e9ca5d9316b4ec70f8d3af9a8d237827dfee9a40111837c01",
     "test_source_count": 681,
     "candidate_nodeids": [
       "tests/test_plot_template_native.py::test_legacy_paired_template_reauthored_as_managed_preserves_data_and_styles",
@@ -5960,7 +5960,8 @@
       "tests/test_scientific_input_units.py::test_rheology_sweep_accepts_space_viscosity_product_and_converts_only_when_needed[Pa s-2500-Pa_s_to_mPa_s]",
       "tests/test_scientific_input_units.py::test_rheology_sweep_accepts_space_viscosity_product_and_converts_only_when_needed[mPa s-2.5-identity]",
       "tests/test_output_package_contract.py::test_package_readiness_requires_files_but_accepts_a_raw_archive_directory",
-      "tests/test_managed_sources.py::test_scientific_rebuild_reads_only_selected_transform_results"
+      "tests/test_managed_sources.py::test_scientific_rebuild_reads_only_selected_transform_results",
+      "tests/test_native_suite_project_commands.py::test_frozen_preview_retry_never_replaces_a_winning_output_commit"
     ],
     "synthetic_candidates": [
       {
@@ -29098,6 +29099,10 @@
       {
         "nodeid": "tests/test_managed_sources.py::test_scientific_rebuild_reads_only_selected_transform_results",
         "reason": "Generated CSVs and synthetic transform outcomes verify exact selected reuse and retired cache isolation; no retained private data."
+      },
+      {
+        "nodeid": "tests/test_native_suite_project_commands.py::test_frozen_preview_retry_never_replaces_a_winning_output_commit",
+        "reason": "Generated NativeSuite fixtures exercise actual project-store retry admission: an intervening accepted export must remain at its exact bytes and a stale frozen preview must not be published."
       }
     ],
     "review_method": "2026-11-10: actual unfiltered collect-only confirmed 10236 unique nodes, 9740 focused and 496 comprehensive, zero test reports and unchanged Python inputs. Thirty-six added storage lifecycle and changed-runner controls use generated data only and are public-focused. Eighteen unchanged registered Python fixture helpers were adopted by original SHA; no raw or golden data was copied. All 165 private cases, 210 dependencies, 23 directory roles, 111 historical duties and remaining full/scientific access obligations are retained. Static disposition is not full execution or scientific acceptance. 2026-11-10 storage closure: actual zero-body unfiltered10342-node collection,81 additive generated public-focused cases, original tiers/private dependencies/duties retained. Synthetic host providers isolate unit paths; production has no test-environment placement exemption. Static review is not full/private scientific acceptance. 2026-11-10 CI workspace correction: original10342 full collection plus complete11-node policy-module collection gives10345, three additive generated focused allocator controls. The actual unchanged12-node staged native preflight must freshly confirm full scope before any body; no historical node, tier or scientific duty removed. 2026-11-10 callback migration closure: complete50-node collection for four consumer modules remains exact (49 original focused bodies PASS,one original comprehensive deselected). Five test doubles explicitly accept their real namespace parameter and check containment; no production code,scientific assertion,node,tier,dependency or duty change. Only current test-byte binding changes; earlier c29112-node receipt remains historical under its own SHA. 2026-11-10 public capture carrier consumer: the actual guarded child now receives build_check_spec prepared environment; dropping only the workspace carrier is explicitly refused in the same original node. Thirty unchanged module node IDs, no production guard,scientific assertion,scope classification or dependency change. Previous5299705 successful bodies and one failure remain historical,not a new-SHA pass. 2026-11-11 targeted correctness remediation: actual unfiltered 10370-node collection, zero executed bodies, 25 additive generated public-focused controls. Original private cases, dependencies, tiers, and responsibilities remain unchanged. Static test-byte binding only; no new full-suite or scientific acceptance claim. 2026-11-16: unfiltered collect-only confirmed 10372 nodes, zero bodies, two new generated public-focused worksheet controls. Existing tiers, private dependencies and scientific responsibilities unchanged. 2026-12-02 E operations audit: actual unfiltered collect-only confirmed 10616 unique nodes with two generated public-focused controls for Mac dependency constraints and archive extraction cleanup. All baseline node IDs, tiers and private dependencies remain unchanged; no release or private access claim.",

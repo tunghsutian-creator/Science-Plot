@@ -10,17 +10,15 @@ from sciplot_core.project_commands import ProjectCommands, ProjectMutation
 from sciplot_core.project_store import FileProjectStore
 from sciplot_core.workflow.native_suite_generation import command_for, command_key, json_bytes, mutation, suite_paths, saved_command
 from sciplot_core.workflow.native_suite_objects import selected_spec, require_object
-from sciplot_core.workflow.native_suite_command_records import _preview_export
+from sciplot_core.workflow.native_suite_command_records import _preview_export_attempts
 
 def _resume_preview_export(context: dict[str, Any], parent: dict[str, Any],
                            store: FileProjectStore, app: ProjectCommands) -> None:
     from sciplot_core.rheology_tts_render import export_tts_document
     from sciplot_core.workflow.rheology_tts_saved_state import _check_sources
-    if _preview_export(app, parent):
+    attempts = _preview_export_attempts(app, parent)
+    if any(item["phase"] == "complete" for item in attempts):
         return
-    attempts = [item for item in app.commands()
-                if item.get("metadata", {}).get("request", {}).get("adapter") == "native_preview_export"
-                and item["metadata"]["request"].get("parent") == parent["command_digest"]]
     request = {"adapter": "native_preview_export", "parent": parent["command_digest"], "attempt": len(attempts)}
     reads, _writes = suite_paths(Path(context["workspace"]), context["manifest"], (context["figure_id"],))
     command = command_for(store, "native_export", command_key("preview_export", request),
