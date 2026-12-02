@@ -10149,7 +10149,8 @@
         "tests/test_archive_native_review.py::test_preexisting_peak_receipt_layout_remains_readable",
         "tests/test_archive_native_review.py::test_reviewed_comparison_reuses_only_exact_trusted_local_native_paths",
         "tests/test_archive_saved_page_selection.py::test_saved_page_grid_uses_one_logical_index_selected_assets_and_unique_heads[12]",
-        "tests/test_archive_saved_page_selection.py::test_saved_page_grid_uses_one_logical_index_selected_assets_and_unique_heads[2]"
+        "tests/test_archive_saved_page_selection.py::test_saved_page_grid_uses_one_logical_index_selected_assets_and_unique_heads[2]",
+        "tests/test_project_file_save_as.py::test_selected_page_save_as_checks_late_source_race_no_clobber_and_unconfirmed_receipt"
       ],
       "comprehensive": [
         "tests/test_annotation_operations_native.py::test_initial_crop_can_be_reviewed_and_exported_without_regeneration",
@@ -10838,7 +10839,12 @@
         "tests/test_panel_assembly_archive_review.py::test_saved_preview_is_current_native_pdf_and_immutable_daily_image",
         "tests/test_saved_page_editor.py::test_saved_page_qt_fork_then_exact_preview_and_delivery",
         "tests/test_style_cohort_logical_preflight.py::test_logical_cohort_held_plan_has_no_active_projection_and_rejects_changed_source_closure[2-31]",
-        "tests/test_style_cohort_logical_preflight.py::test_logical_cohort_held_plan_has_no_active_projection_and_rejects_changed_source_closure[8-601]"
+        "tests/test_style_cohort_logical_preflight.py::test_logical_cohort_held_plan_has_no_active_projection_and_rejects_changed_source_closure[8-601]",
+        "tests/test_project_file_page_fork_plan.py::test_named_page_copy_has_one_authenticated_exact_disclosure_and_requires_its_approval",
+        "tests/test_project_file_save_as.py::test_page_fork_captures_distinct_sealed_revisions_and_reuses_exact_duplicate",
+        "tests/test_project_file_selected_page_fork.py::test_approved_selected_plate_forks_offline_with_exact_native_science[12]",
+        "tests/test_project_file_selected_page_fork.py::test_approved_selected_plate_forks_offline_with_exact_native_science[2]",
+        "tests/test_saved_page_save_as_editor.py::test_saved_page_editable_copy_uses_existing_qt_and_daily_save_as"
       ]
     },
     "private": {
