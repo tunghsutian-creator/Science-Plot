@@ -98,10 +98,13 @@ def _prepare_current(context: dict[str, Any], captured: dict[str, Any], request:
         updates: dict[Path, bytes | None] = dict(publication_updates(Path(context["workspace"]), context["manifest"], preview,
                                       directory, native_display=True))
         _, writes = suite_paths(Path(context["workspace"]), context["manifest"], (context["figure_id"],), native_writes=True)
-        for path in writes:
-            if path not in updates:
+        preserved = [path for path in writes if path not in updates]
+        if preserved:
+            current = store.snapshot()
+            for path in preserved:
                 name = store.logical_path(path)
-                updates[path] = store.read_bytes(name) if name in store.snapshot()["files"] else None
+                updates[path] = (store.read_bytes(name, generation=current["generation"])
+                                 if name in current["files"] else None)
         if exported["exports"]:
             artifacts["preview.png"] = Path(next(item["path"] for item in exported["exports"] if item["format"] == "png_300")).read_bytes()
         artifacts["preview.json"] = json_bytes({"kind": "sciplot_native_display_preview", "version": 2,

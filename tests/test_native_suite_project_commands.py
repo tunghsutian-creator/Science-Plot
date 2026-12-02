@@ -736,3 +736,39 @@ def test_invalid_request_cannot_repair_another_pending_native_command(bound, mon
     result = native.resume_native(path, {key: req[key] for key in ('plot_id', 'base_revision', 'idempotency_key')})
     assert result['ready_to_use'] and repairs and set(repairs) == {workspace}
     assert bound[5] == ['patch', 'export']
+
+
+def test_frozen_preview_retry_never_replaces_a_winning_output_commit(bound, monkeypatch):
+    from sciplot_core import rheology_tts_render as render
+    from sciplot_core.project_commands import ProjectCommand, ProjectCommands, ProjectMutation
+    from sciplot_core.project_store import ProjectConflict
+
+    workspace, delivery, _source, figures, _, calls, exporter = bound
+    document = Path(figures[0]["path"])
+    artifact = Path(figures[0]["exports"][0])
+    before = document.read_bytes()
+    request_payload = request(bound)
+
+    def fail(*_args):
+        raise RuntimeError("initial export failed")
+
+    monkeypatch.setattr(render, "export_tts_document", fail)
+    assert native.patch_native(document, request_payload)["status"] == "blocked"
+    store = FileProjectStore(workspace, locations={"delivery": delivery})
+    current = store.snapshot()
+    name = store.logical_path(artifact)
+    winner = ProjectCommand.create(
+        "semantic_record", "winning-output-edit", project_id=current["project_id"],
+        expected_generation=current["generation"], read_set={name: current["files"][name]["sha256"]},
+        write_set=[name], request={},
+    )
+    winning_bytes = b"independently committed newer export"
+    ProjectCommands(store).execute(winner, lambda: ProjectMutation({name: winning_bytes}, {}))
+    monkeypatch.setattr(render, "export_tts_document", exporter)
+    with pytest.raises(ProjectConflict):
+        reviewed = native.resume_native(document, {key: request_payload[key] for key in
+            ("plot_id", "base_revision", "idempotency_key")})
+        native.decide_native(document, reviewed["next_step"]["request"])
+    assert document.read_bytes() == before
+    assert artifact.read_bytes() == winning_bytes
+    assert calls.count("patch") == 1
