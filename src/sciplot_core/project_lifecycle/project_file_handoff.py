@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 from typing import TYPE_CHECKING, Any
 
+from sciplot_core.native_process import NativeRuntimeChanged, runtime_proof_scope
 from sciplot_core.plot_document.bound_heatmap import BOUND_HEATMAP_RULE
 from sciplot_core.plot_document.schema import figure_handoff_schema
 from sciplot_core.plot_document.validation import validate_wire
@@ -64,7 +65,7 @@ def _export_formats(service: "ManagedPlotApplication", owner: AttachedProjectRep
                     formats: list[str], *, extend: bool) -> None:
     # The whole Store session is disposable here. No generic export
     # transaction, paired export, or modification of the .sciplot is needed.
-    with repository_scope(owner, capabilities=service.capabilities), owner.lease(root):
+    with repository_scope(owner, capabilities=service.capabilities), owner.lease(root), runtime_proof_scope():
         head = owner.load_head(root)
         binding = head["binding"]
         prior = sealed_publication(root, head) if extend else None
@@ -142,6 +143,8 @@ def project_file_handoff(service: "ManagedPlotApplication", path: Path, request:
                 if exc.reason_code == "figure_handoff_publication_changed":
                     raise
                 raise EngineError("figure_handoff_publication_unready", "The saved figure did not pass native export checks.") from exc
+            except NativeRuntimeChanged:
+                raise
             except (OSError, RuntimeError, ValueError, KeyError, TypeError) as exc:
                 # The native owner may put private binding paths in its error text.
                 raise EngineError("figure_handoff_publication_unready", "The saved figure did not pass native export checks.") from exc
@@ -154,6 +157,8 @@ def project_file_handoff(service: "ManagedPlotApplication", path: Path, request:
                                                 selected_revision=expected_revision if archived else None)
         except EngineError as exc:
             raise EngineError(exc.reason_code, str(exc), action="inspect_project_file_handoff", **locator) from exc
+        except NativeRuntimeChanged:
+            raise
         except (OSError, RuntimeError, ValueError, KeyError, TypeError) as exc:
             raise EngineError("figure_handoff_publication_unready", "The saved figure has no verifiable selected publication.",
                               action="inspect_project_file_handoff", **locator) from exc

@@ -6,6 +6,7 @@ import atexit
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass
 import os
 import select
 import subprocess
@@ -24,6 +25,15 @@ from .identity import current_identity
 
 _ACTIVE: ContextVar["PersistentWorker | None"] = ContextVar("sciplot_native_worker", default=None)
 _WORKERS: WeakSet["PersistentWorker"] = WeakSet()
+
+
+@dataclass
+class _RuntimeProof:
+    worker: "PersistentWorker | None"
+    digest: str | None = None
+
+
+_RUNTIME_PROOF: ContextVar[_RuntimeProof | None] = ContextVar("sciplot_runtime_proof", default=None)
 
 
 class NativeWorkerDisconnected(RuntimeError):
@@ -52,7 +62,7 @@ class PersistentWorker:
         _WORKERS.add(self)
 
     def require_current_runtime(self, observed: str | None = None) -> str:
-        current = current_identity() if observed is None else observed
+        current = _observe_runtime(self, fresh=True) if observed is None else observed
         if self._runtime_identity is not None and current != self._runtime_identity:
             raise NativeRuntimeChanged("Native implementation or runtime changed; restart the local plotting service before continuing.")
         return current
@@ -182,9 +192,49 @@ def active_worker() -> PersistentWorker | None:
     return _ACTIVE.get()
 
 
+@contextmanager
+def runtime_proof_scope() -> Iterator[None]:
+    """Close duplicate labels over one synchronous use case and one renderer."""
+    worker = active_worker()
+    previous = _RUNTIME_PROOF.get()
+    if previous is not None and previous.worker is worker:
+        yield
+        return
+    token = _RUNTIME_PROOF.set(_RuntimeProof(worker))
+    try:
+        yield
+    finally:
+        _RUNTIME_PROOF.reset(token)
+
+
+def _observe_runtime(worker: PersistentWorker | None, *, fresh: bool) -> str:
+    proof = _RUNTIME_PROOF.get()
+    if proof is None or proof.worker is not worker:
+        return current_identity()
+    if not fresh and proof.digest is not None:
+        return proof.digest
+    observed = current_identity()
+    if proof.digest is not None and observed != proof.digest:
+        raise NativeRuntimeChanged("Native implementation or runtime changed; restart the local plotting service before continuing.")
+    proof.digest = observed
+    return observed
+
+
+def runtime_proof_identity() -> str:
+    """Use an operation's byte observation for labels, never for a dispatch fence."""
+    return _observe_runtime(active_worker(), fresh=False)
+
+
+def fence_cold_runtime() -> None:
+    """Cold subprocesses still require two byte fences when composing a proof."""
+    proof = _RUNTIME_PROOF.get()
+    if proof is not None and proof.worker is None and active_worker() is None:
+        _observe_runtime(None, fresh=True)
+
+
 def verified_runtime_identity() -> str:
     """Do not label old loaded worker code with newly observed recipe bytes."""
-    observed = current_identity()
+    observed = runtime_proof_identity()
     for worker in tuple(_WORKERS):
         if not worker._closed:
             worker.require_current_runtime(observed)

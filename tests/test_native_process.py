@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 
 import pytest
 
@@ -300,3 +301,117 @@ def test_artifact_qa_uses_active_worker_and_keeps_legacy_cold_route(worker, monk
     assert [call[0] for call in calls] == ["warm", "cold"]
     assert calls[0][1] == calls[1][1] == [*command()[:3], "audit-documents", str(path)]
     assert calls[0][2] == {"timeout": 120, "check": True}
+
+
+def test_scoped_labels_reuse_actual_bytes_but_each_worker_dispatch_is_fenced(worker, tmp_path, monkeypatch):
+    from sciplot_core.native_process.identity import current_identity
+    from sciplot_core.native_process import identity, runtime_proof_scope
+    from sciplot_core.plot_backends.managed import compiler_identity
+
+    source = tmp_path / "real_runtime.py"
+    source.write_text("answer = 1\n")
+    monkeypatch.setattr(identity, "PACKAGE_ROOT", tmp_path)
+    monkeypatch.setattr(identity, "VEUSZ_ROOT", tmp_path)
+    observations = []
+
+    def count():
+        result = current_identity()
+        observations.append(result)
+        return result
+
+    monkeypatch.setattr(session, "current_identity", count)
+    with worker.activate(), runtime_proof_scope():
+        digest = compiler_identity()["content_hash"]
+        assert session.verified_runtime_identity() == digest
+        assert worker.run(command("first")).returncode == 0
+        assert compiler_identity()["content_hash"] == digest
+        assert worker.run(command("second")).returncode == 0
+        assert session.verified_runtime_identity() == digest
+        assert observations == [digest] * 5  # One initial observation plus two fences per request.
+
+        with closing(PersistentWorker(worker_command=worker.worker_command)) as other:
+            with other.activate(), runtime_proof_scope():
+                assert compiler_identity()["content_hash"] == digest
+                other.run(command("different worker"))
+            assert len(observations) == 8
+        assert compiler_identity()["content_hash"] == digest and len(observations) == 8
+
+        stamp = source.stat()
+        source.write_text("answer = 2\n")
+        os.utime(source, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        assert source.stat().st_size == stamp.st_size and source.stat().st_mtime_ns == stamp.st_mtime_ns
+        with pytest.raises(NativeRuntimeChanged):
+            worker.run(command("must not execute"))
+        assert worker._completed == 2 and worker.starts == 1 and worker._process is None
+    worker.close()
+    with runtime_proof_scope():
+        assert session.verified_runtime_identity() != digest
+
+
+def test_actual_runtime_change_in_worker_response_rejects_success_even_with_same_mtime(worker, tmp_path, monkeypatch):
+    from sciplot_core.native_process import identity, runtime_proof_scope
+    from sciplot_core.plot_backends.managed import compiler_identity
+
+    source = tmp_path / "runtime.py"
+    source.write_text("answer = 1\n")
+    stamp = source.stat()
+    monkeypatch.setattr(identity, "PACKAGE_ROOT", tmp_path)
+    monkeypatch.setattr(identity, "VEUSZ_ROOT", tmp_path)
+    original = session.validate_response
+
+    def validate_and_advance_runtime(response, request_id):
+        validated = original(response, request_id)
+        assert validated["returncode"] == 0
+        source.write_text("answer = 2\n")
+        os.utime(source, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        return validated
+
+    monkeypatch.setattr(session, "validate_response", validate_and_advance_runtime)
+    with worker.activate(), runtime_proof_scope():
+        compiler_identity()
+        with pytest.raises(NativeRuntimeChanged) as exc:
+            worker.run(command())
+    assert exc.value.reason_code == "native_runtime_changed"
+    assert worker._completed == 0 and worker.starts == 1 and worker._process is None
+
+
+@pytest.mark.parametrize("change", ["font_config", "dependency_version"])
+def test_bounded_native_proof_rejects_changed_runtime_environment(worker, monkeypatch, change):
+    from sciplot_core.native_process import identity, runtime_proof_scope
+    from sciplot_core.plot_backends.managed import compiler_identity
+
+    environment = identity._version
+    with worker.activate(), runtime_proof_scope():
+        compiler_identity()
+        assert worker.run(command()).returncode == 0
+        if change == "font_config":
+            monkeypatch.setenv("FONTCONFIG_PATH", "/different-configured-font-path")
+        else:
+            monkeypatch.setattr(identity, "_version", lambda name: "different" if name == "numpy" else environment(name))
+        with pytest.raises(NativeRuntimeChanged):
+            worker.run(command())
+    assert worker._completed == 1 and worker._process is None
+
+
+def test_scoped_cold_result_requires_tokens_on_both_sides(tmp_path, monkeypatch):
+    from sciplot_core.native_process import identity, run_cold_worker, runtime_proof_scope
+    from sciplot_core.plot_backends.managed import compiler_identity
+
+    source = tmp_path / "runtime.py"
+    source.write_text("answer = 1\n")
+    stamp = source.stat()
+    monkeypatch.setattr(identity, "PACKAGE_ROOT", tmp_path)
+    monkeypatch.setattr(identity, "VEUSZ_ROOT", tmp_path)
+    attempts = []
+
+    def finish_with_different_bytes(argv):
+        attempts.append(argv)
+        source.write_text("answer = 2\n")
+        os.utime(source, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        return subprocess.CompletedProcess(argv, 0, "native output", "")
+
+    with runtime_proof_scope():
+        compiler_identity()
+        with pytest.raises(NativeRuntimeChanged):
+            run_cold_worker(command(), cold_runner=finish_with_different_bytes)
+    assert attempts == [command()]

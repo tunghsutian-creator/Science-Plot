@@ -9,8 +9,7 @@ from typing import Any
 from uuid import uuid4
 
 from sciplot_core.foundation.file_hashing import file_sha256
-from sciplot_core.native_process import PersistentWorker, run_worker
-from sciplot_core.native_process.identity import current_identity
+from sciplot_core.native_process import PersistentWorker, run_worker, runtime_proof_identity
 from sciplot_core.plot_document import DocumentError
 from sciplot_core.plot_backends.managed_plan import validate_capabilities
 from sciplot_core.studio_core.export_execution import export_studio_document
@@ -41,7 +40,7 @@ def compiler_identity() -> dict[str, str]:
     # Reuse the native runtime's byte identity, including shared helpers,
     # vendored Veusz, interpreter/packages and relevant renderer environment.
     # It is build metadata, never part of scientific or PlotIR identity.
-    return {"name": "sciplot.veusz.plot_ir", "version": "2", "content_hash": current_identity()}
+    return {"name": "sciplot.veusz.plot_ir", "version": "2", "content_hash": runtime_proof_identity()}
 
 
 class ManagedVeuszCompiler:

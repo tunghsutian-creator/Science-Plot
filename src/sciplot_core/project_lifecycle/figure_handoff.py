@@ -14,6 +14,7 @@ from sciplot_core.delivery.install import install_new_delivery
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.foundation.research_destination import require_data_destination
 from sciplot_core.foundation.source_locations import selected_source_resolver
+from sciplot_core.native_process import NativeRuntimeChanged
 from sciplot_core.plot_document.schema import figure_handoff_schema
 from sciplot_core.plot_document.validation import validate_wire
 from sciplot_core.plot_engine.backend import PlotBackend
@@ -157,6 +158,8 @@ def _render_missing_formats(root: Path, backend: PlotBackend, request: dict[str,
             raise EngineError("figure_handoff_publication_unready", "The selected saved native figure is not available for rendering.")
         try:
             exported = render(binding, output, missing)
+        except NativeRuntimeChanged:
+            raise
         except (OSError, ValueError, RuntimeError) as exc:
             raise EngineError("figure_handoff_publication_unready", "The selected native figure did not pass export checks.") from exc
         return _supplement_publication(exported, missing, existing)

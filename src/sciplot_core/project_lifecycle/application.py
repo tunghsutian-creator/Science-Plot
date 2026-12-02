@@ -1,6 +1,6 @@
 """Application owner of the complete Managed and Legacy semantic aggregate lifecycle."""
 
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, nullcontext
 from pathlib import Path
 
 from .admission import usecase, admitted
@@ -15,6 +15,7 @@ from sciplot_core.plot_document import (
 )
 from sciplot_core.plot_document.requests import RequestInput, admit_patch
 from sciplot_core.foundation.canonical_paths import canonical_path
+from sciplot_core.native_process import runtime_proof_scope
 from sciplot_core.project_lifecycle.context import external_project_session, project_query
 
 from sciplot_core.plot_engine.backend import PlotBackend
@@ -282,7 +283,8 @@ class ProjectApplication(ManagedPlotApplication, CommandDispatch):
         with external_project_session(root):
             head = load_head(root)
             require_current(self.backend, head["binding"])
-            return render_head(root, head, self.backend)
+            with getattr(self.backend, "native_scope", nullcontext)(), runtime_proof_scope():
+                return render_head(root, head, self.backend)
 
     @usecase
     def create(self, request: dict[str, Any]) -> dict[str, Any]:

@@ -6,7 +6,10 @@ import subprocess
 import sys
 from typing import Any, ParamSpec, TypeVar
 
-from .session import NativeRuntimeChanged, NativeWorkerDisconnected, PersistentWorker, active_worker, verified_runtime_identity
+from .session import (
+    NativeRuntimeChanged, NativeWorkerDisconnected, PersistentWorker, active_worker, fence_cold_runtime,
+    runtime_proof_identity, runtime_proof_scope, verified_runtime_identity,
+)
 
 _P = ParamSpec("_P")
 _T = TypeVar("_T")
@@ -27,7 +30,10 @@ def run_cold_worker(command: list[str], *, cold_runner: Callable[..., subprocess
 
     with native_runtime_binding(command[3:]) as binding:
         runner = subprocess.run if cold_runner is None else cold_runner
-        return runner(_cold_command(command, binding), **kwargs)
+        fence_cold_runtime()
+        result = runner(_cold_command(command, binding), **kwargs)
+        fence_cold_runtime()
+        return result
 
 
 def run_worker(command: list[str], *, cold_runner: Callable[..., subprocess.CompletedProcess[str]] | None = None,
@@ -56,4 +62,4 @@ def warm_native_method(method: Callable[_P, _T]) -> Callable[_P, _T]:
 
 
 __all__ = ["NativeRuntimeChanged", "NativeWorkerDisconnected", "PersistentWorker", "active_worker", "run_worker", "run_cold_worker",
-           "verified_runtime_identity", "warm_native_method"]
+           "runtime_proof_identity", "runtime_proof_scope", "verified_runtime_identity", "warm_native_method"]

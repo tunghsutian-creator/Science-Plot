@@ -240,6 +240,18 @@ def test_relocated_project_file_selected_handoff_through_cli_and_daily_mcp(tmp_p
                                    "project_id": archive_receipt.project_id}
     assert not refused.exists() and file_sha256(moved) == archive_receipt.sha256
 
+    from sciplot_core.native_process import NativeRuntimeChanged
+
+    def changed_runtime(*_):
+        raise NativeRuntimeChanged("Native implementation or runtime changed.")
+
+    with closing(PlotService()) as service:
+        monkeypatch.setattr(service.backend, "export_selected", changed_runtime)
+        with pytest.raises(NativeRuntimeChanged) as changed:
+            service.export(moved, handoff={**handoff, "output_dir": str(refused)})
+    assert changed.value.repair == {"action": "restart_local_plot_service", "automatic_retry": False}
+    assert not refused.exists() and file_sha256(moved) == archive_receipt.sha256
+
 
 def test_historical_fallback_only_allows_the_owned_completed_current_series_edit(tmp_path, monkeypatch):
     from contextlib import nullcontext
