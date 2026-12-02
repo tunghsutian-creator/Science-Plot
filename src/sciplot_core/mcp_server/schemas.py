@@ -264,7 +264,10 @@ def tool_definitions(profile: ToolProfile = "expert") -> list[Tool]:
         {"target": semantic_path, "request": project_file_series_schema(replace=True)}, ["target", "request"], idempotent=True, destructive=True)
     from sciplot_core.project_lifecycle.project_file_save_as import file_fork_selection_schema
 
-    add("project_file_save_as", "Create a separate editable .sciplot, preserving current scientific sources with new project and plot IDs. Whole-project default includes all supported current figures and paper pages; stale pages are refused. For an ordered selected copy, supply selection.revisions of exact current revision tokens and read its complete-originals disclosure. Only send the exact apply_request after approval: every disclosed original retains all its bytes, including unselected worksheets. Selected mode copies no other figures, pages or history. Never overwrites.",
+    add("project_file_save_as", "Copy to a new editable .sciplot with new project and plot IDs. Whole-project default requires current pages. "
+        "Plan one selection: revisions of exact current figure tokens, or page {page_id,expected_revision,source_policy?} from archive-inspect. "
+        "Explicit exact_saved_bindings copies retained page revisions rather than current heads. Review complete_originals and complete_assets: "
+        "files include unselected worksheets and regions outside a crop. Send the exact apply_request only after approval. Nothing else or any history is copied in selected mode. Never overwrites.",
         {"target": semantic_path, "output_file": semantic_path, "expected_project_id": string,
          "expected_generation": string, "selection": file_fork_selection_schema(), "approve_plan": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
         ["target", "output_file", "expected_project_id", "expected_generation"])

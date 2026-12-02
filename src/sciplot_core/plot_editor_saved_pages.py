@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from PyQt6 import QtCore, QtGui, QtWidgets
 
+from sciplot_core.plot_editor_fork import save_selected_page_project
 from sciplot_core.plot_editor_page_review import review_error, review_page
 from sciplot_core.source_coverage.file_snapshots import stable_file_snapshot
 
@@ -34,9 +35,11 @@ class SavedPageActions:
         self.preview.clicked.connect(self._show)
         self.fork = QtWidgets.QPushButton("复制为新稿件版面…")
         self.fork.clicked.connect(self._fork)
+        self.copy_project = QtWidgets.QPushButton("将此已存版面另存为项目…")
+        self.copy_project.clicked.connect(self._copy_project)
         self.export = QtWidgets.QPushButton("导出版面…")
         self.export.clicked.connect(self._export)
-        self.saved = QtWidgets.QCheckBox("按版面保存的原图修订查看或交付（不更新来源）")
+        self.saved = QtWidgets.QCheckBox("按版面保存的原图修订查看、交付或另存（不更新来源）")
         self.saved.toggled.connect(lambda: self.update(self.dialog.page, reset=False))
 
     def update(self, page: dict[str, Any] | None, *, reset: bool = True) -> None:
@@ -52,6 +55,7 @@ class SavedPageActions:
         available = populated and (not issues or (self.saved.isEnabled() and self.saved.isChecked()))
         self.preview.setEnabled(available)
         self.export.setEnabled(available)
+        self.copy_project.setEnabled(available)
         self.fork.setEnabled(populated and not issues and self.dialog.can_review())
 
     def _fields(self, page: dict[str, Any]) -> dict[str, Any]:
@@ -111,6 +115,20 @@ class SavedPageActions:
             dialog.reload(selected=receipt["page_id"])
         elif receipt and receipt.get("status") == "pending":
             dialog.status.setText("新稿件版面保存尚未确认。请读取最新版本核对，勿重复保存。")
+
+    def _copy_project(self) -> None:
+        dialog, page = self.dialog, self.dialog.page
+        if page is None or not self.copy_project.isEnabled():
+            return
+        try:
+            saved = save_selected_page_project(dialog, dialog.path, project_id=dialog.project_id,
+                generation=dialog._page_generation, page_id=page["page_id"], revision=page["revision"],
+                exact_saved_bindings=self.saved.isChecked())
+        except (OSError, ValueError, RuntimeError, SubprocessError) as exc:
+            dialog.status.setText(f"未另存独立项目：{review_error(exc)}")
+            return
+        if saved:
+            self._message(page, "已另存可编辑的", f"：{saved['project_file']}")
 
     def _export(self) -> None:
         dialog, page = self.dialog, self.dialog.page
