@@ -10,7 +10,8 @@ from sciplot_core.foundation.canonical_paths import canonical_path
 from sciplot_core.task_errors import TaskControlError
 from sciplot_core.task_archive_source_review import (prepare_archive_stack, review_kind, review_evidence,
                                                         review_confirmation, review_save_options, cancel_source_review)
-from sciplot_core.task_semantic_contract import archive_group_parent, archive_task_target, is_ftir_stack_archive_request, requires_archive_source_review
+from sciplot_core.task_scientific_presentation import is_ftir_stack_archive_request
+from sciplot_core.task_semantic_contract import archive_group_parent, archive_task_target, requires_archive_source_review
 from sciplot_core.task_storage import save_task, task_summary
 
 

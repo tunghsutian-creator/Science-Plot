@@ -6,7 +6,8 @@ from typing import Any
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.task_dma_archive_review import APPROVAL as DMA_APPROVAL, cancel_dma_review, dma_review_evidence
 from sciplot_core.task_errors import TaskControlError
-from sciplot_core.task_semantic_contract import is_dma_archive_request, is_ftir_stack_archive_request
+from sciplot_core.task_scientific_presentation import is_ftir_stack_archive_request
+from sciplot_core.task_semantic_contract import is_dma_archive_request
 
 
 def review_kind(request: dict[str, Any]) -> str | None:

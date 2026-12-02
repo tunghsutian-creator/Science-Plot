@@ -3,6 +3,7 @@ from typing import Any
 
 from sciplot_core.dma_temperature_contract import DMA_TEMPERATURE_RULE_ID
 from sciplot_core.plot_document.schema import PROJECT_FILE_RULES, closed, figure_formats_schema
+from sciplot_core.task_scientific_presentation import is_ftir_stack_archive_request
 
 
 def block_selection_schema() -> dict[str, Any]:
@@ -74,11 +75,6 @@ def archive_task_target(request: dict[str, Any]) -> str | None:
 
 def is_dma_archive_request(request: dict[str, Any]) -> bool:
     return bool(archive_task_target(request) and request.get("intent", {}).get("rule_id") == DMA_TEMPERATURE_RULE_ID)
-
-
-def is_ftir_stack_archive_request(request: dict[str, Any]) -> bool:
-    return bool(archive_task_target(request) and request.get("intent", {}).get("rule_id") == "ftir_spectrum"
-                and request.get("curve_display") == "stacked_offset")
 
 
 def requires_archive_source_review(request: dict[str, Any]) -> bool:

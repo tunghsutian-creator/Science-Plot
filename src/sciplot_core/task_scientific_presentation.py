@@ -33,13 +33,17 @@ def validate_presentation_requirements(request: dict[str, Any]) -> None:
             raise error
 
 
+def is_ftir_stack_archive_request(request: dict[str, Any]) -> bool:
+    return bool((request.get("project_file") or request.get("append_to"))
+                and request.get("intent", {}).get("rule_id") == "ftir_spectrum"
+                and request.get("curve_display") == "stacked_offset")
+
+
 def scientific_presentation(
     request: dict[str, Any], *, rule_id: str | None = None, template: str | None = None,
 ) -> dict[str, Any]:
     """Describe the actual existing task route, independently of visual mark names."""
     if "intent" in request:
-        from sciplot_core.task_semantic_contract import is_ftir_stack_archive_request
-
         display = "stacked_offset" if is_ftir_stack_archive_request(request) else "raw_overlay"
         return {"route": "semantic_xy", "curve_display": display, "summary_statistic": "raw_only",
                 "rule_id": request["intent"].get("rule_id", "ordinary_xy"), "summary_calculation": "none"}

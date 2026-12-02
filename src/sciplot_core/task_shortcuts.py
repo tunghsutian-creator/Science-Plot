@@ -11,7 +11,7 @@ from sciplot_core.task_contract import TaskControlError, validate_task_request
 from sciplot_core.task_control import inspect_task, start_task
 from sciplot_core.task_edit_context import edit_context
 from sciplot_core.task_storage import load_task
-from sciplot_core.task_semantic_contract import is_ftir_stack_archive_request
+from sciplot_core.task_scientific_presentation import is_ftir_stack_archive_request
 
 
 def _style_replay(task_dir: Path | None, intent: dict[str, Any]) -> dict[str, Any] | None:
