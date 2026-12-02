@@ -11,7 +11,7 @@ import pytest
 
 from sciplot_core.cli import main
 from sciplot_core.foundation.file_hashing import file_sha256
-from sciplot_core.plot_backends.managed import ManagedVeuszCompiler
+from sciplot_core.native_process import PersistentWorker
 from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.project_lifecycle.attachment_index import read_index
 from sciplot_core.project_lifecycle.project_file_summary import project_file_read_session
@@ -75,14 +75,13 @@ def test_selected_frequency_native_delivery_keeps_exact_originals_after_relocati
     assert len(figures) == 4
 
     events = Counter()
-    for method in ("compile_ir", "inspect_ir", "export_ir"):
-        observe = getattr(ManagedVeuszCompiler, method)
+    real_run = PersistentWorker.run
 
-        def counted(self, *args, name=method, actual=observe, **kwargs):
-            events[name] += 1
-            return actual(self, *args, **kwargs)
+    def counted(worker, command, **kwargs):
+        events[command[3]] += 1
+        return real_run(worker, command, **kwargs)
 
-        monkeypatch.setattr(ManagedVeuszCompiler, method, counted)
+    monkeypatch.setattr(PersistentWorker, "run", counted)
 
     observed = {}
     common = {}
@@ -99,7 +98,7 @@ def test_selected_frequency_native_delivery_keeps_exact_originals_after_relocati
                       "--revision-token", token]
             result = _cli(capsys, "plot", "export", archive, *pinned,
                           "--output-dir", output, "--source-data", "--tiff", "--direct")
-            assert events == {"compile_ir": 1, "export_ir": 1, "inspect_ir": 1}
+            assert events == {"compile-plot-ir": 1, "export-document": 1}
             assert result["revision"] == frozen["revision"] and result["scientific_hash"] == frozen["scientific_hash"]
             assert result["presentation_hash"] == frozen["presentation_hash"] and result["plot_id"] == plot_id
             files = {item["format"]: item for item in result["exports"]}

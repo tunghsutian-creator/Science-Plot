@@ -9,10 +9,11 @@ from typing import Any
 from uuid import uuid4
 
 from sciplot_core.foundation.file_hashing import file_sha256
-from sciplot_core.native_process import PersistentWorker, run_worker, runtime_proof_identity
+from sciplot_core.native_process import PersistentWorker, fence_cold_runtime, run_worker, runtime_proof_identity
 from sciplot_core.plot_document import DocumentError
 from sciplot_core.plot_backends.managed_plan import validate_capabilities
 from sciplot_core.studio_core.export_execution import export_studio_document
+from sciplot_core.source_coverage.native_file_snapshots import observed_native_document
 from sciplot_core.veusz_runtime import veusz_worker_environment
 from .managed_artifacts import artifact_scope
 
@@ -103,7 +104,10 @@ class ManagedVeuszCompiler:
         if result["ir_hash"] != ir["ir_hash"] or result["scientific_hash"] != ir["scientific_hash"]:
             raise ValueError("Managed compiler response does not match its requested IR identity.")
         result["compiler_identity"] = compiler_identity()
-        result["evidence_files"] = {str(ir_path): file_sha256(ir_path), result["document"]: result["document_sha256"]}
+        if (result["ir_path"] != str(ir_path) or result["document"] != str(document)
+                or file_sha256(ir_path) != result["ir_sha256"]):
+            raise ValueError("Managed compiler response does not match its saved IR evidence.")
+        result["evidence_files"] = {str(ir_path): result["ir_sha256"], str(document): result["document_sha256"]}
         if preview:
             result["evidence_files"][result["preview"]["path"]] = result["preview"]["sha256"]
         return result
@@ -150,13 +154,39 @@ class ManagedVeuszCompiler:
                   formats: tuple[str, ...] = ("pdf", "tiff_300")) -> dict[str, Any]:
         renderer = compiler_identity()
         before = self._require_exact(ir, document)
+        return self._export_audited_ir(ir, document, output, formats, before, renderer)
+
+    def _export_fresh_ir(self, ir: dict[str, Any], document: Path, output: Path, formats: tuple[str, ...],
+                         built: dict[str, Any]) -> dict[str, Any]:
+        """Use this call's Save/reopen audit, not a saved or reconstructed receipt."""
+        document = document.resolve(strict=True)
+        ir_path = document.parent / f"plot-ir-{ir['ir_hash']}.json"
+        renderer = compiler_identity()
+        if (built["kind"] != "sciplot_managed_compile" or built["document"] != str(document)
+                or built["compiler_identity"] != renderer or built["ir_path"] != str(ir_path)
+                or built["ir_hash"] != ir["ir_hash"] or built["scientific_hash"] != ir["scientific_hash"]
+                or built["scientific_audit"]["status"] != "passed" or built["publication_qa"]["status"] != "passed"
+                or not built["native_state_hash"] or file_sha256(document) != built["document_sha256"]
+                or file_sha256(ir_path) != built["ir_sha256"]):
+            raise ValueError("The newly audited Managed artifact or its exact IR evidence changed.")
+        result = self._export_audited_ir(ir, document, output, formats, built, renderer)
+        if file_sha256(ir_path) != built["ir_sha256"]:
+            raise ValueError("The audited Managed IR changed during export.")
+        if self._worker is not None:
+            self._worker.require_current_runtime()
+        else:
+            fence_cold_runtime()
+        return result
+
+    def _export_audited_ir(self, ir: dict[str, Any], document: Path, output: Path, formats: tuple[str, ...],
+                           before: dict[str, Any], renderer: dict[str, str]) -> dict[str, Any]:
         output = output.expanduser().resolve()
         if formats:
             arguments = ["export-document", str(document), "--formats", ",".join(formats), "--out", str(output)]
             scalar_grid = bool(ir.get("scalar_grids"))
             if scalar_grid:
                 arguments.append("--exact-scalar-grid")
-            with self.native_scope(), artifact_scope(arguments, inputs={"document": document}):
+            with self.native_scope(), observed_native_document(arguments, document, expected_sha256=before["document_sha256"]):
                 result = export_studio_document(document, formats=list(formats), output_dir=output,
                     **({"exact_scalar_grid": True} if scalar_grid else {}))
         else:

@@ -154,3 +154,17 @@ def scientific_binding(binding: dict[str, Any], document: dict[str, Any]) -> dic
     result = deepcopy(binding)
     result["fingerprint"]["files"] = input_files(document)
     return result
+
+
+def seal_export_ir(binding: dict[str, Any], ir: dict[str, Any], result: dict[str, Any]) -> None:
+    """Bind the same audited publication to the canonical figure and saved PlotIR bytes."""
+    if "native_export_audit" in result:
+        import json
+        from sciplot_core.source_coverage.file_snapshots import _physical_file_snapshot
+
+        ir_path = Path(binding["ir_path"])
+        snapshot = _physical_file_snapshot(ir_path, literal=ir_path, label="Managed published PlotIR")
+        if json.loads(snapshot["bytes"]) != ir:
+            raise EngineError("managed_ir_conflict", "The saved PlotIR differs from the audited export.")
+        result["native_export_audit"].update(canonical_sha256=binding["canonical_sha256"], ir_sha256=snapshot["sha256"])
+        result["evidence_files"][str(ir_path)] = snapshot["sha256"]

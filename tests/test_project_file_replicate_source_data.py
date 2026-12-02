@@ -14,7 +14,7 @@ from sciplot_core.cli import main
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.panel_assembly import archive_source_data
 from sciplot_core.panel_assembly.service import compose
-from sciplot_core.plot_backends.managed import ManagedVeuszCompiler
+from sciplot_core.native_process import PersistentWorker
 from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.project_lifecycle import figure_handoff, project_file_handoff
 from sciplot_core.project_lifecycle.project_file_catalog import project_file_catalog
@@ -87,6 +87,12 @@ def test_selected_grouped_native_and_paper_share_exact_offline_replicates(tmp_pa
             return callback(*args, **kwargs)
         return record
 
+    real_run = PersistentWorker.run
+
+    def observed(worker, command, **kwargs):
+        native_counts[command[3]] += 1
+        return real_run(worker, command, **kwargs)
+
     def one_preparation(service, owner, root, formats, **kwargs):
         assert owner.attachment.entry["plot_id"] == plot
         assert formats == ["pdf", "tiff_300"]
@@ -99,14 +105,13 @@ def test_selected_grouped_native_and_paper_share_exact_offline_replicates(tmp_pa
                    *(["--saved-revision"] if historical else []), "--direct", ok=ok)
 
     with monkeypatch.context() as checks:
-        for method in ("compile_ir", "inspect_ir", "export_ir"):
-            checks.setattr(ManagedVeuszCompiler, method, count(method, getattr(ManagedVeuszCompiler, method)))
+        checks.setattr(PersistentWorker, "run", observed)
         checks.setattr(project_file_handoff, "_export_formats", count("prepare", one_preparation))
         checks.setattr(figure_handoff, "install_new_delivery", count("install", genuine_install))
         cold = export("selected", youngest)
     assert native_counts["prepare"] == native_counts["install"] == 1
-    assert native_counts["export_ir"] == 1 and native_counts["compile_ir"] == 1
-    assert native_counts["inspect_ir"] == 1
+    assert native_counts["export-document"] == 1 and native_counts["compile-plot-ir"] == 1
+    assert native_counts["inspect-plot-ir"] == 0
     assert sorted(item.name for item in (tmp_path / "selected").iterdir()) == sorted(
         Path(item["path"]).name for item in cold["exports"])
     by_type = {item["format"]: Path(item["path"]) for item in cold["exports"]}
@@ -157,13 +162,12 @@ def test_selected_grouped_native_and_paper_share_exact_offline_replicates(tmp_pa
         first = project_file_handoff.project_file_handoff(warm_service, moved, request, selection=selection)
         native_counts.clear()
         with monkeypatch.context() as checks:
-            for method in ("compile_ir", "inspect_ir", "export_ir"):
-                checks.setattr(ManagedVeuszCompiler, method, count(method, getattr(ManagedVeuszCompiler, method)))
+            checks.setattr(PersistentWorker, "run", observed)
             reused = project_file_handoff.project_file_handoff(warm_service, moved,
                 {**request, "formats": ["pdf", "tiff_300", "source_data"],
                  "output_dir": str(tmp_path / "already verified with source")}, selection=selection)
-        assert native_counts["compile_ir"] == native_counts["export_ir"] == 0
-        assert native_counts["inspect_ir"] <= 1
+        assert native_counts["compile-plot-ir"] == native_counts["export-document"] == 0
+        assert native_counts["inspect-plot-ir"] <= 1
         assert reused["data_rows"] == 40 and [v["sha256"] for v in reused["exports"][:2]] == [
             v["sha256"] for v in first["exports"]]
     assert (file_sha256(moved), moved.stat().st_ino) == fence

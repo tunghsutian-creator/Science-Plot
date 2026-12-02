@@ -41,7 +41,7 @@ def test_exact_native_pdf_and_selected_hidden_workbook_rows_through_cli_and_mcp(
     from sciplot_core.cli import main
     from sciplot_core.panel_assembly.schema import ARCHIVE_FIGURE_FIELDS
     from sciplot_core.plot_protocol.paths import read_owner
-    from sciplot_core.plot_backends.managed import ManagedVeuszCompiler
+    from sciplot_core.native_process import PersistentWorker
 
     def cli(*args, expected=0):
         status = main([*map(str, args), "--json"])
@@ -110,23 +110,19 @@ def test_exact_native_pdf_and_selected_hidden_workbook_rows_through_cli_and_mcp(
     selected = cli(*args(ftir, tmp_path / "FTIR evidence"), "--source-data")
     events = []
 
-    def observe(method):
-        owner = getattr(ManagedVeuszCompiler, method)
+    real_run = PersistentWorker.run
 
-        def recorded(self, *args, **kwargs):
-            events.append(method)
-            return owner(self, *args, **kwargs)
-
-        return recorded
+    def observed(worker, command, **kwargs):
+        events.append(command[3])
+        return real_run(worker, command, **kwargs)
 
     with monkeypatch.context() as record:
-        for method in ("compile_ir", "inspect_ir", "export_ir"):
-            record.setattr(ManagedVeuszCompiler, method, observe(method))
+        record.setattr(PersistentWorker, "run", observed)
         legacy = cli(*args(ftir, tmp_path / "native-only"), "--tiff")
         original_calls = tuple(events)
         events.clear()
         grouped = cli(*args(ftir, tmp_path / "three verified formats"), "--source-data", "--tiff")
-        assert tuple(events) == original_calls == ("compile_ir", "export_ir", "inspect_ir")
+        assert tuple(events) == original_calls == ("compile-plot-ir", "export-document")
         events.clear()
         plotted = cli(*args(ftir, tmp_path / "plotted columns"), "--plotted-csv")
         assert events == [] and plotted["data_authority"] == "sealed_plot_ir"

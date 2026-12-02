@@ -7,13 +7,14 @@ from typing import Any
 from uuid import uuid4
 
 from sciplot_core.foundation.file_hashing import existing_file_sha256, file_sha256
+from sciplot_core.native_process import runtime_proof_scope
 from sciplot_core.plot_backends.managed import ManagedVeuszCompiler, compiler_identity
 from sciplot_core.plot_document import validate_document
 
 from sciplot_core.project_lifecycle.errors import EngineError
 from .content_store import verify_document_content
 from .builtin_history import fingerprint_for_read
-from .managed_state import declared_host_files, declared_input_files, prepare_binding, read_canonical, require_inputs, resolved_ir, scientific_binding, source_input_path
+from .managed_state import declared_host_files, declared_input_files, prepare_binding, read_canonical, require_inputs, resolved_ir, scientific_binding, seal_export_ir, source_input_path
 from .managed_source_groups import physical_path, source_groups
 from .storage import read, write
 from sciplot_core.project_lifecycle.context import exists
@@ -338,7 +339,7 @@ class ManagedBackend:
     def export(self, binding: dict[str, Any]) -> dict[str, Any]:
         ir, native = self._ensure(binding, verify_existing=False)
         result = self.compiler.export_ir(ir, native, native.parent / "exports")
-        self._seal_export_ir(binding, ir, result)
+        seal_export_ir(binding, ir, result)
         result["exports"].append({"path": str(native), "format": "vsz", "sha256": file_sha256(native)})
         return result
 
@@ -361,25 +362,18 @@ class ManagedBackend:
             require_inputs(canonical)
             ir = resolved_ir(Path(binding["root"]), canonical)
         else:
-            ir, native = self._ensure(binding, verify_existing=False, preview=False)
+            canonical, ir = self._bound_ir(binding)
+            with self.native_scope(), runtime_proof_scope():
+                native, built = self._materialize_native(binding, canonical, ir, verify_existing=False, preview=False)
+                if built is not None and formats and ir["schema_version"] == 2:
+                    result = self.compiler._export_fresh_ir(ir, native, output, formats, built)
+                    seal_export_ir(binding, ir, result)
+                    return result
         if ir["ir_hash"] != binding["ir_hash"]:
             raise EngineError("managed_ir_conflict", "Canonical state does not reproduce the bound PlotIR identity.")
         result = self.compiler.export_ir(ir, native, output, formats=formats)
-        self._seal_export_ir(binding, ir, result)
+        seal_export_ir(binding, ir, result)
         return result
-
-    @staticmethod
-    def _seal_export_ir(binding: dict[str, Any], ir: dict[str, Any], result: dict[str, Any]) -> None:
-        if "native_export_audit" in result:
-            import json
-            from sciplot_core.source_coverage.file_snapshots import _physical_file_snapshot
-
-            ir_path = Path(binding["ir_path"])
-            snapshot = _physical_file_snapshot(ir_path, literal=ir_path, label="Managed published PlotIR")
-            if json.loads(snapshot["bytes"]) != ir:
-                raise EngineError("managed_ir_conflict", "The saved PlotIR differs from the audited export.")
-            result["native_export_audit"].update(canonical_sha256=binding["canonical_sha256"], ir_sha256=snapshot["sha256"])
-            result["evidence_files"][str(ir_path)] = snapshot["sha256"]
 
     def render(self, binding: dict[str, Any], output: Path) -> dict[str, Any]:
         canonical, ir = self._bound_ir(binding)
