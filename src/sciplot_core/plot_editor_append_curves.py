@@ -126,7 +126,7 @@ def _local_original(parent: QtWidgets.QWidget, archive: Path) -> tuple[dict[str,
     if not path:
         return None
     original = Path(path).resolve()
-    observed = _source_table_catalog(original)
+    observed = _source_table_catalog(original, None)
     if observed is None:
         raise ValueError("请选择原始 CSV、TSV 或 XLSX。")
     catalog, _ = observed
