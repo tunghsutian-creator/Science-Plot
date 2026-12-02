@@ -5,8 +5,9 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from sciplot_core.plot_document.validation import validate_wire
+from sciplot_core.project_store.errors import ProjectStoreError
 from sciplot_core.project_store.locators import logical_for_literal
-from .attachment_sources import _read_source, capture_source
+from .attachment_sources import _read_source, capture_source, registered_source_version
 from .errors import EngineError
 
 
@@ -17,10 +18,13 @@ def declarations(repository: Any, request: dict[str, Any], *,
     document = repository.load_head(repository.attachment.root)["document"]
     if document.get("plot_type") != "ManagedPlot":
         return ()
-    snapshot = repository.attachment.store.snapshot()
+    store = repository.attachment.store
+    snapshot = store.snapshot()
+    bound = {(source["path"], source["sha256"]) for source in document["scientific"]["data_sources"]}
     result = []
     for change in request["changes"]:
-        if change["property"] == "source.append":
+        append = change["property"] == "source.append"
+        if append:
             from sciplot_core.plot_engine.managed_source_append import append_schema
 
             validate_wire(change["value"], append_schema(), code="managed_append_invalid_value")
@@ -45,7 +49,15 @@ def declarations(repository: Any, request: dict[str, Any], *,
             archived = sealed.get((literal, version)) if sealed is not None and version is not None else None
             logical = None if archived is not None else logical_for_literal(snapshot, literal)
             captured = None
-            if archived is not None:
+            if (append and logical is None and version is not None and (literal, version) in bound
+                    and (reused := registered_source_version(snapshot, literal, version)) is not None):
+                # The existing and newly declared source aliases now resolve to
+                # the same authenticated projection of one immutable original.
+                actual = store.resolve_source(reused[0], version)
+                admitted = archived if archived is not None else Path(literal)
+                if admitted != actual:
+                    _read_source(admitted, version)
+            elif archived is not None:
                 actual = archived
             elif logical is not None:
                 before = snapshot["files"][logical]["sha256"]
@@ -53,7 +65,7 @@ def declarations(repository: Any, request: dict[str, Any], *,
                               if versions.get(before, {}).get("locator") == literal]
                 if len(identities) != 1:
                     raise EngineError("semantic_source_declaration_invalid", "A tracked source observation requires its one registered original identity.")
-                captured = repository.attachment.store.capture_source_observation(logical, source_id=identities[0], before_sha256=before)
+                captured = store.capture_source_observation(logical, source_id=identities[0], before_sha256=before)
                 actual = Path(captured["path"])
             else:
                 actual = Path(literal)
@@ -79,14 +91,23 @@ def scientific_sources(repository: Any, request: dict[str, Any], *,
         yield
 
 
+def live_series_source_sha(path: Path, *, expected_sha256: str | None) -> str:
+    """Observe exact incoming original bytes, not a same-name archived substitute."""
+    if expected_sha256 is None and not path.is_file():
+        raise EngineError("managed_append_source_unsupported", "Choose an original CSV, TSV or Excel table.")
+    try:
+        version = hashlib.sha256(capture_source(path)[0]).hexdigest()
+    except (OSError, ProjectStoreError) as exc:
+        raise EngineError("managed_append_source_changed", "Read the exact original table again before saving.") from exc
+    if expected_sha256 is not None and version != expected_sha256:
+        raise EngineError("managed_append_source_changed", "The original table changed after it was planned. Plan against its current bytes.")
+    return version
+
+
 @contextmanager
 def incoming_table_observation(repository: Any, path: Path, *, expected_sha256: str | None) -> Iterator[None]:
     """Admit one live request path while discovering its exact scientific patch."""
-    if not path.is_file():
-        raise EngineError("managed_append_source_unsupported", "Choose an original CSV, TSV or Excel table.")
-    version = hashlib.sha256(capture_source(path)[0]).hexdigest()
-    if expected_sha256 is not None and version != expected_sha256:
-        raise EngineError("managed_append_source_changed", "The original table changed after it was planned. Plan against its current bytes.")
+    version = live_series_source_sha(path, expected_sha256=expected_sha256)
     # No scientific identity is declared until the exact columns and the
     # intended change are known. Reads of old IDs and hashes stay sealed.
     resolver = repository._source.get()

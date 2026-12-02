@@ -52,6 +52,15 @@ def _read_source(path: Path, version: str) -> tuple[bytes, int]:
     return data, mode
 
 
+def registered_source_version(snapshot: dict[str, Any], literal: str, version: str) -> tuple[str, dict[str, Any]] | None:
+    """Find one locally registered immutable version; readers must still verify its bytes."""
+    matches = [(identity, entry) for identity, versions in snapshot["sources"].items()
+               if (entry := versions.get(version)) is not None and entry.get("locator") == literal]
+    if len(matches) > 1:
+        raise EngineError("semantic_attachment_source_ambiguous", "The exact source version has competing stable identities.")
+    return matches[0] if matches else None
+
+
 def prepared_sources(store: FileProjectStore, sources: Iterable[dict[str, Any]], *,
                      force: frozenset[tuple[str, str]] = frozenset(),
                      snapshot: dict[str, Any] | None = None) -> tuple[PreparedSource, ...]:
@@ -65,12 +74,9 @@ def prepared_sources(store: FileProjectStore, sources: Iterable[dict[str, Any]],
             aliases.add(source["source_id"])
     result = []
     for (literal, version), aliases in sorted(collected.items()):
-        matches = [(identity, entry) for identity, versions in snapshot["sources"].items()
-                   for sha, entry in versions.items() if sha == version and entry.get("locator") == literal]
-        if len(matches) > 1:
-            raise EngineError("semantic_attachment_source_ambiguous", "The exact source version has competing stable identities.")
-        if matches:
-            identity, entry = matches[0]
+        matched = registered_source_version(snapshot, literal, version)
+        if matched is not None:
+            identity, entry = matched
             known = set(entry.get("aliases", ())) | {identity}
             if aliases <= known and (literal, version) not in force:
                 continue
