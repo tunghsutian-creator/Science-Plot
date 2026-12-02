@@ -105,7 +105,8 @@ def test_saved_page_qt_fork_then_exact_preview_and_delivery(manuscript, tmp_path
         assert copy["name"] == "Revision response" and copy["page_id"] != page_id
         assert copy["revision"] == 0 and copy["layout"] == original["layout"]
         assert copy["panels"] == original["panels"] and len(commits) == 1
-        assert compose(common | {"action": "archive-inspect", "page_id": page_id})["panels"] == original["panels"]
+        preserved = compose({"action": "archive-inspect", "page_id": page_id, "project_file": str(archive)})
+        assert preserved["project_id"] == project_id and preserved["panels"] == original["panels"]
 
         with closing(PlotService()) as service:
             latest = service.intent(archive, {"mode": "apply", "plot_id": seed["plot_id"], "base_revision": 0,
