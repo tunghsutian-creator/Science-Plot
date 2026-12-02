@@ -165,6 +165,9 @@ def test_moved_dma_trace_paper_source_and_independent_native_share_bound_coordin
     assert (missing["row_0"], missing["column_0"], missing["raw_unit"], missing["mapped_value"]) == (
         str(points // 3 + 1), "1", "kPa", "")
     assert "Missing source value" in missing["notes"]
+    same_gap, = (row for row in rows if row["row_0"] == missing["row_0"] and row["column_0"] == "0")
+    assert same_gap["raw_value"] and same_gap["mapped_value"] and same_gap["plotted_value"] == ""
+    assert "observed gap" in same_gap["notes"]
     with pymupdf.open(files["pdf"]) as document, Image.open(files["tiff_300"]) as tiff:
         page, = document
         assert page.get_drawings() and not page.get_images()

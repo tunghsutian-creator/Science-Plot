@@ -254,6 +254,8 @@ def write_figure_source_data(path: Path, digest: str, *, session: Any, owner: An
         def measured() -> Iterator[dict[str, Any]]:
             for layer, trace in zip(layers, read_dma_selected_traces(session, owner, document, layers), strict=True):
                 for row in _curve_rows(trace, None, False):
+                    if trace["points"][row["point_index"]].get("missing_coordinates"):
+                        row.update(plotted_value=None, notes=(row["notes"] + " No plotted point at this observed gap.").strip())
                     yield {**base, "presentation_hash": document["presentation_hash"], "layer_id": layer["id"],
                            "series_label": layer["label"],
                            "source_id": trace["coordinates"][row["quantity"]]["original"]["source_id"], **row}
