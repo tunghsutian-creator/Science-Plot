@@ -33,7 +33,12 @@ class CatalogDialog(QtWidgets.QDialog):
         self.feedback = QtWidgets.QLabel()
         self.feedback.setWordWrap(True)
         self.feedback.setTextFormat(QtCore.Qt.TextFormat.PlainText)
-        layout.addWidget(self.fork)
+        self.publish = QtWidgets.QPushButton("核对并出版所选图…")
+        self.publish.clicked.connect(self._publish_selected)
+        export_actions = QtWidgets.QHBoxLayout()
+        export_actions.addWidget(self.fork)
+        export_actions.addWidget(self.publish)
+        layout.addLayout(export_actions)
         for row in record["items"]:
             item = QtWidgets.QListWidgetItem()
             item.setData(QtCore.Qt.ItemDataRole.UserRole, row)
@@ -108,6 +113,19 @@ class CatalogDialog(QtWidgets.QDialog):
         return bool(self.selected_plot_ids()) and self._items() == [
             {key: row[key] for key in ("plot_id", "name")} for row in self.record["items"]]
 
+    def _publish_selected(self) -> None:
+        from sciplot_core.plot_editor_paper import publish_catalogue_selection
+
+        if not self._saveable_selection():
+            return
+        try:
+            notice = publish_catalogue_selection(self, self.path, self.record, self.selected_plot_ids())
+        except (OSError, ValueError, RuntimeError, SubprocessError) as error:
+            self.feedback.setText(f"未出版所选图：{error}")
+            return
+        if notice:
+            self.feedback.setText(notice)
+
     def _fork_selected(self) -> None:
         from sciplot_core.plot_editor_fork import save_selected_project
 
@@ -126,11 +144,16 @@ class CatalogDialog(QtWidgets.QDialog):
     def _display(item: QtWidgets.QListWidgetItem, row: dict[str, Any]) -> None:
         item.setText(f'{row["name"] or row["label"]}   [{row["figure_id"]}]')
 
+    def _selection_actions(self) -> None:
+        allowed = self._saveable_selection()
+        self.fork.setEnabled(allowed)
+        self.publish.setEnabled(allowed)
+        self._style_selection()
+
     def _selected(self) -> None:
         selected = self.figures.selectedItems()
         one = len(selected) == 1
-        self.fork.setEnabled(self._saveable_selection())
-        self._style_selection()
+        self._selection_actions()
         self.name.setEnabled(one)
         with QtCore.QSignalBlocker(self.name):
             self.name.setText((selected[0].data(QtCore.Qt.ItemDataRole.UserRole)["name"] or "") if one else "")
@@ -143,8 +166,7 @@ class CatalogDialog(QtWidgets.QDialog):
             row["name"] = text.strip() or None
             item.setData(QtCore.Qt.ItemDataRole.UserRole, row)
             self._display(item, row)
-            self.fork.setEnabled(self._saveable_selection())
-            self._style_selection()
+            self._selection_actions()
 
     def _move(self, offset: int) -> None:
         selected = self.figures.selectedItems()
@@ -156,7 +178,7 @@ class CatalogDialog(QtWidgets.QDialog):
             item = self.figures.takeItem(current)
             self.figures.insertItem(target, item)
             self.figures.setCurrentItem(item)
-            self._style_selection()
+            self._selection_actions()
 
     def _rows(self) -> list[dict[str, Any]]:
         return [self.figures.item(i).data(QtCore.Qt.ItemDataRole.UserRole) for i in range(self.figures.count())]
@@ -185,7 +207,7 @@ def catalog_button(parent: QtWidgets.QWidget, path: Path, status: QtWidgets.QLab
         nonlocal pending
         project_id = available()
         if project_id is None:
-            status.setText("请先确认待处理的写入，或打开包含可编辑图的项目。")
+            status.setText("请先处理当前草稿或待确认的保存，再打开项目图目录。")
             return
         try:
             if pending is None:

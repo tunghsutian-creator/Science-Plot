@@ -80,7 +80,7 @@ class PlotEditor(QtWidgets.QMainWindow):
                 self.body_layout.addWidget(source_workbench_button(
                     self, plot, self.status, self._source_project, self._archive_saved, self._show_archive_unconfirmed))
                 self.body_layout.addWidget(catalog_button(
-                    self, plot, self.status, lambda: self.archive_project_id if self.archive_request is None else None,
+                    self, plot, self.status, self._source_project,
                     self.refresh_on_reopen, self._show_archive_unconfirmed))
             self._refresh(initial=True)
         except Exception:

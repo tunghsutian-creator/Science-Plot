@@ -75,6 +75,13 @@ def task_location(request: dict[str, Any], supplied: Path | None) -> Path:
     return root
 
 
+def archive_paper_checkpoint(request: dict[str, Any]) -> Path:
+    """Where the desktop keeps the same public paper receipt, outside the output."""
+    from platformdirs import user_state_path
+
+    return canonical_path(user_state_path("SciPlot") / "tasks" / ("paper-" + canonical_json_sha256(request)))
+
+
 def save_task(root: Path, state: dict[str, Any]) -> None:
     observe_phase(root, state)
     state["updated_at"] = datetime.now(timezone.utc).isoformat()
