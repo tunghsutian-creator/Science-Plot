@@ -123,3 +123,13 @@ updating the layout. Export verifies exact current figures and writes only a
 new PDF, never an existing PDF or the project file. The same requests are
 available through `sciplot_compose`. Cross-file and historical-revision
 references are not supported in this mode.
+
+For an embedded PNG, JPEG or single-image TIFF, use `{"op":"set_crop",
+"id":"photo","crop":[0.12,0.25,0.88,0.82]}` with the exact panel ID. The
+coordinates are left, top, right and bottom in the displayed orientation,
+from 0 to 1. Use `"crop":null` to show the whole image again. The crop is only
+a placement: the original bytes stay in the project and remain available to
+other pages. The PDF receipt records source SHA, the oriented pixel rectangle
+and its effective pixels per placed millimetre. That density is not a microscope
+calibration; inspect any original scale bar before delivery. Native scientific
+plots and embedded vector PDF diagrams cannot be cropped in this mode.

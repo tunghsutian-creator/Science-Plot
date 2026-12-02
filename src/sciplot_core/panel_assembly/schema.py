@@ -22,7 +22,8 @@ PAGE_NAME: dict[str, Any] = {"type": "string", "minLength": 1, "maxLength": 80, 
 ARCHIVE_PAGE_PREFIX = ".sciplot_assembly/pages/"
 ARCHIVE_LAYOUT_MEMBER = ".sciplot_assembly/layout.json"
 ARCHIVE_FIGURE_FIELDS = ("project_id", "plot_id", "revision", "scientific_hash", "presentation_hash")
-ASSET_MEDIA = ("application/pdf", "image/png", "image/jpeg", "image/tiff")
+RASTER_ASSET_MEDIA = ("image/png", "image/jpeg", "image/tiff")
+ASSET_MEDIA = ("application/pdf", *RASTER_ASSET_MEDIA)
 CITATION_DOI = {"type": "string", "maxLength": 255, "pattern": r"^10\.[0-9]{4,9}/[^\s]+$"}
 REVISION = {"type": "integer", "minimum": 0}
 
@@ -56,7 +57,7 @@ def source_schema(*, archive: bool = False, asset_import: bool = False) -> dict[
 
 def panel_schema(*, archive: bool = False, asset_import: bool = False) -> dict[str, Any]:
     return closed({"id": IDENTIFIER, "source": source_schema(archive=archive, asset_import=asset_import), "row": INDEX, "column": INDEX,
-        "row_span": COUNT, "column_span": COUNT, "label": LABEL, "crop": {"type": "null"} if archive else CROP})
+        "row_span": COUNT, "column_span": COUNT, "label": LABEL, "crop": CROP})
 
 
 def layout_schema() -> dict[str, Any]:
@@ -124,7 +125,7 @@ def operations_schema() -> dict[str, Any]:
 def archive_operations_schema() -> dict[str, Any]:
     schema = operations_schema()
     schema["maxItems"] = 128
-    reusable = {"move_panel", "remove_panel", "set_span", "set_label", "set_spacing", "set_grid", "set_page"}
+    reusable = {"move_panel", "remove_panel", "set_span", "set_label", "set_spacing", "set_grid", "set_page", "set_crop"}
     panels = {"id": IDENTIFIER, "row": INDEX, "column": INDEX,
               "row_span": COUNT, "column_span": COUNT, "label": LABEL}
     grid = layout_schema()["properties"]

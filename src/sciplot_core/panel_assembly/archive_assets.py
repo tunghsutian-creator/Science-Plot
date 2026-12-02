@@ -13,6 +13,7 @@ from typing import Any
 from sciplot_core.source_coverage.file_snapshots import stable_file_snapshot
 
 from .errors import AssemblyError
+from .schema import RASTER_ASSET_MEDIA
 
 ASSET_PREFIX = ".sciplot_assembly/assets/"
 MAX_ASSET_BYTES = 32 * 1024 * 1024
@@ -37,6 +38,11 @@ def image_media_type(image: Any) -> str:
     if media is None or getattr(image, "n_frames", 1) != 1:
         raise AssemblyError("assembly_image_unsupported", "Use a single PNG, JPEG, TIFF or one-page PDF diagram.")
     return media
+
+
+def supports_archive_asset_crop(source: dict[str, Any]) -> bool:
+    """Archive layout crops only a selected single raster asset, not native figures or vector diagrams."""
+    return source["kind"] == "archive_asset" and source["binding"]["media_type"] in RASTER_ASSET_MEDIA
 
 
 def require_display_pixels(image: Any) -> None:

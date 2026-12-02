@@ -12,6 +12,7 @@ from sciplot_core.plot_document.validation import validate_wire
 from sciplot_core.plot_layout import solve_layout
 from sciplot_core.rendering_contract import COMPOSITION_CONTRACT_ID, contract_binding, contract_value
 
+from .archive_assets import supports_archive_asset_crop
 from .errors import AssemblyError
 from .schema import ARCHIVE_FIGURE_FIELDS, document_schema, operations_schema
 
@@ -111,10 +112,13 @@ def validate_and_resolve(document: Any, *, archive: bool = False) -> tuple[dict[
             raise AssemblyError("assembly_label_unsupported", "Outer panel labels require printable single-line text.")
         crop = panel["crop"]
         if crop is not None:
-            if panel["source"]["kind"] != "image":
-                raise AssemblyError("assembly_crop_kind", "Only image panels support cropping.")
+            source = panel["source"]
+            if source["kind"] != "image" and not supports_archive_asset_crop(source):
+                raise AssemblyError("assembly_crop_kind", "Only image panels support cropping; saved assets must be raster images.",
+                                    issues=[{"code": "assembly_crop_kind", "panel_id": panel["id"]}])
             if crop[0] >= crop[2] or crop[1] >= crop[3]:
-                raise AssemblyError("assembly_crop_bounds", "Image crop bounds must enclose a positive rectangle.")
+                raise AssemblyError("assembly_crop_bounds", "Image crop bounds must enclose a positive rectangle.",
+                                    issues=[{"code": "assembly_crop_bounds", "panel_id": panel["id"]}])
     return result, _resolve(result)
 
 

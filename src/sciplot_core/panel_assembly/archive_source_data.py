@@ -186,8 +186,11 @@ def _page_rows(session: Any, document: dict[str, Any], page_id: str, selected: d
         rows: Iterable[dict[str, Any]]
         if source["kind"] == "archive_asset":
             doi = binding.get("citation_doi", "")
+            crop = panel["crop"]
             rows = ({"record": "external_asset", "source_sha256": binding["sha256"],
                      "quantity": binding["media_type"], "citation_doi": doi,
+                     **({"operation": json.dumps({"kind": "crop", "coordinate_space": "oriented_image_normalized",
+                                                 "bounds": crop})} if crop is not None else {}),
                      "notes": "Original measurements not recorded. " +
                      ("Citation supplied by user." if doi else "Citation not recorded.")},)
         else:

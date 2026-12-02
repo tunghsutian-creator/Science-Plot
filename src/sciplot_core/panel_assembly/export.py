@@ -173,6 +173,7 @@ def _place_image_bytes(page: Any, panel: dict[str, Any], raw: bytes, *, media_ty
     pymupdf: Any = import_module("pymupdf")
 
     crop = panel["crop"] or [0., 0., 1., 1.]
+    raster = {}
     if media_type == "application/pdf":
         with pymupdf.open(stream=raw, filetype="pdf") as diagram:
             if check_binding:
@@ -196,6 +197,7 @@ def _place_image_bytes(page: Any, panel: dict[str, Any], raw: bytes, *, media_ty
 
         with Image.open(io.BytesIO(raw)) as image:
             require_display_pixels(image)
+            original_size = list(image.size)
             oriented = ImageOps.exif_transpose(image)
             width, height = oriented.size
             if check_binding:
@@ -209,8 +211,11 @@ def _place_image_bytes(page: Any, panel: dict[str, Any], raw: bytes, *, media_ty
             cropped.save(stream, format="PNG")
             fitted = _fit(panel["content_mm"], *cropped.size)
             page.insert_image(_rect(fitted), stream=stream.getvalue(), keep_proportion=True)
+            raster = {"requested_crop_normalized": panel["crop"], "original_pixel_size": original_size,
+                      "oriented_pixel_size": [width, height], "crop_box_pixels": list(box),
+                      "effective_pixels_per_mm": [pixels / mm for pixels, mm in zip(cropped.size, fitted[2:], strict=True)]}
     return {"status": "passed", "authority": "image_bytes", "crop": crop, "placement_mm": fitted,
-            "source_sha256": source_sha256, "resampling_of_source": False}
+            "source_sha256": source_sha256, "resampling_of_source": False, **raster}
 
 
 def _place_scientific(page: Any, pdf_path: Path, content: list[float], cell: list[float]) -> dict[str, Any]:
