@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from typing import Any
-from uuid import uuid4
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 from sciplot_core.plot_document.errors import DocumentError
 from sciplot_core.plot_document.validation import validate_wire
@@ -14,13 +14,27 @@ from sciplot_core.rendering_contract import COMPOSITION_CONTRACT_ID, contract_bi
 from .errors import AssemblyError
 from .schema import ARCHIVE_FIGURE_FIELDS, document_schema, operations_schema
 
+if TYPE_CHECKING:
+    from .storage import _Snapshot
+
+
+class _AssemblySession:
+    """Keep exact save observations for the lifetime of an editing session."""
+
+    def __init__(self) -> None:
+        self.observations: dict[Path, _Snapshot] = {}
+
+    def __deepcopy__(self, _memo: dict[int, Any]) -> _AssemblySession:
+        # Copies share the latest observation, not the editable layout contents.
+        return self
+
 
 class _AssemblyDocument(dict[str, Any]):
     """JSON-compatible state with a private save session, retained by deepcopy."""
 
     def __init__(self, value: dict[str, Any]) -> None:
         super().__init__(value)
-        self._session_token = uuid4().hex
+        self._session = _AssemblySession()
 
 
 def _validate(value: Any, schema: dict[str, Any]) -> None:

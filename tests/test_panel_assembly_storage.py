@@ -2,8 +2,10 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
+from gc import collect
 import json
 import threading
+from weakref import ref
 
 import pytest
 
@@ -99,6 +101,33 @@ def test_deepcopy_and_validation_preserve_a_loaded_session_without_serializing_i
     assert load_document(target) == second
     assert set(json.loads(target.read_text())) == {"kind", "version", "revision", "layout", "panels"}
     assert json.loads(json.dumps(second)) == dict(second)
+
+
+def test_loaded_layout_observations_follow_the_living_edit_session(tmp_path):
+    target = tmp_path / "figure.json"
+    save_document(new_document(), target)
+    original = load_document(target)
+    unrelated = load_document(target)
+    session = ref(original._session)
+    assert unrelated._session is not session()
+
+    edited = changed(deepcopy(original))
+    assert edited._session is session()
+    del original
+    collect()
+    assert session() is not None
+    save_document(edited, target, expected_revision=0)
+
+    next_edit = changed(edited, 205)
+    save_document(next_edit, target, expected_revision=1)
+    assert load_document(target)["revision"] == 2
+    with pytest.raises(AssemblyError, match="reopen"):
+        save_document(changed(unrelated, 215), target, expected_revision=0)
+
+    del edited, next_edit
+    collect()
+    assert session() is None
+    assert unrelated._session.observations
 
 
 def test_new_document_history_keeps_its_session_across_save_undo_save_redo_save(tmp_path):

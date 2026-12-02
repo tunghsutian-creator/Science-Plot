@@ -7,11 +7,12 @@
   "collection_audit": {
     "version": 1,
     "static_review_complete": true,
-    "nodeid_count": 10614,
-    "nodeids_sha256": "d1594eebb8e01e49eda4e1640f77c136efa39247fcb73f454e7f2153b0d15ea6",
-    "test_sources_sha256": "750ed039bd2c81c08dbe76af99d2f4c89394d4fdc6476dd498df566685989d69",
+    "nodeid_count": 10615,
+    "nodeids_sha256": "24769b58ac9d399510cb9355eab6cd80a6967ce7978a1dc7d9f365899492c191",
+    "test_sources_sha256": "b56f26bfd04e21e7bb151f17b384694f35759b41b9cb14d9e0394f09be4bde7e",
     "test_source_count": 679,
     "candidate_nodeids": [
+      "tests/test_panel_assembly_storage.py::test_loaded_layout_observations_follow_the_living_edit_session",
       "tests/test_plot_template_native.py::test_legacy_paired_template_reauthored_as_managed_preserves_data_and_styles",
       "tests/test_plot_template_creation.py::test_public_explicit_legacy_creation_is_recovery_only",
       "tests/test_ai_transport_lifecycle.py::test_actual_wire_size_bounds_are_unchanged_and_cleanup_still_runs[event]",
@@ -5933,6 +5934,10 @@
       "tests/test_macos_distribution.py::test_build_refuses_metadata_version_mismatch_before_creating_app"
     ],
     "synthetic_candidates": [
+      {
+        "nodeid": "tests/test_panel_assembly_storage.py::test_loaded_layout_observations_follow_the_living_edit_session",
+        "reason": "An on-disk synthetic panel layout, copied in-memory edit session, exact revision saves and weak references verify observation lifetime and independent optimistic writers; no private data."
+      },
       {
         "nodeid": "tests/test_plot_template_native.py::test_legacy_paired_template_reauthored_as_managed_preserves_data_and_styles",
         "reason": "Real Managed renderer consumes a generated paired UV-vis CSV and explicitly reauthored bindings and styles. No original private science fixture or golden is read."
