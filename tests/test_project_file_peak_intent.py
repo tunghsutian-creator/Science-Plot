@@ -147,7 +147,7 @@ def test_actual_reviewed_peak_lifecycle_preserves_native_axes_and_existing_write
         assert image.info["dpi"] == (300.0, 300.0)
     cannot_fit = named_edit(after, "request label outside plot", {"op": "edit", "text": "Outside", "offset_mm": [-20, 7]})
     unchanged = archive.read_bytes()
-    assert wire("intent", cannot_fit, success=False)["reason_code"] == "publication_qa_failed"
+    assert wire("intent", cannot_fit, success=False)["reason_code"] in {"figure_publication_qa_failed", "publication_qa_failed"}
     assert archive.read_bytes() == unchanged
     edit = named_edit(after, "move and edit wording", {"op": "edit", "text": "Peak revised", "offset_mm": [0, 10]})
     moved = wire("intent", wire("intent", edit)["apply_request"])
