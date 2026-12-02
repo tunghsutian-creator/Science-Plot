@@ -589,6 +589,14 @@ def run_analysis_contract_probe(
     with tempfile.TemporaryDirectory(prefix="sciplot_analysis_contract_") as temp_dir:
         checks.extend(_optional_real_fixture_checks(repository, Path(temp_dir)))
 
+    # An absent optional fixture does not fail the fixture-free gate, but it
+    # did not validate scientific behavior and must not inflate its pass count.
+    not_run = [
+        item["id"] for item in checks
+        if isinstance(item["evidence"], dict)
+        and item["evidence"].get("status") == "not_present_optional"
+    ]
+    executed_count = len(checks) - len(not_run)
     failed = [item["id"] for item in checks if item["status"] != "passed"]
     payload = {
         "kind": "sciplot_analysis_contract_probe",
@@ -596,8 +604,10 @@ def run_analysis_contract_probe(
         "status": "passed" if not failed else "failed",
         "summary": {
             "check_count": len(checks),
-            "passed_count": len(checks) - len(failed),
+            "executed_count": executed_count,
+            "passed_count": executed_count - len(failed),
             "failed_ids": failed,
+            "not_run_optional_ids": not_run,
         },
         "checks": checks,
         "limitations": [
