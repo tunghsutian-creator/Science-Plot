@@ -10,7 +10,7 @@ from PyQt6 import QtCore, QtWidgets
 from sciplot_core.dma_temperature_contract import DMA_TEMPERATURE_RULE_ID
 from sciplot_core.plot_editor_source_cells import block_label, original_window_ranges, show_original_window
 from sciplot_core.plot_editor_source_review import (
-    SavePending, _RULES, append_original_figure, capture_originals, review_shared_source,
+    SavePending, _FTIR_CHOICES, _RULES, append_original_figure, capture_originals, review_shared_source,
 )
 from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.project_lifecycle.project_file_sources import inspect_project_file_sources
@@ -285,9 +285,9 @@ class SourceWorkbench(QtWidgets.QDialog):
 
     def _enable_selection(self) -> None:
         rule = self.rule.currentData()
-        self.spectrum.setEnabled(rule == "ftir_spectrum")
+        self.spectrum.setEnabled(rule in _FTIR_CHOICES)
         self.add.setEnabled(bool(self._selection_rows and rule
-            and (rule != "ftir_spectrum" or self.spectrum.currentData())
+            and (rule not in _FTIR_CHOICES or self.spectrum.currentData())
             and all(x.currentData() is not None and y.currentData() is not None and x.currentData() != y.currentData()
                     for _block, x, y in self._selection_rows)))
 

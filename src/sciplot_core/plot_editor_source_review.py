@@ -19,9 +19,13 @@ from sciplot_core.source_coverage.file_snapshots import stable_file_snapshot
 
 SavePending = Callable[[dict[str, Any]], None]
 
+_FTIR_STACK = "ftir_stacked_offset"
+_FTIR_CHOICES = ("ftir_spectrum", _FTIR_STACK)
+
 _RULES = {
     "dsc_curve": "DSC 温度 / 热流",
-    "ftir_spectrum": "FTIR 波数 / 光谱",
+    "ftir_spectrum": "FTIR 波数 / 光谱（原值叠画）",
+    _FTIR_STACK: "FTIR 波数 / 光谱（错位堆叠）",
     DMA_TEMPERATURE_RULE_ID: "DMA 实测温度 / 储能模量 E′",
 }
 
@@ -69,21 +73,25 @@ def science_roles(rule: str, spectrum: str) -> tuple[dict[str, str], dict[str, s
 def append_original_figure(parent: QtWidgets.QWidget, archive: Path, catalog: dict[str, Any], source: dict[str, Any],
                            rule: str, spectrum: str, blocks: list[dict[str, Any]],
                            pending: SavePending) -> tuple[dict[str, Any] | None, str]:
+    stacked = rule == _FTIR_STACK
     x, y = science_roles(rule, spectrum)
     request = {"mode": "plan", "expected_project_id": catalog["project_id"], "idempotency_key": uuid4().hex,
-               "rule_id": rule, "archived_source": {key: source[key] for key in ("source_id", "sha256")},
-               "blocks": blocks, "x": x, "y": y}
+               "rule_id": "ftir_spectrum" if stacked else rule,
+               "archived_source": {key: source[key] for key in ("source_id", "sha256")},
+               "blocks": blocks, "x": x, "y": y, **({"curve_display": "stacked_offset"} if stacked else {})}
     options = {"expected_generation": catalog["generation"], "capabilities": COMPATIBILITY_CAPABILITIES}
     result = project_file_append_xy(archive, request, **options)
     if result["status"] != "needs_review":
         raise ValueError("未能取得明确的原始数据选区，未保存图。")
     lines = [f"{_RULES[rule]} · {source['file_name']} · 原件 SHA-256：{source['sha256']}",
-             f"X：{x['quantity']} · Y：{y['quantity']}" + (" · X 从高到低" if rule == "ftir_spectrum" else ""),
+             f"X：{x['quantity']} · Y：{y['quantity']}" + (" · X 从高到低" if rule in _FTIR_CHOICES else ""),
              "仅使用列出的数据块；以下数字是从 0 开始的原始行、列坐标。"]
+    if stacked:
+        lines.append("错位只改变图上的纵向位置。原始响应及单位不变，缺测处不连线。")
     for block in result["blocks"]:
         rows = f"[{block['data_start_row']}, {block['data_end_row']})"
         lines.append(f"{block['sample']} · {block['table_id']} / {block['block_id']} · 行 {rows}")
-        if rule == DMA_TEMPERATURE_RULE_ID:
+        if rule == DMA_TEMPERATURE_RULE_ID or stacked:
             lines.append(f"  有效测点 {block['finite_pair_count']} · 缺测 {block['missing_pair_count']}")
         for axis, coordinate in block["coordinates"].items():
             source_unit, unit = coordinate["source_unit"], coordinate["unit"]
