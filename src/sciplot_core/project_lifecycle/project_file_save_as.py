@@ -4,36 +4,32 @@ from collections import defaultdict
 import json
 from pathlib import Path
 import re
-from tempfile import TemporaryDirectory
 from typing import Any
 
 from sciplot_core.foundation.research_destination import require_data_destination
 from sciplot_core.panel_assembly.archive import read_selected_page
 from sciplot_core.panel_assembly.archive_assets import asset_issues
-from sciplot_core.panel_assembly.archive_pages import decode_page, encode_page, page_member, page_members
+from sciplot_core.panel_assembly.archive_pages import decode_page, page_member, page_members
 from sciplot_core.panel_assembly.document import archive_figure_binding
-from sciplot_core.plot_backends.figure_plan import capability_profile
 from sciplot_core.plot_document.schema import DIGEST, closed, project_file_revision_schema
 from sciplot_core.plot_document.validation import validate_wire
 from sciplot_core.plot_engine.content_store import capture_document_content
-from sciplot_core.project_commands import PreparedMutation, ProjectCommand, ProjectCommands
-from sciplot_core.project_store.repository import FileProjectStore
-from sciplot_core.project_store.save_as_sources import FILE_SAVE_AS_ADAPTER, bind_staged_source_copies
 
 from .attached_repository import AttachedProjectRepository
-from .attachment_index import Attachment, INDEX, OWNER, encode, owner_marker, read_index, register_entry
+from .attachment_index import Attachment, INDEX, OWNER, read_index
 from .context import digest, repository_scope
 from .contracts import RevisionToken
 from .errors import EngineError
 from .head_observation import observe_plot_head
-from .project_file import ProjectFileSaveUnconfirmed, ProjectFileSession, _path, create_project_file
+from .project_file import ProjectFileSession, _path
 from .project_file_page_fork import page_fork_disclosure, page_fork_selection_schema
+from .project_file_save_as_publication import _install_fork
 from .project_file_summary import project_file_read_session
 from .project_file_fork_members import (
     _copy_sources, _require_forkable_document, _require_forkable_entry, _require_terminal_member, _unsupported,
 )
 from .project_file_edit_evidence import _RecordedEdit, _recorded_before_edit, _recorded_edit, archive_inventory_recognized
-from .save_as import _Captured, prepare_forked_member
+from .save_as import _Captured
 
 _TERMINAL = {"complete", "rejected"}
 _BUILTIN_CACHE = re.compile(r"transform-cache/([a-f0-9]{64})\.(result|started)\.json")
@@ -211,7 +207,7 @@ def _originals_for_members(old: dict[str, Any], members: list[tuple[dict[str, An
 def _publish_fork(source: ProjectFileSession, path: Path, *, revisions: list[RevisionToken] | None = None,
                   approve_plan: str | None = None) -> dict[str, Any]:
     old = source.store.snapshot()
-    selected_sources = None
+    selected_sources, originals = None, None
     if revisions is None:
         commands = source.store.commands()
         layouts, assets = _read_layouts(source, old)
@@ -246,80 +242,8 @@ def _publish_fork(source: ProjectFileSession, path: Path, *, revisions: list[Rev
         if approve_plan != plan_id:
             raise EngineError("project_file_save_as_approval_changed",
                               "Review a new disclosure for this exact source generation, selection and destination.")
-    with TemporaryDirectory(prefix="sciplot-file-save-as-") as staging:
-        store = FileProjectStore(Path(staging).resolve())
-        fresh = store.snapshot(import_legacy=True)
-        sources, by_alias = _copy_sources(source, old, fresh["project_id"], selected=selected_sources)
-        index = read_index(store, fresh)
-        writes: dict[str, bytes | None] = {}
-        figures = []
-        bindings = {}
-        capabilities = capability_profile()
-        for order, (entry, captured) in enumerate(members):
-            selected = {}
-            for declared in captured.document["scientific"]["data_sources"]:
-                item = by_alias.get((declared["path"], declared["sha256"], declared["source_id"]))
-                if item is None:
-                    raise _unsupported("A current figure refers to a source version that is not sealed in the archive.")
-                selected[item.source_id, item.version] = item
-            # The logical name selects this figure inside a project. Plot handles
-            # identify a revision lineage and must not select anything in the fork.
-            figure_id = entry["figure_id"]
-            attachment, document, files = prepare_forked_member(
-                store, fresh, "copy:" + entry["id"], captured, tuple(selected.values()), capabilities=capabilities,
-                figure_id=figure_id if figure_id != entry["plot_id"] and not figure_id.startswith("plot:") else None,
-            )
-            for field in ("catalog_name", "catalog_order"):
-                if field in entry:
-                    attachment.entry[field] = entry[field]
-            if revisions is not None:
-                attachment.entry["catalog_order"] = order
-            register_entry(index, attachment)
-            if set(files) & writes.keys():
-                raise _unsupported("Two figures would occupy the same saved resource.")
-            writes.update(files)
-            writes[attachment.logical(attachment.root / OWNER)] = owner_marker(attachment, fresh["project_id"])
-            bindings[entry["plot_id"]] = archive_figure_binding(fresh["project_id"], document)
-            figures.append({
-                "original": {"figure_id": entry["figure_id"], "plot_id": entry["plot_id"],
-                             "revision": captured.revision.revision},
-                "figure_id": attachment.entry["figure_id"], "plot_id": document["plot_id"], "revision": 0,
-                "open_arguments": {"target": str(path), "figure_id": document["plot_id"], "description": {"scope": "summary"}},
-            })
-        writes[INDEX] = encode(index)
-        for page_id, (name, layout) in layouts.items():
-            layout["revision"] = 0
-            for panel in layout["panels"]:
-                source_ref = panel["source"]
-                if source_ref["kind"] == "archive_figure":
-                    source_ref["binding"] = bindings[source_ref["binding"]["plot_id"]]
-            writes[page_member(page_id)] = encode_page(page_id, name, layout)
-        writes.update(assets)
-        mutation = PreparedMutation.from_values(writes, {"figures": figures}, prepared_sources=sources)
-        command = ProjectCommand.create("semantic_record", "project-file-save-as", project_id=fresh["project_id"],
-            expected_generation=fresh["generation"], read_set=dict.fromkeys(writes), write_set=sorted(writes),
-            request={"adapter": FILE_SAVE_AS_ADAPTER, "prepared_digest": mutation.prepared_digest,
-                     "save_as": {"destination": str(store.root)}})
-        app = ProjectCommands(store)
-        draft = app.stage_prepared(command, mutation)
-        bind_staged_source_copies(store, command)
-        published = app.decide(command, decision_id=draft["decision_id"], accept=True)
-        if published["phase"] != "complete":
-            raise EngineError("project_file_save_as_incomplete", "The private copy did not publish a complete generation.")
-        if revisions is not None and not source.matches_path(source.path):
-            raise EngineError("project_file_save_as_stale", "The original changed while copying; no destination was saved.")
-        try:
-            saved = create_project_file(path, store, expected_generation=published["generation"])
-        except ProjectFileSaveUnconfirmed as exc:
-            raise EngineError("project_file_save_as_unconfirmed",
-                              "The destination may exist, but Save As was not confirmed. Inspect it before retrying.",
-                              action="inspect_project_file", project_file=str(path)) from exc
-        except FileExistsError as exc:
-            raise EngineError("project_file_destination_exists", "Save As never replaces an existing destination.") from exc
-    return {"kind": "sciplot_project_file_save_as", "version": 1, "status": "saved",
-            "project_file": str(path), "project_id": saved.project_id, "generation": saved.generation,
-            "figures": figures, "history_copied": False,
-            **({"selection_only": True, "copied_originals": originals} if revisions is not None else {})}
+    return _install_fork(source, path, old, layouts, assets, members,
+                         selected_sources=selected_sources, originals=originals)
 
 
 def save_project_file_as(source: Path, destination: Path, *, expected_project_id: str,
@@ -352,7 +276,6 @@ def save_project_file_as(source: Path, destination: Path, *, expected_project_id
 def _selected_page_copy(source: Path, path: Path, project_id: str, generation: str, selection: dict[str, Any],
                         approve_plan: str | None) -> dict[str, Any]:
     from .project_file_fork_members import capture_page_fork_members
-    from .project_file_save_as_publication import _install_fork
 
     request = {"project_file": str(source), "expected_project_id": project_id,
                "expected_generation": generation, **selection["page"]}

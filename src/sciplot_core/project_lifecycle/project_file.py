@@ -8,7 +8,7 @@ replicas or an outside process racing the final check and rename.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, ExitStack, closing, contextmanager
 from dataclasses import dataclass
 import fcntl
@@ -255,11 +255,14 @@ def _publish(path: Path, stage: Path, candidate: _Candidate, baseline: _FileVers
         return _FileVersion(info, candidate.version.sha256)
 
 
-def create_project_file(path: Path, store: FileProjectStore, *, expected_generation: str) -> ProjectFileSave:
+def create_project_file(path: Path, store: FileProjectStore, *, expected_generation: str,
+                        before_publish: Callable[[], None] | None = None) -> ProjectFileSave:
     """Publish a new archive without replacing a file already at the target."""
     target = _path(path)
     require_data_destination(target)
     with _candidate(store, target, expected_generation) as (stage, candidate):
+        if before_publish is not None:
+            before_publish()
         _publish(target, stage, candidate, None)
         return candidate.receipt
 
