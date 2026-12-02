@@ -10025,7 +10025,9 @@
         "tests/test_scalar_figure_core.py::test_scalar_projection_seals_only_one_labeled_grid_without_changing_measurements",
         "tests/test_bound_heatmap_archive.py::test_heatmap_request_and_planner_keep_bound_originals_and_explicit_color_contract",
         "tests/test_scalar_figure_core.py::test_scalar_witness_cannot_be_resealed_with_changed_zero_sign",
-        "tests/test_categorical_values_archive.py::test_given_values_archive_plans_once_from_the_managed_original_binding"
+        "tests/test_categorical_values_archive.py::test_given_values_archive_plans_once_from_the_managed_original_binding",
+        "tests/test_changed_verification.py::test_integration_gaps_route_to_precise_behavior_without_admitting_unknowns",
+        "tests/test_input_scope.py::test_compact_manifest_preserves_scope_selection_and_rejects_ambiguous_nodes"
       ],
       "comprehensive": [
         "tests/test_annotation_operations_native.py::test_initial_crop_can_be_reviewed_and_exported_without_regeneration",
