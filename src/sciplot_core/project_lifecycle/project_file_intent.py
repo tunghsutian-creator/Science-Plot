@@ -1,6 +1,6 @@
 """Publish one supported typed edit back to its explicit standalone project file."""
 
-from contextlib import AbstractContextManager, ExitStack, nullcontext
+from contextlib import AbstractContextManager, ExitStack, closing, nullcontext
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -9,6 +9,7 @@ from sciplot_core.foundation.writer_lease import WriterLeaseBusy, WriterLeaseCha
 from sciplot_core.plot_document import DocumentError
 from sciplot_core.plot_document.ftir_stack import ftir_stack_layers
 from sciplot_core.plot_engine.contracts import archive_intent_lookup_request, validate_resume
+from sciplot_core.plot_engine.legend_intent import LEGEND_PROPERTIES, ordinary_line_view
 from sciplot_core.plot_engine.peak_intent import PEAK_EDIT
 from sciplot_core.plot_engine.scalar_color import SCALAR_COLOR_RANGE
 from sciplot_core.plot_engine.typed_intent import LINE_STYLE_PROPERTIES, SCALE_DOMAIN, compile_intent, intent_edits, validate_intent
@@ -126,9 +127,27 @@ def _typed_review_scope(session: ProjectFileSession, request: dict[str, Any]) ->
         key: value for key, value in request.items() if key not in {"review", "plan_id"}})
 
 
+_LEGIBILITY_PROPERTIES = frozenset({"series.display_label", "series.visible", *LEGEND_PROPERTIES})
+
+
+def _legibility_review(document: dict[str, Any], request: dict[str, Any]) -> bool:
+    return (_LEGIBILITY_PROPERTIES.intersection(edit["property"] for edit in intent_edits(request))
+            and ordinary_line_view(document, figure_spec(document)) is not None) or False
+
+
+def _appearance(document: dict[str, Any]) -> dict[str, Any]:
+    spec = figure_spec(document)
+    view, = spec["views"]
+    scales = {scale["id"]: scale for scale in spec["scales"]}
+    return {"layers": [{"layer_id": layer["id"], "label": layer["label"], "visible": layer.get("visible", True)}
+                       for layer in view["layers"]],
+            "axes": {scales[axis["scale_id"]]["dimension"]: {"domain": scales[axis["scale_id"]]["domain"], "ticks": axis["ticks"]}
+                     for axis in view["axes"]}}
+
+
 def _typed_native_preview(service: "ProjectApplication", owner: AttachedProjectRepository,
                           session: ProjectFileSession, before: dict[str, Any], patch: Any, *,
-                          viewport: bool, apply: dict[str, Any]) -> dict[str, Any]:
+                          viewport: bool, legibility: bool, apply: dict[str, Any]) -> dict[str, Any]:
     from sciplot_core.plot_document import seal_document
     from sciplot_core.plot_engine.current import require_current
     from sciplot_core.plot_engine.current_unit_admission import prepare_current_update
@@ -144,8 +163,14 @@ def _typed_native_preview(service: "ProjectApplication", owner: AttachedProjectR
         require_current(service.backend, load_head(root)["binding"])
         candidate = seal_document({**candidate, "revision": before["revision"] + 1})
         ir = resolved_ir(root, candidate)
-    with stage_native_review() as stage:
-        native = review_native_candidate(ir, directory=stage)
+        before_ir = resolved_ir(root, before) if legibility else None
+    from sciplot_core.plot_backends.managed import ManagedVeuszCompiler
+
+    with stage_native_review() as stage, closing(ManagedVeuszCompiler()) as renderer:
+        prior = review_native_candidate(before_ir, compiler=renderer) if before_ir is not None else None
+        native = review_native_candidate(ir, compiler=renderer, directory=stage)
+        if prior is not None and prior["review"]["compiler_identity"] != native["review"]["compiler_identity"]:
+            raise EngineError("project_file_native_review_changed", "The native renderer changed during review.")
         if not session.matches_path(session.path, exact=True):
             raise EngineError("project_file_save_conflict", "The project changed during native review. Reopen the current figure.")
         proof = {**native["review"], "presentation_hash": candidate["presentation_hash"]}
@@ -153,7 +178,10 @@ def _typed_native_preview(service: "ProjectApplication", owner: AttachedProjectR
                                              "review": proof, "patch_digest": patch.digest,
                                              "assets": native["assets"]})
     details: dict[str, Any] = ({"clipped_geometry": [warning for warning in ir["layout_qa"]["soft"]
-                                    if warning["code"] == "geometry_outside_current_domain"]} if viewport else {})
+                                    if warning["code"] == "geometry_outside_current_domain"]} if (viewport or legibility) else {})
+    if prior is not None:
+        details.update(before_preview=prior["preview"], appearance={"before": _appearance(before),
+                                                                   "after": _appearance(candidate)})
     if apply.get("property") == SCALAR_COLOR_RANGE:
         grid = ir["scalar_grids"][apply["target_id"]]
         details["colorbar"] = {"label": grid["z_label"], "unit": grid["z_unit"], "range": grid["color_range"]}
@@ -216,9 +244,13 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
         _require_project(session, expected_project_id)
         owner, before = saved_project_file_figure(session, request["plot_id"], exact_plot_id=True)
         stack_style = possible_stack_style and bool(ftir_stack_layers(before, figure_spec(before)))
-        reviewed = viewport or peak or stack_style or scalar_color
+        legibility = _legibility_review(before, request)
+        reviewed = viewport or peak or stack_style or scalar_color or legibility
         intent_options = {"reviewed_ftir_stack": True} if stack_style else {"reviewed_scalar_color": True} if scalar_color else {}
-        _require_review_request(addressed_request, peak=peak, reviewed=reviewed)
+        if legibility:
+            intent_options["reviewed_ordinary_appearance"] = True
+        if not legibility:
+            _require_review_request(addressed_request, peak=peak, reviewed=reviewed)
         locator = {"project_file": str(session.path), "project_id": session.project_id,
                    "plot_id": before["plot_id"], "idempotency_key": request["idempotency_key"]}
         if request["mode"] == "apply":
@@ -235,6 +267,9 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
                                   action="inspect_project_file") from exc
             if published is not None:
                 return _receipt("already_saved", locator, published, current_revision=before["revision"], saved=True)
+
+        if legibility:
+            _require_review_request(addressed_request, peak=peak, reviewed=reviewed)
 
         current_revision = RevisionToken.of(before)
         if expected_revision is not None and current_revision != expected_revision:
@@ -255,7 +290,7 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
                 apply["expected_generation"] = session.opened_generation
                 review = (peak_preview(service, session, owner, before, request, patch)
                           if peak else _typed_native_preview(service, owner, session, before, patch,
-                                                             viewport=viewport, apply=apply))
+                                                             viewport=viewport, legibility=legibility, apply=apply))
                 if peak and not session.matches_path(path):
                     raise EngineError("project_file_save_conflict", "The project changed during native review. Reopen the current figure.")
                 plan.update(review)

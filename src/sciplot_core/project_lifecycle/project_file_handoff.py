@@ -13,6 +13,7 @@ from sciplot_core.plot_document.schema import figure_handoff_schema
 from sciplot_core.plot_document.validation import validate_wire
 from sciplot_core.plot_engine.cache_identity import build_key
 from sciplot_core.plot_engine.export_status import export_cache_record, sealed_publication
+from sciplot_core.plot_ir.figure_document import figure_spec
 from sciplot_core.project_store.io import STORE
 from sciplot_core.project_store.runtime import project_runtime
 
@@ -65,6 +66,14 @@ def _has_deferred_export(owner: AttachedProjectRepository, root: Path) -> bool:
             if prior["binding"].get("ir_hash") == fallback_ir:
                 return (sealed_publication(root, prior) or {}).get("ready_to_use") is True
         return False
+
+
+def _hidden_source_layers(document: dict[str, Any]) -> list[dict[str, str]]:
+    """Identify the selected revision's hidden measurements, never their data."""
+    if document["scientific"]["provenance"]["managed"].get("rule_id") != "ordinary_xy":
+        return []
+    return [{"layer_id": layer["id"], "label": layer["label"]} for view in figure_spec(document)["views"]
+            for layer in view["layers"] if layer["role"] == "measurement" and layer.get("visible") is False]
 
 
 def _export_formats(service: "ManagedPlotApplication", owner: AttachedProjectRepository, root: Path,
@@ -240,7 +249,9 @@ def _project_file_handoff(service: "ManagedPlotApplication", path: Path, request
         except (OSError, RuntimeError, ValueError, KeyError, TypeError) as exc:
             raise EngineError("figure_handoff_publication_unready", "The saved figure has no verifiable selected publication.",
                               action="inspect_project_file_handoff", **locator) from exc
+        hidden = _hidden_source_layers(document) if source_data_requested else []
         return {**result, **locator, "plot": str(session.path),
+                **({"omitted_hidden_layers": hidden} if hidden else {}),
                 **({"saved_revision": True, "current_revision": current_revision,
                     "revision_token": expected_revision.to_payload()} if archived and expected_revision is not None else {}),
                 **{key: document[key] for key in ("scientific_hash", "presentation_hash")}}
