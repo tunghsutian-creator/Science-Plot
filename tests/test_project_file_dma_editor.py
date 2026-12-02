@@ -18,9 +18,8 @@ def dma_original(path: Path) -> None:
     book = Workbook()
     sheet = book.active
     sheet.title = "Actual measured temperature"
-    sheet.append(["Temperature", "Storage Modulus", "Temperature", "Storage Modulus"])
+    sheet.append(["Temperature", "00 Storage Modulus", "Temperature", "0 Storage Modulus"])
     sheet.append(["K", "kPa", "°C", "GPa"])
-    sheet.append(["00", "00", "0", "0"])
     for index in range(13):
         elapsed = (index - (index == 5)) * 5
         y = 0. if index == 0 else -3.611 if index == 11 else 1000. * math.exp(-elapsed / 12.)
@@ -97,7 +96,7 @@ def test_native_dma_workbench_approves_exact_pairs_then_daily_and_cli_observe_of
         assert all(mark in text for mark in ("DMA 实测温度", "列 0", "列 1", "列 2", "列 3", "kPa", "GPa", "MPa",
                                             "有效测点 12 · 缺测 1", "有效测点 13 · 缺测 0", source_sha)), text
         assert "UNSELECTED_DMA_PRIVATE" not in text and archive.read_bytes() == pristine
-        assert "[3, 16)" in text and "00" in text
+        assert "[2, 15)" in text and "00" in text
         controls = dialog.findChild(QtWidgets.QDialogButtonBox)
         option = QtWidgets.QDialogButtonBox.StandardButton
         click(controls.button(option.Save if yes else option.Cancel))
@@ -109,7 +108,7 @@ def test_native_dma_workbench_approves_exact_pairs_then_daily_and_cli_observe_of
         selected.update(source_id=work.sources.currentData()["source_id"], sha256=source_sha)
         work.sheets.setCurrentIndex(next(i for i in range(1, work.sheets.count())
                                          if work.sheets.itemData(i)["sheet"] == "Actual measured temperature"))
-        work.windows_input.setText("0:7,13:16")
+        work.windows_input.setText("0:7,13:15")
         click(work.read)
         assert work.windows_box.count() == 2 and work.blocks.count() >= 1
         work.tabs.setCurrentIndex(1)
@@ -171,7 +170,7 @@ def test_native_dma_workbench_approves_exact_pairs_then_daily_and_cli_observe_of
     points = trace["points"]
     assert len(points) == 13
     assert points[0]["mapped"] == {"x": 0., "y": 0.}
-    assert points[4]["original"]["y"]["row_index"] == 7 and points[4]["mapped"]["y"] is None
+    assert points[4]["original"]["y"]["row_index"] == 6 and points[4]["mapped"]["y"] is None
     assert points[4]["missing_coordinates"] == ["y"]
     assert points[11]["mapped"]["y"] == pytest.approx(-.003611)
     assert points[4]["mapped"]["x"] == points[5]["mapped"]["x"]
