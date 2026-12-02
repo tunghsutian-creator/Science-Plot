@@ -1067,3 +1067,59 @@ def test_studio_package_requires_decoded_exports_bound_to_the_selected_outcome(t
     assert gate["valid"] and not gate["complete"]
     assert gate["reason"] == "resolved_figure_plan_export_evidence_mismatch"
     assert not build_output_package_contract(output, manifest=manifest)["complete"]
+
+
+def test_generated_workflow_artifact_names_must_pair_and_belong_to_the_selected_figure(tmp_path):
+    import shutil
+    from sciplot_core.workflow import run_request
+    from sciplot_core.study_model import attach_run_artifacts_to_study_model
+
+    source = tmp_path / "original-dsc.csv"
+    source.write_text("Temperature,Heat flow\n°C,W/g\nOne,One\n20,0.2\n21,0.1\n22,0.0\n", encoding="utf-8")
+    request = tmp_path / "request.json"
+    output = tmp_path / "output"
+    request.write_text(json.dumps({"recipe": "auto", "input": str(source), "output": str(output),
+                                   "rule_id": "dsc_curve", "exports": ["pdf", "tiff_300"]}), encoding="utf-8")
+    original = source.read_bytes()
+    good_manifest = run_request(request)
+    good_payload = good_manifest["resolved_figure_plan"]
+    good = ResolvedFigurePlan.from_payload(good_payload)
+    assert good.complete and figure_plan_manifest_gate(good_manifest)["complete"]
+    task, = good.tasks
+    outcome, = good.outcomes
+    by_ext = {Path(path).suffix: Path(path) for path in outcome.artifacts}
+    pdf, tiff = by_ext[".pdf"], by_ext[".tiff"]
+    assert pdf.read_bytes().startswith(b"%PDF-")
+    assert tiff.read_bytes()[:4] in (b"II*\x00", b"MM\x00*")
+    wrong_pdf = pdf.with_name("other_figure.pdf")
+    wrong_tiff = tiff.with_name("other_figure_300dpi.tiff")
+    for old, new in [(pdf, wrong_pdf), (tiff, wrong_tiff)]:
+        shutil.copyfile(old, new)
+
+    other_run = tmp_path / "other_run"
+    other_run.mkdir()
+    other_run_tiff = other_run / tiff.name
+    shutil.copyfile(tiff, other_run_tiff)
+
+    for pdf_candidate, tiff_candidate in ((pdf, wrong_tiff), (wrong_pdf, wrong_tiff), (pdf, other_run_tiff)):
+        candidate_paths = tuple(map(str, (by_ext[".vsz"], pdf_candidate, tiff_candidate)))
+        implicit = {"outputs": list(candidate_paths[1:]), "veusz_documents": [candidate_paths[0]]}
+        completed = finalize_figure_plan_result(good, implicit)
+        assert completed is not None and not completed.complete
+        assert completed.outcomes[0].status == "unavailable"
+        # Explicit renderer claims do not override the same ready predicate.
+        reported = merge_figure_outcomes(good, (
+            FigureOutcome(task.figure_id, status="ready", artifacts=candidate_paths),
+        ))
+        assert not reported.complete
+        payload = reported.to_payload()
+        result = {"resolved_figure_plan": payload}
+        study = attach_run_artifacts_to_study_model(
+            good_manifest["study_model"], output_dir=output, figures=list(candidate_paths[1:]),
+            resolved_figure_plan=payload,
+        )
+        assert all(entry["status"] != "rendered" for entry in study["figure_queue"] if entry["id"] == task.figure_id)
+        gate = figure_plan_manifest_gate({"resolved_figure_plan": payload, "result": result, "study_model": study})
+        assert gate is not None and gate["valid"] and not gate["complete"]
+        assert gate["ready_figure_ids"] == [] and gate["incomplete_figure_ids"] == [task.figure_id]
+    assert source.read_bytes() == original

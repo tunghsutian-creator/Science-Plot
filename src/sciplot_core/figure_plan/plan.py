@@ -116,12 +116,26 @@ class ResolvedFigurePlan:
     def selected_figure_ids(self) -> tuple[str, ...]:
         return tuple(task.figure_id for task in self.tasks)
 
+    def accepts_rendered_stem(self, task: FigureTask, stem: str) -> bool:
+        return stem in task.artifact_stems or (
+            stem == "document" and task.figure_id == self.primary_figure_id
+        )
+
+    def outcome_ready(self, task: FigureTask, outcome: FigureOutcome) -> bool:
+        """Check the standard delivery pair against the selected task identity."""
+        if outcome.figure_id != task.figure_id or outcome.status != "ready":
+            return False
+        stem = outcome.delivery_pair_stem
+        return stem is not None and self.accepts_rendered_stem(task, stem)
+
+    @property
+    def ready_figure_ids(self) -> tuple[str, ...]:
+        return tuple(task.figure_id for task, outcome in zip(self.tasks, self.outcomes, strict=True)
+                     if self.outcome_ready(task, outcome))
+
     @property
     def complete(self) -> bool:
-        return all(
-            outcome.status == "ready" and outcome.delivery_artifacts_complete
-            for outcome in self.outcomes
-        )
+        return len(self.ready_figure_ids) == len(self.tasks)
 
     @property
     def status(self) -> ResolvedFigurePlanStatus:
