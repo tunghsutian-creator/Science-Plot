@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from PyQt6 import QtCore, QtGui, QtWidgets
 
-from sciplot_core.plot_editor_dialogs import archive_review_image
+from sciplot_core.plot_editor_dialogs import NativePairReview, archive_review_image
 from sciplot_core.plot_editor_presentation import EDIT_LABELS, edit_value_text
 from sciplot_core.project_lifecycle.contracts import RevisionToken
 from sciplot_core.project_lifecycle.errors import EngineError
@@ -42,57 +42,15 @@ def catalogue_cohort_request(path: Path, record: dict[str, Any], donor: str, plo
                             for plot_id in plots]}
 
 
-class CohortReview(QtWidgets.QDialog):
-    """Native before/after panes for one frozen plan; not a writer."""
+class CohortReview(NativePairReview):
+    """Review only the matched style edits in the selected figures."""
 
     def __init__(self, parent: QtWidgets.QWidget, plan: dict[str, Any], labels: dict[str, str],
                  previews: dict[str, tuple[QtGui.QPixmap, QtGui.QPixmap]]) -> None:
-        super().__init__(parent)
-        self.setWindowTitle("核对所选图的样式")
-        self.resize(980, 640)
-        self._plan, self._labels, self._previews = plan, labels, previews
-        self._reviewed: set[str] = set()
-        self._changed = {row["plot_id"] for row in plan["targets"] if row["changes"]}
-        layout = QtWidgets.QVBoxLayout(self)
-        self.choices = QtWidgets.QComboBox()
-        self.choices.setAccessibleName("选择要核对的图")
-        layout.addWidget(self.choices)
-        self.detail = QtWidgets.QPlainTextEdit()
-        self.detail.setAccessibleName("样品匹配、样式变化与版面影响")
-        self.detail.setReadOnly(True)
-        self.detail.setMaximumHeight(170)
-        layout.addWidget(self.detail)
-        images = QtWidgets.QHBoxLayout()
-        self.before = self._image_pane(images, "保存前")
-        self.after = self._image_pane(images, "应用样式后")
-        layout.addLayout(images, 1)
-        self.feedback = QtWidgets.QLabel()
-        self.feedback.setTextFormat(QtCore.Qt.TextFormat.PlainText)
-        self.feedback.setWordWrap(True)
-        layout.addWidget(self.feedback)
-        self.buttons = QtWidgets.QDialogButtonBox(
-            QtWidgets.QDialogButtonBox.StandardButton.Save | QtWidgets.QDialogButtonBox.StandardButton.Cancel)
-        self.save = self.buttons.button(QtWidgets.QDialogButtonBox.StandardButton.Save)
-        self.save.setText("一次保存整组")
-        self.save.setEnabled(False)
-        self.buttons.accepted.connect(self.accept)
-        self.buttons.rejected.connect(self.reject)
-        layout.addWidget(self.buttons)
-        for row in plan["targets"]:
-            plot_id = row["plot_id"]
-            self.choices.addItem(labels[plot_id], row)
-        self.choices.currentIndexChanged.connect(self.load_preview)
-
-    @staticmethod
-    def _image_pane(layout: QtWidgets.QHBoxLayout, caption: str) -> QtWidgets.QLabel:
-        pane = QtWidgets.QVBoxLayout()
-        pane.addWidget(QtWidgets.QLabel(caption))
-        image = QtWidgets.QLabel()
-        image.setAccessibleName(caption)
-        image.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
-        pane.addWidget(image, 1)
-        layout.addLayout(pane, 1)
-        return image
+        self._plan, self._labels = plan, labels
+        super().__init__(parent, "核对所选图的样式", plan["targets"], labels, previews, self._detail,
+                         after_caption="应用样式后", detail_name="样品匹配、样式变化与版面影响",
+                         ready="全部已核对。保存只改变所选图的这些样式，不改原始数据或版面绑定。")
 
     def _detail(self, row: dict[str, Any]) -> str:
         old, new = (row[key]["revision"] for key in ("old_revision", "new_revision"))
@@ -114,23 +72,6 @@ class CohortReview(QtWidgets.QDialog):
         lines.extend(f"版面 {page['page_id']} / {page['panel_id']} 保持绑定原修订 r{page['revision']}，不会自动更新。"
                      for page in self._plan["page_bindings"] if page["plot_id"] == row["plot_id"])
         return "\n".join(lines)
-
-    def load_preview(self) -> None:
-        row = self.choices.currentData()
-        plot_id = row["plot_id"]
-        self.detail.setPlainText(self._detail(row))
-        self.before.clear()
-        self.after.clear()
-        self.feedback.setText("")
-        if plot_id in self._changed:
-            for pane, image in zip((self.before, self.after), self._previews[plot_id], strict=True):
-                pane.setPixmap(image)
-            self._reviewed.add(plot_id)
-        remaining = len(self._changed - self._reviewed)
-        self.save.setEnabled(remaining == 0)
-        self.feedback.setText(f"还需核对 {remaining} 张变化的图。" if remaining else
-                              "全部已核对。保存只改变所选图的这些样式，不改原始数据或版面绑定。")
-
 
 def apply_catalogue_styles(parent: QtWidgets.QWidget, path: Path, record: dict[str, Any], donor: str,
                            plots: list[str], *, skip_unmatched: bool,
@@ -155,7 +96,6 @@ def apply_catalogue_styles(parent: QtWidgets.QWidget, path: Path, record: dict[s
     if set(previews) != {row["plot_id"] for row in plan["targets"] if row["changes"]}:
         raise ValueError("核对图不完整，未保存任何图。")
     review = CohortReview(parent, plan, labels, previews)
-    review.load_preview()
     try:
         if review.exec() != _ACCEPTED:
             return False, "已取消，未更改任何图。"

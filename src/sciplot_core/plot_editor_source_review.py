@@ -1,16 +1,20 @@
 """Native review for a selected full original or exact offline scientific figure."""
 
 from collections.abc import Callable
+import json
 from pathlib import Path
+from subprocess import SubprocessError
 from typing import Any
 from uuid import uuid4
 
-from PyQt6 import QtWidgets
+from PyQt6 import QtCore, QtGui, QtWidgets
 
-from sciplot_core.plot_editor_dialogs import confirm
+from sciplot_core.plot_editor_dialogs import NativePairReview, confirm
+from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.project_lifecycle.capabilities import COMPATIBILITY_CAPABILITIES
 from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.project_lifecycle.project_file_append import project_file_append_xy
+from sciplot_core.source_coverage.file_snapshots import stable_file_snapshot
 
 SavePending = Callable[[dict[str, Any]], None]
 
@@ -90,3 +94,89 @@ def append_original_figure(parent: QtWidgets.QWidget, archive: Path, catalog: di
         pending({"idempotency_key": approved["idempotency_key"], "source_figure": approved,
                  "generation": catalog["generation"]})
         return None, ""
+
+
+def review_shared_source(parent: QtWidgets.QWidget, service: PlotService, archive: Path, catalog: dict[str, Any],
+                         source: dict[str, str], replacement: dict[str, Any],
+                         pending: SavePending) -> tuple[dict[str, Any] | None, str]:
+    request = {"mode": "review", "expected_project_id": catalog["project_id"],
+               "expected_generation": catalog["generation"], "idempotency_key": uuid4().hex,
+               "shared_source": source, **replacement}
+
+    def perform(value: dict[str, Any]) -> dict[str, Any]:
+        return service.add_series_project_file(archive, value, replace=True)
+
+    ticket = perform(request)
+    approval = ticket["apply_request"]
+    if ticket["status"] != "needs_review":
+        raise ValueError("未取得逐图原生预览，未保存更正。")
+    # Save, lookup and cancel all use the owner of the exact prepared correction.
+    dialog = None
+    handoff = 0x52
+    try:
+        rows = ticket["uses"]
+        previews = {row["plot_id"]: (_correction_picture(row["before_preview"]), _correction_picture(row["preview"]))
+                    for row in ticket["images"]}
+        labels = {row["plot_id"]: "、".join(curve["label"] or curve["layer_id"] for curve in row["curves"])
+                  + f" · {row['figure_id'][:12]}" for row in rows}
+        if not previews or len(ticket["images"]) != len(previews) or previews.keys() != labels.keys():
+            raise ValueError("更正前后的原生预览不完整，未保存更正。")
+        dialog = NativePairReview(parent, "核对共享原件更正", rows, labels, previews,
+                                  lambda row: _correction_detail(ticket, row),
+                                  after_caption="更正后", detail_name="确切原件、改变的测量与版面影响",
+                                  ready="全部已核对。一次保存全部受影响图，旧原件与旧版面绑定不变。")
+        delegate = QtWidgets.QPushButton("保留审核供 AI 继续…")
+        dialog.buttons.addButton(delegate, QtWidgets.QDialogButtonBox.ButtonRole.ActionRole)
+        delegate.clicked.connect(lambda: dialog.done(handoff))
+        chosen = dialog.exec()
+        if chosen == handoff:
+            return None, ("尚未保存。复制以下审核凭证给 AI，先读取逐图原生预览，再确认或取消：\n"
+                          + json.dumps({"target": str(archive), "request": {**approval, "mode": "review_preview"}}, ensure_ascii=False))
+        if chosen != QtWidgets.QDialog.DialogCode.Accepted:
+            perform({**approval, "mode": "cancel"})
+            return None, "已取消，未提交此次更正。"
+        try:
+            receipt = perform(approval)
+        except EngineError as error:
+            if error.reason_code != "project_file_save_unconfirmed":
+                raise
+            pending({"idempotency_key": ticket["review_id"], "source_correction": approval})
+            return None, ""
+        if receipt.get("status") not in {"saved", "already_saved"}:
+            pending({"idempotency_key": ticket["review_id"], "source_correction": approval})
+            return None, ""
+        return receipt, ""
+    except (ValueError, OSError, RuntimeError, SubprocessError, KeyError):
+        try:
+            perform({**approval, "mode": "cancel"})
+        except (ValueError, OSError, RuntimeError, SubprocessError):
+            pass  # Keep the original refusal visible; do not retry an approval.
+        raise
+    finally:
+        if dialog is not None:
+            dialog.deleteLater()
+
+
+def _correction_picture(item: dict[str, Any]) -> QtGui.QPixmap:
+    data = stable_file_snapshot(Path(item["path"]), label="correction preview",
+                                expected_sha256=item["sha256"])["bytes"]
+    image = QtGui.QPixmap()
+    if not image.loadFromData(data, "PNG"):
+        raise ValueError("无法显示实际审核预览，未保存更正。")
+    return image.scaled(425, 330, QtCore.Qt.AspectRatioMode.KeepAspectRatio,
+                        QtCore.Qt.TransformationMode.SmoothTransformation)
+
+
+def _correction_detail(ticket: dict[str, Any], row: dict[str, Any]) -> str:
+    lines = [f"{row['figure_id']} · 当前 r{row['revision_token']['revision']}",
+             f"原件 SHA-256：{ticket['source']['sha256']}",
+             f"更正原件 SHA-256：{ticket['replacement_sha256']}",
+             "以下为从 0 开始的实际行、列坐标。"]
+    for col in row["changed_columns"]:
+        count = col["changed_cells"]
+        lines.append(f"物理列 {col['column_index']}：改变 {count} 个值。")
+        lines.extend(f"  行 {item['row_index']}：{item['before']} → {item['after']}" for item in col["examples"])
+    for page in ticket["page_bindings"]:
+        if page["binding"]["plot_id"] == row["plot_id"]:
+            lines.append(f"版面 {page['page_name']} / {page['panel_id']} 保留 r{page['binding']['revision']}，不会自动更新。")
+    return "\n".join(lines)

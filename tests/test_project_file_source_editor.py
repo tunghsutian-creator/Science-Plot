@@ -102,8 +102,8 @@ def test_native_original_workbench_capture_offline_named_save_and_publication(tm
     keys = QtCore.Qt.KeyboardModifier
     buttons = QtWidgets.QDialogButtonBox.StandardButton
 
-    def click(widget, *, at=QtCore.QPoint(), modifier=keys.NoModifier):
-        QtTest.QTest.mouseClick(widget, mouse, modifier, at)
+    def click(widget, *, at=None, modifier=keys.NoModifier):
+        QtTest.QTest.mouseClick(widget, mouse, modifier, at or QtCore.QPoint())
 
     def schedule(action):
         def handle():
@@ -346,4 +346,201 @@ def test_native_original_workbench_capture_offline_named_save_and_publication(tm
               f"independent archived-window/usage MCP {peer_seconds:.3f}s")
     finally:
         w.close()
+        QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+
+
+@pytest.mark.comprehensive
+def test_existing_editor_reviews_exact_old_source_and_daily_approves_same_ticket(tmp_path, capsys, monkeypatch):
+    from contextlib import closing
+
+    import anyio
+    from mcp import Client
+    from PyQt6 import QtCore, QtTest, QtWidgets
+
+    from sciplot_core.plot_editor import PlotEditor
+    from sciplot_core.plot_editor_dialogs import ArchiveHistoryObservation, NativePairReview
+    from sciplot_core.plot_editor_sources import SourceWorkbench
+    from sciplot_core.plot_engine.service import public_plot_service
+    from sciplot_core.project_lifecycle.project_file import create_project_file
+    from sciplot_core.project_lifecycle.project_file_sources import inspect_project_file_sources
+    from sciplot_core.project_store.repository import FileProjectStore
+    from test_mcp_stdio import _call as call, _parameters
+    from test_project_file_source_correction import _request, _workbook
+
+    original, replacement = tmp_path / "original.xlsx", tmp_path / "corrected.xlsx"
+    _workbook(original)
+    _workbook(replacement, modulus=13)
+    old_sha, new_sha = (sha256(path.read_bytes()).hexdigest() for path in (original, replacement))
+    root = tmp_path / "private-seed"
+    root.mkdir()
+    store = FileProjectStore(root)
+    store.snapshot(import_legacy=True)
+    archive = tmp_path / "same measurements.sciplot"
+    ids = []
+    with closing(public_plot_service()) as service:
+        for name in ("A", "B"):
+            folder = tmp_path / name
+            folder.mkdir()
+            ids.append(service.create(_request(folder, original, name), project=root)["plot_id"])
+        create_project_file(archive, store, expected_generation=store.snapshot()["generation"])
+        catalog = inspect_project_file_sources(archive, {})
+        [old] = [row for row in catalog["sources"] if row["sha256"] == old_sha]
+        plan = service.add_series_project_file(archive, {
+            "mode": "plan", "expected_project_id": catalog["project_id"], "expected_generation": catalog["generation"],
+            "idempotency_key": "existing-phase", "source": str(replacement),
+            "shared_source": {key: old[key] for key in ("source_id", "sha256")},
+        }, replace=True)
+        assert service.add_series_project_file(archive, plan["apply_request"], replace=True)["status"] == "saved"
+    original.unlink()
+    replacement.unlink()
+
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    window = PlotEditor(archive, socket_path=None, timeout=75, figure_id=ids[0])
+    window.show()
+    errors, tickets = [], []
+    original_version = archive.read_bytes()
+    buttons = QtWidgets.QDialogButtonBox.StandardButton
+
+    def click(widget):
+        QtTest.QTest.mouseClick(widget, QtCore.Qt.MouseButton.LeftButton)
+
+    def schedule(action):
+        def handle():
+            dialog = app.activeModalWidget()
+            try:
+                action(dialog)
+            except Exception as error:
+                errors.append(error)
+                if (active := app.activeModalWidget()) is not None:
+                    active.reject()
+                if dialog is not None and dialog is not active:
+                    dialog.reject()
+        QtCore.QTimer.singleShot(0, handle)
+
+    def historical(dialog):
+        assert isinstance(dialog, ArchiveHistoryObservation)
+        assert dialog.native.pixmap() is not None and not dialog.native.pixmap().isNull()
+        assert not dialog.restore.isEnabled()  # Different science isn't a style rollback.
+        click(dialog.read)
+        contents = dialog.rows.toPlainText()
+        assert old_sha in contents and "Y 行 2：11" in contents and "Y 行 4：缺测" in contents, contents
+        click(dialog.findChild(QtWidgets.QDialogButtonBox).button(buttons.Close))
+
+    def choose_history(dialog):
+        assert isinstance(dialog, QtWidgets.QInputDialog)
+        schedule(historical)
+        click(dialog.findChild(QtWidgets.QDialogButtonBox).button(buttons.Ok))
+
+    def on_review(dialog, *, delegate):
+        assert isinstance(dialog, NativePairReview)
+        assert dialog.choices.count() == 2 and not dialog.save.isEnabled()
+        assert "13" in dialog.detail.toPlainText() and "11" in dialog.detail.toPlainText()
+        assert not dialog.before.pixmap().isNull() and not dialog.after.pixmap().isNull()
+        assert dialog.before.pixmap().toImage() != dialog.after.pixmap().toImage()
+        dialog.choices.setCurrentIndex(1)
+        assert dialog.save.isEnabled() and archive.read_bytes() == original_version
+        if delegate:
+            [button] = [button for button in dialog.buttons.buttons() if "AI" in button.text()]
+        else:
+            button = dialog.buttons.button(buttons.Cancel)
+        click(button)
+
+    def choose_current(workbench, digest):
+        assert isinstance(workbench, SourceWorkbench)
+        workbench.tabs.setCurrentIndex(2)
+        for n in range(workbench.sources.count()):
+            source = workbench.sources.itemData(n)
+            if source and source["sha256"] == digest:
+                workbench.sources.setCurrentIndex(n)
+                return
+        pytest.fail("The exact current source is not listed.")
+
+    def choose_sources(workbench):
+        choose_current(workbench, new_sha)
+        for n in range(workbench.correction_source.count()):
+            source = workbench.correction_source.itemData(n)
+            if source and source["sha256"] == old_sha:
+                workbench.correction_source.setCurrentIndex(n)
+                break
+        schedule(lambda dialog: on_review(dialog, delegate=False))
+        click(workbench.review_sealed)
+        assert "未提交" in workbench.feedback.text() and archive.read_bytes() == original_version
+        schedule(lambda dialog: on_review(dialog, delegate=True))
+        click(workbench.review_sealed)
+        assert "尚未保存" in workbench.feedback.text() and archive.read_bytes() == original_version
+        handoff = json.loads(workbench.feedback.text().splitlines()[-1])
+        assert handoff["target"] == str(archive)
+        tickets.append(handoff["request"])
+        workbench.reject()
+
+    async def approved_by_daily():
+        async with Client(_parameters(cli=True, profile="daily")) as client:
+            request = tickets[0]
+            args = {"target": str(archive), "request": request}
+            name = "sciplot_project_file_replace_series_source"
+            review = await call(client, name, args)
+            assert review["review_id"] == request["review_id"] and {row["plot_id"] for row in review["images"]} == set(ids)
+            assert archive.read_bytes() == original_version
+            return await call(client, name, {**args, "request": {**request, "mode": "approve"}})
+
+    try:
+        [action] = [item for menu in window.menuBar().findChildren(QtWidgets.QMenu)
+                    for item in menu.actions() if "恢复样式" in item.text()]
+        [source_button] = [button for button in window.findChildren(QtWidgets.QPushButton)
+                           if button.text() == "项目原始数据…"]
+        window.label.setModified(True)
+        action.trigger()
+        assert "未确认" in window.status.text() and archive.read_bytes() == original_version
+        window.label.setModified(False)
+        schedule(choose_history)
+        action.trigger()
+        assert not errors, errors
+        schedule(choose_sources)
+        click(source_button)
+        assert not errors, errors
+        result = anyio.run(approved_by_daily)
+        assert result["status"] == "saved" and {token["plot_id"] for token in result["modified"]} == set(ids)
+        corrected_bytes = archive.read_bytes()
+        assert corrected_bytes != original_version
+        window.refresh_on_reopen()
+        assert window.summary["revision_token"].to_payload() in result["modified"]
+        replay = tmp_path / "lookup.json"
+        replay.write_text(json.dumps({**tickets[0], "mode": "lookup"}))
+        from sciplot_core.cli import main
+
+        assert main(["plot", "replace-series-source", str(archive), "--request", str(replay), "--direct", "--json"]) == 0
+        receipt = json.loads(capsys.readouterr().out)
+        assert receipt["status"] == "already_saved" and receipt["modified"] == result["modified"]
+        assert all(token["revision"] == 2 for token in result["modified"]) and archive.read_bytes() == corrected_bytes
+
+        # Follow with the existing desktop's own approval of a newly chosen file.
+        new_host = tmp_path / "third exact original.xlsx"
+        _workbook(new_host, modulus=15)
+        monkeypatch.setattr(QtWidgets.QFileDialog, "getOpenFileName", lambda *_a, **_k: (str(new_host), ""))
+
+        def local_review(dialog):
+            assert isinstance(dialog, NativePairReview)
+            assert "11" in dialog.detail.toPlainText() and "15" in dialog.detail.toPlainText()
+            assert not dialog.save.isEnabled()
+            dialog.choices.setCurrentIndex(1)
+            assert dialog.save.isEnabled() and archive.read_bytes() == corrected_bytes
+            click(dialog.save)
+
+        def choose_host(workbench):
+            choose_current(workbench, old_sha)
+            schedule(local_review)
+            click(workbench.review_host)
+            assert workbench.receipt["status"] == "saved", workbench.feedback.text()
+
+        sequence = _state(archive)[0]
+        schedule(choose_host)
+        click(source_button)
+        assert not errors, errors
+        assert "已确认一次保存 2 张图" in window.status.text()
+        assert window.summary["revision"] == 3
+        # The archive's one public replacement may contain multiple Store
+        # generations internally; each figure advances by one logical revision.
+        assert _state(archive)[0] > sequence
+    finally:
+        window.close()
         QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)

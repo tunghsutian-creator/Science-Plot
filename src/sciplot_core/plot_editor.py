@@ -72,14 +72,14 @@ class PlotEditor(QtWidgets.QMainWindow):
                 archive_export_actions(self, plot, self.status, lambda: self.summary, service=service)
                 if service is not None else (None, None, None, None))
             if service is not None:
-                archive_history_action(self, plot, self.status, lambda: self.summary if self.archive_request is None else {},
+                archive_history_action(self, plot, self.status, lambda: self.summary if not self._has_archive_draft() else {},
                                        service=service, save=self._save_archive)
                 self.destroyed.connect(service.close)
                 self.pages_button = paper_pages_button(self, plot, lambda: self.archive_project_id,
                     self.refresh_on_reopen, lambda: self._source_project() is not None)
                 self.body_layout.addWidget(self.pages_button)
                 self.body_layout.addWidget(source_workbench_button(
-                    self, plot, self.status, self._source_project, self._archive_saved, self._show_archive_unconfirmed))
+                    self, plot, self.status, self._source_project, self._archive_saved, self._show_archive_unconfirmed, service))
                 self.body_layout.addWidget(catalog_button(
                     self, plot, self.status, self._source_project,
                     self.refresh_on_reopen, self._show_archive_unconfirmed))

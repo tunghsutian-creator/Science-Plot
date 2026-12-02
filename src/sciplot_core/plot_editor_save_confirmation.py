@@ -1,6 +1,7 @@
 """Read-only native-editor recovery of the exact request that may have saved."""
 
 from collections.abc import Callable
+from contextlib import closing
 from pathlib import Path
 from typing import Any, Literal
 
@@ -12,6 +13,11 @@ from sciplot_core.project_lifecycle.project_file_intent import resume_project_fi
 
 
 def _lookup(archive: Path, request: dict[str, Any]) -> dict[str, Any]:
+    if "source_correction" in request:
+        from sciplot_core.plot_engine.service import public_plot_service
+
+        with closing(public_plot_service()) as service:
+            return service.add_series_project_file(archive, {**request["source_correction"], "mode": "lookup"}, replace=True)
     if "source_capture" in request:
         from sciplot_core.project_lifecycle.project_file_source_capture import project_file_source_capture
 
@@ -36,7 +42,7 @@ def confirm_archive_save(plot: Path, request: dict[str, Any], status: QtWidgets.
         receipt = _lookup(plot, request)
         if receipt["status"] == "already_saved":
             return receipt
-        if receipt["status"] in {"not_saved", "not_found"}:
+        if receipt["status"] in {"not_saved", "not_found", "missing"}:
             status.setText("此文件现在没有记录这笔保存，未重新提交。可再次确认，或读取最新版本。"
                            f"操作编号：{key}")
             return False
@@ -72,6 +78,8 @@ def complete_archive_confirmation(plot: Path, request: dict[str, Any], status: Q
 def receipt_summary(receipt: dict[str, Any] | None) -> str:
     if receipt is None or "revision" in receipt:
         return ""
+    if receipt.get("kind") == "sciplot_project_file_shared_source_correction":
+        return f"已确认一次保存 {len(receipt['modified'])} 张图的原件更正。"
     if receipt.get("kind") == "sciplot_project_file_source_capture":
         return "已确认原件已完整封存。"
     return "已确认这组图的样式保存。"

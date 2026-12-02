@@ -7,11 +7,14 @@ from typing import Any
 
 from PyQt6 import QtCore, QtWidgets
 
-from sciplot_core.plot_editor_source_review import SavePending, _RULES, append_original_figure, capture_originals
+from sciplot_core.plot_editor_source_review import (
+    SavePending, _RULES, append_original_figure, capture_originals, review_shared_source,
+)
+from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.project_lifecycle.project_file_sources import inspect_project_file_sources
 
 _ROLE = QtCore.Qt.ItemDataRole.UserRole
-_ERRORS = (ValueError, OSError, RuntimeError, SubprocessError)
+_ERRORS = (ValueError, OSError, RuntimeError, SubprocessError, KeyError)
 
 
 def _text(text: str = "") -> QtWidgets.QLabel:
@@ -54,11 +57,12 @@ def _window_ranges(text: str, columns: str) -> list[dict[str, int]]:
 class SourceWorkbench(QtWidgets.QDialog):
     """Each scientific or physical selection is scoped to one verified version."""
 
-    def __init__(self, parent: QtWidgets.QWidget, path: Path, project_id: str, pending: SavePending) -> None:
+    def __init__(self, parent: QtWidgets.QWidget, path: Path, project_id: str, pending: SavePending, service: PlotService) -> None:
         super().__init__(parent)
         self.setWindowTitle("项目原始数据")
         self.resize(865, 765)
         self._path, self._project_id, self._pending = path, project_id, pending
+        self._service = service
         self.receipt: dict[str, Any] | None = None
         self.capture_receipt: dict[str, Any] | None = None
         self.catalog: dict[str, Any] = {}
@@ -115,6 +119,7 @@ class SourceWorkbench(QtWidgets.QDialog):
             self.axes.horizontalHeader().setSectionResizeMode(column, QtWidgets.QHeaderView.ResizeMode.Stretch)
         self.axes.setAccessibleName("指定每个区块的坐标列")
         self.feedback = _text()
+        self.feedback.setTextInteractionFlags(QtCore.Qt.TextInteractionFlag.TextSelectableByMouse)
         self.add = _button("核对所选数据并保存新图…", self._append)
         self._add_tabs(layout)
         layout.addWidget(self.feedback)
@@ -155,6 +160,21 @@ class SourceWorkbench(QtWidgets.QDialog):
         scientific_layout.addLayout(rules)
         scientific_layout.addWidget(self.axes, 1)
         tabs.addTab(science, "从选区出图")
+        correction = QtWidgets.QWidget()
+        correction_layout = QtWidgets.QVBoxLayout(correction)
+        correction_layout.addWidget(_text("选择上方当前使用的原件版本。先查看影响范围，再选择要换入的封存版本或新原件。"))
+        self.correction_source = QtWidgets.QComboBox()
+        self.correction_source.setAccessibleName("换入的封存原件版本")
+        form = QtWidgets.QFormLayout()
+        form.addRow("换入版本", self.correction_source)
+        correction_layout.addLayout(form)
+        self.review_sealed = _button("逐图核对封存原件更正…", self._review_sealed)
+        self.review_host = _button("选择新原件并逐图核对…", self._review_host)
+        correction_layout.addWidget(self.review_sealed)
+        correction_layout.addWidget(self.review_host)
+        correction_layout.addStretch()
+        self.correction_source.currentIndexChanged.connect(self._enable_correction)
+        tabs.addTab(correction, "更正共享原件")
         self.tabs = tabs
 
     def _observed(self, query: dict[str, Any], *, latest: bool = False) -> dict[str, Any]:
@@ -185,6 +205,14 @@ class SourceWorkbench(QtWidgets.QDialog):
 
     def _source(self) -> None:
         source = self.sources.currentData()
+        with QtCore.QSignalBlocker(self.correction_source):
+            self.correction_source.clear()
+            self.correction_source.addItem("明确选择要换入的封存原件", None)
+            if source:
+                for other in self.catalog["sources"]:
+                    if source["sha256"] != other["sha256"]:
+                        self.correction_source.addItem(f"{other['file_name']} · {other['sha256'][:12]}", other)
+        self._enable_correction()
         self.usage.setEnabled(source is not None)
         with QtCore.QSignalBlocker(self.sheets):
             self.sheets.clear()
@@ -324,15 +352,47 @@ class SourceWorkbench(QtWidgets.QDialog):
         rows = []
         for use in observed["uses"]:
             samples = "、".join(str(curve["label"]) for curve in use["curves"])
-            rows.append(f"{use['figure_id']} r{use['revision_token']['revision']} · {use['rule_id']} · {samples}")
+            rows.append(f"{use['figure_id']} r{use['revision_token']['revision']} · 当前图 · {use['rule_id']} · {samples}")
         for use in observed["page_bindings"]:
             rows.append(f"版面 {use['page_name']} · {use['panel_id']} · "
                         + ("当前修订" if use["status"] == "current" else "历史修订"))
         box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Information, "此原件版本在项目中的使用",
-            "\n".join(rows) or "封存成功的版本目前未被任何图使用。", QtWidgets.QMessageBox.StandardButton.Close, self)
+            "\n".join(rows) or "当前图与现有版面都未绑定该版本；旧图的历史修订可在「历史」查看。", QtWidgets.QMessageBox.StandardButton.Close, self)
         box.setTextFormat(QtCore.Qt.TextFormat.PlainText)
         box.exec()
         box.deleteLater()
+
+    def _enable_correction(self) -> None:
+        eligible = self.sources.currentData() is not None and bool(self.catalog)
+        self.review_sealed.setEnabled(eligible and self.correction_source.currentData() is not None)
+        self.review_host.setEnabled(eligible)
+
+    def _review_sealed(self) -> None:
+        self._correct({"archived_source": self._address(self.correction_source.currentData())})
+
+    def _review_host(self) -> None:
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "选择用于修正的新原件", str(self._path.parent),
+                                                       "原始数据 (*.csv *.tsv *.xlsx)")
+        if path:
+            self._correct({"source": path})
+
+    def _correct(self, replacement: dict[str, Any]) -> None:
+        source = self.sources.currentData()
+        if source is None:
+            return
+        try:
+            self.receipt, message = review_shared_source(self, self._service, self._path, self.catalog,
+                                                          self._address(source), replacement, self._pending)
+        except _ERRORS as error:
+            self.feedback.setText(f"未保存更正：{error}")
+            return
+        if self.receipt is not None:
+            self.accept()
+        elif not message:
+            self.capture_receipt = None
+            self.reject()
+        else:
+            self.feedback.setText(message)
 
     def _append(self) -> None:
         assert self._selection is not None
@@ -356,13 +416,13 @@ class SourceWorkbench(QtWidgets.QDialog):
 
 def source_workbench_button(parent: QtWidgets.QWidget, path: Path, status: QtWidgets.QLabel,
                             available: Callable[[], str | None], saved: Callable[[dict[str, Any]], None],
-                            pending: SavePending) -> QtWidgets.QPushButton:
+                            pending: SavePending, service: PlotService) -> QtWidgets.QPushButton:
     def start() -> None:
         project = available()
         if project is None:
             status.setText("请先处理当前草稿或待确认的保存，再打开原始数据。")
             return
-        dialog = SourceWorkbench(parent, path, project, pending)
+        dialog = SourceWorkbench(parent, path, project, pending, service)
         try:
             dialog.exec()
             receipt = dialog.receipt or dialog.capture_receipt

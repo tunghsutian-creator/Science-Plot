@@ -57,6 +57,79 @@ def archive_review_image(sealed: dict[str, Any]) -> QtGui.QPixmap:
     return image
 
 
+class NativePairReview(QtWidgets.QDialog):
+    """Display paired native images and require review of each changed figure before saving."""
+
+    def __init__(self, parent: QtWidgets.QWidget, title: str, rows: list[dict[str, Any]], labels: dict[str, str],
+                 previews: dict[str, tuple[QtGui.QPixmap, QtGui.QPixmap]], describe: Callable[[dict[str, Any]], str],
+                 *, after_caption: str, detail_name: str, ready: str) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(title)
+        self.resize(980, 640)
+        self._previews, self._describe, self._ready = previews, describe, ready
+        self._reviewed: set[str] = set()
+        layout = QtWidgets.QVBoxLayout(self)
+        self.choices = QtWidgets.QComboBox()
+        self.choices.setAccessibleName("选择要核对的图")
+        layout.addWidget(self.choices)
+        self.detail = QtWidgets.QPlainTextEdit()
+        self.detail.setAccessibleName(detail_name)
+        self.detail.setReadOnly(True)
+        self.detail.setMaximumHeight(170)
+        layout.addWidget(self.detail)
+        images = QtWidgets.QHBoxLayout()
+        self.before = self._image_pane(images, "保存前")
+        self.after = self._image_pane(images, after_caption)
+        layout.addLayout(images, 1)
+        self.feedback = QtWidgets.QLabel()
+        self.feedback.setTextFormat(QtCore.Qt.TextFormat.PlainText)
+        self.feedback.setWordWrap(True)
+        layout.addWidget(self.feedback)
+        self.buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Save |
+                                                   QtWidgets.QDialogButtonBox.StandardButton.Cancel)
+        save = self.buttons.button(QtWidgets.QDialogButtonBox.StandardButton.Save)
+        assert save is not None
+        self.save = save
+        self.save.setText("一次保存整组")
+        self.save.setEnabled(False)
+        self.buttons.accepted.connect(self.accept)
+        self.buttons.rejected.connect(self.reject)
+        layout.addWidget(self.buttons)
+        for row in rows:
+            self.choices.addItem(labels[row["plot_id"]], row)
+        self.choices.currentIndexChanged.connect(self.load_preview)
+        self.load_preview()
+
+    @staticmethod
+    def _image_pane(layout: QtWidgets.QHBoxLayout, caption: str) -> QtWidgets.QLabel:
+        pane = QtWidgets.QVBoxLayout()
+        pane.addWidget(QtWidgets.QLabel(caption))
+        image = QtWidgets.QLabel()
+        image.setAccessibleName(caption)
+        image.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+        pane.addWidget(image, 1)
+        layout.addLayout(pane, 1)
+        return image
+
+    def load_preview(self) -> None:
+        row = self.choices.currentData()
+        plot_id = row["plot_id"]
+        self.detail.setPlainText(self._describe(row))
+        self.before.clear()
+        self.after.clear()
+        if plot_id in self._previews:
+            for pane, image in zip((self.before, self.after), self._previews[plot_id], strict=True):
+                pane.setPixmap(image)
+            self._reviewed.add(plot_id)
+        remaining = len(self._previews.keys() - self._reviewed)
+        self.save.setEnabled(remaining == 0)
+        self.feedback.setText(f"还需核对 {remaining} 张变化的图。" if remaining else self._ready)
+
+    def accept(self) -> None:
+        if self.save.isEnabled():
+            super().accept()
+
+
 def approve_edit(parent: QtWidgets.QWidget, status: QtWidgets.QLabel, plan: dict[str, Any]) -> bool:
     if "edits" in plan or plan.get("property") == SCALE_DOMAIN:
         if plan["status"] == "no_change":
@@ -310,14 +383,109 @@ def editor_ticks_value(text: str, status: QtWidgets.QLabel, *,
         return None
 
 
+class ArchiveHistoryObservation(QtWidgets.QDialog):
+    """Read the actual old drawing and measured rows without enabling scientific rollback."""
+
+    def __init__(self, parent: QtWidgets.QWidget, path: Path, project_id: str, row: dict[str, Any],
+                 service: PlotService) -> None:
+        super().__init__(parent)
+        self._path, self._service = path, service
+        self._token = row["revision_token"]
+        self._scope = {"expected_project_id": project_id, "expected_revision": self._token}
+        self.setWindowTitle(f"已保存的图形历史 · r{self._token['revision']}")
+        self.resize(960, 720)
+        layout = QtWidgets.QVBoxLayout(self)
+        scope = service.open(path, self._token["plot_id"], description={"scope": "summary", **self._scope})
+        current = scope["current_revision"]["revision"]
+        facts = QtWidgets.QLabel(f"正在核对历史 r{self._token['revision']}；当前图为 r{current}。此处只读。")
+        layout.addWidget(facts)
+        self.curves = QtWidgets.QComboBox()
+        self.curves.setAccessibleName("历史图中的原始测量曲线")
+        for layer, item in scope.get("curve_trace_targets", {}).items():
+            self.curves.addItem(item["label"] or layer, layer)
+        layout.addWidget(self.curves)
+        reads = QtWidgets.QHBoxLayout()
+        self.start = QtWidgets.QSpinBox()
+        self.start.setPrefix("起点 ")
+        self.start.setMaximum(2_147_483_647)
+        self.start.setSingleStep(100)
+        self.read = QtWidgets.QPushButton("读原始测量行")
+        self.read.clicked.connect(self._read)
+        self.read.setEnabled(self.curves.count() > 0)
+        reads.addWidget(self.start)
+        reads.addWidget(self.read)
+        layout.addLayout(reads)
+        self.rows = QtWidgets.QPlainTextEdit()
+        self.rows.setAccessibleName("历史图原值、物理行列、单位与原件 SHA")
+        self.rows.setReadOnly(True)
+        self.rows.setMaximumHeight(220)
+        layout.addWidget(self.rows)
+        self.native = QtWidgets.QLabel()
+        self.native.setAccessibleName("已保存历史图的实际原生 PDF")
+        self.native.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(self.native, 1)
+        buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Close)
+        self.restore = QtWidgets.QPushButton("只恢复样式…")
+        self.restore.setEnabled(row["restorable"])
+        buttons.addButton(self.restore, QtWidgets.QDialogButtonBox.ButtonRole.AcceptRole)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+        self.curves.currentIndexChanged.connect(lambda: self.rows.clear())
+        self._show_native()
+
+    def _show_native(self) -> None:
+        from tempfile import TemporaryDirectory
+
+        from sciplot_core.plot_editor_page_review import _pdf_picture
+        from sciplot_core.project_lifecycle.project_file_handoff import project_file_handoff
+
+        try:
+            with TemporaryDirectory(prefix="sciplot-history-preview-") as temporary:
+                result = project_file_handoff(self._service, self._path, {
+                    **self._scope, "saved_revision": True, "plot_id": self._token["plot_id"],
+                    "revision": self._token["revision"], "formats": ["pdf"],
+                    "output_dir": str(Path(temporary) / "figure"),
+                })
+                [pdf] = result["exports"]
+                image = _pdf_picture(pdf["path"], pdf["sha256"])
+                self.native.setPixmap(image.scaled(850, 430, QtCore.Qt.AspectRatioMode.KeepAspectRatio,
+                                                  QtCore.Qt.TransformationMode.SmoothTransformation))
+        except (OSError, ValueError, RuntimeError, KeyError, SubprocessError) as exc:
+            self.native.setTextFormat(QtCore.Qt.TextFormat.PlainText)
+            self.native.setText(f"未显示该历史原生图：{exc}")
+
+    def _read(self) -> None:
+        selector = {"scope": "curve_trace", "target": self.curves.currentData(), **self._scope}
+        try:
+            trace = self._service.open(self._path, self._token["plot_id"], description=selector)
+            start, total = self.start.value(), trace["point_count"]
+            if start >= total:
+                raise ValueError(f"此曲线共 {total} 个观测点。")
+            trace = self._service.open(self._path, self._token["plot_id"], description={
+                **selector, "point_start": start, "point_end": min(start + 100, total)})
+            lines = [f"严格对应历史 r{self._token['revision']} · 原始物理坐标从 0 开始。"]
+            for axis, coordinate in trace["coordinates"].items():
+                source = coordinate["original"]
+                sheet = source["table_selection"]["sheet"] or "原始文本表"
+                lines.append(f"{axis.upper()}：{source['file_name']} / {sheet} · 列 {source['column_index']}"
+                             f" · {source['unit']} · SHA-256 {source['sha256']}")
+            lines.extend(" · ".join(f"{axis.upper()} 行 {value['row_index']}："
+                                   + ("缺测" if value["value"] is None else str(value["value"]))
+                                   for axis, value in p["original"].items()) for p in trace["points"])
+            self.rows.setPlainText("\n".join(lines))
+        except (OSError, ValueError, RuntimeError, KeyError, SubprocessError) as exc:
+            self.rows.setPlainText(f"未显示原始历史数据：{exc}")
+
+
 def archive_history_action(window: QtWidgets.QMainWindow, plot: Path, status: QtWidgets.QLabel,
                            current: Callable[[], dict[str, Any]], *, service: PlotService,
                            save: Callable[[dict[str, Any]], bool]) -> None:
-    """Review one old presentation of the current data; use the same save controls."""
+    """Read an exact old revision; style restore keeps its existing save controls."""
     def open_history() -> None:
         selected = current()
         if "revision_token" not in selected:
-            status.setText("请选择当前可编辑的图，并先处理未确认的保存。")
+            status.setText("请先处理当前草稿或待确认的保存，再选择当前可编辑的图。")
             return
         base = selected["revision_token"].to_payload()
         query = {"mode": "history", "plot_id": selected["plot_id"], "expected_project_id": selected["project_id"]}
@@ -346,8 +514,13 @@ def archive_history_action(window: QtWidgets.QMainWindow, plot: Path, status: Qt
                     continue
                 row = rows[idx]
                 break
+            observation = ArchiveHistoryObservation(window, plot, selected["project_id"], row, service)
+            try:
+                if observation.exec() != QtWidgets.QDialog.DialogCode.Accepted:
+                    return
+            finally:
+                observation.deleteLater()
             if not row["restorable"]:
-                status.setText("所选版本不能恢复样式。" if not row["same_science"] else "该版本的样式已是当前样式。")
                 return
             target = row["revision_token"]
             plan = service.rollback(plot, {**editor_intent_address(selected), "mode": "plan",
@@ -366,7 +539,7 @@ def archive_history_action(window: QtWidgets.QMainWindow, plot: Path, status: Qt
             if confirm(window, "核对恢复样式", detail, preview=preview):
                 save(plan["apply_request"])
         except (OSError, ValueError, RuntimeError, KeyError) as exc:
-            status.setText(f"未恢复样式：{exc}")
+            status.setText(f"未完成历史操作：{exc}")
 
     action = window.menuBar().addMenu("历史").addAction("查看历史 / 恢复样式…")
     action.triggered.connect(open_history)
