@@ -217,6 +217,7 @@ def tensile_curve_metric_values(
             "A tensile metric calculation needs at least one finite stress-strain point."
         )
     terminal_strain = float(data["strain"].iloc[-1])
+    curve_strength = float(data["stress"].max())
     data = data.sort_values("strain", kind="stable").drop_duplicates(
         subset="strain", keep="last"
     )
@@ -230,7 +231,7 @@ def tensile_curve_metric_values(
     strength = (
         float(reported_strength)
         if reported_strength is not None
-        else float(data["stress"].max())
+        else curve_strength
     )
     strength_source = (
         "instrument_report" if reported_strength is not None else "curve_maximum"
