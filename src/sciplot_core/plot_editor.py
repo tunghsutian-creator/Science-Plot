@@ -18,6 +18,7 @@ from sciplot_core.plot_editor_dialogs import (
 from sciplot_core.plot_editor_history import archive_history_action
 from sciplot_core.plot_editor_native_view import open_plot_view
 from sciplot_core.plot_editor_pages import paper_pages_button
+from sciplot_core.plot_editor_peaks import archive_peak_action
 from sciplot_core.plot_editor_presentation import (
     ArchivePresentationDraft, create_presentation_editor, editor_intent_address,
     has_presentation_styles, review_archive_edit,
@@ -38,10 +39,8 @@ from sciplot_core.studio_core.runtime import ensure_veusz_runtime_path
 class PlotEditor(QtWidgets.QMainWindow):
     def __init__(self, plot: Path, *, socket_path: Path | None, timeout: float, figure_id: str | None = None) -> None:
         super().__init__()
-        self.plot = plot
-        self.archive = is_standalone_project(plot)
-        self.figure_id = figure_id
-        self._choose_archive_figure = figure_id is None
+        self.plot, self.archive = plot, is_standalone_project(plot)
+        self.figure_id, self._choose_archive_figure = figure_id, figure_id is None
         self.archive_project_id: str | None = None
         self._archive_session: ProjectFileSession | None = None
         self._archive_lifetime = ExitStack()
@@ -72,8 +71,9 @@ class PlotEditor(QtWidgets.QMainWindow):
                 archive_export_actions(self, plot, self.status, lambda: self.summary, service=service)
                 if service is not None else (None, None, None, None))
             if service is not None:
-                archive_history_action(self, plot, self.status, lambda: self.summary if not self._has_archive_draft() else {},
-                                       service=service, save=self._save_archive)
+                for register in (archive_history_action, archive_peak_action):
+                    register(self, plot, self.status, lambda: self.summary if not self._has_archive_draft() else {},
+                             service=service, save=self._save_archive)
                 self.destroyed.connect(service.close)
                 self.pages_button = paper_pages_button(self, plot, lambda: self.archive_project_id,
                     self.refresh_on_reopen, lambda: self._source_project() is not None)
