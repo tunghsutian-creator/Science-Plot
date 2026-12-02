@@ -194,13 +194,15 @@ def test_native_original_workbench_capture_offline_named_save_and_publication(tm
             assert len(chosen) == 1
             work.sheets.setCurrentIndex(chosen[0])
             work.windows_input.setText("0:2,3:5,5:8")
+            work.columns_input.setText("2:6")
             click(work.read)
             assert "3 个原始窗口" in work.feedback.text() and work.windows_box.count() == 3
             work.windows_box.setCurrentIndex(1)
             assert work.cells.verticalHeaderItem(0).text() == "3"
-            assert float(work.cells.item(0, 2).text()) == points[(3, 2)]
-            assert float(work.cells.item(1, 5).text()) == pytest.approx(points[(4, 5)])
-            assert "Wavenumber" not in work.cells.item(0, 2).text()
+            assert work.cells.horizontalHeaderItem(0).text() == "2" and work.cells.columnCount() == 4
+            assert float(work.cells.item(0, 0).text()) == points[(3, 2)]
+            assert float(work.cells.item(1, 3).text()) == pytest.approx(points[(4, 5)])
+            assert "Wavenumber" not in work.cells.item(0, 0).text()
             work.tabs.setCurrentIndex(1)
             selected = [i for i in range(work.blocks.count()) if work.blocks.item(i).text().startswith(("E2", "E3"))]
             assert len(selected) == 2

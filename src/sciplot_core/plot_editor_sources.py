@@ -34,14 +34,21 @@ def _button(text: str, click: Callable[[], None]) -> QtWidgets.QPushButton:
     return widget
 
 
-def _window_ranges(text: str) -> list[dict[str, int]]:
+def _window_ranges(text: str, columns: str) -> list[dict[str, int]]:
     try:
         ranges = [tuple(map(int, window.split(":"))) for window in text.replace("，", ",").split(",")]
         if not 1 <= len(ranges) <= 3 or any(len(pair) != 2 for pair in ranges):
             raise ValueError
     except ValueError as error:
         raise ValueError("输入 1 至 3 个半开行区间，如 0:8,32:40。") from error
-    return [{"row_start": start, "row_end": end} for start, end in ranges]
+    selected = {}
+    if columns.strip():
+        try:
+            start, end = map(int, columns.split(":"))
+        except ValueError as error:
+            raise ValueError("列范围用一个半开区间，如 2:6。留空读取前 64 列。") from error
+        selected = {"column_start": start, "column_end": end}
+    return [{"row_start": start, "row_end": end, **selected} for start, end in ranges]
 
 
 class SourceWorkbench(QtWidgets.QDialog):
@@ -81,6 +88,9 @@ class SourceWorkbench(QtWidgets.QDialog):
         self.windows_input = QtWidgets.QLineEdit("0:1")
         self.windows_input.setAccessibleName("原始行区间")
         self.windows_input.setPlaceholderText("例如 0:8,32:40；从 0 开始，结束不包含")
+        self.columns_input = QtWidgets.QLineEdit()
+        self.columns_input.setAccessibleName("原始列区间")
+        self.columns_input.setPlaceholderText("如 2:6；留空为前 64 列")
         self.windows_box = QtWidgets.QComboBox()
         self.windows_box.setAccessibleName("选择已读取的数据窗口")
         self.cells = _table()
@@ -127,6 +137,8 @@ class SourceWorkbench(QtWidgets.QDialog):
         controls = QtWidgets.QHBoxLayout()
         controls.addWidget(_text("原始行范围（从 0 开始，不含结束）"))
         controls.addWidget(self.windows_input)
+        controls.addWidget(_text("原始列范围"))
+        controls.addWidget(self.columns_input)
         controls.addWidget(self.read)
         read_layout = QtWidgets.QVBoxLayout(physical)
         read_layout.addLayout(controls)
@@ -212,7 +224,7 @@ class SourceWorkbench(QtWidgets.QDialog):
             address = {key: self.catalog[key] for key in ("project_id", "generation")}
             observed = self._observed({**self._address(source), "sheet": sheet["sheet"],
                 **{f"expected_{key}": value for key, value in address.items()},
-                "windows": _window_ranges(self.windows_input.text())})
+                "windows": _window_ranges(self.windows_input.text(), self.columns_input.text())})
         except _ERRORS as error:
             self.feedback.setText(str(error))
             return
@@ -285,7 +297,7 @@ class SourceWorkbench(QtWidgets.QDialog):
 
     def _capture(self) -> None:
         paths, _ = QtWidgets.QFileDialog.getOpenFileNames(self, "选择要完整封存的原件", str(self._path.parent),
-                                                        "原始数据 (*.csv *.tsv *.xlsx *.xls)")
+                                                        "原始数据 (*.csv *.tsv *.xlsx)")
         if not paths:
             return
         try:

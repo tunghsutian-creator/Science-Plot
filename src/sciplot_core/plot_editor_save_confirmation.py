@@ -57,14 +57,14 @@ def confirm_archive_save(plot: Path, request: dict[str, Any], status: QtWidgets.
 
 
 def complete_archive_confirmation(plot: Path, request: dict[str, Any], status: QtWidgets.QLabel, *,
-                                  leave_button: QtWidgets.QPushButton, saved_action: QtGui.QAction,
+                                  leave_button: QtWidgets.QPushButton, saved_action: QtGui.QAction | None,
                                   finish: Callable[[dict[str, Any] | None], None], leave: bool) -> None:
     receipt = confirm_archive_save(plot, request, status)
     leave_button.setVisible(receipt is False and not leave)
     if receipt is False and leave:
         finish(None)
     elif isinstance(receipt, dict):
-        if "revision" in receipt:
+        if "revision" in receipt and saved_action is not None:
             saved_action.setData(receipt)
         finish(receipt)
 
@@ -72,6 +72,6 @@ def complete_archive_confirmation(plot: Path, request: dict[str, Any], status: Q
 def receipt_summary(receipt: dict[str, Any] | None) -> str:
     if receipt is None or "revision" in receipt:
         return ""
-    if "sources" in receipt:
+    if receipt.get("kind") == "sciplot_project_file_source_capture":
         return "已确认原件已完整封存。"
     return "已确认这组图的样式保存。"
