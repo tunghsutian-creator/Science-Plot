@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from distribution.macos.first_figure_recovery import ProbeToolError
 from distribution.macos.mcp_probe import ToolCall, read_connection, training_preview_payload, verify_first_figure
 
 
@@ -58,8 +59,10 @@ async def verify_codex(codex: Path, connection_directory: Path, command: Path, o
                         "threadId": thread_id, "server": "sciplot", "tool": tool, "arguments": arguments,
                     })
                     payload = result.get("structuredContent")
-                    if result.get("isError") or not isinstance(payload, dict):
-                        raise RuntimeError(f"{tool} failed: {result.get('content')}")
+                    if not isinstance(payload, dict):
+                        raise RuntimeError(f"{tool} did not return a structured result")
+                    if result.get("isError"):
+                        raise ProbeToolError(tool, payload)
                     if tool == "sciplot_read_result" and payload.get("mimeType") == "image/png":
                         images = [part["data"] for part in result["content"]
                                   if part.get("type") == "image" and part.get("mimeType") == "image/png"]
@@ -83,6 +86,7 @@ async def verify_codex(codex: Path, connection_directory: Path, command: Path, o
                 call, output, reconnect=reconnect,
                 claim="actual_codex_app_server_scripted_first_figure_without_model_turn",
             )
+            result["recovery"]["transport_restart"] = {"claim": "fresh_codex_thread_same_app_server"}
             return {**result, "codex_version": thread["cliVersion"], "transport": "mcp_stdio"}
         finally:
             child.stdin.close()

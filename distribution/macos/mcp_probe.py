@@ -3,19 +3,21 @@
 from __future__ import annotations
 
 from base64 import b64decode
-from collections.abc import Awaitable, Callable
-from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from collections.abc import Callable
+from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager
 import csv
 from dataclasses import dataclass
 from hashlib import sha256
 from typing import Any
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from time import monotonic
 
+from distribution.macos.first_figure_publication import publish_first_figure
+from distribution.macos.first_figure_recovery import (
+    ProbeToolError, ToolCall as ToolCall, open_observed_stdio, recover_first_figure, stop_probe_engine,
+)
 from distribution.macos.welcome import FIRST_FIGURE_CSV, FIRST_FIGURE_NAME, read_connection
-
-
-ToolCall = Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]]
 
 
 def training_preview_payload(payload: dict[str, Any], encoded: str) -> dict[str, Any]:
@@ -177,50 +179,35 @@ async def approve_first_figure(call: ToolCall, figure: FirstFigure) -> dict[str,
 async def verify_first_figure(
     call: ToolCall, directory: Path, *, claim: str,
     reconnect: Callable[[], AbstractAsyncContextManager[ToolCall]],
-) -> dict:
-    first = await prepare_first_figure(call, directory)
-    applied = await approve_first_figure(call, first)
-    directory, project, source, opened = first.directory, first.project, first.source, first.opened
-    edited_archive = project.read_bytes()
-    edited_label = first.axes_after[0]
-    user_output = project.parent
-    identity = ("project_file", "project_id", "generation", "plot_id", "revision",
-                "scientific_hash", "presentation_hash")
-    export_dir = directory / "explicit-export"
-    async with reconnect() as cold_call:
-        current = await cold_call("sciplot_project_open", {"target": str(project), "figure_id": opened["plot_id"]})
-        if (current["kind"] != "sciplot_project_file_summary"
-                or any(current[key] != opened[key] for key in ("project_file", "project_id", "plot_id", "scientific_hash"))
-                or any(current[key] != applied[key] for key in ("revision", "presentation_hash"))
-                or current["edit_targets"]["axis:x"]["label"] != edited_label):
-            raise RuntimeError("The second client did not reopen the saved axis edit from the same project")
-        exported = await cold_call("sciplot_plot_export", {"plot": str(project), "handoff": {
-            "plot_id": current["plot_id"], "revision": current["revision"],
-            "expected_revision": current["revision_token"], "output_dir": str(export_dir), "formats": ["pdf"],
-        }})
-    exports = exported.get("exports", [])
-    if (exported.get("ready_to_use") is not True or len(exports) != 1 or exports[0]["format"] != "pdf"
-            or any(exported[key] != current[key] for key in ("project_id", "plot_id", "revision", "scientific_hash"))):
-        raise RuntimeError("The separate training export did not deliver the requested current PDF")
-    pdf = Path(exports[0]["path"])
-    if (set(export_dir.iterdir()) != {pdf} or not pdf.read_bytes().startswith(b"%PDF-")
-            or project.read_bytes() != edited_archive or set(user_output.iterdir()) != {project}
-            or source.read_text(encoding="utf-8") != FIRST_FIGURE_CSV):
-        raise RuntimeError("The export must deliver one PDF without changing the saved project or source")
-    import pymupdf
+) -> dict[str, Any]:
+    calls = 0
 
-    with pymupdf.open(pdf) as rendered:
-        labels = rendered[0].get_text().splitlines() if len(rendered) == 1 else []
-    if edited_label not in labels or first.axes_before[0] in labels:
-        raise RuntimeError("The exported PDF did not show the newly saved axis label")
-    return {
-        "status": "passed", "claim": claim, "project": str(project),
-        "figure": {key: current[key] for key in identity}, "files": {"pdf": str(pdf)},
-        "summary_labels": {"axes": list(first.axes_after), "series": list(first.series_after)},
-        "tool_calls": 11, "scripted_user_choices": 1, "scripted_edit_approvals": 1, "model_calls": 0,
-        "seconds_to_question": first.question_at - first.started, "seconds_to_save": first.saved_at - first.started,
-        "seconds_to_delivery": monotonic() - first.started,
-    }
+    def counted(endpoint: ToolCall) -> ToolCall:
+        async def issue(tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
+            nonlocal calls
+            calls += 1
+            return await endpoint(tool, arguments)
+        return issue
+
+    @asynccontextmanager
+    async def reconnect_counted():
+        async with reconnect() as independent:
+            yield counted(independent)
+
+    tracked = counted(call)
+    figure = await prepare_first_figure(tracked, directory)
+    async with recover_first_figure(tracked, figure, reconnect=reconnect_counted, approve=approve_first_figure) as reopened:
+        independent, project, current, historical, recovery = reopened
+        publication = await publish_first_figure(independent, figure, project=project, current=current, historical=historical)
+
+    identity = ("project_file", "project_id", "generation", "plot_id", "revision", "scientific_hash", "presentation_hash")
+    return {"status": "passed", "claim": claim, "project": str(project),
+            "figure": {key: current[key] for key in identity}, "files": publication["current"]["files"],
+            "publication": publication, "recovery": recovery,
+            "summary_labels": {"axes": list(figure.axes_after), "series": list(figure.series_after)},
+            "tool_calls": calls, "scripted_user_choices": 1, "model_calls": 0,
+            "seconds_to_question": figure.question_at - figure.started, "seconds_to_save": figure.saved_at - figure.started,
+            "seconds_to_delivery": monotonic() - figure.started}
 
 
 def verify_mcp(command: Path, environment: dict[str, str], connection_directory: Path, *,
@@ -231,14 +218,23 @@ def verify_mcp(command: Path, environment: dict[str, str], connection_directory:
 
     executable, arguments = read_connection(connection_directory, command)
 
-    async def scenario() -> dict:
-        parameters = StdioServerParameters(command=executable, args=arguments, env=environment)
-        async with Client(parameters, read_timeout_seconds=180 if first_figure_directory is not None else 60) as client:
+    async def scenario(socket: Path | None) -> dict:
+        env = environment if socket is None else {**environment, "SCIPLOT_ENGINE_SOCKET": str(socket)}
+        parameters = StdioServerParameters(command=executable, args=arguments, env=env)
+        async with AsyncExitStack() as first:
+            client = Client(parameters, read_timeout_seconds=180 if socket is not None else 60)
+            if socket is None:
+                client = await first.enter_async_context(client)
+                old_stdio = None
+            else:
+                client, old_stdio = await open_observed_stdio(first, client)
             tools = await client.list_tools()
             names = {tool.name for tool in tools.tools}
             daily = {"sciplot_capabilities", "sciplot_task_capabilities", "sciplot_task_start",
                      "sciplot_task_continue", "sciplot_project_open", "sciplot_task_edit",
                      "sciplot_task_resume", "sciplot_plot_intent", "sciplot_plot_export", "sciplot_project_legacy_redraw", "sciplot_project_legacy_convert"}
+            if socket is not None:
+                daily.add("sciplot_plot_resume")
             if not daily <= names or "sciplot_plot_create" in names:
                 raise RuntimeError("The bundled MCP server did not advertise its daily creation, continuation and edit catalog")
             result = await client.call_tool("sciplot_capabilities", {})
@@ -262,8 +258,10 @@ def verify_mcp(command: Path, environment: dict[str, str], connection_directory:
                     async def call(tool: str, arguments: dict) -> dict:
                         response = await connection.call_tool(tool, arguments)
                         payload = response.structured_content
-                        if response.is_error or not isinstance(payload, dict):
-                            raise RuntimeError(f"{tool} failed the synthetic first-figure test: {response.content}")
+                        if not isinstance(payload, dict):
+                            raise RuntimeError(f"{tool} did not return an exact synthetic first-figure result")
+                        if response.is_error:
+                            raise ProbeToolError(tool, payload)
                         if tool == "sciplot_read_result" and payload.get("mimeType") == "image/png":
                             images = [part.data for part in response.content if part.type == "image" and part.mime_type == "image/png"]
                             if len(images) != 1:
@@ -273,15 +271,40 @@ def verify_mcp(command: Path, environment: dict[str, str], connection_directory:
 
                     return call
 
+                assert socket is not None and old_stdio is not None
+                restart: dict[str, Any] = {}
+
                 @asynccontextmanager
                 async def reconnect():
-                    async with Client(parameters, read_timeout_seconds=180) as independent:
+                    await first.aclose()
+                    if old_stdio.returncode is None:
+                        raise RuntimeError("The first official stdio process was not closed before reconnecting")
+                    old_engine = await stop_probe_engine(socket)
+                    async with AsyncExitStack() as second:
+                        independent, new_stdio = await open_observed_stdio(second, Client(parameters, read_timeout_seconds=180))
+                        if new_stdio.pid == old_stdio.pid:
+                            raise RuntimeError("The official connection did not start a fresh stdio process")
                         yield tool_call(independent)
+                    new_engine = await stop_probe_engine(socket)
+                    if (old_engine is None or new_engine is None or new_engine["pid"] == old_engine["pid"]
+                            or new_engine["instance_id"] == old_engine["instance_id"]):
+                        raise RuntimeError("Receipt lookup did not exercise an independent fresh plot engine")
+                    restart.update(claim="closed_and_restarted_official_stdio_and_plot_engine",
+                                  stdio_pids=[old_stdio.pid, new_stdio.pid],
+                                  engine_pids=[old_engine["pid"], new_engine["pid"]],
+                                  engine_instances=[old_engine["instance_id"], new_engine["instance_id"]])
 
-                report["first_figure"] = await verify_first_figure(
-                    tool_call(client), first_figure_directory, reconnect=reconnect,
-                    claim="synthetic_first_figure_over_stdio_not_real_ai_client_acceptance",
-                )
+                try:
+                    report["first_figure"] = await verify_first_figure(
+                        tool_call(client), first_figure_directory, reconnect=reconnect,
+                        claim="synthetic_first_figure_over_stdio_not_real_ai_client_acceptance",
+                    )
+                finally:
+                    await stop_probe_engine(socket)
+                report["first_figure"]["recovery"]["transport_restart"] = restart
             return report
 
-    return anyio.run(scenario)
+    if first_figure_directory is None:
+        return anyio.run(scenario, None)
+    with TemporaryDirectory(prefix="sp-mcp-gate-", dir="/tmp") as scope:
+        return anyio.run(scenario, Path(scope) / "engine.sock")
