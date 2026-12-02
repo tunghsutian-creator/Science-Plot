@@ -10836,7 +10836,9 @@
         "tests/test_panel_assembly_archive_review.py::test_named_fork_preserves_exact_native_pins_layout_crop_and_shared_assets[12]",
         "tests/test_panel_assembly_archive_review.py::test_named_fork_preserves_exact_native_pins_layout_crop_and_shared_assets[2]",
         "tests/test_panel_assembly_archive_review.py::test_saved_preview_is_current_native_pdf_and_immutable_daily_image",
-        "tests/test_saved_page_editor.py::test_saved_page_qt_fork_then_exact_preview_and_delivery"
+        "tests/test_saved_page_editor.py::test_saved_page_qt_fork_then_exact_preview_and_delivery",
+        "tests/test_style_cohort_logical_preflight.py::test_logical_cohort_held_plan_has_no_active_projection_and_rejects_changed_source_closure[2-31]",
+        "tests/test_style_cohort_logical_preflight.py::test_logical_cohort_held_plan_has_no_active_projection_and_rejects_changed_source_closure[8-601]"
       ]
     },
     "private": {
