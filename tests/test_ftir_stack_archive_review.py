@@ -107,7 +107,8 @@ def test_exact_named_stack_review_save_and_lost_ack_offline(tmp_path, capsys, mo
     template = load_task(task)["managed_request"]["template_definition"]["figure_spec"]
     view, = template["views"]
     assert view["display_stack"] == "spectral_stack_v1"
-    assert len(view["layers"]) == samples and all([m["type"] for m in l["marks"]] == ["line"] for l in view["layers"])
+    assert len(view["layers"]) == samples and all(
+        [mark["type"] for mark in layer["marks"]] == ["line"] for layer in view["layers"])
     assert next(axis for axis in template["scales"] if axis["id"] == "scale:x")["direction"] == "descending"
     assert not list(tmp_path.rglob("*.pdf"))
 
@@ -215,3 +216,32 @@ def test_selected_sealed_stack_and_unchanged_raw_ftir_share_archive_writer(tmp_p
     assert raw_review["status"] == "needs_review" and "curve_display" not in raw_review
     raw_receipt = append(raw_review["apply_request"], generation=result["generation"])
     assert raw_receipt["status"] == "saved" and len({first["plot_id"], result["plot_id"], raw_receipt["plot_id"]}) == 3
+
+
+
+@pytest.mark.comprehensive
+def test_explicit_original_stack_append_rechecks_archive_generation_and_keeps_siblings(tmp_path, capsys):
+    original = _source(tmp_path / "first.csv")
+    target, task = tmp_path / "open.sciplot", tmp_path / "create"
+    first = resume_task(task, _approve(start_task(_request(original, target), task_dir=task)))["result"]
+    new_source = _source(tmp_path / "abs.csv", mode="Absorbance")
+    new_task = tmp_path / "append"
+    review = _cli(capsys, "task", "create", new_source, "--rule", "ftir_spectrum", "--curve-display", "stacked_offset",
+                  "--append-to", target, "--expected-project-id", first["project_id"], "--expected-generation", first["generation"],
+                  "--task-dir", new_task, "--x", "wavenumber", "--y", "absorbance")
+    assert review["question"]["evidence"]["response_mode"] == "absorbance"
+    fence = (file_sha256(target), target.stat().st_ino)
+    stale_request = _request(new_source, target, response="absorbance")
+    stale_request.pop("project_file")
+    stale_request.update(append_to=str(target), expected_project_id=first["project_id"], expected_generation="not-current")
+    stale_task = tmp_path / "stale"
+    stale = start_task(stale_request, task_dir=stale_task)
+    refusal = resume_task(stale_task, _approve(stale))
+    assert refusal["blocker"]["reason_code"] == "project_file_generation_conflict"
+    assert (file_sha256(target), target.stat().st_ino) == fence
+    approved = resume_task(new_task, _approve(review))["result"]
+    assert approved["status"] == "saved" and approved["generation"] != first["generation"]
+    original.unlink()
+    new_source.unlink()
+    assert project_file_summary(target, first["plot_id"])["revision_token"] == first["revision_token"]
+    assert project_file_summary(target, approved["plot_id"])["revision_token"] == approved["revision_token"]
