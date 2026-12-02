@@ -19,6 +19,7 @@ from sciplot_core.plot_ir.figure_document import figure_spec, is_figure
 
 from sciplot_core.project_lifecycle.errors import EngineError
 from .figure_updates import current_edit_value, patch_capabilities
+from .peak_intent import PEAK_EDIT, peak_edit_schema
 from .measured_curve_style import (
     CURVE_STYLE_FIELDS, CurveStyle, LINE_COLOR as LINE_COLOR, LINE_WIDTH as LINE_WIDTH,
     LINE_STYLE_PROPERTIES as LINE_STYLE_PROPERTIES, POINT_COLOR as POINT_COLOR,
@@ -60,7 +61,7 @@ def viewport_domain_schema() -> dict[str, Any]:
 def intent_schema(*, standalone: bool = True) -> dict[str, Any]:
     """Closed request used identically by the service, RPC, CLI, and MCP."""
     properties = [prop for prop in EDIT_KINDS if standalone or prop != POINT_COLOR]
-    fields = {"property": {"enum": [*properties, *([SCALE_DOMAIN] if standalone else [])]}, "target_id": IDENTIFIER,
+    fields = {"property": {"enum": [*properties, *([SCALE_DOMAIN, PEAK_EDIT] if standalone else [])]}, "target_id": IDENTIFIER,
               "target_label": {"type": "string", "minLength": 1, "maxLength": 4096}, "value": {}}
     required = ["mode", "plot_id", "base_revision", "idempotency_key"]
     request = closed({
@@ -79,6 +80,7 @@ def intent_schema(*, standalone: bool = True) -> dict[str, Any]:
               **{prop: point[CURVE_STYLE_FIELDS[prop][1]] for prop in POINT_STYLE_PROPERTIES if prop != POINT_COLOR}}
     if standalone:
         values[SCALE_DOMAIN] = viewport_domain_schema()
+        values[PEAK_EDIT] = peak_edit_schema()
     field_values = [
         *([{"if": {"properties": {"property": {"const": POINT_COLOR}}},
             "then": {"properties": {"value": COLOR}}}] if standalone else []),
@@ -94,7 +96,7 @@ def intent_schema(*, standalone: bool = True) -> dict[str, Any]:
         }
         from .contracts import native_review_schema
 
-        request["properties"].update(plan_id=DIGEST, review=native_review_schema(viewport=True),
+        request["properties"].update(plan_id=DIGEST, peak_review_id=DIGEST, review=native_review_schema(viewport=True),
                                      expected_generation={"type": "string", "pattern": "^[0-9a-f]{32}$"})
         request["allOf"] = [*field_values, {"oneOf": [
             {"required": ["property", "value"], "not": {"required": ["edits"]}},
@@ -112,7 +114,9 @@ def validate_intent(request: Any, *, standalone: bool = False) -> dict[str, Any]
         if ("target_id" in edit) == ("target_label" in edit):
             raise EngineError("plot_intent_target_required", "Choose exactly one stable target ID or exact target label.",
                               action="choose_target", allowed=["target_id", "target_label"])
-        if edit["property"] in (SCALE_DOMAIN, DISPLAY_LABEL, *POINT_STYLE_PROPERTIES) and "target_id" not in edit:
+        if edit["property"] == PEAK_EDIT and "edits" in request:
+            raise EngineError("plot_intent_peak_batch", "Review one observed peak annotation edit at a time.")
+        if edit["property"] in (PEAK_EDIT, SCALE_DOMAIN, DISPLAY_LABEL, *POINT_STYLE_PROPERTIES) and "target_id" not in edit:
             raise EngineError("plot_intent_target_required", "Choose the stable target ID shown in the current figure.",
                               action="choose_target", allowed=["target_id"])
     return deepcopy(request)
@@ -141,6 +145,8 @@ def compile_intent(document: dict[str, Any], request: dict[str, Any]) -> tuple[P
     plans: list[dict[str, Any]] = []
     seen: set[tuple[str, str]] = set()
     entries = intent_edits(request)
+    if any(edit["property"] == PEAK_EDIT for edit in entries):
+        raise EngineError("plot_intent_peak_archive_required", "An observed peak edit requires its reviewed standalone project owner.")
     styles = supported_curve_styles(document, spec) if any(edit["property"] in CURVE_STYLE_FIELDS for edit in entries) else {}
     for edit in entries:
         change, plan = _compile_edit(document, spec, edit, styles)

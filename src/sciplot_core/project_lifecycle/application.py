@@ -158,8 +158,8 @@ class ProjectApplication(ManagedPlotApplication, CommandDispatch):
 
     @usecase
     def _apply_intent(self, root: Path, request: dict[str, Any], *, defer_export: bool = False,
-                      comparison: dict[str, Any] | None = None) -> dict[str, Any]:
-        with external_project_session(root), admitted(root, "intent", request) as command:
+                      comparison: dict[str, Any] | None = None, prepared: RequestInput | None = None) -> dict[str, Any]:
+        with external_project_session(root), admitted(root, "intent", request, prepared=prepared) as command:
             patch = admit_patch(command.business_request)
             from sciplot_core.plot_engine.typed_intent import DISPLAY_LABEL, intent_edits
 

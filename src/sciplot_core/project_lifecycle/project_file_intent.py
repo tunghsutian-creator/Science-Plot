@@ -8,6 +8,7 @@ from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.foundation.writer_lease import WriterLeaseBusy, WriterLeaseChanged
 from sciplot_core.plot_document import DocumentError
 from sciplot_core.plot_engine.contracts import archive_intent_lookup_request, validate_resume
+from sciplot_core.plot_engine.peak_intent import PEAK_EDIT
 from sciplot_core.plot_engine.typed_intent import SCALE_DOMAIN, compile_intent, intent_edits, validate_intent
 from sciplot_core.project_store.errors import ProjectConflict
 from sciplot_core.project_store.runtime import project_runtime
@@ -20,6 +21,7 @@ from .errors import EngineError
 from .head_observation import observe_plot_head
 from .journal_identity import saved_command
 from .project_file import ProjectFileSaveUnconfirmed, ProjectFileSession
+from .project_file_peak_intent import peak_patch, peak_preview, peak_selection
 from .project_file_summary import (
     PROJECT_FILE_EDIT_PROPERTIES,
     project_file_read_session,
@@ -141,11 +143,19 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
     """Only the archive owner may acknowledge a saved edit, not its disposable Store."""
     request = validate_intent(request, standalone=True)
     viewport = any(edit["property"] == SCALE_DOMAIN for edit in intent_edits(request))
+    peak = request.get("property") == PEAK_EDIT
+    reviewed = viewport or peak
     review_fields = {"expected_generation", "review"}
-    if review_fields & request.keys() and not (viewport and request["mode"] == "apply"):
-        raise EngineError("plot_intent_invalid", "Only a reviewed viewport apply uses native review and generation.")
-    if request["mode"] == "apply" and ("edits" in request or viewport):
-        required = {"expected_project_id", "expected_revision", "plan_id"} | (review_fields if viewport else set())
+    if peak:
+        review_fields.add("peak_review_id")
+    elif "peak_review_id" in request:
+        raise EngineError("plot_intent_invalid", "This token belongs to an observed peak review.")
+    supplied_review = review_fields & request.keys()
+    if supplied_review and not (reviewed and request["mode"] == "apply" or
+                                peak and supplied_review == {"expected_generation"}):
+        raise EngineError("plot_intent_invalid", "Use native review evidence only as returned in the approved request.")
+    if request["mode"] == "apply" and ("edits" in request or reviewed):
+        required = {"expected_project_id", "expected_revision", "plan_id"} | (review_fields if reviewed else set())
         if not required <= request.keys():
             raise EngineError("plot_intent_plan_required", "Use the plan's complete reviewed apply_request.",
                               action="plot.intent", mode="plan")
@@ -156,7 +166,9 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
     elif "plan_id" in request:
         raise EngineError("plot_intent_invalid", "Only a reviewed viewport or edit batch uses a plan ID.")
     expected_project_id, expected_revision = _edit_guards(request)
-    if any(edit["property"] not in PROJECT_FILE_EDIT_PROPERTIES for edit in intent_edits(request)):
+    if peak and (expected_project_id is None or expected_revision is None):
+        raise EngineError("plot_intent_peak_project_required", "Choose the exact current project and full figure revision token.")
+    if not peak and any(edit["property"] not in PROJECT_FILE_EDIT_PROPERTIES for edit in intent_edits(request)):
         raise EngineError("project_file_intent_unsupported",
                           "Choose an advertised axis title, tick list, scale domain, display name, or ordinary XY line/point style.",
                           action="inspect_project_file")
@@ -193,34 +205,44 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
             raise EngineError("document_revision_conflict", "Read the current revision before changing this plot.",
                               action="inspect_project_file", current_revision=before["revision"])
 
+        if (peak or viewport and request["mode"] == "apply") and request.get("expected_generation", session.opened_generation) != session.opened_generation:
+            raise EngineError("project_file_save_conflict", "The project changed since the requested selection. Reopen it.")
         if request["mode"] == "plan":
-            patch, plan = compile_intent(before, request)
+            if peak:
+                patch = peak_patch(session, owner, before, request)
+                plan = {"kind": "sciplot_plot_intent_plan", "version": 1, "property": PEAK_EDIT, "target_id": request["target_id"]}
+            else:
+                patch, plan = compile_intent(before, request)
             apply = {**request, "mode": "apply", "expected_project_id": session.project_id,
                      "expected_revision": current_revision.to_payload()}
-            if viewport:
-                review = _viewport_preview(service, owner, session, before, patch)
+            if reviewed:
+                review = (peak_preview(service, session, owner, before, request, patch)
+                          if peak else _viewport_preview(service, owner, session, before, patch))
                 if not session.matches_path(path):
                     raise EngineError("project_file_save_conflict", "The project changed during viewport review. Reopen the current figure.")
                 plan.update(review)
                 if review["status"] == "no_change":
                     return {**plan, **locator, "saved": False}
                 apply.update(expected_generation=session.opened_generation, review=review["review"])
-            if "edits" in request or viewport:
+                if peak:
+                    apply["peak_review_id"] = review["peak_review_id"]
+            if "edits" in request or reviewed:
                 apply["plan_id"] = canonical_json_sha256(apply, allow_nan=False)
             return {**plan, **locator, "saved": False, "apply_request": apply}
 
         comparison = None
         if viewport:
-            if request["expected_generation"] != session.opened_generation:
-                raise EngineError("project_file_save_conflict", "The project changed since the viewport review. Reopen the current figure.")
             comparison = {"baseline": current_revision.to_payload(), "export": False,
                           "changed": True, **request["review"]}
 
+        prepared = peak_patch(session, owner, before, request) if peak else None
         cache = owner.runtime_path(owner.attachment.root / "export-cache.json")
         had_cache = cache.exists()
         try:
             root = owner.attachment.root
             with ExitStack() as work:
+                if prepared is not None:
+                    comparison = work.enter_context(peak_selection(session, request, current_revision, prepared))
                 work.enter_context(project_runtime(session.store))
                 repository = service.repository
                 if isinstance(repository, ComposedProjectRepository):
@@ -231,7 +253,7 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
                     # archive save still verifies and atomically replaces the file.
                     work.enter_context(private.storage_batch(root))
                 result = service._apply_intent(root, request, defer_export=True,
-                                               **({"comparison": comparison} if viewport else {}))
+                                               comparison=comparison, prepared=prepared)
                 if result.get("status") != "complete":
                     error = result.get("error") or {}
                     # Its diagnostic belongs to the disposable Store, but the
@@ -241,7 +263,8 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
                                       action=action, **locator, **({"native_error": error["reason_code"],
                                                                   "stage": error["stage"]} if error else {}))
             edited = observe_plot_head(owner.attachment.root, owner=owner)
-            if (edited is None or edited["document"]["scientific_hash"] != before["scientific_hash"]
+            expected_science = comparison["candidate_scientific_hash"] if peak and comparison is not None else before["scientific_hash"]
+            if (edited is None or edited["document"]["scientific_hash"] != expected_science
                     or edited["document"]["revision"] != before["revision"] + bool(result.get("changed"))):
                 raise EngineError("project_file_edit_not_saved", "The private edit did not produce the expected revision.",
                                   action="inspect_project_file", **locator)

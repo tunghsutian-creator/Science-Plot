@@ -105,6 +105,9 @@ def create_figure_document(template: Any, binding: Any, *, plot_id: str, theme: 
         provenance={"managed": {"kind": "managed_scientific_model", "schema_version": 1,
                     "template_id": template["template_id"], "executors": {}}, "binding": deepcopy(binding["provenance"])})
     spec = deepcopy(template["figure_spec"])
+    if any("observed_peak" in annotation for annotation in spec["annotations"]):
+        fail("figure_observed_peak_requires_review", "Add observed peak labels through the exact saved figure review.",
+             "/figure_spec/annotations", "observed_peak_owner")
     spec.setdefault("rendering_contract", contract_binding())
     if spec["composition"]["kind"] != "single":
         spec.setdefault("composition_policy", contract_binding("sciplot-figure-composition-v1"))

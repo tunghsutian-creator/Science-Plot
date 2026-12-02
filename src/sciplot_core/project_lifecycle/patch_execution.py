@@ -8,6 +8,7 @@ from sciplot_core.plot_document.requests import RequestInput, admit_patch
 from sciplot_core.plot_engine.backend import PlotBackend
 from sciplot_core.plot_engine.current import require_current
 from sciplot_core.plot_engine.export_status import cached_export
+from sciplot_core.plot_engine.peak_intent import PEAK_EDIT
 
 from .context import digest, exists, load_head, persist, read, transaction_path, validate_saved_command
 from .contracts import RevisionToken
@@ -21,6 +22,9 @@ def execute_patch(root: Path, request: RequestInput, backend: PlotBackend,
                   explicit_alias: bool = False, prepared_write: bool = False) -> dict[str, Any]:
     patch = admit_patch(request)
     request = patch.to_payload()
+    anchored = any(change["property"] == PEAK_EDIT for change in request["changes"])
+    if anchored and (comparison is None or "peak_review_id" not in comparison):
+        raise EngineError("plot_intent_peak_archive_required", "Use the standalone observed peak review before publishing an annotation.")
     saved = transaction_path(root, request["idempotency_key"])
     if exists(saved):
         from sciplot_core.project_lifecycle.publication_repair import prepare_saved
@@ -66,7 +70,8 @@ def execute_patch(root: Path, request: RequestInput, backend: PlotBackend,
     if comparison is not None:
         if (scientific_update or repair or document["plot_type"] != "ManagedPlot"
                 or RevisionToken.of(head["document"]).to_payload() != comparison["baseline"]
-                or document["scientific_hash"] != comparison["baseline"]["scientific_hash"]
+                or document["scientific_hash"] != (comparison["candidate_scientific_hash"] if anchored else
+                                                   comparison["baseline"]["scientific_hash"])
                 or document["presentation_hash"] != comparison["presentation_hash"]
                 or bool(diff) != comparison["changed"]):
             raise EngineError("comparison_selection_changed", "The current patch does not reproduce the selected presentation.")

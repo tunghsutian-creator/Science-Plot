@@ -25,7 +25,7 @@ def usecase(operation: Callable[Concatenate[Any, P], R]) -> Callable[Concatenate
 
 
 @contextmanager
-def admitted(root: Path, kind: str, request: RequestInput) -> Iterator[NormalizedCommand]:
+def admitted(root: Path, kind: str, request: RequestInput, *, prepared: RequestInput | None = None) -> Iterator[NormalizedCommand]:
     """An idempotency key binds the literal business command before compilation.
 
     Replays use their original base snapshot. Old journal payloads remain intact;
@@ -36,8 +36,8 @@ def admitted(root: Path, kind: str, request: RequestInput) -> Iterator[Normalize
     saved = read(path) if exists(path) else None
     document = saved["before"] if saved is not None else load_head(root)["document"]
     token = RevisionToken.of(document)
-    business = request
-    if kind == "intent":
+    business = prepared if prepared is not None else request
+    if kind == "intent" and prepared is None:
         from sciplot_core.plot_engine.typed_intent import compile_intent
 
         business, _ = compile_intent(document, payload)

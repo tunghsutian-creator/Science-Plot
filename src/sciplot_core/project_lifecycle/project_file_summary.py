@@ -27,7 +27,7 @@ from .project_file import ProjectFileSession, open_project_file
 
 
 PROJECT_FILE_AXIS_PROPERTIES = {"axis.label", "axis.ticks"}
-PROJECT_FILE_EDIT_PROPERTIES = PROJECT_FILE_AXIS_PROPERTIES | {SCALE_DOMAIN, DISPLAY_LABEL, *LINE_STYLE_PROPERTIES, *POINT_STYLE_PROPERTIES}
+PROJECT_FILE_EDIT_PROPERTIES = PROJECT_FILE_AXIS_PROPERTIES | {"annotation.text", SCALE_DOMAIN, DISPLAY_LABEL, *LINE_STYLE_PROPERTIES, *POINT_STYLE_PROPERTIES}
 
 
 @contextmanager
@@ -335,6 +335,9 @@ def _summarize(session: ProjectFileSession, document: dict[str, Any], *, observa
     peaks = observed_peak_targets(document, spec)
     if peaks:
         identity["observed_peak_targets"] = peaks
+    peak_annotations = [item for item in spec["annotations"] if "observed_peak" in item]
+    if peak_annotations:
+        identity["peak_annotations"] = peak_annotations
     if observation_only:
         from .project_file_curve_trace import curve_trace_targets
 
@@ -344,6 +347,7 @@ def _summarize(session: ProjectFileSession, document: dict[str, Any], *, observa
     targets = {target: [prop for prop in properties if prop in PROJECT_FILE_AXIS_PROPERTIES]
                for target, properties in figure_property_names(spec).items()
                if "axis.label" in properties and objects[target]["kind"] == "axis"}
+    targets.update({item["id"]: ["annotation.text"] for item in spec["annotations"] if "observed_peak" not in item})
     curve_styles = measured_curve_styles(document, spec)
     targets.update({target: [DISPLAY_LABEL, *curve_styles.get(target, {})] for target in display_label_targets(spec)})
     viewports = viewport_targets(spec)

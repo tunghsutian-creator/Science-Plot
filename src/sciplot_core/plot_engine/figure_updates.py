@@ -8,8 +8,9 @@ from sciplot_core.plot_ir.figure_document import figure_spec, store_spec
 from sciplot_core.plot_grammar.current_view import is_current_view, resolve_current_view
 
 from sciplot_core.project_lifecycle.errors import EngineError
+from .peak_intent import PEAK_EDIT
 
-PROPERTIES = {"theme", "layout", "scale.domain", "axis.ticks", "axis.label", "style",
+PROPERTIES = {PEAK_EDIT, "theme", "layout", "scale.domain", "axis.ticks", "axis.label", "style",
               "legend.location", "annotation.text", "annotation.x", "annotation.y",
               "series.display_label", "series.visible", "legend.columns", "legend.order"}
 _PROPERTY_NAMES = {
@@ -17,6 +18,7 @@ _PROPERTY_NAMES = {
     "view": ("style",), "axis": ("style", "axis.label", "axis.ticks"),
     "layer": ("style", "series.display_label", "series.visible"), "mark": ("style",), "legend": ("style", "legend.location", "legend.columns", "legend.order"),
     "annotation": ("style", "annotation.text", "annotation.x", "annotation.y"),
+    "peak_annotation": (),
 }
 
 
@@ -36,7 +38,7 @@ def _figure_targets(spec: dict[str, Any]) -> Iterator[tuple[str, str, str | None
     for guide in spec["guides"]:
         yield guide["id"], "legend", None
     for annotation in spec["annotations"]:
-        yield annotation["id"], "annotation", None
+        yield annotation["id"], "peak_annotation" if "observed_peak" in annotation else "annotation", None
 
 
 def figure_property_names(spec: dict[str, Any]) -> dict[str, list[str]]:
@@ -130,6 +132,30 @@ def figure_edit_descriptor(spec: dict[str, Any], target: str, property_name: str
 def prepare_figure_update(document: dict[str, Any], request: dict[str, Any], *,
                           datasets: dict[str, dict[str, Any]] | None = None) -> tuple[dict[str, Any], list[dict[str, Any]], str, bool]:
     spec = figure_spec(document)
+    peak_changes = [change for change in request["changes"] if change["property"] == PEAK_EDIT]
+    if peak_changes:
+        if len(request["changes"]) != 1:
+            raise EngineError("plot_intent_peak_batch", "Review one observed peak annotation edit at a time.")
+        change, = peak_changes
+        target, = change["target"]
+        before = next((item for item in spec["annotations"] if item["id"] == target), None)
+        after = deepcopy(change["value"])
+        if before == after:
+            return document, [], "presentation", False
+        # The standalone intent owner authorizes the complete exact binding.
+        annotations = [item for item in spec["annotations"] if item["id"] != target]
+        if after is not None:
+            if after["id"] != target or "observed_peak" not in after:
+                raise EngineError("plot_intent_peak_binding", "The compiled patch must contain an exact observed peak.")
+            if before is None:
+                annotations.append(after)
+            else:
+                annotations = [after if item["id"] == target else item for item in spec["annotations"]]
+        spec["annotations"] = annotations
+        updated = store_spec(document, spec)
+        risk = "scientific" if updated["scientific_hash"] != document["scientific_hash"] else "review"
+        return updated, [{"target": target, "property": PEAK_EDIT, "before": before, "after": after,
+                          "risk": risk}], risk, False
     original_spec = deepcopy(spec)
     requested_scientific = False
     index = {spec["id"]: (spec, "figure")}
@@ -144,7 +170,7 @@ def prepare_figure_update(document: dict[str, Any], request: dict[str, Any], *,
             for mark in layer["marks"]:
                 index[mark["id"]] = (mark, "mark")
     for item in spec["guides"] + spec["annotations"]:
-        index[item["id"]] = (item, "annotation" if "space" in item else "legend")
+        index[item["id"]] = (item, "peak_annotation" if "observed_peak" in item else "annotation" if "space" in item else "legend")
     diff: list[dict[str, Any]] = []
     touched: set[tuple[str, str]] = set()
     for change in request["changes"]:
