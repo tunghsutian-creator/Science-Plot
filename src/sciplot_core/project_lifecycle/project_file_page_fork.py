@@ -35,7 +35,7 @@ def page_fork_disclosure(source: ProjectFileSession, destination: Path, selectio
         item = assets.setdefault(sha, {"sha256": sha, "media_type": binding["media_type"],
             "size_bytes": len(page.assets[asset_member_name(sha)]), "retained_as_whole_file": True, "selected_uses": []})
         item["selected_uses"].append({"panel_id": panel["id"],
-            **({"crop": panel["crop"]} if "crop" in panel else {}),
+            **({"crop": panel["crop"]} if panel.get("crop") is not None else {}),
             **({"citation_doi": binding["citation_doi"]} if "citation_doi" in binding else {})})
     plate = {"page_id": page.page_id, "name": page.name, "revision": page.document["revision"],
              "source_policy": page.source_policy, "document_sha256": digest(page.document), "panels": panels}
