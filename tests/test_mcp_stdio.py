@@ -115,6 +115,7 @@ def test_official_stdio_client_discovery_and_error_recovery():
                 frozenset({"version", "action", "sources", "intent"}),
                 frozenset({"version", "action", "source", "categorical"}),
                 frozenset({"version", "action", "source", "heatmap"}),
+                frozenset({"version", "action", "source", "relaxation"}),
             }
             stale = await client.call_tool("sciplot_task_capabilities", {
                 "section": "request", "name": "create", "expected_contract_sha256": "0" * 64})
