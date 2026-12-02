@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from sciplot_core.evidence.json_sources import (
+    DATA_SUFFIXES,
     HASH_PATTERN,
 )
 
@@ -43,10 +44,23 @@ def _fixture_hash_status(
                 ),
             }
         )
-    if not checks:
-        return "missing", checks
+    # Only a directory fixture owns the explicit fixture members of its manifest.
+    # Upstream files and sibling single-file fixtures are not its required inputs.
+    entries = provenance.get("entries")
+    if fixture.is_dir() and isinstance(entries, list):
+        observed = {item["path"] for item in inventory}
+        for entry in entries:
+            if not isinstance(entry, dict) or entry.get("optional") is True or entry.get("required") is False:
+                continue
+            name, digest = entry.get("fixture_file"), entry.get("fixture_sha256")
+            if (isinstance(name, str) and name not in observed and not Path(name).is_absolute()
+                    and ".." not in Path(name).parts and Path(name).suffix.casefold() in DATA_SUFFIXES
+                    and isinstance(digest, str) and len(digest) == 64 and HASH_PATTERN.fullmatch(digest)):
+                checks.append({"path": name, "sha256": "", "expected_sha256": digest.casefold(), "status": "missing"})
     if any(item["status"] == "mismatch" for item in checks):
         return "mismatch", checks
+    if not checks or any(item["status"] == "missing" for item in checks):
+        return "missing", checks
     if all(item["status"] == "verified" for item in checks):
         return "verified", checks
     return "computed_unregistered", checks

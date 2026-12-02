@@ -7,11 +7,12 @@
   "collection_audit": {
     "version": 1,
     "static_review_complete": true,
-    "nodeid_count": 10676,
-    "nodeids_sha256": "2e2ba8afdb4e89150344b595c0409065e179bde3da145e4e50833935fb528051",
-    "test_sources_sha256": "5d428676f4f2f9a8772b8b430d11a79c17bb613af73d03110bf2939acc99878d",
+    "nodeid_count": 10677,
+    "nodeids_sha256": "2c718ac022b436c0a1632130c4815d18eaa44395e6e9abd6aee58dedc3b08e10",
+    "test_sources_sha256": "0d53e2c8a6e4f6d0f3fb692b240e6dd5a558b2571459b0a04f2466c73105ef9e",
     "test_source_count": 683,
     "candidate_nodeids": [
+      "tests/test_evidence_reports.py::test_directory_fixture_requires_all_declared_fixture_members",
       "tests/test_intake_review_recovery.py::test_preview_does_not_turn_numeric_measurements_into_column_names",
       "tests/test_plot_template_native.py::test_legacy_paired_template_reauthored_as_managed_preserves_data_and_styles",
       "tests/test_plot_template_creation.py::test_public_explicit_legacy_creation_is_recovery_only",
@@ -5995,6 +5996,10 @@
       "tests/test_analysis_contract_probe_coverage.py::test_fixture_free_analysis_probe_distinguishes_checks_that_did_not_run"
     ],
     "synthetic_candidates": [
+      {
+        "nodeid": "tests/test_evidence_reports.py::test_directory_fixture_requires_all_declared_fixture_members",
+        "reason": "Generated same-directory evidence fixtures distinguish an explicitly missing required member, an existing wrong hash, and independent fixture entries without resolving any historical data."
+      },
       {
         "nodeid": "tests/test_intake_review_recovery.py::test_preview_does_not_turn_numeric_measurements_into_column_names",
         "reason": "Generated delimited intake preview controls keep the first measurement row for wholly numeric tables and still identify ordinary textual headers. No retained private data."

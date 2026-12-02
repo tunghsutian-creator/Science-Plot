@@ -97,6 +97,30 @@ def test_digitized_output_hash_does_not_verify_an_unrelated_fixture(tmp_path: Pa
     assert status == "computed_unregistered"
 
 
+def test_directory_fixture_requires_all_declared_fixture_members(tmp_path: Path) -> None:
+    fixture = tmp_path / "replicates"
+    fixture.mkdir()
+    inventory = [{"path": "first.csv", "sha256": "a" * 64}]
+    provenance = {"entries": [
+        {"fixture_file": "first.csv", "fixture_sha256": "a" * 64},
+        {"fixture_file": "second.csv", "fixture_sha256": "b" * 64},
+        {"fixture_file": "optional.csv", "fixture_sha256": "c" * 64, "optional": True},
+        {"path": "upstream.csv", "sha256": "d" * 64},
+    ]}
+    status, checks = _fixture_hash_status(fixture, inventory, {}, provenance)
+    assert status == "missing"
+    assert [(item["path"], item["status"]) for item in checks] == [
+        ("first.csv", "verified"), ("second.csv", "missing")
+    ]
+    inventory.append({"path": "second.csv", "sha256": "b" * 64})
+    assert _fixture_hash_status(fixture, inventory, {}, provenance)[0] == "verified"
+
+    # A single-file fixture can share the parent provenance with its siblings.
+    selected = fixture / "first.csv"
+    selected.touch()
+    assert _fixture_hash_status(selected, inventory[:1], {}, provenance)[0] == "verified"
+
+
 def test_fixture_hash_evidence_has_a_focused_changed_owner() -> None:
     root = Path(__file__).resolve().parents[1]
     plan = build_changed_verification_plan([
