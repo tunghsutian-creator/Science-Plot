@@ -13,6 +13,7 @@ from sciplot_core.plot_editor_dialogs import NativePairReview, archive_review_im
 from sciplot_core.plot_editor_presentation import EDIT_LABELS, edit_value_text, native_review_problem
 from sciplot_core.project_lifecycle.contracts import RevisionToken
 from sciplot_core.project_lifecycle.errors import EngineError
+from sciplot_core.project_lifecycle.project_file import ProjectFileSession
 from sciplot_core.project_lifecycle.project_file_summary import (
     figure_choices, project_file_read_session, saved_project_file_entries,
 )
@@ -22,20 +23,20 @@ _ACCEPTED = QtWidgets.QDialog.DialogCode.Accepted
 SavePending = Callable[[dict[str, Any]], None]
 
 
-def catalogue_cohort_request(path: Path, record: dict[str, Any], donor: str, plots: list[str],
+def catalogue_cohort_request(session: ProjectFileSession, record: dict[str, Any], donor: str, plots: list[str],
                              *, skip_unmatched: bool) -> dict[str, Any]:
     from sciplot_core.project_lifecycle.project_file_style_recipe import read_style_recipe
 
-    with project_file_read_session(path) as session:
+    with session.store._validation_window():
         if (session.project_id, session.opened_generation) != (record["project_id"], record["generation"]):
             raise ValueError("项目已更新。请重新打开图目录、选择来源和目标。")
         selected = {donor, *plots}
-        entries = [entry for entry in saved_project_file_entries(session) if entry["plot_id"] in selected]
-        choices = figure_choices(session, entries, include_revision_tokens=True)
+        entries = [entry for entry in saved_project_file_entries(session, logical=True) if entry["plot_id"] in selected]
+        choices = figure_choices(session, entries, include_revision_tokens=True, logical=True)
         tokens = {choice["plot_id"]: choice["revision_token"] for choice in choices if "revision_token" in choice}
         if set(tokens) != selected:
             raise ValueError("来源或目标没有可核对的有效修订。")
-        recipe = read_style_recipe(session, RevisionToken.from_payload(tokens[donor]))
+        recipe = read_style_recipe(session, RevisionToken.from_payload(tokens[donor]), entries=entries, logical=True)
         return {"mode": "plan", "expected_project_id": session.project_id,
                 "expected_generation": session.opened_generation, "idempotency_key": uuid4().hex,
                 "donor_revision": tokens[donor], "recipe_sha256": recipe["fingerprint"],
@@ -79,7 +80,6 @@ def apply_catalogue_styles(parent: QtWidgets.QWidget, path: Path, record: dict[s
                            pending: SavePending) -> tuple[bool, str]:
     from sciplot_core.project_lifecycle.project_file_style_cohort import project_file_style_cohort
 
-    request = catalogue_cohort_request(path, record, donor, plots, skip_unmatched=skip_unmatched)
     previews: dict[str, tuple[QtGui.QPixmap, QtGui.QPixmap]] = {}
 
     def thumbnail(sealed: dict[str, Any]) -> QtGui.QPixmap:
@@ -89,7 +89,9 @@ def apply_catalogue_styles(parent: QtWidgets.QWidget, path: Path, record: dict[s
     def receive_preview(plot_id: str, before: dict[str, Any], after: dict[str, Any]) -> None:
         previews[plot_id] = thumbnail(before), thumbnail(after)
 
-    plan = project_file_style_cohort(path, request, preview_sink=receive_preview)
+    with project_file_read_session(path, logical=True) as session:
+        request = catalogue_cohort_request(session, record, donor, plots, skip_unmatched=skip_unmatched)
+        plan = project_file_style_cohort(path, request, preview_sink=receive_preview, plan_session=session)
     if plan["status"] == "no_change":
         return False, "这组图的样式不需要更新。"
     approval = plan["apply_request"]
