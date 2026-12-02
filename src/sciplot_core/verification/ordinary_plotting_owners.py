@@ -211,6 +211,8 @@ CATEGORICAL_SOURCE_OWNER = ChangedOwner(
             "src/sciplot_core/veusz_audit/document.py",
             "src/sciplot_core/studio_core/current_layout_review.py",
             "src/sciplot_core/studio_core/legend_specs.py",
+            "src/sciplot_core/studio_core/legend_contracts.py",
+            "src/sciplot_core/studio_core/veusz_bar_error.py",
             "src/sciplot_core/studio_core/review_artifacts.py",
             "src/sciplot_core/studio_core/guide_contracts.py",
             "src/sciplot_core/studio_render/categorical_groups.py",
@@ -244,10 +246,11 @@ CATEGORICAL_SOURCE_OWNER = ChangedOwner(
             "src/sciplot_core/veusz_worker/spec_audit/series.py",
         }
     ),
-    owned_test_paths=frozenset(CATEGORICAL_TESTS),
+    owned_test_paths=frozenset((*CATEGORICAL_TESTS, "tests/test_categorical_selected_rows.py")),
     pytest_targets=(
         *CATEGORICAL_EDIT_TESTS,
         *CATEGORICAL_TESTS,
+        "tests/test_categorical_selected_rows.py",
         "tests/test_source_numeric_encodings.py::test_component_numeric_encoding_preserves_its_original_v1_pipeline",
         *REPLICATE_TESTS,
         "tests/test_replicate_distribution_contract.py",
