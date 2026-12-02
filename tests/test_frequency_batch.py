@@ -11,8 +11,10 @@ from sciplot_core.panel_assembly.archive import compose_archive
 from sciplot_core.plot_backends.figure_plan import capability_profile
 from sciplot_core.project_lifecycle.project_file_append import project_file_append_xy, project_file_create_xy
 from sciplot_core.project_lifecycle.project_file_summary import project_file_summary
+from sciplot_core.semantic_sources.scientific_source import resolve_scientific_source
 from sciplot_core.task_semantic_creation import build_managed_request
 from sciplot_core.task_semantic_plan import prepare_plan
+from sciplot_core.workflow.frequency_managed_requests import prepare_frequency_requests
 
 
 def _instrument(path, samples, *, changed=False, unit=None):
@@ -56,6 +58,16 @@ def _wire(raw, file, metric):
     )
 
 
+def _run_request(folder, archive, capsys, wire, *, ok=True):
+    request_file = folder / "request.json"
+    request_file.write_text(json.dumps(wire))
+    code = main(["project", "batch-data", str(archive), "--request", str(request_file), "--json"])
+    output = capsys.readouterr()
+    result = json.loads(output.out or output.err)
+    assert (code == 0) is ok, result
+    return result
+
+
 def test_frequency_batch_retest_and_independent_new_batch(tmp_path, capsys):
     folder = tmp_path.resolve()
     raw, retest, archive = (folder / name for name in ("original.csv", "retest.csv", "thesis.sciplot"))
@@ -97,14 +109,8 @@ def test_frequency_batch_retest_and_independent_new_batch(tmp_path, capsys):
     baseline = trace(archive, plot, 1)
     original_loss = [trace(archive, loss["plot_id"], k) for k in (0, 1)]
     raw.unlink()
-    request_file = folder / "request.json"
-
     def run(wire, *, ok=True):
-        request_file.write_text(json.dumps(wire))
-        code = main(["project", "batch-data", str(archive), "--request", str(request_file), "--json"])
-        result = json.loads(capsys.readouterr().out)
-        assert (code == 0) is ok, result
-        return result
+        return _run_request(folder, archive, capsys, wire, ok=ok)
 
     base = {
         "plot_id": plot,
@@ -182,3 +188,71 @@ def test_frequency_batch_retest_and_independent_new_batch(tmp_path, capsys):
     assert added["project_id"] != info["project_id"]
     assert [trace(new_file, added["plot_id"], k)["sample"] for k in (0, 1)] == ["Lot2", "Lot3"]
     assert [trace(new_file, added["plot_id"], k)["first"]["mapped"]["y"] for k in (0, 1)] == [500, 700]
+
+
+@pytest.mark.parametrize("n_repeats", [1, 2])
+def test_frequency_batch_native_suite_and_fixed_tick_preview(tmp_path, capsys, n_repeats):
+    folder = tmp_path.resolve()
+    raw = folder / "suite-input"
+    raw.mkdir()
+    sources = [raw / (str(i) + ".csv") for i in range(n_repeats)]
+    for path in sources:
+        _instrument(path, ["E2"])
+    resolved = resolve_scientific_source(raw, rule_id="rheology_frequency_sweep", template="point_line", request={})
+    assert resolved is not None and resolved.figure_plan is not None
+    prepared = prepare_frequency_requests(resolved.domain, resolved.figure_plan, task_root=folder / "suite")
+    # This is the exact primary native suite figure candidate, attached into
+    # the portable archive entrypoint to exercise saved raw-source recovery.
+    wire = {**prepared.requests[0], "storage": "project_store_v2"}
+    wire.pop("out", None)
+    spec = wire["template_definition"]["figure_spec"]
+    axis = spec["views"][0]["axes"][0]
+    axis.update(ticks_mode="fixed", ticks=[100.0])
+    archive = folder / "suite.sciplot"
+    saved = project_file_create_xy(archive, wire, capabilities=capability_profile())
+    for path in sources:
+        path.unlink()
+
+    retest = folder / "retest.csv"
+    _instrument(retest, ["E2"], changed=True, unit="kPa")
+    base = {
+        "plot_id": saved["plot_id"],
+        "base_revision": 0,
+        "expected_generation": saved["generation"],
+        "source": str(retest),
+        "mode": "plan",
+        "operation": "correct_batch",
+        "layers": ["layer:response:0"],
+    }
+    before = archive.read_bytes()
+    if n_repeats == 2:
+        result = _run_request(folder, archive, capsys, base, ok=False)
+        assert "Rebuild the frequency suite to change pooled replicate means" in str(result)
+        assert archive.read_bytes() == before
+        return
+
+    valid_text = retest.read_text(encoding="utf-16")
+    narrower = []
+    for row in valid_text.splitlines():
+        cells = row.split("\t")
+        if len(cells) > 5 and cells[1].isdigit():
+            cells[3] = str(float(cells[3]) / 10)
+        narrower.append("\t".join(cells))
+    retest.write_text("\n".join(narrower), encoding="utf-16")
+    rejection = _run_request(folder, archive, capsys, base, ok=False)
+    assert "figure_fixed_ticks_domain_conflict" in str(rejection) or "Current bounds would exclude fixed ticks" in str(rejection)
+    assert archive.read_bytes() == before
+
+    retest.write_text(valid_text, encoding="utf-16")
+    plan = _run_request(folder, archive, capsys, base)
+    assert archive.read_bytes() == before
+    curve = plan["impact"]["curves"][0]
+    assert (curve["sample"], curve["result"]) == ("E2", "FS 180 °C")
+    assert curve["coordinates"]["y"]["changed_point_indices"] == [0]
+    changed = _run_request(folder, archive, capsys, plan["apply_request"])
+    assert changed["revision"] == 1
+    retest.unlink()
+    observed = project_file_summary(
+        archive, changed["plot_id"], {"scope": "curve_trace", "target": "layer:response:0", "point_start": 0, "point_end": 16}
+    )
+    assert observed["first"]["mapped"]["y"] == pytest.approx(678.0)

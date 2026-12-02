@@ -6,15 +6,22 @@ from typing import Any
 
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
+from sciplot_core.plot_backends.figure_plan import capability_profile
 from sciplot_core.plot_engine.content_store import resolve_provenance_value
-from sciplot_core.plot_ir.figure_document import figure_spec
+from sciplot_core.plot_engine.managed_sources import load_sources
+from sciplot_core.plot_grammar.current_view import resolve_current_view
+from sciplot_core.plot_ir import compile_document
+from sciplot_core.plot_ir.figure_document import figure_spec, store_spec
+from sciplot_core.plot_transforms import resolve_transforms
 from sciplot_core.source_tables.read_session import with_table_reads
 from sciplot_core.task_semantic_creation import build_managed_request
 from sciplot_core.task_semantic_plan import prepare_plan
 
+from .attached_repository import AttachedProjectRepository
 from .context import repository_scope
 from .errors import EngineError
 from .frequency_batch_evidence import FrequencyCurve, compare_intervals, frequency_curves, reject_mapping
+from .managed_creation import new_managed_member
 from .project_file_summary import project_file_figure
 
 _RULE = "rheology_frequency_sweep"
@@ -36,6 +43,10 @@ def _assemble(
     wire = deepcopy(new_wire)
     spec = deepcopy(figure_spec(old))
     provenance = deepcopy((new_wire["data_binding"] if separate else old_binding)["provenance"])
+    # The switched figure is now a direct interval recipe. An old suite task
+    # or retained aggregate provenance would describe the wrong source tree.
+    provenance.pop("frequency_mean_original_blocks", None)
+    provenance.pop("figure_task", None)
     semantic = provenance["semantic_task"]
     semantic["stages"] = {}
     semantic["resolution"]["bindings"] = []
@@ -121,6 +132,20 @@ def _selected(
     return desired
 
 
+def _validate_preview(
+    owner: AttachedProjectRepository, wire: dict[str, Any], plot_id: str, source: Path
+) -> None:
+    """Compile the exact staged presentation without publishing a revision."""
+    pending = tuple(item for item in wire["data_binding"]["data_sources"] if item["path"] == str(source))
+    preview = AttachedProjectRepository(owner.attachment, new_sources=pending)
+    with preview.backend_scope():
+        candidate = new_managed_member(wire, plot_id)
+        resolved = resolve_transforms(candidate, load_sources(candidate, _RULE))
+    datasets = resolved["datasets"]
+    spec = resolve_current_view(figure_spec(candidate), datasets)
+    compile_document(store_spec(resolved["document"], spec), datasets, capabilities=capability_profile())
+
+
 @with_table_reads
 def run_frequency_batch(path: Path, request: dict[str, Any]) -> dict[str, Any]:
     from .batch_publish import affected_pages, publish_batch
@@ -190,7 +215,8 @@ def run_frequency_batch(path: Path, request: dict[str, Any]) -> dict[str, Any]:
             set(base_intent[axis]) & {"quantity_members", "source_unit"} for axis in ("x", "y")
         ):
             reject_mapping("This saved recipe is not a two-coordinate measured frequency-sweep recipe.")
-        old_curves = frequency_curves(old)
+        with owner.backend_scope(session.opened_generation):
+            old_curves = frequency_curves(old, datasets=datasets)
         desired = _selected(request, old_curves, separate=separate)
         intent = {
             **{k: v for k, v in base_intent.items() if k not in {"labels", "selection"}},
@@ -240,6 +266,7 @@ def run_frequency_batch(path: Path, request: dict[str, Any]) -> dict[str, Any]:
             "pages_modified": [],
         }
         if request["mode"] == "plan":
+            _validate_preview(owner, wire, doc["plot_id"], source)
             return {
                 "status": "ready",
                 "saved": False,
