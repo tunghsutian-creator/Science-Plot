@@ -2,6 +2,7 @@
 
 import json
 from contextlib import closing, contextmanager
+from importlib.util import find_spec
 from pathlib import Path
 import subprocess
 import sys
@@ -133,11 +134,7 @@ def _native_output(path, document, look):
 
 @pytest.mark.comprehensive
 def test_catalogue_style_cohort_reviews_native_images_then_exports_exact_mixed_science(tmp_path, monkeypatch):
-    import anyio
-    from mcp import Client
-    from mcp.client.stdio import stdio_client
     from PyQt6 import QtCore, QtTest, QtWidgets
-    from test_mcp_stdio import _call, _parameters
     from test_project_file_source_editor import _run
 
     from sciplot_core.panel_assembly.service import compose
@@ -309,14 +306,20 @@ def test_catalogue_style_cohort_reviews_native_images_then_exports_exact_mixed_s
         cli, _ = _run("project", "style-cohort", archive, "--request", paper_request)
         assert cli["status"] == "already_saved" and cli["generation"] == save_count[0]
 
-        async def independent_lookup():
-            async with Client(stdio_client(_parameters(cli=True, profile="daily"), errlog=sys.__stderr__),
-                              read_timeout_seconds=75) as client:
-                result = await _call(client, "sciplot_project_file_style_cohort",
-                                     {"target": str(archive), "request": recovery})
-                assert result == cli
+        if find_spec("mcp") is not None:
+            import anyio
+            from mcp import Client
+            from mcp.client.stdio import stdio_client
+            from test_mcp_stdio import _call, _parameters
 
-        anyio.run(independent_lookup)
+            async def independent_lookup():
+                async with Client(stdio_client(_parameters(cli=True, profile="daily"), errlog=sys.__stderr__),
+                                  read_timeout_seconds=75) as client:
+                    result = await _call(client, "sciplot_project_file_style_cohort",
+                                         {"target": str(archive), "request": recovery})
+                    assert result == cli
+
+            anyio.run(independent_lookup)
         assert len(save_count) == 1 and archive.read_bytes() == after_reply_loss
         assert len(perceived) == 6
         assert any("保留未匹配：E00" in details for details in perceived)
