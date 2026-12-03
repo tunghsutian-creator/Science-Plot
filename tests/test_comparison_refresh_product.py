@@ -359,6 +359,55 @@ def _refresh_request(pid,sources,selected,old_pins,tokens,comparisons,a,fixed,na
                                            ("main",("grouped","dma")),("si",("dma","grouped"))]]}
 
 
+
+
+def _decision_controls(root, call, wire, p, request, before, comparisons, tokens, observed, fixed):
+    from copy import deepcopy
+    from shutil import copyfile
+
+    def edit(name, archive, payload, *, success=True):
+        return call(name,"plot","replace-series-source",archive,"--request",wire(name,payload),"--direct",success=success)
+
+    old_acquisition=deepcopy(request)
+    old_acquisition["idempotency_key"]="reject-obsolete-recorded-identity"
+    for row in old_acquisition["comparison_updates"]:
+        row["acquisition"]["observed"][0]["source_sha256"]=observed["sha"]
+    refused=edit("old-acquisition-refused",p,old_acquisition,success=False)
+    assert refused["status"]=="failed" and _signature(p)==before
+
+    held=(root/"Explicit historical comparison.sciplot").resolve()
+    copyfile(p,held)
+    retained=_signature(held)
+    keep=deepcopy(request)
+    keep["page_rebinds"]=[]
+    for row in keep["comparison_updates"]:
+        row["action"]="keep_historical"
+        row.pop("acquisition")
+    keep["idempotency_key"]="retained-exact-historical-cancel"
+    staged=edit("keep-cancelled-draft",held,keep)
+    assert staged["status"]=="needs_review" and _signature(held)==retained
+    assert all(row["status"]=="historical_only" for row in staged["comparison_impact"])
+    rejected=edit("cancel-keep-review",held,{**staged["apply_request"],"mode":"cancel"})
+    assert rejected["status"]=="cancelled" and _signature(held)==retained
+
+    keep["idempotency_key"]="retained-exact-historical-adoption"
+    staged=edit("keep-reviewed",held,keep)
+    assert _signature(held)==retained and staged["status"]=="needs_review"
+    saved=edit("keep-approved",held,staged["apply_request"])
+    observed_ids={comparisons[k]["observed_revision"]["plot_id"] for k in ("grouped","dma")}
+    assert {t["plot_id"] for t in saved["modified"]}==observed_ids
+    assert _signature(held)!=retained and _signature(p)==before
+    for k in ("grouped","dma"):
+        pending=call("keep-pending-"+k,"plot","open",held,"--figure",tokens[k]["plot_id"],"--direct",success=False)
+        assert pending["reason_code"]=="project_file_measured_comparison_pending"
+    old=_paper(call,wire,root,held,request["expected_project_id"],"Historical-only-accepted",[
+        _item("figure","Retained-exact-grouped","exact",tokens["grouped"])])
+    old_rows=_physical_triplet(_name_parts(old)["Retained-exact-grouped"])
+    assert any(row["series_label"]=="observed" and row["source_sha256"]==observed["sha"]
+               for row in old_rows["rows"])
+    assert all(row["source_sha256"]!=fixed["sha"] for row in old_rows["rows"])
+
+
 @pytest.mark.comprehensive
 @pytest.mark.parametrize("samples",[2,8])
 def test_native_comparison_refresh_rebinds_only_selected_and_recomputes_exact_pairs(tmp_path,samples):
@@ -390,6 +439,9 @@ def test_native_comparison_refresh_rebinds_only_selected_and_recomputes_exact_pa
     def edit(name,payload,*,success=True):
         return call(name,"plot","replace-series-source",p,"--request",wire(name,payload),"--direct",success=success)
 
+    if samples==2:
+        _decision_controls(tmp_path,call,wire,p,request,before,comparisons,tokens,b,fixed)
+
     from shutil import copyfile
 
     qt_copy=tmp_path/"Qt preadoption.sciplot"
@@ -408,6 +460,14 @@ def test_native_comparison_refresh_rebinds_only_selected_and_recomputes_exact_pa
         assert row["after"]["reference_revision"]==comparisons[k]["reference_revision"]
         assert row["after"]["observed_revision"]["revision"]==comparisons[k]["observed_revision"]["revision"]+1
         assert {impact["role"] for impact in row["roles"]}=={"observed"}
+    if samples==2:
+        actual=fixed["file"].read_bytes()
+        fixed["file"].write_bytes(b["file"].read_bytes())
+        try:
+            changed=edit("checkpoint-raw-changed",pending["apply_request"],success=False)
+            assert changed["status"]=="failed" and _signature(p)==before
+        finally:
+            fixed["file"].write_bytes(actual)
     applied=edit("checkpoint-approve",pending["apply_request"])
     assert _signature(p)!=before
     signature=_signature(p)
