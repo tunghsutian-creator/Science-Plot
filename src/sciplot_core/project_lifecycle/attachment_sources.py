@@ -74,7 +74,8 @@ def prepared_sources(store: FileProjectStore, sources: Iterable[dict[str, Any]],
             aliases.add(source["source_id"])
     result = []
     resolver = selected_source_resolver()
-    for (literal, version), aliases in sorted(collected.items()):
+    for (literal, version), declared_aliases in sorted(collected.items()):
+        aliases = declared_aliases
         # Retained transferred graphs continue to use the donor alias. The
         # attachment binding proves it without publishing a second raw alias.
         mapped = {resolver.source_identity(literal, version, alias) for alias in aliases
@@ -200,3 +201,19 @@ def attached_fingerprint_window() -> Iterator[None]:
             yield
     else:
         yield
+
+
+def union_comparison_sources(*groups):
+    sources = {}
+    for group in groups:
+        for source in group:
+            key = source.source_id, source.version
+            prior = sources.get(key)
+            if prior is not None:
+                if (prior.locator, prior.data, prior.mode) != (source.locator, source.data, source.mode):
+                    raise EngineError("project_file_protocol_original_conflict", "A comparative original changed its exact registered identity.")
+                sources[key] = PreparedSource(source.source_id, source.locator, source.version, source.data,
+                                              tuple(sorted(set(prior.aliases) | set(source.aliases))), source.mode)
+            else:
+                sources[key] = source
+    return tuple(sources.values())

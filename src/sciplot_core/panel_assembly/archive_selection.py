@@ -1,6 +1,5 @@
 """Exact figure and page source witnesses held by one read-only archive session."""
 
-from pathlib import Path
 from typing import Any, NamedTuple
 
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
@@ -221,3 +220,18 @@ class PageFigureReader:
             else:
                 mismatches.append(stale_figure_issue(panel["id"], bound, actual))
         return selected, mismatches
+
+
+def require_current_measurements(session, owner, document):
+    """Current selectors must not present an older measured comparison as freshly sourced."""
+    from sciplot_core.plot_document.measured_comparison import RULE
+
+    if document["scientific"]["provenance"]["managed"]["rule_id"] == RULE:
+        from sciplot_core.project_lifecycle.project_file_comparison_dependencies import MESSAGE, PENDING
+
+        with session.store._validation_window():
+            reader = PageFigureReader(session, authenticate_native=False)
+            if impact := reader.comparison_impact(PanelWitness(owner, {"document": document}, None, None)):
+                error = EngineError(PENDING, MESSAGE, plot_id=document["plot_id"], operands=impact)
+                error.issues = impact
+                raise error

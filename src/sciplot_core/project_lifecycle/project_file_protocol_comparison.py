@@ -8,10 +8,10 @@ from pathlib import Path
 from sciplot_core.panel_assembly.archive_selection import PageFigureReader
 from sciplot_core.plot_document.bound_heatmap import BOUND_HEATMAP_RULE
 from sciplot_core.project_store.io import STORE
-from sciplot_core.project_commands import PreparedMutation, PreparedSource
+from sciplot_core.project_commands import PreparedMutation
 
 from .attachment_index import INDEX, read_index
-from .attachment_sources import prepared_sources
+from .attachment_sources import prepared_sources, union_comparison_sources
 from .contracts import RevisionToken
 from .errors import EngineError
 from .project_file import ProjectFileSession
@@ -28,21 +28,6 @@ def _comparison_sources(store, factories, snapshot):
                     for source in document["scientific"]["data_sources"]]
     pins = frozenset((source["path"], source["sha256"]) for source in declarations)
     return prepared_sources(store, declarations, force=pins, snapshot=snapshot)
-
-
-def _union_sources(*groups):
-    sources = {}
-    for group in groups:
-        for source in group:
-            key = source.source_id, source.version
-            prior = sources.get(key)
-            if prior is not None:
-                if (prior.locator, prior.data, prior.mode) != (source.locator, source.data, source.mode):
-                    raise EngineError("project_file_protocol_original_conflict", "A comparative original changed its exact registered identity.")
-                source = PreparedSource(source.source_id, source.locator, source.version, source.data,
-                                        tuple(sorted(set(prior.aliases) | set(source.aliases))), source.mode)
-            sources[key] = source
-    return tuple(sources.values())
 
 
 def _copy_ir(origin, destination, relative):
@@ -95,7 +80,7 @@ def _outcome(item, policy, before, after, session):
 
 def prepare_protocol_comparison(target: Path, prepared_store, baseline, key, original, protocol, *, capabilities):
     """A single final Store generation contains both intake plots and comparisons."""
-    from .project_file_group_review import _admit
+    from .project_file_group_admission import admit_reviewed_group
     from .project_file_protocol_comparison_figure import comparison_document
 
     # Both source owners require an exact normal retained evidence reader. This
@@ -106,7 +91,7 @@ def prepare_protocol_comparison(target: Path, prepared_store, baseline, key, ori
         if initial != baseline:
             raise EngineError("project_file_protocol_stale", "The referenced project changed during comparative preparation.")
         reference = resolve_reference_protocol(work,protocol)
-        _admit(work.store,initial,key+":observed-proof",original,candidate_id="prospective")
+        admit_reviewed_group(work.store,initial,key+":observed-proof",original,candidate_id="prospective")
         future = work.store.snapshot()
         observed_session,reader = _observed_view(work,future,prepared_store,original.result["figures"],protocol["items"])
         formats, summaries, labels, plan_by_name = {}, [], {}, {}
@@ -154,7 +139,7 @@ def prepare_protocol_comparison(target: Path, prepared_store, baseline, key, ori
             raise EngineError("project_file_protocol_comparison_collision", "A comparison cannot overwrite an independently observed plot.")
         combined = PreparedMutation.from_values({**original.writes,**detached.writes},
             {"figures":original.result["figures"]+detached.result["figures"]},
-            prepared_sources=_union_sources(original.prepared_sources,detached.prepared_sources))
+            prepared_sources=union_comparison_sources(original.prepared_sources,detached.prepared_sources))
         page = {**protocol["comparison_page"],"rows":len(formats),"columns":1,
                 "panels":[{"item_id":name,"row":i,"column":0} for i,name in enumerate(formats)]}
         return combined,report,page

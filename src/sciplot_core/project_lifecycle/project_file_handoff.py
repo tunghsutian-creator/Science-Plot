@@ -233,7 +233,7 @@ def _project_file_handoff(service: "ManagedPlotApplication", path: Path, request
                               else "Choose the exact current plot ID and revision from project.open.",
                               action="plot.resume" if archived else "project.open", **locator)
         if not archived:
-            from .project_file_summary import require_current_measurements
+            from sciplot_core.panel_assembly.archive_selection import require_current_measurements
 
             require_current_measurements(session, owner, document)
         if ("editable_vsz" in request["formats"]

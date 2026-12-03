@@ -13,10 +13,10 @@ from sciplot_core.panel_assembly.archive import _PANEL_DEFAULTS, _new_layout
 from sciplot_core.panel_assembly.archive_pages import encode_page, page_member, page_members
 from sciplot_core.panel_assembly.archive_review_storage import read_review_file, review_digest
 from sciplot_core.panel_assembly.document import archive_figure_binding, validate_and_resolve
-from sciplot_core.project_commands import PreparedMutation, ProjectCommand, ProjectCommands
+from sciplot_core.project_commands import PreparedMutation
 from sciplot_core.project_store.errors import ProjectConflict, ProjectStoreError
 from sciplot_core.project_store.repository import FileProjectStore
-from sciplot_core.project_store.save_as_sources import FILE_MANAGED_GROUP_ADAPTER, bind_staged_source_copies
+from sciplot_core.project_store.save_as_sources import FILE_MANAGED_GROUP_ADAPTER
 
 from .attachment_index import read_index
 from .attachment_sources import _read_source, prepared_sources
@@ -25,6 +25,7 @@ from .contracts import RevisionToken
 from .errors import EngineError
 from .project_file import (_candidate, _path, ProjectFileSave, ProjectFileSaveUnconfirmed,
                            publish_reviewed_project_file)
+from .project_file_group_admission import admit_reviewed_group
 from .project_file_managed_group import _prepare_group
 from .project_file_metadata import _FileIdentity, _FileVersion, _identity
 from .project_file_reconcile import native_claims
@@ -117,27 +118,7 @@ def _build(store, archive, key, requests, candidate_id, catalog_names, *, new):
               "originals": originals, "candidate_id": candidate_id, **result_scope}
     mutation = PreparedMutation.from_values({**mutation.writes, **written_pages}, result,
                                              prepared_sources=mutation.prepared_sources)
-    return _admit(store, snapshot, key, mutation, candidate_id=candidate_id, new=new)
-
-
-def _admit(store, snapshot, key, mutation, *, candidate_id, new=False):
-    command = ProjectCommand.create("semantic_record", key, project_id=snapshot["project_id"],
-        expected_generation=snapshot["generation"],
-        read_set={name: snapshot["files"].get(name, {}).get("sha256") for name in mutation.writes},
-        write_set=sorted(mutation.writes), request={"adapter": FILE_MANAGED_GROUP_ADAPTER,
-            "prepared_digest": mutation.prepared_digest, "managed_group": {"destination": str(store.root),
-            "figure_ids": [row["figure_id"] for row in mutation.result["figures"]],
-            "intent": "reviewed_intake", "candidate_id": candidate_id}})
-    app = ProjectCommands(store)
-    if new:
-        draft = app.stage_prepared(command, mutation)
-        bind_staged_source_copies(store, command)
-        saved = app.decide(command, decision_id=draft["decision_id"], accept=True)
-    else:
-        saved = app.publish_prepared(command, mutation)
-    if saved["phase"] != "complete":
-        raise _blocked("unconfirmed", "The private work did not complete. No archive was saved.")
-    return saved
+    return admit_reviewed_group(store, snapshot, key, mutation, candidate_id=candidate_id, new=new)
 
 
 def _result(path, saved):
@@ -216,7 +197,7 @@ def review(archive_review, group_key, requests, stage, *, catalog_names=None):
                     generation=result["generation"], prior={}), pending)
                 if "reference_protocol" in result:
                     derived = {part["figure_id"]:part["item_id"] for part in result["comparisons"] if "figure_id" in part}
-                    for proof, figure in zip(previews, result["figures"]):
+                    for proof, figure in zip(previews, result["figures"], strict=False):
                         identifier = figure["figure_id"]
                         proof.update(role="comparison" if identifier in derived else "cohort",
                                      item_id=derived.get(identifier,identifier))

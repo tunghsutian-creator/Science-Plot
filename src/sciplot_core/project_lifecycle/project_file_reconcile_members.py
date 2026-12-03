@@ -1,25 +1,24 @@
 """Prepare a corrected donor science revision under its existing local plot identity."""
 
-from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 
 from sciplot_core.plot_document import seal_document
 from sciplot_core.plot_engine.content_store import resolve_document_content
 from sciplot_core.plot_engine.observed_peak_bindings import peak_anchors_for_sources
-from sciplot_core.plot_grammar.current_view import resolve_current_view
-from sciplot_core.plot_ir.figure_document import figure_spec, store_spec, validate_figure_document
+from sciplot_core.plot_ir.figure_document import figure_spec, validate_figure_document
 from sciplot_core.project_commands import PreparedSource
 from sciplot_core.project_store.repository import FileProjectStore
 
 from .attachment_index import Attachment
 from .attachment_sources import prepared_source_views
 from .attached_repository import AttachedProjectRepository
-from .context import publish_content, repository_scope
+from .context import publish_content
 from .contracts import RevisionToken
 from .errors import EngineError
 from .managed_creation import bind_managed_member
-from .project_file_fork_members import _copy_sources, _require_terminal_member, member_sources
+from .project_file_existing_revision import continued_presentation, prepare_existing_revision
+from .project_file_fork_members import _copy_sources, member_sources
 from .project_file_save_as import _originals_for_members
 
 
@@ -74,25 +73,6 @@ def _compose(local: dict[str, Any], donor: dict[str, Any]) -> dict[str, Any]:
     result = seal_document({**local, "revision": local["revision"] + 1, "scientific": science})
     validate_figure_document(result)
     return result
-
-
-def continued_presentation(candidate: dict[str, Any], datasets: dict[str, Any]) -> dict[str, Any]:
-    """Reproject automatic axes; keep authored local appearance exactly."""
-    spec = resolve_current_view(figure_spec(candidate), datasets)
-    return store_spec(candidate, spec)
-
-
-@contextmanager
-def prepare_existing_revision(owner: AttachedProjectRepository, snapshot: dict[str, Any], before: dict[str, Any], *,
-                              capabilities: dict[str, Any] | None):
-    """One managed batch for a new revision over an exact current local head."""
-    root = owner.attachment.root
-    with owner.prepare_existing_member(snapshot) as batch, owner.backend_scope(), repository_scope(
-            owner, capabilities=capabilities):
-        if RevisionToken.of(owner.load_head(root)["document"]) != RevisionToken.of(before):
-            raise EngineError("project_file_reconcile_stale", "The local figure changed after selection.")
-        _require_terminal_member(owner.active(root))
-        yield batch
 
 
 def prepare_advanced_member(store: FileProjectStore, snapshot: dict[str, Any], decision: Any, *,

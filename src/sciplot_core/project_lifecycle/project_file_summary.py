@@ -227,22 +227,6 @@ def observe_project_file_revision(
     return envelope
 
 
-def require_current_measurements(session, owner, document):
-    """Current selectors must not present an older measured comparison as freshly sourced."""
-    from sciplot_core.plot_document.measured_comparison import RULE
-
-    if document["scientific"]["provenance"]["managed"]["rule_id"] == RULE:
-        from sciplot_core.panel_assembly.archive_selection import PageFigureReader, PanelWitness
-        from .project_file_comparison_dependencies import MESSAGE, PENDING
-
-        with session.store._validation_window():
-            reader = PageFigureReader(session, authenticate_native=False)
-            if impact := reader.comparison_impact(PanelWitness(owner, {"document": document}, None, None)):
-                error = EngineError(PENDING, MESSAGE, plot_id=document["plot_id"], operands=impact)
-                error.issues = impact
-                raise error
-
-
 @contextmanager
 def project_file_figure(path: Path, figure_id: str | None, *, exact_plot_id: bool = False, logical: bool = False) -> Iterator[
         tuple[ProjectFileSession, AttachedProjectRepository, dict[str, Any]]]:
@@ -278,6 +262,7 @@ def project_file_summary(path: Path, figure_id: str | None,
             owner, document = saved_project_file_figure(session, figure_id, entries=entries, exact_plot_id=report or pinned, logical=True)
             revision_observation, envelope = {}, None
             if not pinned:
+                from sciplot_core.panel_assembly.archive_selection import require_current_measurements
                 require_current_measurements(session, owner, document)
             if pinned and description is not None:
                 current = RevisionToken.of(document)

@@ -46,7 +46,7 @@ def _selection(session: ProjectFileSession, request: dict[str, Any], root: Path)
     selected = []
     for order, item in enumerate(request["items"], 1):
         owner, document = saved_project_file_figure(session, item["plot_id"], exact_plot_id=True, entries=entries)
-        from sciplot_core.project_lifecycle.project_file_summary import require_current_measurements
+        from sciplot_core.panel_assembly.archive_selection import require_current_measurements
 
         require_current_measurements(session, owner, document)
         token = RevisionToken.of(document).to_payload()

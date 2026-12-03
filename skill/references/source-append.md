@@ -83,3 +83,33 @@ revision. General rollback across scientific revisions remains unsupported.
 
 After acceptance, cold open/edit/export continues from that same Managed plot.
 View the final TIFF and deliver the returned PDF, TIFF and editable native file.
+
+### Correct an operand of a measured comparison
+
+A saved comparison retains its exact reference and observed revisions.
+Following a raw correction, an affected comparison is pending until reviewed.
+A current plot or paper export stops with
+`project_file_measured_comparison_pending` even for PDF-only. Its explicitly
+selected historical revision, and any paper already issued from it, remain
+valid records of the earlier measurements. Read the stored plot and both
+affected operand tokens; do not relabel a historical export as current.
+
+In the existing experiment checkpoint request, supply `comparison_updates`
+alongside the selected source `operations` and `page_rebinds`. Each update
+names the comparison's `expected_revision`, exact present `operands`
+(`reference` and `observed` revision tokens), and `action`:
+
+- `refresh` runs the stored grouped-replicate or calibrated DMA pairing rules
+  against the verified staged measurements. On comparisons with recorded
+  acquisition metadata, explicitly select the literal acquisition fields in
+  any corrected original with its new exact SHA. The observed recorded run,
+  protocol and unchanged side must still match the earlier evidence.
+- `keep_historical` explicitly leaves the old comparison alone. It can be read
+  or exported as historical, never published as current. Do not include it
+  among rebinds intended to adopt newly reviewed figures.
+
+Review the before/after native figures, changed and retained measurement
+roles, comparisons and exact affected panels. Approval saves all selected
+raw corrections, refreshed comparisons and requested panel pins together.
+Paper publication is a separate review. This doesn't fit curves to missing
+temperatures, pool replicates, or assign results to unmeasured cells.

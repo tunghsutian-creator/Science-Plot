@@ -13,7 +13,8 @@ from .contracts import RevisionToken
 from .errors import EngineError
 from .managed_creation import bind_managed_member
 from .project_file import ProjectFileSession
-from .project_file_reconcile_members import _compose, continued_presentation, prepare_existing_revision
+from .project_file_existing_revision import continued_presentation, prepare_existing_revision
+from .project_file_reconcile_members import _compose
 
 if TYPE_CHECKING:
     from .project_file_recovery_selection import FigureRecovery

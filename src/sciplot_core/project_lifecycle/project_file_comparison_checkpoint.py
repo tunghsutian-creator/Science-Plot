@@ -10,7 +10,7 @@ from sciplot_core.plot_engine.content_store import intern_document
 from sciplot_core.plot_engine.managed_state import require_inputs
 from sciplot_core.project_commands import PreparedMutation
 
-from .attachment_sources import prepared_sources
+from .attachment_sources import prepared_sources, union_comparison_sources
 from .attached_repository import AttachedProjectRepository
 from .contracts import RevisionToken
 from .errors import EngineError
@@ -20,10 +20,9 @@ from .project_file_comparison_dependencies import (
     SIDES, comparison_dependency_impact, comparison_descriptor, comparison_evidence,
 )
 from .project_file_comparison_refresh import prepare_comparison_refresh
-from .project_file_group_review import _admit
-from .project_file_protocol_comparison import _union_sources
+from .project_file_group_admission import admit_reviewed_group
 from .project_file_protocol_comparison_figure import comparison_document
-from .project_file_reconcile_members import continued_presentation, prepare_existing_revision
+from .project_file_existing_revision import continued_presentation, prepare_existing_revision
 from .project_file_summary import saved_project_file_entries
 
 
@@ -74,7 +73,7 @@ def _current_observation(session, initial, raw, created, writes, sources, key):
     names = {row["plot_id"]:row["figure_id"] for row in saved_project_file_entries(session,logical=True)}
     figures = [{"figure_id": names.get(plot_id,plot_id)} for plot_id in sorted(ids)]
     mutation = PreparedMutation.from_values(writes, {"figures": figures}, prepared_sources=sources)
-    _admit(session.store,initial,key+":measured-inputs",mutation,candidate_id="prospective")
+    admit_reviewed_group(session.store,initial,key+":measured-inputs",mutation,candidate_id="prospective")
     observed = session.store.snapshot()
     manifest = replace(session._manifest,generation=observed["generation"])
     return ProjectFileSession(session.path,session.store,manifest,session._version),observed
@@ -135,4 +134,4 @@ def prepare_checkpoint_comparisons(session, initial, *, raw, created, writes, so
             owner.commit(root,after,prepared.binding,"archive-checkpoint-measured-comparison")
         deltas.append(batch)
         report.update(status="refreshed",before=result["before"],after=result["after"],revision_token=RevisionToken.of(after).to_payload())
-    return reports,images,deltas,_union_sources(sources,*comparison_sources)
+    return reports,images,deltas,union_comparison_sources(sources,*comparison_sources)
