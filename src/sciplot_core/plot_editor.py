@@ -144,14 +144,18 @@ class PlotEditor(QtWidgets.QMainWindow):
 
     def refresh_on_reopen(self) -> None:
         """Keep the open figure and its draft when Finder opens this path again."""
-        if self._has_archive_draft():
-            return
+        if self.archive_request is not None:
+            return  # Do not replace an unconfirmed save's recovery instruction.
         session = self._archive_session
         try:
             if session is not None and session.matches_path(self.plot):
                 return
         except OSError:
             pass
+        if self._has_archive_draft():
+            message = self._presentation_draft.message if self._presentation_draft is not None else self.status
+            message.setText("磁盘上的项目已更改或无法读取。已保留你的草稿。请先核对最新版本，再继续编辑。")
+            return
         self._refresh()
 
     def _load_current(self) -> None:
