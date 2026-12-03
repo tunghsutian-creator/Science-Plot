@@ -30,7 +30,8 @@ def _read_exact(session: Any, owner: Any, document: dict[str, Any]) -> dict[str,
             pins = [reader.selected_figure(RevisionToken.from_payload(evidence[key + "_revision"]), "exact")
                     for key in ("reference", "observed")]
             datasets = resolve_provenance_value(root, document, "datasets")
-            observed = compare_measured(session, *pins, specimens=evidence["specimens"], condition=evidence["condition"])
+            observed = compare_measured(session, *pins, specimens=evidence["specimens"], condition=evidence["condition"],
+                                        acquisition=evidence.get("acquisition"))
         if evidence != observed or observed["status"] != "comparable":
             raise ValueError("The retained original pair evidence does not match the comparison.")
         # The original witnesses must also reproduce what the native figure
@@ -60,6 +61,9 @@ def _side_rows(evidence, row, side, index, key, *, unmatched=False):
     token = evidence[side + "_revision"]
     trace = {"kind": "measured_comparison", "family": kind, "role": side, "pair": key, "member": token,
              "scope": "unmatched" if unmatched else "paired"}
+    if proof := evidence.get("acquisition_independence"):
+        trace["recorded_acquisition"] = {field: proof[side][field] for field in (
+            "run_id", "record_kind", "record", "protocol_id")}
     base = {"point_index": index, "sample": row.get("sample"), "condition": row.get("condition"),
             "layer_id": row.get("layer_id"), "series_label": side}
     if kind == "grouped":

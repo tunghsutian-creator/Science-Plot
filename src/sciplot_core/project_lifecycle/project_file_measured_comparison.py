@@ -3,12 +3,16 @@
 from collections import defaultdict
 from dataclasses import dataclass
 from math import isfinite
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from sciplot_core.dma_temperature_contract import DMA_TEMPERATURE_RULE_ID, dma_temperature_curve_targets
 from sciplot_core.plot_document.bound_heatmap import BOUND_HEATMAP_RULE, XYZ
 from sciplot_core.plot_document.replicates import RULE as REPLICATES
 from sciplot_core.plot_ir.figure_document import figure_spec
+from sciplot_core.source_inspection.acquisition_independence import (
+    AcquisitionIndependenceError, prove_acquisition_independence,
+)
 
 from .contracts import RevisionToken
 from .errors import EngineError
@@ -130,8 +134,65 @@ def _bucket(kind, measurements, specimens):
     return by_key, excluded, omitted
 
 
+def _measured_cells(measurements):
+    return [cell for row in measurements.rows for cell in (
+        row["cells"].values() if "cells" in row else (*row["observations"], *row["excluded"]))]
+
+
+def _read_acquisition_cells(session, documents):
+    from openpyxl import load_workbook
+    from openpyxl.utils.exceptions import InvalidFileException
+    from zipfile import BadZipFile
+
+    generation = session.opened_generation
+    snapshot = session.store.observe_members(generation=generation, projection=False).selected
+    allowed = {value["sha256"] for doc in documents for value in doc["scientific"]["data_sources"]}
+    versions = {}
+    for identifier, entries in snapshot["sources"].items():
+        for version in allowed.intersection(entries):
+            locator = Path(entries[version].get("locator") or "")
+            if locator.suffix.casefold() in {".xlsx", ".xlsm"}:
+                versions.setdefault(version, identifier)
+
+    def read(version, sheet, coordinates):
+        if version not in versions or not isinstance(sheet, str):
+            raise AcquisitionIndependenceError("acquisition_original_unavailable",
+                                               "Choose an exact archived workbook and its physical worksheet.")
+        try:
+            path = session.store.resolve_source(versions[version], version, generation=generation)
+            # Capture literal metadata; an XLSX formula, cached value or error
+            # cannot be an independently recorded acquisition identifier.
+            with path.open("rb") as archive:
+                book = load_workbook(archive, read_only=True, data_only=False, keep_links=False)
+                try:
+                    if sheet not in book.sheetnames:
+                        raise ValueError("The selected acquisition sheet is absent.")
+                    first_row = min(row for row, _ in coordinates)
+                    last_row = max(row for row, _ in coordinates)
+                    first_column = min(col for _, col in coordinates)
+                    last_column = max(col for _, col in coordinates)
+                    if last_row >= 1_048_576 or last_column >= 16_384:
+                        raise ValueError("The acquisition locator lies outside the physical XLSX grid.")
+                    result = {}
+                    for row_number, row in enumerate(book[sheet].iter_rows(
+                            min_row=first_row+1, max_row=last_row+1,
+                            min_col=first_column+1, max_col=last_column+1), start=first_row):
+                        for col_number, cell in enumerate(row, start=first_column):
+                            key = row_number, col_number
+                            if key in coordinates:
+                                result[key] = cell.value if cell.data_type in {"s","inlineStr"} else None
+                    return result
+                finally:
+                    book.close()
+        except (OSError, ValueError, InvalidFileException, BadZipFile) as exc:
+            raise AcquisitionIndependenceError("acquisition_original_unavailable",
+                                               "The exact stored acquisition metadata could not be read.") from exc
+
+    return read
+
+
 def compare_measured(session: "ProjectFileSession", reference: "PanelWitness", observed: "PanelWitness", *,
-                     specimens=(), condition=None, comparison: str = "match") -> dict[str, Any]:
+                     specimens=(), condition=None, comparison: str = "match", acquisition=None) -> dict[str, Any]:
     """Report exact measurement intersections; no guessed identity or pooled science."""
     docs = tuple(w.envelope["document"] for w in (reference, observed))
     rules = tuple(d["scientific"]["provenance"]["managed"].get("rule_id") for d in docs)
@@ -148,6 +209,11 @@ def compare_measured(session: "ProjectFileSession", reference: "PanelWitness", o
     if comparison == "separate":
         return reject("requested_separate", status="separate")
     if comparison != "match" or kind is None or rules[0] != rules[1]:
+        # Non-quantitative historical workflows can still retain genuinely
+        # separate original files; never call a shared original independent.
+        originals = [{source["sha256"] for source in doc["scientific"]["data_sources"]} for doc in docs]
+        if acquisition is not None or not all(originals) or originals[0] & originals[1]:
+            return reject("independent_originals_not_proven")
         return reject("unsupported_or_different_measurement_family")
     if any(w.owner.attachment.store is not session.store for w in (reference, observed)):
         raise EngineError("project_file_comparison_scope_invalid", "Both measurements must belong to this exact held archive.")
@@ -155,9 +221,16 @@ def compare_measured(session: "ProjectFileSession", reference: "PanelWitness", o
             or condition["reference"] != condition["observed"]):
         return reject("condition_unconfirmed_or_different")
     original, later = ({source["sha256"] for source in d["scientific"]["data_sources"]} for d in docs)
-    if not original or not later or original.intersection(later):
+    if not original or not later or (acquisition is None and original.intersection(later)):
         return reject("independent_originals_not_proven")
     left, right = (_READ[kind](session, w) for w in (reference, observed))
+    if acquisition is not None:
+        try:
+            proof = prove_acquisition_independence(_measured_cells(left), _measured_cells(right), acquisition,
+                                                    read_original=_read_acquisition_cells(session, docs))
+        except AcquisitionIndependenceError as exc:
+            return reject(exc.reason_code)
+        outcome.update(acquisition=acquisition, acquisition_independence=proof)
     outcome["measurement_scope"] = {"reference": left.metadata, "observed": right.metadata}
     if not left.axes or left.axes != right.axes or any(not axis["unit"] for name, axis in left.axes.items()
                                                       if kind != "grouped" or name != "x"):

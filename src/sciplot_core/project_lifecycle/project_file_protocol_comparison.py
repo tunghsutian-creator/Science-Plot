@@ -78,9 +78,10 @@ def _token(figure):
 
 
 def _outcome(item, policy, before, after, session):
-    options = {key: policy[key] for key in ("specimens","condition","comparison") if key in policy}
+    options = {key: policy[key] for key in ("specimens","condition","comparison","acquisition") if key in policy}
     evidence = compare_measured(session,before,after,**options)
-    if evidence["kind"] is None and policy.get("comparison") == "match":
+    if (evidence["kind"] is None and policy.get("comparison") == "match"
+            and ("acquisition" not in policy and evidence["reason"] == "unsupported_or_different_measurement_family")):
         # The other reviewed families independently repeat the same scientific
         # recipe, but this release has no paired numerical operator for them.
         # They remain valid individually, never represented as an aligned delta.
@@ -115,7 +116,8 @@ def prepare_protocol_comparison(target: Path, prepared_store, baseline, key, ori
             after = reader.selected_figure(_token(figure),"current")
             evidence = _outcome(item,protocol["items"][item],before,after,observed_session)
             summary = {"item_id":item,**{name:evidence[name] for name in (
-                "kind","status","condition","axes","counts","reference_revision","observed_revision","reason")
+                "kind","status","condition","axes","counts","reference_revision","observed_revision","reason",
+                "acquisition_independence")
                 if name in evidence}}
             if evidence["status"] == "comparable":
                 identifier = "compare-"+item

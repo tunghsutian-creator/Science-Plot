@@ -17,6 +17,7 @@ from sciplot_core.task_contract import TaskControlError, task_request_schema, ta
 def reference_protocol_schema() -> dict[str, Any]:
     from sciplot_core.panel_assembly.schema import PAGE_ID, PAGE_NAME
     from sciplot_core.plot_document.schema import project_file_revision_schema
+    from sciplot_core.source_inspection.acquisition_independence import acquisition_schema
 
     text = {"type":"string","minLength":1,"maxLength":128}
     condition = object_schema({"reference":text,"observed":text},["reference","observed"])
@@ -25,6 +26,7 @@ def reference_protocol_schema() -> dict[str, Any]:
         "specimens":{"type":"array","minItems":1,"maxItems":64,"items":condition},
         "condition":condition,
         "comparison":{"enum":["match","separate"]},
+        "acquisition":acquisition_schema(),
     },["figure_id","expected_revision","comparison"])
     size = {"type":"number","exclusiveMinimum":0,"maximum":1000}
     page = object_schema({"id":PAGE_ID,"name":PAGE_NAME,"width_mm":size,"height_mm":size},
