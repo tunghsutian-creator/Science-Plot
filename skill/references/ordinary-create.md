@@ -511,7 +511,14 @@ In Daily MCP use `sciplot_task_start` with
 `request: {"version":1,"action":"create","rule_id":"rheology_frequency_sweep","source":"/original/frequency-data","project_file":"/research/Frequency.sciplot"}`.
 The saved result lists the four figure IDs and their open arguments in order.
 The four figures and complete original instrument files are saved together;
-there are no automatic exports. The directory mean workflow and one-response
+there are no automatic exports. Up to eight distinct prepared conditions use
+distinct marker shapes in the curve and legend, even without color. Actual
+repeats of the same condition still share the measured mean group; distinct
+specimens and recorded temperatures are not made interchangeable.
+
+If asked for G′ only, select the saved storage-modulus figure and export only
+its PDF and matching Source Data when requested. Do not export the other suite
+figures or add an unrequested TIFF. The directory mean workflow and one-response
 coordinate workflow are unchanged. Use a new filename, outside the original
 folder. A lost save reply can be checked by resuming the same task unchanged.
 

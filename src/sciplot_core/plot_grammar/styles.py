@@ -14,9 +14,10 @@ LINE = {"line_color": COLOR, "line_width_pt": POSITIVE, "line_style": {"enum": l
         "line_join": {"enum": ["bevel", "round"]}}
 FILL = {"fill_color": COLOR, "fill_opacity": {"type": "number", "minimum": 0, "maximum": 1},
         "border_color": COLOR, "border_width_pt": NONNEGATIVE}
+POINT_MARKERS = ("circle", "square", "diamond", "triangle", "cross", "plus", "triangledown", "star")
 STYLE_FIELDS: dict[str, dict[str, Any]] = {
     "line": LINE,
-    "point": {"marker": {"enum": ["circle", "square", "diamond", "triangle", "cross", "plus"]},
+    "point": {"marker": {"enum": list(POINT_MARKERS)},
               "marker_size_pt": POSITIVE, "marker_color": COLOR, "marker_line_width_pt": NONNEGATIVE},
     "bar": FILL, "band": FILL, "boxplot": {**FILL, "line_color": COLOR, "line_width_pt": POSITIVE}, "scalar_grid": {},
     "errorbar": {"line_color": COLOR, "line_width_pt": POSITIVE, "cap_width_pt": NONNEGATIVE},
