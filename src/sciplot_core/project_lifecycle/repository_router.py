@@ -88,7 +88,7 @@ class ComposedProjectRepository(FileProjectRepository):
             scope = (query_sources(selected.attachment.store, binding.get("_semantic_project_generation"),
                                    protected_roots=(selected.attachment.origin, selected.attachment.namespace_origin, selected.attachment.root))
                      if self._queries.get() is not None else selected.backend_scope(binding.get("_semantic_project_generation")))
-            with scope:
+            with selected.invocation_scope(), scope:
                 yield
 
     def managed_publication_output(self, binding: dict[str, Any]) -> Path | None:
