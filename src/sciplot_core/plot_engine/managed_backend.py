@@ -303,12 +303,13 @@ class ManagedBackend:
 
     def preview_comparison(self, binding: dict[str, Any], document: dict[str, Any],
                            output: Path, selected: dict[str, Any]) -> dict[str, Any]:
+        from sciplot_core.project_lifecycle.attachment_sources import attached_fingerprint_window
         from sciplot_core.project_store.runtime import project_read_window
         from .managed_comparison_assets import adopt
 
         # Binding preparation and exact staged-byte adoption are local to this
         # disposable Store. Only the subsequent independent audit uses a worker.
-        with project_read_window():
+        with project_read_window(), attached_fingerprint_window():
             prepared = prepare_binding(Path(binding["root"]), document, output=Path(binding["output"]))
             canonical = read_canonical(prepared.binding)
             verify_document_content(Path(prepared.binding["root"]), canonical)
@@ -332,9 +333,10 @@ class ManagedBackend:
         elif "_selected_native_sha256" in review:
             # The winner has already compiled. Reopen and audit its exact
             # committed candidate bytes; never regenerate an altered/missing one.
+            from sciplot_core.project_lifecycle.attachment_sources import attached_fingerprint_window
             from sciplot_core.project_store.runtime import project_read_window
 
-            with project_read_window():
+            with project_read_window(), attached_fingerprint_window():
                 native = Path(candidate["document"])
                 canonical = read_canonical(candidate)
                 require_inputs(canonical)

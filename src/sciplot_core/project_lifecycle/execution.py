@@ -162,10 +162,12 @@ def advance(root: Path, tx: dict[str, Any], backend: PlotBackend, *, prepared_wr
                     # These canonical writes exist only in an unpublished per-member
                     # overlay. External approval owns their eventual publication.
                     tx.update(recorded_decision_id=semantic_decision_id(tx), accepted=True, phase="prepared")
-            else:
-                tx["phase"] = "committed"
-            tx.pop("error", None)
-            persist(root, tx)
+            with read_window():
+                if not tx["diff"]:
+                    require_current(backend, tx["binding"], input_document=tx["document"])
+                    tx["phase"] = "committed"
+                tx.pop("error", None)
+                persist(root, tx)
         if tx["phase"] in {"needs_review", "rejected"}:
             return receipt(root, tx)
         if tx["phase"] in {"prepared", "applying"}:
@@ -186,8 +188,8 @@ def advance(root: Path, tx: dict[str, Any], backend: PlotBackend, *, prepared_wr
                         tx["managed_base_binding"] = deepcopy(tx["binding"])
                 elif tx["document"].get("plot_type") == "ManagedPlot":
                     _require_managed_base(load_head(root), tx, backend)
-            tx["phase"] = "applying"
-            persist(root, tx)
+                tx["phase"] = "applying"
+                persist(root, tx)
             if tx.get("mode") == "reimport":
                 require_current(backend, tx["binding"], input_document=tx["document"])
                 applied = {"status": "adopted", **tx["native_adoption"]}
@@ -202,24 +204,31 @@ def advance(root: Path, tx: dict[str, Any], backend: PlotBackend, *, prepared_wr
 
                     tx["binding"] = capture_baseline(root, tx["binding"])
             tx["native_result"] = applied
-            tx["phase"] = "native_applied"
-            persist(root, tx)
-        if tx["phase"] == "native_applied":
-            stage = "commit"
+        else:
+            applied = None
+        # Keep the independent native worker outside the checked Store lease.
+        # Once it returns, all remaining writes in the caller's attached
+        # archive batch are metadata overlays, not a fresh native invocation.
+        if applied is not None or tx["phase"] in {"native_applied", "committed"}:
             with read_window():
-                require_current(backend, tx["binding"], input_document=tx["document"])
-                head = load_head(root)
-                _require_managed_base(head, tx, backend)
-                if head["document"]["revision"] != tx["request"]["base_revision"] and head["transaction"] != tx["id"]:
-                    raise EngineError("document_revision_conflict", "Another revision was committed during recovery.")
-            commit(root, tx["document"], tx["binding"], tx["id"])
-            tx["phase"] = "committed"
-            persist(root, tx)
-        if tx["phase"] == "committed" and tx.get("export_deferred"):
-            tx["phase"] = "complete"
-            tx.pop("error", None)
-            persist(root, tx)
-            return receipt(root, tx)
+                if applied is not None:
+                    tx["phase"] = "native_applied"
+                    persist(root, tx)
+                if tx["phase"] == "native_applied":
+                    stage = "commit"
+                    require_current(backend, tx["binding"], input_document=tx["document"])
+                    head = load_head(root)
+                    _require_managed_base(head, tx, backend)
+                    if head["document"]["revision"] != tx["request"]["base_revision"] and head["transaction"] != tx["id"]:
+                        raise EngineError("document_revision_conflict", "Another revision was committed during recovery.")
+                    commit(root, tx["document"], tx["binding"], tx["id"])
+                    tx["phase"] = "committed"
+                    persist(root, tx)
+                if tx["phase"] == "committed" and tx.get("export_deferred"):
+                    tx["phase"] = "complete"
+                    tx.pop("error", None)
+                    persist(root, tx)
+                    return receipt(root, tx)
         if tx["phase"] in {"committed", "exporting", "export_pending"}:
             stage = "export"
             require_current(backend, tx["binding"], input_document=tx["document"])

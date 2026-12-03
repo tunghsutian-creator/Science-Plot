@@ -337,15 +337,16 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
                     if staged is not None:
                         completed["selected_intent_delivery"] = staged.expected
                     journal_owner.write(journal, completed)
-            if staged is None:
-                science = comparison["candidate_scientific_hash"] if peak and comparison is not None else before["scientific_hash"]
-                document = _accepted_private_document(owner, before, changed=bool(result["changed"]),
-                                                      scientific_hash=science, locator=locator)
-                if result["changed"] or not had_cache:
-                    # Preserve an existing cache on no-op, not an older
-                    # derivative materialized by the disposable lease.
-                    cache.unlink(missing_ok=True)
-            generation = session.store.observe_members(projection=False).head["generation"]
+            with session.store._validation_window():
+                if staged is None:
+                    science = comparison["candidate_scientific_hash"] if peak and comparison is not None else before["scientific_hash"]
+                    document = _accepted_private_document(owner, before, changed=bool(result["changed"]),
+                                                          scientific_hash=science, locator=locator)
+                    if result["changed"] or not had_cache:
+                        # Preserve an existing cache on no-op, not an older
+                        # derivative materialized by the disposable lease.
+                        cache.unlink(missing_ok=True)
+                generation = session.store.observe_members(projection=False).head["generation"]
         except (OSError, ValueError, KeyError, TypeError) as exc:
             if isinstance(exc, (DocumentError, EngineError)) and (
                 exc.reason_code.startswith("plot_intent_") or exc.reason_code in {
