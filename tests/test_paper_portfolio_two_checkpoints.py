@@ -112,15 +112,15 @@ def test_two_real_checkpoints_record_prior_and_current_submission(tmp_path, caps
 def portfolio_request(study, output):
     """Five distinct native views, including two revisions of one exhibit."""
     formats = ["pdf", "tiff_300", "source_data"]
-    layouts = (("new_main","Main revised","current"),("new_si","SI revised","current"),
-               ("prior_main","Main submitted","exact"))
+    layouts = (("new_main","Main_revised","current"),("new_si","SI_revised","current"),
+               ("prior_main","Main_submitted","exact"))
     items = [{"kind":"page","policy":policy,"label":label,
               "expected_page":study[key]["layout"]["expected_page"],"formats":formats}
              for key,label,policy in layouts]
     items += [{"kind":"figure","policy":policy,"label":label,"plot_id":study[key]["plot_id"],
                "expected_revision":study[key],"formats":formats}
-              for key,label,policy in (("prior_exhibit","Exhibit submitted","exact"),
-                                       ("new_exhibit","Exhibit revised","current"))]
+              for key,label,policy in (("prior_exhibit","Exhibit_submitted","exact"),
+                                       ("new_exhibit","Exhibit_revised","current"))]
     return {"version":1,"mode":"review","title":"One reply to reviewers",
             "project_file":str(study["archive"]),"expected_project_id":study["pid"],"out":str(output),"items":items}
 
@@ -149,9 +149,9 @@ def test_review_once_publish_retained_and_current_layouts(tmp_path, samples, cap
     assert len(files) == 15
     assert sum(p.suffix == ".pdf" for p in files) == 5
     expected = {
-        "Main revised": study["new_main"]["files"],
-        "SI revised": study["new_si"]["files"],
-        "Main submitted": study["prior_main"]["files"],
+        "Main_revised": study["new_main"]["files"],
+        "SI_revised": study["new_si"]["files"],
+        "Main_submitted": study["prior_main"]["files"],
     }
     def norm(value):
         return "".join(c for c in value.lower() if c.isalnum())
@@ -182,8 +182,8 @@ def test_review_once_publish_retained_and_current_layouts(tmp_path, samples, cap
         with path.open(newline="", encoding="utf-8") as stream:
             return [{k:v for k,v in row.items() if k!="pdf_sha256"} for row in csv.DictReader(stream)]
 
-    for label, previous in (("Exhibit submitted","actual-prior-figure"),
-                            ("Exhibit revised","actual-current-figure")):
+    for label, previous in (("Exhibit_submitted","actual-prior-figure"),
+                            ("Exhibit_revised","actual-current-figure")):
         refs = [p for p in files if norm(label) in norm(str(p.relative_to(output)))]
         assert len(refs) == 3
         for artifact in refs:
