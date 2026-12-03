@@ -63,7 +63,9 @@ class ProjectSourceResolver:
         scoped = _ATTACHMENT_ORIGINALS.get()
         if scoped is None or scoped[0] != self.store.root or version is None:
             return identity
-        literal = self.literal_path(Path(original))
+        literal = str(Path(original).expanduser().absolute())
+        if not any(item["locator"] == literal for item in scoped[1]):
+            literal = self.literal_path(Path(original))
         matches = {item["source_id"] for item in scoped[1]
                    if item["locator"] == literal and item["sha256"] == version
                    and (identity is None or identity == item["source_id"] or identity in item["original_aliases"])}
