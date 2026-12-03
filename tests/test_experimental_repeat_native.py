@@ -249,3 +249,26 @@ def raw_measured_control(reference, cohort, comparisons):
     assert (0,0) in exact and any(p["reference"]["z"]==p["observed"]["z"]==0 for p in s["pairs"])
     assert any(r["reason"]=="blank_z" for r in s["unmatched"]["reference"])
     assert any(r["reason"]=="blank_z" for r in s["unmatched"]["observed"])
+
+
+def repeat_answers(f,pending):
+    """Consume exact offered question IDs, never recycle the reference answers."""
+    by_id={row["id"]:row for row in pending["items"]}
+    responses=pending["next_step"]["responses_template"]
+    for item in responses:
+        key=item["item_id"].split("-",1)[1]
+        question=by_id[item["item_id"]]["task"]["question"]
+        answer=item["response"]
+        assert answer["expected_question_id"]==question["question_id"]
+        assert key in {"spectrum","modulus"},question
+        source = f["originals"][2 if key=="spectrum" else 3]
+        assert any(row["sha256"]==f["hashes"][str(source)] for row in question["plan"]["sources"])
+        if question["field"]=="stacked_ftir_blocks":
+            offered,=[d["options"] for d in question["plan"]["decisions"] if d["field"]=="blocks"]
+            assert len(offered)==f["samples"]+1
+            answer["choices"]={"blocks":offered[1:]}
+        else:
+            assert question["field"]=="semantic_plan"
+        answer["confirm_plan"]=True
+    assert any(r["item_id"].endswith("modulus") for r in responses)
+    return responses
