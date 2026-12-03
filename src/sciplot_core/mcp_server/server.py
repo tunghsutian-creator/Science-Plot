@@ -216,7 +216,9 @@ class Adapter:
         preview_artifact = _preview_artifact(payload)
         artifacts = ([{"preview": preview_artifact}] if preview_artifact is not None else [])
         comparison = payload.get("kind") == "sciplot_task_comparison_result"
-        grouped = comparison or payload.get("kind") == "sciplot_task_group_result"
+        intake = (name in {"sciplot_group_start", "sciplot_group_inspect", "sciplot_group_resume"}
+                  and payload.get("status") == "needs_review" and bool(payload.get("review_id")))
+        grouped = comparison or (payload.get("kind") == "sciplot_task_group_result" and not intake)
         source_revision = payload.get("kind") == "sciplot_task" and isinstance(payload.get("previews"), list)
         if grouped or source_revision:
             artifacts = payload["previews"]
@@ -245,7 +247,7 @@ class Adapter:
                 warnings.append(str(exc))
         portfolio = name in {"sciplot_paper_start", "sciplot_paper_inspect"}
         transfer = name in {"sciplot_project_file_transfer_review", "sciplot_project_file_transfer_inspect"}
-        if (portfolio or transfer) and payload.get("status") == "needs_review":
+        if (portfolio or transfer or intake) and payload.get("status") == "needs_review":
             pdfs = ([(position, item["label"], record) for position, item in enumerate(payload["items"], start=1)
                      for record in item["exports"] if record["format"] == "pdf"] if portfolio else
                     [(position, record["label"], record) for position, record in enumerate(payload["previews"], start=1)])
@@ -257,6 +259,7 @@ class Adapter:
                     try:
                         proof = self.resources.add_preview(Path(path), expected_sha256=digest, mime_type="application/pdf")
                         group_resources.append({"position": position, "label": label, "uri": proof.uri, "sha256": digest,
+                                                **({"kind": record["kind"]} if intake else {}),
                                                 **({"scope": scope} if "before_path" in record else {})})
                         links.append(proof)
                     except (AdapterError, OSError) as exc:
