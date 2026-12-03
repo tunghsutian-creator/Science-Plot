@@ -81,13 +81,31 @@ class CatalogDialog(QtWidgets.QDialog):
         self.style_review.setToolTip("选定来源后，在上方多选其他目标图。默认遇到未匹配样品时停止。")
         self.donor.currentIndexChanged.connect(self._style_selection)
         self.style_review.clicked.connect(self._apply_styles)
+        self.category_edit = QtWidgets.QPushButton("分别编辑所选分类图…")
+        self.category_edit.clicked.connect(self._categorical)
+        layout.addRow(self.category_edit)
         layout.addRow("样式来源", self.donor)
         layout.addRow(self.skip_styles, self.style_review)
         return group
 
     def _style_selection(self) -> None:
+        self.category_edit.setEnabled(self._saveable_selection() and len(self.selected_plot_ids()) > 1)
         donor = self.donor.currentData()
         self.style_review.setEnabled(bool(donor) and self._saveable_selection() and donor not in self.selected_plot_ids())
+
+    def _categorical(self):
+        from sciplot_core.plot_editor_categorical import edit_catalogue_categories
+
+        try:
+            finished, self.outcome = edit_catalogue_categories(
+                self, self.path, self.record, self.selected_plot_ids(), self._pending)
+        except (EngineError, ValueError, OSError, RuntimeError, SubprocessError) as error:
+            self.feedback.setText(f"未保存分类图：{error}")
+            return
+        if finished:
+            self.done(self.STYLES_FINISHED)
+        else:
+            self.feedback.setText(self.outcome)
 
     def _apply_styles(self) -> None:
         try:

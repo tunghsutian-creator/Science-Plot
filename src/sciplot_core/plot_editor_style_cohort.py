@@ -56,19 +56,20 @@ class CohortReview(NativePairReview):
 
     def _detail(self, row: dict[str, Any]) -> str:
         old, new = (row[key]["revision"] for key in ("old_revision", "new_revision"))
-        matches = {item["target_layer_id"]: item["sample"] for item in row["matched"]}
-        lines = [f"{self._labels[row['plot_id']]} · r{old} → r{new}",
-                 "匹配：" + ("、".join(matches.values()) or "无")]
-        if row["unmatched"]:
+        matches = {item["target_layer_id"]: item["sample"] for item in row.get("matched", ())}
+        lines = [f"{self._labels[row['plot_id']]} · r{old} → r{new}"]
+        if matches:
+            lines.append("匹配：" + "、".join(matches.values()))
+        if row.get("unmatched"):
             lines.append("保留未匹配：" + "、".join(str(item["sample"]) for item in row["unmatched"]))
-        for item in row["matched"]:
+        for item in row.get("matched", ()):
             if item.get("unavailable_properties"):
                 absent = "、".join(EDIT_LABELS[field] for field in item["unavailable_properties"])
                 lines.append(f"{item['sample']} 未改：目标没有对应标记（{absent}）。")
         for edit in row["changes"]:
             target, prop = edit["target_id"], edit["property"]
-            before = f"{edit_value_text(edit['before'])} → " if "before" in edit else ""
-            lines.append(f"{matches.get(target, target)} · {EDIT_LABELS[prop]}：{before}{edit_value_text(edit['value'])}")
+            before = f"{edit_value_text(edit['before'], prop)} → " if "before" in edit else ""
+            lines.append(f"{matches.get(target, target)} · {EDIT_LABELS[prop]}：{before}{edit_value_text(edit['value'], prop)}")
         if not row["changes"]:
             lines.append("与来源样式已相同，图不保存新修订。")
         lines.extend(f"版面 {page['page_id']} / {page['panel_id']} 保持绑定原修订 r{page['revision']}，不会自动更新。"
@@ -78,6 +79,13 @@ class CohortReview(NativePairReview):
 def apply_catalogue_styles(parent: QtWidgets.QWidget, path: Path, record: dict[str, Any], donor: str,
                            plots: list[str], *, skip_unmatched: bool,
                            pending: SavePending) -> tuple[bool, str]:
+    def build(session):
+        return catalogue_cohort_request(session, record, donor, plots, skip_unmatched=skip_unmatched)
+
+    return review_catalogue_changes(parent, path, record, build, pending)
+
+
+def review_catalogue_changes(parent, path, record, build_request, pending):
     from sciplot_core.project_lifecycle.project_file_style_cohort import project_file_style_cohort
 
     previews: dict[str, tuple[QtGui.QPixmap, QtGui.QPixmap]] = {}
@@ -90,7 +98,7 @@ def apply_catalogue_styles(parent: QtWidgets.QWidget, path: Path, record: dict[s
         previews[plot_id] = thumbnail(before), thumbnail(after)
 
     with project_file_read_session(path, logical=True) as session:
-        request = catalogue_cohort_request(session, record, donor, plots, skip_unmatched=skip_unmatched)
+        request = build_request(session)
         plan = project_file_style_cohort(path, request, preview_sink=receive_preview, plan_session=session)
     if plan["status"] == "no_change":
         return False, "这组图的样式不需要更新。"

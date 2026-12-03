@@ -11,6 +11,7 @@ from uuid import uuid4
 
 from PyQt6 import QtCore, QtWidgets
 
+from sciplot_core.plot_editor_categorical import PROPERTY as CATEGORICAL_DISPLAY, CategoricalControls, display_changes
 from sciplot_core.plot_document import DocumentError
 from sciplot_core.plot_editor_legibility import LEGIBILITY_LABELS, LegibilityControls, legibility_value_text
 from sciplot_core.plot_engine.scalar_color import SCALAR_COLOR_RANGE
@@ -26,7 +27,7 @@ from sciplot_core.project_lifecycle.project_file_intent import project_file_inte
 
 
 EDIT_LABELS = {
-    **LEGIBILITY_LABELS,
+    **LEGIBILITY_LABELS, CATEGORICAL_DISPLAY: "分类、系列和图例",
     "axis.label": "坐标轴标题", "axis.ticks": "主刻度", SCALE_DOMAIN: "显示范围", "annotation.text": "图上文字",
     DISPLAY_LABEL: "曲线显示名", LINE_COLOR: "曲线颜色", LINE_WIDTH: "线宽（pt）",
     POINT_COLOR: "数据点颜色", POINT_MARKER: "数据点形状", POINT_MARKER_THIN_FACTOR: "数据点间隔",
@@ -35,11 +36,13 @@ EDIT_LABELS = {
 
 
 def has_presentation_styles(targets: dict[str, Any]) -> bool:
-    return any(prop in (SCALE_DOMAIN, SCALAR_COLOR_RANGE, *LEGIBILITY_LABELS, *LINE_STYLE_PROPERTIES, *POINT_STYLE_PROPERTIES)
+    return any(prop in (CATEGORICAL_DISPLAY, SCALE_DOMAIN, SCALAR_COLOR_RANGE, *LEGIBILITY_LABELS, *LINE_STYLE_PROPERTIES, *POINT_STYLE_PROPERTIES)
                for edit in targets.values() for prop in edit["properties"])
 
 
 def edit_value_text(value: Any, prop: str | None = None) -> str:
+    if prop == CATEGORICAL_DISPLAY:
+        return display_changes(value)
     if prop in LEGIBILITY_LABELS:
         return legibility_value_text(prop, value)
     if isinstance(value, dict):
@@ -115,6 +118,8 @@ class ArchivePresentationDraft(QtWidgets.QDialog):
         self._value_editor = QtWidgets.QStackedWidget()
         self._value_editor.addWidget(self.value)
         self._value_editor.addWidget(self.markers)
+        self.categorical = CategoricalControls()
+        self._value_editor.addWidget(self.categorical)
         self.legibility = LegibilityControls()
         self._value_editor.addWidget(self.legibility)
         form.addRow(self.viewport)
@@ -153,6 +158,11 @@ class ArchivePresentationDraft(QtWidgets.QDialog):
 
     def _property_changed(self) -> None:
         target, prop = self.target.currentData(), self.prop.currentData()
+        if prop == CATEGORICAL_DISPLAY:
+            self._value_editor.setCurrentWidget(self.categorical)
+            self.categorical.configure(self._targets[target]["categorical_display"])
+            self.viewport.hide()
+            return
         if prop in LEGIBILITY_LABELS:
             self._value_editor.setCurrentWidget(self.legibility)
             self.viewport.setVisible(True)
@@ -195,7 +205,9 @@ class ArchivePresentationDraft(QtWidgets.QDialog):
         raw = self.value.text()
         try:
             value: Any = raw
-            if prop in LEGIBILITY_LABELS:
+            if prop == CATEGORICAL_DISPLAY:
+                value = self.categorical.value()
+            elif prop in LEGIBILITY_LABELS:
                 value = self.legibility.value(prop)
             elif prop == "axis.ticks":
                 value = parse_major_ticks(raw, automatic=bool(self._summary.get("domain_semantics")))

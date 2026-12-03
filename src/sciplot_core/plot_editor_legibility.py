@@ -8,7 +8,7 @@ LEGEND_COLUMNS = "legend.columns"
 LEGEND_LOCATION = "legend.location"
 LEGEND_ORDER = "legend.order"
 SERIES_VISIBLE = "series.visible"
-_LEGEND_LOCATIONS = {"top-left": "左上", "top-right": "右上", "bottom-left": "左下",
+LEGEND_LOCATIONS = {"top-left": "左上", "top-right": "右上", "bottom-left": "左下",
                      "bottom-right": "右下", "inside-best": "图内自动"}
 LEGIBILITY_LABELS = {LEGEND_COLUMNS: "图例列数", LEGEND_LOCATION: "图例位置", LEGEND_ORDER: "图例顺序",
                      SERIES_VISIBLE: "曲线显示状态"}
@@ -24,7 +24,7 @@ class LegibilityControls(QtWidgets.QStackedWidget):
         self.columns.setAccessibleName("图例列数")
         self.location = QtWidgets.QComboBox()
         self.location.setAccessibleName("图内图例位置")
-        for key, label in _LEGEND_LOCATIONS.items():
+        for key, label in LEGEND_LOCATIONS.items():
             self.location.addItem(label, key)
         self.visibility = QtWidgets.QComboBox()
         self.visibility.setAccessibleName("曲线显示状态")
@@ -85,7 +85,7 @@ def legibility_value_text(prop: str, value: Any) -> str:
     if prop == SERIES_VISIBLE:
         return "显示" if value else "当前图隐藏，原始观测保留"
     if prop == LEGEND_LOCATION:
-        return _LEGEND_LOCATIONS[value]
+        return LEGEND_LOCATIONS[value]
     if prop == LEGEND_ORDER:
         return "、".join(value) if value else "自动顺序"
     return str(value)
