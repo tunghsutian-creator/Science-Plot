@@ -1,0 +1,149 @@
+"""Read one exact saved visible mark through the existing scientific evidence owners."""
+
+from math import isfinite
+from pathlib import Path
+import re
+from typing import Any
+
+from sciplot_core.panel_assembly.archive_selection import PageFigureReader, PanelWitness
+from sciplot_core.panel_assembly.errors import AssemblyError
+from sciplot_core.plot_document.schema import closed
+from sciplot_core.plot_grammar.scalar_grids import scalar_grid_edges
+from sciplot_core.plot_ir.figure_document import figure_spec
+
+from .contracts import RevisionToken
+from .errors import EngineError
+from .project_file import ProjectFileSession
+from .project_file_curve_trace import read_curve_trace
+from .project_file_grouped_replicates import _cells
+from .project_file_replicate_evidence import read_replicate_evidence
+from .project_file_scalar_cells import read_scalar_witness
+from .project_file_summary import project_file_read_session
+
+
+_ID = r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}"
+_INDEX = {"curve": ("index",), "replicate": (), "scalar": ("row", "column")}
+_MARK = {"curve": frozenset({"line", "point"}), "replicate": frozenset({"bar"}),
+         "scalar": frozenset({"scalar_grid"})}
+_LOCATORS = ("view_id", "layer_id", "mark_id")
+
+
+def mark_reference_schema() -> dict[str, Any]:
+    """Closed wire shared by a native hit, Qt evidence and a later public read."""
+    return {"oneOf": [closed({"family": {"const": family},
+                              **{key: {"type": "string", "pattern": "^" + _ID + "$"} for key in _LOCATORS},
+                              **{key: {"type": "integer", "minimum": 0} for key in positions}})
+                      for family, positions in _INDEX.items()]}
+
+
+def _invalid(message: str, *, code: str = "invalid") -> EngineError:
+    return EngineError("project_file_mark_evidence_" + code, message, action="inspect_project_file")
+
+
+def _mark(document: dict, reference: dict) -> tuple[dict, dict]:
+    family = reference.get("family") if isinstance(reference, dict) else None
+    if (not isinstance(family, str) or family not in _INDEX
+            or set(reference) != {"family", *_LOCATORS, *_INDEX[family]}
+            or any(not isinstance(reference[k], str) or re.fullmatch(_ID, reference[k]) is None for k in _LOCATORS)
+            or any(type(reference[k]) is not int or reference[k] < 0 for k in _INDEX[family])):
+        raise _invalid("Choose an exact view, layer, mark and original position from the saved figure.")
+    spec = figure_spec(document)
+    for view in spec["views"]:
+        if view["id"] != reference["view_id"]:
+            continue
+        for layer in view["layers"]:
+            if (layer["id"] != reference["layer_id"] or not layer.get("visible", True)
+                    or layer["role"] != "measurement"):
+                continue
+            for mark in layer["marks"]:
+                if mark["id"] == reference["mark_id"] and mark["type"] in _MARK[family]:
+                    return spec, mark
+    raise _invalid("This exact visible measurement mark is not in the selected saved view.", code="target_not_found")
+
+
+def _curve(session, owner, document, ref):
+    index = ref["index"]
+    trace = read_curve_trace(session, owner, document,
+                             {"target": ref["layer_id"], "point_start": index, "point_end": index+1})
+    (raw,) = trace["points"]
+    displayed = raw.get("displayed", raw["mapped"])
+    if (not isinstance(displayed, dict) or any(
+            type(displayed.get(axis)) not in (int, float) or not isfinite(displayed[axis]) for axis in ("x", "y"))):
+        raise _invalid("This coordinate is missing or not drawn, so there is no observed mark here.", code="unobserved")
+    return {**{key: trace[key] for key in ("sample", "coordinates", "frequency_sweep", "display_stack",
+                                          "prepared_tts", "stress_relaxation") if key in trace},
+            "point": {**raw, "displayed": displayed}}
+
+
+def _replicate(session, owner, document, spec, ref):
+    selected = read_replicate_evidence(session, owner, document, spec, layer_ids=(ref["layer_id"],))
+    (entry,) = selected.groups
+    group = entry.group
+    return {"source": selected.source,
+            "group": {**{key: group[key] for key in ("sample", "condition", "quantity", "unit", "n", "mean", "sample_sd")},
+                      "label": entry.layer["label"], "category_label": entry.category_label,
+                      "ddof": 1, "missing_n": len(group["excluded"]),
+                      "plotted": {key: entry.plotted[field]["value"] for key, field in (
+                          ("mean", "y"), ("low", "y_low"), ("high", "y_high"))}},
+            "points": [{"point_index": i, "row_index": row, "column_index": column, "value": value, "status": status}
+                       for i, (row, column, value, status) in enumerate(_cells(group))]}
+
+
+def _cell_edges(centres, index):
+    lo, hi = scalar_grid_edges(centres)
+    return [lo if index == 0 else 0.5*(centres[index-1] + centres[index]),
+            hi if index == len(centres)-1 else 0.5*(centres[index] + centres[index+1])]
+
+
+def _scalar(session, witness, document, mark, ref):
+    selected = read_scalar_witness(session, witness.owner, document, envelope=witness.envelope)
+    row, column = ref["row"], ref["column"]
+    ny, nx = selected.grid_shape
+    if row >= ny or column >= nx:
+        raise _invalid("Choose one row and column in the retained physical scalar grid.", code="range_invalid")
+    return {"source": selected.source, "columns": selected.columns, "grid_shape": selected.grid_shape,
+            "color_range": selected.color_range, "cell": selected.cell(row, column),
+            "edges": {axis: _cell_edges(mark["grid"][axis + "_values"], i)
+                      for axis, i in (("x", column), ("y", row))}}
+
+
+def read_mark_evidence(session: ProjectFileSession, witness: PanelWitness, reference: dict[str, Any]) -> dict[str, Any]:
+    """Use the actual held current or retained figure, never look up a newer substitute."""
+    document, owner = witness.envelope["document"], witness.owner
+    revision = RevisionToken.of(document)
+    if owner.attachment.store is not session.store or owner.attachment.entry["plot_id"] != revision.plot_id:
+        raise _invalid("This held figure does not belong to the selected archive.")
+    spec, mark = _mark(document, reference)
+    family = reference["family"]
+    if family == "curve":
+        facts = _curve(session, owner, document, reference)
+    elif family == "replicate":
+        facts = _replicate(session, owner, document, spec, reference)
+    else:
+        facts = _scalar(session, witness, document, mark, reference)
+    return {"kind": "sciplot_project_file_mark_evidence", "version": 1, "read_only": True,
+            "project_id": session.project_id, "generation": session.opened_generation,
+            "revision_token": revision.to_payload(), "reference": dict(reference), "evidence": facts}
+
+
+def mark_evidence(path: Path, *, expected_project_id: str, expected_revision: dict[str, Any],
+                  policy: str, reference: dict[str, Any]) -> dict[str, Any]:
+    """Verify one archived identity and return exact measurement facts without a render."""
+    if policy not in ("current", "exact"):
+        raise _invalid("Choose current or exact retained mark evidence.")
+    try:
+        token = RevisionToken.from_payload(expected_revision)
+    except (ValueError, TypeError, KeyError) as exc:
+        raise _invalid("Choose a complete exact saved figure revision.") from exc
+    with project_file_read_session(path, logical=True) as session, session.store._validation_window():
+        if session.project_id != expected_project_id:
+            raise _invalid("This path no longer contains the selected study.", code="project_conflict")
+        try:
+            witness = PageFigureReader(session, authenticate_native=False).selected_figure(token, policy)
+        except AssemblyError as exc:
+            raise _invalid("The selected figure revision is not available under the requested policy.",
+                           code="revision_conflict") from exc
+        result = read_mark_evidence(session, witness, reference)
+        if not session.matches_path(session.path, exact=True):
+            raise _invalid("The archive changed while reading this mark. Select it again.", code="revision_conflict")
+        return result
