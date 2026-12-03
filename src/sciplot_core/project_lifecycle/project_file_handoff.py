@@ -27,6 +27,7 @@ from .project_file import ProjectFileSession
 from .project_file_summary import observe_project_file_revision, project_file_figure
 
 if TYPE_CHECKING:
+    from sciplot_core.panel_assembly.archive_selection import PanelWitness
     from .managed_application import ManagedPlotApplication
 
 
@@ -111,17 +112,17 @@ def project_file_handoff(service: "ManagedPlotApplication", path: Path, request:
 
 def prepare_project_file_handoff(service: "ManagedPlotApplication", selection: _Selection, request: dict[str, Any],
                                  stage: Path, *, name_for: Callable[[str, str], str] | None = None,
-                                 pending_edit: bool = False) -> dict[str, Any]:
+                                 pending_edit: bool = False, selected_witness: "PanelWitness | None" = None) -> dict[str, Any]:
     """Stage one exact selected publication without installing it or saving its archive."""
     return _project_file_handoff(service, selection[0].path, request, selection=selection,
-                                 stage=stage, name_for=name_for, pending_edit=pending_edit)
+                                 stage=stage, name_for=name_for, pending_edit=pending_edit, selected_witness=selected_witness)
 
 
 def _project_file_handoff(service: "ManagedPlotApplication", path: Path, request: dict[str, Any], *,
                           expected_project_id: str | None = None, expected_revision: RevisionToken | None = None,
                           selection: _Selection | None, stage: Path | None = None,
                           name_for: Callable[[str, str], str] | None = None,
-                          pending_edit: bool = False) -> dict[str, Any]:
+                          pending_edit: bool = False, selected_witness: "PanelWitness | None" = None) -> dict[str, Any]:
     request = dict(request)
     archived = request.pop("saved_revision", False)
     supplied_project = request.pop("expected_project_id", expected_project_id)
@@ -169,8 +170,15 @@ def _project_file_handoff(service: "ManagedPlotApplication", path: Path, request
                 raise EngineError("figure_handoff_revision_conflict", "The request does not match the saved revision token.",
                                   action="project.open", **locator)
             try:
-                head = observe_project_file_revision(session, owner, observed, expected_project_id=expected_project_id,
-                                                     expected_revision=expected_revision)
+                if selected_witness is None:
+                    head = observe_project_file_revision(session, owner, observed, expected_project_id=expected_project_id,
+                                                         expected_revision=expected_revision)
+                else:
+                    if (selected_witness.owner.attachment.store is not session.store
+                            or selected_witness.owner.attachment.root != root
+                            or RevisionToken.of(selected_witness.envelope["document"]) != expected_revision):
+                        raise EngineError("project_file_revision_conflict", "The held witness must identify this exact selected revision.")
+                    head = selected_witness.envelope
             except EngineError as exc:
                 if exc.reason_code == "project_file_revision_conflict":
                     raise EngineError("figure_handoff_revision_conflict", "The figure does not match the saved revision token.",
@@ -182,6 +190,8 @@ def _project_file_handoff(service: "ManagedPlotApplication", path: Path, request
             ir_path = Path(binding["ir_path"])
             ir_sha = (inventory.get(ir_path.relative_to(store_root).as_posix())
                       if ir_path == owner.attachment.cache / "state" / "ir" / (binding["ir_hash"] + ".json") else None)
+            if selected_witness is not None and selected_witness.ir_sha256 != ir_sha:
+                raise EngineError("figure_handoff_historical_ir_unavailable", "The held witness differs from the sealed PlotIR.")
             native = Path(binding["document"])
             native_sha = inventory.get(native.relative_to(store_root).as_posix()) if native.is_relative_to(store_root) else None
             historical = HistoricalFigure(head, ir_sha, native_sha)
