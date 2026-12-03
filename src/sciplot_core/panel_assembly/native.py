@@ -247,8 +247,9 @@ def _reflow_managed_head(root: Path, head: dict[str, Any], output: Path,
 
     document = head["document"]
     datasets = resolve_document_content(root, document)["scientific"]["provenance"]["datasets"]
-    original_ir = (frozen_ir if frozen_ir is not None else
-                   compile_document(document, datasets, capabilities=capability_profile()))
+    original_ir = frozen_ir
+    if original_ir is None and not pdf_only:
+        original_ir = compile_document(document, datasets, capabilities=capability_profile())
     candidate = deepcopy(document)
     if is_figure(document):
         spec = figure_spec(document)
@@ -262,7 +263,7 @@ def _reflow_managed_head(root: Path, head: dict[str, Any], output: Path,
     if candidate["scientific_hash"] != document["scientific_hash"]:
         raise ValueError("Assembly reflow changed the canonical scientific projection.")
     reflowed_ir = compile_document(candidate, datasets)
-    if original_ir["datasets"] != reflowed_ir["datasets"]:
+    if (original_ir["datasets"] if original_ir is not None else datasets) != reflowed_ir["datasets"]:
         raise ValueError("Assembly reflow changed canonical datasets.")
     compiler = ManagedVeuszCompiler(warm=False)
     try:
@@ -271,7 +272,7 @@ def _reflow_managed_head(root: Path, head: dict[str, Any], output: Path,
             if display_curves is not None:
                 capture_display_curves(reflowed_ir, display_curves)
             return {"status": "passed", "authority": "managed_document",
-                    "scientific_hash": rendered["scientific_hash"], "source_ir_hash": original_ir["ir_hash"],
+                    "scientific_hash": rendered["scientific_hash"], "source_ir_hash": original_ir["ir_hash"] if original_ir is not None else head["binding"]["ir_hash"],
                     "reflowed_ir_hash": rendered["ir_hash"], "scientific_audit": rendered["scientific_audit"],
                     "publication_qa": rendered["publication_qa"], "native_state_hash": rendered["native_state_hash"],
                     "pdf": "panel.pdf"}

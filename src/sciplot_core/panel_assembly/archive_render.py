@@ -75,7 +75,9 @@ def render_archive_page(session: ProjectFileSession, document: dict[str, Any], s
             if archive_figure_binding(session.project_id, sealed) != token:
                 raise AssemblyError("assembly_archive_source_stale", "The panel no longer matches its saved figure.")
             generation = head["binding"].get("_semantic_project_generation")
-            if isinstance(witness, PanelWitness) and frozen_ir is None and inventory is not None:
+            if (isinstance(witness, PanelWitness) and frozen_ir is None and inventory is not None and
+                    head["binding"]["ir_path"] and Path(head["binding"]["ir_path"]).is_relative_to(session.store.root) and
+                    Path(head["binding"]["ir_path"]).relative_to(session.store.root / ".sciplot_store").as_posix() in inventory):
                 from sciplot_core.project_lifecycle.project_file_handoff import retained_or_reconstructed_ir
 
                 frozen_ir, _ = retained_or_reconstructed_ir(session, owner, head, inventory=inventory)
