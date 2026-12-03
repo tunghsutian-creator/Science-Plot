@@ -74,7 +74,7 @@ def review_transfer(parent: QtWidgets.QWidget, recipient: Path, project_id: str,
     ticket = project_file_transfer.review(request, root)
     if ticket.get("status") == "complete":
         return "已确认此前导入：\n" + json.dumps(ticket["result"], ensure_ascii=False)
-    if ticket.get("status") in {"no_change", "unchanged"}:
+    if ticket.get("status") in {"no_changes"}:
         return "所选供体版本没有需要更新的项目；没有保存。"
     if ticket.get("status") != "needs_review":
         raise ValueError((ticket.get("blocker") or {}).get("message", "未取得完整导入预审。"))
