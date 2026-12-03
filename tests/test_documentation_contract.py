@@ -199,7 +199,11 @@ def test_saved_figure_examples_match_public_cli_and_request_contract(tmp_path, m
     ]
     tools = {tool.name: tool for tool in tool_definitions()}
     assert "scope summary" in INSTRUCTIONS and "unknown or LegacyPlot" in INSTRUCTIONS
-    assert "known ManagedPlot" in tools["sciplot_project_open"].description
+    archive_open = tools["sciplot_project_open"]
+    assert "without rendering" in archive_open.description
+    Draft202012Validator(archive_open.input_schema).validate({
+        "target": str(tmp_path / "study.sciplot"), "description": {"scope": "summary"},
+    })
     assert "scope edit" in tools["sciplot_plot_describe"].description
     assert "Not for LegacyPlot" in tools["sciplot_plot_intent"].description
 
