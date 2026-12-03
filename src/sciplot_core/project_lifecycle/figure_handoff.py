@@ -257,7 +257,8 @@ def _render_frozen_display(backend: PlotBackend, historical: HistoricalFigure,
         raise
     except (OSError, RuntimeError, ValueError) as exc:
         raise EngineError("figure_handoff_publication_unready", "The selected native figure did not pass export checks.") from exc
-    exports = tuple({"format": fmt, "path": proof[fmt], "sha256": proof[fmt+"_sha256"]} for fmt in formats)
+    exports = tuple({"format": fmt, "path": proof[fmt], "sha256": proof[fmt+"_sha256"]}
+                    for fmt in ("pdf","tiff_300") if fmt in formats)
     return _GeneratedDisplay(RevisionToken.of(head["document"]),ir_path,ir["ir_hash"],ir_sha256,proof,exports)
 
 

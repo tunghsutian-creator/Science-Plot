@@ -1,6 +1,6 @@
 """Deliver an explicit ordered set from one already-sealed standalone archive."""
 from collections.abc import Callable
-from contextlib import closing, suppress
+from contextlib import closing, nullcontext, suppress
 from functools import partial
 from pathlib import Path
 import shutil
@@ -68,7 +68,7 @@ def _current(request: dict[str, Any], root: Path, archive: Path | None = None) -
     if archive is not None:
         request = {**request, "project_file": str(canonical_path(archive))}
         require_archive_paper_locations(root, request)
-    with project_file_read_session(Path(request["project_file"])) as session:
+    with project_file_read_session(Path(request["project_file"]),logical=True) as session, session.archive_read_scope():
         if request.get("mode") == "review":
             _portfolio_selection(session, request, root)
         else:
@@ -205,7 +205,7 @@ def _stage_portfolio(stage, selected, out, session):
     from sciplot_core.panel_assembly.archive_source_data import prepare_saved_page
 
     result = []
-    with closing(managed_task_application()) as service, archive_native_scope():
+    with closing(managed_task_application()) as service, (getattr(service.backend,"native_scope",nullcontext)()), archive_native_scope():
         for proof, historical, item in selected:
             if item["kind"] == "figure":
                 result.append(_stage_figure(service, proof, item, out, session.project_id, stage, historical=historical))
@@ -310,7 +310,8 @@ def _review_portfolio(root, state, checkpoint):
     if state["status"] in {"needs_review", "cancelled", "complete"} or out.exists() or out.is_symlink():
         return inspect_portfolio(root, state)
     with project_file_read_session(archive) as session:
-        selected,correction = _portfolio_selection(session,request,root,native_evidence=True)
+        with session.store._validation_window():
+            selected,correction = _portfolio_selection(session,request,root,native_evidence=True)
         out.parent.mkdir(parents=True, exist_ok=True)
         working = Path(mkdtemp(prefix=".sciplot-paper-review-", dir=out.parent))
         candidate = working / "delivery"
