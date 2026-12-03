@@ -95,7 +95,7 @@ def figure_source_usage(document: dict[str, Any], locator: Path, sha256: str, *,
                 try:
                     axes = sealed_pair_coordinates(owner, document, layer, _content=content)
                 except EngineError:
-                    unproven.add(layer["dataset_id"])
+                    unproven.add(layer["id"])
                     continue
                 for info, *_ in axes.values():
                     original = info["original"]
