@@ -338,6 +338,10 @@ def reviewed_intake_overview(root: Path, state: dict[str, Any], *, recipient: Pa
               "complete_originals":[{k:v for k,v in source.items() if k!="tree_sha256"} for source in state["originals"].values()],
               "disclosure":"The editable archive keeps each listed original byte-for-byte, including hidden and unselected worksheets. "
                            "A separately approved paper export contains only the selected physical evidence."}
+    if protocol := state.get("reference_protocol"):
+        result["reference_protocol"] = protocol
+        for row in rows:
+            row["protocol"] = protocol["items"][row["id"]]
     if state.get("archive_review_started"):
         from sciplot_core.project_lifecycle import project_file_group_review
 
@@ -367,10 +371,25 @@ def start_reviewed_intake(root: Path, request: dict[str, Any]) -> dict[str, Any]
         return resume_reviewed_intake(root,state,[])
     _intake_limits(root,request)
     require_data_destination(root)
+    archive = request["archive_review"]
+    protocol = None
+    if declaration := archive.get("reference_protocol"):
+        from sciplot_core.project_lifecycle.project_file_reference_protocol import bind_reference_request, resolve_reference_protocol
+
+        with project_file_read_session(Path(archive["project_file"]),logical=True) as session:
+            if (session.project_id!=archive["expected_project_id"]
+                    or session.opened_generation!=archive["expected_generation"]):
+                raise TaskControlError("reference_protocol_recipient_changed", "Select the current receiving project generation and its reviewed reference.")
+            protocol = resolve_reference_protocol(session,declaration).disclosure
+    tasks = []
+    for item in request["items"]:
+        child = item["request"]
+        if protocol is not None:
+            child = bind_reference_request(child,protocol["items"][item["id"]]["recipe"])
+        tasks.append(reviewed_child_request(child,archive))
     originals = _observe_intake_sources(request)
     members = []
-    for item in request["items"]:
-        task = reviewed_child_request(item["request"],request["archive_review"])
+    for item,task in zip(request["items"],tasks,strict=True):
         directory = str(root/"tasks"/item["id"]/"initial")
         versions = {path:originals[path]["sha256"] for path in _item_origins(task)}
         member = {"task_dir":directory,"request":task,"phase":"planning","status":"running","source_hashes":versions}
@@ -379,6 +398,8 @@ def start_reviewed_intake(root: Path, request: dict[str, Any]) -> dict[str, Any]
         members.append({"id":item["id"],"label":item["label"],"task_dir":directory,"state":member})
     state = {"kind":"sciplot_task_group","version":1,"group_dir":str(root),"request":request,
              "intake_items":members,"originals":originals}
+    if protocol is not None:
+        state["reference_protocol"] = protocol
     root.mkdir(mode=0o700,parents=True)
     save_group(root,state)
     return resume_reviewed_intake(root,state,[])

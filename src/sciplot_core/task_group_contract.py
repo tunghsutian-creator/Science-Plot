@@ -14,6 +14,28 @@ from sciplot_core.foundation.canonical_paths import canonical_path
 from sciplot_core.task_contract import TaskControlError, task_request_schema, task_response_schema, validate_task_request
 
 
+def reference_protocol_schema() -> dict[str, Any]:
+    from sciplot_core.panel_assembly.schema import PAGE_ID, PAGE_NAME
+    from sciplot_core.plot_document.schema import project_file_revision_schema
+
+    text = {"type":"string","minLength":1,"maxLength":128}
+    condition = object_schema({"reference":text,"observed":text},["reference","observed"])
+    item = object_schema({
+        "figure_id":text,"expected_revision":project_file_revision_schema(),
+        "specimens":{"type":"array","minItems":1,"maxItems":64,"items":condition},
+        "condition":condition,
+        "comparison":{"enum":["match","separate"]},
+    },["figure_id","expected_revision","comparison"])
+    size = {"type":"number","exclusiveMinimum":0,"maximum":1000}
+    page = object_schema({"id":PAGE_ID,"name":PAGE_NAME,"width_mm":size,"height_mm":size},
+                         ["id","name","width_mm","height_mm"])
+    return object_schema({
+        "comparison_page":page,
+        "generation":{"type":"string","pattern":"^[a-f0-9]{32}$"},
+        "items":{"type":"object","minProperties":1,"maxProperties":32,"additionalProperties":item},
+    },["generation","items","comparison_page"])
+
+
 def archive_review_schema() -> dict[str, Any]:
     """One explicitly new archive, or an existing exact receiving generation."""
     from sciplot_core.panel_assembly.schema import PAGE_ID, PAGE_NAME
@@ -31,10 +53,12 @@ def archive_review_schema() -> dict[str, Any]:
     schema = object_schema({"project_file": text,
                             "expected_project_id": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
                             "expected_generation": text,
+                            "reference_protocol": reference_protocol_schema(),
                             "pages": {"type":"array","minItems":1,"maxItems":16,"items":page}},
                            ["project_file","pages"])
     schema["dependentRequired"] = {"expected_project_id":["expected_generation"],
-                                    "expected_generation":["expected_project_id"]}
+                                    "expected_generation":["expected_project_id"],
+                                    "reference_protocol":["expected_project_id","expected_generation"]}
     return schema
 
 
@@ -172,6 +196,18 @@ def normalize_group_request(value: dict[str, Any], *, base_dir: Path | None = No
         if request.get("sample_style_preset") or any("presentation" in item for item in request["items"]):
             raise TaskControlError("group_archive_presentation_scope", "Reviewed archive groups use each existing scientific intent and the named shared layouts.")
         validate_reviewed_pages(archive["pages"], ids)
+        if "reference_protocol" in archive:
+            protocol = archive["reference_protocol"]
+            if protocol["comparison_page"]["id"].casefold() in {"default",*(page["id"].casefold() for page in archive["pages"])}:
+                raise TaskControlError("reference_protocol_page_scope", "The new comparison page must use its own unused page ID.")
+            reference = protocol["items"]
+            if set(reference)!=set(ids):
+                raise TaskControlError("reference_protocol_scope", "Each new scientific item must have one explicitly selected reference role.")
+            for item in reference.values():
+                specimens = item.get("specimens",[])
+                for field in ("reference","observed"):
+                    if len({pair[field] for pair in specimens})!=len(specimens):
+                        raise TaskControlError("reference_protocol_specimen_scope", "Declare a one-to-one exact specimen mapping.")
     for item in request["items"]:
         if archive is not None:
             reviewed_child_request(item["request"],archive)
