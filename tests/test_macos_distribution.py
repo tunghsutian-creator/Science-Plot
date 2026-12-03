@@ -313,7 +313,7 @@ sys.modules[stub.__name__] = stub
 def exercise(self):
     empty, = self.topLevelWidgets()
     actions = {b.text(): b for b in empty.findChildren(QPushButton)}
-    assert set(actions) == {"打开 .sciplot 项目…", "从数据继续已保存的图…", "连接 AI"}
+    assert set(actions) == {"打开 .sciplot 项目…", "从数据继续已保存的图…", "转换旧绘图项目…", "连接 AI"}
     actions["连接 AI"].click()
     assert len(launched) == 1 and Path(launched[0][0]).name == "sciplot" and launched[0][1:] == ["--welcome"]
     choose = actions["打开 .sciplot 项目…"]
