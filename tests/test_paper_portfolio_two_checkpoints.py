@@ -117,7 +117,7 @@ def portfolio_request(study, output):
     layouts = (("new_main","Main_revised","current"),("new_si","SI_revised","current"),
                ("prior_main","Main_submitted","exact"))
     items = [{"kind":"page","policy":policy,"label":label,
-              "expected_page":study[key]["layout"]["expected_page"],"formats":formats}
+              "expected_page":study[key]["layout"]["page_token"],"formats":formats}
              for key,label,policy in layouts]
     items += [{"kind":"figure","policy":policy,"label":label,"plot_id":study[key]["plot_id"],
                "expected_revision":study[key],"formats":formats}
