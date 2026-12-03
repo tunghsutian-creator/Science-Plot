@@ -76,7 +76,8 @@ def _read_prior_issue(ref, project_id, scopes, *, strong):
         prior = _load(checkpoint, issued=True)
         if prior.get("kind") != ARCHIVE_PAPER or prior.get("status") != "complete":
             raise _invalid("The selected prior issue was not confirmed complete.")
-        _require_review_id(prior, ref["review_id"])
+        review_id = ref.get("review_id", prior.get("review_id"))
+        _require_review_id(prior, review_id)
         publication = prior["publication"]
         result = publication["result"]
         recorded = Path(prior["request"]["out"])
@@ -95,16 +96,28 @@ def _read_prior_issue(ref, project_id, scopes, *, strong):
     except (OSError, TypeError, ValueError, KeyError) as exc:
         raise _invalid("The selected prior issue is missing, not approved, or no longer matches its exact receipt.",
                        code="artifacts" if strong else "invalid") from exc
-    return publication, recorded, delivery, result["items"], ref["review_id"]
+    return publication, recorded, delivery, result["items"], review_id
+
+
+def _eligible_choices(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [{key: item[key] for key in ("kind", "label", "expected_page", "panel_id") if key in item}
+            for item in items if item["kind"] in ("page", "panel")
+            and set(item["formats"]) == set(PAPER_PAGE_TRIO)
+            and ("panel_occurrence" if item["kind"] == "panel" else "selected_page_inputs") in item]
 
 
 def issued_item_choices(ref: dict[str, Any], project_id: str) -> list[dict[str, Any]]:
     """Browse exact approved receipt identities without inventory scans or data disclosure."""
     _, _, _, items, _ = _read_prior_issue(ref, project_id, (), strong=True)
-    return [{key: item[key] for key in ("kind", "label", "expected_page", "panel_id") if key in item}
-            for item in items if item["kind"] in ("page", "panel")
-            and set(item["formats"]) == set(PAPER_PAGE_TRIO)
-            and ("panel_occurrence" if item["kind"] == "panel" else "selected_page_inputs") in item]
+    return _eligible_choices(items)
+
+
+def issued_inventory(checkpoint: Path, delivery: Path, project_id: str) -> dict[str, Any]:
+    """Identify one explicitly chosen prior issue for the existing GUI."""
+    checkpoint, delivery = canonical_path(checkpoint), canonical_path(delivery)
+    ref = {"paper_dir": str(checkpoint), "delivery_dir": str(delivery)}
+    _, _, _, items, review_id = _read_prior_issue(ref, project_id, (), strong=True)
+    return {**ref, "review_id": review_id, "items": _eligible_choices(items)}
 
 
 def select_prior_items(request: dict[str, Any], selected: list[tuple], root: Path) -> dict[int, PriorItem]:
