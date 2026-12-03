@@ -103,6 +103,63 @@ class PortfolioReview(QtWidgets.QDialog):
         self.accept()
 
 
+class PortfolioQualityRepair(QtWidgets.QDialog):
+    """Exact blocked review evidence. This window cannot issue a paper."""
+
+    def __init__(self, parent: QtWidgets.QWidget, ticket: dict[str, Any]) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("稿件尚未交付：先修复标出的版面")
+        self.resize(730, 440)
+        layout = QtWidgets.QVBoxLayout(self)
+        layout.addWidget(QtWidgets.QLabel(
+            f"有 {len(ticket['quality_issues'])} 处未通过，保留 {len(ticket['retained_items'])} 个已核对交付项。没有审批凭证。"))
+        self.issues = QtWidgets.QComboBox()
+        self.issues.setAccessibleName("选择要查看的版面质量问题")
+        for issue in ticket["quality_issues"]:
+            panel = f" / {issue['panel_id']}" if issue.get("panel_id") else ""
+            self.issues.addItem(f"{issue['label']} · {issue['name']}{panel}", issue)
+        layout.addWidget(self.issues)
+        self.details = QtWidgets.QPlainTextEdit(readOnly=True)
+        self.details.setAccessibleName("准确物理事实及可手动进行的修复")
+        layout.addWidget(self.details, 1)
+        self.resume = {"quality_resume": {field: ticket[field] for field in ("paper_dir", "quality_id")}}
+        self.copy_resume = QtWidgets.QPushButton("复制修复后重审的凭证")
+        self.copy_resume.clicked.connect(lambda: QtWidgets.QApplication.clipboard().setText(
+            json.dumps(self.resume, ensure_ascii=False)))
+        self.copy_resume.setToolTip("将凭证加入原交付清单，使用新审核目录和修复后选中的准确版本。")
+        buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Close)
+        buttons.addButton(self.copy_resume, QtWidgets.QDialogButtonBox.ButtonRole.ActionRole)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+        self.issues.currentIndexChanged.connect(self._show)
+        self._show()
+
+    def _show(self) -> None:
+        self.details.setPlainText(_quality_details(self.issues.currentData()))
+
+
+def _quality_details(issue: dict[str, Any]) -> str:
+    code = issue["reason_code"]
+    lines = [f"交付项 {issue['label']} · {issue['name']}" +
+             (f" / 面板 {issue['panel_id']}" if issue.get("panel_id") else ""),
+             issue.get("message", code)]
+    if code == "paper_raster_ppi_below_minimum":
+        horizontal, vertical = issue["effective_ppi"]
+        lines.extend((f"有效分辨率：横向 {horizontal:.2f} PPI、纵向 {vertical:.2f} PPI；"
+                      f"本次要求 {issue['minimum_raster_ppi']:g} PPI。",
+                      f"实际放置 [x, y, 宽, 高]：{issue['placement_mm']} mm；原版面裁切：{issue['crop']}。",
+                      "只处理该面板：可选更高像素的原图，或核对后修改放置尺寸、裁切。"
+                      "文件的 DPI 标签和导出 TIFF 的 DPI 都不能提高实际图像分辨率。"))
+    elif native := issue.get("native_issues"):
+        for finding in native:
+            actual, allowed = finding.get("bounds_mm"), finding.get("allowed_bounds_mm")
+            lines.append(f"{finding.get('semantic_id') or finding['code']} · "
+                         f"实测边界 {actual} mm；允许边界 {allowed} mm。")
+        lines.append("只修改列出的原图/面板。图例边界不合格时，可调整图例位置、列数或画框布局；不要删去系列。")
+    lines.append("修改必须另行核对并保存。本窗口不改图、不改版面，也不发布。")
+    return "\n".join(lines)
+
+
 def _item_identity(item: dict[str, Any]) -> tuple[str, int]:
     if item["kind"] in {"page", "panel"}:
         token = item["expected_page"]
@@ -174,8 +231,9 @@ def _require_exact_portfolio(receipts: list[dict[str, Any]], selection: list[dic
 def review_portfolio(parent: QtWidgets.QWidget, archive: Path, project_id: str, draft_path: Path) -> str:
     draft = json.loads(draft_path.read_text(encoding="utf-8"))
     required = {"title", "items", "out", "paper_dir"}
-    if not isinstance(draft, dict) or not required <= draft.keys() or draft.keys() - required - {"recovery_key", "reuse_issue", "reuse_issues"}:
-        raise ValueError("清单填写 title、items、out 和 paper_dir，可注明恢复记录或明确沿用已发布稿件；项目由当前窗口确定。")
+    optional = {"recovery_key", "reuse_issue", "reuse_issues", "quality_review", "minimum_raster_ppi", "quality_resume"}
+    if not isinstance(draft, dict) or not required <= draft.keys() or draft.keys() - required - optional:
+        raise ValueError("清单填写 title、items、out、paper_dir，并可注明质量审核、修复后重审或旧交付来源；项目由当前窗口确定。")
     root = draft_path.parent / Path(draft.pop("paper_dir")).expanduser()
     return review_portfolio_request(parent, archive, project_id, draft, root, draft_path.parent)
 
@@ -187,6 +245,14 @@ def review_portfolio_request(parent: QtWidgets.QWidget, archive: Path, project_i
 
     request = {"version": 1, "mode": "review", **draft, "project_file": str(archive), "expected_project_id": project_id}
     ticket = start_paper(request, paper_dir=root, base_dir=base_dir)
+    if ticket.get("status") == "quality_blocked":
+        repair = PortfolioQualityRepair(parent, ticket)
+        try:
+            repair.exec()
+            return ("未交付。修复标出的版面或面板，再选准确修订重审；无需重新选择未变且仍合格的项目。\n"
+                    + json.dumps(repair.resume, ensure_ascii=False))
+        finally:
+            repair.deleteLater()
     if ticket.get("status") != "needs_review":
         raise ValueError((ticket.get("blocker") or {}).get("message", "未取得完整交付预审。"))
     dialog = None

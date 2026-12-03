@@ -63,7 +63,7 @@ _DAILY_CONTRACTS: dict[str, tuple[str, dict[str, Any], str]] = {
     ),
     "sciplot_paper_start": (
         "request", {"type": "object", "required": ["version", "title", "out", "items"]},
-        "Read paper_capabilities for the full closed request. From a .sciplot, copy the observed project and plot revision tokens and declare each item's label and formats in paper order. Use mode review for an ordered delivery of current and exact retained pages, placed panels, and figures. A panel uses expected_page and its saved panel_id; this is not redaction. For a revised issue, use reuse_issues to name each approved receipt and its explicit delivery_dir, then select an unchanged exact page or measured panel through reuse_from.issue_id, page_id, prior_label, and panel_id where applicable. Carry its approved PDF, 300-dpi TIFF, and Source Data trio. Legacy reuse_issue still selects unchanged whole pages from one issue at its original location. Inspect artifact_origin to distinguish adopted and newly drawn items. Use recovery_key for a separately approved corrected issue; intentionally included superseded evidence must use exact policy and history_role superseded. Inspect the native previews before publication.",
+        "Read paper_capabilities for the full closed request. From a .sciplot, copy the observed project and plot revision tokens and declare each item's label and formats in paper order. Use mode review for an ordered delivery of current and exact retained pages, placed panels, and figures. A panel uses expected_page and its saved panel_id; this is not redaction. For a revised issue, use reuse_issues to name each approved receipt and its explicit delivery_dir, then select an unchanged exact page or measured panel through reuse_from.issue_id, page_id, prior_label, and panel_id where applicable. Carry its approved PDF, 300-dpi TIFF, and Source Data trio. Legacy reuse_issue still selects unchanged whole pages from one issue at its original location. Inspect artifact_origin to distinguish adopted and newly drawn items. Use recovery_key for a separately approved corrected issue; intentionally included superseded evidence must use exact policy and history_role superseded. Use quality_review=true for physical layout qualification and optional minimum_raster_ppi for real placement density. A quality_blocked result is not approvable. Repair the stated selections explicitly, then start a new checkpoint using quality_resume={paper_dir,quality_id} with the same output and updated exact pins. Inspect the native previews before publication.",
     ),
     "sciplot_project_file_replace_series_source": (
         "request", {"type": "object", "required": ["mode"]},
@@ -127,7 +127,7 @@ def discovery_tool(tool: Tool) -> Tool:
         from sciplot_core.task_paper_contract import review_paper_request_schema
 
         paper = review_paper_request_schema()
-        envelope = {**envelope, "properties": {key: paper["properties"][key] for key in ("reuse_issue", "reuse_issues")},
+        envelope = {**envelope, "properties": {key: paper["properties"][key] for key in ("reuse_issue", "reuse_issues", "quality_review", "minimum_raster_ppi", "quality_resume")},
                     "not": paper["not"]}
     if tool.name == "sciplot_project_file_replace_series_source":
         from sciplot_core.project_lifecycle.project_file_checkpoint_inputs import checkpoint_schema
@@ -365,7 +365,7 @@ def tool_definitions(profile: ToolProfile = "expert") -> list[Tool]:
         {"project": string, "figure_id": string}, [], read_only=True)
     add("paper_start", "Deliver ordered exact pages, selected placed panels, and figures from one .sciplot: opt in to PDF, TIFF, editable VSZ, or plotted CSV per item. Eligible selected original rows require PDF. VSZ embeds its figure data, not the archive; plotted CSV is scientific layer data. For a reviewed reissue, use explicit reuse_issues and per-item reuse_from to retain each selected exact page or measured panel's previously approved PDF/TIFF/Source Data; receipt shows artifact_origin. Legacy reuse_issue still accepts one unchanged issue at its original location. Existing directory-project packages still deliver independent VSZ, exports and source evidence. Never changes originals or replaces an unrelated destination. Reuse paper_dir with the identical request after an uncertain reply.",
         {"request": paper_request_schema(), "paper_dir": string}, ["request", "paper_dir"], idempotent=True, destructive=True)
-    add("paper_inspect", "Inspect the original paper execution and current selected-source/delivery evidence. Historical completion is separate from currentness; no export or retry occurs.",
+    add("paper_inspect", "Inspect the original paper execution and current selected-source/delivery evidence. Historical completion is separate from currentness; quality_blocked exposes the exact repair facts without an approval. No export or retry occurs.",
         {"paper": string}, ["paper"], read_only=True)
     add("paper_resume", "Resume only unfinished exact selected-figure exports or publication in the original paper_dir. Sealed items are rechecked and reused; changed sources or destination contents are blocked. Does not select new versions or overwrite an existing unrelated package.",
         {"paper": string}, ["paper"], idempotent=True, destructive=True)
