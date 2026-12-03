@@ -75,3 +75,36 @@ def test_first_drawing_adopts_exact_native_candidate_once_and_recovers(tmp_path)
     assert restored["result"]["project_file"]==str(moved)
     assert restored["result"]["figures"][0]["revision_token"]==checkpoint["figures"][0]["revision_token"]
     assert restored["result"]["pages"]==checkpoint["pages"]
+
+
+@pytest.mark.comprehensive
+def test_existing_intake_cannot_replace_competing_layout_and_cancel_never_saves(tmp_path):
+    from sciplot_core.panel_assembly.archive import compose_archive
+
+    root = tmp_path.resolve()
+    raw, target = root/"Time mass.csv", root/"Manuscript.sciplot"
+    raw.write_text("Time,Mass\ns,%\n0,19\n3,23\n4,27\n")
+    request = validate_task_request({"version":1,"action":"create","sources":[str(raw)],"project_file":str(target),
+        "intent":{"x":{"quantity":"time"},"y":{"quantity":"mass"}}})
+    member = prepare_group_item({"request":request,"task_dir":str(root/"initial-input")})["request"]
+    stage = root/"first-review"
+    first = core.review({"project_file":str(target),"pages":_paper("main","first")},"first",{"first":member},stage)
+    saved = core.approve(stage,first["review_id"])["result"]
+    entry = saved["figures"][0]["revision_token"]
+    group = {"project_file":str(target),"expected_project_id":saved["project_id"],
+             "expected_generation":saved["generation"],"pages":_paper("si","second")}
+    stage = root/"append-review"
+    before = target.stat().st_ino,file_sha256(target)
+    pending = core.review(group,"append",{"second":member},stage)
+    assert (target.stat().st_ino,file_sha256(target))==before
+    compose_archive({"action":"archive-apply","project_file":str(target),"page_id":"main","expected_revision":0,
+                     "operations":[{"op":"set_page","width_mm":155,"height_mm":96}]})
+    competing = target.stat().st_ino,file_sha256(target)
+    assert competing!=before
+    with pytest.raises(EngineError, match="No archive was replaced"):
+        core.approve(stage,pending["review_id"])
+    assert (target.stat().st_ino,file_sha256(target))==competing
+    assert core.cancel(stage,pending["review_id"])["status"]=="cancelled"
+    assert core.approve(stage,pending["review_id"])["status"]=="cancelled"
+    assert not (stage/core.CANDIDATE).exists()
+    assert (target.stat().st_ino,file_sha256(target))==competing
