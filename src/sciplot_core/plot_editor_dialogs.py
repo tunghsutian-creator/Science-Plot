@@ -134,7 +134,7 @@ class NativePairReview(QtWidgets.QDialog):
 
 
 def approve_edit(parent: QtWidgets.QWidget, status: QtWidgets.QLabel, plan: dict[str, Any]) -> bool:
-    if "edits" in plan or "preview" in plan or plan.get("property") == SCALE_DOMAIN:
+    if "edits" in plan or "preview" in plan or "draft_recovery" in plan or plan.get("property") == SCALE_DOMAIN:
         if plan["status"] == "no_change":
             status.setText("所有值均未改变。")
             return False

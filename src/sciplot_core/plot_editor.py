@@ -21,7 +21,7 @@ from sciplot_core.plot_editor_pages import paper_pages_button
 from sciplot_core.plot_editor_peaks import archive_peak_action
 from sciplot_core.plot_editor_presentation import (
     ArchivePresentationDraft, create_presentation_editor, editor_intent_address,
-    has_presentation_styles, review_archive_edit, show_archive_apply_error,
+    draft_recovery_notes, has_presentation_styles, release_native_approval, review_archive_edit, show_archive_apply_error,
 )
 from sciplot_core.plot_editor_save_confirmation import complete_archive_confirmation, receipt_summary
 from sciplot_core.plot_editor_sources import source_workbench_button
@@ -346,11 +346,55 @@ class PlotEditor(QtWidgets.QMainWindow):
 
     def _edit_archive(self, request: dict[str, Any]) -> bool:
         assert self._archive_service is not None
+        if self.archive_request is not None:
+            return False  # The existing unresolved receipt owns this editor.
+        baseline = self._archive_session
+        if baseline is not None and not baseline.matches_path(self.plot):
+            return self._review_archive_draft_recovery(request, baseline)
         return review_archive_edit(
             self._presentation_draft or self, self.status, request, service=self._archive_service,
-            plot=self.plot, summary=self.summary, preview_session=self._archive_session,
+            plot=self.plot, summary=self.summary, preview_session=baseline,
             approve=approve_edit, save=self._save_archive, disable_editing=self._disable_editing,
         )
+
+    def _review_archive_draft_recovery(self, request: dict[str, Any],
+                                       baseline: ProjectFileSession) -> bool:
+        from sciplot_core.plot_engine.typed_intent import intent_edits
+        from sciplot_core.project_lifecycle.contracts import RevisionToken
+        from sciplot_core.project_lifecycle.project_file_draft_recovery import prepare_draft_recovery
+
+        assert self._archive_service is not None
+        draft = self._presentation_draft or self
+        try:
+            with project_file_read_session(self.plot) as latest:
+                recovery = prepare_draft_recovery(
+                    self.plot, baseline_session=baseline, baseline_token=self.summary["revision_token"],
+                    edits=[{key: edit[key] for key in ("property", "target_id", "value")}
+                           for edit in intent_edits(request)], current_session=latest)
+                if recovery["status"] == "conflict":
+                    self.status.setText("这组草稿未保存。可移除冲突项后重新核对，或取消草稿后再读取新版。\n"
+                                        + "\n".join(draft_recovery_notes(recovery)))
+                    return False
+                if recovery["status"] == "no_change":
+                    self.status.setText("磁盘上的版本已包含这些值，没有再次保存。")
+                    return False
+                def save(pending: dict[str, Any]) -> bool:
+                    if not latest.matches_path(self.plot, exact=True):
+                        release_native_approval(pending)
+                        self.status.setText("未保存；核对期间磁盘版本又变了。草稿仍在，请重新核对。")
+                        return False
+                    return self._save_archive(pending)
+
+                return review_archive_edit(
+                    draft, self.status, recovery["plan_request"], service=self._archive_service,
+                    plot=self.plot, summary={"project_id": recovery["expected_project_id"],
+                                            "revision_token": RevisionToken.from_payload(recovery["current_revision"])},
+                    preview_session=latest, approve=approve_edit, save=save,
+                    disable_editing=self._disable_editing, draft_recovery=recovery,
+                )
+        except (OSError, ValueError, RuntimeError, KeyError) as exc:
+            self.status.setText(f"未保存；草稿仍在。无法核对磁盘上的版本：{exc}")
+            return False
 
     def _confirm_archive(self, *, leave: bool = False) -> None:
         if self.archive_request is not None:
