@@ -285,15 +285,17 @@ def test_recover_only_two_sealed_sciences_and_release_a_corrected_mixed_issue(tm
     assert cli("project","transfer-inspect",recovery_dir,"--recipient",recv)["result"]==result
     start=monotonic()
     from sciplot_core._paths import REPO_ROOT
-    rejected_output=tmp_path/"Must not publish unmarked superseded result"
-    unmarked={"version":1,"mode":"review","title":"Explicit historical label required","project_file":str(recv),
-              "expected_project_id":f["rid"],"recovery_key":request["transfer_key"],"out":str(rejected_output),
-              "items":[_figure_item(f["styled_a"],"Not_marked",policy="exact")]}
-    rejection=subprocess.run([str(REPO_ROOT/"skill/scripts/sciplot"),"task","paper","start","--request",
-                            str(wire(unmarked)),"--paper-dir",str(tmp_path/"Refused issue"),"--json"],
-                            capture_output=True,text=True,timeout=240,check=False)
-    assert rejection.returncode != 0 and "paper_superseded_label_required" in rejection.stdout
-    assert not rejected_output.exists()
+    for index,wrong in enumerate((f["styled_a"],f["bad_a"])):
+        assert wrong["scientific_hash"]==f["styled_a"]["scientific_hash"]
+        rejected_output=tmp_path/f"Must not publish unmarked superseded result {index}"
+        unmarked={"version":1,"mode":"review","title":"Explicit historical label required","project_file":str(recv),
+                  "expected_project_id":f["rid"],"recovery_key":request["transfer_key"],"out":str(rejected_output),
+                  "items":[_figure_item(wrong,"Not_marked",policy="exact")]}
+        rejection=subprocess.run([str(REPO_ROOT/"skill/scripts/sciplot"),"task","paper","start","--request",
+                                str(wire(unmarked)),"--paper-dir",str(tmp_path/f"Refused issue {index}"),"--json"],
+                                capture_output=True,text=True,timeout=240,check=False)
+        assert rejection.returncode != 0 and "paper_superseded_label_required" in rejection.stdout
+        assert not rejected_output.exists()
     corrected=_issue(f,recv,"Corrected paper issue",[
         _page_item(corrected_main,"Corrected_Main",policy="exact"),
         _page_item(corrected_si,"Corrected_SI",policy="exact"),
