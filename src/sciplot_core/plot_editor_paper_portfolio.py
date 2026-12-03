@@ -87,6 +87,10 @@ class PortfolioReview(QtWidgets.QDialog):
             self.release.setEnabled(False)
             self.feedback.setText(f"交付未确认：{exc}。请保留审核凭证并查询状态，不要重复发布。")
             return
+        if not result.get("delivery_current"):
+            blocker = result.get("blocker", {})
+            self.feedback.setText(blocker.get("message", "交付尚未确认；请保留原审核并查询状态。"))
+            return
         self.result_receipt = result
         self.accept()
 
@@ -101,7 +105,7 @@ def review_portfolio(parent: QtWidgets.QWidget, archive: Path, project_id: str, 
     request = {"version": 1, "mode": "review", **draft, "project_file": str(archive), "expected_project_id": project_id}
     ticket = start_paper(request, paper_dir=root, base_dir=draft_path.parent)
     if ticket.get("status") != "needs_review":
-        raise ValueError(ticket.get("message", "未取得完整交付预审。"))
+        raise ValueError((ticket.get("blocker") or {}).get("message", "未取得完整交付预审。"))
     dialog = None
     command = {"paper": ticket["paper_dir"], "review_id": ticket["review_id"], "project_file": str(archive)}
     try:
