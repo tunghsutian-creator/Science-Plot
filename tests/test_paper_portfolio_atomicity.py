@@ -160,7 +160,7 @@ def test_stale_sealed_artifacts_cancel_and_lost_adoption(tmp_path, capsys, monke
     assert {p.name:p.read_bytes() for p in target.iterdir()} == copy
     changed = target / next(iter(copy))
     changed.write_bytes(b"not the approved artifact")
-    assert invoke("task","paper","inspect",checkpoint)["status"] == "blocked"
+    assert invoke("task","paper","inspect",checkpoint,code=1)["status"] == "blocked"
 
     cancel_dir = tmp_path / "historical-paper"
     old_request = {**request,"project_file":str(moved),"out":str(tmp_path/"not-delivered"),
