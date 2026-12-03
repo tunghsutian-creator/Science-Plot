@@ -17,6 +17,17 @@ from sciplot_core.task_group_storage import active_step, original_source_current
 from sciplot_core.task_group_review import group_overview
 
 
+def group_review_schema() -> dict[str, Any]:
+    from sciplot_core.plot_document.schema import closed
+
+    review_id = {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+    approve = closed({"action": {"const": "approve"}, "review_id": review_id,
+                      "recipient": {"type": "string", "pattern": r"^/.*\.sciplot$"}},
+                     ["action", "review_id"])
+    cancel = closed({"action": {"const": "cancel"}, "review_id": review_id}, ["action", "review_id"])
+    return {"oneOf": [approve, cancel]}
+
+
 def _step(root: Path, identifier: str, name: str, request: dict[str, Any]) -> dict[str, Any]:
     return {"name": name, "task_dir": str(root / "tasks" / identifier / name), "request": request}
 
@@ -172,13 +183,19 @@ def _publish_batch(root: Path, state: dict[str, Any]) -> None:
 def start_group(request: dict[str, Any], *, group_dir: Path, base_dir: Path | None = None) -> dict[str, Any]:
     request = normalize_group_request(request, base_dir=base_dir)
     root = group_path(group_dir)
-    archive = batch_target(request)
-    validate_group_location(root, request, archive_batch=archive is not None)
+    reviewed = "archive_review" in request
+    archive = None if reviewed else batch_target(request)
+    if not reviewed:
+        validate_group_location(root, request, archive_batch=archive is not None)
     if not root.exists():
         from sciplot_core.foundation.research_destination import require_data_destination
         require_data_destination(root)
     root.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     with external_project_session(root):
+        if reviewed:
+            from sciplot_core.task_archive_group import start_reviewed_intake
+
+            return start_reviewed_intake(root, request)
         if root.exists():
             state = load_group(root)
             if state["request"] != request:
@@ -201,19 +218,39 @@ def start_group(request: dict[str, Any], *, group_dir: Path, base_dir: Path | No
 
 
 @managed_task_call
-def inspect_group(group: Path) -> dict[str, Any]:
+def inspect_group(group: Path, *, recipient: Path | None = None) -> dict[str, Any]:
     root = group_path(group)
     with external_project_session(root):
-        return group_overview(root, load_group(root))
+        state = load_group(root)
+        if "archive_review" in state["request"]:
+            from sciplot_core.task_archive_group import reviewed_intake_overview
+
+            return reviewed_intake_overview(root, state, recipient=recipient)
+        if recipient is not None:
+            raise TaskControlError("invalid_group_response", "Only a reviewed archive's saved receipt can be found in a relocated recipient.")
+        return group_overview(root, state)
 
 
 @managed_task_call
-def resume_group(group: Path, responses: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+def resume_group(group: Path, responses: list[dict[str, Any]] | None = None, *,
+                 review: dict[str, Any] | None = None) -> dict[str, Any]:
+    if review is not None:
+        if responses is not None:
+            raise TaskControlError("invalid_group_response", "Answer data questions or decide the native review, not both.")
+        validate_shape(review, group_review_schema())
     responses = [] if responses is None else responses
     validate_shape(responses, group_responses_schema())
     root = group_path(group)
     with external_project_session(root):
         state = load_group(root)
+        if "archive_review" in state["request"]:
+            from sciplot_core.task_archive_group import resume_reviewed_intake
+
+            if review is None:
+                return resume_reviewed_intake(root, state, responses)
+            return _decide_archive_review(root, review)
+        if review is not None:
+            raise TaskControlError("invalid_group_response", "This experiment group has no combined archive review.")
         if "frozen_request" in state.get("archive_batch", {}) and responses:
             raise TaskControlError("group_archive_request_frozen", "Resume the frozen archive save without supplying another response.")
         entries = {item["id"]: item for item in state["items"]}
