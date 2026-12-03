@@ -69,7 +69,7 @@ def test_pointer_overlay_is_opt_in_and_never_forwards_gesture_to_native_plot(mon
                 assert dialog.add_peak.isVisible()
                 dialog.copy.click()
                 assert json.loads(app.clipboard().text()) == {"project_id": "study", "revision_token": {"revision": 8},
-                                                               "reference": _curve(4), "policy": "exact"}
+                                                               "reference": _curve(4), "policy": "current"}
                 dialog.add_peak.click()
             except BaseException as problem:
                 problems.append(problem)

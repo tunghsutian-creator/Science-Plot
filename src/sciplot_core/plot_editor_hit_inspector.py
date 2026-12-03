@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 import json
-from typing import Any
+from typing import Any, Literal
 
 from PyQt6 import QtCore, QtGui, QtWidgets
 
@@ -13,6 +13,7 @@ Locate = Callable[[Any, QtCore.QPointF], list[Record]]
 Observe = Callable[[Record], Record]
 Annotation = Callable[[Record, Record], None]
 Eligibility = Callable[[Record, Record], bool]
+Policy = Literal["current", "exact"]
 _READ_ERRORS = (OSError, ValueError, RuntimeError, KeyError)
 _FAMILIES = {"curve": "实测曲线", "replicate": "重复测量", "scalar": "标量网格"}
 
@@ -76,11 +77,12 @@ class HitInspection(QtWidgets.QDialog):
     """Choose an exact overlapping hit before resolving its sealed evidence."""
 
     def __init__(self, parent, candidates: list[Record], observe: Observe,
-                 annotate: Annotation | None, can_annotate: Eligibility | None) -> None:
+                 annotate: Annotation | None, can_annotate: Eligibility | None, policy: Policy) -> None:
         super().__init__(parent)
         self.setWindowTitle("图中实测证据 · 只读")
         self.resize(660, 430)
         self._observe, self._annotate, self._eligible = observe, annotate, can_annotate
+        self._policy = policy
         self._receipt: Record | None = None
         self.choice = QtWidgets.QComboBox()
         self.choice.setAccessibleName("明确选择重叠的观测对象")
@@ -127,7 +129,7 @@ class HitInspection(QtWidgets.QDialog):
     def _copy_locator(self) -> None:
         if self._receipt is not None:
             locator = {key: self._receipt[key] for key in ("project_id", "revision_token", "reference")}
-            locator["policy"] = "exact"
+            locator["policy"] = self._policy
             QtWidgets.QApplication.clipboard().setText(json.dumps(locator, ensure_ascii=False))
 
     def _begin_annotation(self) -> None:
@@ -140,11 +142,13 @@ class HitInspector(QtCore.QObject):
     """A sibling overlay; the native graph never receives write-capable input."""
 
     def __init__(self, viewer, locate: Locate, observe: Observe, *, parent: QtWidgets.QWidget,
-                 annotate: Annotation | None = None, can_annotate: Eligibility | None = None) -> None:
+                 annotate: Annotation | None = None, can_annotate: Eligibility | None = None,
+                 policy: Policy = "current") -> None:
         super().__init__(viewer)
         self.viewer = viewer
         self._parent, self._locate, self._observe = parent, locate, observe
         self._annotate, self._eligible = annotate, can_annotate
+        self._policy = policy
         self._enabled = False
         self._press: QtCore.QPointF | None = None
         self.overlay = QtWidgets.QWidget(viewer.parentWidget())
@@ -202,7 +206,7 @@ class HitInspector(QtCore.QObject):
         if not candidates:
             QtWidgets.QToolTip.showText(QtGui.QCursor.pos(), "该位置没有可追溯的观测对象。", self.overlay)
             return
-        dialog = HitInspection(self._parent, candidates, self._observe, self._annotate, self._eligible)
+        dialog = HitInspection(self._parent, candidates, self._observe, self._annotate, self._eligible, self._policy)
         try:
             approved = dialog.exec() == QtWidgets.QDialog.DialogCode.Accepted
             hit = dialog.choice.currentData()
@@ -214,5 +218,7 @@ class HitInspector(QtCore.QObject):
 
 
 def install_hit_inspector(viewer, locate: Locate, observe: Observe, *, parent: QtWidgets.QWidget,
-                          annotate: Annotation | None = None, can_annotate: Eligibility | None = None) -> HitInspector:
-    return HitInspector(viewer, locate, observe, parent=parent, annotate=annotate, can_annotate=can_annotate)
+                          annotate: Annotation | None = None, can_annotate: Eligibility | None = None,
+                          policy: Policy = "current") -> HitInspector:
+    return HitInspector(viewer, locate, observe, parent=parent, annotate=annotate,
+                        can_annotate=can_annotate, policy=policy)
