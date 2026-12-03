@@ -50,12 +50,15 @@ def review_paper_request_schema() -> dict[str, Any]:
     page = object_schema({**common,**history, "kind": {"const": "page"}, "expected_page": page_token,
                           "formats": formats,"reuse_from":reuse_from},
         [*common, "kind", "expected_page", "formats"])
+    panel = object_schema({**common, **history, "kind": {"const": "panel"}, "expected_page": page_token,
+                           "panel_id": IDENTIFIER, "formats": formats},
+                          [*common, "kind", "expected_page", "panel_id", "formats"])
     return object_schema({
         "version": {"type": "integer", "const": 1}, "mode": {"const": "review"},
         "title": {"type": "string", "minLength": 1, "maxLength": 200},
         "project_file": text, "expected_project_id": IDENTIFIER, "out": text,"reuse_issue":reuse_issue,
         "recovery_key":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"},
-        "items": {"type": "array", "minItems": 1, "maxItems": 32, "items": {"oneOf": [page, figure]}},
+        "items": {"type": "array", "minItems": 1, "maxItems": 32, "items": {"oneOf": [page, figure, panel]}},
     }, ["version", "mode", "title", "project_file", "expected_project_id", "out", "items"])
 
 
@@ -103,11 +106,11 @@ def normalize_archive_paper_request(value: object, *, base_dir: Path | None = No
     for item in request["items"]:
         if "history_role" in item and item.get("policy")!="exact":
             raise TaskControlError("paper_superseded_current","Only an explicitly historical exhibit can be labeled superseded.")
-        if item.get("kind") == "page":
+        if item.get("kind") in {"page", "panel"}:
             token = item["expected_page"]
             if token["project_id"] != request["expected_project_id"]:
                 raise TaskControlError("paper_selection_changed", "Use a saved page in the selected project.")
-            identity = "page", token["page_id"], token["revision"], token["member_sha256"]
+            identity = (item["kind"], token["page_id"], token["revision"], token["member_sha256"], item.get("panel_id"))
         else:
             try:
                 token = RevisionToken.from_payload(item["expected_revision"])
@@ -117,7 +120,7 @@ def normalize_archive_paper_request(value: object, *, base_dir: Path | None = No
                 raise TaskControlError("paper_selection_changed", "Use each selected plot's own exact revision token.")
             identity = ("figure", token) if request.get("mode") == "review" else ("figure", item["plot_id"])
         if identity in seen:
-            raise TaskControlError("duplicate_paper_figure", "Select each exact figure or page revision once.")
+            raise TaskControlError("duplicate_paper_figure", "Select each exact figure, layout, or panel occurrence once.")
         seen.add(identity)
     return request
 

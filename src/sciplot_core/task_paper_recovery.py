@@ -78,7 +78,7 @@ def paper_recovery_selection(session,request,selected,reader):
         if marked and not replaced:
             raise TaskControlError("paper_superseded_label_invalid",
                 f"'{item['label']}' is not a recorded superseded exhibit. Use its ordinary exact history label.")
-        if not marked and (layout in corrected_pages or evidence & corrected_figures):
+        if not marked and ((item["kind"] == "page" and layout in corrected_pages) or evidence & corrected_figures):
             linked = True
     if reference is not None and not linked:
         raise TaskControlError("paper_recovery_no_corrected_evidence",
