@@ -158,6 +158,20 @@ def _native_image(stage: Path, index: int, after: dict[str, Any], binding: dict[
     return image
 
 
+def _stage_scalar_ir(stage, owner, document, binding):
+    """Keep the raw scalar's reviewed derivative for the offline archive reader."""
+    from sciplot_core.plot_engine.managed_delivery_data import capture_plot_data
+
+    ir_hash = binding["ir_hash"]
+    ir = owner.runtime_path(Path(binding["ir_path"]))
+    if ir != owner.attachment.cache / "state" / "ir" / (ir_hash + ".json"):
+        raise EngineError("project_file_correction_review_changed", "The reviewed scalar IR has the wrong owner.")
+    data = capture_plot_data(ir, expected={"ir_hash": ir_hash, **{
+        key: document[key] for key in ("scientific_hash", "presentation_hash")}})
+    return {"plot_id": document["plot_id"], "ir_hash": ir_hash, "file": _put(stage, data.snapshot["bytes"])}
+
+
+
 def _source_declarations(request: dict[str, Any], sealed: dict[tuple[str, str], Path]) -> list[dict[str, Any]]:
     return [{**item, "actual": str(sealed[(item["path"], item["sha256"])]), "captured": None}
             for item in request["data_binding"]["data_sources"] if (item["path"], item["sha256"]) in sealed]
@@ -173,6 +187,7 @@ def _collect(session: ProjectFileSession, stage: Path, patches: list[Any], repla
     prefixes: set[str] = set()
     images, modified, created, comparison_report = [], [], [], []
     raw_heads = {}
+    scalar_irs = []
     selection = {}
     inputs = replacement if isinstance(replacement, tuple) else (replacement,)
     sealed = {(str(item.literal), item.sha256): item.read_path for item in inputs}
@@ -205,6 +220,9 @@ def _collect(session: ProjectFileSession, stage: Path, patches: list[Any], repla
                 images.append(image)
                 modified.append(image["after_revision"])
                 raw_heads[after["plot_id"]] = after
+                from sciplot_core.plot_document.bound_heatmap import BOUND_HEATMAP_RULE
+                if after["scientific"]["provenance"]["managed"]["rule_id"] == BOUND_HEATMAP_RULE:
+                    scalar_irs.append(_stage_scalar_ir(stage, owner, after, tx["binding"]))
                 merge(batch.writes, batch.reads, batch.directories)
 
         if checkpoint is not None:
@@ -276,6 +294,7 @@ def _collect(session: ProjectFileSession, stage: Path, patches: list[Any], repla
     return {"writes": {name: None if data is None else _put(stage, data) for name, data in writes.items()},
             "reads": reads, "memberships": memberships, "images": images, "modified": modified,
             **({"created": created} if checkpoint is not None else {}),
+            **({"scalar_irs": scalar_irs} if scalar_irs else {}),
             **({"comparison_impact": comparison_report} if comparison_report else {}),
             **({"selection": selection} if append else {}),
             "sources": [{**source.descriptor(), "file": _put(stage, source.data)} for source in sources]}
@@ -422,6 +441,18 @@ def _publish(session: ProjectFileSession, stage: Path, record: dict[str, Any], r
         rebound = {(row["page_id"], row["panel_id"]) for row in result["page_impact"] if row["action"] == "rebind"}
         result["page_bindings"] = [{**page, "status": "current"} if (page["page_id"], page["panel_id"]) in rebound else page
                                    for page in result["page_bindings"]]
+    for proof in record.get("scalar_irs", ()):
+        owner, _ = saved_project_file_figure(session, proof["plot_id"], exact_plot_id=True)
+        # This is the existing disposable cache in the approval's temporary
+        # Store. Its reviewed content is packed by the normal archive CAS.
+        ir = owner.attachment.cache / "state" / "ir" / (proof["ir_hash"] + ".json")
+        ir.parent.mkdir(parents=True, exist_ok=True)
+        data = _payload(stage, proof["file"])
+        try:
+            with ir.open("xb") as file:
+                file.write(data)
+        except FileExistsError:
+            read_review_file(ir, expected=proof["file"])
     mutation = PreparedMutation.from_values(writes, result, prepared_sources=sources)
     saved = publish_correction(session, (_APPEND_PREFIX if append else _PREFIX) + stage.name, request, mutation,
                                generation=session.opened_generation, reads=record["reads"], append=append,
