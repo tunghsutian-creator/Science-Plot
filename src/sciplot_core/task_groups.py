@@ -194,12 +194,14 @@ def _publish_batch(root: Path, state: dict[str, Any]) -> None:
 @managed_task_call
 def start_group(request: dict[str, Any], *, group_dir: Path, base_dir: Path | None = None,
                 _explicit_create_scope: bool = False) -> dict[str, Any]:
-    request = normalize_group_request(request, base_dir=base_dir)
     root = group_path(group_dir)
-    reviewed = "archive_review" in request
-    if _explicit_create_scope and not reviewed and not root.exists():
+    # Check the authored values: joining a base path can turn a blank
+    # destination into an apparently nonempty absolute path.
+    if _explicit_create_scope and "archive_review" not in request and not root.exists():
         for item in request["items"]:
             require_explicit_creation_destination(item["request"])
+    request = normalize_group_request(request, base_dir=base_dir)
+    reviewed = "archive_review" in request
     archive = None if reviewed else batch_target(request)
     if not reviewed:
         validate_group_location(root, request, archive_batch=archive is not None)
