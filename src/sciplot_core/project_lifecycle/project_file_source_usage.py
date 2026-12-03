@@ -68,13 +68,57 @@ def figure_source_usage(document: dict[str, Any], locator: Path, sha256: str, *,
             if coordinates:
                 curves.append({"layer_id": layer["id"], "label": layer["label"], "role": layer["role"],
                                "coordinates": coordinates, "visible": layer.get("visible", True)})
+    physical = {source_id: set() for source_id in selected}
+    rule_id = science["provenance"]["managed"]["rule_id"]
+    if rule_id in CATEGORICAL_OUTPUT_PREFIX:
+        categorical = bindings.get(rule_id, {}).get("categorical", {})
+        for source_id, row in selected.items():
+            select = row["table_selection"]
+            if (categorical.get("source_sha256") != row["sha256"]
+                    or categorical.get("table_selection") != select):
+                continue
+            start, end = select["data_start_row"], select["data_end_row"]
+            for column in (categorical.get("sample_column"), categorical.get("condition_column")):
+                if column is not None:
+                    physical[source_id].add((column, start, end, "identity"))
+            for value in categorical["value_columns"]:
+                physical[source_id].add((value["column_index"], start, end, "measurement"))
+    elif owner and rule_id in {"ordinary_xy", "dma_temperature_sweep", "ftir_spectrum"}:
+        from .project_file_curve_trace import _sealed_pair_content, sealed_pair_coordinates
+
+        content = _sealed_pair_content(owner, document)
+        relevant = {curve["layer_id"] for curve in curves}
+        for view in spec["views"]:
+            for layer in view["layers"]:
+                if layer["id"] not in relevant:
+                    continue
+                try:
+                    axes = sealed_pair_coordinates(owner, document, layer, _content=content)
+                except EngineError:
+                    unproven.add(layer["dataset_id"])
+                    continue
+                for info, *_ in axes.values():
+                    original = info["original"]
+                    if original["source_id"] in selected:
+                        physical[original["source_id"]].add((
+                            original["column_index"], original["row_start"], original["row_end"], "measurement"))
+    regions = []
+    for source_id, row in selected.items():
+        select = row["table_selection"]
+        protected = {*select.get("header_rows", [])}
+        if select.get("unit_row") is not None:
+            protected.add(select["unit_row"])
+        regions.append({
+            "source_id": source_id, "table_selection": select, "protected_rows": sorted(protected),
+            "physical_ranges": [{"column_index": col, "row_start": start, "row_end": end, "role": role}
+                                for col, start, end, role in sorted(physical[source_id])],
+        })
     anchors = peak_anchors_for_sources(spec["annotations"], selected.values())
     return {"plot_id": document["plot_id"], "revision_token": RevisionToken.of(document).to_payload(),
-            "rule_id": science["provenance"]["managed"]["rule_id"], "curves": curves, "transforms": transforms,
+            "rule_id": rule_id, "curves": curves, "transforms": transforms,
             **({"unproven_dataset_ids": sorted(unproven)} if unproven else {}),
             **({"peak_anchors": anchors} if anchors else {}),
-            "regions": [{"source_id": row["source_id"], "table_selection": row["table_selection"]}
-                        for row in selected.values()]}
+            "regions": regions}
 
 
 def project_source_usage(session: ProjectFileSession, locator: Path, sha256: str, *, logical: bool = False) -> tuple[
