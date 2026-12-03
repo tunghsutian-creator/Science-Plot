@@ -10172,7 +10172,13 @@
         "tests/test_macos_release.py::test_candidate_requires_the_relocated_daily_first_figure[failed]",
         "tests/test_macos_release.py::test_candidate_requires_the_relocated_daily_first_figure[missing]",
         "tests/test_macos_release.py::test_candidate_requires_the_relocated_daily_first_figure[passed]",
-        "tests/test_macos_release.py::test_welcome_connection_checks_relocated_snippets_without_config_or_launch"
+        "tests/test_macos_release.py::test_welcome_connection_checks_relocated_snippets_without_config_or_launch",
+        "tests/test_archive_categorical_intent.py::test_condition_styles_and_aliases_apply_to_every_member_with_exact_science",
+        "tests/test_archive_categorical_intent.py::test_reject_unsupported_or_ambiguous_display_binding[delta0]",
+        "tests/test_archive_categorical_intent.py::test_reject_unsupported_or_ambiguous_display_binding[delta1]",
+        "tests/test_archive_categorical_intent.py::test_reject_unsupported_or_ambiguous_display_binding[delta2]",
+        "tests/test_archive_categorical_intent.py::test_reject_unsupported_or_ambiguous_display_binding[delta3]",
+        "tests/test_categorical_archive_editor.py::test_selected_figure_stages_sparse_alias_marker_and_legend_without_writing"
       ],
       "comprehensive": [
         "tests/test_annotation_operations_native.py::test_initial_crop_can_be_reviewed_and_exported_without_regeneration",
@@ -10908,7 +10914,12 @@
         "tests/test_project_file_intent_delivery.py::test_archive_cas_and_output_outcomes_remain_separate[lost save acknowledgement]",
         "tests/test_project_file_intent_delivery.py::test_archive_cas_and_output_outcomes_remain_separate[stage failure]",
         "tests/test_project_file_intent_delivery.py::test_exact_axis_edit_delivers_real_native_and_offline_rows_once",
-        "tests/test_project_file_logical_label_plan.py::test_exact_axis_label_metadata_plan_observes_only_and_retains_existing_apply_request[60-ordinary_xy]"
+        "tests/test_project_file_logical_label_plan.py::test_exact_axis_label_metadata_plan_observes_only_and_retains_existing_apply_request[60-ordinary_xy]",
+        "tests/test_archive_categorical_intent.py::test_large_workbook_externalized_evidence_survives_single_review",
+        "tests/test_categorical_archive_editor.py::test_native_qt_catalogue_categorical_two_figure_cancel_review_save",
+        "tests/test_categorical_cohort_transactions.py::test_portable_mixed_categorical_cohort_is_one_replayable_commit",
+        "tests/test_categorical_paper_revision.py::test_categorical_handoff_current_and_exact_history[2]",
+        "tests/test_categorical_paper_revision.py::test_categorical_handoff_current_and_exact_history[8]"
       ]
     },
     "private": {
