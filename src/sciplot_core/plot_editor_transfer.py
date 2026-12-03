@@ -43,6 +43,7 @@ def review_transfer(parent: QtWidgets.QWidget, recipient: Path, project_id: str,
         return "已确认此前导入：\n" + json.dumps(ticket["result"], ensure_ascii=False)
     if ticket.get("status") != "needs_review":
         raise ValueError((ticket.get("blocker") or {}).get("message", "未取得完整导入预审。"))
+    root = Path(ticket["review_dir"])
     command = {"review_dir": str(root), "review_id": ticket["review_id"], "recipient": str(recipient)}
     dialog = None
     handoff = 0x55
@@ -78,7 +79,11 @@ def review_transfer(parent: QtWidgets.QWidget, recipient: Path, project_id: str,
             receipt = project_file_transfer.approve(root, ticket["review_id"], recipient=recipient)
         except (OSError, ValueError, RuntimeError) as exc:
             return f"尚未确认导入：{exc}\n" + json.dumps(command, ensure_ascii=False)
-        return "导入结果：\n" + json.dumps(receipt, ensure_ascii=False)
+        if receipt.get("status") != "complete":
+            return "导入尚未确认，请核对原审核：\n" + json.dumps(command, ensure_ascii=False)
+        result = receipt["result"]
+        return (f"已导入 {len(result['figures'])} 张可编辑图和 {len(result['pages'])} 个版面。\n"
+                + json.dumps(command, ensure_ascii=False))
     finally:
         try:
             if not keep:
