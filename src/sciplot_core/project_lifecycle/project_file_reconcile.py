@@ -113,7 +113,7 @@ def lower_reconciliation(session, snapshot, request, selection):
         encoded = encode_page(old["page_id"],name,layout)
         decode_page(encoded,old["page_id"])
         writes[member] = encoded
-        pages.append({"origin_project_id":session.project_id,"origin_page":old,"preview_label":name,
+        pages.append({"origin_project_id":session.project_id,"origin_page":old,"preview_label":f"{name} ({old['page_id']})",
                       "page_token":{**old,"revision":layout["revision"],"member_sha256":sha256(encoded).hexdigest()}})
         pages[-1]["page_token"].pop("generation")
     if writes:
