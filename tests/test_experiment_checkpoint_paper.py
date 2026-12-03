@@ -96,7 +96,9 @@ def checkpoint_request(prepared):
 @pytest.mark.comprehensive
 @pytest.mark.parametrize("samples",[2,8])
 def test_joined_checkpoint_reissues_only_selected_current_and_historical_paper(tmp_path, samples, capsys, monkeypatch):
+    from collections import Counter
     from time import monotonic
+    from sciplot_core.project_lifecycle import project_file_checkpoint_inputs
     from sciplot_core.project_lifecycle.project_file import ProjectFileSession
 
     prepared = make_checkpoint_paper(tmp_path,samples,capsys)
@@ -127,15 +129,27 @@ def test_joined_checkpoint_reissues_only_selected_current_and_historical_paper(t
         writes.append(session.path)
         return save_to_archive(session, **kwargs)
 
+    captures = Counter()
+    capture = project_file_checkpoint_inputs._capture_host
+
+    def count_capture(path):
+        captures[path] += 1
+        return capture(path)
+
+    physical = {p.resolve(): 1 for p in (fix, retest, fresh, new_frequency)}
+    monkeypatch.setattr(project_file_checkpoint_inputs, "_capture_host", count_capture)
     monkeypatch.setattr(ProjectFileSession, "save", count_save)
     start = monotonic()
     reviewed = correct(request)
     review_s = monotonic()-start
     assert file_sha256(archive) == pristine and writes == []
+    assert captures == physical
     start = monotonic()
     saved = correct(reviewed["apply_request"])
     save_s = monotonic()-start
     assert writes == [archive]
+    verified = {p: 2 for p in physical}
+    assert captures == verified
     advanced = {"RunsB","RunsC","Repeat","Retest","DMA","IR"}
     assert {item["plot_id"] for item in saved["modified"]} == {ids[k] for k in advanced}
     created = [item["plot_id"] for item in saved["created"]]
@@ -151,6 +165,7 @@ def test_joined_checkpoint_reissues_only_selected_current_and_historical_paper(t
     replay = correct({**reviewed["apply_request"],"mode":"lookup"})
     assert replay["modified"] == saved["modified"] and replay["created"] == saved["created"]
     assert file_sha256(archive) == committed and len(writes) == 1
+    assert captures == verified
     def pixel_bytes(folder):
         from PIL import Image
         path, = folder.glob("*.tiff")
