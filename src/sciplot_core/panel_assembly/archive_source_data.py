@@ -23,6 +23,7 @@ from sciplot_core.project_lifecycle.project_file_frequency_trace import frequenc
 
 from .errors import AssemblyError
 from .archive_selection import EXACT_SAVED, PanelWitness, SelectedPage
+from .archive_comparison_rows import is_measured_comparison, measured_comparison_rows
 from .archive_curve_rows import _curve_rows, _interpolated_rows
 from .archive_replicate_rows import _replicate_rows as _replicate_rows, figure_replicate_rows
 from .archive_scalar_rows import SCALAR_FIELDS, figure_scalar_rows, scalar_figure
@@ -41,6 +42,9 @@ FIELDS = ("project_id page_id page_revision pdf_sha256 panel_id panel_label plot
 
 def _figure_rows(session: Any, owner: Any, document: dict[str, Any], display_curves: dict[str, Any], *,
                  envelope: dict[str, Any] | None = None) -> Iterator[dict[str, Any]]:
+    if is_measured_comparison(document):
+        yield from measured_comparison_rows(session, owner, document)
+        return
     spec = figure_spec(document)
     if scalar_figure(document, spec):
         yield from figure_scalar_rows(session, owner, document, envelope=envelope)
@@ -185,6 +189,8 @@ def _visible_layers(views: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def supports_figure_source_data(document: dict[str, Any]) -> bool:
     """Whether a saved figure can offer selected, PDF-bound Source Data."""
+    if is_measured_comparison(document):
+        return True
     spec = figure_spec(document)
     views = spec["views"]
     layers = _visible_layers(views)
@@ -215,6 +221,8 @@ def write_figure_source_data(path: Path, digest: str, *, session: Any, owner: An
     base = {"project_id": session.project_id, "pdf_sha256": digest, "plot_id": document["plot_id"],
             "plot_revision": document["revision"], "scientific_hash": document["scientific_hash"]}
     fields = [key for key in FIELDS if key not in {"page_id", "page_revision", "panel_id", "panel_label"}]
+    if is_measured_comparison(document):
+        return _write_evidence(path, fields, ({**base, **row} for row in measured_comparison_rows(session, owner, document)))
     spec = figure_spec(document)
     layers = _visible_layers(spec["views"])
     supplemental = selected_figure_evidence(session, owner, document, spec, layers)

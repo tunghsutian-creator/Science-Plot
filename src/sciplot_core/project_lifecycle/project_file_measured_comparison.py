@@ -21,6 +21,9 @@ if TYPE_CHECKING:
     from .project_file import ProjectFileSession
 
 
+MEASURED_COMPARISON = "measured_comparison"
+
+
 _RULES = {DMA_TEMPERATURE_RULE_ID: "dma", REPLICATES: "grouped", BOUND_HEATMAP_RULE: "scalar"}
 
 
@@ -108,14 +111,17 @@ _READ = {"dma": _dma, "grouped": _groups, "scalar": _scalar}
 
 
 def _bucket(kind, measurements, specimens):
-    by_key, excluded = defaultdict(list), []
+    by_key, excluded, omitted = defaultdict(list), [], 0
     for row in measurements.rows:
         if kind == "scalar":
             key = row["x"], row["y"]
             reason = "blank_z" if row["z"] is None else None
         else:
             sample = specimens.get(row["sample"])
-            reason = None if sample is not None else "specimen_not_selected"
+            if sample is None:
+                omitted += 1
+                continue
+            reason = None
             value = row["condition"] if kind == "grouped" else row["x"]
             if kind == "dma" and (value is None or row["y"] is None):
                 reason = "missing_measurement"
@@ -124,7 +130,7 @@ def _bucket(kind, measurements, specimens):
             excluded.append({**row, "reason": reason})
         else:
             by_key[key].append(row)
-    return by_key, excluded
+    return by_key, excluded, omitted
 
 
 def compare_measured(session: "ProjectFileSession", reference: "PanelWitness", observed: "PanelWitness", *,
@@ -133,7 +139,7 @@ def compare_measured(session: "ProjectFileSession", reference: "PanelWitness", o
     docs = tuple(w.envelope["document"] for w in (reference, observed))
     rules = tuple(d["scientific"]["provenance"]["managed"].get("rule_id") for d in docs)
     kind = _RULES.get(rules[0])
-    outcome: dict[str, Any] = {"kind": kind, "condition": condition,
+    outcome: dict[str, Any] = {"kind": kind, "condition": condition, "specimens": list(specimens),
         "reference_revision": RevisionToken.of(docs[0]).to_payload(), "observed_revision": RevisionToken.of(docs[1]).to_payload(),
         "axes": {}, "pairs": [], "unmatched": {"reference": [], "observed": []},
         "counts": {"matched": 0, "reference_unmatched": 0, "observed_unmatched": 0,
@@ -168,8 +174,9 @@ def compare_measured(session: "ProjectFileSession", reference: "PanelWitness", o
                              or not rnames.keys() <= {row["sample"] for row in left.rows}
                              or not onames.keys() <= {row["sample"] for row in right.rows}):
         return reject("specimen_equivalence_unconfirmed")
-    reference_rows, left_excluded = _bucket(kind, left, rnames)
-    observed_rows, right_excluded = _bucket(kind, right, onames)
+    reference_rows, left_excluded, left_omitted = _bucket(kind, left, rnames)
+    observed_rows, right_excluded, right_omitted = _bucket(kind, right, onames)
+    outcome["counts"].update(reference_not_selected=left_omitted, observed_not_selected=right_omitted)
     intersection = reference_rows.keys() & observed_rows.keys()
     collisions = [key for key in reference_rows if key in intersection
                   and (len(reference_rows[key]) != 1 or len(observed_rows[key]) != 1)]
