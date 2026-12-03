@@ -95,6 +95,11 @@ def review_transfer(parent: QtWidgets.QWidget, recipient: Path, project_id: str,
         disclosed = _disclosure_text(ticket["disclosures"])
         if version == 2:
             disclosed += "\n" + _reconciliation_text(unchanged["reconciliation"])
+            admitted = {(row["receiver_source_id"], row["sha256"], row["admission"]) for row in unchanged["originals"]}
+            if admitted:
+                new_count = sum(kind == "new" for _, _, kind in admitted)
+                reused_count = sum(kind == "reused" for _, _, kind in admitted)
+                disclosed += f"\n{new_count} 份原件新封存；{reused_count} 份复用已封存原件。"
         else:
             disclosed += (f"\n接收项目的 {len(unchanged['unchanged_pages'])} 个已存版面和 "
                           f"{len(unchanged['unchanged_figures'])} 张原图保持不变。")
