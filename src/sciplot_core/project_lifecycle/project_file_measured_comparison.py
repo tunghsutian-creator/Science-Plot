@@ -193,7 +193,10 @@ def compare_measured(session: "ProjectFileSession", reference: "PanelWitness", o
         pairs.append({**dict(zip(coordinate_fields, key, strict=True)),
                                  "reference": before, "observed": after, "delta": delta})
     for side, keyed, unpaired in (("reference", reference_rows, left_excluded), ("observed", observed_rows, right_excluded)):
-        outcome["counts"][side + "_missing"] = sum(row["reason"] in {"missing_measurement", "blank_z"} for row in unpaired)
+        outcome["counts"][side + "_missing"] = (
+            sum(len(row["excluded"]) for rows in keyed.values() for row in rows) if kind == "grouped" else
+            sum(row["reason"] in {"missing_measurement", "blank_z"} for row in unpaired)
+        )
         outcome["unmatched"][side] = [*unpaired, *({**row, "reason": "no_exact_measured_partner"}
             for key, observations in keyed.items() if key not in intersection for row in observations)]
         outcome["counts"][side + "_unmatched"] = len(outcome["unmatched"][side])
