@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from sciplot_core.plot_document import seal_document
+from sciplot_core.plot_engine.content_store import resolve_provenance_value
 from sciplot_core.plot_ir.figure_document import validate_figure_document
 from .attachment_index import Attachment
 
@@ -64,7 +65,8 @@ def prepare_recovered_member(session: ProjectFileSession, snapshot: dict[str, An
     owner = AttachedProjectRepository(attachment)
     with prepare_existing_revision(owner, snapshot, before, capabilities=capabilities) as batch:
         if selection.appearance == "keep_current":
-            candidate = continued_presentation(root, candidate)
+            datasets = resolve_provenance_value(root, candidate, "datasets")
+            candidate = continued_presentation(candidate, datasets)
         if (candidate["scientific_hash"], candidate["presentation_hash"]) == (
                 before["scientific_hash"], before["presentation_hash"]):
             return None

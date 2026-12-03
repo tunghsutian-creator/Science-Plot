@@ -76,9 +76,8 @@ def _compose(local: dict[str, Any], donor: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
-def continued_presentation(root, candidate: dict[str, Any]) -> dict[str, Any]:
+def continued_presentation(candidate: dict[str, Any], datasets: dict[str, Any]) -> dict[str, Any]:
     """Reproject automatic axes; keep authored local appearance exactly."""
-    datasets = resolve_document_content(root, candidate)["scientific"]["provenance"]["datasets"]
     spec = resolve_current_view(figure_spec(candidate), datasets)
     return store_spec(candidate, spec)
 
@@ -126,7 +125,7 @@ def prepare_advanced_member(store: FileProjectStore, snapshot: dict[str, Any], d
             for name, content in captured.content.items():
                 publish_content(root / "content" / name, content, lambda: None)
             donor_science = data_science(resolve_document_content(root, captured.document))
-            continued = continued_presentation(root, candidate)
+            continued = continued_presentation(candidate, donor_science["provenance"]["datasets"])
             after, prepared = bind_managed_member(root, continued, output)
             if (data_science(resolve_document_content(root, after)) != donor_science
                     or after["presentation"] != continued["presentation"]):
