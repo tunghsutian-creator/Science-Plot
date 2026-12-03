@@ -11,6 +11,7 @@ from typing import Any, Iterator
 from uuid import uuid4
 
 from sciplot_core.foundation.json_io import atomic_write_json
+from sciplot_core.foundation.source_locations import source_location_scope
 from sciplot_core.foundation.writer_lease import WriterLeaseBusy, WriterLeaseChanged
 from sciplot_core.native_process import runtime_proof_scope, verified_runtime_identity
 from sciplot_core.panel_assembly.archive_review_storage import (
@@ -24,7 +25,7 @@ from sciplot_core.project_store.errors import ProjectConflict
 from sciplot_core.project_store.runtime import project_runtime
 
 from .attachment_index import INDEX
-from .attachment_sources import prepared_sources, record_sources
+from .attachment_sources import AttachmentSourceResolver, prepared_sources, record_sources
 from .attached_repository import AttachedProjectRepository
 from .managed_creation import bind_managed_member, new_managed_member
 from .context import digest, repository_scope, transaction_path
@@ -175,6 +176,7 @@ def _collect(session: ProjectFileSession, stage: Path, patches: list[Any], repla
     sealed = {(str(item.literal), item.sha256): item.read_path for item in inputs}
     private_original = sealed if not append or inputs[0].archived else None
     store = session.store
+    owner = None
 
     def merge(new_writes, new_reads, directories=()):
         if writes.keys() & new_writes.keys() or any(name in reads and reads[name] != sha for name, sha in new_reads.items()):
@@ -229,8 +231,14 @@ def _collect(session: ProjectFileSession, stage: Path, patches: list[Any], repla
                                 for source in request["data_binding"]["data_sources"])
         incoming = [{**source, "actual": str(sealed[(source["path"], source["sha256"])]), "captured": None}
                     for source in declarations if (source["path"], source["sha256"]) in sealed]
-        with owner.backend_scope(), owner._source.get().declaration_scope(incoming):
-            sources = prepared_sources(store, declarations, snapshot=snapshot)
+        if owner is None:
+            # New-only checkpoint has no existing writable member. The same
+            # captured inputs are admitted at the project, not a donor curve.
+            with source_location_scope(AttachmentSourceResolver(store, incoming)):
+                sources = prepared_sources(store, declarations, snapshot=snapshot)
+        else:
+            with owner.backend_scope(), owner._source.get().declaration_scope(incoming):
+                sources = prepared_sources(store, declarations, snapshot=snapshot)
         if checkpoint is not None and checkpoint.additions:
             assert group_key is not None
 
