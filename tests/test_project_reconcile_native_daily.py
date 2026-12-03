@@ -56,7 +56,7 @@ def test_qt_reconcile_native_pairs_and_restarted_daily(tmp_path, capfd, monkeypa
                 assert not modal.after.pixmap().isNull()
                 detail = modal.detail.toPlainText()
                 assert item["label"] in detail
-                assert all(text in detail for text in ("保留本地分支", "保留本地样式", "其他面板保持原绑定"))
+                assert all(text in detail for text in ("保留本地分支", "保留本地样式", "未选面板保持原绑定"))
                 assert fixture["excluded_sha"] not in detail
                 if "before_path" in item:
                     assert not modal.before.pixmap().isNull()

@@ -28,21 +28,31 @@ def _disclosure_text(disclosures: list[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
-def _reconciliation_text(request: dict[str, Any], ticket: dict[str, Any]) -> str:
-    labels = {"advance": "采用供体新数据，保留本地样式", "keep": "保留本地分支", "import": "导入为独立原图"}
+def _reconciliation_text(effects: dict[str, Any]) -> str:
+    labels = {"advance": "采用供体新数据，保留本地样式", "keep": "保留本地分支",
+              "import": "导入为独立原图", "no_change": "供体未更新，不写入也不重绘"}
+
+    def token(entry: dict[str, Any]) -> str:
+        return f"{entry['plot_id']} r{entry['revision']}"
+
     lines = []
-    for decision in request["decisions"]:
-        donor = decision["donor_revision"]
-        lines.append(f"{labels[decision['action']]}：供体 {donor['plot_id']} r{donor['revision']}")
-        if local := decision.get("recipient_revision"):
-            lines.append(f"  本地 {local['plot_id']} r{local['revision']}；来源转移记录 {decision['base_transfer_key']}")
-    for page in request["page_rebinds"]:
-        saved = page["expected_page"]
-        panels = "、".join(panel["panel_id"] for panel in page["panels"])
-        lines.append(f"版面 {saved['page_id']} r{saved['revision']}：仅更新 {panels}；其他面板保持原绑定。")
-    if effects := ticket.get("reconciliation"):
-        lines.append("审核确认的来源、冲突选择和版面影响：")
-        lines.append(json.dumps(effects, ensure_ascii=False, indent=2))
+    for effect in effects["decisions"]:
+        lines.append(f"{labels[effect['action']]}：供体 {token(effect['donor_revision'])}")
+        if "recipient_revision" not in effect:
+            continue
+        lines.append(f"  初次转移：供体 {token(effect['base_donor_revision'])} → 本地 {token(effect['base_recipient_revision'])}")
+        lines.append(f"  当前本地：{token(effect['recipient_revision'])}；转移记录 {effect['base_transfer_key']}")
+        if effect["local_science_changed"]:
+            lines.append("  本地科学数据已独立修改，按选择保留。")
+        if effect["local_presentation_changed"] and effect["donor_presentation_changed"]:
+            lines.append("  两边均改过样式，已选择保留本地样式。")
+    for item in effects["impact"]:
+        was = "当前" if item["status"] == "current" else "历史"
+        will = "当前" if item["resulting_status"] == "current" else "历史"
+        action = "明确更新" if item["action"] == "rebind" else "保持所存绑定"
+        lines.append(f"版面 {item['page_id']} / {item['panel_id']}：{action}（{was} → {will}）。")
+    if effects["impact"]:
+        lines.append("未选面板保持原绑定，不自动替换。")
     return "\n".join(lines)
 
 
@@ -84,7 +94,7 @@ def review_transfer(parent: QtWidgets.QWidget, recipient: Path, project_id: str,
         unchanged = ticket["result"]
         disclosed = _disclosure_text(ticket["disclosures"])
         if version == 2:
-            disclosed += "\n" + _reconciliation_text(request, ticket)
+            disclosed += "\n" + _reconciliation_text(unchanged["reconciliation"])
         else:
             disclosed += (f"\n接收项目的 {len(unchanged['unchanged_pages'])} 个已存版面和 "
                           f"{len(unchanged['unchanged_figures'])} 张原图保持不变。")
