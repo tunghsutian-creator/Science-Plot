@@ -283,7 +283,7 @@ def _prepared_repeat(f,target,reference,current,state,*,separate=True,expect="ne
     pending=_cli("task","group","start","--group-dir",state,
                  "--request",wire(root,"request-"+state.name,request))
     plan=perf_counter()-start
-    assert pending["status"]=="needs_input" and not pending["previews"] if "previews" in pending else pending["status"]=="needs_input"
+    assert pending["status"]=="needs_input" and not pending.get("previews")
     assert {(row["item_id"].split("-",1)[1]) for row in pending["questions"]}=={"spectrum","modulus"}
     assert pending["reference_protocol"]["generation"]==reference["generation"]
     answers=repeat_answers(f,pending)
