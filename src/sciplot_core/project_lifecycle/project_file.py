@@ -375,3 +375,25 @@ def _open_project_file(
             yield session
         finally:
             session._closed = True
+
+
+def publish_reviewed_project_file(path: Path, approved: Path, receipt: ProjectFileSave, *,
+                                  baseline: _FileVersion | None,
+                                  before_publish: Callable[[], None]) -> ProjectFileSave:
+    """Adopt one already packed archive without preparing or rendering again."""
+    target = _path(path)
+    require_data_destination(target)
+    fd, name = mkstemp(prefix=".sciplot-save-", dir=target.parent)
+    stage = Path(name)
+    try:
+        with os.fdopen(fd, "w+b") as output, _regular_file(approved) as stream:
+            if _copy_hash(stream, output) != receipt.sha256:
+                raise ProjectConflict("The approved project archive changed.")
+            output.flush()
+            os.fsync(output.fileno())
+            candidate = _Candidate(receipt, _FileVersion(_identity(os.fstat(output.fileno())), receipt.sha256))
+        before_publish()
+        _publish(target, stage, candidate, baseline)
+        return receipt
+    finally:
+        stage.unlink(missing_ok=True)
