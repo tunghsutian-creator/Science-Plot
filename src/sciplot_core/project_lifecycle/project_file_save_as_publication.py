@@ -52,7 +52,20 @@ def _install_fork(source: ProjectFileSession, path: Path, old: dict[str, Any],
     with TemporaryDirectory(prefix="sciplot-file-save-as-") as staging:
         store = FileProjectStore(Path(staging).resolve())
         fresh = store.snapshot(import_legacy=True)
-        sources, by_alias = _copy_sources(source, old, fresh["project_id"], selected=selected_sources)
+        has_scoped = any(entry.get("original_source_bindings") for entry, _ in members)
+        if has_scoped and selected_sources is None:
+            # Whole Save As still carries every registered original and also
+            # makes transferred raw aliases available to their precise figures.
+            selected_sources = {(identity, version): set(record.get("aliases", ())) | {identity}
+                                for identity, versions in old["sources"].items() for version, record in versions.items()}
+            for entry, _ in members:
+                for binding in entry.get("original_source_bindings", []):
+                    key = (binding["source_id"], binding["sha256"])
+                    if key not in selected_sources:
+                        raise _unsupported("A figure's scoped original is missing from the project.")
+                    selected_sources[key].update(binding["original_aliases"])
+        sources, by_alias = _copy_sources(source, old, fresh["project_id"], selected=selected_sources,
+                                          donor_id=source.project_id if has_scoped else None)
         index = read_index(store, fresh)
         writes: dict[str, bytes | None] = {}
         figures = []
@@ -69,9 +82,10 @@ def _install_fork(source: ProjectFileSession, path: Path, old: dict[str, Any],
                 key += ":" + digest(captured.revision.to_payload())
                 if lineages[entry["plot_id"]] > 1:
                     figure_id = entry["plot_id"]
+            admitted, bindings = member_sources(captured, by_alias, entry=entry)
             attachment, document, files = prepare_forked_member(
-                store, fresh, key, captured, member_sources(captured, by_alias), capabilities=capabilities,
-                figure_id=figure_id if figure_id != entry["plot_id"] and not figure_id.startswith("plot:") else None,
+                store, fresh, key, captured, admitted, capabilities=capabilities,
+                source_bindings=bindings if has_scoped else None, figure_id=figure_id if figure_id != entry["plot_id"] and not figure_id.startswith("plot:") else None,
             )
             for field in ("catalog_name", "catalog_order"):
                 if field in entry:

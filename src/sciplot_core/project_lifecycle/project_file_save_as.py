@@ -175,6 +175,8 @@ def _selected_closure(session: ProjectFileSession, old: dict[str, Any], index: d
 def _originals_for_members(old: dict[str, Any], members: list[tuple[dict[str, Any], _Captured]], *,
                           exact_revisions: bool = False) -> tuple[dict[tuple[str, str], set[str]], list[dict[str, Any]]]:
     """Resolve physical originals by exact admitted locator/alias/SHA, never labels."""
+    from .project_file_fork_members import source_custody_identity
+
     original_bindings: dict[tuple[str | None, str, str], list[tuple[str, str]]] = defaultdict(list)
     for identity, versions in old["sources"].items():
         for version, row in versions.items():
@@ -185,12 +187,16 @@ def _originals_for_members(old: dict[str, Any], members: list[tuple[dict[str, An
     for entry, captured in members:
         for source in captured.document["scientific"]["data_sources"]:
             alias = source["source_id"]
-            matches = original_bindings[source["path"], source["sha256"], alias]
+            identity = source_custody_identity(entry, source["path"], source["sha256"], alias)
+            matches = ([(identity, source["sha256"])] if identity is not None
+                       else original_bindings[source["path"], source["sha256"], alias])
             if len(matches) != 1:
                 raise _unsupported("A selected figure has no unique sealed original version.")
             pin = matches[0]
             identity, version = pin
-            row = old["sources"][identity][version]
+            row = old["sources"].get(identity, {}).get(version)
+            if row is None or row.get("locator") != source["path"]:
+                raise _unsupported("A selected figure's persisted custody no longer proves its exact original.")
             if row.get("produced_resource") is not None:
                 raise _unsupported("A selected figure depends on a generated resource, not an independent original.")
             selected[pin].add(alias)

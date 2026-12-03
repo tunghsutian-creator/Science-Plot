@@ -50,14 +50,25 @@ def _require_terminal_member(pending: dict[str, Any] | None) -> None:
         raise _unsupported("Finish or reject the figure's pending change before copying.")
 
 
-def _require_historical_originals(session: ProjectFileSession, document: dict[str, Any], generation: str) -> None:
+def source_custody_identity(entry: dict[str, Any], locator: str, version: str, alias: str) -> str | None:
+    """A copied canonical alias belongs to its selected attachment, never its basename."""
+    identities = {binding["source_id"] for binding in entry.get("original_source_bindings", [])
+                  if binding["locator"] == locator and binding["sha256"] == version
+                  and alias in binding["original_aliases"]}
+    if len(identities) > 1:
+        raise _unsupported("A selected figure has ambiguous scoped source custody.")
+    return next(iter(identities), None)
+
+
+def _require_historical_originals(session: ProjectFileSession, document: dict[str, Any], generation: str, entry: dict[str, Any]) -> None:
     """An exact prior figure must have owned its originals in that prior generation."""
     try:
         with session.store._checked_locked() as (io, current, checked):
             selected = state.reachable(io, current, generation, checked=checked)
             for source in document["scientific"]["data_sources"]:
                 identity, version, _ = locators.source_entry(io, selected, source["path"],
-                    expected_sha256=source["sha256"], source_id=source["source_id"])
+                    expected_sha256=source["sha256"], source_id=source_custody_identity(
+                        entry, source["path"], source["sha256"], source["source_id"]) or source["source_id"])
                 locators.admitted_source_view(current, selected, identity, version)
     except (OSError, KeyError, ValueError, ProjectStoreError) as exc:
         raise _unsupported("A historical figure no longer has its exact sealed original version.") from exc
@@ -79,7 +90,7 @@ def capture_fork_member(session: ProjectFileSession, witness: "PanelWitness") ->
     if witness.ir_sha256 is not None:
         if not generation:
             raise _unsupported("A historical figure has no authenticated originating generation.")
-        _require_historical_originals(session, document, generation)
+        _require_historical_originals(session, document, generation, entry)
     return entry, _Captured(token, document, binding["ir_hash"], session.project_id, content, ())
 
 
@@ -115,9 +126,9 @@ def _read_original(session: ProjectFileSession, identity: str, version: str) -> 
 
 def _copy_sources(session: ProjectFileSession, snapshot: dict[str, Any], project_id: str,
                   *, selected: dict[tuple[str, str], set[str]] | None = None, donor_id: str | None = None
-                  ) -> tuple[tuple[PreparedSource, ...], dict[tuple[str, str, str], PreparedSource]]:
+                  ) -> tuple[tuple[PreparedSource, ...], dict[tuple[str, str, str, str], PreparedSource]]:
     sources: list[PreparedSource] = []
-    use: dict[tuple[str, str, str], PreparedSource] = {}
+    use: dict[tuple[str, str, str, str], PreparedSource] = {}
     for identity, versions in snapshot["sources"].items():
         source_id = digest([project_id, "saved-source", identity] if donor_id is None
                            else [project_id, "received-source", donor_id, identity])[:32]
@@ -135,7 +146,7 @@ def _copy_sources(session: ProjectFileSession, snapshot: dict[str, Any], project
             source = PreparedSource(source_id, locator, version, sealed, registered_aliases, entry["mode"])
             sources.append(source)
             for alias in aliases:
-                key = (locator, version, alias)
+                key = (locator, version, alias, identity)
                 if key in use:
                     raise _unsupported("One exact source alias identifies different saved inputs.")
                 use[key] = source
@@ -151,26 +162,30 @@ def prepare_donor_fork_members(store: FileProjectStore, snapshot: dict[str, Any]
                                       selected=donor.selected_sources, donor_id=origin)
     members = []
     for entry, captured in donor.members:
-        admitted = member_sources(captured, by_alias)
+        admitted, bindings = member_sources(captured, by_alias, entry=entry)
         key = "received:" + digest([transfer_key, origin, captured.revision.to_payload()])
         attachment, document, writes = prepare_forked_member(
-            store, snapshot, key, captured, admitted, capabilities=capabilities,
-            source_bindings=[{"locator": locator, "sha256": version, "original_aliases": [alias], "source_id": source.source_id}
-                             for (locator, version, alias), source in by_alias.items()
-                             if source in admitted])
+            store, snapshot, key, captured, admitted, capabilities=capabilities, source_bindings=bindings)
         members.append((attachment, document, writes))
     receipts = [{"donor_project_id": origin, "receiver_source_id": source.source_id, "locator": source.locator,
-                 "sha256": source.version, "original_aliases": sorted(alias for (_, _, alias), item in by_alias.items() if item == source),
+                 "sha256": source.version, "original_aliases": sorted(alias for (_, _, alias, _), item in by_alias.items() if item == source),
                  "receiver_aliases": list(source.aliases)} for source in sources]
     return sources, members, receipts
 
 
-def member_sources(captured: _Captured, by_alias: dict[tuple[str, str, str], PreparedSource]) -> tuple[PreparedSource, ...]:
+def member_sources(captured: _Captured, by_alias: dict[tuple[str, str, str, str], PreparedSource], *,
+                   entry: dict[str, Any]) -> tuple[tuple[PreparedSource, ...], list[dict[str, Any]]]:
     """The selected Save As and in-place transfer share the same exact alias admission."""
-    selected = {}
+    selected, bindings = {}, []
     for declared in captured.document["scientific"]["data_sources"]:
-        item = by_alias.get((declared["path"], declared["sha256"], declared["source_id"]))
-        if item is None:
-            raise _unsupported("A figure refers to a source version that is not sealed in the archive.")
+        literal, version, alias = (declared[k] for k in ("path", "sha256", "source_id"))
+        scoped = source_custody_identity(entry, literal, version, alias)
+        matches = [value for (locator, sha, original_alias, owner), value in by_alias.items()
+                   if (locator, sha, original_alias) == (literal, version, alias)
+                   and (scoped is None or scoped == owner)]
+        if len(matches) != 1:
+            raise _unsupported("A figure's exact original source version has no unique sealed custody.")
+        item, = matches
         selected[item.source_id, item.version] = item
-    return tuple(selected.values())
+        bindings.append({"locator": literal, "sha256": version, "original_aliases": [alias], "source_id": item.source_id})
+    return tuple(selected.values()), bindings
