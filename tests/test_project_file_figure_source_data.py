@@ -388,3 +388,50 @@ def test_historical_source_data_receipt_and_no_partial_publish_on_drift_or_outpu
         assert archive.read_bytes() == unchanged and not clone.exists()
 
     assert not list(tmp_path.glob(".sciplot-figure-*")) and not list(tmp_path.glob(".sciplot-render-*"))
+
+
+@pytest.mark.parametrize("x_unit", ["°C", "K"])
+def test_semantic_ordinary_source_data_preserves_literal_units_after_archive_move(tmp_path, capfd, x_unit):
+    from sciplot_core.cli import main
+
+    def cli(*args, expected=0):
+        code = main([*map(str, args), "--json"])
+        output = capfd.readouterr()
+        assert code == expected, output.out + output.err
+        return json.loads(output.out)
+
+    original = tmp_path / "instrument.csv"
+    original.write_text("Temperature,Crystallinity,Temperature,Crystallinity\n"
+                        "C,%,C,%\nE4,E4,Control,Control\n30,14,30.25,12\n40,19.41,40.25,16\n50,21,50.25,18\n")
+    digest = file_sha256(original)
+    file = tmp_path / "original.sciplot"
+    created = cli("task", "create", original, "--rule", "ordinary_xy", "--x", "temperature", "--x-unit", x_unit,
+                  "--y", "crystallinity", "--y-unit", "%", "--project-file", file,
+                  "--task-dir", tmp_path / "create")["result"]
+    moved = file.rename(tmp_path / "moved.sciplot")
+    original.unlink()
+    archive_digest = file_sha256(moved)
+    token = tmp_path / "exact-revision.json"
+    token.write_text(json.dumps(created["revision_token"]))
+    out = tmp_path / "selected"
+    delivery = cli("plot", "export", moved, "--direct", "--plot-id", created["plot_id"],
+                   "--project-id", created["project_id"], "--revision", created["revision"],
+                   "--revision-token", token, "--source-data", "--output-dir", out,
+                   expected=int(x_unit == "K"))
+    assert file_sha256(moved) == archive_digest
+    if x_unit == "K":
+        assert delivery["reason_code"] == "figure_handoff_source_data_unsupported" and not out.exists()
+    else:
+        files = {row["format"]: Path(row["path"]) for row in delivery["exports"]}
+        assert set(files) == {"pdf", "source_data"}
+        with files["source_data"].open(newline="") as csv_file:
+            rows = list(csv.DictReader(csv_file))
+        assert len(rows) == 12
+        assert {row["source_sha256"] for row in rows} == {digest}
+        assert {row["pdf_sha256"] for row in rows} == {file_sha256(files["pdf"])}
+        assert {(r["raw_unit"], r["mapped_unit"]) for r in rows if r["quantity"] == "x"} == {("C", "°C")}
+        assert {(r["row_0"], r["column_0"], r["raw_value"]) for r in rows if r["quantity"] == "y"} == {
+            ("3", "1", "14.0"), ("4", "1", "19.41"), ("5", "1", "21.0"),
+            ("3", "3", "12.0"), ("4", "3", "16.0"), ("5", "3", "18.0"),
+        }
+        assert all(r["raw_value"] == r["mapped_value"] for r in rows)
