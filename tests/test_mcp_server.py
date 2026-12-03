@@ -254,6 +254,8 @@ def test_cli_and_mcp_semantic_start_distinguish_missing_and_unreadable_data(tmp_
                            "intent": {"x": {"quantity": "time"}, "y": {"quantity": "mass"}}}
                 if archive:
                     request["project_file"] = str(destination)
+                else:
+                    request["out"] = str(tmp_path / "requested directory")
                 request_file = tmp_path / "request.json"
                 request_file.write_text(json.dumps(request))
                 cli_task, mcp_task = tmp_path / "cli-task", tmp_path / "mcp-task"
@@ -268,7 +270,7 @@ def test_cli_and_mcp_semantic_start_distinguish_missing_and_unreadable_data(tmp_
                 assert "raw operating system diagnostic" not in observed["message"]
                 assert observed["repair"] == remote["repair"]
                 assert observed["repair"]["action"] == action and observed["repair"]["source"] == str(source)
-                assert not any(path.exists() for path in (cli_task, mcp_task, destination))
+                assert not any(path.exists() for path in (cli_task, mcp_task, destination, tmp_path / "requested directory"))
 
     anyio.run(scenario)
     assert unreadable.read_text() == original
@@ -321,7 +323,8 @@ def test_attachment_task_route_is_shared_with_cli_skill_and_remains_small(tmp_pa
     async def scenario():
         adapter = server.Adapter("daily")
         result = await adapter.call("sciplot_task_start", {"request": {"version": 1, "action": "create",
-            "source": str(path), "rule_id": "dsc_curve"}, "task_dir": str(task_dir)})
+            "source": str(path), "rule_id": "dsc_curve", "out": str(tmp_path / "requested directory")},
+            "task_dir": str(task_dir)})
         assert result.is_error and result.structured_content["status"] == "blocked"
         assert (result.structured_content["blocker"]["reason_code"] == "transport_unavailable")
         await adapter.call("sciplot_task_resume", {"task": str(task_dir), "response": {"retry": True}})
