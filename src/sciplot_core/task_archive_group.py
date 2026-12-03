@@ -251,8 +251,10 @@ def _review_intake(root: Path, state: dict[str, Any]) -> None:
 
 
 def reviewed_intake_overview(root: Path, state: dict[str, Any], *, recipient: Path | None = None) -> dict[str, Any]:
+    from sciplot_core.task_next_step import task_next_step
+
     changed = state.get("changed_origins", {})
-    rows = []
+    rows, templates = [], []
     for item in state["intake_items"]:
         row = {key:item[key] for key in ("id","label","task_dir")}
         linked = changed.get(item["id"])
@@ -261,7 +263,15 @@ def reviewed_intake_overview(root: Path, state: dict[str, Any], *, recipient: Pa
         elif "blocker" in item:
             row.update(status="blocked",blocker=item["blocker"])
         elif "question" in item:
-            row.update(status="needs_input",question=item["question"])
+            question = item["question"]
+            step = task_next_step(item["state"])
+            if template := step.get("response_template"):
+                template["expected_question_id"] = question["question_id"]
+                templates.append({"item_id":item["id"],"task_dir":item["task_dir"],"response":template})
+            if decline := step.get("cancel_response"):
+                decline["expected_question_id"] = question["question_id"]
+            row.update(status="needs_input",question=question,
+                       task={"status":"needs_input","question":question,"next_step":step})
         else:
             row.update(status="resolved",evidence=item.get("ready"))
         rows.append(row)
@@ -270,6 +280,8 @@ def reviewed_intake_overview(root: Path, state: dict[str, Any], *, recipient: Pa
     result = {"kind":"sciplot_task_group","version":1,"group_dir":str(root),
               "status":"needs_input" if questions else "blocked" if any(row["status"]=="blocked" for row in rows) else "planning",
               "title":state["request"]["title"],"items":rows,"questions":questions,
+              "next_step":{"action":"review_group_items_then_resume","responses_template":templates}
+                          if templates else {"action":"inspect_exact_archive_intake"},
               "archive_review":state["request"]["archive_review"],
               "complete_originals":[{k:v for k,v in source.items() if k!="tree_sha256"} for source in state["originals"].values()],
               "disclosure":"The editable archive keeps each listed original byte-for-byte, including hidden and unselected worksheets. "
@@ -278,7 +290,8 @@ def reviewed_intake_overview(root: Path, state: dict[str, Any], *, recipient: Pa
         from sciplot_core.project_lifecycle import project_file_group_review
 
         native = project_file_group_review.inspect(_review_control(root),recipient=recipient)
-        result.update(status=native["status"],native_review=native)
+        result.update(status=native["status"],native_review=native,
+                      next_step=native.get("next_step",{"action":"review_native_archive"}))
         result.update({key:native[key] for key in ("review_id","previews","result","receipt","blocker") if key in native})
     elif "archive_review_blocker" in state:
         result.update(status="blocked",blocker=state["archive_review_blocker"])
