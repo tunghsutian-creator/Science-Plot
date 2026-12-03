@@ -55,22 +55,22 @@ def build_cases(root, scale):
 
     main, si = page("main"), page("si")
     panel_id = next(p["id"] for p in si["panels"] if "strength" in p["id"])
-    measure0 = item(si["page_token"], "Same result", panel_id)
+    measure0 = item(si["page_token"], "Same_result", panel_id)
     main0 = item(main["page_token"], "Cover")
     ref_a, prior_a = issue("one", draft("First physical issue", [
-        measure0, main0, item(main["page_token"], "Unselected previous certificate", main["panels"][0]["id"])]))
+        measure0, main0, item(main["page_token"], "Unselected_previous_certificate", main["panels"][0]["id"])]))
     # This change creates a genuinely different physical binding for same page, panel and
     # label. All originals are already unavailable.
     _cli("compose", "archive-apply", target, "--page", "si", "--expected-revision", si["revision"],
          "--operations", json.dumps([{"op":"set_page", "width_mm":265}]))
     si_current = page("si")
-    measure1 = item(si_current["page_token"], "Same result", panel_id)
-    ref_b, prior_b = issue("two", draft("Second physical issue", [measure1, item(si_current["page_token"], "Same layout")]))
+    measure1 = item(si_current["page_token"], "Same_result", panel_id)
+    ref_b, prior_b = issue("two", draft("Second physical issue", [measure1, item(si_current["page_token"], "Same_layout")]))
     origins = {"one":ref_a, "two":ref_b}
     lots = {"one":prior_a, "two":prior_b}
     if scale == 8:
         ref_c, prior_c = issue("three", draft("Third independent issue", [
-            item(si_current["page_token"], "Same result", si_current["panels"][-1]["id"])]))
+            item(si_current["page_token"], "Same_result", si_current["panels"][-1]["id"])]))
         origins["three"], lots["three"] = ref_c, prior_c
 
     def reuse(source, alias, *, label, policy="current"):
@@ -79,14 +79,14 @@ def build_cases(root, scale):
                               "prior_label":source["label"],
                               **({"panel_id":source["panel_id"]} if "panel_id" in source else {})}}
     items = [
-        reuse(measure0, "one", label="Old occurrence", policy="exact"),
-        reuse(measure1, "two", label="Current occurrence"),
-        reuse(main0 | {"expected_page":page("main")["page_token"]}, "one", label="Carry whole Main"),
-        item(page("main")["page_token"], "Fresh current Main", main["panels"][1]["id"]),
-        reuse(item(si_current["page_token"], "Same layout"), "two", label="Carry whole SI")]
+        reuse(measure0, "one", label="Old_occurrence", policy="exact"),
+        reuse(measure1, "two", label="Current_occurrence"),
+        reuse(main0 | {"expected_page":page("main")["page_token"]}, "one", label="Carry_whole_Main"),
+        item(page("main")["page_token"], "Fresh_current_Main", main["panels"][1]["id"]),
+        reuse(item(si_current["page_token"], "Same_layout"), "two", label="Carry_whole_SI")]
     if scale == 8:
-        items.append(reuse(item(si_current["page_token"], "Same result", si_current["panels"][-1]["id"]),
-                           "three", label="Independent scalar occurrence"))
+        items.append(reuse(item(si_current["page_token"], "Same_result", si_current["panels"][-1]["id"]),
+                           "three", label="Independent_scalar_occurrence"))
     request = {**draft("Reviewed mixed successor", items), "reuse_issues":origins}
     for old in lots.values():
         assert not any(Path(file["path"]).exists() for it in old for file in it["exports"])
@@ -154,7 +154,7 @@ def test_two_or_three_moved_issues_make_one_reviewed_native_successor(scale,tmp_
     review=start(request)
     review_seconds=monotonic()-start_time
     assert review["status"]=="needs_review" and not out.exists()
-    assert picked==["Fresh current Main"]
+    assert picked==["Fresh_current_Main"]
     assert inventories()==snapshot and _archive_hash(archive)==before
 
     # App may close and old providers may move again before approval.
@@ -183,7 +183,7 @@ def test_two_or_three_moved_issues_make_one_reviewed_native_successor(scale,tmp_
             for metric in _LAYOUT_METRICS:
                 assert item["panel_occurrence"][metric]==prior["panel_occurrence"][metric]
 
-    old, current = (resolved[it] for it in ("Old occurrence","Current occurrence"))
+    old, current = (resolved[it] for it in ("Old_occurrence","Current_occurrence"))
     assert old["artifact_origin"]["prior_label"]==current["artifact_origin"]["prior_label"]
     assert old["panel_id"]==current["panel_id"] and old["expected_page"]["revision"]<current["expected_page"]["revision"]
     assert old["panel_occurrence"]["page_content_mm"][2]!=current["panel_occurrence"]["page_content_mm"][2]
@@ -198,5 +198,5 @@ def test_two_or_three_moved_issues_make_one_reviewed_native_successor(scale,tmp_
             rows=list(DictReader(file))
         assert len(rows)==placed["data_rows"] and {r["panel_id"] for r in rows}=={placed["panel_id"]}
         assert {r["pdf_sha256"] for r in rows}=={placed["pdf_sha256"]}
-        assert rows and any(r["row_index_0"] for r in rows if "row_index_0" in r)
+        assert rows and any(r["row_0"] for r in rows if "row_0" in r)
     print("Prior acquisition/issue preparation:", estimate, "one adopted review:", review_seconds, "scale:", data["samples"])
