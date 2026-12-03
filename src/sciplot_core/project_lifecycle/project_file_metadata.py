@@ -79,7 +79,7 @@ def _review_object(path: Path, version: _FileVersion, opened: _ObjectInstance | 
             target_instance = _object_instance(link)
             parent_instance = _object_instance(os.fstat(parent))
             if link.st_nlink == 1 and _identity(link) == version.identity and target_instance == opened and parent_instance:
-                return [*target_instance, *parent_instance]
+                return [*opened, *parent_instance]
     except OSError:
         pass
     return None

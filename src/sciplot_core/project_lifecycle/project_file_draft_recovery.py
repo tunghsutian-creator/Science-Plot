@@ -228,10 +228,11 @@ def recover_native_intent(service: "ProjectApplication", path: Path, review_id: 
                                 **inspect_intent_delivery(fresh, saved))
             verify_review_assets(stage, record["assets"], review=record["review"], check_hashes=True)
             if _matches_typed_review(fresh, path, command, record):
-                if not fresh.matches_path(path, exact=True):
+                moved = str(fresh.path) != scope["path"]
+                preview = ({"preview": read_review_preview(stage, record["assets"]["preview"])} if moved else {})
+                if (not fresh.matches_path(path, exact=True)
+                        or (moved and not _matches_typed_review(fresh, path, command, record))):
                     raise EngineError("project_file_save_conflict", "The project moved or changed while reading the review.")
-                preview = ({"preview": read_review_preview(stage, record["assets"]["preview"])}
-                           if str(fresh.path) != scope["path"] else {})
                 return {"status": "needs_review", "held_review_unchanged": True, "saved": False,
                         "project_file": str(fresh.path), "review": full_request["review"], "apply_request": full_request,
                         **preview,

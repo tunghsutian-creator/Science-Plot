@@ -333,3 +333,26 @@ def test_attachment_task_route_is_shared_with_cli_skill_and_remains_small(tmp_pa
     assert {row["metric"] for row in recorded["analysis_metrics"]} == {
         "maximum_absolute_heat_flow_slope_temperature_C", "maximum_absolute_heat_flow_temperature_C"}
     assert path.read_bytes() == original
+
+
+def test_held_typed_review_publishes_its_single_exact_after_preview(monkeypatch):
+    from hashlib import sha256
+
+    proof = sha256(PNG).hexdigest()
+    payload = {"status": "needs_review", "held_review_unchanged": True,
+               "preview": {"base64": base64.b64encode(PNG).decode(), "mime_type": "image/png", "sha256": proof}}
+    monkeypatch.setattr(server, "invoke_owner", lambda *_: payload.copy())
+
+    async def scenario():
+        adapter = server.Adapter("daily")
+        result = await adapter.call("sciplot_plot_intent", {"plot": "/renamed.sciplot",
+            "request": {"mode": "recover", "review_id": "a" * 64}})
+        assert not result.is_error
+        assert not result.structured_content["preview"].get("base64")
+        resources = result.structured_content["preview_resources"]
+        assert set(resources) == {"after"}
+        media = await adapter.call("sciplot_read_result", {"uri": resources["after"]})
+        assert media.content[1].mime_type == "image/png"
+        assert base64.b64decode(media.content[1].data) == PNG
+
+    anyio.run(scenario)

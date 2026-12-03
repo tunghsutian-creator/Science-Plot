@@ -194,11 +194,16 @@ class Adapter:
             payload = invoke_owner(name, arguments)
         links: list[ResourceSnapshot] = []
         warnings: list[str] = []
-        if (name == "sciplot_plot_intent" and payload.get("status") == "needs_review"
-                and all(key in payload for key in ("before_preview", "preview"))):
+        figure_previews: tuple[tuple[str, str], ...] = ()
+        if name == "sciplot_plot_intent" and payload.get("status") == "needs_review" and "preview" in payload:
+            if "before_preview" in payload:
+                figure_previews = (("before_preview", "before"), ("preview", "after"))
+            elif payload.get("held_review_unchanged") is True:
+                figure_previews = (("preview", "after"),)
+        if figure_previews:
             kind = "observed peak" if payload.get("property") == "annotation.peak" else "figure comparison"
             resources = {}
-            for key, name in (("before_preview", "before"), ("preview", "after")):
+            for key, name in figure_previews:
                 preview = payload[key]
                 raw = base64.b64decode(preview["base64"], validate=True)
                 if not raw.startswith(b"\x89PNG\r\n\x1a\n") or sha256(raw).hexdigest() != preview["sha256"]:
