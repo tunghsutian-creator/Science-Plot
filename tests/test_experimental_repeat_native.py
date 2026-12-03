@@ -387,9 +387,13 @@ def _read_pair_csv(folder,earlier,later,expected_records):
 @pytest.mark.comprehensive
 @pytest.mark.parametrize("samples",[2,8])
 def test_two_independent_repeats_measured_then_issued_from_one_offline_project(tmp_path,samples):
-    from time import perf_counter
     root=tmp_path.resolve()
     reference,target,baseline=reference_fixture_native(root,samples)
+    verify_repeated_protocol(root,samples,reference,target,baseline)
+
+
+def verify_repeated_protocol(root,samples,reference,target,baseline):
+    from time import perf_counter
     b,c=(independent_cohort(root,samples,visit=key) for key in "BC")
     current=_cli("project","catalog",target)
     earlier_state=root/"Review B observed data"
