@@ -294,7 +294,14 @@ def test_native_transfer_continues_and_delivers_offline_portfolio(tmp_path,capfd
     assert (file_sha256(recv),recv.stat().st_ino)==release_fence
     files = list(release_dir.rglob("*"))
     assert len([i for i in files if i.is_file()])==15
-    assert not any(f["excluded_sha"] in path.read_text() for path in release_dir.rglob("*.csv"))
+    assert not any(f["excluded_sha"] in path.read_text() or "OMIT PRIVATE" in path.read_text()
+                   for path in release_dir.rglob("*.csv"))
+    for label, independent_page in (("donor_a_page",f["old_baseline"]),("donor_b_page",f["b_baseline"]),
+                                    ("receiver_main",f["receiver_baseline"])):
+        published, = (p for p in release_dir.rglob("*.tiff") if label in p.name.lower())
+        with Image.open(published) as actual, Image.open(independent_page["tiff"]) as before:
+            assert actual.info["dpi"] == before.info["dpi"] == (300.,300.)
+            assert (actual.size,actual.tobytes()) == (before.size,before.tobytes())
     followup, = [p for p in release_dir.rglob("*.pdf") if "offline_followup" in p.name.lower()]
     with pymupdf.open(followup) as doc:
         assert "Follow-up elapsed time (s)" in doc[0].get_text()
