@@ -306,6 +306,16 @@ def _raw_only_legacy(root,call,wire,p,pid,old_pins,tokens,comparisons,b,fixed):
 
     clone=(root/"Measured legacy-only correction.sciplot").resolve()
     copyfile(p,clone)
+    dma_operand=comparisons["dma"]["observed_revision"]
+    style={"mode":"plan","plot_id":dma_operand["plot_id"],"base_revision":dma_operand["revision"],
+           "expected_project_id":pid,"expected_revision":dma_operand,"idempotency_key":"caption-only",
+           "property":"axis.label","target_id":"axis:y","value":"Storage modulus (MPa)"}
+    style_plan=call("legacy-style-only-plan","plot","intent",clone,"--request",wire("style-only-plan",style),"--direct")
+    style_saved=call("legacy-style-only-apply","plot","intent",clone,"--request",
+                     wire("style-only-apply",style_plan["apply_request"]),"--direct")
+    assert style_saved["revision_token"]["scientific_hash"]==dma_operand["scientific_hash"]
+    assert style_saved["revision_token"]["revision"]==dma_operand["revision"]+1
+    assert _figure(call,clone,"legacy-style-does-not-expire-measured-result",tokens["dma"])==tokens["dma"]
     source_page=call("legacy-current-before","compose","archive-inspect",clone,"--page","main")["page_token"]
     original=call("legacy-project","project","catalog",clone)
     packet,stage,out=_stage_paper(call,wire,root,clone,pid,"Late-approval-PDF-only",[

@@ -78,7 +78,7 @@ def _groups(session, witness):
         if axes and axes != view:
             raise EngineError("project_file_comparison_units_incompatible", "Use replicate measurements of a single verified quantity and unit.")
         axes = view
-        def cells(observations, present):
+        def cells(observations, present, *, unit=unit):
             return [_physical(source["source_id"], source["sha256"], source["sheet"], row["row_index"],
                               row["column_index"], row["value"] if present else None, unit)
                     for row in observations]
@@ -143,7 +143,9 @@ def _require_acquisition_headers(document, cells, selectors):
     """A run header must be part of the actual selected scientific table."""
     from itertools import groupby
 
-    key = lambda row: (row["sha256"], row["sheet"], row["source_id"])
+    def key(row):
+        return row["sha256"], row["sheet"], row["source_id"]
+
     sources = {(src["sha256"], src["table_selection"]["sheet"], src["source_id"]): src["table_selection"]
                for src in document["scientific"]["data_sources"] if "table_selection" in src}
     headers = {(entry["source_sha256"], entry["sheet"]): entry["header_row"] for entry in selectors}
