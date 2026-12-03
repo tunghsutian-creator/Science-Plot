@@ -123,7 +123,7 @@ def register_task_commands(subparsers: Any) -> None:
             answer.add_argument("--accept-preview", action="store_true", help="Accept the reviewed preview named by --expected-operation-id.")
             answer.add_argument("--retry", action="store_true", help="Retry the existing task after resolving its reported blocker.")
             action.add_argument("--expected-operation-id", help="Required only with --accept-preview; never inferred from task history.")
-    group = actions.add_parser("group", help="Run an explicit experiment list and review all native figures together.")
+    group = actions.add_parser("group", help="Plan exact experiment sources, review native figures and named pages, or look up the archive receipt.")
     group_actions = group.add_subparsers(dest="group_action", required=True)
     for name in ("capabilities", "start", "inspect", "resume"):
         action = group_actions.add_parser(name)
