@@ -283,8 +283,13 @@ def _review_intake(root: Path, state: dict[str, Any]) -> None:
         state["archive_review_blocker"] = {"reason_code":exc.code,"message":str(exc),"issues":[
             {key:issue[key] for key in ("code","panel_id","plot_id") if key in issue} for issue in exc.issues]}
     except (OSError,ValueError,RuntimeError) as exc:
-        state["archive_review_blocker"] = {"reason_code":getattr(exc,"reason_code","group_archive_review_failed"),
-                                          "message":str(exc)}
+        code = getattr(exc,"reason_code","group_archive_review_failed")
+        state["archive_review_blocker"] = {"reason_code":code,"message":str(exc)}
+        if code == "project_file_protocol_incompatible":
+            # The comparison owner emits only selected measurement scope and a
+            # stable reason here, never a private renderer path or raw records.
+            state["archive_review_blocker"].update(
+                {key:exc.repair[key] for key in ("item_id","comparison_reason")})
     else:
         state.pop("archive_review_blocker",None)
         state["archive_review_started"] = True
