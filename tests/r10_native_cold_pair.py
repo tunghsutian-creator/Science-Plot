@@ -8,6 +8,7 @@ import argparse
 from csv import DictReader
 import hashlib
 import json
+import os
 from pathlib import Path
 from shutil import copyfile
 from statistics import geometric_mean, median
@@ -31,6 +32,7 @@ class Cold:
         self.runtime, self.folder = runtime, folder
         self.phases = {}
         self.started = perf_counter()
+        self.host_load_before = os.getloadavg()
 
     def __call__(self, phase, *args):
         start = perf_counter()
@@ -39,6 +41,7 @@ class Cold:
             check=False, capture_output=True, text=True, timeout=360,
         )
         elapsed = perf_counter() - start
+        self.host_load_after = os.getloadavg()
         self.phases[phase] = {"elapsed_s":elapsed, "fresh_cli_processes":1}
         (self.folder/(phase+".json")).write_text(result.stdout, encoding="utf-8")
         if result.returncode:
@@ -126,6 +129,7 @@ def _draw(c, input_):
     # optional journal handoff; detailed source-data verification follows.
     end=perf_counter()
     c.user_phase_keys = set(c.phases)
+    c.host_load_at_end=c.host_load_after
     assert [row["kind"] for row in rendered].count("page")==2 and len(rendered)==8
     exact={r["label"]:_pdf_proof(Path(r["path"])) for r in rendered}
     for r in rendered:
@@ -158,6 +162,7 @@ def _edit(c,input_):
     output=_approve_release(c,target,cat["project_id"],[_figure_item(exact,"Current_measured")])
     end=perf_counter()
     c.user_phase_keys=set(c.phases)
+    c.host_load_at_end=c.host_load_after
     result=_artifact_proof(output)
     assert any("Elapsed processing time" in item["pdf"]["text"]
                for name,item in result.items() if "Current_measured" in name)
@@ -209,6 +214,7 @@ def _trial(runtime,folder,mode,input_):
     proof={"actual_user_wait_s":wall,
            "subprocess_phase_times_s":{k:v for k,v in c.phases.items() if k in timed},
            "validation_only_subprocess_phase_times_s":{k:v for k,v in c.phases.items() if k not in timed},
+           "host_load_average_1_5_15":[c.host_load_before,c.host_load_at_end if hasattr(c,"host_load_at_end") else c.host_load_after],
            "outcome":evidence}
     (folder/"measured-proof.json").write_text(json.dumps(proof,ensure_ascii=False),encoding="utf-8")
     return proof
