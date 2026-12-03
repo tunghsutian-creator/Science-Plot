@@ -196,9 +196,12 @@ For each previously issued page or measured panel you want to carry forward,
 copy its exact saved page token into the new item and set
 `reuse_from: {"issue_id":"submission-a","page_id":"main","prior_label":"Main"}`.
 For an already-issued measured panel include its same `panel_id` both in
-the item and in `reuse_from`. Keep the PDF, 300-dpi TIFF and physical Source
-Data trio. An earlier whole-page artifact cannot stand in for a selected
-panel, and newly drawn artwork is not a prior measured trio. Set the new
+the item and in `reuse_from`. Request the already-issued PDF and only the
+optional formats you need. For PDF and physical Source Data, use
+`formats: ["pdf", "source_data"]`; a TIFF is not required even when the
+earlier issue included one. Request a 300-dpi TIFF only if it was already
+issued for that exact item. An earlier whole-page artifact cannot stand in
+for a selected panel. Set the new
 item's label independently of `prior_label`; identical labels in two old
 issues do not select the same receipt. Include fresh current or exact saved
 items in the same ordered draft without `reuse_from`.
@@ -210,7 +213,8 @@ the old issue. Once the new review has sealed the preview and selected bytes,
 the prior delivery folders can go offline. Approve the same new receipt
 without finding or reopening them, and inspect that receipt after interruption.
 The former single-issue `reuse_issue` remains supported for its unchanged
-same-root whole-page workflow. Do not combine both forms.
+same-root whole-page workflow with the complete PDF/TIFF/Source Data trio.
+Use named `reuse_issues` for selected formats. Do not combine both forms.
 
 ## Development verification
 
