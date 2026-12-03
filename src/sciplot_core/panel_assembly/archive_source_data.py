@@ -327,13 +327,15 @@ def _stage_page(session: Any, document: dict[str, Any], page_id: str, selected: 
     return publication_result(result, formats, details)
 
 
-def prepare_saved_page(session: Any, page: SelectedPage, stage: Path, *, formats: Sequence[str]) -> dict[str, Any]:
+def prepare_saved_page(session: Any, page: SelectedPage, stage: Path, *, formats: Sequence[str],
+                       physical_qa: bool = False) -> dict[str, Any]:
     """Materialize one exact validated page in the caller's private stage; never install it."""
     from .archive import _export
 
     def render(out: str, display_curves: dict[str, Any] | None) -> dict[str, Any]:
         return _export(session, page.document, page.solved, page.selected, out, assets=page.assets,
-                       display_curves=display_curves, source_policy=page.source_policy)
+                       display_curves=display_curves, source_policy=page.source_policy,
+                       **({"physical_qa": True} if physical_qa else {}))
 
     staged = _stage_page(session, page.document, page.page_id, page.selected, stage, stage, render,
                          formats=formats, strict_source_data=True)
@@ -341,7 +343,7 @@ def prepare_saved_page(session: Any, page: SelectedPage, stage: Path, *, formats
 
 
 def prepare_saved_panel(session: Any, occurrence: "SelectedPanel", stage: Path, *,
-                        formats: Sequence[str]) -> dict[str, Any]:
+                        formats: Sequence[str], physical_qa: bool = False) -> dict[str, Any]:
     """Stage only the exact saved panel's evidence against its isolated native PDF."""
     from .archive import _export
 
@@ -354,7 +356,8 @@ def prepare_saved_panel(session: Any, occurrence: "SelectedPanel", stage: Path, 
 
     def render(out: str, display_curves: dict[str, Any] | None) -> dict[str, Any]:
         return _export(session, page.document, page.solved, page.selected, out, assets=page.assets,
-                       display_curves=display_curves, source_policy=page.source_policy, panel_id=panel_id)
+                       display_curves=display_curves, source_policy=page.source_policy, panel_id=panel_id,
+                       **({"physical_qa": True} if physical_qa else {}))
 
     # The page owns exact provenance identity and original geometry. The staged scientific
     # rows keep that identity but must never enumerate siblings (including artwork).

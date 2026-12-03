@@ -49,7 +49,8 @@ def _occurrence_canvas(solved: dict[str, Any], panel_id: str) -> tuple[dict[str,
 def render_archive_page(session: ProjectFileSession, document: dict[str, Any], solved: dict[str, Any],
             selected: dict[str, tuple[AttachedProjectRepository, dict[str, Any]]] | dict[str, "PanelWitness"], out: str, *,
             assets: dict[str, bytes], display_curves: dict[str, Any] | None = None,
-            source_policy: str = "current", panel_id: str | None = None) -> dict[str, Any]:
+            source_policy: str = "current", panel_id: str | None = None,
+            physical_qa: bool = False) -> dict[str, Any]:
     from sciplot_core.plot_engine.managed_state import require_inputs
     from sciplot_core.project_lifecycle.capabilities import COMPATIBILITY_CAPABILITIES
     from sciplot_core.project_lifecycle.context import repository_scope
@@ -61,6 +62,7 @@ def render_archive_page(session: ProjectFileSession, document: dict[str, Any], s
     from .export import _export_pdf, _native_mm, _place_image_bytes, _place_scientific
     from .native import _reflow_managed_head
 
+    original_canvas = {panel["id"]: panel for panel in solved["panels"]} if physical_qa else {}
     original_cell = None
     if panel_id is not None:
         solved, original_cell = _occurrence_canvas(solved, panel_id)
@@ -73,11 +75,13 @@ def render_archive_page(session: ProjectFileSession, document: dict[str, Any], s
 
     def place(page: Any, panel: dict[str, Any], stage: Path) -> dict[str, Any]:
         token = panel["source"]["binding"]
+        paper_frame = ({f"paper_{key}": original_canvas[panel["id"]][key] for key in ("cell_mm", "content_mm")}
+                       if physical_qa else {})
         if panel["source"]["kind"] == "archive_asset":
             data = assets[asset_member_name(token["sha256"])]
             evidence = _place_image_bytes(page, panel, data, media_type=token["media_type"],
                                           source_sha256=token["sha256"])
-            return {**evidence, "authority": "same_project_saved_asset", "source": token}
+            return {**evidence, "authority": "same_project_saved_asset", "source": token, **paper_frame}
         # Panels only create disposable renderer files; the source authority is
         # the selected semantic revision in the verified project session.
         # The existing grid model gives every occupied position a unique cell.
@@ -118,6 +122,18 @@ def render_archive_page(session: ProjectFileSession, document: dict[str, Any], s
                 raise AssemblyError("assembly_native_qa_failed", "Native panel reflow did not preserve the required scientific evidence.")
             physical = _place_scientific(page, folder / "panel.pdf", panel["content_mm"], panel["cell_mm"])
         except Exception as exc:
+            if physical_qa and isinstance(exc, DocumentError) and exc.reason_code == "publication_qa_failed":
+                # The worker already measured these native bounds. Preserve
+                # that exact report (not stderr, scratch paths or guessed fit)
+                # and locate it in the original saved paper occurrence.
+                if isinstance(qa := exc.repair.get("publication_qa"), dict) and qa.get("status") == "failed":
+                    raise AssemblyError(exc.reason_code,
+                                        f"Panel {panel['label'] or panel['id']} failed native publication bounds.",
+                                        issues=[{"code": exc.reason_code, "panel_id": panel["id"],
+                                                 "panel_label": panel["label"], "plot_id": token["plot_id"],
+                                                 "revision_binding": token, **paper_frame,
+                                                 "native_frame_mm": [width, height],
+                                                 "native_publication_qa": qa}]) from exc
             # Native diagnostics refer to disposable renderer and Store paths;
             # return the stable reason and readable panel identity instead.
             code = exc.code if isinstance(exc, AssemblyError) else "assembly_native_export_failed"
@@ -130,7 +146,8 @@ def render_archive_page(session: ProjectFileSession, document: dict[str, Any], s
         markers = evidence["publication_qa"].get("physical_markers")
         return {"status": "passed", "authority": "same_project_saved_figure", "source": token,
                 "physical_size": physical, "publication_qa": "passed", "scientific_data_preserved": True,
-                **({"physical_markers": markers} if markers else {})}
+                **({"physical_markers": markers} if markers else {}), **paper_frame,
+                **({"native_publication_qa": evidence["publication_qa"]} if physical_qa else {})}
 
     def verify() -> None:
         if not session.matches_path(session.path, exact=source_policy == "exact_saved_bindings"):
