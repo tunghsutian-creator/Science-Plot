@@ -33,7 +33,11 @@ def intent_schema() -> dict[str, Any]:
     selection = closed({"test_names": {"type": "array", "minItems": 1, "maxItems": 32, "uniqueItems": True,
                                         "description": "Literal instrument Test metadata, not worksheet names. For a worksheet, use its observed qualified blocks.",
                                         "items": {"type": "string", "minLength": 1, "maxLength": 512}},
-                        "blocks": block_selection_schema()}, [])
+                        "blocks": block_selection_schema(),
+                        "worksheets": {"type": "array", "minItems": 1, "maxItems": 32, "uniqueItems": True,
+                                       "description": "Exact original Excel worksheet names, qualified by attachment; intersects block and Test selection.",
+                                       "items": closed({"source_id": {"type": "string", "pattern": "^source:[0-9]+$"},
+                                                        "sheet": {"type": "string", "minLength": 1, "maxLength": 31}}, ["source_id", "sheet"])}}, [])
     selection["minProperties"] = 1
     secondary = {**coordinate, "properties": {**{key: value for key, value in coordinate["properties"].items()
                                                  if key not in {"headers", "source_unit"}}, "quantity": {"const": "temperature"}}}

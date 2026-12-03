@@ -24,9 +24,9 @@ def _key(block: dict[str, Any]) -> tuple[str, str, str]:
 def _reject(reason: str, message: str, available: list[dict[str, Any]], **facts: Any) -> NoReturn:
     error = TaskControlError(reason, message)
     error.issues = [{"path": "/intent/selection", "constraint": reason, **facts}]
-    error.repair = {"action": "revise_intent", "supported_selectors": ["intent.selection.test_names", "intent.selection.blocks"],
+    error.repair = {"action": "revise_intent", "supported_selectors": ["intent.selection.test_names", "intent.selection.blocks", "intent.selection.worksheets"],
                     "available_blocks": deepcopy(available),
-                    "message": "For a worksheet, match its literal sheet name in available_blocks and use only source_id/table_id/block_id under intent.selection.blocks. test_names selects literal instrument Test metadata, not a sheet or sample. Both selectors intersect; no data changed."}
+                    "message": "For a worksheet, use its exact source_id and literal sheet under intent.selection.worksheets. test_names selects literal instrument Test metadata, not a sheet or sample. Both selectors intersect; no data changed."}
     raise error
 
 
@@ -39,10 +39,11 @@ def source_observation_scope(paths: list[Path], selection: dict[str, Any] | None
     narrower table scope.
     """
     references = (selection or {}).get("blocks")
-    if references is None:
+    worksheets = (selection or {}).get("worksheets")
+    if references is None and worksheets is None:
         return None
     source_ids = {f"source:{index}" for index in range(len(paths))}
-    unmatched = [reference for reference in references if reference["source_id"] not in source_ids]
+    unmatched = [reference for reference in [*(references or []), *(worksheets or [])] if reference["source_id"] not in source_ids]
     if unmatched:
         _reject("semantic_source_selection_unmatched", "Every requested source must identify an attached original before table observation.", [], unmatched_blocks=unmatched)
     if read_path is not None and len(paths) != 1:
@@ -54,11 +55,23 @@ def source_observation_scope(paths: list[Path], selection: dict[str, Any] | None
         require_source_file(actual)
         catalog = source_table_catalog(path, read_path=read_path)
         tables = catalog["tables"] if catalog is not None else []
-        wanted = {reference["table_id"] for reference in references if reference["source_id"] == identifier}
+        wanted = {reference["table_id"] for reference in (references or []) if reference["source_id"] == identifier}
         unknown = wanted - {table["table_id"] for table in tables}
         if unknown:
             _reject("semantic_source_selection_unmatched", "Every requested table must identify a physical table in the attached original before cell observation.", [],
                     source_id=identifier, unmatched_table_ids=sorted(unknown), available_tables=tables)
+        if worksheets is not None:
+            names = {entry["sheet"] for entry in worksheets if entry["source_id"] == identifier}
+            missing = names - {table["sheet"] for table in tables}
+            if missing:
+                _reject("semantic_source_selection_unmatched", "Select exact worksheet names belonging to this original.", [],
+                        source_id=identifier, unmatched_sheets=sorted(missing), available_tables=tables)
+            sheet_tables = {table["table_id"] for table in tables if table["sheet"] in names}
+            if references is not None and wanted - sheet_tables:
+                _reject("semantic_source_selection_unmatched", "A selected block is outside the declared worksheet scope.", [],
+                        source_id=identifier, available_tables=tables)
+            if references is None:
+                wanted = sheet_tables
         result[identifier] = {"source_id": identifier, "path": str(path),
                               "sha256": catalog["file_sha256"] if catalog is not None else file_sha256(actual),
                               "tables": [{**table, "observed": table["table_id"] in wanted} for table in tables],
@@ -82,6 +95,8 @@ def select_source_blocks(sources: list[dict[str, Any]], selection: dict[str, Any
                         "point_count": count, "order": block["order"]}
                 if candidate.get("sheet") is not None:
                     fact["sheet"] = candidate["sheet"]
+                if len(candidate["blocks"]) == 1 and "shared_response_stripe" in candidate:
+                    fact["shared_response_stripe"] = deepcopy(candidate["shared_response_stripe"])
                 for name in ("test_name", "test_row", "result", "result_row", "sample", "label", "source_interval", "dma_temperature_measurement"):
                     if name in block:
                         fact[name] = deepcopy(block[name])

@@ -156,6 +156,17 @@ def test_worksheet_selection_repair_discloses_qualified_originals(tmp_path):
     plan = prepare_plan([source], {**value, "selection": {"blocks": [ref]}})
     assert plan["selection"]["selected"] == [ref]
     assert plan["selection"]["observation_scope"][0]["observed_sheets"] == ["Heating"]
+    worksheet = [{"source_id": "source:0", "sheet": "Heating"}]
+    direct = prepare_plan([source], {**value, "selection": {"worksheets": worksheet}})
+    assert direct["selection"]["selected"] == [ref]
+    assert direct["selection"]["observation_scope"][0]["observed_sheets"] == ["Heating"]
+    with pytest.raises(TaskControlError, match="outside"):
+        prepare_plan([source], {**value, "selection": {
+            "worksheets": worksheet, "blocks": [reference("block:0")]}})
+    with pytest.raises(TaskControlError, match="exact worksheet"):
+        prepare_plan([source], {**value, "selection": {
+            "worksheets": [{"source_id": "source:0", "sheet": "heating"}]}})
+
 
 
 def test_qualified_blocks_are_scoped_to_attachment_and_preserve_source_id(tmp_path):
