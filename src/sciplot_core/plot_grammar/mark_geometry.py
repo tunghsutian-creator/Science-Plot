@@ -37,6 +37,19 @@ def _runs(rows: Any) -> Iterator[list[Any]]:
         yield run
 
 
+def measured_pair_runs(data: dict[str, list[Any]]) -> Iterator[tuple[int, int, int, float, float]]:
+    """Run identity, offset and original paired index; gaps never compress row identity."""
+    run, offset = 0, 0
+    for index, (x, y) in enumerate(zip(data["x"], data["y"], strict=True)):
+        if x is None or y is None:
+            if offset:
+                run += 1
+                offset = 0
+            continue
+        yield run, offset, index, x, y
+        offset += 1
+
+
 def fraction(value: float, scale: dict[str, Any]) -> float:
     """Project through the actual axis, including right-axis ranges and reversal."""
     low, high = scale["domain"]
@@ -121,11 +134,14 @@ def mark_data_geometry(data: dict[str, list[Any]], mark: dict[str, Any], *,
         if display is not None:
             x, y = display["x"], display["y"]
         result.extend(Geometry("path", tuple(run), mark.get("id")) for run in _runs(zip(x, y, strict=True)) if len(run) >= 2)
+    elif kind == "point":
+        # Only presentation can select a painted subset; every paired mark is
+        # still part of the measured plot extent and keeps its finite-run offset.
+        result.extend(Geometry("point", ((x, y),), mark.get("id"),offset)
+                      for _,offset,_,x,y in measured_pair_runs(data))
     else:
-        run_index = 0
         for index, (x, y) in enumerate(zip(data["x"], data["y"], strict=True)):
             if x is None or y is None:
-                run_index = 0
                 continue
             if kind == "bar":
                 half, baseline = mark["width_data"] / 2, mark["baseline"]
@@ -136,10 +152,6 @@ def mark_data_geometry(data: dict[str, list[Any]], mark: dict[str, Any], *,
                     result.append(Geometry("path", ((x, low), (x, high)), mark.get("id")))
             elif kind == "rule":
                 result.append(Geometry(mark["orientation"], ((x, y),)))
-            elif kind == "point":
-                # Every paired point still contributes to scientific extent.
-                result.append(Geometry("point", ((x, y),), mark.get("id"), run_index))
-                run_index += 1
             else:  # text anchors
                 result.append(Geometry("point", ((x, y),)))
     return result
