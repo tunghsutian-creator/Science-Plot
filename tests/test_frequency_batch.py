@@ -128,6 +128,21 @@ def test_frequency_batch_retest_and_independent_new_batch(tmp_path, capsys):
         assert archive.read_bytes() == oldbytes
     _instrument(retest, ["E2"], changed=True, unit="kPa")
     planned = run(base)
+    from sciplot_core.project_lifecycle.batch_data import prepare_batch_data
+    from sciplot_core.project_lifecycle.project_file_summary import project_file_figure
+
+    captured = folder / "staged-retest.csv"
+    captured.write_bytes(retest.read_bytes())
+    _instrument(retest, ["E3"], changed=True, unit="kPa")
+    with project_file_figure(archive, plot, exact_plot_id=True) as (session, owner, document):
+        joined = prepare_batch_data(archive, base, session=session, owner=owner, document=document,
+                                    sealed_path=captured, sealed_sha256=sha256(captured.read_bytes()).hexdigest())
+    assert joined.impact == planned["impact"]
+    assert joined.source_sha256 == planned["apply_request"]["source_sha256"]
+    assert any(source["path"] == str(retest) and source["sha256"] == joined.source_sha256
+               for source in joined.managed_request["data_binding"]["data_sources"])
+    assert archive.read_bytes() == oldbytes
+    retest.write_bytes(captured.read_bytes())
     impact = planned["impact"]
     assert impact["referencing_pages"] == [{"page_id": "main", "name": "main", "panels": ["p1"]}]
     assert impact["unchanged_layers"] == ["layer:response:1"]

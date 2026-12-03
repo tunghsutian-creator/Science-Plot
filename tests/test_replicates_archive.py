@@ -101,6 +101,20 @@ def test_correction_and_independent_batch_rebind_columns_and_scope(tmp_path):
     wire["source"]=str(root)+"/scratch/../"+source.name
     before=project.read_bytes()
     planned=batch(root,project,wire)
+    from hashlib import sha256
+    from sciplot_core.project_lifecycle.batch_data import prepare_batch_data
+
+    captured = root / "sealed-repeats.csv"
+    captured.write_bytes(source.read_bytes())
+    source.write_text("Not the claimed retest,Neither a sample nor a modulus\n")
+    with project_file_figure(project, mech["plot_id"], exact_plot_id=True) as (session, owner, document):
+        joined = prepare_batch_data(project, {**wire, "source": str(source)}, session=session, owner=owner,
+                                    document=document, sealed_path=captured,
+                                    sealed_sha256=sha256(captured.read_bytes()).hexdigest())
+    assert joined.impact == planned["impact"]
+    assert joined.source_sha256 == planned["apply_request"]["source_sha256"]
+    assert project.read_bytes() == before
+    source.write_bytes(captured.read_bytes())
     assert planned["impact"]["referencing_pages"]==[{"page_id":"paper","name":"paper","panels":["panel1"]}]
     assert planned["impact"]["role_columns"]=={"sample":1,"value":0}
     rebound=next(group for group in planned["impact"]["source_groups_rebound"] if group["sample"]=="1")

@@ -36,6 +36,7 @@ def prepare_batch_data(path: Path, request: dict[str, Any], *, session: Any, own
     with table_read_session(), owner.backend_scope(session.opened_generation):
         sealed = (owner._source.get().declaration_scope([{
             "path": request["source"], "actual": str(sealed_path), "sha256": sealed_sha256, "captured": None,
+            **({"source_id": "raw:measurements"} if rule == "categorical_replicates" else {}),
         }]) if sealed_path is not None else nullcontext())
         with sealed:
             attached = (session, owner, document)

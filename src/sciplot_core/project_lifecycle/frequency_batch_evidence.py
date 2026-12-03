@@ -114,8 +114,8 @@ def frequency_curves(
             )
             continue
         stages = semantic["stages"].get(output, [])
-        interval = stages[0].get("source_interval", {}) if len(stages) == 1 else {}
-        if not interval.get("sample") or not interval.get("result"):
+        interval = stages[0].get("source_interval", {}) if len(stages) == 1 else None
+        if not interval or not interval.get("sample") or not interval.get("result"):
             reject_mapping(
                 "The saved selection needs a literal instrument sample and result; a filename is not sample evidence."
             )

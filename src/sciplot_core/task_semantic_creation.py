@@ -78,7 +78,7 @@ def prepare_plan(paths: list[Path], intent: dict[str, Any]) -> dict[str, Any]:
     return prepare(paths, intent)
 
 
-def build_managed_request(state: dict[str, Any]) -> dict[str, Any]:
+def build_managed_request(state: dict[str, Any], *, read_path: Path | None = None) -> dict[str, Any]:
     from sciplot_core.task_semantic_figure import build_request
     from sciplot_core.task_semantic_plan import selected_table_plan
 
@@ -94,7 +94,7 @@ def build_managed_request(state: dict[str, Any]) -> dict[str, Any]:
         state["semantic_plan"] = plan
     if plan["decisions"]:
         raise TaskControlError("semantic_plan_choice_required", "Confirm this same task's current original-source plan before compilation; no scientific choice was inferred.")
-    return build_request(state)
+    return build_request(state, read_path=read_path)
 
 
 def execute_managed(state: dict[str, Any], request: dict[str, Any]) -> dict[str, Any]:

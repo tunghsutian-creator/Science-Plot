@@ -240,14 +240,17 @@ def run_frequency_batch(path: Path, request: dict[str, Any], *,
                 "semantic_plan": prepare_plan([source], intent, read_path=sealed_path),
                 "intent_revision": 1,
                 "task_dir": str(path),
-            }
+            }, read_path=sealed_path
         )
         incoming_data = incoming["data_binding"]
-        new_curves = frequency_curves(incoming_data)
         new_sha = file_sha256(sealed_path or source)
         if any(s["sha256"] != new_sha for s in incoming_data["data_sources"]):
             reject_mapping("The incoming table changed while its intervals were read. Plan again.")
-        matched, change = compare_intervals(desired, old_curves, new_curves, incoming_data, datasets)
+        with (owner._source.get().declaration_scope([
+            {**item, "actual": str(sealed_path), "captured": None} for item in incoming_data["data_sources"]
+        ]) if sealed_path is not None else nullcontext()):
+            new_curves = frequency_curves(incoming_data)
+            matched, change = compare_intervals(desired, old_curves, new_curves, incoming_data, datasets)
         if not separate and any(
             item.source["path"] == str(source) and item.source["sha256"] != new_sha
             for key, item in old_curves.items()
