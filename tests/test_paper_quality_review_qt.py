@@ -35,3 +35,17 @@ def test_native_blocker_shows_exact_layout_and_density_without_approval(tmp_path
         key: ticket[key] for key in ("paper_dir", "quality_id")}}
     assert {button.text() for button in native.findChildren(QtWidgets.QPushButton)} == {"Close", "复制修复后重审的凭证"}
     native.close()
+
+
+def test_existing_daily_paper_tool_advertises_exact_quality_repair_without_new_tool():
+    from sciplot_core.mcp_server.server import Adapter
+
+    exposed = Adapter(profile="daily").tools
+    start = exposed["sciplot_paper_start"].input_schema["properties"]["request"]
+    options = start["properties"]
+    assert options["quality_review"] == {"const": True}
+    assert options["minimum_raster_ppi"] == {"type": "number", "exclusiveMinimum": 0}
+    resume = options["quality_resume"]
+    assert resume["additionalProperties"] is False and set(resume["required"]) == {"paper_dir", "quality_id"}
+    assert "not approvable" in start["description"]
+    assert not any(name.startswith("sciplot_paper_quality_") for name in exposed)
