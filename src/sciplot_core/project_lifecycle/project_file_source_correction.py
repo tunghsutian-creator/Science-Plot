@@ -20,6 +20,10 @@ from sciplot_core.project_commands import PreparedMutation
 from sciplot_core.project_store.runtime import project_runtime
 
 from .attachment_admission import scientific_sources
+from .attachment_index import read_index
+from .attachment_sources import registered_source_version
+from .batch_data import prepare_batch_data
+from .project_file_checkpoint_inputs import checkpoint_schema, checkpoint_sources, normalized_checkpoint_request
 from .context import digest, repository_scope
 from .contracts import RevisionToken
 from .errors import EngineError
@@ -30,13 +34,13 @@ from .project_file_correction_inputs import (
     verify_replacement_source,
 )
 from .project_file_correction_review import (
-    publish_correction, replay_correction, stage_correction_review, use_correction_review,
+    CheckpointMembers, checkpoint_replay, publish_correction, replay_correction, stage_correction_review, use_correction_review,
 )
 from .project_file_series_replacement import same_layout_source_change
 from .project_file_sources import archived_source
-from .project_file_source_usage import project_source_usage
+from .project_file_source_usage import _page_figure_bindings, project_source_usage
 from .project_file_source_delta import workbook_delta
-from .project_file_summary import project_file_read_session
+from .project_file_summary import project_file_read_session, saved_project_file_figure
 from .repository_router import ComposedProjectRepository
 
 
@@ -54,7 +58,7 @@ def correction_schema() -> dict[str, Any]:
     selection["allOf"] = [{"if": {"properties": {"mode": {"const": "apply"}}},
                           "then": {"required": ["plan_id", "replacement_sha256"]},
                           "else": {"not": {"anyOf": [{"required": ["plan_id"]}, {"required": ["replacement_sha256"]}]}}}]
-    return {"oneOf": [selection, closed({"mode": {"enum": ["review_preview", "approve", "lookup", "cancel"]},
+    return {"oneOf": [selection, checkpoint_schema(), closed({"mode": {"enum": ["review_preview", "approve", "lookup", "cancel"]},
                                        "expected_project_id": IDENTIFIER, "review_id": DIGEST})]}
 
 
@@ -242,6 +246,96 @@ def _patches(session: ProjectFileSession, literal: Path, old: Path, selected: di
 
 
 
+
+def _checkpoint(session: ProjectFileSession, request: dict[str, Any], repository: Any, capabilities: Any,
+                **execute: Any) -> dict[str, Any]:
+    from sciplot_core.panel_assembly.document import archive_figure_binding
+
+    request = normalized_checkpoint_request(request)
+    if session.project_id != request["expected_project_id"]:
+        raise EngineError("project_file_identity_conflict", "Open the same project chosen for this experiment checkpoint.")
+    if saved := checkpoint_replay(session, request):
+        return saved
+    if session.opened_generation != request["expected_generation"]:
+        raise EngineError("project_file_generation_conflict", "Review the checkpoint against the current archive.",
+                          current_generation=session.opened_generation)
+    operations = request["operations"]
+    changes, pages, uses, source_changes = [], {}, [], []
+    members = CheckpointMembers()
+    modified_heads = {}
+    key = "archive-checkpoint:" + digest(request)
+    snapshot = session.store.snapshot()
+    occupied = {entry["figure_id"] for entry in read_index(session.store, snapshot)["attachments"].values()}
+
+    def mark(before):
+        plot_id = before["plot_id"]
+        if plot_id in modified_heads:
+            raise EngineError("checkpoint_duplicate_target", "Review one scientific edit per existing figure.", plot_id=plot_id)
+        modified_heads[plot_id] = before
+
+    with checkpoint_sources(session, operations) as captured:
+        for op, source in zip(operations, captured, strict=True):
+            kind = op["kind"]
+            summary: dict[str, Any] = {"action": kind, "replacement_path": str(source.literal),
+                                       "replacement_sha256": source.sha256, "prior_sha256s": [], "plot_ids": []}
+            if kind == "workbook_correction":
+                old = op["shared_source"]
+                with archived_source(session, old["source_id"], old["sha256"]) as (literal, original):
+                    with session.store._validation_window():
+                        patches, bindings, impact = _patches(session, literal, original, old, source, key)
+                for owner, before, patch, usage in patches:
+                    mark(before)
+                    uses.append({**usage, "action": kind})
+                    changes.append((owner, before, patch, usage))
+                    summary["plot_ids"].append(before["plot_id"])
+                summary.update(prior_sha256s=[old["sha256"]], **impact)
+                for page in bindings:
+                    pages[page["page_id"], page["panel_id"]] = page
+            else:
+                owner, before = saved_project_file_figure(session, op["plot_id"], exact_plot_id=True)
+                new_run = kind == "new_runs"
+                if new_run:
+                    figure_id = op["figure_id"]
+                    if figure_id in occupied or figure_id in members.additions:
+                        raise EngineError("project_file_group_figure_conflict", "Choose an unused ID for this new run.",
+                                          figure_id=figure_id)
+                    if registered_source_version(snapshot, str(source.literal), source.sha256):
+                        raise EngineError("checkpoint_new_source_already_saved", "Choose an uncaptured original for the new run.",
+                                          figure_id=figure_id)
+                else:
+                    mark(before)
+                wire = {k: v for k, v in op.items() if k not in {"kind", "figure_id"}}
+                wire.update(mode="plan", operation="new_batch" if new_run else "correct_batch",
+                            expected_generation=session.opened_generation)
+                prepared = prepare_batch_data(session.path, wire, session=session, owner=owner, document=before,
+                                              sealed_path=source.read_path, sealed_sha256=source.sha256)
+                item = {"action": kind, "rule_id": before["scientific"]["provenance"]["managed"]["rule_id"],
+                        "changed_columns": [], "impact": prepared.impact}
+                if new_run:
+                    members.additions[figure_id] = prepared.managed_request
+                    members.addition_uses[figure_id] = {**item, "figure_id": figure_id}
+                    summary["figure_id"] = figure_id
+                else:
+                    members.retests.append((owner, before, prepared.managed_request))
+                    uses.append({**item, "plot_id": before["plot_id"], "revision_token": RevisionToken.of(before).to_payload()})
+                    summary["plot_ids"] = [before["plot_id"]]
+                    summary["prior_sha256s"] = sorted({row["sha256"] for row in before["scientific"]["data_sources"]})
+            source_changes.append(summary)
+        for page_id, name, panel_id, binding in _page_figure_bindings(session):
+            if (before := modified_heads.get(binding["plot_id"])) is None:
+                continue
+            current = archive_figure_binding(session.project_id, before) == binding
+            pages[page_id, panel_id] = {"page_id": page_id, "page_name": name, "panel_id": panel_id,
+                                       "binding": binding, "impact": "changed",
+                                       "status": "current" if current else "historical"}
+        common = {"kind": "sciplot_project_file_experiment_checkpoint", "version": 1,
+                  "project_id": session.project_id, "project_file": str(session.path), "uses": uses,
+                  "source_changes": source_changes, "page_bindings": list(pages.values())}
+        return stage_correction_review(session, request, common, changes, tuple(captured), repository, capabilities,
+                                       checkpoint=members, **execute)
+
+
+
 def correct_shared_source(path: Path, request: dict[str, Any], *, repository: ProjectRepository,
                           capabilities: dict[str, Any] | None, backend: PlotBackend,
                           decide: Callable[[Path, dict[str, Any]], dict[str, Any]],
@@ -250,6 +344,10 @@ def correct_shared_source(path: Path, request: dict[str, Any], *, repository: Pr
         raise EngineError("project_file_shared_source_unsupported", "Use the composed archive plot service.")
     if "review_id" in request:
         return use_correction_review(path, request)
+    if "operations" in request:
+        with project_file_read_session(path) as session:
+            return _checkpoint(session, request, repository, capabilities, backend=backend, decide=decide,
+                               apply_private=apply_private)
     request = normalized_correction_request(request)
     reviewing = request["mode"] == "review"
     applying = request["mode"] == "apply"

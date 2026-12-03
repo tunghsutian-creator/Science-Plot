@@ -242,7 +242,7 @@ def add_project_file_series(path: Path, request: dict[str, Any], *, repository: 
                             decide: Callable[[Path, dict[str, Any]], dict[str, Any]], replace: bool = False) -> dict[str, Any]:
     """Plan against exact source bytes, then save the audited scientific delta."""
     validate_wire(request, project_file_series_schema(replace=replace), code="project_file_series_invalid_request")
-    if replace and ("shared_source" in request or "review_id" in request):
+    if replace and ("shared_source" in request or "review_id" in request or "operations" in request):
         from .project_file_source_correction import correct_shared_source
 
         return correct_shared_source(path, request, repository=repository, capabilities=capabilities,
