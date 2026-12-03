@@ -29,6 +29,9 @@ def _repeat_facts(protocol: dict[str, Any], comparisons: dict[str, Any],
         if check is None:
             sections.append(heading + "\n独立出图，未提交成对数值证据。")
             continue
+        if check["status"] == "repeated":
+            sections.append(heading + "\n同一测量规则已用于独立复测；此类图不做数值配对。")
+            continue
         if check["status"] != "comparable":
             reason = check.get("reason")
             message = ("已明确选为独立展示。" if reason == "requested_separate" else
@@ -64,7 +67,8 @@ def run_group_review(group: Path, ticket: dict[str, Any], parent: QtWidgets.QWid
     pages = sum(row["kind"] == "page" for row in rows)
     originals = ticket["disclosures"]["complete_originals"]
     destination = ticket["project_file"]
-    ready = "全部核对。只保存一个可编辑的项目版本；不发布论文文件。"
+    ready = ("全部核对。独立复测与配对图一起保存；参照不变，不发布论文文件。" if protocol else
+             "全部核对。只保存一个可编辑的项目版本；不发布论文文件。")
     previews = {row["plot_id"]: (None, _pdf_picture(row["path"], row["sha256"])) for row in rows}
     labels = {row["plot_id"]: row["label"] for row in rows}
     comparisons = {row["item_id"]: row for row in ticket["result"].get("comparisons", ())} if protocol else {}
