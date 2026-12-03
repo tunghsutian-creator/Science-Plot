@@ -55,6 +55,7 @@ def prepare_portfolio_study(root, samples, capsys):
     old_exhibit = cli("plot","open",archive,"--figure",ids["RunsB"],"--direct")["revision_token"]
     a_version = cli("project","catalog",archive)["generation"]
     old_exhibit_files = cli("plot","export",archive,"--plot-id",ids["RunsB"],"--revision",1,
+                            "--project-id",pid,"--revision-token",wire(old_exhibit),
                             "--output-dir",root/"actual-prior-figure","--direct","--tiff","--source-data")
 
     second_book = root/"second-corrected.xlsx"
@@ -90,6 +91,7 @@ def prepare_portfolio_study(root, samples, capsys):
     newer_si = capture_page("si","actual-current-si")
     new_exhibit = cli("plot","open",archive,"--figure",ids["RunsB"],"--direct")["revision_token"]
     new_exhibit_files = cli("plot","export",archive,"--plot-id",ids["RunsB"],"--revision",2,
+                            "--project-id",pid,"--revision-token",wire(new_exhibit),
                             "--output-dir",root/"actual-current-figure","--direct","--tiff","--source-data")
     assert old_exhibit["plot_id"] == new_exhibit["plot_id"] and old_exhibit != new_exhibit
     assert old_main["observed"][1][0] != newer_main["observed"][1][0]
