@@ -30,7 +30,7 @@ def test_portable_mixed_categorical_cohort_is_one_replayable_commit(tmp_path, ca
     point = wb.active
     point.title = "Readings"
     bar = wb.create_sheet("Replicates")
-    for sheet, count in [(point, 1), (bar, 3)]:
+    for sheet, count in [(point, 1), (bar, 400)]:
         sheet.append(["Sample", "Condition", "Strength (MPa)"])
         for i, category in enumerate(("P", "Q")):
             for j, cond in enumerate(("Dry", "Wet")):
@@ -49,6 +49,10 @@ def test_portable_mixed_categorical_cohort_is_one_replayable_commit(tmp_path, ca
                         "header_rows": [0], "data_start_row": 1, "data_end_row": sheet.max_row}}}
         saved.append(cli("task", "start", "--request", write(wire), "--task-dir", tmp_path / sheet.title,
                          "--full")["result"])
+    from sciplot_core.plot_engine.content_store import REFERENCE_KIND
+    from sciplot_core.project_lifecycle.project_file_summary import project_file_figure
+    with project_file_figure(archive, saved[-1]["plot_id"], logical=True) as (_, _, document):
+        assert document["scientific"]["provenance"]["replicate_evidence"]["kind"] == REFERENCE_KIND
     path.unlink()
     archive = archive.rename(tmp_path / "Moved project.sciplot")
     initial = archive.read_bytes()

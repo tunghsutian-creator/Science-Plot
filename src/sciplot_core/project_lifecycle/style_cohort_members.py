@@ -69,7 +69,7 @@ def _prepare_member(owner: AttachedProjectRepository, before: dict[str, Any], bi
         visible_changes = []
         patch = None
         if edits:
-            patch, typed = compile_intent(before, intent, reviewed_categorical=recipe is None)
+            patch, typed = compile_intent(before, intent, reviewed_categorical=recipe is None, categorical_root=root)
             if typed["status"] == "no_change":
                 edits = intent["edits"] = []
                 patch = None
