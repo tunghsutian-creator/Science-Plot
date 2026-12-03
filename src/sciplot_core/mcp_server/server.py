@@ -248,17 +248,25 @@ class Adapter:
         portfolio = name in {"sciplot_paper_start", "sciplot_paper_inspect"}
         transfer = name in {"sciplot_project_file_transfer_review", "sciplot_project_file_transfer_inspect"}
         if (portfolio or transfer or intake) and payload.get("status") == "needs_review":
-            pdfs = ([(position, item["label"], record) for position, item in enumerate(payload["items"], start=1)
+            pdfs = ([(position, item["label"], record, item) for position, item in enumerate(payload["items"], start=1)
                      for record in item["exports"] if record["format"] == "pdf"] if portfolio else
-                    [(position, record["label"], record) for position, record in enumerate(payload["previews"], start=1)])
-            for position, label, record in pdfs:
+                    [(position, record["label"], record, None) for position, record in enumerate(payload["previews"], start=1)])
+            for position, label, record, portfolio_item in pdfs:
                 evidence = [("after", record["path"], record["sha256"])]
                 if "before_path" in record:
                     evidence.insert(0, ("before", record["before_path"], record["before_sha256"]))
                 for scope, path, digest in evidence:
                     try:
                         proof = self.resources.add_preview(Path(path), expected_sha256=digest, mime_type="application/pdf")
+                        item_facts = ({key: portfolio_item[key] for key in ("policy", "artifact_origin", "history_role")
+                                       if key in portfolio_item} if portfolio_item is not None else {})
+                        if portfolio_item is not None:
+                            if portfolio_item["kind"] == "page":
+                                item_facts["page_id"] = portfolio_item["expected_page"]["page_id"]
+                            else:
+                                item_facts["plot_id"] = portfolio_item["plot_id"]
                         group_resources.append({"position": position, "label": label, "uri": proof.uri, "sha256": digest,
+                                                **item_facts,
                                                 **({key: record[key] for key in ("kind", "role", "item_id") if key in record}
                                                    if intake else {}),
                                                 **({"scope": scope} if "before_path" in record else {})})

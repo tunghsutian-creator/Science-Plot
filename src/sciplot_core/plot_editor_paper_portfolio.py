@@ -14,15 +14,13 @@ class PortfolioReview(QtWidgets.QDialog):
 
     handoff = 0x54
 
-    def __init__(self, parent: QtWidgets.QWidget, ticket: dict[str, Any], selection: list[dict[str, Any]]) -> None:
+    def __init__(self, parent: QtWidgets.QWidget, ticket: dict[str, Any], selection: list[dict[str, Any]],
+                 *, reuse_issue: dict[str, Any] | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("核对印刷交付集")
         self.resize(850, 680)
         receipts = ticket["items"]
-        if [(item["label"], item["policy"], item.get("history_role")) for item in receipts] != [
-            (item["label"], item["policy"], item.get("history_role")) for item in selection
-        ]:
-            raise ValueError("实际审核的图序或版本策略与所选不一致，未交付。")
+        _require_exact_portfolio(receipts, selection, reuse_issue)
         self.ticket, self.selection = ticket, selection
         self.pictures: dict[int, Any] = {}
         self.result_receipt: dict[str, Any] | None = None
@@ -30,11 +28,11 @@ class PortfolioReview(QtWidgets.QDialog):
         layout = QtWidgets.QVBoxLayout(self)
         self.items = QtWidgets.QComboBox()
         self.items.setAccessibleName("核对稿件交付项")
-        for i, item in enumerate(selection):
-            state = "当前" if item["policy"] == "current" else "指定版本"
-            if item.get("history_role") == "superseded":
-                state = "已被替代的历史证据"
-            self.items.addItem(f"{i + 1}. {item['label']} · {state}")
+        for i, item in enumerate(receipts):
+            identity, revision = _item_identity(item)
+            origin = item.get("artifact_origin", {})
+            adopted = " · 沿用已发布文件" if origin.get("kind") == "prior_issue" else ""
+            self.items.addItem(f"{i + 1}. {item['label']} · {identity} r{revision} · {_item_policy(item)}{adopted}")
         layout.addWidget(self.items)
         self.fact = QtWidgets.QLabel()
         self.fact.setTextFormat(QtCore.Qt.TextFormat.PlainText)
@@ -103,13 +101,53 @@ class PortfolioReview(QtWidgets.QDialog):
         self.accept()
 
 
+def _item_identity(item: dict[str, Any]) -> tuple[str, int]:
+    if item["kind"] == "page":
+        token = item["expected_page"]
+        return token["page_id"], token["revision"]
+    token = item["expected_revision"]
+    return token["plot_id"], token["revision"]
+
+
+def _item_policy(item: dict[str, Any]) -> str:
+    if item.get("history_role") == "superseded":
+        return "已被替代的历史证据"
+    return "当前" if item["policy"] == "current" else "指定版本"
+
+
+def _origin_text(item: dict[str, Any]) -> str:
+    origin = item.get("artifact_origin", {})
+    if origin.get("kind") == "prior_issue":
+        return (f"沿用已发布文件（未重绘） · 旧版面 {origin['page_id']} · 旧交付项 {origin['prior_label']}"
+                f"\n原审核编号：{origin['review_id']}")
+    if origin.get("kind") == "native":
+        return "本次原生绘制"
+    return "原生审核证明"
+
+
+def _require_exact_portfolio(receipts: list[dict[str, Any]], selection: list[dict[str, Any]],
+                             reuse_issue: dict[str, Any] | None) -> None:
+    if len(receipts) != len(selection):
+        raise ValueError("实际审核的交付项数量与所选不一致，未交付。")
+    for actual, chosen in zip(receipts, selection, strict=True):
+        fields = ("label", "kind", "policy", "formats", "history_role", "expected_page", "expected_revision")
+        if any(actual.get(field) != chosen.get(field) for field in fields):
+            raise ValueError("实际审核的图序、标识或版本策略与所选不一致，未交付。")
+        origin = actual.get("artifact_origin", {})
+        if reuse := chosen.get("reuse_from"):
+            if reuse_issue is None or origin != {"kind": "prior_issue", "review_id": reuse_issue["review_id"], **reuse}:
+                raise ValueError("实际沿用的旧交付凭证与所选不一致，未交付。")
+        elif origin.get("kind") == "prior_issue":
+            raise ValueError("未明确选择沿用旧交付文件，未交付。")
+
+
 def review_portfolio(parent: QtWidgets.QWidget, archive: Path, project_id: str, draft_path: Path) -> str:
     from sciplot_core.task_papers import cancel_paper, start_paper
 
     draft = json.loads(draft_path.read_text(encoding="utf-8"))
     required = {"title", "items", "out", "paper_dir"}
-    if not isinstance(draft, dict) or not required <= draft.keys() or draft.keys() - required - {"recovery_key"}:
-        raise ValueError("清单填写 title、items、out 和 paper_dir，可注明 recovery_key；项目由当前窗口确定。")
+    if not isinstance(draft, dict) or not required <= draft.keys() or draft.keys() - required - {"recovery_key", "reuse_issue"}:
+        raise ValueError("清单填写 title、items、out 和 paper_dir，可注明恢复记录或明确沿用已发布稿件；项目由当前窗口确定。")
     root = draft_path.parent / Path(draft.pop("paper_dir")).expanduser()
     request = {"version": 1, "mode": "review", **draft, "project_file": str(archive), "expected_project_id": project_id}
     ticket = start_paper(request, paper_dir=root, base_dir=draft_path.parent)
@@ -118,7 +156,7 @@ def review_portfolio(parent: QtWidgets.QWidget, archive: Path, project_id: str, 
     dialog = None
     command = {"paper": ticket["paper_dir"], "review_id": ticket["review_id"], "project_file": str(archive)}
     try:
-        dialog = PortfolioReview(parent, ticket, request["items"])
+        dialog = PortfolioReview(parent, ticket, request["items"], reuse_issue=request.get("reuse_issue"))
         if dialog.exec() == dialog.handoff or dialog.uncertain:
             return "保留原审核。用 Daily paper_inspect 查询或用 paper_approve 完成核对后的交付：\n" + json.dumps(
                 command, ensure_ascii=False)

@@ -119,3 +119,24 @@ def test_portfolio_qt_daily_restarted_cli_preserves_exact_archive(tmp_path, samp
                       "daily_review_restart_and_adopt_seconds": adopted-native_confirmed,
                       "fresh_cli_lookup_and_replay_seconds": monotonic()-adopted}))
     assert {p.relative_to(out): sha256(p.read_bytes()).hexdigest() for p in out.rglob("*") if p.is_file()} == inventory
+
+
+def test_portfolio_rejects_wrong_prior_identity_under_same_visible_caption():
+    from sciplot_core.plot_editor_paper_portfolio import _origin_text, _require_exact_portfolio
+
+    page = {"project_id": "paper", "page_id": "ms-si", "revision": 2, "generation": "kept",
+            "member_sha256": "0" * 64}
+    selected = {"kind": "page", "policy": "current", "label": "Response",
+                "expected_page": page, "formats": ["pdf", "tiff_300", "source_data"],
+                "reuse_from": {"page_id": "ms-si", "prior_label": "ResponseSI"}}
+    previous = {"paper_dir": "/synthetic/issue", "review_id": "b" * 64}
+    adopted = {**selected, "artifact_origin": {"kind": "prior_issue", "review_id": previous["review_id"],
+                                              **selected["reuse_from"]}}
+    _require_exact_portfolio([adopted], [selected], previous)
+    assert "未重绘" in _origin_text(adopted) and "ms-si" in _origin_text(adopted)
+    wrong_page = {**adopted, "expected_page": {**page, "page_id": "ms-main"}}
+    wrong_issue = {**adopted, "artifact_origin": {**adopted["artifact_origin"], "review_id": "a" * 64}}
+    with pytest.raises(ValueError, match="图序、标识"):
+        _require_exact_portfolio([wrong_page], [selected], previous)
+    with pytest.raises(ValueError, match="旧交付凭证"):
+        _require_exact_portfolio([wrong_issue], [selected], previous)
