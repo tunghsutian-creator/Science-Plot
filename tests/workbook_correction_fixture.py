@@ -21,21 +21,21 @@ def write_workbook(path, samples=2, *, corrected=False):
                 ("Temperature (K)", f"DMA {i:02} Storage Modulus (kPa)")])
     ir = book.create_sheet("IR")
     for pair in (("Wavenumber", "Transmittance"), ("cm^-1", "%")):
-        ir.append(list(pair) * samples)
-    ir.append([f"E{i:02}" for i in range(samples) for _ in range(2)])
-    n = 17 if samples == 2 else 131
+        ir.append(list(pair) * 2)
+    ir.append([f"E{i:02}" for i in range(2) for _ in range(2)])
+    n = 17 if samples == 2 else 221
     for j in range(n):
         dma.append([v for i in range(samples) for v in
                     (273.15 + (j if j < 5 else j-1),
                      None if i == 0 and j == 4 else 0 if j == 0 else -3 if j == 1 else 500/(j+1)+i)])
-        ir.append([v for i in range(samples) for v in
+        ir.append([v for i in range(2) for v in
                    ((None, None) if i == 0 and j == n//2 else
-                    (400 + j*3000/(n-1) + i*.25, 65+i+15*abs(j/n-.48)-(j%7)))])
+                    (400 + j*3000/(n-1) + i*.25, 80-i+(j%13)/20))])
     witness = book.create_sheet("Witness")
     witness.append(["Not plotted", 1])
     if corrected:
         for sheet, address, value in [(runs,"B3",23),(runs,"C3",31),(repeat,"B2",20),
-                                      (dma,"B4",900),(ir,"B5",54),(witness,"B1",2)]:
+                                      (dma,"B4",900),(ir,"B5",78.5),(witness,"B1",2)]:
             sheet[address] = value
     book.save(path)
     return path

@@ -72,7 +72,7 @@ def make_archive(root, samples, capsys):
     def cli(*args, code=0):
         status = main([*map(str, args), "--json"])
         output = capsys.readouterr()
-        assert status == code, output
+        assert status == code, (args, output.out, output.err)
         return json.loads(output.out)
 
     catalog = cli("project", "sources", archive)
@@ -94,7 +94,7 @@ def make_archive(root, samples, capsys):
         catalog = cli("project", "sources", archive)
         path.write_text(json.dumps({**selection,"sheet":key,**({"rule_id":rule} if key=="DMA" else {})}))
         blocks = cli("project","sources",archive,"--query",path)["blocks"]
-        assert len(blocks) == samples, blocks
+        assert len(blocks) == (samples if key=="DMA" else 2), blocks
         selected = [{ "block_id":b["block_id"], "table_id":b["candidate_id"]} |
                     {"x_column_index":2*i,"y_column_index":2*i+1} for i,b in enumerate(blocks)]
         options = {"expected_generation":catalog["generation"],"capabilities":COMPATIBILITY_CAPABILITIES}
