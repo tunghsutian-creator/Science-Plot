@@ -6,6 +6,7 @@ from hashlib import sha256
 from pathlib import Path
 
 from sciplot_core.panel_assembly.archive_selection import PageFigureReader
+from sciplot_core.plot_document.bound_heatmap import BOUND_HEATMAP_RULE
 from sciplot_core.project_store.io import STORE
 from sciplot_core.project_commands import PreparedMutation, PreparedSource
 
@@ -55,7 +56,7 @@ def _copy_ir(origin, destination, relative):
     return sha256(data).hexdigest(),len(data)
 
 
-def _observed_view(session, there, prepared_store, figures):
+def _observed_view(session, there, prepared_store, figures, policy):
     # Reuse exact compiled native evidence in the disposable canonical Store.
     # The derived IR members are outside its logical active-file index.
     members = dict(session._manifest.members)
@@ -63,9 +64,12 @@ def _observed_view(session, there, prepared_store, figures):
     observed = ProjectFileSession(session.path,session.store,manifest,session._version)
     reader = PageFigureReader(observed,authenticate_native=False)
     for figure in figures:
+        if policy[figure["figure_id"]]["comparison"] != "match":
+            continue
         head = reader.selected_figure(_token(figure),"current").envelope
-        relative = Path(head["binding"]["ir_path"]).relative_to(session.store.root / STORE)
-        members["store/"+relative.as_posix()] = _copy_ir(prepared_store,session.store,relative)
+        if head["document"]["scientific"]["provenance"]["managed"]["rule_id"] == BOUND_HEATMAP_RULE:
+            relative = Path(head["binding"]["ir_path"]).relative_to(session.store.root / STORE)
+            members["store/"+relative.as_posix()] = _copy_ir(prepared_store,session.store,relative)
     return observed,reader
 
 
@@ -103,7 +107,7 @@ def prepare_protocol_comparison(target: Path, prepared_store, baseline, key, ori
         reference = resolve_reference_protocol(work,protocol)
         _admit(work.store,initial,key+":observed-proof",original,candidate_id="prospective")
         future = work.store.snapshot()
-        observed_session,reader = _observed_view(work,future,prepared_store,original.result["figures"])
+        observed_session,reader = _observed_view(work,future,prepared_store,original.result["figures"],protocol["items"])
         formats, summaries, labels, plan_by_name = {}, [], {}, {}
         for figure in original.result["figures"]:
             item = figure["figure_id"]
