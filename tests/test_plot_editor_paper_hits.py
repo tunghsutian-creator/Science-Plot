@@ -65,7 +65,7 @@ def test_placed_panel_hit_reflows_exact_selected_occurrence_and_copies_panel_tok
             pytest.fail("Raster artwork does not expose native records")
 
     parent = QtWidgets.QWidget()
-    problems, copied = [], []
+    problems, copied, receipts = [], [], []
     native_exec = QtWidgets.QDialog.exec
 
     def exec_click(dialog):
@@ -79,6 +79,7 @@ def test_placed_panel_hit_reflows_exact_selected_occurrence_and_copies_panel_tok
                     assert not dialog.add_peak.isVisible()
                     dialog.copy.click()
                     copied.append(json.loads(app.clipboard().text()))
+                    receipts.append(dialog._receipt)
                 else:
                     viewer = dialog.findChild(QtWidgets.QGraphicsView)
                     inspector = viewer.findChild(HitInspector)
@@ -118,3 +119,5 @@ def test_placed_panel_hit_reflows_exact_selected_occurrence_and_copies_panel_tok
     assert locator["revision_token"]["revision"] == 0 and locator["policy"] == "exact"
     assert locator["reference"]["family"] == "curve" and locator["reference"]["index"] == 1
     assert file_sha256(paper) == archive_hash
+    (tmp_path / "qt-mark-locators.json").write_text(json.dumps({"project_file": str(paper),
+                                                              "captures": [[locator, receipts[0]]]}))
