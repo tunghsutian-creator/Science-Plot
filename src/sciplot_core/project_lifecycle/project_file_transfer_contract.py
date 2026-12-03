@@ -153,9 +153,35 @@ def transfer_request_schema():
     donor = closed({"project_file": path, "expected_project_id": project_id,
                     "items": {"type": "array", "minItems": 1, "maxItems": 16, "items": {"oneOf": [page, figure]}}},
                    ["project_file", "expected_project_id", "items"])
-    return closed({"version": {"type": "integer", "const": 1}, "recipient": path, "expected_project_id": project_id,
+    previous = closed({"version": {"type": "integer", "const": 1}, "recipient": path, "expected_project_id": project_id,
                    "expected_generation": generation, "include_whole_originals": {"const": True},
                    "transfer_key": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"},
                    "donors": {"type": "array", "minItems": 2, "maxItems": 8, "items": donor}},
                   ["version", "recipient", "expected_project_id", "expected_generation", "include_whole_originals",
                    "transfer_key", "donors"])
+    common = previous["properties"]
+    token = project_file_revision_schema()
+    decision = {
+        "donor_project_id": common["expected_project_id"], "donor_revision": token,
+    }
+    local = {**decision, "base_transfer_key": common["transfer_key"], "recipient_revision": token}
+    actions = [
+        closed({"action": {"const": "advance"}, **local, "preserve_local_presentation": {"const": True}},
+               ["action", *local, "preserve_local_presentation"]),
+        closed({"action": {"const": "keep"}, **local}, ["action", *local]),
+        closed({"action": {"const": "import"}, **decision}, ["action", *decision]),
+    ]
+    panel_id = {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"}
+    panel = closed({"panel_id": panel_id, "recipient_plot_id": panel_id},
+                   ["panel_id", "recipient_plot_id"])
+    rebind = closed({"expected_page": page["properties"]["expected_page"],
+                     "panels": {"type": "array", "minItems": 1, "maxItems": 64, "items": panel}}, ["expected_page", "panels"])
+    next_version = closed({
+        **common, "version": {"type": "integer", "const": 2},
+        "donors": {**common["donors"], "minItems": 1,
+                   "items": {**donor, "properties": {**donor["properties"],
+                             "items": {**donor["properties"]["items"], "items": figure}}}},
+        "decisions": {"type": "array", "minItems": 1, "maxItems": 128, "items": {"oneOf": actions}},
+        "page_rebinds": {"type": "array", "maxItems": 16, "items": rebind},
+    }, [*previous["required"], "decisions", "page_rebinds"])
+    return {"oneOf": [previous, next_version]}

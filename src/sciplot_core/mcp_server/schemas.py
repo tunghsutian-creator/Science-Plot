@@ -274,10 +274,10 @@ def tool_definitions(profile: ToolProfile = "expert") -> list[Tool]:
         {"target": semantic_path, "request": project_file_series_schema(replace=True)}, ["target", "request"], idempotent=True, destructive=True)
     from sciplot_core.project_lifecycle.project_file_save_as import file_fork_selection_schema
 
-    from sciplot_core.mcp_server.transfer_schema import transfer_review_schema
+    from sciplot_core.project_lifecycle.project_file_transfer_contract import transfer_request_schema
 
     add("project_file_transfer_review", "Preview exact editable current and retained donor figures and pages before importing into an existing project. Review complete originals and artwork (including data outside crops), local destinations and exact native previews. Version 2 can explicitly advance compatible donor science while preserving local presentation, keep a divergent local branch, import an independent figure, or rebind selected existing paper panels. Review exact base and current tokens and native before/after. Nothing is saved to the recipient or donors.",
-        {"request": transfer_review_schema(), "review_dir": semantic_path}, ["request", "review_dir"], idempotent=True)
+        {"request": transfer_request_schema(), "review_dir": semantic_path}, ["request", "review_dir"], idempotent=True)
     add("project_file_transfer_inspect", "Read the same transfer review, or its exact durable imported receipt after reconnecting or moving the recipient. Do not start a second import after an uncertain response.",
         {"review_dir": semantic_path, "recipient": semantic_path}, ["review_dir"], read_only=True)
     add("project_file_transfer_approve", "Install exactly the reviewed selection into the existing recipient in one atomic save, with new local edit tokens. Use its exact review ID. Never changes donors.",
