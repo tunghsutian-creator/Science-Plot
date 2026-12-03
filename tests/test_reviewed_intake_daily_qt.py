@@ -30,6 +30,7 @@ def test_intake_review_handoff(tmp_path, samples):
     request = intake_request(fixture, archive)
     started = monotonic()
     seen, errors = [], []
+    original_hashes = [sha256(path.read_bytes()).hexdigest() for path in fixture["originals"]]
 
     @asynccontextmanager
     async def transport():
@@ -64,7 +65,9 @@ def test_intake_review_handoff(tmp_path, samples):
                 modal.choices.setCurrentIndex(i)
                 item = modal.choices.currentData()
                 assert modal.before.pixmap().isNull() and not modal.after.pixmap().isNull()
-                assert item["label"] in modal.detail.toPlainText()
+                text = modal.detail.toPlainText()
+                assert item["label"] in text and "嵌入以下 5 个完整原件" in text
+                assert str(archive) in text and all(digest in text for digest in original_hashes)
                 seen.append((item["kind"], item["label"], item["sha256"]))
             assert modal.save.isEnabled() and not archive.exists()
             button, = [x for x in modal.buttons.buttons() if "AI" in x.text()]
