@@ -3,6 +3,7 @@
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from sciplot_core.plot_document import DocumentError
 from sciplot_core.project_lifecycle.attached_repository import AttachedProjectRepository
 from sciplot_core.project_lifecycle.project_file import ProjectFileSession
 
@@ -68,8 +69,11 @@ def render_archive_page(session: ProjectFileSession, document: dict[str, Any], s
             # Native diagnostics refer to disposable renderer and Store paths;
             # return the stable reason and readable panel identity instead.
             code = exc.code if isinstance(exc, AssemblyError) else "assembly_native_export_failed"
-            raise AssemblyError(code, f"Panel {panel['label'] or panel['id']} failed native export. "
-                                "Check the saved figure and its allotted physical size.",
+            guidance = "Check the saved figure and its allotted physical size."
+            if isinstance(exc, DocumentError) and exc.reason_code == "figure_display_stack_label_layout":
+                code = exc.reason_code
+                guidance = "The inline spectrum labels need a larger panel. Preserve the selected spectra and enlarge its frame."
+            raise AssemblyError(code, f"Panel {panel['label'] or panel['id']} failed native export. {guidance}",
                                 issues=[{"code": code, "panel_id": panel["id"], "plot_id": token["plot_id"]}]) from exc
         return {"status": "passed", "authority": "same_project_saved_figure", "source": token,
                 "physical_size": physical, "publication_qa": "passed", "scientific_data_preserved": True}
