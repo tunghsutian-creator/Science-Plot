@@ -361,7 +361,7 @@ def tool_definitions(profile: ToolProfile = "expert") -> list[Tool]:
         {"project": string, "figure_id": string}, [], read_only=True)
     add("paper_start", "Deliver ordered exact pages, selected placed panels, and figures from one .sciplot: opt in to PDF, TIFF, editable VSZ, or plotted CSV per item. Eligible selected original rows require PDF. VSZ embeds its figure data, not the archive; plotted CSV is scientific layer data. For a reviewed reissue, use explicit reuse_issues and per-item reuse_from to retain each selected exact page or measured panel's previously approved PDF/TIFF/Source Data; receipt shows artifact_origin. Legacy reuse_issue still accepts one unchanged issue at its original location. Existing directory-project packages still deliver independent VSZ, exports and source evidence. Never changes originals or replaces an unrelated destination. Reuse paper_dir with the identical request after an uncertain reply.",
         {"request": paper_request_schema(), "paper_dir": string}, ["request", "paper_dir"], idempotent=True, destructive=True)
-    add("paper_inspect", "Inspect the original paper execution and current selected-source/delivery evidence. Historical completion is separate from currentness; quality_blocked exposes the exact repair facts without an approval. No export or retry occurs.",
+    add("paper_inspect", "Inspect the original paper execution and current selected-source/delivery evidence. Historical completion is separate from currentness; quality_blocked exposes the exact repair facts without an approval. For visual inspection call read_result with the matching item’s visual_uri. No export or retry occurs.",
         {"paper": string}, ["paper"], read_only=True)
     add("paper_resume", "Resume only unfinished exact selected-figure exports or publication in the original paper_dir. Sealed items are rechecked and reused; changed sources or destination contents are blocked. Does not select new versions or overwrite an existing unrelated package.",
         {"paper": string}, ["paper"], idempotent=True, destructive=True)
@@ -422,6 +422,6 @@ def tool_definitions(profile: ToolProfile = "expert") -> list[Tool]:
     add("export", "Export and publish the exact current complete project as PDF and 300 dpi TIFF. Read ready_to_use and current delivery evidence before handoff.", project, ["project"])
     add("operation", "Query a durable edit outcome after an uncertain reply. The current document may have changed since that operation.",
         {**project, "operation_id": sha}, ["project", "operation_id"], read_only=True)
-    add("read_result", "Read a full JSON result or PNG image by a URI returned in this server connection. Arbitrary filesystem paths are not accepted.",
+    add("read_result", "Read a JSON result or PNG. For held paper/review previews, pass the selected item’s visual_uri to see its exact page as an image. The separate uri is the original PDF for resources/read. Only server-returned URIs; inspect the held review again after restart.",
         {"uri": {"type": "string", "pattern": "^sciplot://result/[a-f0-9]{64}$"}}, ["uri"], read_only=True)
     return definitions

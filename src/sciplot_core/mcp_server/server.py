@@ -31,7 +31,7 @@ from mcp.types import (
 )
 
 from sciplot_core.mcp_server.errors import AdapterError, error_payload
-from sciplot_core.mcp_server.resources import ResourceSnapshot, ResourceStore
+from sciplot_core.mcp_server.resources import REVIEW_VISUAL, ResourceSnapshot, ResourceStore
 from sciplot_core.mcp_server.schemas import ToolProfile, discovery_tool, tool_definitions
 from sciplot_core.mcp_server.services import invoke_owner
 from sciplot_core.studio_core.control_results import compact_result
@@ -112,12 +112,19 @@ def _text_result(payload: dict[str, Any], *, is_error: bool = False) -> CallTool
     )
 
 
-def _read_result(snapshot: ResourceSnapshot) -> CallToolResult:
+def _read_result(resources: ResourceStore, snapshot: ResourceSnapshot) -> CallToolResult:
     payload = {"kind": "sciplot_resource", "version": 1, "status": "ok", **snapshot.metadata()}
-    if snapshot.mime_type == "image/png":
+    if snapshot.mime_type in ("image/png", REVIEW_VISUAL):
+        image = snapshot
+        if snapshot.mime_type == REVIEW_VISUAL:
+            proof, image = resources.review_visual(snapshot)
+            payload.update(proof)
         result = _text_result(payload)
-        result.content.append(ImageContent(data=base64.b64encode(snapshot.data).decode(), mime_type="image/png"))
+        result.content.append(ImageContent(data=base64.b64encode(image.data).decode(), mime_type="image/png"))
         return result
+    if snapshot.mime_type == "application/pdf":
+        raise AdapterError("select_review_visual", "For inspection use the selected item's visual_uri with read_result. "
+                           "For original vector bytes, keep the PDF URI and use resources/read.")
     return _text_result({**payload, "result": json.loads(snapshot.data)})
 
 
@@ -257,7 +264,6 @@ class Adapter:
                     evidence.insert(0, ("before", record["before_path"], record["before_sha256"]))
                 for scope, path, digest in evidence:
                     try:
-                        proof = self.resources.add_preview(Path(path), expected_sha256=digest, mime_type="application/pdf")
                         item_facts = ({key: portfolio_item[key] for key in ("policy", "artifact_origin", "history_role")
                                        if key in portfolio_item} if portfolio_item is not None else {})
                         if portfolio_item is not None:
@@ -267,10 +273,20 @@ class Adapter:
                                     item_facts["panel_id"] = portfolio_item["panel_id"]
                             else:
                                 item_facts["plot_id"] = portfolio_item["plot_id"]
-                        group_resources.append({"position": position, "label": label, "uri": proof.uri, "sha256": digest,
-                                                **item_facts,
-                                                **({key: record[key] for key in ("kind", "role", "item_id") if key in record}
-                                                   if intake else {}),
+                        selected = {"position": position, "label": label, **item_facts,
+                                    **({key: record[key] for key in ("kind", "role", "item_id") if key in record}
+                                       if intake else {})}
+                        pin = {}
+                        if portfolio_item is not None:
+                            pin = {key: portfolio_item[key] for key in ("kind", "expected_page", "expected_project_id", "expected_revision")
+                                   if key in portfolio_item}
+                            if placed := portfolio_item.get("panel_occurrence"):
+                                pin.update(source=placed["source"], crop=placed["crop"])
+                        proof, visual = self.resources.add_review_visual(
+                            Path(path), expected_sha256=digest,
+                            occurrence={"review_id": payload["review_id"], "scope": scope,
+                                        **selected, **pin})
+                        group_resources.append({**selected, "uri": proof.uri, "sha256": digest, "visual_uri": visual.uri,
                                                 **({"scope": scope} if "before_path" in record else {})})
                         links.append(proof)
                     except (AdapterError, OSError) as exc:
@@ -292,7 +308,7 @@ class Adapter:
             self.validators[name].validate(arguments)
             async with self.lock:
                 if name == "sciplot_read_result":
-                    return _read_result(self.resources.get(arguments["uri"]))
+                    return await anyio.to_thread.run_sync(_read_result, self.resources, self.resources.get(arguments["uri"]))
                 return await anyio.to_thread.run_sync(self._execute, name, arguments)
         except Exception as exc:  # noqa: BLE001 - MCP must encode all owner failures as tool errors.
             payload = error_payload(exc)

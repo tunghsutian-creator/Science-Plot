@@ -413,3 +413,14 @@ pane present the prepared figures and pages for one approval. Saving the
 comparison does not modify the reference or publish the paper. Use the same
 receipt to look up an uncertain acknowledgement after restarting or moving
 the project. Selected publication still uses its own `task paper` review.
+
+### Visually inspect selected evidence through MCP
+
+For a held paper review, call `paper_inspect`, then use each selected row's
+`visual_uri` with `read_result`. It returns a bounded PNG of that exact
+selected page plus the occurrence, original PDF checksum and image checksum.
+The separate `uri` remains the original vector PDF for standard
+`resources/read` or delivery, not the image inspection route. Two placements
+can share PDF bytes while retaining different review evidence.
+After restarting or eviction, inspect the same held review again to recover
+fresh connection-local links. An image read never approves or issues a draft.

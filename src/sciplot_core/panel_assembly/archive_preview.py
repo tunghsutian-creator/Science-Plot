@@ -15,15 +15,26 @@ from .archive_review_storage import expire_reviews, review_root
 from .errors import AssemblyError
 
 
-def _preview_png(pdf: bytes, path: Path) -> list[int]:
+def single_page_preview_png(pdf: bytes) -> tuple[bytes, list[int]]:
+    """Bounded visual projection of one already rendered PDF page, not a redraw."""
     import pymupdf
 
     with pymupdf.open(stream=pdf, filetype="pdf") as document:
+        if len(document) != 1 or document.needs_pass:
+            raise ValueError("A visual preview needs one exact, readable PDF page.")
         page = document[0]
-        factor = min(120 / 72, 1440 / max(page.rect.width, page.rect.height))
+        extent = max(page.rect.width, page.rect.height)
+        if not (page.rect.width > 0 and page.rect.height > 0):
+            raise ValueError("The selected PDF page has no area.")
+        factor = min(120 / 72, 1440 / extent)
         pixels = page.get_pixmap(matrix=pymupdf.Matrix(factor, factor), colorspace=pymupdf.csRGB, alpha=False)
-        pixels.save(path)
-        return [pixels.width, pixels.height]
+        return pixels.tobytes("png"), [pixels.width, pixels.height]
+
+
+def _preview_png(pdf: bytes, path: Path) -> list[int]:
+    image, dimensions = single_page_preview_png(pdf)
+    path.write_bytes(image)
+    return dimensions
 
 
 def preview_archive_page(request: dict[str, Any]) -> dict[str, Any]:

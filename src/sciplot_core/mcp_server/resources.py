@@ -12,6 +12,9 @@ from typing import Any
 from sciplot_core.mcp_server.errors import AdapterError
 
 
+REVIEW_VISUAL = "application/vnd.sciplot.review-visual+json"
+
+
 @dataclass(frozen=True)
 class ResourceSnapshot:
     uri: str
@@ -64,6 +67,34 @@ class ResourceStore:
         if not data.startswith(signature):
             raise AdapterError("invalid_preview_resource", f"The generated preview is not a {mime_type} file.")
         return self.add("SciPlot preview", mime_type, data)
+
+    def add_review_visual(
+        self, path: Path, *, expected_sha256: str, occurrence: dict[str, Any],
+    ) -> tuple[ResourceSnapshot, ResourceSnapshot]:
+        """Keep per-occurrence evidence apart from the immutable content-addressed PDF."""
+        pdf = self.add_preview(path, expected_sha256=expected_sha256, mime_type="application/pdf")
+        locator = {"occurrence": occurrence, "pdf_uri": pdf.uri, "pdf_sha256": expected_sha256}
+        data = json.dumps(locator, ensure_ascii=False, allow_nan=False, sort_keys=True, separators=(",", ":")).encode()
+        visual = self.add("SciPlot selected review visual (read_result)", REVIEW_VISUAL, data)
+        return pdf, visual
+
+    def review_visual(self, visual: ResourceSnapshot) -> tuple[dict[str, Any], ResourceSnapshot]:
+        from sciplot_core.panel_assembly.archive_preview import single_page_preview_png
+
+        locator = json.loads(visual.data)
+        pdf = self.get(locator["pdf_uri"])
+        if pdf.mime_type != "application/pdf" or sha256(pdf.data).hexdigest() != locator["pdf_sha256"]:
+            raise AdapterError("stale_preview_resource", "The exact review PDF is unavailable; inspect the held review again.")
+        try:
+            png, dimensions = single_page_preview_png(pdf.data)
+        except (ValueError, RuntimeError, OverflowError) as exc:
+            raise AdapterError(
+                "review_visual_unavailable",
+                "The sealed PDF is not one renderable selected page. Use the original PDF resource or inspect the held review again.",
+            ) from exc
+        image = self.add("SciPlot selected review PNG", "image/png", png)
+        return {**locator, "page_index": 0, "pixel_dimensions": dimensions,
+                "content_image_uri": image.uri, "image_sha256": sha256(image.data).hexdigest()}, image
 
     def get(self, uri: str) -> ResourceSnapshot:
         if uri not in self._entries:
