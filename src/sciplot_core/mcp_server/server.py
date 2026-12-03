@@ -259,7 +259,8 @@ class Adapter:
                     try:
                         proof = self.resources.add_preview(Path(path), expected_sha256=digest, mime_type="application/pdf")
                         group_resources.append({"position": position, "label": label, "uri": proof.uri, "sha256": digest,
-                                                **({"kind": record["kind"]} if intake else {}),
+                                                **({key: record[key] for key in ("kind", "role", "item_id") if key in record}
+                                                   if intake else {}),
                                                 **({"scope": scope} if "before_path" in record else {})})
                         links.append(proof)
                     except (AdapterError, OSError) as exc:

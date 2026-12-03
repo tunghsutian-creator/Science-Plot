@@ -10,12 +10,50 @@ from sciplot_core.plot_editor_dialogs import NativePairReview
 from sciplot_core.plot_editor_page_review import _pdf_picture
 
 
+def _repeat_facts(protocol: dict[str, Any], comparisons: dict[str, Any],
+                  labels: dict[str, str], subject: str | None) -> str:
+    """Describe the owner's exact scientific scope separately from artwork."""
+    scope = protocol["items"]
+    targets = [subject] if subject in scope else list(scope)
+    sections = [f"参照实验保存版本：{protocol['generation']}"]
+    for item_id in targets:
+        plan = scope[item_id]
+        reference_name = plan["figure_id"]
+        heading = f"{labels.get(item_id, item_id)} · 参照原图 {reference_name}"
+        recipe = plan["recipe"]
+        heading += f"\n沿用测量规则：{recipe['rule_id']}；物理列、样品及观测范围以本次原件为准。"
+        check = comparisons.get(item_id)
+        condition = (check or plan).get("condition")
+        if condition:
+            heading += f"\n条件：参照 {condition['reference']}；本次 {condition['observed']}"
+        if check is None:
+            sections.append(heading + "\n独立出图，未提交成对数值证据。")
+            continue
+        if check["status"] != "comparable":
+            reason = check.get("reason")
+            message = ("已明确选为独立展示。" if reason == "requested_separate" else
+                       "测量条件不同或未核实。" if reason == "condition_unconfirmed_or_different" else
+                       f"原始证据未通过配对核对（{reason}）。")
+            sections.append(heading + f"\n单独保留本次测量，不计算差值。{message}")
+            continue
+        axes = "；".join(f"{axis.upper()} {entry['quantity']}" + (f" [{entry['unit']}]" if entry['unit'] else "")
+                         for axis, entry in check["axes"].items())
+        counts = check["counts"]
+        summary = (f"{heading}\n{axes}\n共同观测：{counts['matched']}；"
+                   f"未匹配（参照／本次）：{counts['reference_unmatched']}／{counts['observed_unmatched']}；"
+                   f"缺失（参照／本次）：{counts['reference_missing']}／{counts['observed_missing']}")
+        sections.append(summary)
+    return "\n\n".join(sections) + "\n配对双原件证据保存在审核后的原图中，可随所选论文图交付 Source Data。\n"
+
+
 def run_group_review(group: Path, ticket: dict[str, Any], parent: QtWidgets.QWidget | None = None) -> dict[str, Any]:
     """Inspect the saved group when not ready; act only on its exact native proof."""
     from sciplot_core.task_groups import inspect_group, resume_group
 
     if ticket.get("status") != "needs_review" or not ticket.get("review_id"):
         return ticket
+    protocol = ticket.get("reference_protocol")
+    item_labels = {item["id"]: item["label"] for item in ticket.get("items", ())}
     ticket = ticket["native_review"]
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     host = parent if parent is not None else QtWidgets.QWidget()
@@ -29,19 +67,24 @@ def run_group_review(group: Path, ticket: dict[str, Any], parent: QtWidgets.QWid
     ready = "全部核对。只保存一个可编辑的项目版本；不发布论文文件。"
     previews = {row["plot_id"]: (None, _pdf_picture(row["path"], row["sha256"])) for row in rows}
     labels = {row["plot_id"]: row["label"] for row in rows}
+    comparisons = {row["item_id"]: row for row in ticket["result"].get("comparisons", ())} if protocol else {}
 
     original_lines = "\n".join(
         f"{source['path']} · {source['bytes']:,} B\nSHA-256：{source['sha256']}" for source in originals
     )
 
     def detail(row: dict[str, Any]) -> str:
-        item = "图" if row["kind"] == "figure" else "版面"
+        item = {"cohort": "独立复测图", "comparison": "成对对照图", "comparison_page": "成对对照版面"}.get(
+            row.get("role"), "图" if row["kind"] == "figure" else "版面")
+        scientific_scope = _repeat_facts(protocol, comparisons, item_labels, row.get("item_id")) if protocol else ""
         return (f"{item} {row['label']} · 审核 PDF SHA-256：{row['sha256']}\n"
                 f"本次选择 {figures} 张图和 {pages} 个命名版面，目标：{destination}\n"
+                f"{scientific_scope}"
                 f"项目将嵌入以下 {len(originals)} 个完整原件，并非仅保留图中选用的行。\n"
                 f"确认仅保存到项目，论文交付另行审核。\n{original_lines}")
 
-    dialog = NativePairReview(host, "核对首次绘图与稿件版面", rows, labels, previews, detail,
+    title = "核对独立复测与稿件版面" if protocol else "核对首次绘图与稿件版面"
+    dialog = NativePairReview(host, title, rows, labels, previews, detail,
                               after_caption="待保存的原生 PDF", detail_name="科学原件与拟保存目标", ready=ready)
     dialog.save.setText("保存整个绘图项目（不发布）")
     handoff = 0x56
