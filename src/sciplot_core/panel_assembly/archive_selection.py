@@ -36,11 +36,17 @@ class SelectedPage(NamedTuple):
 
 
 def stale_figure_issue(panel_id: str, bound: dict[str, Any], current: dict[str, Any] | None) -> dict[str, Any]:
-    return {"code": "assembly_archive_source_stale", "panel_id": panel_id,
-            "plot_id": bound["plot_id"], "bound_revision": bound["revision"], "current_source": current,
-            "change": ("missing" if current is None else "scientific"
-                       if current["scientific_hash"] != bound["scientific_hash"] else "presentation"
-                       if current["presentation_hash"] != bound["presentation_hash"] else "revision")}
+    from sciplot_core.project_lifecycle.project_file_source_usage import page_pin_fact
+
+    fact = page_pin_fact(bound,current)
+    changed = fact["changed"]
+    change = ("missing" if current is None else "scientific" if changed["scientific"]
+              else "presentation" if changed["presentation"] else "revision")
+    return {**fact,"code":"assembly_archive_source_stale","panel_id":panel_id,
+            "plot_id":bound["plot_id"],"bound_revision":bound["revision"],
+            "current_source":current,"change":change,
+            "status":fact["status"] if current is not None else "unavailable",
+            "action":"review_current_binding" if current is not None else "inspect_saved_binding"}
 
 
 def bound_revision_token(document: dict[str, Any], binding: dict[str, Any]) -> RevisionToken:
