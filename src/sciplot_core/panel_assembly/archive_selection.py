@@ -3,6 +3,7 @@
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.project_lifecycle.attached_repository import AttachedProjectRepository
 from sciplot_core.project_lifecycle.contracts import RevisionToken
 from sciplot_core.project_lifecycle.errors import EngineError
@@ -11,6 +12,7 @@ from sciplot_core.project_lifecycle.project_file_summary import (
     observe_project_file_revision, saved_project_file_entries, saved_project_file_figure,
 )
 
+from .archive_assets import asset_member_name
 from .document import archive_figure_binding
 from .errors import AssemblyError
 
@@ -33,6 +35,44 @@ class SelectedPage(NamedTuple):
     selected: dict[str, PanelWitness]
     assets: dict[str, bytes]
     source_policy: str
+
+
+def selected_page_inputs(page: SelectedPage, expected_page: dict[str, Any]) -> dict[str, Any]:
+    """Project the held page's exact display and scientific inputs for issue comparison.
+
+    Call only after hold_selected_page admits that token. Archive location,
+    generation and read policy are authorization concerns, not content inputs:
+    an unrelated save or a moved archive must not force an identical redraw.
+    Runtime, output format, destination and on-disk artifact seals belong to
+    the issuing caller; this projection alone never authorizes artifact reuse.
+    """
+    page_id = expected_page["page_id"]
+    project_id = expected_page["project_id"]
+    if page_id != page.page_id or expected_page["revision"] != page.document["revision"]:
+        raise AssemblyError("assembly_revision_conflict", "The page input proof requires the same held page and revision.")
+    panels = []
+    for panel in page.document["panels"]:
+        panel_id = panel["id"]
+        source = panel["source"]
+        binding = source["binding"]
+        if source["kind"] == "archive_figure":
+            witness = page.selected.get(panel_id)
+            if witness is None or archive_figure_binding(project_id, witness.envelope["document"]) != binding:
+                raise AssemblyError("assembly_archive_source_stale", "The page input proof requires the exact selected native figure.")
+            document = witness.envelope["document"]
+            panels.append({"panel_id": panel_id, "kind": source["kind"], "binding": dict(binding),
+                           "source_versions": [{key: data[key] for key in ("source_id", "sha256")}
+                                               for data in document["scientific"]["data_sources"]]})
+        elif source["kind"] == "archive_asset":
+            if asset_member_name(binding["sha256"]) not in page.assets:
+                raise AssemblyError("assembly_archive_asset_invalid", "The page input proof requires the full admitted artwork.")
+            panels.append({"panel_id": panel_id, "kind": source["kind"], "binding": dict(binding)})
+        else:
+            raise AssemblyError("assembly_archive_layout_invalid", "The page input proof requires a saved native panel or embedded artwork.")
+    return {"project_id": project_id, "page_id": page_id, "revision": page.document["revision"],
+            "member_sha256": expected_page["member_sha256"],
+            "semantic_layout_sha256": canonical_json_sha256({"name": page.name, "document": page.document}),
+            "panels": panels}
 
 
 def stale_figure_issue(panel_id: str, bound: dict[str, Any], current: dict[str, Any] | None) -> dict[str, Any]:
