@@ -33,6 +33,7 @@ from .project_file_transfer_selection import select_donors
 _FAMILY = "archive-transfer-reviews"
 _KIND = "sciplot_private_archive_transfer"
 _POINTER = "transfer.json"
+RECOVERY_PREFIX = "archive-selected-recovery:"
 
 
 def _blocked(code, message):
@@ -40,7 +41,8 @@ def _blocked(code, message):
 
 
 def _key(request):
-    return "archive-selected-transfer:" + request["transfer_key"]
+    prefix = RECOVERY_PREFIX if request["version"] == 3 else "archive-selected-transfer:"
+    return prefix + request["transfer_key"]
 
 
 def _check_receiver(session, request, *, before_save=False):

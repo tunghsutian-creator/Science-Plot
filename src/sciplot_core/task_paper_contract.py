@@ -39,15 +39,17 @@ def review_paper_request_schema() -> dict[str, Any]:
         "revision": {"type": "integer", "minimum": 0},
         "member_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
     }, ["project_id", "generation", "page_id", "revision", "member_sha256"])
-    figure = object_schema({**common, "kind": {"const": "figure"}, "plot_id": IDENTIFIER,
+    history = {"history_role":{"const":"superseded"}}
+    figure = object_schema({**common,**history, "kind": {"const": "figure"}, "plot_id": IDENTIFIER,
         "expected_revision": project_file_revision_schema(), "formats": formats},
         [*common, "kind", "plot_id", "expected_revision", "formats"])
-    page = object_schema({**common, "kind": {"const": "page"}, "expected_page": page_token, "formats": formats},
+    page = object_schema({**common,**history, "kind": {"const": "page"}, "expected_page": page_token, "formats": formats},
         [*common, "kind", "expected_page", "formats"])
     return object_schema({
         "version": {"type": "integer", "const": 1}, "mode": {"const": "review"},
         "title": {"type": "string", "minLength": 1, "maxLength": 200},
         "project_file": text, "expected_project_id": IDENTIFIER, "out": text,
+        "recovery_key":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"},
         "items": {"type": "array", "minItems": 1, "maxItems": 32, "items": {"oneOf": [page, figure]}},
     }, ["version", "mode", "title", "project_file", "expected_project_id", "out", "items"])
 
@@ -83,6 +85,8 @@ def normalize_archive_paper_request(value: object, *, base_dir: Path | None = No
         raise TaskControlError("duplicate_paper_label", "Paper labels must be unique, including case.")
     seen = set()
     for item in request["items"]:
+        if "history_role" in item and item.get("policy")!="exact":
+            raise TaskControlError("paper_superseded_current","Only an explicitly historical exhibit can be labeled superseded.")
         if item.get("kind") == "page":
             token = item["expected_page"]
             if token["project_id"] != request["expected_project_id"]:
@@ -155,7 +159,8 @@ def paper_stem(index: int, item: dict[str, Any]) -> str:
     """Order is the request array, never inferred from project or file names."""
     if "group_item_id" in item:
         return group_paper_stem(index, item["group_item_id"], item["figure_id"])
-    return f"{index:03d}_{item['label']}"
+    role = "superseded_" if item.get("history_role")=="superseded" else ""
+    return f"{index:03d}_{role}{item['label']}"
 
 
 def archive_paper_artifact_name(stem: str, format: str, original_name: str = "") -> str:

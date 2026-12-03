@@ -167,7 +167,7 @@ def _portfolio_selection(session, request, root, *, native_evidence=False):
     if session.project_id != request["expected_project_id"]:
         raise TaskControlError("paper_selection_changed", "This file does not contain the selected paper project.")
     out = Path(request["out"])
-    reader = PageFigureReader(session)
+    reader = PageFigureReader(session,authenticate_native=native_evidence)
     result = []
     for index, item in enumerate(request["items"], 1):
         common = {**item, "order": index, "stem": paper_stem(index, item)}
@@ -194,7 +194,10 @@ def _portfolio_selection(session, request, root, *, native_evidence=False):
             sources = _check_source_overlap(observed.envelope["document"], root, out)
             result.append(((session, head.owner, head.envelope["document"]), historical,
                            {**common, "revision_token": token.to_payload(), "source_versions": sources}))
-    return result
+    from sciplot_core.task_paper_recovery import paper_recovery_selection
+
+    correction = paper_recovery_selection(session,request,result)
+    return result,correction
 
 
 def _stage_portfolio(stage, selected, out, session):
@@ -286,6 +289,8 @@ def inspect_portfolio(root, state, *, current=None, archive=None):
               "model_calls_by_sciplot": 0, "journal_acceptance_evaluated": False}
     if "review_id" in state:
         result["review_id"] = state["review_id"]
+    if witness and "correction" in witness["result"]:
+        result["correction"] = witness["result"]["correction"]
     if delivered:
         result["result"] = witness["result"]
         result["delivery_recovered"] = state["status"] != "complete"
@@ -304,14 +309,16 @@ def _review_portfolio(root, state, checkpoint):
     if state["status"] in {"needs_review", "cancelled", "complete"} or out.exists() or out.is_symlink():
         return inspect_portfolio(root, state)
     with project_file_read_session(archive) as session:
-        selected = _portfolio_selection(session, request, root, native_evidence=True)
+        selected,correction = _portfolio_selection(session,request,root,native_evidence=True)
         out.parent.mkdir(parents=True, exist_ok=True)
         working = Path(mkdtemp(prefix=".sciplot-paper-review-", dir=out.parent))
         candidate = working / "delivery"
         try:
             candidate.mkdir()
             items = _stage_portfolio(candidate, selected, out, session)
-            witness = _publication(candidate, out, archive, session.project_id, items)
+            witness = _publication(candidate,out,archive,session.project_id,items)
+            if correction is not None:
+                witness["result"]["correction"] = correction
             if not session.matches_path(archive, exact=True):
                 _current(request, root)
             state.update(publication=witness, review_id=canonical_json_sha256([request, witness]), status="needs_review")
