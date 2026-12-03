@@ -41,6 +41,14 @@ def scalar_cell_window(value: Any) -> tuple[int, int, int, int]:
     return row_start, row_end, column_start, column_end
 
 
+def mark_locator_schema() -> dict[str, Any]:
+    from sciplot_core.plot_document.schema import IDENTIFIER, closed, project_file_revision_schema
+    from sciplot_core.project_lifecycle.project_file_mark_evidence import mark_reference_schema
+
+    return closed({"project_id": IDENTIFIER, "revision_token": project_file_revision_schema(),
+                   "policy": {"enum": ["current", "exact"]}, "reference": mark_reference_schema()})
+
+
 def selector_issues(value: Any, *, path: str = "/description",
                     allow_curve_trace: bool = False) -> list[dict[str, Any]]:
     """Return wire-style issues without assuming a particular transport."""
@@ -51,8 +59,19 @@ def selector_issues(value: Any, *, path: str = "/description",
     if scope not in scopes:
         return [{"path": path + "/scope", "constraint": "enum", "allowed": scopes}]
     if scope == MARK_EVIDENCE_SCOPE:
-        if set(value) != {"scope", "mark_locator"} or not isinstance(value["mark_locator"], dict):
+        if set(value) != {"scope", "mark_locator"}:
             return [{"path": path, "constraint": "mark_evidence_requires_only_native_mark_locator"}]
+        locator = value["mark_locator"]
+        mark_path = path + "/mark_locator"
+        if (not isinstance(locator, dict) or set(locator) != {"project_id", "revision_token", "policy", "reference"}
+                or not isinstance(locator["project_id"], str) or _IDENTIFIER.fullmatch(locator["project_id"]) is None
+                or locator["policy"] not in ("current", "exact") or not isinstance(locator["reference"], dict)):
+            return [{"path": mark_path, "constraint": "exact_saved_mark_locator"}]
+        try:
+            if RevisionToken.from_payload(locator["revision_token"]).authority != AuthorityMode.MANAGED:
+                raise ValueError("Expected Managed authority.")
+        except (AttributeError, KeyError, TypeError, ValueError):
+            return [{"path": mark_path + "/revision_token", "constraint": "exact_managed_revision_token"}]
         return []
     required = {"scope"} if scope == "summary" else {"scope", "target"}
     if scope == "edit":

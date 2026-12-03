@@ -11,7 +11,8 @@ from sciplot_core.dma_temperature_contract import dma_temperature_curve_targets
 from sciplot_core.materials_rules.unit_formatting import format_unit_label
 from sciplot_core.plot_document.prepared_tts import PREPARED_TTS_RULE
 from sciplot_core.plot_engine.description_scope import (
-    FREQUENCY_TERMINAL_SCOPE, GROUPED_REPLICATES_SCOPE, OBSERVED_PEAKS_SCOPE, RELAXATION_SCOPE, SCALAR_CELLS_SCOPE, edit_target_summary,
+    FREQUENCY_TERMINAL_SCOPE, GROUPED_REPLICATES_SCOPE, MARK_EVIDENCE_SCOPE, OBSERVED_PEAKS_SCOPE,
+    RELAXATION_SCOPE, SCALAR_CELLS_SCOPE, edit_target_summary,
 )
 from sciplot_core.plot_engine.curve_visibility import SERIES_VISIBLE, series_visibility_targets
 from sciplot_core.plot_engine.figure_updates import figure_property_names
@@ -239,6 +240,16 @@ def project_file_figure(path: Path, figure_id: str | None, *, exact_plot_id: boo
 def project_file_summary(path: Path, figure_id: str | None,
                          description: dict[str, Any] | None = None) -> dict[str, Any]:
     """Report a sealed semantic record without rendering or exposing workspace paths."""
+    if description is not None and description["scope"] == MARK_EVIDENCE_SCOPE:
+        from .project_file_mark_evidence import mark_evidence
+
+        if figure_id is not None:
+            raise EngineError("project_file_mark_evidence_use_locator",
+                              "Use only the saved figure identity inside the mark locator, not a separate figure ID.")
+        locator = description["mark_locator"]
+        return mark_evidence(path, expected_project_id=locator["project_id"],
+                             expected_revision=locator["revision_token"],
+                             policy=locator["policy"], reference=locator["reference"])
     try:
         with project_file_read_session(path, logical=True) as session, session.store._validation_window():
             entries = saved_project_file_entries(session, logical=True)

@@ -83,7 +83,7 @@ def dispatch_plot(args: Any, argv: list[str] | None = None) -> int | None:
             ("expected_generation", getattr(args, "expected_generation", None))) if value is not None}
         if action == "open" and args.revision_token is not None:
             description["expected_revision"] = _request(args.revision_token)
-        if action == "open" and args.mark_locator is not None:
+        if action == "open" and getattr(args, "mark_locator", None) is not None:
             description["mark_locator"] = _request(args.mark_locator)
         if action == "open":
             window = {key: getattr(args, flag) for key, flag in (
