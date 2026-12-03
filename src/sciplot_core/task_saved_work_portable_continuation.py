@@ -21,6 +21,11 @@ class SearchSource(NamedTuple):
     scoped: bool
 
 
+def search_source_identity(observed: SearchSource) -> dict[str, Any]:
+    return {"raw_file_sha256": observed.raw_sha, "receipt_tree_sha256": observed.tree_sha,
+            "state": "offline" if observed.offline else "unavailable" if observed.error else "observed"}
+
+
 def observe_search_source(source: Path) -> SearchSource:
     scoped = selected_source_resolver() is not None
     try:
@@ -95,8 +100,11 @@ def _continue(base: dict[str, Any], selected: Path, match: dict[str, Any],
     historical = figure["match_kind"] == "historical"
     # CLI already requires a JSON file for exact revision input; return its
     # contents rather than silently replacing this pin with the latest head.
+    edit_scope = {"target": str(selected), "figure_id": figure["plot_id"],
+                  "expected_saved_figure": {"project_id": match["project_id"], "revision_token": token}}
     return {**base, "status": "historical" if historical else "current", "selected": match,
-            **({"observation": summary, "read_only": True} if historical else {"current": summary}),
+            **({"observation": summary, "read_only": True} if historical
+               else {"current": summary, "task_edit_arguments": edit_scope}),
             "next_step": {"action": "project.open", "arguments": figure["open_arguments"],
                           "cli_argv": ["sciplot", "plot", "open", str(selected), "--figure", figure["plot_id"],
                                        "--scope", "summary", "--project-id", match["project_id"],
@@ -108,12 +116,16 @@ def _continue(base: dict[str, Any], selected: Path, match: dict[str, Any],
 def continue_portable(base: dict[str, Any], path: Path, root_list: list[Path], *,
                       figure_id: str | None, max_depth: int, max_manifest_bytes: int,
                       default_siblings: bool = False, discovered: dict[str, Any] | None = None,
-                      search_tree_sha: str | None = None) -> dict[str, Any]:
+                      search_tree_sha: str | None = None,
+                      saved_witness: dict[str, Any] | None = None) -> dict[str, Any]:
     source = Path(base["source"])
+    if path.suffix != ".sciplot":
+        return _not_discovered(base)
     matches = discovered
     try:
         if discovered is None:
             observed = portable_source(source, observe_search_source(source))
+            base["query_source_identity"] = search_source_identity(observed)
             sibling = source.parent if default_siblings and observed.raw_sha is not None else None
             if ((observed.raw_sha is None and not observed.offline)
                     or not scoped_portable_target(path, root_list, sibling=sibling, max_depth=max_depth)):
@@ -123,7 +135,7 @@ def continue_portable(base: dict[str, Any], path: Path, root_list: list[Path], *
             offline = discovered["source_status"] == "recorded_offline"
             sha256 = None if offline else discovered["recorded_source_sha256"]
         match, summary = project_file_continuation_evidence(path, source, sha256,
-            max_manifest_bytes=max_manifest_bytes, offline=offline, figure_id=figure_id)
+            max_manifest_bytes=max_manifest_bytes, offline=offline, figure_id=figure_id, saved_witness=saved_witness)
         require_same_source(source, search_tree_sha, offline=offline)
         if discovered is not None and (match is None
                 or any(discovered[key] != match[key] for key in ("project_id", "generation", "figures"))):
@@ -131,6 +143,9 @@ def continue_portable(base: dict[str, Any], path: Path, root_list: list[Path], *
         if match is None:
             return _not_discovered(base)
         matches = match
+        if saved_witness is not None and (match["project_id"] != saved_witness["project_id"]
+                or any(saved_witness not in row["saved_witnesses"] or row["read_only"] for row in match["figures"])):
+            return _not_discovered(base)
         return _continue(base, path, match, summary, figure_id)
     except (OSError, ValueError, RuntimeError, KeyError, TypeError) as exc:
         code = getattr(exc, "reason_code", "saved_authority_changed")

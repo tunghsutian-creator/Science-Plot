@@ -3,6 +3,7 @@
 No index, relocation rewrite, project creation, or task replay is performed here.
 """
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -11,12 +12,13 @@ from sciplot_core.delivery_identity import read_delivery_binding, delivery_ident
 from sciplot_core.output_contract import resolve_user_output_layout
 from sciplot_core.foundation.canonical_paths import canonical_path
 from sciplot_core.project_lifecycle.figure_observation import bound_delivery_project
+from sciplot_core.project_lifecycle.contracts import RevisionToken
 from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.project_lifecycle.head_observation import require_matching_figure
 from sciplot_core.task_contract import TaskControlError
 from sciplot_core.task_saved_work_scan import _small_file, scan_candidates
 from sciplot_core.task_saved_work_portable_continuation import (
-    continue_portable, observe_search_source, portable_source, require_same_source,
+    continue_portable, observe_search_source, portable_source, require_same_source, search_source_identity,
 )
 from sciplot_core.task_saved_work_evidence import (
     document_evidence, managed_evidence, project_evidence, project_file_evidence, record_path,
@@ -79,8 +81,7 @@ def find_saved_work(source: Path, *, search_roots: list[Path] | None = None,
                           and (observed.raw_sha is not None or
                                (observed.scoped and source_sha is not None and source.is_file()))))
     matches: dict[str, dict[str, Any]] = {}
-    if project_files:
-        observed = portable_source(source, observed)
+    observed = portable_source(source, observed)
     source_error = observed.error
     if observed.raw_sha is not None or observed.offline:
         for project_file in sorted(project_files):
@@ -175,6 +176,10 @@ def find_saved_work(source: Path, *, search_roots: list[Path] | None = None,
     values.sort(key=lambda item: item["target"])
     complete = not truncated and issues_count == 0 and (source_error is None or
         (observed.offline and any(item["kind"] == "project_file" for item in values)))
+    # A dead create receipt documents provenance, not a competing editable target.
+    provenance = [item for item in values if item["state"] == "historical_task"]
+    live_choices = [item for item in values if item["state"] != "historical_task"]
+    choices = live_choices or provenance
     if not values:
         if source_error is not None:
             message = "Restore access to the original source or select its current path, then search again."
@@ -184,7 +189,7 @@ def find_saved_work(source: Path, *, search_roots: list[Path] | None = None,
             message = "No saved plot matched this source. Check the source and search the folder where the project was saved."
         next_step = {"action": "find_saved_work_again", "message": message,
                      "arguments": {"source": str(source), "search_roots": [str(root) for root in roots]}}
-    elif len(values) > 1 or not complete:
+    elif len(choices) > 1 or not complete:
         next_step = {"action": "select_saved_target",
                      "message": "Choose the exact saved target from these results."}
     else:
@@ -192,13 +197,16 @@ def find_saved_work(source: Path, *, search_roots: list[Path] | None = None,
                      "message": "Continue with the matched target; SciPlot checks its current revision again."}
     return {"kind": "sciplot_saved_work_search", "version": 1, "status": "ok",
             "source": str(source), "source_sha256": source_sha, "source_error": source_error,
+            "query_source_identity": search_source_identity(observed),
             "search_roots": [str(root) for root in roots],
             "scope": ("At most four descendant levels within the search roots, and at most 2000 entries; "
                       "default searches also check sibling .sciplot files without descending."),
             "scan_complete": complete, "scanned_entries": scanned, "issues": issues,
             "issue_count": issues_count, "tasks": receipts, "match_count": len(values),
-            "matches": values[:limit], "has_more_matches": len(values) > limit,
-            "selection_required": len(values) > 1 or not complete,
+            "matches": (live_choices + provenance)[:limit],
+            "has_more_matches": len(values) > limit,
+            "selection_required": len(choices) > 1 or not complete,
+            "selection_targets": [item["target"] for item in choices[:limit]],
             "ready_to_use": None, "readiness_evaluated": False,
             "next_step": next_step}
 
@@ -208,13 +216,67 @@ def _require_same_search_source(found: dict[str, Any]) -> None:
     require_same_source(Path(found["source"]), found["source_sha256"])
 
 
-def continue_saved_work(source: Path, *, search_roots: list[Path] | None = None,
+def _continue_saved_witness(source: Path | None, witness: dict[str, Any], *,
+                            search_roots: list[Path] | None, tasks_root: Path | None,
+                            target: Path | None, figure_id: str | None) -> dict[str, Any]:
+    try:
+        if set(witness) != {"project_id", "revision_token", "original"}:
+            raise ValueError()
+        token = RevisionToken.from_payload(witness["revision_token"])
+        original = witness["original"]
+        if (set(original) != {"source_id", "recorded_source", "sha256"}
+                or not isinstance(original["source_id"], str) or not original["source_id"]
+                or not Path(original["recorded_source"]).is_absolute()
+                or re.fullmatch(r"[a-f0-9]{64}", original["sha256"]) is None
+                or not isinstance(witness["project_id"], str) or not witness["project_id"]):
+            raise ValueError()
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        raise TaskControlError("invalid_saved_witness", "Use an exact saved witness returned by SciPlot.") from exc
+    if source is None and search_roots is None:
+        raise TaskControlError("invalid_search_roots", "Choose the existing project search folders to resume without a source path.")
+    chosen_source = canonical_path(source if source is not None else Path(original["recorded_source"]))
+    base: dict[str, Any] = {"kind": "sciplot_saved_work_continuation", "version": 1,
+                            "source": str(chosen_source), "ready_to_use": None, "readiness_evaluated": False}
+    observed = portable_source(chosen_source, observe_search_source(chosen_source))
+    base["query_source_identity"] = search_source_identity(observed)
+    blocked = {**base, "status": "blocked", "reason_code": "saved_witness_not_current",
+               "message": "The exact current saved figure and original could not be authenticated. No edit was started.",
+               "next_step": {"action": "find_saved_work_again"}}
+    if (not observed.offline and observed.raw_sha != original["sha256"]
+            or observed.offline and str(chosen_source) != original["recorded_source"]):
+        return {**blocked, "reason_code": "saved_witness_source_changed"}
+    roots = _roots(chosen_source, search_roots, tasks_root)
+    if target is not None:
+        return continue_portable(base, canonical_path(target), roots, figure_id=figure_id or token.plot_id,
+                                 max_depth=MAX_SCAN_DEPTH, max_manifest_bytes=MAX_RECORD_BYTES,
+                                 default_siblings=search_roots is None, saved_witness=witness)
+    found = find_saved_work(chosen_source, search_roots=search_roots, tasks_root=tasks_root, limit=100)
+    candidates = [item for item in found["matches"] if item["kind"] == "project_file"
+                  and any(witness in row["saved_witnesses"] and figure_id in (None, row["plot_id"], row["figure_id"])
+                          for row in item["figures"])]
+    if not found["scan_complete"] or found["has_more_matches"] or len(candidates) > 1:
+        return {**blocked, "status": "needs_selection", "reason_code": "saved_work_selection_required",
+                "search": found, "next_step": {"action": "select_saved_target",
+                                               "targets": [item["target"] for item in candidates]}}
+    if not candidates:
+        return {**blocked, "search": found}
+    return continue_portable(base, Path(candidates[0]["target"]), roots, figure_id=figure_id or token.plot_id,
+                             max_depth=MAX_SCAN_DEPTH, max_manifest_bytes=MAX_RECORD_BYTES,
+                             default_siblings=search_roots is None, saved_witness=witness)
+
+
+def continue_saved_work(source: Path | None = None, *, search_roots: list[Path] | None = None,
                         tasks_root: Path | None = None, target: Path | None = None,
-                        figure_id: str | None = None) -> dict[str, Any]:
+                        figure_id: str | None = None, saved_witness: dict[str, Any] | None = None) -> dict[str, Any]:
     """Freshly query a selected authority and return existing-owner arguments.
 
     No edit, export, source rebinding, historical-task replay or import occurs.
     """
+    if saved_witness is not None:
+        return _continue_saved_witness(source, saved_witness, search_roots=search_roots, tasks_root=tasks_root,
+                                       target=target, figure_id=figure_id)
+    if source is None:
+        raise TaskControlError("missing_saved_work_source", "Provide a source or an exact prior saved witness.")
     source = canonical_path(source)
     base = {"kind": "sciplot_saved_work_continuation", "version": 1,
             "source": str(source), "ready_to_use": None, "readiness_evaluated": False}
@@ -229,11 +291,12 @@ def continue_saved_work(source: Path, *, search_roots: list[Path] | None = None,
             return continue_portable(base, archive, roots, figure_id=figure_id, max_depth=MAX_SCAN_DEPTH,
                 max_manifest_bytes=MAX_RECORD_BYTES, default_siblings=search_roots is None)
     found = find_saved_work(source, search_roots=search_roots, tasks_root=tasks_root, limit=100)
-    if target is None and (found["selection_required"] or found["match_count"] != 1):
+    base["query_source_identity"] = found["query_source_identity"]
+    if target is None and (found["selection_required"] or len(found["selection_targets"]) != 1):
         return {**base, "status": "needs_selection" if found["match_count"] else "blocked",
                 "reason_code": "saved_work_selection_required" if found["match_count"] else "saved_work_not_found",
                 "search": found, "next_step": found["next_step"]}
-    selected = canonical_path(target) if target is not None else Path(found["matches"][0]["target"])
+    selected = canonical_path(target) if target is not None else Path(found["selection_targets"][0])
     matches = [item for item in found["matches"] if item["target"] == str(selected)]
     if not matches:
         next_step = ({"action": "select_saved_target", "message": "Choose a target from the current matches, or search its new folder."}

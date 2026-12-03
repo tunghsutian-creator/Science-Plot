@@ -25,7 +25,7 @@ def _create(tmp_path, capsys):
         options = (["--project-file", str(archive)] if not cases else
                    ["--append-to", str(archive), "--expected-generation", cases[-1]["generation"]])
         assert main(["task", "create", str(raw), "--rule", "ordinary_xy", "--x", "time", "--y", "force",
-                     *options, "--json"]) == 0
+                     *options, "--task-dir", str(tmp_path / f"create-{len(cases)}"), "--json"]) == 0
         cases.append(json.loads(capsys.readouterr().out)["result"])
     moved = archive.rename(tmp_path / "Moved saved work.sciplot")
     return moved, current, current.read_bytes(), cases
@@ -140,3 +140,40 @@ def test_portable_continuation_refuses_a_change_after_selecting_exact_summary(tm
     assert failure.value.reason_code in instructions
     assert archive.read_bytes() == signature[0]
     assert (archive.stat().st_ino == signature[1]) is offline
+
+
+@pytest.mark.comprehensive
+def test_restart_witness_can_resume_moved_offline_figure_but_not_a_competing_copy(tmp_path, capsys):
+    from sciplot_core.task_saved_work import continue_saved_work, find_saved_work
+
+    archive, original, raw, (created, _) = _create(tmp_path, capsys)
+    # The previous target no longer exists; its completed creation receipt remains.
+    roots = [tmp_path]
+    found = find_saved_work(original, search_roots=roots)
+    assert found["query_source_identity"] == {"state": "observed", "raw_file_sha256": sha256(raw).hexdigest(),
+                                             "receipt_tree_sha256": found["source_sha256"]}
+    assert found["source_sha256"] != sha256(raw).hexdigest()
+    assert found["tasks"] and any(item["state"] == "historical_task" for item in found["matches"])
+    assert found["selection_targets"] == [str(archive)] and not found["selection_required"]
+    [match] = [item for item in found["matches"] if item["kind"] == "project_file"]
+    [figure] = match["figures"]
+    [witness] = figure["saved_witnesses"]
+    assert witness["original"]["sha256"] == sha256(raw).hexdigest()
+    assert found["matches"][0]["figures"][0]["source_matches"][0]["digest_domain"] == "archived_original_file_bytes"
+    original.unlink()
+    signature = archive.read_bytes(), archive.stat().st_ino
+    plain_continue = continue_saved_work(original, search_roots=roots)
+    assert plain_continue["status"] == "current"
+    continued = continue_saved_work(saved_witness=witness, search_roots=roots)
+    assert continued["status"] == "current" and continued["query_source_identity"]["state"] == "offline"
+    assert continued["current"]["revision_token"] == created["revision_token"]
+    assert continued["current"]["edit_targets"]
+    forged = witness | {"revision_token": witness["revision_token"] | {"presentation_hash": "0" * 64}}
+    assert continue_saved_work(saved_witness=forged, search_roots=roots)["reason_code"] == "saved_witness_not_current"
+    clone = archive.with_name("Competitor.sciplot")
+    clone.write_bytes(signature[0])
+    assert continue_saved_work(saved_witness=witness, search_roots=roots)["status"] == "needs_selection"
+    assert continue_saved_work(original, search_roots=roots)["status"] == "needs_selection"
+    original.write_bytes(raw + b"4,123\n")
+    assert continue_saved_work(saved_witness=witness, search_roots=roots)["reason_code"] == "saved_witness_source_changed"
+    assert (archive.read_bytes(), archive.stat().st_ino) == signature

@@ -159,7 +159,7 @@ def scan_candidates(roots: list[Path], source: Path, source_sha: str | None, *,
                     project = record_path(saved) if saved is not None else None
                     summary = {"task_dir": str(directory), "status": state["status"], "phase": state["phase"],
                                "source_relation": relation, "recorded_source": str(recorded),
-                               "recorded_source_sha256": expected,
+                               "recorded_source_sha256": expected, "digest_domain": "source_tree_witness",
                                "project": str(project) if project else None,
                                "next_step": task_next_step(state),
                                "resume_available": relation == "recorded_path" and source_sha is not None

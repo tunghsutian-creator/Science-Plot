@@ -40,6 +40,7 @@ def _source_matches(session: ProjectFileSession, document: dict[str, Any], sourc
                 continue
             identity, _, _ = locators.source_entry(io, current, recorded, expected_sha256=version, source_id=alias)
             result.append({"source_id": identity, "source_alias": alias, "recorded_source": recorded, "sha256": version,
+                           "digest_domain": "archived_original_file_bytes",
                            "source_relation": ("recorded_offline" if offline else "recorded_path" if same_path
                                                else "same_content_other_path")})
     return result
@@ -92,6 +93,9 @@ def _matched_figures(session: ProjectFileSession, source: Path, sha256: str | No
                  "match_kind": "historical" if historic else "current", "read_only": historic,
                  "continuation_available": phase is None, "pending": {"phase": phase} if phase else None,
                  "source_matches": observed,
+                 "saved_witnesses": [{"project_id": session.project_id, "revision_token": token.to_payload(),
+                                      "original": {key: match[key] for key in ("source_id", "recorded_source", "sha256")}}
+                                     for match in observed if not historic],
                  "open_arguments": {"target": str(session.path), "figure_id": token.plot_id,
                      "description": {"scope": "summary", "expected_project_id": session.project_id,
                                      "expected_revision": token.to_payload()}}},
@@ -116,7 +120,8 @@ def _receipt(session: ProjectFileSession, source: Path, figures: list[_MatchedFi
 
 
 def _observe(path: Path, source: Path, sha256: str | None, *, max_manifest_bytes: int,
-             offline: bool, summarize: bool, figure_id: str | None = None
+             offline: bool, summarize: bool, figure_id: str | None = None,
+             saved_witness: dict[str, Any] | None = None
              ) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
     if (offline and (sha256 is not None or not _missing(source))) or (not offline and sha256 is None):
         return None, None
@@ -125,6 +130,8 @@ def _observe(path: Path, source: Path, sha256: str | None, *, max_manifest_bytes
     with project_file_read_session(path, logical=True) as session:
         with session.store._validation_window():
             figures = _matched_figures(session, source, sha256, offline)
+            if saved_witness is not None:
+                figures = [item for item in figures if saved_witness in item.row["saved_witnesses"]]
             if not figures:
                 return None, None
             chosen = [item for item in figures if figure_id in (None, item.row["plot_id"], item.row["figure_id"])]
@@ -149,8 +156,9 @@ def project_file_evidence(path: Path, source: Path, sha256: str | None, *, max_m
 
 
 def project_file_continuation_evidence(path: Path, source: Path, sha256: str | None, *, max_manifest_bytes: int,
-                                      offline: bool = False, figure_id: str | None = None
+                                      offline: bool = False, figure_id: str | None = None,
+                                      saved_witness: dict[str, Any] | None = None
                                       ) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
     """Resolve existing checked summary inside the very same exact archive session."""
     return _observe(path, source, sha256, max_manifest_bytes=max_manifest_bytes, offline=offline,
-                    summarize=True, figure_id=figure_id)
+                    summarize=True, figure_id=figure_id, saved_witness=saved_witness)
