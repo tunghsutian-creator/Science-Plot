@@ -128,6 +128,11 @@ def _anchors(document):
     return spec.get("data_annotations", [])
 
 
+def _axes(document):
+    projection = document["presentation"]["layout"].get("figure_spec", {})
+    return [view.get("axes", []) for view in projection.get("views", [])]
+
+
 def _figure_recoveries(session, request, reader, issue, issue_figures):
     result = []
     verified = {}
@@ -151,11 +156,19 @@ def _figure_recoveries(session, request, reader, issue, issue_figures):
                   "appearance":entry["appearance"],"science_differs":changes_science,
                   "saved_appearance_differs":changes_presentation,
                   "data_anchors_differ":_anchors(current_doc)!=_anchors(restore_doc),
+                  "axes_differ":_axes(current_doc)!=_axes(restore_doc),
                   "changes":changes_science or entry["appearance"]=="exact_old" and changes_presentation,
                   "current_sources":_version_sources(session,current_view,historical=False,verified=verified),
                   "restored_sources":_version_sources(session,restore_view,historical=True,verified=verified)}
         result.append(FigureRecovery(entry["label"],current_view,restore_view,current,restore,entry["appearance"],report))
     return tuple(result)
+
+
+def _page_evidence(page):
+    return {"name":page.name,"layout":page.document["layout"],"panels":[
+        {"panel_id":panel["id"],"kind":panel["source"]["kind"],"binding":panel["source"]["binding"],
+         "row":panel["row"],"column":panel["column"],"crop":panel.get("crop")}
+        for panel in page.document["panels"]]}
 
 
 def _page_recoveries(session, request, reader, figure_updates, issue, issue_pages):
@@ -198,6 +211,7 @@ def _page_recoveries(session, request, reader, figure_updates, issue, issue_page
             {k:v for k,v in current.document.items() if k!="revision"}))
         report = {"page_id":page_id,"name":template.name,"current":current_token,"restore":restore_token,
                   "changes":changed_layout or bool(effective),"rebinds":effective,
+                  "current_layout":_page_evidence(current),"selected_layout":_page_evidence(template),
                   "retained_panel_ids":[panel for panel in slots if panel not in {x["panel_id"] for x in effective}]}
         result.append(PageRecovery(current,historical,current_token,restore_token,tuple(effective),report))
     return tuple(result)
