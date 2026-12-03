@@ -29,6 +29,13 @@ def _page_pin(token: dict[str, Any]) -> tuple:
     return tuple(token[key] for key in ("project_id","page_id","revision","member_sha256"))
 
 
+def _input_identity(item: dict[str, Any], key: str) -> Any:
+    payload = item.get(key)
+    if key == "panel_occurrence" and payload is not None:
+        return {**payload, "page_token": _page_pin(payload["page_token"])}
+    return payload
+
+
 def _item_receipt(prior: dict[str, Any], item: dict[str, Any], publication: dict[str, Any], recorded_out: Path,
                   delivery: Path, origin: dict[str, str], *, strong: bool) -> PriorItem:
     pin = _page_pin(item["expected_page"])
@@ -38,7 +45,7 @@ def _item_receipt(prior: dict[str, Any], item: dict[str, Any], publication: dict
             or prior.get("panel_id") != item.get("panel_id")
             or prior.get("panels") != item["panels"] or prior.get("artwork") != item["artwork"]
             or (strong and (key not in prior or key not in item))
-            or (key in prior and prior[key] != item.get(key))):
+            or (key in prior and _input_identity(prior, key) != _input_identity(item, key))):
         raise _invalid("That prior artifact belongs to another exact layout, input, or figure revision. Select its exact occurrence or redraw.",
                        code="page_mismatch")
     exports = prior["exports"]
