@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from PyQt6.QtCore import QEvent, QTimer, Qt
 from PyQt6.QtGui import QFileOpenEvent
-from PyQt6.QtWidgets import QApplication, QFileDialog, QLabel, QMessageBox, QPushButton, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QApplication, QFileDialog, QInputDialog, QLabel, QMessageBox, QPushButton, QVBoxLayout, QWidget
 
 from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.project_lifecycle.paths import is_standalone_project
@@ -61,6 +61,62 @@ class FinderApplication(QApplication):
         return super().event(event)
 
 
+def migrate_saved_plot(
+    parent: QWidget, open_document: Callable[[Path, dict[str, Any], str], None],
+) -> None:
+    """Explicit conversion from the existing no-document window; only open a verified receipt."""
+    options = ("旧 .vsz 图", "旧版项目文件夹", "已完成的 Managed 目录或 Store")
+    kind, accepted = QInputDialog.getItem(parent, "转换旧绘图项目", "明确选择原来的保存方式", options, editable=False)
+    if not accepted:
+        return
+    if kind == options[0]:
+        source, _ = QFileDialog.getOpenFileName(parent, "选择旧版绘图文件", filter="Veusz 图 (*.vsz)")
+    else:
+        source = QFileDialog.getExistingDirectory(parent, "选择确切的旧项目文件夹")
+    if not source:
+        return
+    raw = Path(source)
+    initial = raw.parent / f"{raw.stem}.sciplot"
+    destination, _ = QFileDialog.getSaveFileName(
+        parent, "另存为可编辑 SciPlot 项目（保留原件）", str(initial), "SciPlot 项目 (*.sciplot)",
+    )
+    if not destination:
+        return
+    output = Path(destination)
+    if output.suffix != ".sciplot":
+        raise ValueError("请选择以 .sciplot 结尾的新文件名，原项目未改动。")
+    if kind == options[2]:
+        from sciplot_core.project_lifecycle.relocation import export_project_bundle
+
+        receipt = export_project_bundle(raw, output, single_file=True)
+    else:
+        from sciplot_core.studio_core.legacy_conversion import convert_legacy_plot
+
+        try:
+            receipt = convert_legacy_plot(raw, output=output)
+        except (RuntimeError, ValueError) as error:
+            if getattr(error, "reason_code", None) != "legacy_conversion_unit_required":
+                raise
+            units = {}
+            for axis in ("x", "y"):
+                unit, ok = QInputDialog.getText(parent, "补充原始轴单位",
+                    f"{axis.upper()} 轴原件单位（已有明确单位可以留空）")
+                if not ok:
+                    return
+                if literal := unit.strip():
+                    units[f"{axis}_unit"] = literal
+            if not units:
+                raise
+            receipt = convert_legacy_plot(raw, output=output, **units)
+    project = receipt.get("project_file")
+    if not project or receipt.get("status") not in {"exported", "already_saved"}:
+        raise ValueError("没有取得可打开的单文件保存凭证；原项目未改动。")
+    selection = receipt.get("next_step", {}).get("arguments", {})
+    plot_id = receipt.get("plot_id") or selection.get("figure_id")
+    opened: dict[str, Any] = {"plot_id": plot_id} if plot_id else {}
+    open_document(Path(project), opened, "已确认单文件；原项目保留。")
+
+
 def main() -> int:
     """Open a saved figure editor, or show the no-document actions."""
     command = Path(__file__).resolve().parents[2] / "MacOS" / "sciplot"
@@ -86,13 +142,13 @@ def main() -> int:
         message("无法打开", "请选择本机的 .sciplot 项目文件。", QMessageBox.Icon.Warning)
 
     def open_document(path: Path, observed: dict[str, Any] | None = None, note: str = "") -> None:
-        if observed is not None:
+        if observed:
             from sciplot_core.plot_editor_resume import same_current_view
 
         key = path.absolute()
         existing = windows.get(key)
         if existing is not None:
-            if observed is None:
+            if not observed or "revision_token" not in observed:
                 existing.refresh_on_reopen()
             elif not same_current_view(existing, observed):
                 raise ValueError("此项目已经打开，但不是选中的当前修订。请先处理打开的窗口，再重新查找。")
@@ -106,7 +162,7 @@ def main() -> int:
         try:
             from sciplot_core.plot_editor import PlotEditor
 
-            selection = {"figure_id": observed["plot_id"]} if observed is not None else {}
+            selection = {"figure_id": observed["plot_id"]} if observed else {}
             window = PlotEditor(path, socket_path=None, timeout=600, **selection)
         except EngineError as error:
             if error.reason_code == "path_not_found":
@@ -165,18 +221,32 @@ def main() -> int:
         except (OSError, ValueError, RuntimeError, KeyError, subprocess.SubprocessError) as error:
             message("未继续绘图", str(error), QMessageBox.Icon.Warning)
 
+    def choose_migration() -> None:
+        if empty_window is None:
+            return
+        try:
+            migrate_saved_plot(empty_window, open_document)
+        except (OSError, ValueError, RuntimeError, KeyError, subprocess.SubprocessError) as error:
+            guidance = ("此旧图可尝试原样只读重画；不会强行转换。"
+                        if getattr(error, "reason_code", None) == "legacy_conversion_unsupported"
+                        else "原件未改动。若保存结果未确认，请保留原参数并按原请求核对。")
+            message("未确认转换", f"{error}\n{guidance}", QMessageBox.Icon.Warning)
+
     def show_empty() -> None:
         nonlocal empty_window
         empty_window = QWidget()
         empty_window.setWindowTitle("SciPlot")
         layout = QVBoxLayout(empty_window)
-        layout.addWidget(QLabel("打开已有项目、从数据找回已存图，或连接 AI。"))
+        layout.addWidget(QLabel("打开已有项目、从数据找回已存图、转换旧绘图项目，或连接 AI。"))
         open_button = QPushButton("打开 .sciplot 项目…")
         open_button.clicked.connect(choose_document)
         layout.addWidget(open_button)
         saved_button = QPushButton("从数据继续已保存的图…")
         saved_button.clicked.connect(choose_saved_work)
         layout.addWidget(saved_button)
+        migrate_button = QPushButton("转换旧绘图项目…")
+        migrate_button.clicked.connect(choose_migration)
+        layout.addWidget(migrate_button)
         connect_button = QPushButton("连接 AI")
         connect_button.clicked.connect(open_guide)
         layout.addWidget(connect_button)

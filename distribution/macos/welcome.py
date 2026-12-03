@@ -174,7 +174,7 @@ def render_page(command: Path, doctor: dict, mcp_available: bool, status_path: P
 <p><strong>交稿：</strong>可以另发一句「把当前图导出成一份 PDF，放到新目录，不改项目」。PDF 和论文交付包都是成果快照。</p>
 <p><strong>搬家续编：</strong>在 Finder 移动已有的 <code>.sciplot</code> 文件，再从新路径打开。不必导出迁移包，项目和历史不变。已有的目录项目则先导出迁移包，再导入新目录。以后只编辑新位置。</p>
 <p><strong>另存副本：</strong>独立编辑一份 <code>.sciplot</code> 时，让 AI 用 <code>sciplot_project_file_save_as</code> 把项目中的所有当前图另存为一个新文件。目录项目用 <code>sciplot_project_save_as</code> 只复制选中的图。新副本不带旧历史，原项目不变。</p>
-<p>如果打开结果为 <code>read_only</code>，旧图可读取，并用 <code>sciplot_project_legacy_redraw</code> 原样重画到新目录。只有要用新编辑功能时，才按返回的 <code>sciplot_project_legacy_convert</code> 指引将受支持的 XY 图转换为独立 Managed 副本；原图不变，不支持的图不强行转换。历史启动文件不作为打开入口。</p>
+<p>如果打开结果为 <code>read_only</code>，旧图可读取，并用 <code>sciplot_project_legacy_redraw</code> 原样重画到新目录。只有要用新编辑功能时，才按返回的 <code>sciplot_project_legacy_convert</code> 指引将受支持的 XY 图转换为独立可编辑的 <code>.sciplot</code>；也可在无项目窗口选择“转换旧绘图项目…”。原图不变，不支持的图不强行转换。历史启动文件不作为打开入口。</p>
 <details><summary>不接入 AI 时的命令行入口</summary>
 <p>将示例中的绝对路径换成自己的路径。把首图保存为一个新项目：</p><pre>{cli("task", "create", "/absolute/original.csv", "--x", "time", "--y", "mass", "--project-file", "/absolute/figure.sciplot", "--json")}</pre>
 <p>查看已保存图的身份和可用操作：</p><pre>{cli("plot", "open", "/absolute/figure.sciplot", "--json")}</pre>

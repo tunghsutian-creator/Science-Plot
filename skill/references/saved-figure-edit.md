@@ -64,9 +64,12 @@ Choose the first read from authority already established for this figure:
   `read_only: true` can be opened and redrawn without changing the old
   project. Use the returned `sciplot_project_legacy_redraw` MCP tool (or the
   `project legacy-redraw` CLI) with a new output directory. For new edits use
-  `sciplot_project_legacy_convert` (or `project legacy-convert`) to make a separate
-  Managed copy of a supported saved Cartesian XY plot first. Never convert it
-  just to read it, and do not send edits to the archived project.
+  `sciplot_project_legacy_convert` (or `project legacy-convert TARGET --out NEW.sciplot`) to make a separate
+  editable copy of a supported saved Cartesian XY plot. The portable copy seals the
+  saved VSZ and its embedded values; the generated coordinate CSV is not the
+  original instrument file. Use read-only redraw for geometries that cannot be
+  migrated faithfully. Never convert it just to read it, and do not send edits
+  to the archived project.
 
 Before a new edit, check `status`, `changed_inputs`, `artifact_status`,
 `pending` and `next_step` in the current result. Follow a stale, dirty, changed

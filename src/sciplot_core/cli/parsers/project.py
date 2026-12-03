@@ -44,9 +44,12 @@ def register_project_commands(subparsers: Any) -> None:
         "--out", type=Path, help="New source-adjacent visible delivery directory."
     )
     create.add_argument("--json", action="store_true")
-    conversion = actions.add_parser("legacy-convert", help="Make a new Managed project from a supported saved XY plot.")
+    conversion = actions.add_parser("legacy-convert", help="Convert a supported saved XY plot to a new .sciplot without changing the original.")
     conversion.add_argument("target", type=Path)
-    conversion.add_argument("--out", required=True, type=Path)
+    conversion.add_argument("--out", required=True, type=Path,
+                            help="New .sciplot file. Explicit directory output remains available for legacy continuation.")
+    conversion.add_argument("--moved-output", type=Path,
+                            help="Read-only recovery: check this moved .sciplot against the exact original request and destination.")
     conversion.add_argument("--figure")
     conversion.add_argument("--x-unit", help="Original X unit if absent from the saved axis label.")
     conversion.add_argument("--y-unit", help="Original Y unit if absent from the saved axis label.")
@@ -60,7 +63,9 @@ def register_project_commands(subparsers: Any) -> None:
         bundle.add_argument("--out", type=Path, required=True, help="New path under an existing research directory.")
         if name == "bundle-export":
             bundle.add_argument("--single-file", action="store_true",
-                                help="Pack the whole project as a new .sciplot file. Also accepts an exact saved Managed v2 plot handle.")
+                                help="Pack a whole Store, exact registered Managed v2 handle, or verified completed legacy conversion as one .sciplot.")
+            bundle.add_argument("--moved-output", type=Path,
+                                help="Read-only recovery of an exact prior legacy conversion pack; never redirects a new export.")
             bundle.add_argument("--expected-generation", help="Abort if the Store is no longer at this generation.")
         bundle.add_argument("--json", action="store_true")
     redraw = actions.add_parser("legacy-redraw", help="Redraw an exact saved old plot into a new directory.")

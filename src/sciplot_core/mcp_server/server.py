@@ -88,7 +88,7 @@ DAILY_INSTRUCTIONS = (
     "For a separate same-layout source version of one existing curve, use project_file_replace_series_source with its exact layer ID. "
     "For a selected PDF/TIFF handoff use plot_export; for a .sciplot file pass the open summary's revision_token as handoff.expected_revision. "
     "If it returns an archived read_only native figure, call sciplot_project_legacy_redraw with its target and a new output directory; "
-    "for an edit, use sciplot_project_legacy_convert to create a separate supported XY copy first. "
+    "for an edit, use sciplot_project_legacy_convert to create a separate .sciplot for supported XY first. "
     "For an editable figure use task_edit for common changes, or plot_describe for exact "
     "capabilities. Use summary/edit scopes only when advertised. "
     "Review preview resources before accepting; follow returned recovery and export "

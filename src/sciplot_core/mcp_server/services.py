@@ -62,8 +62,10 @@ def invoke_owner(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
                                       figure_id=figure_id)
         from sciplot_core.studio_core.legacy_conversion import convert_legacy_plot
 
+        moved = arguments.get("moved_output")
         return convert_legacy_plot(legacy_target, output=output, figure_id=figure_id,
-                                   x_unit=arguments.get("x_unit"), y_unit=arguments.get("y_unit"))
+                                   x_unit=arguments.get("x_unit"), y_unit=arguments.get("y_unit"),
+                                   **({"moved_output": Path(moved)} if moved is not None else {}))
     if name == "sciplot_project_save_as":
         from sciplot_core.project_lifecycle.save_as import save_managed_as
 
@@ -209,8 +211,10 @@ def invoke_owner(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
 
         destination = Path(arguments["output_dir"])
         if name == "sciplot_project_bundle_export":
+            moved = arguments.get("moved_output")
             return export_project_bundle(Path(arguments["project"]), destination, single_file=arguments.get("single_file", False),
-                                         expected_generation=arguments.get("expected_generation"))
+                                         expected_generation=arguments.get("expected_generation"),
+                                         **({"moved_output": Path(moved)} if moved is not None else {}))
         return import_project_bundle(Path(arguments["bundle"]), destination)
     project = Path(arguments["project"])
     figure_id = arguments.get("figure_id")

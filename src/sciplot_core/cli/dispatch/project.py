@@ -93,7 +93,7 @@ def dispatch_project_control(args: Any) -> int:
         from sciplot_core.project_lifecycle.relocation import export_project_bundle, import_project_bundle
 
         result = (export_project_bundle(args.target, args.out, single_file=args.single_file,
-                                        expected_generation=args.expected_generation)
+                                        expected_generation=args.expected_generation, **({"moved_output": args.moved_output} if args.moved_output is not None else {}))
                   if action == "bundle-export" else import_project_bundle(args.target, args.out))
         _print_json(result)
         return 0
@@ -101,9 +101,9 @@ def dispatch_project_control(args: Any) -> int:
         from sciplot_core.studio_core.legacy_conversion import convert_legacy_plot
 
         result = convert_legacy_plot(args.target, output=args.out, figure_id=args.figure,
-                                     x_unit=args.x_unit, y_unit=args.y_unit)
+                                     x_unit=args.x_unit, y_unit=args.y_unit, **({"moved_output": args.moved_output} if args.moved_output is not None else {}))
         _print_json(result)
-        return 0 if result["status"] == "converted" else 1
+        return 0 if result["status"] in {"converted", "exported", "already_saved"} else 1
     if action == "legacy-redraw":
         from sciplot_core.studio_core.legacy_saved_plot import redraw_legacy_plot
 

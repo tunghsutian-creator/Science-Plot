@@ -18,7 +18,7 @@ def project_control_capabilities() -> dict[str, Any]:
             "bundle_export": "project bundle-export STORE_ROOT --out NEW_BUNDLE [--single-file] [--expected-generation GENERATION] --json",
             "bundle_import": "project bundle-import BUNDLE_ROOT --out NEW_PROJECT_PATH --json",
             "legacy_open": "plot open TARGET [--figure-id FIGURE_ID] --json",
-            "legacy_convert": "project legacy-convert TARGET --out NEW_DIRECTORY [--figure FIGURE_ID] [--x-unit UNIT] [--y-unit UNIT] --json",
+            "legacy_convert": "project legacy-convert TARGET --out NEW.sciplot [--figure FIGURE_ID] [--x-unit UNIT] [--y-unit UNIT] [--moved-output EXACT_RELOCATED_FILE] --json",
             "legacy_redraw": "project legacy-redraw TARGET --out NEW_DIRECTORY [--formats pdf,png_300] --json",
             "save_as": "project save-as PLOT --plot-id ID --revision REVISION --out NEW_PROJECT_DIRECTORY --json",
             "inspect": "project inspect PROJECT [--figure FIGURE_ID] [--object WIDGET_PATH] --json",

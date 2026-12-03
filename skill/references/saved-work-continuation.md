@@ -209,9 +209,9 @@ sciplot plot open NEW_PROJECT.sciplot --figure SAVED_PLOT_ID --json
 ```
 
 With `--single-file`, you can pass the exact saved Managed v2 plot handle from
-`task create` or `plot open`, or the exact Store root. Either input saves the
-**whole project**, including its other figures, source versions and history.
-The project and plot IDs do not change. Use `--expected-generation` to require
+`task create` or `plot open`, or the exact Store root. Either registered input
+saves the **whole project**, including its other figures, source versions and history.
+The project and plot IDs do not change for registered inputs. Use `--expected-generation` to require
 an already observed Store generation; otherwise SciPlot captures the current
 admitted generation. The receipt identifies the new `project_file`, generation,
 and archive SHA-256. Open that file directly; `bundle-import` is for directory
@@ -222,6 +222,31 @@ filename in `output_dir` and optional `expected_generation`, then
 accidentally use bundle import on the file, the error gives the same direct-open
 arguments and leaves the destination untouched. If there are multiple figures, specify the
 exact plot ID when opening; saving does not select or discard any figure.
+
+### Convert a supported old XY plot or finish an earlier conversion
+
+```bash
+sciplot project legacy-convert OLD.vsz --out RECOVERED.sciplot --json
+sciplot project bundle-export COMPLETED_CONVERSION_DIRECTORY --single-file --out RECOVERED.sciplot --json
+```
+
+The first command also accepts an exact old project directory or an explicit
+figure ID if choosing among old figures. The second accepts the verified
+completed conversion directory or its exact previously returned Managed handle.
+It carries certified Managed revisions, not the content of the neighboring old
+directory. The output identifies the archived plot, retained revision tokens
+and coordinate authority. A source labeled embedded saved VSZ is measured
+values retained by that document, not a claim to recover absent instrument data.
+If conversion is not supported, use the exact read-only redraw when the
+original dependencies remain available. No original file is overwritten.
+
+In Daily, call the corresponding existing legacy convert or bundle export tool
+with `output_dir` set to the chosen .sciplot filename. After a lost reply, use
+the same target, original destination and options. If the exact completed
+archive was moved, add `--moved-output` (Daily: `moved_output`) with the explicit
+path to verify that copy. This does not redirect an uncompleted operation;
+new exports of registered work keep their existing collision behavior. Once
+confirmed, open the returned .sciplot normally at its current path.
 
 ### Save the first ordinary XY figure
 
