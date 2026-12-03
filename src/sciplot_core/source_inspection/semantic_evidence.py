@@ -22,7 +22,7 @@ from sciplot_core.semantic_sources.numeric_separators import (
 )
 from sciplot_core.semantic_sources.paired_curve_table_metadata import explicit_header_unit, header_quantity_text, looks_like_unit
 from sciplot_core.source_inspection.header_matching import cell_text, quantity as _quantity
-from sciplot_core.source_inspection.header_matching import shared_response_headers, shared_response_stripe
+from sciplot_core.source_inspection.header_matching import empty_shared_spacers, shared_response_headers, shared_response_stripe
 from sciplot_core.source_inspection.input_errors import SourceInputError, require_source_file
 from sciplot_core.source_tables.read_session import with_table_reads
 
@@ -171,7 +171,8 @@ def acquisition_time_regions(frame: pd.DataFrame, time: int, start: int, end: in
 
 
 def _blocks(frame: pd.DataFrame, columns: list[dict[str, Any]], start: int, end: int,
-            sample_row: int | None = None, *, comma_numbers: bool = False) -> list[dict[str, Any]]:
+            sample_row: int | None = None, *, comma_numbers: bool = False,
+            shared_span: bool = False) -> list[dict[str, Any]]:
     groups: list[list[dict[str, Any]]] = []
     for column in columns:
         if not column['header']:
@@ -179,7 +180,7 @@ def _blocks(frame: pd.DataFrame, columns: list[dict[str, Any]], start: int, end:
         previous = groups[-1][-1]['column_index'] if groups else -2
         changed_sample = (sample_row is not None and groups
                           and cell_text(frame.iat[sample_row, column['column_index']]) != cell_text(frame.iat[sample_row, previous]))
-        if not groups or column['column_index'] != previous + 1 or changed_sample:
+        if not groups or (not shared_span and column['column_index'] != previous + 1) or changed_sample:
             groups.append([])
         groups[-1].append(column)
     blocks = []
@@ -220,10 +221,16 @@ def _candidate(frame: pd.DataFrame, sheet: str | None, position: int, *, source:
     if shared_headers is not None and unit_row is not None:
         stripe_row = sample_row if sample_row is not None else start
         measured_start = max(stripe_row, unit_row) + 1
-        if measured_start < len(frame) and all(observed_finite_column(
-                frame, index, measured_start, measured_start + 1, comma_numbers=comma_numbers)[0] is not None
-                for index in (shared_headers[0], *shared_headers[1])):
-            shared = shared_response_stripe(frame, stripe_row, *shared_headers)
+        if measured_start < len(frame):
+            x, responses = shared_headers
+
+            def starts_finite(index: int) -> bool:
+                return observed_finite_column(frame, index, measured_start, measured_start + 1,
+                                              comma_numbers=comma_numbers)[0] is not None
+
+            if starts_finite(x) and all(not cell_text(frame.iat[measured_start, index]) or starts_finite(index)
+                                       for index in responses):
+                shared = shared_response_stripe(frame, stripe_row, x, responses)
         sample_row = stripe_row if shared is not None else None
         if shared is not None:
             start = measured_start
@@ -248,7 +255,17 @@ def _candidate(frame: pd.DataFrame, sheet: str | None, position: int, *, source:
                     "row_index": min(gaps), "message": "Preserve the original cells and confirm an exact original region before creation."})
     columns = [_column(frame.iloc[:end], index, header_row, unit_row, start, comma_numbers=comma_numbers)
                for index in range(frame.shape[1])]
-    blocks = _blocks(frame, columns, start, end, None if shared is not None else sample_row, comma_numbers=comma_numbers)
+    if shared is not None and shared_headers is not None:
+        if not empty_shared_spacers(frame, {shared_headers[0], *shared_headers[1]}, header_row, end):
+            raise SourceInputError("semantic_shared_axis_spacer_not_empty",
+                                   "An untitled column between the named curves is not blank. Confirm its physical role before binding one shared axis.",
+                                   repair={"action": "inspect_original_table", "source": str(source), "sheet": sheet})
+        if any(not columns[index]["numeric"]["point_count"] for index in shared_headers[1]):
+            raise SourceInputError("semantic_shared_response_empty",
+                                   "A named response has no finite observations in the selected original range.",
+                                   repair={"action": "inspect_original_table", "source": str(source), "sheet": sheet})
+    blocks = _blocks(frame, columns, start, end, None if shared is not None else sample_row,
+                     comma_numbers=comma_numbers, shared_span=shared is not None)
     if not blocks:
         return None
     selection = {'sheet': sheet, 'header_rows': [header_row], 'data_start_row': start, 'data_end_row': end}

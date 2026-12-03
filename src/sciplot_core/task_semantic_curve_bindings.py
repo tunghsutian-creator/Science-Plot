@@ -76,7 +76,7 @@ def bound_views(sources: list[dict[str, Any]], intent: dict[str, Any]) -> list[t
 def observed_shared_views(source: dict[str, Any], candidate: dict[str, Any],
                            intent: dict[str, Any]) -> list[tuple[dict[str, Any], dict[str, Any]]] | None:
     stripe = candidate.get("shared_response_stripe")
-    if (stripe is None or intent.get("rule_id", "ordinary_xy") != "ordinary_xy"
+    if (stripe is None or len(candidate["blocks"]) != 1 or intent.get("rule_id", "ordinary_xy") != "ordinary_xy"
             or intent["y"]["quantity"] != stripe["response_quantity"]
             or any(field in intent for field in ("stages", "secondary_y")) or "quantity_members" in intent["y"]):
         return None

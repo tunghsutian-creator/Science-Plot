@@ -174,6 +174,12 @@ def shared_response_stripe(frame: pd.DataFrame, row: int, x: int,
             "labels": {f"column:{index}": label for index, (_, label) in responses.items()}}
 
 
+def empty_shared_spacers(frame: pd.DataFrame, columns: set[int], start: int, end: int) -> bool:
+    """Only a physically empty intervening column can be a layout spacer."""
+    return all(not cell_text(value) for column in range(min(columns), max(columns) + 1) if column not in columns
+               for value in frame.iloc[start:end, column])
+
+
 def verified_shared_response_axis(frame: pd.DataFrame, selection: dict[str, Any]) -> str | None:
     """Recheck the structural X cell from the exact original selected table."""
     rows = selection["header_rows"]
@@ -182,7 +188,7 @@ def verified_shared_response_axis(frame: pd.DataFrame, selection: dict[str, Any]
         return None
     headers = [cell_text(value) for value in frame.iloc[rows[0]]]
     shared = shared_response_headers(headers)
-    if shared is None:
+    if shared is None or not empty_shared_spacers(frame, {shared[0], *shared[1]}, rows[0], selection["data_end_row"]):
         return None
     stripe = shared_response_stripe(frame, sample, *shared)
     return stripe["x_column_id"] if stripe else None
