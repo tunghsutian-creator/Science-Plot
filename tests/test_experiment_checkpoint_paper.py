@@ -202,4 +202,5 @@ def test_joined_checkpoint_reissues_only_selected_current_and_historical_paper(t
         {"mean":102.,"sample_sd":8**.5,"n":2.})
     new_values = [float(r["raw_value"]) for r in current_si if r["panel_id"]=="new" and r["quantity"]=="y" and r["raw_value"]]
     assert len(new_values) > 2 and new_values[0] == pytest.approx(.7)
-    print(f"R03 cohort {samples}: native review {review_s:.3f}s; one save {save_s:.3f}s")
+    with capsys.disabled():
+        print(f"R03 cohort {samples}: native review {review_s:.3f}s; one save {save_s:.3f}s")
