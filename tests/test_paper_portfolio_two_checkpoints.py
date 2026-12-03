@@ -54,6 +54,8 @@ def prepare_portfolio_study(root, samples, capsys):
     control = capture_page("control","unselected-control")
     old_exhibit = cli("plot","open",archive,"--figure",ids["RunsB"],"--direct")["revision_token"]
     a_version = cli("project","catalog",archive)["generation"]
+    old_exhibit_files = cli("plot","export",archive,"--plot-id",ids["RunsB"],"--revision",1,
+                            "--output-dir",root/"actual-prior-figure","--direct","--tiff","--source-data")
 
     second_book = root/"second-corrected.xlsx"
     updated = load_workbook(fix)
@@ -87,6 +89,8 @@ def prepare_portfolio_study(root, samples, capsys):
     newer_main = capture_page("main","actual-current-main")
     newer_si = capture_page("si","actual-current-si")
     new_exhibit = cli("plot","open",archive,"--figure",ids["RunsB"],"--direct")["revision_token"]
+    new_exhibit_files = cli("plot","export",archive,"--plot-id",ids["RunsB"],"--revision",2,
+                            "--output-dir",root/"actual-current-figure","--direct","--tiff","--source-data")
     assert old_exhibit["plot_id"] == new_exhibit["plot_id"] and old_exhibit != new_exhibit
     assert old_main["observed"][1][0] != newer_main["observed"][1][0]
     assert old_main["observed"][1][3] and not newer_main["observed"][1][3]
@@ -96,7 +100,8 @@ def prepare_portfolio_study(root, samples, capsys):
     archive = archive.rename(root/"submission-study-offline.sciplot")
     return {"archive":archive,"cli":cli,"wire":wire,"pid":pid,"submission_generation":a_version,
             "prior_main":old_main,"prior_si":old_si,"new_main":newer_main,"new_si":newer_si,"control":control,
-            "prior_exhibit":old_exhibit,"new_exhibit":new_exhibit,"old_art_sha256":art_sha}
+            "prior_exhibit":old_exhibit,"new_exhibit":new_exhibit,"old_art_sha256":art_sha,
+            "old_exhibit_files":old_exhibit_files,"new_exhibit_files":new_exhibit_files}
 
 
 @pytest.mark.comprehensive
