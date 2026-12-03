@@ -707,6 +707,33 @@ The same confirmed request recovers the single saved receipt even if the input
 files were moved. If another writer changed the archive before publication, review
 the complete current dependency set again.
 
+### Review an experiment checkpoint in one archive
+
+Use the same `plot replace-series-source … --request REQUEST.json` command or
+`sciplot_project_file_replace_series_source` in Daily. Keep the top-level
+`mode: "review"`, `expected_project_id`, `expected_generation`, and
+`idempotency_key`; replace the single input selection with `operations`:
+
+- `workbook_correction`: `shared_source` plus exactly one corrected `source`
+  or `archived_source`, as above.
+- `scoped_retest`: exact current `plot_id`, `base_revision`, original
+  `source`, and categorical `replace_samples` or frequency `layers`. Retest
+  inputs must leave every unselected sample or curve unchanged.
+- `new_runs`: recipe donor `plot_id` and `base_revision`, an unused
+  `figure_id`, and an uncaptured original `source`. For frequency recipes,
+  `mapping` must assign every donor layer ID one literal instrument
+  `{"sample": "...", "result": "..."}` pair. The donor supplies the scientific
+  recipe and appearance, not the incoming measurements.
+
+Use the source workbench’s **打开 AI 准备的联合审核…** to open an operations-only
+draft for the current project. Review before/after images for changed plots and
+after-only images for new figures. One approval returns revision tokens, grouped as `modified` and `created`. A
+checkpoint does not change existing page layouts or bind new figures to a page.
+Rebind only the affected panels and place new figures explicitly; historical
+pages still use the previous revisions. Use the same review ID to look up a
+saved result, even after moving the archive. A new run in the legacy standalone
+batch command still writes its own new project instead.
+
 ### Reuse a reviewed measurement style across selected saved figures
 
 Use the saved donor's exact revision and captured recipe fingerprint. The target
