@@ -60,7 +60,7 @@ def replay_legacy_portable(intent: dict[str, Any], *, moved_output: Path | None 
         return None
     try:
         with project_file_read_session(path, logical=True) as session, session.store._validation_window():
-            command = ProjectCommands(session.store).query(_key(intent))
+            command = session.store.observe_command(_key(intent))
             if (command is None or command["phase"] != "complete"
                     or command["metadata"]["request"].get("adapter") != _ADAPTER
                     or command["metadata"]["request"].get("intent") != intent):
