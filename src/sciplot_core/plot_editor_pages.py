@@ -95,7 +95,7 @@ class PaperPages(QtWidgets.QDialog):
         self.review_portfolio = QtWidgets.QPushButton("核对并交付多个版本…")
         self.review_portfolio.clicked.connect(self._review_portfolio)
         copy.addWidget(self.review_portfolio)
-        self.transfer_in = QtWidgets.QPushButton("核对其他项目的导入或更正…")
+        self.transfer_in = QtWidgets.QPushButton("核对导入、更正或历史恢复…")
         self.transfer_in.clicked.connect(self._transfer_in)
         copy.addWidget(self.transfer_in)
         layout.addLayout(copy)
@@ -372,10 +372,10 @@ class PaperPages(QtWidgets.QDialog):
         from sciplot_core.project_lifecycle.errors import EngineError
 
         if not self.can_review() or self._page_generation is None:
-            self.status.setText("请先处理草稿或待确认的保存，再导入其他项目。")
+            self.status.setText("请先处理草稿或待确认的保存，再审核此项目的更改。")
             return
-        name, _ = QtWidgets.QFileDialog.getOpenFileName(self, "打开精确供体导入或更正清单", str(self.path.parent),
-                                                       "项目导入清单 (*.json)")
+        name, _ = QtWidgets.QFileDialog.getOpenFileName(self, "打开精确导入、更正或历史恢复清单", str(self.path.parent),
+                                                       "项目更改清单 (*.json)")
         if name:
             try:
                 message = review_transfer(self, self.path, self.project_id, self._page_generation, Path(name))
@@ -388,7 +388,7 @@ class PaperPages(QtWidgets.QDialog):
                 ) if key in exc.repair)
                 self.status.setText(f"未保存：{exc}" + (f"\n{details}" if details else ""))
             except (OSError, ValueError, RuntimeError, SubprocessError) as exc:
-                self.status.setText(f"未导入：{exc}")
+                self.status.setText(f"未保存：{exc}")
 
     def _review_portfolio(self) -> None:
         from sciplot_core.plot_editor_paper_portfolio import review_portfolio
