@@ -1,5 +1,4 @@
 """One reviewed transfer of exact editable donor branches into a receiving project."""
-from collections.abc import Callable
 from contextlib import ExitStack
 from hashlib import sha256
 from pathlib import Path
@@ -111,7 +110,8 @@ def admissible_originals(session, snapshot, candidates):
     from dataclasses import replace
 
     admitted, scanned = [], {}
-    for value in candidates:
+    for candidate in candidates:
+        value = candidate
         key = value.source_id,value.version
         previous = scanned.get(key)
         if previous is not None:
@@ -198,12 +198,7 @@ def _prepare_reconciliation(session,snapshot,request,donors,stage):
 
     selected = resolve_reconciliation(session,request,donors)
     result,disclosures,writes,reads,prefixes,sources = lower_reconciliation(session,snapshot,request,selected)
-    admitted = admissible_originals(session,snapshot,sources)
-    added = {(member.source_id,member.version) for member in admitted}
-    for row in result["originals"]:
-        identity = row["receiver_source_id"],row["sha256"]
-        row["admission"] = "new" if identity in added else "reused"
-    return _paired_review(session,snapshot,request,donors,stage,result,disclosures,writes,reads,prefixes,admitted)
+    return _prepare_selected_originals(session,snapshot,request,donors,stage,result,disclosures,writes,reads,prefixes,sources)
 
 
 def _prepare_branch_return(session,snapshot,request,donors,stage):
@@ -214,6 +209,10 @@ def _prepare_branch_return(session,snapshot,request,donors,stage):
     if selection.unresolved:
         return {"status":"resolve_conflicts","previews":[],"disclosures":[],"result":return_report(selection)}
     result,disclosures,writes,reads,prefixes,sources = lower_branch_return(session,snapshot,request,selection)
+    return _prepare_selected_originals(session,snapshot,request,donors,stage,result,disclosures,writes,reads,prefixes,sources)
+
+
+def _prepare_selected_originals(session,snapshot,request,donors,stage,result,disclosures,writes,reads,prefixes,sources):
     admitted = admissible_originals(session,snapshot,sources)
     added = {(member.source_id,member.version) for member in admitted}
     for row in result["originals"]:
@@ -322,7 +321,8 @@ def _approve(session, stage, record, donors):
                       *(item["file"] for item in record["sources"]),*(v for v in record["writes"].values() if v is not None)}
     if {path.name for path in stage.iterdir()} != expected_files:
         raise _blocked("review_changed", "The prepared transfer inventory changed. Review it again.")
-    read: Callable = lambda digest: read_review_file(stage / digest, expected=digest, contents=True)
+    def read(digest):
+        return read_review_file(stage / digest, expected=digest, contents=True)
     sources = tuple(PreparedSource(item["source_id"], item["locator"], item["version"], read(item["file"]),
                                    tuple(item["aliases"]), item["mode"]) for item in record["sources"])
     request = record["request"]
