@@ -101,7 +101,7 @@ class PaperPages(QtWidgets.QDialog):
         self.reuse_issue.clicked.connect(self._review_prior_issues)
         copy.addWidget(self.review_portfolio)
         copy.addWidget(self.reuse_issue)
-        self.transfer_in = QtWidgets.QPushButton("核对导入、更正、返还或历史恢复…")
+        self.transfer_in = QtWidgets.QPushButton("核对布点、导入、更正、返还或恢复…")
         self.transfer_in.clicked.connect(self._transfer_in)
         copy.addWidget(self.transfer_in)
         copy.addWidget(self.inspect_panel)

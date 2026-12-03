@@ -5,15 +5,29 @@ from typing import Any
 import numpy as np
 from PyQt6.QtCore import QPointF
 
-from sciplot_core.plot_backends.figure_marks import coordinates, graph_path, mark_nodes, scale_name
+from sciplot_core.plot_backends.figure_marks import coordinates, graph_path, mark_nodes, physical_marker_occurrence, scale_name
 from sciplot_core.plot_backends.scalar_grid import grid_dataset_name
 from sciplot_core.plot_grammar.mark_geometry import mark_data_geometry, visible_mark
+from sciplot_core.plot_grammar.marker_selection import paired_marker_centers
 
 
 def _slot(edges, value):
     # A hit exactly on a shared edge does not claim either physical cell.
     return next((i for i, (a, b) in enumerate(zip(edges, edges[1:], strict=False))
                  if min(a, b) < value < max(a, b)), None)
+
+
+def _point_hits(selected, node, native, data, *, compact, project, contains):
+    """A witness names source rows; the actual native data locates painted glyphs."""
+    widget = native.resolveWidgetPath(None, node["path"])
+    x, y = (widget.settings.get(axis + "Data").getData(native).data for axis in ("x", "y"))
+    expected = [(data["x"][index], data["y"][index]) for index, _ in selected]
+    if not compact:
+        x, y = (values[[index for index, _ in selected]] for values in (x, y))
+    if list(zip(x, y, strict=True)) != expected:
+        raise ValueError("原生标记与封存版面所选实测点不一致，未读取原始记录。")
+    return [reference for (_, observations), (px, py) in zip(selected, project(x, y), strict=True)
+            if contains(px, py) for reference in observations]
 
 
 def native_hits(viewer: Any, ir: dict[str, Any], position: Any) -> list[dict[str, Any]]:
@@ -35,6 +49,11 @@ def native_hits(viewer: Any, ir: dict[str, Any], position: Any) -> list[dict[str
     hits = []
     for view in ir["views"]:
         graph = graph_path(view["id"])
+        has_physical = any(mark["style"].get("marker_density") == "physical" for layer in view["layers"]
+                           for mark in layer["marks"] if mark["type"] == "point")
+        occurrence = None
+        scales = {item["id"]: item for item in ir["scales"]}
+        plot_mm = next(panel["plot_mm"] for panel in ir["layout"]["panels"] if panel["view_id"] == view["id"])
         for layer in view["layers"]:
             if not layer.get("visible", True) or layer["role"] != "measurement":
                 continue
@@ -53,6 +72,12 @@ def native_hits(viewer: Any, ir: dict[str, Any], position: Any) -> list[dict[str
                 return x_axis.dataToPlotterCoords(xb, np.asarray(values, dtype=float))
             def yplot(values, y_axis=y_axis, yb=yb):
                 return y_axis.dataToPlotterCoords(yb, np.asarray(values, dtype=float))
+
+            def near(x, y, xb=xb, yb=yb):
+                if not (isfinite(x) and isfinite(y) and xb[0] <= x <= xb[2] and yb[1] <= y <= yb[3]):
+                    return False
+                at = viewer.viewportTransform().map(QPointF(x * helper.cgscale, y * helper.cgscale))
+                return (position.x() - at.x()) ** 2 + (position.y() - at.y()) ** 2 <= 6 ** 2
 
             for mark in layer["marks"]:
                 kind = mark["type"]
@@ -87,18 +112,26 @@ def native_hits(viewer: Any, ir: dict[str, Any], position: Any) -> list[dict[str
                 if kind in {"point", "line"}:
                     if not nodes or not painted(nodes[0]):
                         continue
-                    parts = mark_data_geometry(data, mark if kind == "point" else {**mark, "type": "point"})
-                    drawn = ([i for i, p in enumerate(parts) if p.run_index > 0 or
-                             (i + 1 < len(parts) and parts[i + 1].run_index == 1)]
-                             if kind == "line" else range(len(parts)))
+                    if kind == "point":
+                        if has_physical:
+                            if occurrence is None:
+                                occurrence = physical_marker_occurrence(ir, view)
+                            selected = [(glyph.representative.index, tuple(obs.reference() for obs in glyph.observations))
+                                        for glyph in occurrence.glyphs if glyph.representative.mark_id == mark["id"]]
+                        else:
+                            selected = [(center.index, ({**identity, "index": center.index},)) for center in
+                                        paired_marker_centers(data, scales[layer["x_scale"]], scales[layer["y_scale"]],
+                                                              plot_mm, stride=nodes[0]["settings"].get("thinfactor", 1))]
+                        hits.extend(_point_hits(selected, nodes[0], native, data,
+                                                compact=mark["style"].get("marker_density") == "physical",
+                                                project=lambda x, y: zip(xplot(x), yplot(y), strict=True), contains=near))
+                        continue
+                    parts = mark_data_geometry(data, {**mark, "type": "point"})
                     xs, ys = zip(*(part.points[0] for part in parts), strict=True) if parts else ((), ())
-                    stride = nodes[0]["settings"].get("thinfactor", 1)
                     for i, (index, part, x, y) in enumerate(zip(indices, parts, xplot(xs), yplot(ys), strict=True)):
-                        if (i in drawn and part.run_index % stride == 0 and isfinite(x) and isfinite(y)
-                                and xb[0] <= x <= xb[2] and yb[1] <= y <= yb[3]):
-                            at = viewer.viewportTransform().map(QPointF(x * helper.cgscale, y * helper.cgscale))
-                            if (position.x() - at.x()) ** 2 + (position.y() - at.y()) ** 2 <= 6 ** 2:
-                                hits.append({**identity, "index": index})
+                        on_line = part.run_index > 0 or (i + 1 < len(parts) and parts[i + 1].run_index == 1)
+                        if on_line and near(x, y):
+                            hits.append({**identity, "index": index})
                 elif len(indices) == 1 and round((1 - mark["style"]["fill_opacity"]) * 100) < 100:
                     # Each filled polygon is ordered by its paired source index.
                     polygons = (node for node in nodes if node["type"] == "polygon")

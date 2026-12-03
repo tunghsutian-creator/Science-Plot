@@ -14,7 +14,8 @@ from PyQt6 import QtCore, QtGui, QtWidgets
 from sciplot_core.archive_plot_view import export_archive_figure
 from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.plot_editor_evidence import archive_evidence_actions
-from sciplot_core.plot_editor_presentation import EDIT_LABELS, edit_value_text, parse_major_ticks, presentation_review_notes
+from sciplot_core.plot_editor_presentation import EDIT_LABELS, edit_value_text, parse_major_ticks
+from sciplot_core.plot_editor_presentation_notes import presentation_review_notes
 from sciplot_core.plot_engine.typed_intent import LINE_COLOR, SCALE_DOMAIN
 from sciplot_core.project_lifecycle.contracts import RevisionToken
 from sciplot_core.project_lifecycle.errors import EngineError

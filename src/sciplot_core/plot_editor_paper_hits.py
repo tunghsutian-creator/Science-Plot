@@ -14,6 +14,7 @@ from sciplot_core.panel_assembly.document import archive_figure_binding
 from sciplot_core.panel_assembly.errors import AssemblyError
 from sciplot_core.panel_assembly.export import _native_mm
 from sciplot_core.panel_assembly.native import managed_reflow_ir
+from sciplot_core.plot_backends.physical_markers import physical_marker_occurrence
 from sciplot_core.plot_backends.managed import ManagedVeuszCompiler
 from sciplot_core.plot_editor_hit_inspector import install_hit_inspector
 from sciplot_core.plot_editor_native_hit import native_hits
@@ -71,6 +72,12 @@ def inspect_paper_panel(parent: QtWidgets.QWidget, path: Path, expected_page: di
         notice = QtWidgets.QLabel(f"{occurrence.page.name} / {identity['label'] or panel_id} · "
                                   f"封存版面 r{expected_page['revision']} / 图 r{revision}\n"
                                   f"按稿件面板尺寸重排 {size[0]:.2f} × {size[1]:.2f} mm；点击实测图形读取证据。")
+        adaptive = [view for view in ir["views"] if any(mark["style"].get("marker_density") == "physical"
+                    for layer in view["layers"] for mark in layer["marks"] if mark["type"] == "point")]
+        if adaptive:
+            overlaps = sum(len(physical_marker_occurrence(ir, view).collisions) for view in adaptive)
+            notice.setText(notice.text() + "\n按画框尺寸布点；同坐标的记录共用标记，可逐条选择。"
+                           + (f"本画框有 {overlaps} 处必须保留的标记间距不足，原值未移动。" if overlaps else ""))
         notice.setWordWrap(True)
         layout.addWidget(notice)
         viewer = open_plot_view(None, Path(native["document"]), native["document_sha256"],

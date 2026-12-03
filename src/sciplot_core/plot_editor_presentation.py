@@ -18,7 +18,7 @@ from sciplot_core.plot_engine.scalar_color import SCALAR_COLOR_RANGE
 from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.plot_engine.typed_intent import (
     DISPLAY_LABEL, LINE_COLOR, LINE_STYLE_PROPERTIES, LINE_WIDTH, POINT_COLOR, POINT_MARKER,
-    POINT_MARKER_OPACITY, POINT_MARKER_THIN_FACTOR, POINT_STYLE_PROPERTIES, SCALE_DOMAIN,
+    POINT_MARKER_DENSITY, POINT_MARKER_OPACITY, POINT_MARKER_THIN_FACTOR, POINT_STYLE_PROPERTIES, SCALE_DOMAIN,
 )
 from sciplot_core.plot_grammar.styles import COLOR, style_schema
 from sciplot_core.project_lifecycle.errors import EngineError
@@ -26,8 +26,10 @@ from sciplot_core.project_lifecycle.project_file import ProjectFileSession
 from sciplot_core.project_lifecycle.project_file_intent import project_file_intent
 
 
+MARKER_DENSITY_LABELS = {"manual": "固定点间隔", "physical": "按画框尺寸布点"}
 EDIT_LABELS = {
     **LEGIBILITY_LABELS, CATEGORICAL_DISPLAY: "分类、系列和图例",
+    POINT_MARKER_DENSITY: "标记布点方式",
     "axis.label": "坐标轴标题", "axis.ticks": "主刻度", SCALE_DOMAIN: "显示范围", "annotation.text": "图上文字",
     DISPLAY_LABEL: "曲线显示名", LINE_COLOR: "曲线颜色", LINE_WIDTH: "线宽（pt）",
     POINT_COLOR: "数据点颜色", POINT_MARKER: "数据点形状", POINT_MARKER_THIN_FACTOR: "数据点间隔",
@@ -43,6 +45,8 @@ def has_presentation_styles(targets: dict[str, Any]) -> bool:
 def edit_value_text(value: Any, prop: str | None = None) -> str:
     if prop == CATEGORICAL_DISPLAY:
         return display_changes(value)
+    if prop == POINT_MARKER_DENSITY:
+        return MARKER_DENSITY_LABELS[value]
     if prop in LEGIBILITY_LABELS:
         return legibility_value_text(prop, value)
     if isinstance(value, dict):
@@ -97,6 +101,10 @@ class ArchivePresentationDraft(QtWidgets.QDialog):
         self.markers = QtWidgets.QComboBox()
         self.markers.setAccessibleName("数据点形状")
         self.markers.addItems(style_schema("point")["properties"]["marker"]["enum"])
+        self.density = QtWidgets.QComboBox()
+        self.density.setAccessibleName("标记布点方式")
+        for key, label in MARKER_DENSITY_LABELS.items():
+            self.density.addItem(label, key)
         self.add_edit = QtWidgets.QPushButton("加入修改")
         self.add_edit.setAutoDefault(False)
         self.remove_edit = QtWidgets.QPushButton("移除所选修改")
@@ -118,6 +126,7 @@ class ArchivePresentationDraft(QtWidgets.QDialog):
         self._value_editor = QtWidgets.QStackedWidget()
         self._value_editor.addWidget(self.value)
         self._value_editor.addWidget(self.markers)
+        self._value_editor.addWidget(self.density)
         self.categorical = CategoricalControls()
         self._value_editor.addWidget(self.categorical)
         self.legibility = LegibilityControls()
@@ -171,7 +180,13 @@ class ArchivePresentationDraft(QtWidgets.QDialog):
             self.viewport.setVisible(True)
             self.viewport.setText(self.legibility.configure(prop, self._targets[target]))
             return
-        self._value_editor.setCurrentWidget(self.markers if prop == POINT_MARKER else self.value)
+        self._value_editor.setCurrentWidget({POINT_MARKER: self.markers, POINT_MARKER_DENSITY: self.density}.get(prop, self.value))
+        if prop == POINT_MARKER_DENSITY:
+            choice = self._targets[target].get("style_values", {}).get(prop, "manual")
+            self.density.setCurrentIndex(self.density.findData(choice or "manual"))
+            self.viewport.setText("按画框尺寸重新选择实测点；连接线和原始记录不变。")
+            self.viewport.show()
+            return
         self.value.clear()
         self.viewport.setVisible(prop in (SCALE_DOMAIN, SCALAR_COLOR_RANGE))
         self.value.setPlaceholderText({
@@ -228,6 +243,8 @@ class ArchivePresentationDraft(QtWidgets.QDialog):
                 value = int(raw)
             elif prop == POINT_MARKER:
                 value = self.markers.currentText()
+            elif prop == POINT_MARKER_DENSITY:
+                value = self.density.currentData()
             elif prop in (LINE_COLOR, POINT_COLOR) and not QtCore.QRegularExpression(COLOR["pattern"]).match(raw).hasMatch():
                 raise ValueError
         except ValueError:
@@ -269,56 +286,6 @@ class ArchivePresentationDraft(QtWidgets.QDialog):
             self.accept()
         elif detail:
             self.message.setText(detail)
-
-
-def draft_recovery_notes(recovery: dict[str, Any]) -> list[str]:
-    old, current = recovery["baseline_revision"], recovery["current_revision"]
-    notes = ([f"草稿基于修订 {old['revision']}；磁盘已保存修订 {current['revision']}。"]
-             if current is not None else [f"草稿基于修订 {old['revision']}。"])
-    reason = recovery.get("reason")
-    if reason:
-        notes.append({
-            "project_identity_changed": "这个路径上的项目不是草稿所属的项目。",
-            "current_session_stale": "核对期间磁盘版本又变了。",
-            "baseline_not_exact": "无法确认草稿所依据的版本。",
-            "scientific_state_changed": "原始数据或科学设置已经变化；请在新版里重新核对。",
-            "overlapping_or_changed_target": "磁盘和草稿对同一属性的更改不一致。",
-        }.get(reason, f"无法核对这个新版（{reason}）。"))
-    for item in recovery["comparisons"]:
-        prop = item["property"]
-        prefix = {"conflict": "冲突：", "already_present": "磁盘已包含："}.get(item["status"], "")
-        notes.append(f"{prefix}{item['label']} ({item['target_id']}) · {EDIT_LABELS[prop]}\n"
-                     f"草稿起点：{edit_value_text(item['before'], prop)}\n"
-                     f"磁盘版本：{edit_value_text(item['current'], prop)}\n"
-                     f"草稿要求：{edit_value_text(item['proposed'], prop)}")
-    return notes
-
-
-def presentation_review_notes(plan: dict[str, Any]) -> list[str]:
-    summaries = draft_recovery_notes(plan["draft_recovery"]) if "draft_recovery" in plan else []
-    for edit in plan.get("edits", [plan]):
-        target, prop = edit["target"], edit["property"]
-        unit = edit["target_context"].get("unit")
-        summaries.append(f"{target['label']} ({target['id']}) · {EDIT_LABELS[prop]}\n"
-                         f"{edit_value_text(edit['before'], prop)} → {edit_value_text(edit['after'], prop)}"
-                         + (f" · 单位不变：{unit}" if unit else "")
-                         + ("（未改变）" if edit["status"] == "no_change" else ""))
-    for change in plan.get("changes", ()):
-        if change.get("derived"):
-            summaries.append(f"{change['target']} 实际范围：{edit_value_text(change['before'])} → {edit_value_text(change['after'])}")
-    if appearance := plan.get("appearance"):
-        before, after = appearance["before"], appearance["after"]
-        for axis, new in after["axes"].items():
-            old = before["axes"][axis]
-            for field, label in (("domain", "范围"), ("ticks", "刻度")):
-                if new[field] != old[field]:
-                    summaries.append(f"{axis.upper()} 轴{label}：{old[field]} → {new[field]}")
-        hidden = [item["label"] for item in after["layers"] if not item["visible"]]
-        if hidden:
-            summaries.append("当前图隐藏（保留原始观测）：" + "、".join(hidden))
-    if plan.get("clipped_geometry"):
-        summaries.append("视窗之外的图形元素不会显示；原始观测仍保留。")
-    return summaries
 
 
 def parse_major_ticks(text: str, *, automatic: bool) -> list[float] | dict[str, str]:

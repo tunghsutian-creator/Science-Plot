@@ -11,6 +11,7 @@ from PyQt6 import QtCore, QtGui, QtWidgets
 
 from sciplot_core.archive_plot_view import ArchiveNativeView, archive_plot_view, editor_target_path
 from sciplot_core.panel_assembly.archive_selection import PageFigureReader
+from sciplot_core.plot_editor_presentation_notes import draft_recovery_notes
 from sciplot_core.plot_editor_catalog import catalog_button
 from sciplot_core.plot_editor_dialogs import (
     approve_edit, archive_export_actions, build_plot_editor_controls,
@@ -24,7 +25,7 @@ from sciplot_core.plot_editor_pages import paper_pages_button
 from sciplot_core.plot_editor_peaks import archive_peak_action
 from sciplot_core.plot_editor_presentation import (
     ArchivePresentationDraft, create_presentation_editor, editor_intent_address,
-    draft_recovery_notes, has_presentation_styles, release_native_approval, review_archive_edit, show_archive_apply_error,
+    has_presentation_styles, release_native_approval, review_archive_edit, show_archive_apply_error,
 )
 from sciplot_core.plot_editor_save_confirmation import complete_archive_confirmation, receipt_summary
 from sciplot_core.plot_editor_sources import source_workbench_button

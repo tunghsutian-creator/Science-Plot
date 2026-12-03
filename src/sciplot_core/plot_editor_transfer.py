@@ -119,7 +119,8 @@ def review_transfer(parent: QtWidgets.QWidget, recipient: Path, project_id: str,
     necessary = {1: {"include_whole_originals", "donors"},
                  2: {"include_whole_originals", "donors", "decisions", "page_rebinds"},
                  3: {"figures", "pages"},
-                 4: {"include_whole_originals", "donors", "returns", "page_rebinds", "resolutions"}}
+                 4: {"include_whole_originals", "donors", "returns", "page_rebinds", "resolutions"},
+                 5: {"figures", "page_rebinds"}}
     required = necessary.get(version, set()) | {"review_dir"}
     optional = {"transfer_key", "version"} | ({"trusted_issue", "superseded_issue"} if version == 3 else set())
     if version not in necessary or not required <= draft.keys() or draft.keys() - required - optional:
@@ -169,7 +170,11 @@ def review_transfer_request(parent: QtWidgets.QWidget, recipient: Path, request:
         labels = {row["plot_id"]: row["label"] for row in rows}
         unchanged = ticket["result"]
         disclosed = _recovery_text(request, unchanged) if version == 3 else _disclosure_text(ticket["disclosures"])
-        if version == 4:
+        if version == 5:
+            from sciplot_core.plot_editor_presentation_notes import marker_preview_notes, marker_review_notes
+
+            disclosed = marker_review_notes(unchanged["marker_review"])
+        elif version == 4:
             from sciplot_core.plot_editor_return_review import branch_return_text
 
             disclosed += "\n" + branch_return_text(unchanged["branch_return"], unchanged.get("reviewed_page_impact", ()))
@@ -185,8 +190,9 @@ def review_transfer_request(parent: QtWidgets.QWidget, recipient: Path, request:
                           f"{len(unchanged['unchanged_figures'])} 张原图保持不变。")
 
         def detail(row: dict[str, Any]) -> str:
+            local = marker_preview_notes(row) if version == 5 else ""
             return (f"{row['label']} · 原生预览 SHA-256：{row['sha256']}\n"
-                    f"{disclosed}")
+                    f"{disclosed}" + ("\n" + local if local else ""))
         recovery = version == 3
         dialog = NativePairReview(parent, "核对要保存的历史恢复" if recovery else "核对当前项目的图和版面",
                                   rows, labels, previews, detail,
@@ -194,7 +200,10 @@ def review_transfer_request(parent: QtWidgets.QWidget, recipient: Path, request:
                                   detail_name="原件、素材和目标披露",
                                   ready=("全部核对。只保存此项目的新修订，不交付论文文件。" if recovery else
                                          "全部核对。确认后一次保存到当前项目，原供体不变。"))
-        if version == 4:
+        if version == 5:
+            dialog.setWindowTitle("核对实测标记与所选面板")
+            dialog.save.setText("一次保存布点和选中面板")
+        elif version == 4:
             dialog.setWindowTitle("核对保存到原项目的返还提案")
             dialog.save.setText("一次保存所选返还")
         if recovery:
@@ -219,6 +228,8 @@ def review_transfer_request(parent: QtWidgets.QWidget, recipient: Path, request:
         if version == 3:
             return (f"已一次保存 {len(result['figures'])} 张图和 {len(result['pages'])} 个版面的恢复修订；未发布。\n"
                     + json.dumps(command, ensure_ascii=False))
+        if version == 5:
+            return "已一次保存布点和明确选中的版面绑定，未发布稿件。\n" + json.dumps(command, ensure_ascii=False)
         if version == 4:
             return "已一次保存选定的返还更改，未改动副本或已交付文件。\n" + json.dumps(command, ensure_ascii=False)
         if version == 2:
