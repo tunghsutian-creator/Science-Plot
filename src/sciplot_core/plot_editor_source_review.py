@@ -135,8 +135,8 @@ def review_shared_source(parent: QtWidgets.QWidget, service: PlotService, archiv
                         else verified_source_preview(row["before_preview"]),
                         verified_source_preview(row["preview"]))
                     for row in ticket["images"]}
-        labels = {row["plot_id"]: "、".join(curve["label"] or curve["layer_id"] for curve in row["curves"])
-                  + f" · {row['figure_id'][:12]}" for row in rows}
+        labels = {row["plot_id"]: ("、".join(curve["label"] or curve["layer_id"] for curve in row.get("curves", ()))
+                  or row["rule_id"]) + f" · {row.get('figure_id', row['plot_id'])[:12]}" for row in rows}
         if not previews or len(ticket["images"]) != len(previews) or previews.keys() != labels.keys():
             raise ValueError("更正前后的原生预览不完整，未保存更正。")
         dialog = NativePairReview(parent, "核对共享原件更正" if source is not None else "核对实验联合更新", rows, labels, previews,
@@ -192,9 +192,11 @@ def _correction_detail(ticket: dict[str, Any], row: dict[str, Any]) -> str:
         action = {"workbook_correction": "更正已有原件", "scoped_retest": "替换指定复测样品",
                   "new_runs": "加入新实验图"}[row["action"]]
         version = "新图" if row["action"] == "new_runs" else f"当前 r{row['revision_token']['revision']}"
-        lines = [f"{action}：{row['figure_id']} · {version} · {row['rule_id']}"]
+        lines = [f"{action}：{row.get('figure_id', row['plot_id'])} · {version} · {row['rule_id']}"]
         for source in ticket["source_changes"]:
-            if row["plot_id"] in source["plot_ids"]:
+            if row["plot_id"] in source["plot_ids"] or (
+                row["action"] == "new_runs" and row["figure_id"] == source.get("figure_id")
+            ):
                 lines.extend(f"旧原件 SHA-256：{sha}" for sha in source["prior_sha256s"])
                 lines.append(f"候选原件：{source['replacement_path']}")
                 lines.append(f"候选原件 SHA-256：{source['replacement_sha256']}")
