@@ -237,10 +237,23 @@ def _public_issue(f, target, receipt, current, older):
     assert spectral_columns == set(range(f["samples"]*2))
     assert {r["sheet"] for r in raw_si if r["source_sha256"]==workbook and r["sheet"]} == {
         "Strength observations","Selected field "}
-    strengths = {int(r["row_0"]) for r in raw_si if r["sheet"]=="Strength observations" and r["column_0"]=="2"}
-    assert strengths == set(range(1,1+f["samples"]*2*f["n"]))
+    from statistics import mean, stdev
+    strength = [r for r in raw_si if r["sheet"]=="Strength observations"]
+    assert {int(r["row_0"]) for r in strength if r["column_0"]=="2"} == set(range(1,1+f["samples"]*2*f["n"]))
+    for i in range(f["samples"]):
+        for j,condition in enumerate(("Dry","Wet")):
+            physical = [r for r in strength if r["condition"]==condition and r["sample"]==f"{i+1:02}"]
+            selected = [i+j+k*.5-2 for k in range(f["n"]) if k!=2]
+            assert [float(r["raw_value"]) for r in physical if r["record"]=="replicate"]==selected
+            assert [r["row_0"] for r in physical if r["record"]=="excluded"]==[str(3+(i*2+j)*f["n"])]
+            assert {r["record"]:float(r["statistic_value"]) for r in physical
+                    if r["record"] in {"mean","sample_sd","n"}} == pytest.approx(
+                        {"mean":mean(selected),"sample_sd":stdev(selected),"n":len(selected)})
     field_rows = {int(r["row_0"]) for r in raw_si if r["sheet"]=="Selected field " and r["column_0"]=="3"}
     assert field_rows == set(range(2,2+len(f["field"])))
+    z = {int(r["row_0"]):None if r["raw_value"]=="" else float(r["raw_value"]) for r in raw_si
+         if r["sheet"]=="Selected field " and r["column_0"]=="3"}
+    assert z=={index:value for index,(_,_,value) in enumerate(f["field"],start=2)}
 
 
 def staged_review(f, operation, state):
