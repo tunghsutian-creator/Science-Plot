@@ -358,9 +358,11 @@ def _comparison_impact_details(impact: list[dict[str, Any]], plot_id: str) -> li
         for role in roles:
             label = {"reference": "参考组", "observed": "实测对比组"}[role["role"]]
             change = {"scientific": "测量/科学改变", "presentation": "仅样式改变",
-                      "unchanged": "测量未变", "missing": "当前原图不可用"}.get(role["change"], role["change"])
+                      "unchanged": "测量未变", "operand_missing": "当前原图不可用",
+                      "raw_source_version": "原件版本改变", "original_or_physical_scope": "原件或实测选区改变",
+                      "condition_or_measurement": "测试条件或实测内容改变"}.get(role["change"], role["change"])
             lines.append(f"  {label}：已存比较所用 {revision(role['expected_revision'])}；"
-                         f"当前输入 {revision(role['current_revision'])}；{change}。")
+                         f"提交后对应 {revision(role['current_revision'])}；{change}。")
             if "prospective_revision" in role and role["prospective_revision"] != role["current_revision"]:
                 lines.append(f"  {label} · 本次更正后的输入 {revision(role['prospective_revision'])}。")
         if refreshed:

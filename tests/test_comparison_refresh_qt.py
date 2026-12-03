@@ -26,8 +26,8 @@ def test_correction_review_narrates_exact_comparison_roles_and_no_current_held_r
                "action": "keep_historical", "status": "pending", "reason": "Ambiguous run identity"}]
     ticket = {"source_changes": [], "comparison_impact": impact, "page_impact": []}
     summary = _correction_detail(ticket, raw)
-    assert "参考组：已存比较所用 plot:reference · r3；当前输入 plot:reference · r3" in summary
-    assert "实测对比组：已存比较所用 plot:source · r2；当前输入 plot:source · r3" in summary
+    assert "参考组：已存比较所用 plot:reference · r3；提交后对应 plot:reference · r3" in summary
+    assert "实测对比组：已存比较所用 plot:source · r2；提交后对应 plot:source · r3" in summary
     assert "比较图 plot:previous · r4" in summary and "不能作为当前结果交付" in summary
     assert "Ambiguous run identity" in summary
     selected = _correction_detail(ticket, compared)
