@@ -33,7 +33,8 @@ class PortfolioReview(QtWidgets.QDialog):
         for i, item in enumerate(receipts):
             identity, revision = _item_identity(item)
             origin = item.get("artifact_origin", {})
-            adopted = " · 沿用已发布文件" if origin.get("kind") == "prior_issue" else ""
+            adopted = {"prior_issue": " · 沿用已发布文件",
+                       "retained_unissued_page": " · 保留上次合格预览（未发布）"}.get(origin.get("kind"), "")
             self.items.addItem(f"{i + 1}. {item['label']} · {identity} r{revision} · {_item_policy(item)}{adopted}")
         layout.addWidget(self.items)
         self.fact = QtWidgets.QLabel()
@@ -147,13 +148,14 @@ def _quality_details(issue: dict[str, Any]) -> str:
         horizontal, vertical = issue["effective_ppi"]
         lines.extend((f"有效分辨率：横向 {horizontal:.2f} PPI、纵向 {vertical:.2f} PPI；"
                       f"本次要求 {issue['minimum_raster_ppi']:g} PPI。",
-                      f"实际放置 [x, y, 宽, 高]：{issue['placement_mm']} mm；原版面裁切：{issue['crop']}。",
+                      f"实际放置 [x, y, 宽, 高]：{issue['placement_mm']} mm；"
+                      f"原版面裁切（原图像素）：{issue['crop']}。",
                       "只处理该面板：可选更高像素的原图，或核对后修改放置尺寸、裁切。"
                       "文件的 DPI 标签和导出 TIFF 的 DPI 都不能提高实际图像分辨率。"))
     elif native := issue.get("native_issues"):
         for finding in native:
             actual, allowed = finding.get("bounds_mm"), finding.get("allowed_bounds_mm")
-            lines.append(f"{finding.get('semantic_id') or finding['code']} · "
+            lines.append(f"{finding.get('semantic_id') or finding['code']} · {finding.get('role', '')} · "
                          f"实测边界 {actual} mm；允许边界 {allowed} mm。")
         lines.append("只修改列出的原图/面板。图例边界不合格时，可调整图例位置、列数或画框布局；不要删去系列。")
     lines.append("修改必须另行核对并保存。本窗口不改图、不改版面，也不发布。")
@@ -200,6 +202,8 @@ def _origin_text(item: dict[str, Any], reuse_issues: dict[str, dict[str, Any]] |
         if key := origin.get("issue_id"):
             facts += f"\n来源 {key} · 已选旧交付目录：{(reuse_issues or {})[key]['delivery_dir']}"
         return facts
+    if origin.get("kind") == "retained_unissued_page":
+        return "保留上次审核中仍符合要求的原生文件，未重新绘制，也未发布。请核对后再交付。"
     if origin.get("kind") == "native":
         return "本次原生绘制"
     return "原生审核证明"
