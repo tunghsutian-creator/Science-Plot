@@ -1,6 +1,7 @@
 """Use one existing archive window as a workbench for exact original measurements."""
 
 from collections.abc import Callable
+import json
 from pathlib import Path
 from subprocess import SubprocessError
 from typing import Any
@@ -162,6 +163,8 @@ class SourceWorkbench(QtWidgets.QDialog):
         self.review_host = _button("选择新原件并逐图核对…", self._review_host)
         correction_layout.addWidget(self.review_sealed)
         correction_layout.addWidget(self.review_host)
+        self.review_checkpoint = _button("打开 AI 准备的联合审核…", self._review_checkpoint)
+        correction_layout.addWidget(self.review_checkpoint)
         correction_layout.addStretch()
         self.correction_source.currentIndexChanged.connect(self._enable_correction)
         tabs.addTab(correction, "更正共享原件")
@@ -329,6 +332,22 @@ class SourceWorkbench(QtWidgets.QDialog):
                                                        "原始数据 (*.csv *.tsv *.xlsx)")
         if path:
             self._correct({"source": path})
+
+    def _review_checkpoint(self) -> None:
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "打开待审核的实验更新清单", str(self._path.parent),
+                                                      "实验更新清单 (*.json)")
+        if not path:
+            return
+        try:
+            draft = json.loads(Path(path).read_text(encoding="utf-8"))
+            if not isinstance(draft, dict) or set(draft) != {"operations"}:
+                raise ValueError("清单只填写 operations。当前项目和版本由此窗口确定。")
+            self.receipt, message = review_shared_source(self, self._service, self._path, self.catalog,
+                                                          None, draft, self._pending)
+        except _ERRORS as error:
+            self.feedback.setText(f"未保存更新：{error}")
+            return
+        self._finish_review(message)
 
     def _correct(self, replacement: dict[str, Any]) -> None:
         source = self.sources.currentData()

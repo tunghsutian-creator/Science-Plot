@@ -111,11 +111,11 @@ def append_original_figure(parent: QtWidgets.QWidget, archive: Path, catalog: di
 
 
 def review_shared_source(parent: QtWidgets.QWidget, service: PlotService, archive: Path, catalog: dict[str, Any],
-                         source: dict[str, str], replacement: dict[str, Any],
+                         source: dict[str, str] | None, replacement: dict[str, Any],
                          pending: SavePending) -> tuple[dict[str, Any] | None, str]:
     request = {"mode": "review", "expected_project_id": catalog["project_id"],
                "expected_generation": catalog["generation"], "idempotency_key": uuid4().hex,
-               "shared_source": source, **replacement}
+               **({"shared_source": source} if source is not None else {}), **replacement}
 
     def perform(value: dict[str, Any]) -> dict[str, Any]:
         return service.add_series_project_file(archive, value, replace=True)
@@ -129,15 +129,19 @@ def review_shared_source(parent: QtWidgets.QWidget, service: PlotService, archiv
     handoff = 0x52
     try:
         rows = ticket["uses"]
-        previews = {row["plot_id"]: (verified_source_preview(row["before_preview"]), verified_source_preview(row["preview"]))
+        new_ids = {row["plot_id"] for row in rows if row.get("action") == "new_runs"}
+        previews = {row["plot_id"]: (
+                        None if row["plot_id"] in new_ids and row.get("before_preview") is None
+                        else verified_source_preview(row["before_preview"]),
+                        verified_source_preview(row["preview"]))
                     for row in ticket["images"]}
         labels = {row["plot_id"]: "、".join(curve["label"] or curve["layer_id"] for curve in row["curves"])
                   + f" · {row['figure_id'][:12]}" for row in rows}
         if not previews or len(ticket["images"]) != len(previews) or previews.keys() != labels.keys():
             raise ValueError("更正前后的原生预览不完整，未保存更正。")
-        dialog = NativePairReview(parent, "核对共享原件更正", rows, labels, previews,
+        dialog = NativePairReview(parent, "核对共享原件更正" if source is not None else "核对实验联合更新", rows, labels, previews,
                                   lambda row: _correction_detail(ticket, row),
-                                  after_caption="更正后", detail_name="确切原件、改变的测量与版面影响",
+                                  after_caption="提交后", detail_name="确切原件、改变的测量与版面影响",
                                   ready="全部已核对。一次保存全部受影响图，旧原件与旧版面绑定不变。")
         delegate = QtWidgets.QPushButton("保留审核供 AI 继续…")
         dialog.buttons.addButton(delegate, QtWidgets.QDialogButtonBox.ButtonRole.ActionRole)
