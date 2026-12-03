@@ -8,7 +8,7 @@ import pytest
 from PIL import Image
 
 from sciplot_core.cli import main
-from sciplot_core.panel_assembly.archive_selection import hold_selected_panel
+from sciplot_core.panel_assembly.archive import hold_selected_panel
 from sciplot_core.panel_assembly.archive_source_data import prepare_saved_panel
 from sciplot_core.panel_assembly.errors import AssemblyError
 from sciplot_core.project_lifecycle.project_file_summary import project_file_read_session
