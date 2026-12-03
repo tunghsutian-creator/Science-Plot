@@ -142,7 +142,7 @@ def _copy_sources(session: ProjectFileSession, snapshot: dict[str, Any], project
                                    else selected[identity, version]))
             sealed = _read_original(session, identity, version)
             registered_aliases = aliases if donor_id is None else tuple(sorted(
-                digest([project_id, "received-alias", donor_id, locator, version, alias])[:32] for alias in aliases))
+                digest([project_id, "received-alias", donor_id, identity, locator, version, alias])[:32] for alias in aliases))
             source = PreparedSource(source_id, locator, version, sealed, registered_aliases, entry["mode"])
             sources.append(source)
             for alias in aliases:
