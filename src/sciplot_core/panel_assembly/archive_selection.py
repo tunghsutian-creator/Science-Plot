@@ -122,6 +122,7 @@ class PageFigureReader:
         self.current: dict[str, PanelWitness | None] = {}
         self.historical: dict[RevisionToken, PanelWitness] = {}
         self._members: dict[str, str] | None = None
+        self._comparison: dict[RevisionToken, list[dict[str, Any]]] = {}
 
     def _head(self, plot_id: str) -> PanelWitness | None:
         if plot_id not in self.current:
@@ -145,12 +146,24 @@ class PageFigureReader:
             self.historical[token] = self.retained_witness(current.owner, envelope, token)
         return self.historical[token]
 
+    def comparison_impact(self, witness: PanelWitness) -> list[dict[str, Any]]:
+        from sciplot_core.project_lifecycle.project_file_comparison_dependencies import comparison_dependency_impact
+
+        token = RevisionToken.of(witness.envelope["document"])
+        if token not in self._comparison:
+            self._comparison[token] = comparison_dependency_impact(self, witness)
+        return self._comparison[token]
+
     def selected_figure(self, token: RevisionToken, policy: str) -> PanelWitness:
         """Use the same exact revision witness for an exhibit as a saved panel."""
         head = self._head(token.plot_id)
         if head is not None:
             actual = RevisionToken.of(head.envelope["document"])
             if actual == token:
+                if policy == CURRENT and (impact := self.comparison_impact(head)):
+                    from sciplot_core.project_lifecycle.project_file_comparison_dependencies import MESSAGE, PENDING
+
+                    raise AssemblyError(PENDING, MESSAGE, issues=impact)
                 return head
             if policy == "exact":
                 if token not in self.historical:
@@ -188,6 +201,12 @@ class PageFigureReader:
             head = self._head(plot) if bound["project_id"] == self.session.project_id else None
             actual = archive_figure_binding(self.session.project_id, head.envelope["document"]) if head is not None else None
             if head is not None and actual == bound:
+                if policy == CURRENT and (impact := self.comparison_impact(head)):
+                    from sciplot_core.project_lifecycle.project_file_comparison_dependencies import PENDING
+
+                    mismatches.append({"code": PENDING, "panel_id": panel["id"], "plot_id": plot,
+                                       "bound_revision": bound["revision"], "operands": impact})
+                    continue
                 selected[panel["id"]] = head
             elif policy == EXACT_SAVED:
                 try:
