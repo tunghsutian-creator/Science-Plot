@@ -54,9 +54,14 @@ def prepare_portfolio_study(root, samples, capsys):
     control = capture_page("control","unselected-control")
     old_exhibit = cli("plot","open",archive,"--figure",ids["RunsB"],"--direct")["revision_token"]
     a_version = cli("project","catalog",archive)["generation"]
-    old_exhibit_files = cli("plot","export",archive,"--plot-id",ids["RunsB"],"--revision",1,
-                            "--project-id",pid,"--revision-token",wire(old_exhibit),
-                            "--output-dir",root/"actual-prior-figure","--direct","--tiff","--source-data")
+    def capture_exhibit(token, name):
+        return cli("task","paper","start","--request",wire({
+            "version":1,"title":name,"project_file":str(archive),"expected_project_id":pid,
+            "out":str(root/name),"items":[{"plot_id":token["plot_id"],"expected_revision":token,
+            "label":"RunsB","formats":["pdf","tiff_300","source_data"]}]}),
+            "--paper-dir",root/(name+"-state"))
+
+    old_exhibit_files = capture_exhibit(old_exhibit,"actual-prior-figure")
 
     second_book = root/"second-corrected.xlsx"
     updated = load_workbook(fix)
@@ -90,9 +95,7 @@ def prepare_portfolio_study(root, samples, capsys):
     newer_main = capture_page("main","actual-current-main")
     newer_si = capture_page("si","actual-current-si")
     new_exhibit = cli("plot","open",archive,"--figure",ids["RunsB"],"--direct")["revision_token"]
-    new_exhibit_files = cli("plot","export",archive,"--plot-id",ids["RunsB"],"--revision",2,
-                            "--project-id",pid,"--revision-token",wire(new_exhibit),
-                            "--output-dir",root/"actual-current-figure","--direct","--tiff","--source-data")
+    new_exhibit_files = capture_exhibit(new_exhibit,"actual-current-figure")
     assert old_exhibit["plot_id"] == new_exhibit["plot_id"] and old_exhibit != new_exhibit
     assert old_main["observed"][1][0] != newer_main["observed"][1][0]
     assert old_main["observed"][1][3] and not newer_main["observed"][1][3]
