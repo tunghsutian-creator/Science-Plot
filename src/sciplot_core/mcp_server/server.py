@@ -250,13 +250,17 @@ class Adapter:
                      for record in item["exports"] if record["format"] == "pdf"] if portfolio else
                     [(position, record["label"], record) for position, record in enumerate(payload["previews"], start=1)])
             for position, label, record in pdfs:
-                try:
-                    proof = self.resources.add_preview(Path(record["path"]), expected_sha256=record["sha256"],
-                                                       mime_type="application/pdf")
-                    group_resources.append({"position": position, "label": label, "uri": proof.uri, "sha256": record["sha256"]})
-                    links.append(proof)
-                except (AdapterError, OSError) as exc:
-                    warnings.append(str(exc))
+                evidence = [("after", record["path"], record["sha256"])]
+                if "before_path" in record:
+                    evidence.insert(0, ("before", record["before_path"], record["before_sha256"]))
+                for scope, path, digest in evidence:
+                    try:
+                        proof = self.resources.add_preview(Path(path), expected_sha256=digest, mime_type="application/pdf")
+                        group_resources.append({"position": position, "label": label, "uri": proof.uri, "sha256": digest,
+                                                **({"scope": scope} if "before_path" in record else {})})
+                        links.append(proof)
+                    except (AdapterError, OSError) as exc:
+                        warnings.append(str(exc))
             compact = {**compact, "preview_resources": group_resources}
         if grouped or source_revision or correction:
             compact = {**compact, "preview_resources": group_resources}

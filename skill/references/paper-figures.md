@@ -196,3 +196,22 @@ Selected publication later exports only the physical source rows used by the
 selected PDF. After uncertain approval, inspect the original review instead
 of requesting a new one. Use `transfer-cancel` and the exact review ID for an
 unpublished review; neither action modifies a donor.
+
+### Continue from an explicitly identified later donor result
+
+Do not use a fresh copy to overwrite a manuscript figure. Use the same
+`project transfer-review` or the native intake action with a version 2
+request. Quote the exact current donor, the committed `base_transfer_key`
+and exact current recipient revision for an existing local plot. In
+`decisions`, choose `advance` with `preserve_local_presentation: true` only
+for compatible science, `keep` to preserve a local branch, or `import` to
+create an independent editable figure. Select any recipient `page_rebinds`
+by exact current page token and explicit panel IDs. Other panels stay pinned
+and historical outputs stay independently accessible. A conflict is not
+consent to change scientific data or discard a local annotation.
+
+Use the official tool's closed request schema for field names. The existing
+review, approve, inspect and cancel handles apply to version 2 unchanged;
+use the same receipt after a relaunch or move. Review the actual native
+before/after PDFs for changed plots and layouts, along with after-only
+proofs for new arrivals and the disclosed whole originals.
