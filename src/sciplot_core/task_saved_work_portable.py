@@ -94,8 +94,10 @@ def _matched_figures(session: ProjectFileSession, source: Path, sha256: str | No
                  "continuation_available": phase is None, "pending": {"phase": phase} if phase else None,
                  "source_matches": observed,
                  "saved_witnesses": [{"project_id": session.project_id, "revision_token": token.to_payload(),
-                                      "original": {key: match[key] for key in ("source_id", "recorded_source", "sha256")}}
-                                     for match in observed if not historic],
+                                      "original": {"source_id": identity, "recorded_source": locator, "sha256": raw}}
+                                     for identity, locator, raw in dict.fromkeys(
+                                         (match["source_id"], match["recorded_source"], match["sha256"])
+                                         for match in observed if not historic)],
                  "open_arguments": {"target": str(session.path), "figure_id": token.plot_id,
                      "description": {"scope": "summary", "expected_project_id": session.project_id,
                                      "expected_revision": token.to_payload()}}},
