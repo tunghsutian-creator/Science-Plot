@@ -166,6 +166,15 @@ def test_real_reconciliation_advances_two_editable_branches_without_stealing_his
     review_s=monotonic()-start
     assert ticket["status"]=="needs_review"
     assert before == {path:(file_sha256(path),path.stat().st_ino) for path in archives}
+    reports=ticket["result"]["reconciliation"]["decisions"]
+    assert sorted(item["action"] for item in reports)==["advance","advance","import","keep","no_change"]
+    states={item["recipient_revision"]["plot_id"]:item for item in reports if "recipient_revision" in item}
+    conflict=states[f["conflicting"]["plot_id"]]
+    styled=states[f["local_style"]["plot_id"]]
+    assert conflict["local_science_changed"] and conflict["donor_science_changed"]
+    assert styled["local_presentation_changed"] and styled["donor_presentation_changed"]
+    assert not styled["local_science_changed"] and styled["donor_science_changed"]
+    assert styled["presentation_policy"]=="preserve_compatible_local"
     start=monotonic()
     approved=cli("project","transfer-approve",reviewed_dir,"--review-id",ticket["review_id"])
     approve_s=monotonic()-start
