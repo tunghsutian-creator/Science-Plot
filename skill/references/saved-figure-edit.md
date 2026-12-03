@@ -267,6 +267,34 @@ TARGET --operation set_style --json` advertises the native `marker` choice;
 current setting binding and the returned native edit transaction. Do not thin
 datasets, line vertices or statistical points to satisfy a display request.
 
+### Physical marker density across placements
+
+For an ordinary measured point–line edited in a .sciplot, use the exact layer
+ID and set `style.point.marker_density` to `physical`. This chooses visible
+markers for the final plotted frame and native marker size, not for screen
+zoom or row count. The line still uses every measured point and preserves
+missing-data breaks. A coincident glyph can refer to more than one original
+record; inspecting it lets you choose the exact row. When mandatory points
+cannot fit without overlapping, the native review reports the exact
+collision instead of shifting or discarding their measured positions.
+
+Use the normal before/after review for a standalone edit. To apply the
+policy and update chosen current named page placements in one save, use
+version 5 of the existing project transfer review (native saved-paper
+review pane, CLI `project transfer-review`, or
+`sciplot_project_file_transfer_review` in Daily). Supply exact current
+figure tokens and per-layer marker policy edits in `figures`, then select
+only the placements to update in `page_rebinds`. Review both the original
+and each selected physical page. Approve once using the returned review
+ID. Unselected placements and old deliveries keep their exact saved
+bindings. Selected PDF, TIFF, or Source Data delivery is still separate.
+
+Use `manual` to return to the saved fixed stride. For newly authored
+ordinary point–line curves, the semantic intent may explicitly request
+`display.marker_density: "physical"`. This is an alternative to fixed
+`marker_every`, line-only or interpolated data display, not an automatic
+reformat of earlier figures.
+
 ## Compatibility: sample width or color
 
 For explicit width/color changes, call the typed entry directly:
