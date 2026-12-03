@@ -589,7 +589,7 @@ For a lost reply, first look up the original operation with `plot resume`
 (MCP `sciplot_plot_resume`). An already saved receipt does not require the
 temporary review to remain available.
 
-### Change one curve's existing point markers
+### Change the existing marks of a measured point-line figure
 
 Open the exact saved .sciplot figure and choose a measurement layer that
 advertises `style.point.marker` or `style.point.marker_thin_factor` in
@@ -602,11 +602,21 @@ advertises `style.point.marker` or `style.point.marker_thin_factor` in
 
 Review the plan, then submit its returned `apply_request` unchanged to save to
 the same file and exact selected revision.
-A factor of 3 shows every third marker; 1 shows them all. It does not remove
+A manual factor of 3 shows every third marker; 1 shows them all. Physical
+marker density instead selects native marks for the final frame; it does not
+use the manual factor. It does not remove
 scientific points or change the continuous line. For marker shape, use
 `style.point.marker` and a shape such as `"diamond"`. Use a fresh idempotency
 key and the new revision for a separate edit. This does not add point marks
 to line-only curves, modify other curves, or export.
+
+For a saved measured frequency figure or DMA temperature sweep that advertises
+these properties, the same review can include line width and marker changes on
+several measurement layers. Put only the requested changes in one batch plan
+and approve its returned request once. For "every third marker", select manual
+density if the layer currently uses physical density. Line width uses points,
+not axis units. Read the native before/after review and keep exact saved tokens
+for later current or historical export. No style change remaps the acquired data.
 
 ## Make a new, independently editable copy
 
