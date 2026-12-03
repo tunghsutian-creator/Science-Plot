@@ -31,7 +31,12 @@ def test_qt_recovery_native_pairs_and_restarted_daily(tmp_path, capfd, monkeypat
     fixture = prepare_restore_study(tmp_path, samples, capfd)
     built = monotonic()
     recipient = fixture["recv"]
-    prior_issue_files = [file for name in ("trusted", "erroneous") for file in Path(fixture[name]["folder"]).rglob("*") if file.is_file()]
+    def issued_files():
+        return {file for name in ("trusted", "erroneous") for file in Path(fixture[name]["folder"]).rglob("*")
+                if file.is_file()}
+
+    prior_issue_files = issued_files()
+    assert len(prior_issue_files) == 30
     request = restore_request(fixture)
     review_dir = tmp_path / "joined transfer"
     review_tool, = [tool for tool in tool_definitions("daily") if tool.name == "sciplot_project_file_transfer_review"]
@@ -123,6 +128,7 @@ def test_qt_recovery_native_pairs_and_restarted_daily(tmp_path, capfd, monkeypat
     anyio.run(verify_then_restart_and_commit)
     approved = monotonic()
     assert fingerprint(recipient) != before[recipient]
+    assert issued_files() == prior_issue_files
     assert {path: fingerprint(path) for path in prior_issue_files} == {path: before[path] for path in prior_issue_files}
     moved = recipient.rename(tmp_path / "moved edited recipient.sciplot")
     installed = fingerprint(moved)
