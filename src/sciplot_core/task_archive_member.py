@@ -2,6 +2,7 @@
 
 from typing import Any
 
+from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.dma_temperature_contract import DMA_TEMPERATURE_RULE_ID
 from sciplot_core.plot_document.bound_heatmap import BOUND_HEATMAP_RULE
 from sciplot_core.plot_document.replicates import RULE as REPLICATE_RULE
@@ -40,6 +41,49 @@ def _admit_ready(state: dict[str, Any], request: dict[str, Any]) -> dict[str, An
     return {"status": "ready", "request": typed, "evidence": evidence}
 
 
+def _plan_source(state: dict[str, Any]) -> None:
+    try:
+        plan_source_state(state)
+    except TaskControlError as exc:
+        if exc.reason_code != "semantic_coordinate_mapping_required":
+            raise
+        decisions = []
+        for issue in exc.issues:
+            blocks = issue["source_blocks"]
+            candidates = [{column["column_id"] for column in block["columns"]} for block in blocks]
+            choices = sorted(set.intersection(*candidates)) if candidates else []
+            if not choices:
+                raise
+            decisions.append({"field": issue["path"].rsplit("/", 1)[1] + "_column", "options": choices})
+        if not decisions:
+            raise
+        question = {"field": "exact_coordinate_columns", "intent_revision": state["intent_revision"],
+                    "plan": {"decisions": decisions}, "intent": state["request"]["intent"],
+                    "source_hashes": state["source_hashes"], "evidence": exc.issues, "message": str(exc)}
+        question["question_id"] = canonical_json_sha256(question)
+        state.update(status="needs_input", phase="scientific_choice", question=question)
+
+
+def _accept_columns(state: dict[str, Any], response: dict[str, Any]) -> None:
+    question = state["question"]
+    if response.get("expected_question_id") != question["question_id"]:
+        raise TaskControlError("stale_task_question", "Answer the exact current original-column question.")
+    choices = response.get("choices")
+    advertised = {row["field"]: row["options"] for row in question["plan"]["decisions"]}
+    if (set(response) != {"expected_question_id", "confirm_plan", "choices"}
+            or response["confirm_plan"] is not True or not isinstance(choices, dict)
+            or set(choices) != set(advertised)
+            or any(choice not in advertised[key] for key, choice in choices.items())):
+        raise TaskControlError("invalid_task_response", "Choose one advertised physical column ID for each unresolved coordinate.")
+    intent = state["request"]["intent"]
+    for key, choice in choices.items():
+        role = key.removesuffix("_column")
+        intent[role] = {**intent[role], "column_id": choice}
+    state["intent_revision"] += 1
+    state.pop("question")
+    _plan_source(state)
+
+
 def prepare_group_item(state: dict[str, Any], response: dict[str, Any] | None = None) -> dict[str, Any]:
     """Reuse singular source preparation/questions; the group alone owns visual review and commit."""
     request = state["request"]
@@ -67,10 +111,13 @@ def prepare_group_item(state: dict[str, Any], response: dict[str, Any] | None = 
             err.issues = blocker["issues"]
             raise err
         state["scientific_presentation"] = effective
-        if "semantic_plan" not in state:
-            plan_source_state(state)
-        if response is not None:
-            accept_plan_response(state, response)
+        if response is not None and state["question"]["field"] == "exact_coordinate_columns":
+            _accept_columns(state, response)
+        else:
+            if "semantic_plan" not in state and "question" not in state:
+                _plan_source(state)
+            if response is not None:
+                accept_plan_response(state, response)
         prepared = build_managed_request(state) if state.get("semantic_plan_confirmed") else None
     if prepared is None:
         return {"status": "needs_input", "question": state["question"]}
