@@ -18,6 +18,11 @@ class PortfolioReview(QtWidgets.QDialog):
         super().__init__(parent)
         self.setWindowTitle("核对印刷交付集")
         self.resize(850, 680)
+        receipts = ticket["items"]
+        if [(item["label"], item["policy"]) for item in receipts] != [
+            (item["label"], item["policy"]) for item in selection
+        ]:
+            raise ValueError("实际审核的图序或版本策略与所选不一致，未交付。")
         self.ticket, self.selection = ticket, selection
         self.pictures: dict[int, Any] = {}
         self.result_receipt: dict[str, Any] | None = None
