@@ -301,6 +301,16 @@ def test_shared_correction_reuses_exact_sealed_workbook_without_host_copy(tmp_pa
         pytest.fail("A sealed replacement did not stay in the project read scope.")
 
     monkeypatch.setattr(project_file_correction_inputs, "_capture_host", no_host)
+    from hashlib import sha256
+    from sciplot_core.project_lifecycle import project_file_source_delta
+    opened = Counter()
+    load = project_file_source_delta.load_workbook
+
+    def count_workbook(payload, *args, **kwargs):
+        opened[sha256(payload.getvalue()).hexdigest()] += 1
+        return load(payload, *args, **kwargs)
+
+    monkeypatch.setattr(project_file_source_delta, "load_workbook", count_workbook)
     parsed = Counter()
     parse = raw_tables._read_original_cells
 
@@ -313,7 +323,8 @@ def test_shared_correction_reuses_exact_sealed_workbook_without_host_copy(tmp_pa
     assert sealed["uses"] == host["uses"]
     assert sealed["replacement_sha256"] == host["replacement_sha256"] == versions[original]
     assert "source" not in sealed["apply_request"] and sealed["apply_request"]["archived_source"] == selected["archived_source"]
-    assert parsed == {(versions[current], "Runs"): 1, (versions[original], "Runs"): 1}
+    assert opened == {versions[current]: 1, versions[original]: 1}
+    assert parsed == {(versions[original], "Runs"): 1}
     assert "HIDDEN_CORRECTION_TEST_917" not in json.dumps(sealed) and archive.read_bytes() == start
     assert correction({**selected, "source": str(original)}, ok=False)["reason_code"] == "project_file_series_invalid_request"
     assert correction({**selected, "archived_source": selected["shared_source"]}, ok=False)["reason_code"] == "project_file_shared_source_changed"
@@ -333,8 +344,10 @@ def test_shared_correction_reuses_exact_sealed_workbook_without_host_copy(tmp_pa
 
     monkeypatch.setattr(project_file.ProjectFileSession, "save", observe_save)
     parsed.clear()
+    opened.clear()
     applied = correction(sealed["apply_request"])
     assert applied["status"] == "saved" and writes == [archive]
+    assert opened == {versions[current]: 1, versions[original]: 1}
     assert parsed == {(versions[current], "Runs"): 1, (versions[original], "Runs"): 1}
     edition = archive.read_bytes()
     assert edition != start and correction(sealed["apply_request"])["status"] == "already_saved"
