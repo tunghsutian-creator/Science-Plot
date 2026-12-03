@@ -54,8 +54,8 @@ def frequency_correction_patches(matched, pages, literal, old, old_sha, replacem
     edits = []
     for row, (left, right) in enumerate(zip(before.itertuples(index=False, name=None),
                                              after.itertuples(index=False, name=None), strict=True)):
-        for column, (a, b) in enumerate(zip(left, right, strict=True)):
-            a, b = _original_text(a), _original_text(b)
+        for column, (old_cell, new_cell) in enumerate(zip(left, right, strict=True)):
+            a, b = _original_text(old_cell), _original_text(new_cell)
             if a == b:
                 continue
             roles = {item["role"] for item in all_ranges if _covers(item, row, column)}
