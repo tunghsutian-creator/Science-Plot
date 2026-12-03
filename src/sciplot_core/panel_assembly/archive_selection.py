@@ -82,6 +82,22 @@ class PageFigureReader:
             self.historical[token] = self.retained_witness(current.owner, envelope, token)
         return self.historical[token]
 
+    def selected_figure(self, token: RevisionToken, policy: str) -> PanelWitness:
+        """Use the same exact revision witness for an exhibit as a saved panel."""
+        head = self._head(token.plot_id)
+        if head is not None:
+            actual = RevisionToken.of(head.envelope["document"])
+            if actual == token:
+                return head
+            if policy == "exact":
+                if token not in self.historical:
+                    envelope = observe_project_file_revision(
+                        self.session, head.owner, head.envelope["document"],
+                        expected_project_id=self.session.project_id, expected_revision=token)
+                    self.historical[token] = self.retained_witness(head.owner, envelope, token)
+                return self.historical[token]
+        raise AssemblyError("assembly_archive_source_stale", "The requested exact figure is not current or retained.")
+
     def retained_witness(self, owner: AttachedProjectRepository, envelope: dict[str, Any],
                          token: RevisionToken) -> PanelWitness:
         """Authenticate retained native input for an already verified revision envelope."""
