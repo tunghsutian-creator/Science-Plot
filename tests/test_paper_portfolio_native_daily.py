@@ -35,7 +35,8 @@ def test_portfolio_qt_daily_restarted_cli_preserves_exact_archive(tmp_path, samp
     draft.write_text(json.dumps({**{k: request[k] for k in ("title", "out", "items")}, "paper_dir": str(review_dir)}))
     monkeypatch.setattr(QtWidgets.QFileDialog, "getOpenFileName", lambda *_a, **_k: (str(draft), ""))
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-    paper = PaperPages(QtWidgets.QWidget(), archive, study["pid"])
+    parent = QtWidgets.QWidget()
+    paper = PaperPages(parent, archive, study["pid"])
     paper.show()
     errors, native = [], {}
 
