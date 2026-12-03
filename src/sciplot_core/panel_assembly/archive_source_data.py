@@ -189,7 +189,7 @@ def supports_figure_source_data(document: dict[str, Any]) -> bool:
     layers = _visible_layers(views)
     provenance = document["scientific"]["provenance"]
     rule = provenance["managed"].get("rule_id")
-    known = rule in {"dsc_curve", "ftir_spectrum"} or rule == RELAXATION and RELAXATION_EVIDENCE in provenance
+    known = rule in {"dsc_curve", "ftir_spectrum"} or rule == VALUES_RULE and "categorical_value_evidence" in provenance or rule == RELAXATION and RELAXATION_EVIDENCE in provenance
     frequency = len(views) == 1 and frequency_source_metric(document, spec, layers) is not None
     if (flexural_source_role(document, spec, layers) or replicate_source_targets(document, spec)
             or dma_temperature_curve_targets(document, spec) or ftir_stack_layers(document, spec)
@@ -225,6 +225,9 @@ def write_figure_source_data(path: Path, digest: str, *, session: Any, owner: An
             raise EngineError("figure_handoff_source_data_unready", "The selected figure has no traceable contributors.")
         return count
 
+    if document["scientific"]["provenance"]["managed"].get("rule_id") == VALUES_RULE:
+        fields.append("presentation_hash")
+        base["presentation_hash"] = document["presentation_hash"]
     if scalar_figure(document, spec):
         fields.extend(SCALAR_FIELDS)
 
