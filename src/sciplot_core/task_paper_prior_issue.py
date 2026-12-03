@@ -106,12 +106,6 @@ def _eligible_choices(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
             and ("panel_occurrence" if item["kind"] == "panel" else "selected_page_inputs") in item]
 
 
-def issued_item_choices(ref: dict[str, Any], project_id: str) -> list[dict[str, Any]]:
-    """Browse exact approved receipt identities without inventory scans or data disclosure."""
-    _, _, _, items, _ = _read_prior_issue(ref, project_id, (), strong=True)
-    return _eligible_choices(items)
-
-
 def issued_inventory(checkpoint: Path, delivery: Path, project_id: str) -> dict[str, Any]:
     """Identify one explicitly chosen prior issue for the existing GUI."""
     checkpoint, delivery = canonical_path(checkpoint), canonical_path(delivery)

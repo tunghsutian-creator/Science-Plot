@@ -7,7 +7,7 @@ from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.task_contract import TaskControlError
 from sciplot_core.task_paper_archive import ARCHIVE_PAPER, _directory_identity
 from sciplot_core.task_paper_contract import PAPER_PAGE_TRIO, archive_paper_artifact_name
-from sciplot_core.task_paper_prior_issue import copy_prior_item, issued_item_choices, select_prior_items
+from sciplot_core.task_paper_prior_issue import copy_prior_item, issued_inventory, select_prior_items
 
 
 def test_two_relocated_receipts_select_same_label_independently(tmp_path, monkeypatch):
@@ -52,7 +52,7 @@ def test_two_relocated_receipts_select_same_label_independently(tmp_path, monkey
     alpha, page = issue("alpha", panel=False)
     beta, panel = issue("beta", panel=True)
     monkeypatch.setattr(task_papers, "_load", lambda checkpoint, *, issued: saved[checkpoint])
-    assert [item["kind"] for item in issued_item_choices(beta, "paper")] == ["panel"]
+    assert [item["kind"] for item in issued_inventory(Path(beta["paper_dir"]), Path(beta["delivery_dir"]), "paper")["items"]] == ["panel"]
     stage = tmp_path/"stage"
     stage.mkdir()
     out = tmp_path/"new output"
