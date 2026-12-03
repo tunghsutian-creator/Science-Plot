@@ -62,28 +62,54 @@ def test_build_snapshot_and_source_copy_ignore_regenerated_egg_metadata(tmp_path
     assert (target / "sciplot_core/__init__.py").read_text() == "value = 1\n"
 
 
-def test_app_source_omits_only_exact_checkout_manifests(tmp_path: Path) -> None:
-    repo = tmp_path / "checkout"
-    target = tmp_path / "moved" / "SciPlot.app" / "Contents/Resources/app"
+@pytest.mark.parametrize("ancestor", ["ordinary", "build", "checkout.egg-info"])
+def test_copied_source_policy_is_repository_relative_and_omits_only_exact_checkout_manifests(
+    tmp_path: Path, ancestor: str,
+) -> None:
+    from distribution.macos.source_payload import copy_payload, source_members
+
+    repo = tmp_path / ancestor / "checkout"
+    target = tmp_path / "moved" / "SciPlot.app" / "Contents/Resources"
     excluded = {
         "src/sciplot_core/verification/input_scope_manifest.json",
         "src/sciplot_core/verification/private_corpus_inventory.json",
     }
-    retained = {
-        "src/sciplot_core/verification/input_scope.py",
-        "src/sciplot_core/other/input_scope_manifest.json",
-        "src/sciplot_core/task_review_assets/tavotto-LICENSE.txt",
+    expected = {
+        "src/sciplot_core/verification/input_scope.py": "app/src/sciplot_core/verification/input_scope.py",
+        "src/sciplot_core/other/input_scope_manifest.json": "app/src/sciplot_core/other/input_scope_manifest.json",
+        "src/sciplot_core/task_review_assets/tavotto-LICENSE.txt": "app/src/sciplot_core/task_review_assets/tavotto-LICENSE.txt",
+        "src/sciplot_core/build/real_engine.py": "app/src/sciplot_core/build/real_engine.py",
+        "skill/references/paper-figures.md": "app/skill/references/paper-figures.md",
+        "distribution/macos/welcome.py": "distribution-source/welcome.py",
     }
-    for relative in excluded | retained:
+    wrapper = "skill/scripts/sciplot"
+    helper = "third_party/veusz/veusz/helpers/qtloops.so"
+    helper_output = "app/" + helper
+    noise = {"src/sciplot_core/__pycache__/real_engine.pyc", "src/sciplot_core.egg-info/SOURCES.txt",
+             "build/local-only/unshipped.py"}
+    for relative in excluded | expected.keys() | {wrapper,helper} | noise:
         path = repo / relative
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(relative, encoding="utf-8")
+        path.write_bytes(relative.encode("utf-8"))
     before = source_snapshot(repo)
-    runtime_files.copy_app_source(repo, target)
-    assert set(before) == excluded | retained
+    members = source_members(repo)
+    assert set(before) == excluded | expected.keys() | {wrapper,helper}
+    assert {name: members[name] for name in expected} == {
+        name: (destination, "copied") for name,destination in expected.items()}
+    assert {members[name] for name in excluded} == {(None, "checkout_only")}
+    assert members[wrapper] == ("app/skill/scripts/sciplot", "generated")
+    assert members[helper] == (helper_output, "relocated")
+    copy_payload(repo, target, members)
     assert source_snapshot(repo) == before
-    assert {path.relative_to(target).as_posix() for path in target.rglob("*") if path.is_file()} == retained
-    assert all((target / name).read_bytes() == (repo / name).read_bytes() for name in retained)
+    assert {path.relative_to(target).as_posix() for path in target.rglob("*") if path.is_file()} == set(expected.values()) | {helper_output}
+    assert all((target / name).read_bytes() == (repo / origin).read_bytes() for origin,name in expected.items())
+    assert (target / helper_output).read_bytes() == helper.encode("utf-8")
+    assert not (target / "app/skill/scripts/sciplot").exists()
+    member = "src/sciplot_core/build/real_engine.py"
+    (repo / member).write_bytes(b"# legitimate changed source")
+    after = source_snapshot(repo)
+    assert {name for name in before if before[name] != after[name]} == {member}
+    assert (target / expected[member]).read_bytes() == member.encode("utf-8")
 
 
 def test_installed_verify_routes_to_checkout_without_touching_evidence(tmp_path, monkeypatch, capsys):
@@ -169,6 +195,11 @@ def test_bundle_entrypoint_uses_only_moved_bundle_runtime(tmp_path: Path) -> Non
     assert str(resources / "app") in result.stdout
     assert str(resources / "runtime/lib/python3.14/site-packages/PyQt6/Qt6/lib") in result.stdout
     assert result.stdout.splitlines()[3:] == ["-m", "sciplot_core.cli", "mcp"]
+    welcome = subprocess.run([str(app / "Contents/MacOS/sciplot"), "--welcome", "--check-connection", str(tmp_path)],
+                             check=True, capture_output=True, text=True, timeout=10)
+    assert welcome.stdout.splitlines()[3:] == [str(resources / "distribution-source/welcome.py"),
+                                               "--check-connection", str(tmp_path)]
+    assert not (resources / "welcome.py").exists()
 
 
 def test_finder_qt_intake_handles_cold_and_warm_file_events(tmp_path: Path) -> None:

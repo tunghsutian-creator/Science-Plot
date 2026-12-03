@@ -18,24 +18,43 @@ from distribution.macos.identity import bundle_snapshot, content_digest, file_ha
 from distribution.macos.mcp_probe import read_connection, verify_mcp
 
 
-def _app(root: Path) -> Path:
+def _app(root: Path, *, legacy: bool = False) -> Path:
     app = root / "SciPlot.app"
     resources = app / "Contents/Resources"
-    source = resources / "app/src/sciplot_core/__init__.py"
-    source.parent.mkdir(parents=True)
-    source.write_text("# original application\n")
+    copied = {
+        "app/src/sciplot_core/__init__.py": b"# original application\n",
+        "app/src/sciplot_core/cli/__main__.py": b"# original command owner\n",
+        "app/skill/SKILL.md": b"# Actual packaged general guide\n",
+        "app/skill/references/paper-figures.md": b"Current figure creation guide.\n",
+        "distribution-source/finder.py": b"# current Finder entrypoint\n",
+        "distribution-source/welcome.py": b"# canonical current Welcome\n",
+    }
+    for relative, data in copied.items():
+        path = resources / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
     write_entrypoints(app, "3.14")
     desktop = app / "Contents/MacOS/SciPlotLauncher"
     desktop.touch(mode=0o700)
-    for relative in ("distribution-source/finder.py", "welcome.py", "runtime/bin/python3",
-                     "runtime/lib/python3.14/site-packages/PyQt6/QtCore.test.so"):
+    for relative in ("runtime/bin/python3", "runtime/lib/python3.14/site-packages/PyQt6/QtCore.test.so"):
         path = resources / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         path.touch()
-    (resources / "build-manifest.json").write_text(json.dumps({
-        "version": 3, "source_file_hashes": {"src/sciplot_core/__init__.py": file_hash(source)},
-        "entrypoint_file_hashes": packaged_entrypoint_hashes(app), "app_version": "0.1.0",
-    }))
+    if legacy:
+        (resources / "welcome.py").write_bytes(copied["distribution-source/welcome.py"])
+        launcher = app / "Contents/MacOS/sciplot"
+        launcher.write_text(launcher.read_text().replace("distribution-source/welcome.py", "welcome.py"))
+    manifest = {
+        "version": 3 if legacy else 4, "kind": "sciplot_macos_distribution",
+        "source_file_hashes": ({relative: file_hash(resources / "app" / relative)
+                                for relative in ("src/sciplot_core/__init__.py",)} if legacy
+                               else {relative: file_hash(resources / relative) for relative in copied}),
+        "entrypoint_file_hashes": packaged_entrypoint_hashes(app, legacy_flat_welcome=legacy),
+        "app_version": "0.1.0",
+    }
+    if not legacy:
+        manifest.update(relocated_source_paths=[], generated_source_links={}, native_binaries=[])
+    (resources / "build-manifest.json").write_text(json.dumps(manifest))
     return app
 
 
@@ -149,6 +168,110 @@ def test_manifest_mismatch_stops_before_executing_bundle(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="differs"):
         verification.verify_app(app, tmp_path / "failed")
     assert json.loads((tmp_path / "failed/verification.json").read_text())["status"] == "failed"
+
+
+@pytest.mark.parametrize(("relative", "mutation"), [
+    ("app/skill/references/paper-figures.md", "stale"),
+    ("distribution-source/welcome.py", "stale"),
+    ("app/skill/references/paper-figures.md", "missing"),
+    ("app/skill/references/paper-figures.md", "empty"),
+    ("app/src/sciplot_core/unexpected.py", "extra"),
+    ("welcome.py", "extra"),
+])
+def test_active_payload_rejects_actual_changed_missing_or_extra_file_before_launch(tmp_path, monkeypatch, relative, mutation):
+    app = _app(tmp_path)
+    resources = app / "Contents/Resources"
+    manifest = resources / "build-manifest.json"
+    previous = manifest.read_bytes()
+    changed = resources / relative
+    if mutation == "missing":
+        changed.unlink()
+    else:
+        changed.write_bytes(b"" if mutation == "empty" else b"Different earlier or unexpected payload bytes.\n")
+    monkeypatch.setattr(verification.subprocess, "run", lambda *_a, **_k: pytest.fail("must not launch"))
+    monkeypatch.setattr(verification, "audit_runtime", lambda _app: pytest.fail("must fail payload check before runtime audit"))
+    evidence = tmp_path / "failed"
+    with pytest.raises(ValueError, match="(?i)source|payload|welcome"):
+        verification.verify_app(app, evidence)
+    report = json.loads((evidence / "verification.json").read_text())
+    assert report["status"] == "failed" and not report["checks"]
+    assert manifest.read_bytes() == previous
+    assert not (evidence / "finder_launch.stdout.json").exists()
+
+
+def test_legacy_local_check_is_explicitly_narrower_than_complete_active_source_payload(tmp_path, monkeypatch):
+    app = _app(tmp_path, legacy=True)
+    resources = app / "Contents/Resources"
+    (resources / "app/skill/references/paper-figures.md").write_text("Old guide outside the legacy source scope")
+    _mock_runtime(monkeypatch)
+    report = verification.verify_app(app, tmp_path / "old")
+    assert report["status"] == "passed"
+    assert report["source_payload"]["status"] == "partial"
+    assert report["source_payload"]["scope"] == "legacy_recorded_sources_only"
+    assert "Contents/Resources/welcome.py" in report["entrypoint_file_hashes"]
+    assert "Contents/Resources/distribution-source/welcome.py" not in report["entrypoint_file_hashes"]
+
+
+def test_relocated_compiled_member_uses_native_fact_not_copied_source_fact(tmp_path, monkeypatch):
+    app = _app(tmp_path)
+    resources = app / "Contents/Resources"
+    relative = "app/third_party/veusz/veusz/helpers/qtloops.so"
+    native = resources / relative
+    native.parent.mkdir(parents=True)
+    native.write_bytes(b"relocated Mach-O test bytes")
+    manifest_path = resources / "build-manifest.json"
+    state = json.loads(manifest_path.read_bytes())
+    state["relocated_source_paths"] = [relative]
+    state["native_binaries"] = [{"path":relative,"bundled_sha256":file_hash(native)}]
+    native_companion = resources / "runtime/lib/qtloops-companion.so"
+    native_companion.parent.mkdir(parents=True, exist_ok=True)
+    native_companion.write_bytes(b"runtime companion outside active source census")
+    alias = native.with_name("qtloops-companion.so")
+    link = os.path.relpath(native_companion, alias.parent)
+    alias.symlink_to(link)
+    alias_name = alias.relative_to(resources).as_posix()
+    scoped = bundle_snapshot(resources, subtrees=("app/", "distribution-source/"))
+    assert scoped[alias_name] == {"link":link}
+    assert native_companion.relative_to(resources).as_posix() not in scoped
+    state["generated_source_links"] = {alias_name:link}
+    manifest_path.write_text(json.dumps(state))
+    expected = content_digest(bundle_snapshot(app))
+    _mock_runtime(monkeypatch)
+    report = verification.verify_app(app, tmp_path / "native", expected_bundle_sha256=expected)
+    assert report["source_payload"] == {"status":"passed","scope":"complete_packaged_application_sources",
+                                        "members":len(state["source_file_hashes"])+3}
+    assert relative not in state["source_file_hashes"]
+    assert alias.readlink() == Path(link)
+    native.write_bytes(b"unrelocated checkout bytes")
+    monkeypatch.setattr(verification.subprocess, "run", lambda *_a, **_k: pytest.fail("must not launch"))
+    with pytest.raises(ValueError, match="qtloops.so"):
+        verification.verify_app(app, tmp_path / "native-stale")
+
+
+def test_expected_transport_differs_even_if_changed_bundle_has_matching_local_manifest(tmp_path, monkeypatch):
+    app = _app(tmp_path)
+    expected = content_digest(bundle_snapshot(app))
+    moved = tmp_path / "Moved verified input" / app.name
+    shutil.copytree(app, moved)
+    _mock_runtime(monkeypatch)
+    verified = verification.verify_app(moved, tmp_path / "valid-transport", expected_bundle_sha256=expected)
+    assert verified["status"] == "passed" and verified["bundle_sha256"] == expected
+    resources = moved / "Contents/Resources"
+    relative = "app/skill/references/paper-figures.md"
+    edited = resources / relative
+    edited.write_bytes(b"An earlier self-consistent guide.\n")
+    manifest_path = resources / "build-manifest.json"
+    manifest = json.loads(manifest_path.read_bytes())
+    manifest["source_file_hashes"][relative] = file_hash(edited)
+    manifest_path.write_text(json.dumps(manifest))
+    local_only = verification.verify_app(moved, tmp_path / "locally-consistent")
+    assert local_only["status"] == "passed" and local_only["bundle_sha256"] != expected
+    monkeypatch.setattr(verification.subprocess, "run", lambda *_a, **_k: pytest.fail("must not launch wrong transport"))
+    with pytest.raises(ValueError, match="Archived application differs"):
+        verification.verify_app(moved, tmp_path / "wrong-transport", expected_bundle_sha256=expected)
+    result = json.loads((tmp_path / "wrong-transport" / "verification.json").read_text())
+    assert result["status"] == "failed" and not result["checks"]
+    assert result["bundle_sha256"] == local_only["bundle_sha256"]
 
 
 def test_verification_binds_actual_bundle_and_detects_runtime_writes(tmp_path, monkeypatch):
@@ -499,7 +622,7 @@ def test_missing_finder_module_is_rejected_before_any_bundled_probe(tmp_path, mo
     app = _app(tmp_path)
     (app / "Contents/Resources/distribution-source/finder.py").unlink()
     monkeypatch.setattr(verification.subprocess, "run", lambda *a, **k: pytest.fail("must not execute incomplete package"))
-    with pytest.raises(ValueError, match="Missing or unconfined packaged entrypoint: .*finder.py"):
+    with pytest.raises(ValueError, match=r"Missing packaged application payload: distribution-source/finder\.py"):
         verification.verify_app(app, tmp_path / "failed")
     recorded = json.loads((tmp_path / "failed/verification.json").read_text())
     assert recorded["status"] == "failed" and recorded["checks"] == []
