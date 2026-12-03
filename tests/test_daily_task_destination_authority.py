@@ -385,7 +385,7 @@ def test_daily_group_cannot_resume_pending_implicit_children_and_can_read_comple
     # current query time. The authoritative group and all figure bytes stay exact.
     overview = historic / "overview.html"
     overview_key = str(overview.relative_to(tmp_path))
-    original_overview = overview.read_text().replace(completed["queried_at"], "{query time}")
+    original_overview = overview.read_text().replace(completed["queried_at"].replace("T", " "), "{query time}")
     before = _inventory(tmp_path)
     before.pop(overview_key)
     with monkeypatch.context() as probe:
@@ -396,7 +396,7 @@ def test_daily_group_cannot_resume_pending_implicit_children_and_can_read_comple
         observed = _inventory(tmp_path)
         observed.pop(overview_key)
         assert observed == before
-        assert overview.read_text().replace(recovered["queried_at"], "{query time}") == original_overview
+        assert overview.read_text().replace(recovered["queried_at"].replace("T", " "), "{query time}") == original_overview
 
     existing = tmp_path/"Legacy child waiting for a distinct output"
     _checked(_call(expert,"group_start",request=_laboratory_group([_request(legacy[0],rule_id=_RULE)]),
