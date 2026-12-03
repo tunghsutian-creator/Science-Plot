@@ -40,9 +40,9 @@ def native_hits(viewer: Any, ir: dict[str, Any], position: Any) -> list[dict[str
                 continue
             paint = []
             try:
+                bounds = helper.widgetBounds(native.resolveWidgetPath(None, graph))
                 for dimension in ("x", "y"):
                     axis = native.resolveWidgetPath(None, graph + "/" + scale_name(layer[dimension + "_scale"]))
-                    bounds = helper.widgetBounds(axis)
                     paint.append((axis, bounds))
             except (LookupError, ValueError):
                 continue
