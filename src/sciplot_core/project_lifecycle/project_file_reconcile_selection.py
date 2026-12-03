@@ -141,7 +141,7 @@ def _decisions(session, request, donors):
         local_science = data_science(local_doc) != data_science(base_doc)
         donor_science = data_science(proposed.document) != data_science(donor_base.envelope["document"])
         if action == "advance":
-            if incoming == origin:
+            if incoming == origin or not donor_science:
                 action = "no_change"
             elif local_science:
                 raise _blocked("local_science_diverged",
@@ -162,11 +162,13 @@ def _decisions(session, request, donors):
 def _targets_and_impact(session, request, decisions):
     chosen = {d.recipient_witness.envelope["document"]["plot_id"]:d for d in decisions if d.recipient_witness}
     if not chosen and not request.get("page_rebinds"):
-        return []
+        return [], ()
     bindings = list(_page_figure_bindings(session))
     by_panel = {(row.page_id,row.panel_id):row for row in bindings}
     rebindings = {}
+    seen = set()
     pages = set()
+    effective_pages = []
     for entry in request.get("page_rebinds",[]):
         token = entry["expected_page"]
         page_id = token["page_id"]
@@ -190,16 +192,22 @@ def _targets_and_impact(session, request, decisions):
         _,document,_ = decode_page(data,page_id)
         if document["revision"] != token["revision"]:
             raise _blocked("page_stale", "This page revision no longer matches.",page_id=page_id)
+        effective_panels = []
         for target in entry["panels"]:
             panel_id,plot_id = target["panel_id"],target["recipient_plot_id"]
             coordinate = page_id,panel_id
             bound = by_panel.get(coordinate)
-            if (coordinate in rebindings or bound is None or bound.binding["plot_id"] != plot_id
-                    or plot_id not in chosen or chosen[plot_id].action != "advance"):
+            if (coordinate in seen or bound is None or bound.binding["plot_id"] != plot_id
+                    or plot_id not in chosen or chosen[plot_id].action not in {"advance", "no_change"}):
                 raise _blocked("page_pin_mismatch",
                                "Rebind only an exact panel currently referring to its explicitly advanced local figure.",
                                page_id=page_id,panel_id=panel_id)
-            rebindings[coordinate] = target
+            seen.add(coordinate)
+            if chosen[plot_id].action == "advance":
+                rebindings[coordinate] = target
+                effective_panels.append(target)
+        if effective_panels:
+            effective_pages.append({**entry, "panels": effective_panels})
     result = []
     for row in bindings:
         decision = chosen.get(row.binding["plot_id"])
@@ -211,12 +219,12 @@ def _targets_and_impact(session, request, decisions):
                        "status":"current" if row.binding==actual else "historical",
                        "action":"rebind" if selection else "retain",
                        "resulting_status":"current" if selection or decision.action!="advance" and row.binding==actual else "historical"})
-    return result
+    return result, tuple(effective_pages)
 
 
 def resolve_reconciliation(session: ProjectFileSession, request: dict[str, Any], donors: tuple[SelectedDonor, ...]) -> ReconcileSelection:
     """Resolve complete exact base/current/incoming evidence without mutations."""
     with session.store._validation_window():
         decisions = tuple(_decisions(session,request,donors))
-        impact = _targets_and_impact(session,request,decisions)
-    return ReconcileSelection(decisions,impact,tuple(request.get("page_rebinds",())))
+        impact, page_rebinds = _targets_and_impact(session,request,decisions)
+    return ReconcileSelection(decisions,impact,page_rebinds)
