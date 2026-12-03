@@ -39,6 +39,8 @@ def test_archived_acquisition_reader_only_returns_literal_xlsx_cells(tmp_path):
     queries = []
 
     class Store:
+        observation_only = False
+
         def observe_members(self, *, generation, projection):
             assert not projection
             queries.append(("inventory", generation))

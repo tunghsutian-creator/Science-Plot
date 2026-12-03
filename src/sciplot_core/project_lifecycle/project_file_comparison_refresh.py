@@ -1,0 +1,135 @@
+"""Re-attest a sealed comparison from exact operands in an already-held Store."""
+
+from typing import Any
+
+from sciplot_core.foundation.json_hashing import canonical_json_sha256
+from sciplot_core.source_inspection.acquisition_independence import acquisition_schema
+
+from .contracts import RevisionToken
+from .errors import EngineError
+from .project_file_measured_comparison import compare_measured
+
+
+_SIDES = ("reference","observed")
+_KINDS = {"grouped","dma"}
+_RUN_FIELDS = ("run_id","record_kind","record","protocol_id")
+
+
+def comparison_refresh_acquisition_schema() -> dict[str, Any]:
+    """The same closed literal original-location selectors as the existing operator."""
+    return acquisition_schema()
+
+
+def _incompatible(reason: str, text: str, **detail: Any) -> EngineError:
+    return EngineError("project_file_comparison_refresh_incompatible",text,comparison_reason=reason,**detail)
+
+
+def _operand_tokens(old_evidence, witnesses, update):
+    frozen, prospective = {}, {}
+    for side,witness in zip(_SIDES,witnesses,strict=True):
+        previous = RevisionToken.from_payload(old_evidence[side+"_revision"])
+        stated = RevisionToken.from_payload(update["operands"][side])
+        candidate = RevisionToken.of(witness.envelope["document"])
+        if (previous.plot_id!=stated.plot_id or stated.plot_id!=candidate.plot_id
+                or previous.authority!=stated.authority or stated.authority!=candidate.authority
+                or stated.revision < previous.revision
+                or (stated.revision == previous.revision and stated != previous)
+                or (candidate != stated and candidate.revision != stated.revision+1)):
+            raise _incompatible("exact_operand_mismatch",
+                                "Select the two original operand identities and their exact current correction witnesses.",
+                                side=side,expected_operand=stated.to_payload(),observed_operand=candidate.to_payload())
+        frozen[side],prospective[side] = previous,candidate
+    return frozen,prospective
+
+
+def _literal_retest(old_evidence, prospective, frozen, update):
+    old_acquisition = old_evidence.get("acquisition")
+    old_proof = old_evidence.get("acquisition_independence")
+    explicit = update.get("acquisition")
+    if (old_acquisition is None) != (old_proof is None):
+        raise _incompatible("previous_acquisition_proof_missing",
+                            "The earlier comparison lacks its exact recorded acquisition evidence.")
+    if old_acquisition is not None and explicit is None:
+        if any(prospective[side].scientific_hash != frozen[side].scientific_hash for side in _SIDES):
+            raise _incompatible("new_acquisition_selection_required",
+                                "Re-select literal acquisition fields in the exact corrected originals; the old file SHA grants no new run authority.",
+                                previous_acquisition=old_acquisition)
+        return old_acquisition
+    return explicit
+
+
+def _verify_same_acquisitions(old_evidence, evidence, frozen, prospective):
+    previous, current = (packet.get("acquisition_independence") for packet in (old_evidence,evidence))
+    if previous is None:
+        return
+    if current is None:
+        raise _incompatible("new_acquisition_selection_required",
+                            "The refreshed pair needs literal recorded acquisition metadata for both sides.")
+    for side in _SIDES:
+        old, new = previous[side],current[side]
+        different = [field for field in _RUN_FIELDS if old[field] != new[field]]
+        if different:
+            raise _incompatible("acquisition_identity_changed",
+                                "The corrected original belongs to a different recorded run or protocol; keep the old comparison historical.",
+                                side=side,fields=different,before={k:old[k] for k in _RUN_FIELDS},
+                                after={k:new[k] for k in _RUN_FIELDS})
+        if frozen[side].scientific_hash == prospective[side].scientific_hash and old["regions"] != new["regions"]:
+            raise _incompatible("unchanged_operand_footprint_changed",
+                                "The other acquired operand must keep its exact measured cells and recorded headers.",
+                                side=side)
+
+
+def _group_conditions(evidence, side):
+    return {(row["sample"],row["condition"]) for row in (
+        *(pair[side] for pair in evidence["pairs"]),*evidence["unmatched"][side])}
+
+
+def _numerical(evidence):
+    grouped = evidence["kind"]=="grouped"
+    values = ("mean","sd","n") if grouped else ("x","y")
+    coordinate = ("sample","condition") if grouped else ("sample","x")
+    pairs = [{**{key:pair[key] for key in coordinate}, "delta":pair["delta"],
+              **{side:{key:pair[side][key] for key in values} for side in _SIDES}}
+             for pair in evidence["pairs"]]
+    unmatched = {side:[{key:row[key] for key in ("sample","reason",*coordinate,*values) if key in row}
+                       for row in evidence["unmatched"][side]] for side in _SIDES}
+    return {"axes":evidence["axes"],"counts":evidence["counts"],
+            "pairs":sorted(pairs,key=canonical_json_sha256),
+            "unmatched":{side:sorted(rows,key=canonical_json_sha256) for side,rows in unmatched.items()}}
+
+
+
+def _summary(evidence):
+    # Include method and exact counts, not an extra full public copy of every
+    # physical source row. The new model owns the complete sealed evidence.
+    return {key:evidence[key] for key in ("kind","condition","axes","counts","measurement_scope",
+                                         "reference_revision","observed_revision","acquisition_independence")
+            if key in evidence}
+
+
+def prepare_comparison_refresh(session, old_evidence: dict[str, Any], reference, observed,
+                               update: dict[str, Any]) -> dict[str, Any]:
+    """Prepare exact grouped/DMA comparison evidence. Never amend source or layout."""
+    if (update.get("action") != "refresh" or old_evidence.get("status") != "comparable"
+            or old_evidence.get("kind") not in _KINDS):
+        raise _incompatible("unsupported_or_different_measurement_family",
+                            "Only existing exact grouped replicate and DMA comparison methods can be refreshed here.")
+    frozen,prospective = _operand_tokens(old_evidence,(reference,observed),update)
+    acquisition = _literal_retest(old_evidence,prospective,frozen,update)
+    evidence = compare_measured(session,reference,observed,specimens=old_evidence["specimens"],
+                                condition=old_evidence["condition"],comparison="match",acquisition=acquisition)
+    if evidence["status"] != "comparable":
+        raise _incompatible(evidence["reason"],
+                            "The corrected originals cannot reproduce this exact measured method. Keep the older comparison historical or repair the evidence.",
+                            counts=evidence["counts"],ambiguous_keys=evidence.get("ambiguous_keys",[])[:10])
+    if (evidence["kind"] != old_evidence["kind"] or evidence["axes"] != old_evidence["axes"]
+            or evidence["measurement_scope"] != old_evidence["measurement_scope"]):
+        raise _incompatible("comparison_method_changed",
+                            "The prospective result changes the recorded measured quantities, units or comparison method.")
+    _verify_same_acquisitions(old_evidence,evidence,frozen,prospective)
+    if evidence["kind"] == "grouped" and any(
+            _group_conditions(old_evidence,side)!=_group_conditions(evidence,side) for side in _SIDES):
+        raise _incompatible("grouped_conditions_changed",
+                            "A selected specimen has a changed measured condition; the earlier comparison is not directly reusable.")
+    return {"evidence":evidence,"before":_summary(old_evidence),
+            "after":{**_summary(evidence),"numeric_result_changed":_numerical(old_evidence)!=_numerical(evidence)}}

@@ -156,9 +156,12 @@ def _require_acquisition_headers(document, cells, selectors):
 
 
 def _read_acquisition_cells(session, documents):
+    from io import BytesIO
     from openpyxl import load_workbook
     from openpyxl.utils.exceptions import InvalidFileException
     from zipfile import BadZipFile
+
+    from .project_file_fork_members import _read_original
 
     generation = session.opened_generation
     snapshot = session.store.observe_members(generation=generation, projection=False).selected
@@ -175,10 +178,9 @@ def _read_acquisition_cells(session, documents):
             raise AcquisitionIndependenceError("acquisition_original_unavailable",
                                                "Choose an exact archived workbook and its physical worksheet.")
         try:
-            path = session.store.resolve_source(versions[version], version, generation=generation)
             # Capture literal metadata; an XLSX formula, cached value or error
             # cannot be an independently recorded acquisition identifier.
-            with path.open("rb") as archive:
+            with BytesIO(_read_original(session, versions[version], version)) as archive:
                 book = load_workbook(archive, read_only=True, data_only=False, keep_links=False)
                 try:
                     if sheet not in book.sheetnames:
