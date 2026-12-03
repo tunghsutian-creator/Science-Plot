@@ -73,7 +73,8 @@ def _current_observation(session, initial, raw, created, writes, sources, key):
 
 def prepare_checkpoint_comparisons(session, initial, *, raw, created, writes, sources, updates, key,
                                    stage, backend, capabilities, native_image):
-    selected = _selected_comparisons(session,raw,updates)
+    with session.store._validation_window():
+        selected = _selected_comparisons(session,raw,updates)
     if not any(item[0]["action"] == "refresh" for item in selected):
         prospective, state = session,initial
     else:
@@ -83,7 +84,8 @@ def prepare_checkpoint_comparisons(session, initial, *, raw, created, writes, so
     for update,before,evidence,impact in selected:
         identity = before["plot_id"]
         report = {"plot_id":identity,"expected_revision":update["expected_revision"],
-                  "roles":impact,"action":update["action"],"status":"historical_only"}
+                  "roles":impact,"action":update["action"],"status":"historical_only",
+                  "before": {side + "_revision": evidence[side + "_revision"] for side in SIDES}}
         reports.append(report)
         if update["action"] == "keep_historical":
             continue
