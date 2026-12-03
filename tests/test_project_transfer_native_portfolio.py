@@ -149,6 +149,7 @@ def transfer_fixture(root, samples, capfd):
         {"op":"set_crop","id":"crop","crop":[.125,.2,.85,.9]}])
     compose(a,"si",[grid("SI"),panel(forbidden)])
     historical_a = page(a,"main")
+    old_baseline = page_export(a,historical_a,root/"native-reference-old-a")
     a0 = plot(a,ab)["revision_token"]
     corrected_a = _line_source(first/"Corrected.csv",samples,9)
     a1 = revise(a,ab,corrected_a)
@@ -157,7 +158,6 @@ def transfer_fixture(root, samples, capfd):
     compose(b,"main",[grid(),panel(group),panel(shared_id,"shared",1)])
     current_b, b0 = page(b,"main"), plot(b,group)["revision_token"]
     receiver_main,receiver_si = page(recv,"main"),page(recv,"si")
-    old_baseline = page_export(a,historical_a,root/"native-reference-old-a")
     b_baseline = page_export(b,current_b,root/"native-reference-b")
     receiver_baseline = page_export(recv,receiver_main,root/"receiver-control")
     figure_export(a,a1,root/"native-reference-new-a")
