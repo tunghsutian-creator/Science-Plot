@@ -107,7 +107,7 @@ def review_portfolio(parent: QtWidgets.QWidget, archive: Path, project_id: str, 
     draft = json.loads(draft_path.read_text(encoding="utf-8"))
     if not isinstance(draft, dict) or set(draft) != {"title", "items", "out", "paper_dir"}:
         raise ValueError("清单只填写 title、items、out 和 paper_dir；项目由当前窗口确定。")
-    root = Path(draft.pop("paper_dir"))
+    root = draft_path.parent / Path(draft.pop("paper_dir")).expanduser()
     request = {"version": 1, "mode": "review", **draft, "project_file": str(archive), "expected_project_id": project_id}
     ticket = start_paper(request, paper_dir=root, base_dir=draft_path.parent)
     if ticket.get("status") != "needs_review":
