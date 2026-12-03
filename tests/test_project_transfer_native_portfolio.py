@@ -128,6 +128,7 @@ def transfer_fixture(root, samples, capfd):
     excluded = _line_source(first/"Do not copy.csv",samples,999.25)
     forbidden = line(a,excluded,root/"build-donor-a-excluded")
     group_bytes = file_sha256(original_second)
+    original_workbook = original_second.read_bytes()
     group = cli("task","start","--task-dir",root/"build-donor-b",
                 "--request",wire({"version":1,"action":"create","source":str(original_second),"append_to":str(b),
                 "expected_generation":catalog(b)["generation"],"missing_values":"exclude","categorical":{
@@ -211,6 +212,11 @@ def test_native_transfer_continues_and_delivers_offline_portfolio(tmp_path,capfd
         actual = f["page"](recv,name)
         assert actual == {**f["receiver_"+name],"generation":actual["generation"]}
     assert f["plot"](recv,f["r"])["revision_token"] == f["r1"]
+    from sciplot_core.project_lifecycle.project_file_summary import project_file_read_session
+    source, = [item for item in result["originals"] if item["sha256"] == f["sb"]]
+    assert source["donor_project_id"] == f["bid"]
+    with project_file_read_session(recv) as offline:
+        assert offline.store.resolve_source(source["receiver_source_id"],f["sb"]).read_bytes() == f["original_workbook"]
     for page_id,name in (("main-a","old_baseline"),("main-b","b_baseline")):
         baseline = f[name]
         offline = f["page_export"](recv,transferred[page_id],tmp_path/page_id)
@@ -259,6 +265,7 @@ def test_native_transfer_continues_and_delivers_offline_portfolio(tmp_path,capfd
     newer = cli("plot","intent",recv,"--request",wire(change["apply_request"]),"--direct")["revision_token"]
     edit_s = monotonic()-started
     assert newer["revision"] == 1 and newer["scientific_hash"] == current["scientific_hash"]
+    assert cli("project","transfer-inspect",review_dir,"--recipient",recv)["result"] == result
     formats = ["pdf","tiff_300","source_data"]
     items = [{"kind":"page","policy":"exact","label":name,"expected_page":token,"formats":formats}
         for name,token in (("Donor_A_page",transferred["main-a"]),("Donor_B_page",transferred["main-b"]),
