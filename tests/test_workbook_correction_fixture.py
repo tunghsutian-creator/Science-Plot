@@ -1,4 +1,6 @@
-from statistics import stdev
+from collections import defaultdict
+from io import BytesIO
+from statistics import mean, stdev
 
 import pytest
 from openpyxl import load_workbook
@@ -119,6 +121,7 @@ def test_atomic_corrected_workbook_selected_publication(tmp_path, samples, capsy
     archive, original, selection, ids, cli = make_archive(tmp_path, samples, capsys)
     fixed = write_workbook(tmp_path / "corrected.xlsx", samples, corrected=True)
     old_sha, new_sha = file_sha256(original), file_sha256(fixed)
+    physical_workbooks = original.read_bytes(), fixed.read_bytes()
 
     def page(name, *keys):
         return cli("compose","archive-apply",archive,"--page",name,"--operations",json.dumps([
@@ -183,27 +186,67 @@ def test_atomic_corrected_workbook_selected_publication(tmp_path, samples, capsy
     current, new_draw = publish("main",1,"updated")
     current_seconds = monotonic() - current_started
     assert old_sha not in json.dumps(current) and new_sha in json.dumps(current)
-    for rows, corrected in ((history, False), (current, True)):
-        runs = [r for r in rows if r["panel_id"] == "RunsB" and r["quantity"] == "y"]
-        assert [
-            float(r["raw_value"]) if r["raw_value"] else None for r in runs
-        ] == [23 if corrected else 11, 5, None, 15]
-        measured = [r for r in rows if r["panel_id"] == "Repeat" and r["sample"] == "E00"]
-        values = [20 if corrected else 10, 12, 14]
-        assert [float(r["raw_value"]) for r in measured if r["record"] == "replicate"] == values
-        statistics = {r["record"]:float(r["statistic_value"]) for r in measured if r["record"] in {"mean","sample_sd","n"}}
-        assert statistics == pytest.approx({"mean":sum(values)/3,"sample_sd":stdev(values),"n":3})
-        coordinates = [r for r in rows if r["panel_id"] == "DMA" and r["quantity"] == "y"
-                       and r["column_0"] == "1"]
-        assert float(next(r["mapped_value"] for r in coordinates if r["row_0"] == "3")) == pytest.approx(.9 if corrected else 1/6)
-        spectra = [r for r in rows if r["panel_id"] == "IR" and r["quantity"] == "y"
-                   and r["column_0"] == "1"]
-        point = next(r for r in spectra if r["row_0"] == "4")
-        assert float(point["raw_value"]) == pytest.approx(78.5 if corrected else 80.05)
-        assert float(point["mapped_value"]) == pytest.approx(float(point["raw_value"]))
-        assert point["display_policy"] == "spectral_stack_v1"
+    histories = [_check_exact_published_cells(rows, workbook, samples)
+                 for rows, workbook in zip((history, current), physical_workbooks, strict=True)]
+    assert all(offsets["E00"] != offsets["E01"] for offsets in histories)
+    assert histories[0] != histories[1]
     assert new_draw != old_draw
     assert {row["plot_revision"] for row in current} == {"1"}
     assert cli("compose","archive-inspect",archive,"--page","si")["revision"] == 0
     print(f"R02 cohort {samples}: review {review_seconds:.3f}s; approval {approval_seconds:.3f}s; "
           f"current publication {current_seconds:.3f}s; total {monotonic()-started:.3f}s")
+
+
+
+def _check_exact_published_cells(rows, workbook, samples):
+    original = load_workbook(BytesIO(workbook))
+    try:
+        actual_rows = defaultdict(set)
+        offsets = defaultdict(list)
+        summaries = defaultdict(dict)
+        for item in rows:
+            panel, family, record, sample = (item[k] for k in ("panel_id", "sheet", "record", "sample"))
+            assert (panel, family) in {("RunsB", "Runs"), ("Repeat", "Repeat"), ("DMA", "DMA"), ("IR", "IR")}
+            if not item["row_0"]:
+                if record in {"mean", "sample_sd", "n"}:
+                    summaries[sample][record] = float(item["statistic_value"])
+                continue
+            row, col = (int(item[k]) + 1 for k in ("row_0", "column_0"))
+            assert (row, col) not in actual_rows[family]
+            actual_rows[family].add((row, col))
+            value = original[family].cell(row, col).value
+            raw, mapped, plotted = (item[k] for k in ("raw_value", "mapped_value", "plotted_value"))
+            if value is None:
+                assert raw == mapped == plotted == ""
+                continue
+            assert float(raw) == pytest.approx(value)
+            if family == "Repeat":
+                assert sample == original[family].cell(row, 1).value and col == 2
+                continue
+            expected = value
+            if family == "DMA":
+                if col % 2:
+                    assert (item["raw_unit"], item["mapped_unit"]) == ("K", "°C")
+                    expected -= 273.15
+                else:
+                    assert (item["raw_unit"], item["mapped_unit"]) == ("kPa", "MPa")
+                    expected /= 1000
+            assert float(mapped) == pytest.approx(expected)
+            if family == "IR" and col % 2 == 0:
+                assert item["display_policy"] == "spectral_stack_v1" and sample == original[family].cell(3, col).value
+                offsets[sample].append(float(plotted) - value)
+            else:
+                assert float(plotted) == pytest.approx(expected)
+        assert actual_rows == {
+            family: {(row, col) for row in range(first, original[family].max_row + 1) for col in columns}
+            for family, first, columns in (("Runs", 3, range(1, 3)), ("Repeat", 2, [2]),
+                ("DMA", 2, range(1, samples * 2 + 1)), ("IR", 4, range(1, 5)))
+        }
+        for i in range(samples):
+            values = [original["Repeat"].cell(2+i*3+j, 2).value for j in range(3)]
+            assert summaries[f"E{i:02}"] == pytest.approx({"mean": mean(values), "sample_sd": stdev(values), "n": 3})
+        for differences in offsets.values():
+            assert differences == pytest.approx([mean(differences)] * len(differences))
+        return {sample: mean(differences) for sample, differences in offsets.items()}
+    finally:
+        original.close()
