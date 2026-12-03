@@ -1,4 +1,5 @@
 """An editable transfer approves one exact closed stage or saves nothing."""
+from contextlib import contextmanager
 from copy import deepcopy
 from hashlib import sha256
 import json
@@ -73,8 +74,28 @@ def test_selected_transfer_disclosure_stale_failure_cancel_and_lost_reply(tmp_pa
     assert transfer.cancel(inactive,first["review_id"])["status"] == "cancelled"
     assert {p:fingerprint(p) for p in original} == original
 
+    from sciplot_core import task_paper_archive
+    from sciplot_core.project_lifecycle import project_file_transfer_selection as selection
+
+    donor_opens, emitted = [], []
+    open_donor = selection.project_file_read_session
+    stage_native = task_paper_archive._stage_portfolio
+
+    @contextmanager
+    def count_donor(path, *, logical=False):
+        donor_opens.append((path, logical))
+        with open_donor(path, logical=logical) as session:
+            yield session
+
+    def count_outputs(stage, items, out, session):
+        emitted.extend((session.path, i[2]["kind"]) for i in items)
+        return stage_native(stage, items, out, session)
+
+    monkeypatch.setattr(selection,"project_file_read_session",count_donor)
+    monkeypatch.setattr(task_paper_archive,"_stage_portfolio",count_outputs)
     checkpoint = tmp_path/"review"
     ticket = transfer.review(request,checkpoint)
+    assert donor_opens==[(a,False),(b,False)] and emitted==[(a,"figure"),(b,"figure")]
     identifier = ticket["review_id"]
     stage = review_root(family=transfer._FAMILY) / identifier
     extra = stage / "unapproved.txt"; extra.write_text("unapproved")
@@ -115,6 +136,8 @@ def test_selected_transfer_disclosure_stale_failure_cancel_and_lost_reply(tmp_pa
 
     from sciplot_core.project_lifecycle import project_file
     mover = project_file._publish
+    donor_opens.clear()
+    emitted.clear()
 
     def lost_receipt(path, stage, candidate, baseline):
         mover(path,stage,candidate,baseline)
@@ -124,6 +147,8 @@ def test_selected_transfer_disclosure_stale_failure_cancel_and_lost_reply(tmp_pa
         with pytest.raises(EngineError,match="Look up this exact"):
             transfer.approve(checkpoint,identifier)
     installed = fingerprint(recv)
+    assert donor_opens==[(a,True),(b,True)] and not emitted
+    donor_opens.clear()
     assert installed!=original[recv] and fingerprint(a)==later_a and fingerprint(b)==original[b]
     a.rename(a.with_suffix(".offline")); b.rename(b.with_suffix(".offline"))
     moved = recv.rename(tmp_path/"moved.sciplot")
@@ -131,4 +156,5 @@ def test_selected_transfer_disclosure_stale_failure_cancel_and_lost_reply(tmp_pa
     assert recovered["status"] == "complete"
     assert transfer.inspect(checkpoint,recipient=moved)["result"] == recovered["result"]
     assert fingerprint(moved)==installed and len(recovered["result"]["figures"])==2
+    assert not donor_opens and not emitted
     assert cli("plot","open",moved,"--figure",main_plot["plot_id"],"--direct")["revision_token"]==main_plot
