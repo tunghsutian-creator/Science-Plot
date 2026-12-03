@@ -7,6 +7,7 @@ units, changes data bindings, or owns a second transaction lifecycle.
 from __future__ import annotations
 
 from copy import deepcopy
+from pathlib import Path
 from typing import Any
 
 from sciplot_core.plot_document.requests import PatchRequest, admit_patch
@@ -154,7 +155,8 @@ def intent_edits(request: dict[str, Any]) -> list[dict[str, Any]]:
 
 def compile_intent(document: dict[str, Any], request: dict[str, Any], *,
                    reviewed_ftir_stack: bool = False, reviewed_scalar_color: bool = False,
-                   reviewed_ordinary_appearance: bool = False, reviewed_categorical: bool = False) -> tuple[PatchRequest, dict[str, Any]]:
+                   reviewed_ordinary_appearance: bool = False, reviewed_categorical: bool = False,
+                   categorical_root: Path | None = None) -> tuple[PatchRequest, dict[str, Any]]:
     """Resolve against one frozen revision and validate through the existing editor."""
     if document.get("plot_type") != "ManagedPlot" or not is_figure(document):
         raise EngineError("plot_intent_v2_required", "This edit requires a managed FigureSpec v2 plot.",
@@ -183,7 +185,7 @@ def compile_intent(document: dict[str, Any], request: dict[str, Any], *,
     styles = (supported_curve_styles(document, spec, include_ftir_stack=reviewed_ftir_stack)
               if any(edit["property"] in CURVE_STYLE_FIELDS for edit in entries) else {})
     for edit in entries:
-        change, plan = _compile_edit(document, spec, edit, styles)
+        change, plan = _compile_edit(document, spec, edit, styles, categorical_root=categorical_root)
         logical_key = (plan["target"]["id"], edit["property"])
         if logical_key in seen:
             raise EngineError("plot_intent_duplicate_edit", "Choose each target and property once in a batch.",
@@ -211,11 +213,11 @@ def compile_intent(document: dict[str, Any], request: dict[str, Any], *,
 
 
 def _compile_edit(document: dict[str, Any], spec: dict[str, Any],
-                  request: dict[str, Any], styles: dict[str, dict[str, CurveStyle]]) -> tuple[dict[str, Any], dict[str, Any]]:
+                  request: dict[str, Any], styles: dict[str, dict[str, CurveStyle]], *, categorical_root: Path | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
     prop = request["property"]
     if prop == CATEGORICAL_EDIT:
         target, value = request["target_id"], request["value"]
-        before, after = categorical_change(document, spec, target, value)
+        before, after = categorical_change(document, spec, target, value, root=categorical_root)
         return ({"op": "set", "target": [target], "property": prop, "value": value},
                 {"status": "ready" if before != after else "no_change", "target": {"id": target,
                  "kind": "figure", "label": "Categorical display"}, "property": prop, "before": before,

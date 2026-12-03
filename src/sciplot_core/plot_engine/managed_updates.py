@@ -29,7 +29,7 @@ def prepare_update(document: dict[str, Any], request: PatchRequest | dict[str, A
 
         return prepare_append(document, request)
     if is_figure(document) and any(change["property"] in PROPERTIES for change in request["changes"]):
-        return prepare_figure_update(document, request, datasets=datasets)
+        return prepare_figure_update(document, request, root=root, datasets=datasets)
     if not any(change["property"] in SPECIAL for change in request["changes"]):
         updated, diff, risk = apply_patch(document, admitted)
         return updated, diff, risk, False

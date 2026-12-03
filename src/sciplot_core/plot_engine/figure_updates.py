@@ -2,6 +2,7 @@
 
 from collections.abc import Iterator
 from copy import deepcopy
+from pathlib import Path
 from typing import Any
 
 from sciplot_core.plot_ir.figure_document import figure_spec, store_spec
@@ -132,14 +133,14 @@ def figure_edit_descriptor(spec: dict[str, Any], target: str, property_name: str
 
 
 def prepare_figure_update(document: dict[str, Any], request: dict[str, Any], *,
-                          datasets: dict[str, dict[str, Any]] | None = None) -> tuple[dict[str, Any], list[dict[str, Any]], str, bool]:
+                          root: Path | None = None, datasets: dict[str, dict[str, Any]] | None = None) -> tuple[dict[str, Any], list[dict[str, Any]], str, bool]:
     spec = figure_spec(document)
     if any(change["property"] == CATEGORICAL_EDIT for change in request["changes"]):
         if len(request["changes"]) != 1 or len(request["changes"][0]["target"]) != 1:
             raise EngineError("plot_intent_invalid_value", "Review a single categorical display per figure.")
         change, = request["changes"]
         target, = change["target"]
-        before, after = categorical_change(document, spec, target, change["value"])
+        before, after = categorical_change(document, spec, target, change["value"], root=root)
         if before == after:
             return document, [], "presentation", False
         return store_spec(document, spec), [{"target": target, "property": CATEGORICAL_EDIT,

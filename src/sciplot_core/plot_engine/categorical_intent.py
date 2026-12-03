@@ -26,7 +26,7 @@ def categorical_edit_schema() -> dict[str, Any]:
                    "minProperties": 1}}, []), "minProperties": 1}
 
 
-def _members(document, spec):
+def _members(document, spec, *, root=None):
     provenance = document["scientific"]["provenance"]
     rule = provenance.get("managed", {}).get("rule_id")
     if rule not in (RULE, VALUES_RULE) or len(spec["views"]) != 1:
@@ -37,10 +37,12 @@ def _members(document, spec):
     from .content_store import REFERENCE_KIND, resolve_provenance_value
     if evidence.get("kind") == REFERENCE_KIND:
         from sciplot_core.project_lifecycle.context import repository
-        attachment = getattr(repository(), "attachment", None)
-        if attachment is None:
-            return None
-        evidence = resolve_provenance_value(attachment.root, document, key)
+        if root is None:
+            attachment = getattr(repository(), "attachment", None)
+            if attachment is None or attachment.entry["plot_id"] != document["plot_id"]:
+                return None
+            root = attachment.root
+        evidence = resolve_provenance_value(root, document, key)
     entries = evidence.get("members" if given else "groups", [])
     if not entries:
         return None
@@ -87,16 +89,16 @@ def _current(parts):
     return state
 
 
-def categorical_edit_targets(document, spec):
-    parts = _members(document, spec)
+def categorical_edit_targets(document, spec, *, root=None):
+    parts = _members(document, spec, root=root)
     if parts is None:
         return {}
     return {spec["id"]: {"id": spec["id"], "label": "Categorical display", "current": _current(parts)}}
 
 
-def categorical_change(document, spec, target, value):
+def categorical_change(document, spec, target, value, *, root=None):
     validate_wire(value, categorical_edit_schema(), code="plot_intent_invalid_value")
-    parts = _members(document, spec)
+    parts = _members(document, spec, root=root)
     if not parts or target != spec["id"]:
         raise EngineError("plot_intent_unknown_target", "Choose the source-bound categorical figure.")
     given, axis, cats, groups, guide, _ = parts
