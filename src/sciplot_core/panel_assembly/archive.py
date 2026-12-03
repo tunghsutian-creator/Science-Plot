@@ -244,6 +244,7 @@ def read_archive_page_workspace(path: Path, *, expected_project_id: str, page_id
             assets = asset_issues(session.store, document["panels"], files, {}, generation=generation)
             summary = _summary(session, document, solved, status="ready", mismatches=[*mismatches, *assets],
                                page_id=page_id, name=name)
+            summary["page_token"] = _page_token(session, page_id, document, files[page_member(page_id)]["sha256"])
         return {"generation": generation, "listing": listing, "selected": summary}
 
 
