@@ -86,7 +86,7 @@ class PriorIssueDraft(QtWidgets.QDialog):
     def _selected(self) -> None:
         item = self.candidates.currentData()
         self.label.setText(item["label"] if item is not None else "")
-        self.exact.setEnabled(bool(item and "reuse_from" in item))
+        self.exact.setEnabled(bool(item and "reuse_from" in item and item.get("history_role") != "superseded"))
         self.exact.setChecked(True)
         if item is not None and (source := item.get("reuse_from")):
             picked = self.origins[source["issue_id"]]

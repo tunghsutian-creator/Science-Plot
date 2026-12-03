@@ -41,6 +41,9 @@ def _item_receipt(prior: dict[str, Any], item: dict[str, Any], publication: dict
     pin = _page_pin(item["expected_page"])
     kind = item["kind"]
     key = "panel_occurrence" if kind == "panel" else "selected_page_inputs"
+    if prior.get("history_role") == "superseded" and item.get("history_role") != "superseded":
+        raise _invalid("An already marked superseded exhibit must stay explicitly superseded.",
+                       code="history_role")
     if (prior["kind"] != kind or _page_pin(prior["expected_page"]) != pin
             or prior.get("panel_id") != item.get("panel_id")
             or prior.get("panels") != item["panels"] or prior.get("artwork") != item["artwork"]
@@ -103,7 +106,7 @@ def _read_prior_issue(ref, project_id, scopes, *, strong):
 
 
 def _eligible_choices(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    return [{key: item[key] for key in ("kind", "label", "expected_page", "panel_id") if key in item}
+    return [{key: item[key] for key in ("kind", "label", "expected_page", "panel_id", "history_role") if key in item}
             for item in items if item["kind"] in ("page", "panel")
             and set(item["formats"]) == set(PAPER_PAGE_TRIO)
             and ("panel_occurrence" if item["kind"] == "panel" else "selected_page_inputs") in item]

@@ -38,6 +38,8 @@ def test_two_relocated_receipts_select_same_label_independently(tmp_path, monkey
             "formats": list(PAPER_PAGE_TRIO), "artwork": [], "panels": [], "exports": exports, "data_rows": 1,
             "pdf_sha256": pdf_sha, "tiff_source_pdf_sha256": pdf_sha, "dpi": 300}
         item.update({"panel_id": "a", "panel_occurrence": {"id": "a", "page_token": {**token, "generation": "old"}}} if panel else {"selected_page_inputs": {"id": "main"}})
+        if panel:
+            item["history_role"] = "superseded"
         wire = {"mode": "review", "out": str(recorded)}
         publication = {"directory_identity": _directory_identity(recorded), "files": inventory, "path": str(recorded),
                        "result": {"path": str(recorded), "project_id": "paper", "items": [item]}}
@@ -53,13 +55,17 @@ def test_two_relocated_receipts_select_same_label_independently(tmp_path, monkey
     alpha, page = issue("alpha", panel=False)
     beta, panel = issue("beta", panel=True)
     monkeypatch.setattr(task_papers, "_load", lambda checkpoint, *, issued: saved[checkpoint])
-    assert [item["kind"] for item in issued_inventory(Path(beta["paper_dir"]), Path(beta["delivery_dir"]), "paper")["items"]] == ["panel"]
+    [inventory_item] = issued_inventory(Path(beta["paper_dir"]), Path(beta["delivery_dir"]), "paper")["items"]
+    assert inventory_item["kind"] == "panel" and inventory_item["history_role"] == "superseded"
     stage = tmp_path/"stage"
     stage.mkdir()
     out = tmp_path/"new output"
     wire = {"expected_project_id": "paper", "project_file": str(tmp_path/"paper.sciplot"), "out": str(out),
             "reuse_issues": {"alpha": alpha, "beta": beta}}
     selection = [(None, None, page), (None, None, panel)]
+    stripped = {key: value for key, value in panel.items() if key != "history_role"}
+    with pytest.raises(TaskControlError, match="explicitly superseded"):
+        select_prior_items(wire, [(None, None, stripped)], tmp_path/"new checkpoint")
     origins = select_prior_items(wire, selection, tmp_path/"new checkpoint")
     for current in (page, panel):
         selected = copy_prior_item(origins[current["order"]], current, stage, out)
