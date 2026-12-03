@@ -5,8 +5,10 @@ Each runtime wrapper must accept Python's "-m sciplot_core.cli"; both wrappers
 must target exact immutable checked-out source and real native dependencies.
 """
 import argparse
+from base64 import b64decode
 from csv import DictReader
 import hashlib
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -147,13 +149,17 @@ def _edit(c,input_):
     cat=c("edit_catalog","project","catalog",target)
     item=next(r for r in cat["items"] if r["figure_id"]=="balance")
     old=c("edit_open","plot","open",target,"--figure",item["plot_id"],"--direct")
+    layer,=(key for key,rules in old["edit_targets"].items() if "series.display_label" in rules["properties"])
     request={"mode":"plan","plot_id":item["plot_id"],"base_revision":old["revision"],
              "expected_project_id":cat["project_id"],"expected_revision":old["revision_token"],
-             "idempotency_key":"controlled-local-style","property":"axis.label","target_id":"axis:x",
-             "value":"Elapsed processing time (s)"}
+             "idempotency_key":"controlled-native-reviewed-local-style","edits":[
+                 {"target_id":"axis:x","property":"axis.label","value":"Elapsed processing time (s)"},
+                 {"target_id":layer,"property":"series.display_label","value":"Measured pressure balance"},
+                 {"target_id":layer,"property":"style.line.color","value":"#275577"}]}
     before=_snapshot(target)
     preview=c("edit_native_review","plot","intent",target,
               "--request",wire(c.folder,"edit-request",request),"--direct")
+    assert preview["status"]=="needs_review" and preview["before_preview"]["sha256"]!=preview["preview"]["sha256"]
     assert _snapshot(target)==before
     saved=c("edit_approve","plot","intent",target,
             "--request",wire(c.folder,"edit-approve-request",preview["apply_request"]),"--direct")
@@ -170,7 +176,15 @@ def _edit(c,input_):
         _figure_item(old["revision_token"],"Historical_measured",policy="exact")],name="compare_exact_history")
     old_proof=_artifact_proof(history)
     assert all("Elapsed processing time" not in item["pdf"]["text"] for item in old_proof.values())
-    return end,{"current":result,"historical":old_proof}
+    from PIL import Image
+    visual={}
+    for key in ("before_preview","preview"):
+        exact_image=preview[key]
+        image=b64decode(exact_image["base64"],validate=True)
+        assert exact_image["mime_type"]=="image/png" and hashlib.sha256(image).hexdigest()==exact_image["sha256"]
+        with Image.open(BytesIO(image)) as native:
+            visual[key]=(native.size,hashlib.sha256(native.convert("RGBA").tobytes()).hexdigest())
+    return end,{"current":result,"historical":old_proof,"before_after_native":visual}
 
 
 def _paper(c,input_):
