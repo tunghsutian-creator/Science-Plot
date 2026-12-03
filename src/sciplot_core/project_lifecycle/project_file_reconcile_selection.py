@@ -435,11 +435,12 @@ def resolve_handoff_return(session: ProjectFileSession, request: dict[str, Any],
                            donors: tuple[SelectedDonor, ...]) -> HandoffReturnSelection:
     """Authenticate granted branches and assess only corroborated typed proposal fields."""
     from .context import digest
-    from .project_file_handoff_scope import read_handoff_receipt
+    from .project_file_handoff_scope import read_handoff_receipt, verify_handoff_branch
 
     selected = {(d.session.project_id, captured.revision):(d, entry, captured)
                 for d in donors for entry, captured in d.members}
     seen, rows, candidates, legs = set(), [], {}, []
+    retained_grants = {}
     resolutions = {item["conflict_id"]: item["choice"] for item in request["resolutions"]}
     if len(resolutions) != len(request["resolutions"]):
         raise _return_blocked("resolution_invalid", "Resolve each exact conflict only once.")
@@ -454,7 +455,12 @@ def resolve_handoff_return(session: ProjectFileSession, request: dict[str, Any],
                 raise _return_blocked("selection_mismatch", "Give each exact selected current branch figure one return proposal.")
             seen.add(key)
             donor, entry, capture = selected[key]
-            receipt = read_handoff_receipt(session, claim["handoff_id"])
+            grant_key = pid, claim["handoff_id"]
+            if grant_key not in retained_grants:
+                receipt = read_handoff_receipt(session, claim["handoff_id"])
+                verify_handoff_branch(donor.session, receipt)
+                retained_grants[grant_key] = receipt
+            receipt = retained_grants[grant_key]
             if receipt["child_project_id"] != pid:
                 raise _return_blocked("base_mismatch", "The original did not issue this branch identity.")
             matches = [item for item in receipt["figures"] if item["child"]["plot_id"] == incoming.plot_id
