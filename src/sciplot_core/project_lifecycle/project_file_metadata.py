@@ -37,7 +37,7 @@ class _FileVersion:
     identity: _FileIdentity
     sha256: str
 
-    def matches_published(self, candidate: _FileVersion) -> bool:
+    def matches_published(self, candidate: "_FileVersion") -> bool:
         # A rename can change ctime; it does not change the inode or file bytes.
         return self.identity[:2] == candidate.identity[:2] and self.sha256 == candidate.sha256
 
