@@ -31,10 +31,25 @@ def archive_native_scope():
         worker.close()
 
 
+
+def _occurrence_canvas(solved: dict[str, Any], panel_id: str) -> tuple[dict[str, Any], list[float]]:
+    """Translate an already solved cell; never solve the one-panel grid again."""
+    panel = next((item for item in solved["panels"] if item["id"] == panel_id), None)
+    if panel is None:
+        raise AssemblyError("assembly_panel_not_found", "Choose a named occurrence on the saved page.")
+    x, y, width, height = panel["cell_mm"]
+
+    def translated(rect: list[float] | None) -> list[float] | None:
+        return None if rect is None else [rect[0] - x, rect[1] - y, *rect[2:]]
+
+    return ({"width_mm": width, "height_mm": height, "panels": [
+        {**panel, **{key: translated(panel[key]) for key in ("cell_mm", "content_mm", "label_mm")}}]},
+        list(panel["cell_mm"]))
+
 def render_archive_page(session: ProjectFileSession, document: dict[str, Any], solved: dict[str, Any],
             selected: dict[str, tuple[AttachedProjectRepository, dict[str, Any]]] | dict[str, "PanelWitness"], out: str, *,
             assets: dict[str, bytes], display_curves: dict[str, Any] | None = None,
-            source_policy: str = "current") -> dict[str, Any]:
+            source_policy: str = "current", panel_id: str | None = None) -> dict[str, Any]:
     from sciplot_core.plot_engine.managed_state import require_inputs
     from sciplot_core.project_lifecycle.capabilities import COMPATIBILITY_CAPABILITIES
     from sciplot_core.project_lifecycle.context import repository_scope
@@ -45,6 +60,14 @@ def render_archive_page(session: ProjectFileSession, document: dict[str, Any], s
     from .archive_selection import PanelWitness
     from .export import _export_pdf, _native_mm, _place_image_bytes, _place_scientific
     from .native import _reflow_managed_head
+
+    original_cell = None
+    if panel_id is not None:
+        solved, original_cell = _occurrence_canvas(solved, panel_id)
+        original = next(panel for panel in document["panels"] if panel["id"] == panel_id)
+        if original["source"]["kind"] == "archive_figure" and not isinstance(selected.get(panel_id), PanelWitness):
+            raise AssemblyError("assembly_archive_source_stale", "The selected panel requires an exact saved figure witness.")
+        document = {**document, "panels": [original]}
 
     inventory = {session.store.root / STORE / path: sha for path, sha in session.opened_member_hashes().items()} if session.store.observation_only else {}
 
@@ -113,6 +136,8 @@ def render_archive_page(session: ProjectFileSession, document: dict[str, Any], s
 
     with archive_native_scope():
         result = _export_pdf(document, solved, out, place=place, verify=verify)
+    if original_cell is not None:
+        result["occurrence"] = {"panel_id": panel_id, "page_cell_mm": original_cell}
     if source_policy == "exact_saved_bindings":
         result["source_currentness"] = source_policy
     return {**result, "revision": document["revision"], "project_file": str(session.path), "project_id": session.project_id}
