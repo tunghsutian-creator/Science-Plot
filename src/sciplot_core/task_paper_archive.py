@@ -232,7 +232,7 @@ def _stage_portfolio(stage, selected, out, session, adoptions):
     return [adopted[item["order"]] for _,_,item in selected]
 
 
-def _stage_fresh_portfolio(stage, selected, out, session):
+def _stage_fresh_portfolio(stage, selected, out, session, *, quality=None):
     from sciplot_core.panel_assembly.archive_render import archive_native_scope
     from sciplot_core.panel_assembly.archive_source_data import prepare_saved_page, prepare_saved_panel
 
@@ -244,7 +244,14 @@ def _stage_fresh_portfolio(stage, selected, out, session):
                 continue
             with TemporaryDirectory(prefix=".page-", dir=stage.parent) as folder:
                 prepare = prepare_saved_panel if item["kind"] == "panel" else prepare_saved_page
-                exported = prepare(session, proof, Path(folder), formats=item["formats"])
+                if quality is None:
+                    exported = prepare(session, proof, Path(folder), formats=item["formats"])
+                else:
+                    from sciplot_core.task_paper_quality import assess_placement
+
+                    exported = assess_placement(prepare, session, proof, Path(folder), item, quality)
+                    if exported is None:
+                        continue
                 names = {"pdf": "pdf", "tiff_300": "tiff", "source_data": "source_data"}
                 files = []
                 for fmt in item["formats"]:
@@ -256,6 +263,8 @@ def _stage_fresh_portfolio(stage, selected, out, session):
                 marker_panels = {panel["id"]: panel["evidence"]["physical_markers"]
                                  for panel in exported.get("panels", []) if "physical_markers" in panel["evidence"]}
                 result.append({**item, "exports": files,
+                               **({"placement_quality": quality["placements"].get(item["order"], [])}
+                                  if quality is not None else {}),
                                **({"physical_markers": marker_panels} if marker_panels else {}),
                                **{k: exported[k] for k in ("pdf_sha256", "data_rows", "tiff_source_pdf_sha256", "dpi")
                                   if k in exported}})
@@ -343,6 +352,11 @@ def inspect_portfolio(root, state, *, current=None, archive=None):
               "model_calls_by_sciplot": 0, "journal_acceptance_evaluated": False}
     if "review_id" in state:
         result["review_id"] = state["review_id"]
+    if status == "quality_blocked":
+        quality = state["quality"]
+        result.update(quality_id=state["quality_id"], quality_issues=quality["issues"],
+                      retained_items=[{key: row["result"][key] for key in ("label", "kind", "order")}
+                                      for row in quality["items"]])
     if witness and "correction" in witness["result"]:
         result["correction"] = witness["result"]["correction"]
     if delivered:
@@ -360,7 +374,7 @@ def inspect_portfolio(root, state, *, current=None, archive=None):
 def _review_portfolio(root, state, checkpoint):
     request = state["request"]
     out, archive = Path(request["out"]), Path(request["project_file"])
-    if state["status"] in {"needs_review", "cancelled", "complete"} or out.exists() or out.is_symlink():
+    if state["status"] in {"needs_review", "quality_blocked", "cancelled", "complete"} or out.exists() or out.is_symlink():
         return inspect_portfolio(root, state)
     from sciplot_core.task_paper_prior_issue import select_prior_items
 
@@ -373,13 +387,29 @@ def _review_portfolio(root, state, checkpoint):
         candidate = working / "delivery"
         try:
             candidate.mkdir()
-            items = _stage_portfolio(candidate,selected,out,session,adoptions)
+            from sciplot_core.task_paper_quality import block_witness, enabled, retained
+
+            quality = {"minimum": request.get("minimum_raster_ppi"), "issues": [], "placements": {}} if enabled(request) else None
+            if quality is None:
+                items = _stage_portfolio(candidate, selected, out, session, adoptions)
+            else:
+                kept = retained(root, request, candidate, selected, _sealed_candidate)
+                fresh = [row for row in selected if row[2]["order"] not in kept]
+                kept.update((row["order"], {**row, "artifact_origin": {"kind": "native"}})
+                            for row in _stage_fresh_portfolio(candidate, fresh, out, session, quality=quality))
+                items = [kept[row[2]["order"]] for row in selected if row[2]["order"] in kept]
             witness = _publication(candidate,out,archive,session.project_id,items)
             if correction is not None:
                 witness["result"]["correction"] = correction
             if not session.matches_path(archive, exact=True):
                 _current(request, root)
-            state.update(publication=witness, review_id=canonical_json_sha256([request, witness]), status="needs_review")
+            if quality is not None and quality["issues"]:
+                evidence = block_witness(witness, selected, items, quality["issues"])
+                state.update(quality=evidence, quality_id=canonical_json_sha256([request, evidence]),
+                             status="quality_blocked")
+            else:
+                state.update(publication=witness, review_id=canonical_json_sha256([request, witness]),
+                             status="needs_review")
             state.pop("blocker", None)
             checkpoint()
         except BaseException:
@@ -451,6 +481,16 @@ def approve_portfolio(root, state, review_id, *, archive, checkpoint):
 
 
 def cancel_portfolio(root, state, review_id, *, checkpoint):
+    if state["status"] == "quality_blocked":
+        witness = state["quality"]
+        if state.get("quality_id") != review_id or canonical_json_sha256([state["request"], witness]) != review_id:
+            raise TaskControlError("paper_quality_changed", "Use this checkpoint's exact quality ID.")
+        candidate = _sealed_candidate({**state, "publication": witness}, verify=False)
+        shutil.rmtree(candidate)
+        _discard_empty_review_workspace(candidate)
+        state["status"] = "cancelled"
+        checkpoint()
+        return inspect_portfolio(root, state)
     _require_review_id(state, review_id)
     out = Path(state["request"]["out"])
     if _installed(out, state["publication"], flat=True):

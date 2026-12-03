@@ -66,6 +66,8 @@ def review_paper_request_schema() -> dict[str, Any]:
         "title": {"type": "string", "minLength": 1, "maxLength": 200},
         "project_file": text, "expected_project_id": IDENTIFIER, "out": text,
         "reuse_issue": reuse_issue, "reuse_issues": reuse_issues,
+        "quality_review": {"const": True}, "minimum_raster_ppi": {"type": "number", "exclusiveMinimum": 0},
+        "quality_resume": object_schema({"paper_dir": text, "quality_id": issue["review_id"]}, ["paper_dir", "quality_id"]),
         "recovery_key":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"},
         "items": {"type": "array", "minItems": 1, "maxItems": 32, "items": {"oneOf": [page, figure, panel]}},
     }, ["version", "mode", "title", "project_file", "expected_project_id", "out", "items"])
@@ -129,6 +131,13 @@ def normalize_archive_paper_request(value: object, *, base_dir: Path | None = No
         path = Path(request[key]).expanduser()
         request[key] = str(canonical_path(path if path.is_absolute() else base / path))
     _normalize_prior_issue_scope(request, base)
+    if resume := request.get("quality_resume"):
+        path = Path(resume["paper_dir"]).expanduser()
+        resume["paper_dir"] = str(canonical_path(path if path.is_absolute() else base / path))
+    if any(key in request for key in ("quality_review", "quality_resume", "minimum_raster_ppi")) and (
+        "reuse_issue" in request or "reuse_issues" in request or any("reuse_from" in item for item in request["items"])
+    ):
+        raise TaskControlError("invalid_paper_request", "Review physical quality on native material, not previously issued reuse.")
     if not is_standalone_project(Path(request["project_file"])):
         raise TaskControlError("invalid_paper_request", "Select a standalone .sciplot for archive paper delivery.")
     labels = [item["label"].casefold() for item in request["items"]]
