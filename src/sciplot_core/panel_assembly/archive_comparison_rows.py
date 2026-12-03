@@ -4,30 +4,41 @@ import json
 from collections.abc import Iterator
 from typing import Any
 
+from sciplot_core.plot_document.measured_comparison import RULE
 from sciplot_core.plot_engine.content_store import resolve_provenance_value
 from sciplot_core.project_lifecycle.context import repository_scope
 from sciplot_core.project_lifecycle.contracts import RevisionToken
 from sciplot_core.project_lifecycle.errors import EngineError
-from sciplot_core.project_lifecycle.project_file_measured_comparison import MEASURED_COMPARISON, compare_measured
+from sciplot_core.project_lifecycle.project_file_measured_comparison import compare_measured
 
 from .archive_selection import PageFigureReader
 
 
 def is_measured_comparison(document: dict[str, Any]) -> bool:
-    return document["scientific"]["provenance"]["managed"].get("rule_id") == MEASURED_COMPARISON
+    return document["scientific"]["provenance"]["managed"].get("rule_id") == RULE
 
 
 def _read_exact(session: Any, owner: Any, document: dict[str, Any]) -> dict[str, Any]:
     root = owner.attachment.root
     try:
         with session.store._validation_window(), repository_scope(owner), owner.query_scope(root):
-            evidence = resolve_provenance_value(root, document, "binding")[MEASURED_COMPARISON]
+            evidence = resolve_provenance_value(root, document, "binding")[RULE]
             reader = PageFigureReader(session, authenticate_native=False)
             pins = [reader.selected_figure(RevisionToken.from_payload(evidence[key + "_revision"]), "exact")
                     for key in ("reference", "observed")]
+            datasets = resolve_provenance_value(root, document, "datasets")
             observed = compare_measured(session, *pins, specimens=evidence["specimens"], condition=evidence["condition"])
         if evidence != observed or observed["status"] != "comparable":
             raise ValueError("The retained original pair evidence does not match the comparison.")
+        # The original witnesses must also reproduce what the native figure
+        # actually bound; merely appending valid pair evidence to other marks is not enough.
+        from sciplot_core.project_lifecycle.project_file_protocol_comparison_figure import comparison_document
+
+        expected = comparison_document(document["plot_id"], observed, *(pin.envelope["document"] for pin in pins))
+        if (datasets != expected["scientific"]["provenance"]["datasets"]
+                or any(document["scientific"][key] != expected["scientific"][key]
+                       for key in ("mappings", "data_sources", "transforms"))):
+            raise ValueError("The native comparison uses different values than the exact original pairs.")
         return evidence
     except (KeyError, OSError, TypeError, ValueError) as exc:
         raise EngineError("figure_handoff_source_data_unready",

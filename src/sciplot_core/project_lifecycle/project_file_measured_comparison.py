@@ -21,9 +21,6 @@ if TYPE_CHECKING:
     from .project_file import ProjectFileSession
 
 
-MEASURED_COMPARISON = "measured_comparison"
-
-
 _RULES = {DMA_TEMPERATURE_RULE_ID: "dma", REPLICATES: "grouped", BOUND_HEATMAP_RULE: "scalar"}
 
 
