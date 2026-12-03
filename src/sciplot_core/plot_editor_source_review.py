@@ -145,12 +145,18 @@ def review_source_request(parent: QtWidgets.QWidget, service: PlotService, archi
                   or row["rule_id"]) + f" · {row.get('figure_id', row['plot_id'])[:12]}" for row in rows}
         if not previews or len(ticket["images"]) != len(previews) or previews.keys() != labels.keys():
             raise ValueError("更正前后的原生预览不完整，未保存更正。")
+        comparison_impact = ticket.get("comparison_impact", ())
+        comparison_summary = "".join(
+            sentence for action, sentence in ((True, "同时保存已重新计算并核对的比较图。"),
+                                              (False, "保留的旧比较不能作为当前结果。"))
+            if any((item["action"] == "refresh") == action for item in comparison_impact)
+        )
         dialog = NativePairReview(parent, title, rows, labels, previews,
                                   lambda row: _correction_detail(ticket, row),
-                                  after_caption="提交后", detail_name="确切原件、改变的测量与版面影响",
+                                  after_caption="提交后", detail_name="确切原件、改变的测量、比较和版面影响",
                                   ready=("全部已核对。一次保存受影响图；只更新明确列出的版面重绑。"
                                          if any(item.get("action") == "rebind" for item in ticket.get("page_impact", ()))
-                                         else "全部已核对。一次保存受影响图，原件历史与旧版面绑定不变。"))
+                                         else "全部已核对。一次保存受影响图，原件历史与旧版面绑定不变。") + comparison_summary)
         delegate = QtWidgets.QPushButton("保留审核供 AI 继续…")
         dialog.buttons.addButton(delegate, QtWidgets.QDialogButtonBox.ButtonRole.ActionRole)
         delegate.clicked.connect(lambda: dialog.done(handoff))
@@ -198,7 +204,7 @@ def verified_source_preview(item: dict[str, Any]) -> QtGui.QPixmap:
 def _correction_detail(ticket: dict[str, Any], row: dict[str, Any]) -> str:
     if "source_changes" in ticket:
         action = {"workbook_correction": "更正已有原件", "scoped_retest": "替换指定复测样品",
-                  "new_runs": "加入新实验图"}[row["action"]]
+                  "new_runs": "加入新实验图", "comparison_refresh": "重新计算实测比较"}[row["action"]]
         version = "新图" if row["action"] == "new_runs" else f"当前 r{row['revision_token']['revision']}"
         lines = [f"{action}：{row.get('figure_id', row['plot_id'])} · {version} · {row['rule_id']}"]
         for source in ticket["source_changes"]:
@@ -237,6 +243,7 @@ def _correction_detail(ticket: dict[str, Any], row: dict[str, Any]) -> str:
         lines.append(f"{sheet}物理列 {col['column_index']}：改变 {count} 个值。")
         lines.extend(f"  行 {item['row_index']}：{item['before']} → {item['after']}" for item in col["examples"])
     lines.extend(_selection_details(ticket, row))
+    lines.extend(_comparison_impact_details(ticket.get("comparison_impact", ()), row["plot_id"]))
     if "page_impact" in ticket:
         lines.extend(_page_impact_details(ticket["page_impact"], row["plot_id"]))
         return "\n".join(lines)
@@ -330,3 +337,36 @@ def _group_statistics(summary: dict[str, Any] | None) -> str:
     if summary is None:
         return "无旧值"
     return f"均值 {summary['mean']}，样本标准差 {summary['sample_sd']}，n={summary['n']}"
+
+
+def _comparison_impact_details(impact: list[dict[str, Any]], plot_id: str) -> list[str]:
+    def revision(token: dict[str, Any] | None) -> str:
+        return "不可用" if token is None else f"{token['plot_id']} · r{token['revision']}"
+
+    lines = []
+    for item in impact:
+        roles = item["roles"]
+        if item["plot_id"] != plot_id and not any(
+            token and token["plot_id"] == plot_id for role in roles
+            for token in (role["expected_revision"], role["current_revision"])
+        ):
+            continue
+        refreshed = item["action"] == "refresh"
+        choice = ("按所列输入重新计算，核对后与原件更正一次保存。" if refreshed else
+                  "旧比较保留为历史，不能作为当前结果交付；本次不会保存新的比较。")
+        lines.append(f"比较图 {revision(item['expected_revision'])}：{choice}")
+        for role in roles:
+            label = {"reference": "参考组", "observed": "实测对比组"}[role["role"]]
+            change = {"scientific": "测量/科学改变", "presentation": "仅样式改变",
+                      "unchanged": "测量未变", "missing": "当前原图不可用"}.get(role["change"], role["change"])
+            lines.append(f"  {label}：已存比较所用 {revision(role['expected_revision'])}；"
+                         f"当前输入 {revision(role['current_revision'])}；{change}。")
+            if "prospective_revision" in role and role["prospective_revision"] != role["current_revision"]:
+                lines.append(f"  {label} · 本次更正后的输入 {revision(role['prospective_revision'])}。")
+        if refreshed:
+            for field, label in (("before", "重算前"), ("after", "重算后")):
+                if evidence := item.get(field):
+                    lines.append(f"  {label}：{_evidence_value(evidence)}")
+        elif reason := item.get("reason"):
+            lines.append(f"  原因：{_evidence_value(reason)}")
+    return lines

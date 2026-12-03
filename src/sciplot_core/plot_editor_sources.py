@@ -351,8 +351,8 @@ class SourceWorkbench(QtWidgets.QDialog):
             if not isinstance(draft, dict):
                 raise ValueError("请选择科学更正的对象格式清单。")
             if "operations" in draft:
-                if not draft.keys() <= {"operations", "page_rebinds"}:
-                    raise ValueError("联合更正清单只填写 operations 和明确的 page_rebinds。")
+                if not draft.keys() <= {"operations", "page_rebinds", "comparison_updates"}:
+                    raise ValueError("联合更正清单只填写 operations、明确的 page_rebinds 和 comparison_updates。")
                 self.receipt, message = review_shared_source(self, self._service, self._path, self.catalog,
                                                               None, draft, self._pending)
             elif draft.get("mode") == "plan" and draft.get("review_native") is True:
