@@ -776,6 +776,26 @@ a retained exact one can still be delivered. `task paper inspect PAPER_STATE`
 distinguishes a still-uninstalled review from a completed exact delivery,
 including after a lost approval reply. Do not reuse an occupied output folder.
 
+### Reissue the complete paper and retain already approved unchanged pages
+
+Use the same paper review with both changed and unchanged ordered items.
+For the same manuscript, set `reuse_issue: {"paper_dir":"…","review_id":"…"}`
+to name one completed prior issue. For each exact unchanged page to carry
+forward, include its current or explicitly historical `expected_page`,
+the complete PDF/TIFF/Source Data formats, and
+`reuse_from: {"page_id":"…","prior_label":"…"}`. The label selects one exact
+item in the prior issue; it is not the page's display name. The new label
+only controls the delivered filenames.
+
+Leave `reuse_from` off changed or new pages, so they receive native
+rendering. The review marks previously issued versus newly drawn PDFs.
+A retained page's whole approved trio is copied exactly, and is never
+silently redrawn when a receipt, selection, or file no longer matches.
+Start a new review without reuse when intentionally asking to redraw.
+After the unchanged bytes are sealed into the new review, approval needs
+the selected archive (use its new path if moved), not continued access to
+the prior output directory.
+
 ### Reuse a reviewed measurement style across selected saved figures
 
 Use the saved donor's exact revision and captured recipe fingerprint. The target
