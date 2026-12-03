@@ -130,8 +130,8 @@ class HitInspection(QtWidgets.QDialog):
         if self._receipt is not None:
             locator = {key: self._receipt[key] for key in ("project_id", "revision_token", "reference")}
             locator["policy"] = self._policy
-            if "panel" in self._receipt:
-                locator["panel"] = self._receipt["panel"]
+            if occurrence := self._receipt.get("panel_occurrence"):
+                locator["panel"] = {"expected_page": occurrence["page_token"], "panel_id": occurrence["panel_id"]}
             QtWidgets.QApplication.clipboard().setText(json.dumps(locator, ensure_ascii=False))
 
     def _begin_annotation(self) -> None:

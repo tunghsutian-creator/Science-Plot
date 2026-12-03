@@ -29,7 +29,7 @@ from sciplot_core.project_store.runtime import project_read_window, project_runt
 def held_paper_view(path: Path, expected_page: dict[str, Any], panel_id: str) -> Iterator[tuple]:
     """Compile exactly one reflowed, source-bound native document in a private directory."""
     with project_file_read_session(path, logical=True) as session, TemporaryDirectory(prefix="sciplot-panel-view-") as scratch:
-        with session.store._validation_window():
+        with session.archive_read_scope():
             occurrence = hold_selected_panel(session, expected_page, panel_id=panel_id, policy="exact",
                                              reader=PageFigureReader(session))
             panel = occurrence.panel
@@ -85,10 +85,10 @@ def inspect_paper_panel(parent: QtWidgets.QWidget, path: Path, expected_page: di
 
         def observe(hit: dict[str, Any]) -> dict[str, Any]:
             fence()
-            with session.store._validation_window():
+            with session.archive_read_scope():
                 receipt = read_mark_evidence(session, witness, hit)
             fence()
-            return {**receipt, "panel": {"expected_page": identity["page_token"], "panel_id": panel_id}}
+            return {**receipt, "panel_occurrence": identity}
 
         def locate(_viewer, position):
             fence()
