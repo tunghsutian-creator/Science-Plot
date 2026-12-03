@@ -355,20 +355,29 @@ def _comparison_impact_details(impact: list[dict[str, Any]], plot_id: str) -> li
         choice = ("按所列输入重新计算，核对后与原件更正一次保存。" if refreshed else
                   "旧比较保留为历史，不能作为当前结果交付；本次不会保存新的比较。")
         lines.append(f"比较图 {revision(item['expected_revision'])}：{choice}")
-        for role in roles:
-            label = {"reference": "参考组", "observed": "实测对比组"}[role["role"]]
+        changed = {role["role"]: role for role in roles}
+        before, after = item.get("before", {}), item.get("after", {})
+        for side, label in (("reference", "参考组"), ("observed", "实测对比组")):
+            field = side + "_revision"
+            role = changed.get(side)
+            if role is None:
+                if field in before and field in after:
+                    lines.append(f"  {label}：已存比较所用 {revision(before[field])}；"
+                                 f"提交后对应 {revision(after[field])}。")
+                elif field in before:
+                    lines.append(f"  {label} · 旧比较所用 {revision(before[field])}。")
+                continue
             change = {"scientific": "测量/科学改变", "presentation": "仅样式改变",
                       "unchanged": "测量未变", "operand_missing": "当前原图不可用",
                       "raw_source_version": "原件版本改变", "original_or_physical_scope": "原件或实测选区改变",
                       "condition_or_measurement": "测试条件或实测内容改变"}.get(role["change"], role["change"])
             lines.append(f"  {label}：已存比较所用 {revision(role['expected_revision'])}；"
                          f"提交后对应 {revision(role['current_revision'])}；{change}。")
-            if "prospective_revision" in role and role["prospective_revision"] != role["current_revision"]:
-                lines.append(f"  {label} · 本次更正后的输入 {revision(role['prospective_revision'])}。")
         if refreshed:
-            for field, label in (("before", "重算前"), ("after", "重算后")):
-                if evidence := item.get(field):
-                    lines.append(f"  {label}：{_evidence_value(evidence)}")
+            for evidence, label in ((before, "重算前"), (after, "重算后")):
+                summary = {k: v for k, v in evidence.items() if k not in {"reference_revision", "observed_revision"}}
+                if summary:
+                    lines.append(f"  {label}：{_evidence_value(summary)}")
         elif reason := item.get("reason"):
             lines.append(f"  原因：{_evidence_value(reason)}")
     return lines
