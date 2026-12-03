@@ -68,9 +68,11 @@ def test_original_scope_observes_real_typed_values_without_return_side_effects(t
     assert x["status"] == "conflict" and x["reason"] == "overlapping_field"
     assert x["current"] == "Parent retained same-axis edit" and x["proposed"] == edits[0]["value"]
     assert y["status"] == "unsupported" and y["reason"] == "outside_original_grant"
+    assert x["can_take_return"] is True and y["can_take_return"] is False
     assert not paused.decisions
     claimed = assess({**req,"returns":[{**returns[0],"edits":[{**edits[0],"value":"Invented by user, not child"}]}]})
     assert claimed.comparisons[0]["reason"] == "not_saved_on_branch" and not claimed.decisions
+    assert claimed.comparisons[0]["can_take_return"] is False
     with pytest.raises(EngineError, match="cannot be overridden"):
         assess({**req, "resolutions":[{"conflict_id":y["id"],"choice":"take_return"}]})
     resolved = assess({**req,"resolutions":[{"conflict_id":x["id"],"choice":"take_return"},

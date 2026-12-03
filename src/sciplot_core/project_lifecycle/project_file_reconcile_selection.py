@@ -387,7 +387,7 @@ def _return_choice(row, work, resolutions):
     choice = resolutions.pop(row["id"], None)
     if choice is None:
         return None
-    if choice == "take_return" and not (row.get("reason") == "overlapping_field" and work is not None):
+    if choice == "take_return" and not row["can_take_return"]:
         raise _return_blocked("resolution_invalid", "This conflict cannot be overridden with the selected return.",
                               conflict_id=row["id"])
     row["resolution"] = choice
@@ -531,12 +531,10 @@ def resolve_handoff_return(session: ProjectFileSession, request: dict[str, Any],
                     if len(winners) > 1:
                         raise _return_blocked("resolution_invalid", "Choose at most one return for the overlapping original field.")
             for row,work,leg in claims:
-                take = (row.get("reason") == "competing_branch_field" and resolutions.get(row["id"]) == "take_return"
-                        and work is not None and row["kind"] == "appearance")
-                selected_work = (_return_choice({**row, "reason":"overlapping_field"},work,resolutions)
-                                 if take else _return_choice(row,work,resolutions))
-                if take:
-                    row["resolution"] = "take_return"
+                row["can_take_return"] = (row["status"] == "conflict" and row["kind"] == "appearance"
+                                          and row.get("reason") in {"overlapping_field", "competing_branch_field"}
+                                          and work is not None)
+                selected_work = _return_choice(row,work,resolutions)
                 if selected_work is None:
                     continue
                 bundle = installed.setdefault(field[0],{"leg":leg,"edits":[],"science":None})
