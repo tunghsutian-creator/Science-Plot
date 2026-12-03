@@ -901,6 +901,7 @@ def test_multi_figure_editor_opens_only_the_explicitly_selected_saved_plot(tmp_p
                 assert changed["revision"] == 2
             latest_during = file_sha256(moved)
             window.refresh_on_reopen()
+            assert "已保留你的草稿" in draft.message.text()
             assert window.summary["revision"] == 1 and draft.pending.count() == 1
             assert file_sha256(moved) == latest_during
 
