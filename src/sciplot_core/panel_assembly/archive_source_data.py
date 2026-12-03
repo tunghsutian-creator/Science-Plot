@@ -6,7 +6,7 @@ from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sciplot_core.delivery import native_snapshot
 from sciplot_core.dma_temperature_contract import dma_temperature_curve_targets
@@ -34,6 +34,10 @@ from .archive_selected_rows import (
 )
 from sciplot_core.plot_document.replicates import RULE as REPLICATES, VALUES_RULE
 from sciplot_core.plot_document.stress_relaxation import EVIDENCE as RELAXATION_EVIDENCE, RULE as RELAXATION
+
+if TYPE_CHECKING:
+    from .archive_selection import SelectedPanel
+
 
 FIELDS = ("project_id page_id page_revision pdf_sha256 panel_id panel_label plot_id plot_revision "
           "scientific_hash layer_id series_label sample condition record quantity point_index source_sha256 "
@@ -332,6 +336,30 @@ def prepare_saved_page(session: Any, page: SelectedPage, stage: Path, *, formats
                        display_curves=display_curves, source_policy=page.source_policy)
 
     staged = _stage_page(session, page.document, page.page_id, page.selected, stage, stage, render,
+                         formats=formats, strict_source_data=True)
+    return {**staged, "page_id": page.page_id, "name": page.name, "source_policy": page.source_policy}
+
+
+def prepare_saved_panel(session: Any, occurrence: "SelectedPanel", stage: Path, *,
+                        formats: Sequence[str]) -> dict[str, Any]:
+    """Stage only the exact saved panel's evidence against its isolated native PDF."""
+    from .archive import _export
+
+    page, panel = occurrence.page, occurrence.panel
+    panel_id = panel["id"]
+    if "source_data" in formats and panel["source"]["kind"] != "archive_figure":
+        code = "assembly_archive_panel_source_data_unsupported"
+        raise AssemblyError(code, "An artwork panel has no measured Source Data; choose PDF or TIFF instead.",
+                            issues=[{"code": code, "page_id": page.page_id, "panel_id": panel_id}])
+
+    def render(out: str, display_curves: dict[str, Any] | None) -> dict[str, Any]:
+        return _export(session, page.document, page.solved, page.selected, out, assets=page.assets,
+                       display_curves=display_curves, source_policy=page.source_policy, panel_id=panel_id)
+
+    # The page owns exact provenance identity and original geometry. The staged scientific
+    # rows keep that identity but must never enumerate siblings (including artwork).
+    document = {**page.document, "panels": [panel]}
+    staged = _stage_page(session, document, page.page_id, page.selected, stage, stage, render,
                          formats=formats, strict_source_data=True)
     return {**staged, "page_id": page.page_id, "name": page.name, "source_policy": page.source_policy}
 
