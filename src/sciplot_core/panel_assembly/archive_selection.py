@@ -37,6 +37,24 @@ class SelectedPage(NamedTuple):
     source_policy: str
 
 
+class SelectedPanel(NamedTuple):
+    """One audited occurrence, in the original solved page coordinate space."""
+
+    page: SelectedPage
+    panel: dict[str, Any]
+    solved_panel: dict[str, Any]
+    page_token: dict[str, Any]
+
+
+def selected_panel_inputs(selection: SelectedPanel) -> dict[str, Any]:
+    """Return only the exact held occurrence, not neighbor paths or evidence."""
+    panel, placement = selection.panel, selection.solved_panel
+    return {"page_token": dict(selection.page_token), "panel_id": panel["id"],
+            **{"page_" + key: list(placement[key]) if placement[key] is not None else None for key in ("cell_mm", "content_mm", "label_mm")},
+            "label": placement["label"], "crop": list(panel["crop"]) if panel["crop"] is not None else None,
+            "source": {"kind": panel["source"]["kind"], "binding": dict(panel["source"]["binding"])}}
+
+
 def selected_page_inputs(page: SelectedPage, expected_page: dict[str, Any]) -> dict[str, Any]:
     """Project the held page's exact display and scientific inputs for issue comparison.
 

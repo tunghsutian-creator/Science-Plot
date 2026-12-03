@@ -23,7 +23,7 @@ from sciplot_core.project_store.errors import ProjectConflict, ProjectStoreError
 
 from .archive_assets import asset_issues, prepare_assets, stored_asset_names
 from .archive_render import render_archive_page as _export
-from .archive_selection import CURRENT, EXACT_SAVED, PageFigureReader, SelectedPage, stale_figure_issue
+from .archive_selection import CURRENT, EXACT_SAVED, PageFigureReader, SelectedPage, SelectedPanel, stale_figure_issue
 from .document import archive_figure_binding, new_document, validate_and_resolve
 from .errors import AssemblyError
 from .archive_pages import decode_page, encode_page, page_member, page_members
@@ -267,7 +267,8 @@ def _page_token(session: ProjectFileSession, page_id: str, document: dict[str, A
 
 
 def _select_saved_layout(session: ProjectFileSession, page_id: str, *, generation: str, revision: int,
-                         member_sha256: str | None, source_policy: str, reader: PageFigureReader) -> SelectedPage:
+                         member_sha256: str | None, source_policy: str, reader: PageFigureReader,
+                         panel_id: str | None = None) -> SelectedPage:
     member = page_member(page_id)
     try:
         observation = session.store.observe_members((member,), generation=generation, projection=False)
@@ -287,16 +288,23 @@ def _select_saved_layout(session: ProjectFileSession, page_id: str, *, generatio
         raise AssemblyError("assembly_revision_conflict", "The selected layout changed. Review the intended saved page again.",issues=issues)
     if not document["panels"]:
         raise AssemblyError("assembly_empty", "Add at least one panel before using this saved page.")
-    selected, mismatches = reader.figures(document["panels"], source_policy)
+    panels = document["panels"]
+    if panel_id is not None:
+        panels = [panel for panel in panels if panel["id"] == panel_id]
+        if not panels:
+            raise AssemblyError("assembly_panel_not_found", "Choose an exact panel ID in this saved page.",
+                                issues=_page_source_issues([{"code":"assembly_panel_not_found","panel_id":panel_id}],name,token))
+    # Keep the actual whole page solution (including original auto labels),
+    # while admitting exactly the requested occurrence's source when scoped.
+    selected, mismatches = reader.figures(panels, source_policy)
     assets: dict[str, bytes] = {}
-    mismatches.extend(asset_issues(session.store, document["panels"], files, {}, generation=generation, verified=assets))
+    mismatches.extend(asset_issues(session.store, panels, files, {}, generation=generation, verified=assets))
     _require_current(_page_source_issues(mismatches,name,token))
     return SelectedPage(page_id, name, document, solved, selected, assets, source_policy)
 
 
-def hold_selected_page(session: ProjectFileSession, expected_page: dict[str, Any], *, policy: str,
-                       reader: PageFigureReader | None = None) -> SelectedPage:
-    """Select a named immutable layout without making a past revision writable."""
+def _hold_saved_layout(session: ProjectFileSession, expected_page: dict[str, Any], *, policy: str,
+                       reader: PageFigureReader | None, panel_id: str | None = None) -> SelectedPage:
     if session.project_id != expected_page["project_id"]:
         raise AssemblyError("project_file_identity_conflict", "This path no longer contains the original project file.")
     if policy not in {CURRENT, "exact"}:
@@ -307,7 +315,26 @@ def hold_selected_page(session: ProjectFileSession, expected_page: dict[str, Any
         return _select_saved_layout(session, expected_page["page_id"],
             generation=session.opened_generation if policy == CURRENT else expected_page["generation"],
             revision=expected_page["revision"], member_sha256=expected_page["member_sha256"],
-            source_policy=CURRENT if policy == CURRENT else EXACT_SAVED, reader=reader)
+            source_policy=CURRENT if policy == CURRENT else EXACT_SAVED, reader=reader, panel_id=panel_id)
+
+
+def hold_selected_page(session: ProjectFileSession, expected_page: dict[str, Any], *, policy: str,
+                       reader: PageFigureReader | None = None) -> SelectedPage:
+    """Select a named immutable layout without making a past revision writable."""
+    return _hold_saved_layout(session, expected_page, policy=policy, reader=reader)
+
+
+def hold_selected_panel(session: ProjectFileSession, expected_page: dict[str, Any], *, panel_id: str,
+                        policy: str, reader: PageFigureReader | None = None) -> SelectedPanel:
+    """Select an exact named page occurrence, without admitting any neighboring source."""
+    if not isinstance(panel_id, str) or not panel_id:
+        raise AssemblyError("assembly_request_invalid", "Choose one exact panel ID in the selected saved page.")
+    page = _hold_saved_layout(session, expected_page, panel_id=panel_id, policy=policy, reader=reader)
+    generation = session.opened_generation if policy == CURRENT else expected_page["generation"]
+    token = {**_page_token(session, page.page_id, page.document, expected_page["member_sha256"]), "generation": generation}
+    panel, = (item for item in page.document["panels"] if item["id"] == panel_id)
+    solved_panel, = (item for item in page.solved["panels"] if item["id"] == panel_id)
+    return SelectedPanel(page, panel, solved_panel, token)
 
 
 @contextmanager
