@@ -75,7 +75,10 @@ def test_portable_legacy_issues_physical_coordinates_and_keeps_prior_publication
     compose(0,[{"op":"rebind_figure","id":"coordinates","expected_plot_revision":1}])
     current = call("compose","archive-inspect",archive,"--page","paper")["page_token"]
     _, (latest, previous) = issue([select("Revised",current),select("Earlier",page,"exact")],"Retained history")
-    assert call("task","paper","inspect",old_issue,"--project-file",archive)["status"]=="complete"
+    sealed = call("task","paper","inspect",old_issue)
+    assert sealed["status"]=="complete" and not sealed["source_versions_current"]
+    assert call("task","paper","approve",old_issue,"--review-id",sealed["review_id"],
+                "--project-file",archive)["result"]["items"]==[original]
     assert all(Path(path).read_bytes()==content for path,content in issued_bytes.items())
 
     def evidence(item,revision):
