@@ -87,6 +87,18 @@ def _base_source_custody(receipt, donor, donor_base, local_base):
                            source_alias=alias, sha256=digest)
 
 
+def _science_body_and_anchors(witness):
+    science = witness.envelope["document"]["scientific"]
+    provenance = science["provenance"]
+    spec = provenance.get("figure_spec", {})
+    anchors = spec.get("data_annotations", [])
+    if not anchors:
+        return science, anchors
+    # Measured/manual anchors are checked by the correction owner against the
+    # proposed data. Their presence alone is not a divergent experiment.
+    return {**science, "provenance": {**provenance, "figure_spec": {**spec, "data_annotations": []}}}, anchors
+
+
 def _decisions(session, request, donors):
     selected = {(donor.session.project_id, captured.revision):(donor,entry,captured)
                 for donor in donors for entry,captured in donor.members}
@@ -130,7 +142,9 @@ def _decisions(session, request, donors):
                 or donor_base.envelope["binding"]["ir_hash"] != base["origin_ir_sha256"]):
             raise _blocked("invalid_descendant", "Choose the exact same or a later retained donor revision.")
         _base_source_custody(receipt,donor,donor_base,local_base)
-        local_science = local.scientific_hash != imported.scientific_hash
+        local_scientific, local_anchors = _science_body_and_anchors(actual)
+        base_scientific, base_anchors = _science_body_and_anchors(local_base)
+        local_science = local_scientific != base_scientific
         donor_science = incoming.scientific_hash != origin.scientific_hash
         if action == "advance":
             if incoming == origin:
@@ -142,6 +156,8 @@ def _decisions(session, request, donors):
         report.update(action=action,base_transfer_key=key,base_donor_revision=origin.to_payload(),
                       base_recipient_revision=imported.to_payload(),recipient_revision=local.to_payload(),
                       local_science_changed=local_science,donor_science_changed=donor_science,
+                      local_data_anchors_changed=local_anchors != base_anchors,
+                      **({"presentation_policy":"preserve_compatible_local"} if action=="advance" else {}),
                       local_presentation_changed=local.presentation_hash!=imported.presentation_hash,
                       donor_presentation_changed=incoming.presentation_hash!=origin.presentation_hash)
         yield ReconcileDecision(action,donor,entry,proposed,actual,origin,imported,key,report)
