@@ -168,10 +168,18 @@ def test_cli_and_socket_use_identical_service_call(monkeypatch: pytest.MonkeyPat
 
     params = {"target": str(project), "description": description}
     assert rpc.invoke(service, "project.open", params)["request"] == description
+    page = {"project_id": locator["project_id"], "generation": "kept", "page_id": "main",
+            "revision": 1, "member_sha256": "c" * 64}
+    placed = {**locator, "panel": {"expected_page": page, "panel_id": "a"}}
+    placed_description = {**description, "mark_locator": placed}
+    assert rpc.invoke(service, "project.open", {**params, "description": placed_description})["request"] == placed_description
     expect = service.calls.copy()
     for invalid in ({"scope": "mark_evidence"},
                     {**description, "target": "curve:0"},
-                    {**description, "mark_locator": {**locator, "pixel_x": 99}}):
+                    {**description, "mark_locator": {**locator, "pixel_x": 99}},
+                    {**description, "mark_locator": {
+                        **placed, "panel": {"expected_page": {**page, "project_id": "unrelated"}, "panel_id": "a"},
+                    }}):
         with pytest.raises(rpc.ProtocolError):
             rpc.invoke(service, "project.open", {**params, "description": invalid})
     assert service.calls == expect
