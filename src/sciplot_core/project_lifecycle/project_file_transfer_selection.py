@@ -24,6 +24,7 @@ from .save_as import _Captured
 @dataclass(frozen=True)
 class SelectedDonor:
     session: ProjectFileSession
+    reader: PageFigureReader
     snapshot: dict[str, Any]
     members: tuple[tuple[dict[str, Any], _Captured], ...]
     pages: tuple[tuple[str, str, SelectedPage], ...]
@@ -33,8 +34,8 @@ class SelectedDonor:
     seal: dict[str, Any]
 
 
-def _select(session: ProjectFileSession, request: dict[str, Any]) -> SelectedDonor:
-    reader = PageFigureReader(session)
+def _select(session: ProjectFileSession, request: dict[str, Any], *, seal_only: bool) -> SelectedDonor:
+    reader = PageFigureReader(session, authenticate_native=not seal_only)
     members: dict[RevisionToken, tuple[dict[str, Any], _Captured]] = {}
     pages: list[tuple[str, str, SelectedPage]] = []
     effects: list[dict[str, Any]] = []
@@ -71,17 +72,18 @@ def _select(session: ProjectFileSession, request: dict[str, Any]) -> SelectedDon
 
     disclosure = {"project_id":session.project_id,"project_file":str(session.path),"items":effects,
                   "complete_originals":originals,"complete_assets":list(assets.values()),
+                  "members":[{"revision_token":c.revision.to_payload(),"ir_hash":c.ir_hash} for _,c in members.values()],
                   "disclosure":"The listed original files are copied in full, including unselected or hidden worksheets, columns, and rows. "
                                "Each listed image or PDF is copied in full. A crop changes display only; it does not redact the original."}
     # Do not bind the current head generation of a donor whose unrelated work advanced.
     # Exact page items already bind their originating generation, file digest, and pins.
     seal = {"project_id":session.project_id,"project_file":str(session.path),
             "selection_sha256":digest(disclosure)}
-    return SelectedDonor(session,snapshot,tuple(members.values()),tuple(pages),selected,originals,disclosure,seal)
+    return SelectedDonor(session,reader,snapshot,tuple(members.values()),tuple(pages),selected,originals,disclosure,seal)
 
 
 @contextmanager
-def select_donors(request: dict[str, Any], *, verify_originals: bool = False) -> Iterator[tuple[SelectedDonor, ...]]:
+def select_donors(request: dict[str, Any], *, seal_only: bool = False, verify_originals: bool = False) -> Iterator[tuple[SelectedDonor, ...]]:
     """Hold one logical observation per authorized donor until preparation closes."""
     if request.get("include_whole_originals") is not True:
         raise EngineError("transfer_original_disclosure_required",
@@ -112,8 +114,8 @@ def select_donors(request: dict[str, Any], *, verify_originals: bool = False) ->
             session = reads.enter_context(project_file_read_session(Path(donor["project_file"]),logical=True))
             if session.project_id != donor["expected_project_id"]:
                 raise EngineError("transfer_donor_identity_conflict", "This file no longer contains the selected donor project.")
-            selected = _select(session,donor)
-            if verify_originals:
+            selected = _select(session,donor,seal_only=seal_only)
+            if verify_originals or seal_only:
                 for identity, version in selected.selected_sources:
                     try:
                         valid = sha256(_read_original(session,identity,version)).hexdigest() == version

@@ -51,8 +51,9 @@ def bound_revision_token(document: dict[str, Any], binding: dict[str, Any]) -> R
 class PageFigureReader:
     """Deduplicate selected physical figure members only within this held session."""
 
-    def __init__(self, session: ProjectFileSession):
+    def __init__(self, session: ProjectFileSession, *, authenticate_native: bool = True):
         self.session = session
+        self.authenticate_native = authenticate_native
         self.entries: list[dict[str, Any]] | None = None
         self.current: dict[str, PanelWitness | None] = {}
         self.historical: dict[RevisionToken, PanelWitness] = {}
@@ -101,10 +102,12 @@ class PageFigureReader:
         """Authenticate retained native input for an already verified revision envelope."""
         from sciplot_core.project_lifecycle.project_file_handoff import retained_or_reconstructed_ir
 
-        if self._members is None:
-            self._members = self.session.opened_member_hashes()
         if RevisionToken.of(envelope["document"]) != token:
             raise EngineError("project_file_revision_conflict", "The retained envelope does not match the selected figure.")
+        if not self.authenticate_native:
+            return PanelWitness(owner, envelope, None, None)
+        if self._members is None:
+            self._members = self.session.opened_member_hashes()
         ir, ir_sha = retained_or_reconstructed_ir(self.session, owner, envelope, inventory=self._members)
         return PanelWitness(owner, envelope, ir, ir_sha)
 
