@@ -127,3 +127,41 @@ def load_bound_heatmap(document: dict[str, Any]) -> dict[str, dict[str, Any]]:
             or any(mapping[axis].get("column") != dataset["columns"][physical[axis]]["label"] for axis in ("x", "y"))):
         raise EngineError("bound_heatmap_source_invalid", "The saved layer does not match the original XYZ column binding.")
     return {dataset["id"]: dataset}
+
+
+def validate_bound_heatmap_revision(root: Path, document: dict[str, Any],
+                                    previous: dict[str, Any]) -> None:
+    """Allow only finite Z corrections at the retained physical workbook cells."""
+    from .content_store import resolve_document_content, resolve_provenance_value
+
+    def reject() -> None:
+        raise EngineError("bound_heatmap_science_edit_unsupported",
+                          "Correct only finite Z values in the selected workbook. Preserve exact XYZ columns, XY values, units, rows and the null mask.")
+
+    old = resolve_document_content(root, previous)
+    prior = old["scientific"]
+    current = document["scientific"]
+    if len(prior["data_sources"]) != 1 or len(current["data_sources"]) != 1:
+        reject()
+    prior_source, = prior["data_sources"]
+    source, = current["data_sources"]
+    if (Path(prior_source["path"]).suffix.casefold() != ".xlsx"
+            or Path(source["path"]).suffix.casefold() != ".xlsx"
+            or {k: v for k, v in source.items() if k not in {"path", "sha256"}}
+            != {k: v for k, v in prior_source.items() if k not in {"path", "sha256"}}
+            or any(current[k] != prior[k] for k in ("mappings", "transforms"))
+            or current["provenance"]["binding"][BOUND_HEATMAP_RULE]
+            != prior["provenance"]["binding"][BOUND_HEATMAP_RULE]):
+        reject()
+    indices = current["provenance"]["binding"][BOUND_HEATMAP_RULE]["column_indices"]
+    x, y, z = (heatmap_column_ids(indices)[axis] for axis in XYZ)
+    previous_dataset = resolve_provenance_value(root, previous, "datasets")[source["source_id"]]
+    next_dataset = load_bound_heatmap(document)[source["source_id"]]
+    a, b = previous_dataset["columns"], next_dataset["columns"]
+    if a[x] != b[x] or a[y] != b[y] or any(a[z][k] != b[z][k] for k in ("label", "unit")):
+        reject()
+    old_values, new_values = a[z]["values"], b[z]["values"]
+    if old_values == new_values:
+        raise EngineError("project_file_shared_source_unchanged", "No selected scalar Z values changed.")
+    if [value is None for value in old_values] != [value is None for value in new_values]:
+        reject()

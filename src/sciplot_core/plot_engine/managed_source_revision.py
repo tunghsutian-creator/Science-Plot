@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any, NoReturn
 
 from sciplot_core.mapping_contract.table_metadata import metadata_confirmations_schema
+from sciplot_core.plot_document.bound_heatmap import BOUND_HEATMAP_RULE
 from sciplot_core.plot_document.schema import DIGEST, closed
 from sciplot_core.plot_document.templates import binding_schema
 from sciplot_core.plot_document.validation import validate_wire
@@ -16,7 +17,7 @@ from .managed_source_groups import physical_path, source_groups
 from .original_coordinate import _region_matches, coordinate_origins
 
 
-WORKBOOK_SOURCE_REVISION_RULES = frozenset({"ordinary_xy", "categorical_replicates", "dma_temperature_sweep", "ftir_spectrum"})
+WORKBOOK_SOURCE_REVISION_RULES = frozenset({"ordinary_xy", "categorical_replicates", "dma_temperature_sweep", "ftir_spectrum", BOUND_HEATMAP_RULE})
 
 
 def source_group(document: dict[str, Any], target: str) -> tuple[str, list[dict[str, Any]]]:

@@ -7,11 +7,11 @@ from sciplot_core.source_inspection.acquisition_independence import acquisition_
 
 from .contracts import RevisionToken
 from .errors import EngineError
-from .project_file_measured_comparison import compare_measured
+from .project_file_measured_comparison import MEASURED_KEYS, MEASURED_VALUES, compare_measured
 
 
 _SIDES = ("reference","observed")
-_KINDS = {"grouped","dma"}
+_KINDS = MEASURED_KEYS.keys()
 _RUN_FIELDS = ("run_id","record_kind","record","protocol_id")
 
 
@@ -85,9 +85,9 @@ def _group_conditions(evidence, side):
 
 
 def _numerical(evidence):
-    grouped = evidence["kind"]=="grouped"
-    values = ("mean","sd","n") if grouped else ("x","y")
-    coordinate = ("sample","condition") if grouped else ("sample","x")
+    kind = evidence["kind"]
+    coordinate = MEASURED_KEYS[kind]
+    values = MEASURED_VALUES[kind]
     pairs = [{**{key:pair[key] for key in coordinate}, "delta":pair["delta"],
               **{side:{key:pair[side][key] for key in values} for side in _SIDES}}
              for pair in evidence["pairs"]]
@@ -96,6 +96,35 @@ def _numerical(evidence):
     return {"axes":evidence["axes"],"counts":evidence["counts"],
             "pairs":sorted(pairs,key=canonical_json_sha256),
             "unmatched":{side:sorted(rows,key=canonical_json_sha256) for side,rows in unmatched.items()}}
+
+
+
+def _scalar_delta_changes(before, after):
+    def coordinate(row):
+        return tuple(row[axis] for axis in MEASURED_KEYS["scalar"])
+
+    old_pairs = {coordinate(row): row for row in before["pairs"]}
+    new_pairs = {coordinate(row): row for row in after["pairs"]}
+    for side in _SIDES:
+        old_unpaired, new_unpaired = (packet["unmatched"][side] for packet in (before, after))
+        if {(coordinate(row), row["reason"]) for row in old_unpaired} != {
+                (coordinate(row), row["reason"]) for row in new_unpaired}:
+            raise _incompatible("scalar_measured_coverage_changed",
+                                "The exact measured and blank-Z locations must remain the same.")
+    if old_pairs.keys() != new_pairs.keys():
+        raise _incompatible("scalar_pairing_changed",
+                            "The new source versions must reproduce the same discrete X/Y pairs.")
+    changes = []
+    count = 0
+    for point, prior in old_pairs.items():
+        new = new_pairs[point]
+        if ([prior[side]["z"] for side in _SIDES] != [new[side]["z"] for side in _SIDES]):
+            count += 1
+            if len(changes) < 4:
+                changes.append({"x": point[0], "y": point[1],
+                                "before": {**{side: prior[side]["z"] for side in _SIDES}, "delta": prior["delta"]},
+                                "after": {**{side: new[side]["z"] for side in _SIDES}, "delta": new["delta"]}})
+    return {"quantity": after["axes"]["z"], "changed_pairs": count, "examples": changes}
 
 
 
@@ -108,16 +137,17 @@ def _summary(evidence):
 
 
 def prepare_comparison_refresh(session, old_evidence: dict[str, Any], reference, observed,
-                               update: dict[str, Any]) -> dict[str, Any]:
-    """Prepare exact grouped/DMA comparison evidence. Never amend source or layout."""
+                               update: dict[str, Any], *, prepared_scalar_irs=None) -> dict[str, Any]:
+    """Prepare exact grouped, DMA or scalar comparison evidence. Never amend source or layout."""
     if (update.get("action") != "refresh" or old_evidence.get("status") != "comparable"
             or old_evidence.get("kind") not in _KINDS):
         raise _incompatible("unsupported_or_different_measurement_family",
-                            "Only existing exact grouped replicate and DMA comparison methods can be refreshed here.")
+                            "Only existing exact grouped replicate, DMA and scalar comparison methods can be refreshed here.")
     frozen,prospective = _operand_tokens(old_evidence,(reference,observed),update)
     acquisition = _literal_retest(old_evidence,prospective,frozen,update)
     evidence = compare_measured(session,reference,observed,specimens=old_evidence["specimens"],
-                                condition=old_evidence["condition"],comparison="match",acquisition=acquisition)
+                                condition=old_evidence["condition"],comparison="match",acquisition=acquisition,
+                                prepared_scalar_irs=prepared_scalar_irs)
     if evidence["status"] != "comparable":
         raise _incompatible(evidence["reason"],
                             "The corrected originals cannot reproduce this exact measured method. Keep the older comparison historical or repair the evidence.",
@@ -131,5 +161,7 @@ def prepare_comparison_refresh(session, old_evidence: dict[str, Any], reference,
             _group_conditions(old_evidence,side)!=_group_conditions(evidence,side) for side in _SIDES):
         raise _incompatible("grouped_conditions_changed",
                             "A selected specimen has a changed measured condition; the earlier comparison is not directly reusable.")
-    return {"evidence":evidence,"before":_summary(old_evidence),
-            "after":{**_summary(evidence),"numeric_result_changed":_numerical(old_evidence)!=_numerical(evidence)}}
+    after = {**_summary(evidence), "numeric_result_changed": _numerical(old_evidence) != _numerical(evidence)}
+    if evidence["kind"] == "scalar":
+        after["scalar_values"] = _scalar_delta_changes(old_evidence, evidence)
+    return {"evidence": evidence, "before": _summary(old_evidence), "after": after}

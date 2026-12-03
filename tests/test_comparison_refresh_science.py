@@ -60,3 +60,32 @@ def test_numerical_equality_does_not_substitute_for_raw_provenance_or_ignore_gro
     assert _numerical(prior)==_numerical(revised)
     revised["pairs"][0]["observed"]["sd"]+=.1
     assert _numerical(prior)!=_numerical(revised)
+
+
+def test_scalar_summary_pairs_discrete_xy_and_reports_only_changed_numeric_z():
+    from sciplot_core.project_lifecycle.project_file_comparison_refresh import _scalar_delta_changes
+
+    original = {"kind": "scalar", "axes": {"z": {"quantity": "Pressure", "unit": "Pa"}},
+                "counts": {"matched": 2}, "unmatched": {"reference": [], "observed": [
+                    {"x": 1., "y": 1., "z": None, "reason": "blank_z"}]},
+                "pairs": [{"x": 0., "y": y, "delta": 1.,
+                           "reference": {"x": 0., "y": y, "z": 0., "cells": "old-ref"},
+                           "observed": {"x": 0., "y": y, "z": 1., "cells": "old-obs"}}
+                          for y in (0., 1.)]}
+    revised = deepcopy(original)
+    revised["pairs"][0]["observed"].update(z=8., cells="new-obs")
+    revised["pairs"][0]["delta"] = 8.
+    assert _numerical(original) != _numerical(revised)
+    assert _scalar_delta_changes(original, revised) == {
+        "quantity": {"quantity": "Pressure", "unit": "Pa"}, "changed_pairs": 1,
+        "examples": [{"x": 0., "y": 0., "before": {"reference": 0., "observed": 1., "delta": 1.},
+                      "after": {"reference": 0., "observed": 8., "delta": 8.}}]}
+    revised["unmatched"]["observed"][0]["y"] = 0.
+    with pytest.raises(EngineError) as blank:
+        _scalar_delta_changes(original, revised)
+    assert blank.value.repair["comparison_reason"] == "scalar_measured_coverage_changed"
+    revised["unmatched"] = original["unmatched"]
+    revised["pairs"][0]["y"] = 2.
+    with pytest.raises(EngineError) as pair:
+        _scalar_delta_changes(original, revised)
+    assert pair.value.repair["comparison_reason"] == "scalar_pairing_changed"

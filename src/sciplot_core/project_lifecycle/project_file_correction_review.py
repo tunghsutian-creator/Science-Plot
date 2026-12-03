@@ -266,7 +266,8 @@ def _collect(session: ProjectFileSession, stage: Path, patches: list[Any], repla
 
             comparison_report, reviewed, batches, sources = prepare_checkpoint_comparisons(session, snapshot, raw=raw_heads,
                 created=created,writes=writes,sources=sources,updates=checkpoint.comparison_updates,key=group_key,
-                stage=stage,backend=backend,capabilities=capabilities,native_image=comparison_image)
+                stage=stage,backend=backend,capabilities=capabilities,native_image=comparison_image,
+                prepared_scalar_irs={row["plot_id"]: row["ir_hash"] for row in images if row["plot_id"] in raw_heads})
             images.extend(reviewed)
             modified.extend(item["after_revision"] for item in reviewed)
             for batch in batches:

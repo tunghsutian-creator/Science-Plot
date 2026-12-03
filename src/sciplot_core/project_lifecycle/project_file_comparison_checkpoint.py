@@ -1,6 +1,7 @@
 """Prepare selected measured comparison revisions inside the correction's private Store."""
 from dataclasses import replace
 from pathlib import Path
+from copy import deepcopy
 from tempfile import TemporaryDirectory
 
 from sciplot_core.panel_assembly.archive_selection import PageFigureReader
@@ -8,6 +9,7 @@ from sciplot_core.plot_document import seal_document
 from sciplot_core.plot_document.measured_comparison import RULE
 from sciplot_core.plot_engine.content_store import intern_document
 from sciplot_core.plot_engine.managed_state import require_inputs
+from sciplot_core.plot_ir.figure_document import figure_spec, store_spec
 from sciplot_core.project_commands import PreparedMutation
 
 from .attachment_sources import prepared_sources, union_comparison_sources
@@ -79,8 +81,27 @@ def _current_observation(session, initial, raw, created, writes, sources, key):
     return ProjectFileSession(session.path,session.store,manifest,session._version),observed
 
 
+def _generated_scalar_range(revision, calculated):
+    """Carry visual choices but never render a new measured difference on the prior generated range."""
+    continued = deepcopy(figure_spec(revision))
+    expected = figure_spec(calculated)
+    def scalar_marks(spec):
+        return {mark["id"]: mark for view in spec["views"] for layer in view["layers"]
+                for mark in layer["marks"] if mark["type"] == "scalar_grid"}
+
+    old, new = scalar_marks(continued), scalar_marks(expected)
+    if not old or old.keys() != new.keys() or any(old[key]["grid"] != new[key]["grid"] for key in new):
+        raise ValueError("The exact scalar comparison grid is not preserved.")
+    for key, mark in old.items():
+        # Unlike raw heatmaps, measured comparison colors are generated from
+        # the signed difference. The editor exposes no manual Z range for them.
+        mark["color_range"] = new[key]["color_range"]
+    return store_spec(revision, continued)
+
+
+
 def prepare_checkpoint_comparisons(session, initial, *, raw, created, writes, sources, updates, key,
-                                   stage, backend, capabilities, native_image):
+                                   stage, backend, capabilities, native_image, prepared_scalar_irs):
     with session.store._validation_window():
         selected = _selected_comparisons(session,raw,updates)
     if not any(item[0]["action"] == "refresh" for item in selected):
@@ -98,13 +119,16 @@ def prepare_checkpoint_comparisons(session, initial, *, raw, created, writes, so
         if update["action"] == "keep_historical":
             continue
         witnesses = tuple(reader._head(evidence[side+"_revision"]["plot_id"]) for side in SIDES)
-        result = prepare_comparison_refresh(prospective,evidence,*witnesses,update)
+        result = prepare_comparison_refresh(prospective,evidence,*witnesses,update,
+                                            prepared_scalar_irs=prepared_scalar_irs)
         candidate = comparison_document(identity,result["evidence"],*(w.envelope["document"] for w in witnesses))
         # Keep the user's supported viewport/appearance; if the reviewed scientific
         # shape cannot carry it, explicitly keep the old comparison instead.
         science = candidate["scientific"]
         revision = seal_document({**before,"scientific":science,"revision":before["revision"]+1})
         try:
+            if result["evidence"]["kind"] == "scalar":
+                revision = _generated_scalar_range(revision, candidate)
             revision = continued_presentation(revision,science["provenance"]["datasets"])
         except ValueError as exc:
             raise _blocked("appearance_incompatible", "The exact local appearance does not fit the new comparisons.",

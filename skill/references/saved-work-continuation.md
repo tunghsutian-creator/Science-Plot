@@ -809,6 +809,15 @@ Use the same `plot replace-series-source … --request REQUEST.json` command or
   and choose nonoverlapping physical measured cells. Shared sample labels are
   not themselves independent measurements.
 
+An exact retained XLSX scalar map may be included in workbook correction.
+Only finite Z values at existing measured cells can change; preserve the
+worksheet, X/Y values, grid order, units, and both blank and unobserved cells.
+Use comparison_updates to refresh affected measured scalar, grouped or DMA
+comparisons in the same review, or explicitly keep an exact historical
+comparison. Scalar review reports the changed paired X/Y cells, both operands
+and observed-minus-reference values in the original unit. No interpolation or
+new independent-run claim follows from the correction.
+
 Use the source workbench’s **打开 AI 准备的联合审核…** to open an operations-only
 draft for the current project. Review before/after images for changed plots and
 after-only images for new figures. One approval returns revision tokens, grouped as `modified` and `created`. A

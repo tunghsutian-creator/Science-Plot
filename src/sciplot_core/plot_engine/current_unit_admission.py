@@ -71,7 +71,9 @@ def admit_current_units(root: Path, document: dict[str, Any], *, previous: dict[
         return  # The specialized resolver binds physical units to admitted original bytes before any archive save.
     if rule == BOUND_HEATMAP_RULE:
         if previous is not None:
-            raise EngineError("bound_heatmap_science_edit_unsupported", "Create a new heatmap to change its source or grid.")
+            from .bound_heatmap_source import validate_bound_heatmap_revision
+
+            validate_bound_heatmap_revision(root, document, previous)
         # Exact source-column identities and original units are checked by the
         # bound resolver and compiler; this route admits no unit transforms.
         return

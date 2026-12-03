@@ -247,8 +247,13 @@ def _patches(session: ProjectFileSession, literal: Path, old: Path, selected: di
     if literal.suffix.casefold() != incoming.suffix.casefold():
         raise EngineError("project_file_shared_source_relayout", "Keep the original table file type.")
     if literal.suffix.casefold() in {".xlsx", ".xlsm"}:
-        if sum(len(usage["curves"]) for _, _, usage in matched) < 2:
-            raise EngineError("project_file_shared_source_not_shared", "Use the single-curve replacement for fewer than two current dependents.",
+        from sciplot_core.plot_document.bound_heatmap import BOUND_HEATMAP_RULE
+
+        raw_users = sum(len(usage["curves"]) for _, _, usage in matched)
+        scalar = any(usage["rule_id"] == BOUND_HEATMAP_RULE and not usage.get("unproven_dataset_ids")
+                     and any(region["physical_ranges"] for region in usage["regions"]) for _, _, usage in matched)
+        if raw_users < 2 and not scalar:
+            raise EngineError("project_file_shared_source_not_shared", "Use the single-curve replacement for fewer than two current curve dependents, unless a bound scalar field is selected.",
                               uses=[usage for _, _, usage in matched])
         return _workbook_patches(session, matched, pages, literal, old, replacement, key)
     bindings = [_bindings(usage) for _, _, usage in matched]

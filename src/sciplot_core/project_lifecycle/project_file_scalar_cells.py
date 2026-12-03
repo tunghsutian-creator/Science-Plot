@@ -70,7 +70,7 @@ def _invalid(detail: str) -> EngineError:
 
 
 def _sealed_ir(session: "ProjectFileSession", owner: "AttachedProjectRepository", document: dict[str, Any],
-               envelope: dict[str, Any]) -> PlotData:
+               envelope: dict[str, Any], *, prepared_ir_hash: str | None = None) -> PlotData:
     binding = envelope["binding"]
     if (envelope["document"] != document or binding["kind"] != "sciplot_managed_binding"
             or binding["canonical_sha256"] != digest(document)):
@@ -79,8 +79,10 @@ def _sealed_ir(session: "ProjectFileSession", owner: "AttachedProjectRepository"
     if ir != owner.attachment.cache / "state" / "ir" / (binding["ir_hash"] + ".json"):
         raise _invalid("The scalar PlotIR is not in its selected figure's archive namespace.")
     sha = session.opened_member_hashes().get(ir.relative_to(session.store.root / STORE).as_posix())
-    if sha is None:
+    if sha is None and (prepared_ir_hash is None or prepared_ir_hash != binding["ir_hash"]):
         raise _invalid("The selected scalar revision has no retained exact PlotIR.")
+    # A prospective checkpoint can pass only the exact IR hash already checked
+    # by its private native comparison, not pretend it came from the old ZIP.
     return capture_plot_data(ir, sha256=sha, expected={"ir_hash": binding["ir_hash"],
         **{key: document[key] for key in ("scientific_hash", "presentation_hash")}})
 
@@ -174,7 +176,7 @@ class ScalarWitness:
 
 
 def read_scalar_witness(session: "ProjectFileSession", owner: "AttachedProjectRepository", document: dict[str, Any], *,
-                        envelope: dict[str, Any] | None = None) -> ScalarWitness:
+                        envelope: dict[str, Any] | None = None, prepared_ir_hash: str | None = None) -> ScalarWitness:
     """Use committed data and source seals, never parse a workbook or paint a chart."""
     selection = _mark(document)
     if selection is None or owner.attachment.store is not session.store:
@@ -185,7 +187,7 @@ def read_scalar_witness(session: "ProjectFileSession", owner: "AttachedProjectRe
         with session.store._validation_window(), repository_scope(owner), owner.query_scope(root):
             if envelope is None:
                 envelope = owner.load_revision(root, document["revision"])
-            data = _sealed_ir(session, owner, document, envelope)
+            data = _sealed_ir(session, owner, document, envelope, prepared_ir_hash=prepared_ir_hash)
             original, columns, values, rows = _bound_xyz(owner, document, layer, data)
             source = _source(session, envelope["binding"], original)
         projected = project_heatmap_grid(mark["grid"]["x_values"], mark["grid"]["y_values"], values, original_rows=rows)

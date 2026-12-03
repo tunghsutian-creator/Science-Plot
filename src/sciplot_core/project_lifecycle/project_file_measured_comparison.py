@@ -1,6 +1,7 @@
 """Pair two exact saved measurement witnesses without inventing observations."""
 
 from collections import defaultdict
+from collections.abc import Mapping
 from dataclasses import dataclass
 from math import isfinite
 from pathlib import Path
@@ -26,6 +27,9 @@ if TYPE_CHECKING:
 
 
 _RULES = {DMA_TEMPERATURE_RULE_ID: "dma", REPLICATES: "grouped", BOUND_HEATMAP_RULE: "scalar"}
+MEASURED_KEYS = {"dma": ("sample", "x"), "grouped": ("sample", "condition"), "scalar": ("x", "y")}
+MEASURED_VALUES = {"dma": ("y",), "grouped": ("mean", "sd", "n"), "scalar": ("z",)}
+
 
 
 @dataclass(frozen=True)
@@ -90,9 +94,10 @@ def _groups(session, witness):
                                      "statistics": "independent_mean_sample_sd_ddof_1_no_pooling"})
 
 
-def _scalar(session, witness):
+def _scalar(session, witness, *, prepared_ir_hash: str | None = None):
     owner, document = witness.owner, witness.envelope["document"]
-    selected = read_scalar_witness(session, owner, document, envelope=witness.envelope)
+    selected = read_scalar_witness(session, owner, document, envelope=witness.envelope,
+                                   prepared_ir_hash=prepared_ir_hash)
     source, columns = selected.source, selected.columns
     axes = {axis: {"quantity": columns[axis]["label"], "unit": columns[axis]["unit"]} for axis in XYZ}
     rows = []
@@ -108,7 +113,7 @@ def _scalar(session, witness):
                                      "interpolation": "none"})
 
 
-_READ = {"dma": _dma, "grouped": _groups, "scalar": _scalar}
+_READ = {"dma": _dma, "grouped": _groups}
 
 
 def _bucket(kind, measurements, specimens):
@@ -212,7 +217,8 @@ def _read_acquisition_cells(session, documents):
 
 
 def compare_measured(session: "ProjectFileSession", reference: "PanelWitness", observed: "PanelWitness", *,
-                     specimens=(), condition=None, comparison: str = "match", acquisition=None) -> dict[str, Any]:
+                     specimens=(), condition=None, comparison: str = "match", acquisition=None,
+                     prepared_scalar_irs: Mapping[str, str] | None = None) -> dict[str, Any]:
     """Report exact measurement intersections; no guessed identity or pooled science."""
     docs = tuple(w.envelope["document"] for w in (reference, observed))
     rules = tuple(d["scientific"]["provenance"]["managed"].get("rule_id") for d in docs)
@@ -243,7 +249,12 @@ def compare_measured(session: "ProjectFileSession", reference: "PanelWitness", o
     original, later = ({source["sha256"] for source in d["scientific"]["data_sources"]} for d in docs)
     if not original or not later or (acquisition is None and original.intersection(later)):
         return reject("independent_originals_not_proven")
-    left, right = (_READ[kind](session, w) for w in (reference, observed))
+    if kind == "scalar":
+        hashes = prepared_scalar_irs or {}
+        left, right = (_scalar(session, w, prepared_ir_hash=hashes.get(doc["plot_id"]))
+                       for w, doc in zip((reference, observed), docs, strict=True))
+    else:
+        left, right = (_READ[kind](session, w) for w in (reference, observed))
     if acquisition is not None:
         try:
             contributors = (_measured_cells(left), _measured_cells(right))
@@ -276,8 +287,8 @@ def compare_measured(session: "ProjectFileSession", reference: "PanelWitness", o
     if collisions:
         outcome["ambiguous_keys"] = [list(key) for key in collisions]
         return reject("ambiguous_repeated_measured_key")
-    coordinate_fields = {"dma": ("sample", "x"), "grouped": ("sample", "condition"), "scalar": ("x", "y")}[kind]
-    ordinate = {"dma": "y", "grouped": "mean", "scalar": "z"}[kind]
+    coordinate_fields = MEASURED_KEYS[kind]
+    ordinate = MEASURED_VALUES[kind][0]
     pairs = []
     for key, matched in reference_rows.items():
         if key not in intersection:

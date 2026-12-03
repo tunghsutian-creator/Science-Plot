@@ -5,6 +5,7 @@ from typing import Any, NamedTuple
 
 from sciplot_core.plot_engine.observed_peak_bindings import peak_anchors_for_sources
 from sciplot_core.plot_ir.figure_document import figure_spec
+from sciplot_core.plot_document.bound_heatmap import BOUND_HEATMAP_RULE, XYZ, heatmap_column_ids
 from sciplot_core.plot_transforms import ordered_nodes
 from sciplot_core.project_store import locators, state
 from sciplot_core.project_store.errors import ProjectStoreError
@@ -83,6 +84,21 @@ def figure_source_usage(document: dict[str, Any], locator: Path, sha256: str, *,
                     physical[source_id].add((column, start, end, "identity"))
             for value in categorical["value_columns"]:
                 physical[source_id].add((value["column_index"], start, end, "measurement"))
+    elif rule_id == BOUND_HEATMAP_RULE:
+        original = next(iter(selected)) if len(science["data_sources"]) == 1 else None
+        indices = bindings.get(rule_id, {}).get("column_indices", {})
+        layers = [layer for view in spec["views"] for layer in view["layers"]]
+        if (original and not science["transforms"] and len(layers) == 1
+                and set(indices) == set(XYZ) and len(set(indices.values())) == 3
+                and all(type(index) is int and index >= 0 for index in indices.values())
+                and layers[0]["dataset_id"] == original and layers[0]["mappings"] == heatmap_column_ids(indices)
+                and [mark["type"] for mark in layers[0]["marks"]] == ["scalar_grid"]):
+            select = selected[original]["table_selection"]
+            for axis in XYZ:
+                physical[original].add((indices[axis], select["data_start_row"], select["data_end_row"],
+                                        "measurement" if axis == "z" else "identity"))
+        else:
+            unproven.add("scalar:physical_xyz")
     elif owner and rule_id in {"ordinary_xy", "dma_temperature_sweep", "ftir_spectrum"}:
         from .project_file_curve_trace import _sealed_pair_content, sealed_pair_coordinates
 
