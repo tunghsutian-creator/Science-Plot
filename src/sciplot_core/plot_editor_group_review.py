@@ -16,6 +16,7 @@ def run_group_review(group: Path, ticket: dict[str, Any], parent: QtWidgets.QWid
 
     if ticket.get("status") != "needs_review" or not ticket.get("review_id"):
         return ticket
+    ticket = ticket["native_review"]
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     host = parent if parent is not None else QtWidgets.QWidget()
     rows = [{"plot_id": str(i), **item} for i, item in enumerate(ticket["previews"])]
