@@ -34,7 +34,7 @@ def test_native_checkpoint_handoff_to_daily(tmp_path, capsys, monkeypatch, sampl
     window = PlotEditor(archive, socket_path=None, timeout=80, figure_id=ids["RunsB"])
     window.show()
     monkeypatch.setattr(QtWidgets.QFileDialog, "getOpenFileName", lambda *_a, **_k: (str(draft), ""))
-    handoffs, errors, evidence = [], [], {}
+    handoffs, errors, evidence, timers = [], [], {}, []
 
     def schedule(callback):
         def run():
@@ -45,7 +45,11 @@ def test_native_checkpoint_handoff_to_daily(tmp_path, capsys, monkeypatch, sampl
                 errors.append(error)
                 if dialog is not None:
                     dialog.reject()
-        QtCore.QTimer.singleShot(0, run)
+        timer = QtCore.QTimer(window)
+        timer.setSingleShot(True)
+        timer.timeout.connect(run)
+        timers.append(timer)
+        timer.start(0)
 
     def review(dialog, *, handoff):
         assert isinstance(dialog, NativePairReview)
@@ -131,5 +135,8 @@ def test_native_checkpoint_handoff_to_daily(tmp_path, capsys, monkeypatch, sampl
         window.refresh_on_reopen()
         assert window.summary["revision_token"].to_payload() in receipt["modified"]
     finally:
+        for timer in timers:
+            timer.stop()
         window.close()
         window.deleteLater()
+        QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
