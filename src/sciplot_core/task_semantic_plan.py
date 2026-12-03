@@ -133,7 +133,9 @@ def _coordinate_decisions(sources: list[dict[str, Any]], intent: dict[str, Any],
                             "derivation": resolved_derived}
                     groups.append({"source_id": _source["source_id"], "table_id": candidate["candidate_id"],
                                    "block_id": block["block_id"], "columns": eligible,
-                                   "available_columns": [{key: column[key] for key in ("column_id", "header", "quantity", "unit")} for column in columns],
+                                   "table_selection": block["table_selection"],
+                                   "available_columns": [{key: column[key] for key in ("column_id", "header", "quantity", "unit", "numeric")
+                                                          if key in column} for column in columns],
                                    **({"available_derivation": derived} if derived else {})})
                     index += 1
         if all(len(group["columns"]) == 1 for group in groups):
@@ -147,7 +149,12 @@ def _coordinate_decisions(sources: list[dict[str, Any]], intent: dict[str, Any],
         error = TaskControlError("semantic_coordinate_mapping_required", "This source needs a more specific original coordinate binding. Revise this same draft with exact original headers/column_id; no column was silently selected.")
         issue = {"path": "/intent/" + role, "constraint": "unique_original_coordinate", "source_blocks": groups}
         repair: dict[str, Any] = {"action": "choose_original_coordinate", "supported_selectors": ["intent." + role + ".header", "intent." + role + ".headers", "intent." + role + ".column_id"],
-                        "draft_correction": {"action": "revise_intent", "message": "Use exact observed headers (headers lists may bind differently named sample blocks), preserving the declared quantity. A known component cannot be relabelled as magnitude. Missing original units require a separately confirmed source_unit."}}
+                        "draft_correction": {"action": "revise_intent", "message": (
+                            "Use the exact original header or column ID; headers can bind different names across sample blocks, "
+                            "with one matching coordinate in each block. For several Y curves within one block, instead use "
+                            "ordinary curve_bindings with the observed source/table/block and X/Y column IDs, and remove axis-level "
+                            "header/headers/column_id from both X and Y. Do not override the recorded physical row span with guessed bounds. "
+                            "A known component is not a magnitude; missing units require separately confirmed source_unit.")}}
         derivations = [group for group in groups if "available_derivation" in group]
         if derivations:
             repair["available_derivations"] = derivations

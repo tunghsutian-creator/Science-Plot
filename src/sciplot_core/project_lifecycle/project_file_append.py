@@ -128,15 +128,16 @@ def _result(kind: str, status: str, path: Path, project_id: str, generation: str
         # The exact current manifest already owns these preserved originals. The
         # witness is a locator, not a substitute for fresh resume validation.
         manifest = store.observe_members((), generation=generation, projection=False).selected
-        witnesses = []
+        originals = {}
         for source in document["scientific"]["data_sources"]:
             locator, raw = source["path"], source["sha256"]
             matches = source_matches(manifest, locator, expected_sha256=raw, source_id=source["source_id"])
             if len(matches) == 1:
-                witnesses.append({"project_id": project_id, "revision_token": token,
-                                  "original": {"source_id": matches[0][0], "sha256": raw, "recorded_source": locator}})
-        if witnesses:
-            result["saved_witnesses"] = witnesses
+                identity = matches[0][0]
+                originals[identity, raw, locator] = {"source_id": identity, "sha256": raw, "recorded_source": locator}
+        if originals:
+            result["saved_witnesses"] = [{"project_id": project_id, "revision_token": token,
+                                          "original": original} for original in originals.values()]
     return {"kind": kind, "version": 1, "status": status, "project_file": target,
             "project_id": project_id, "generation": generation,
             "revision_token": token, **result,

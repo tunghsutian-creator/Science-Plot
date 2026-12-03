@@ -205,3 +205,25 @@ def test_native_continued_common_edit_requires_exact_current_saved_figure(tmp_pa
     with pytest.raises(EngineError, match="revision changed"):
         edit_task(archive, expected_saved_figure=expected, series_labels={"E4": "Stale alias"})
     assert file_sha256(archive) == after
+
+
+def test_ordinary_coordinate_refusal_reports_exact_rows_and_nonoverlapping_selector_routes(tmp_path):
+    from sciplot_core.task_errors import TaskControlError
+    from sciplot_core.task_semantic_plan import prepare_plan
+
+    source = tmp_path / "shared coordinate.csv"
+    source.write_text("Temperature,Crystallinity E4,Crystallinity C01\nC,%,%\nRun,E4,C01\n"
+                      "20,18.90,15.20\n30,19.15,15.60\n40,19.41,15.80\n")
+    before = source.read_bytes()
+    with pytest.raises(TaskControlError) as refused:
+        prepare_plan([source], {"rule_id": "ordinary_xy", "x": {"quantity": "temperature", "header": "Temperature"},
+                                "y": {"quantity": "crystallinity",
+                                      "headers": ["Crystallinity E4", "Crystallinity C01"]}})
+    exc = refused.value
+    assert exc.reason_code == "semantic_coordinate_mapping_required"
+    group, = exc.issues[0]["source_blocks"]
+    assert group["table_selection"]["data_start_row"] == 2
+    assert all(c["numeric"]["first_row"] == 3 for c in group["available_columns"])
+    assert "curve_bindings" in exc.repair["draft_correction"]["message"]
+    assert "remove axis-level" in exc.repair["draft_correction"]["message"]
+    assert source.read_bytes() == before
