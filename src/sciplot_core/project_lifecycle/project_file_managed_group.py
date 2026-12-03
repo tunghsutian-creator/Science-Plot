@@ -101,8 +101,10 @@ def _prepare_group(
     requests: dict[str, dict[str, Any]], sources: tuple[PreparedSource, ...], *, capabilities: dict[str, Any] | None,
     catalog_names: dict[str, str] | None = None,
     review_member: Callable[[Any, dict[str, Any], dict[str, Any]], None] | None = None,
+    measured_members: dict[str, Callable[[str], dict[str, Any]]] | None = None,
 ) -> PreparedMutation:
-    if set(requests) != set(figure_ids):
+    measured_members = measured_members or {}
+    if set(requests) & measured_members.keys() or set(requests) | measured_members.keys() != set(figure_ids):
         raise EngineError("project_file_group_incomplete", "Prepare every selected figure exactly once.")
     index = read_index(store, snapshot)
     entries = index["attachments"].values()
@@ -112,9 +114,11 @@ def _prepare_group(
     with table_read_session(), prepared_source_views(store, sources) as pending:
         covered = {(source["path"], source["sha256"], source["source_id"]) for source in pending}
         for figure_id in figure_ids:
-            request = validate_create(requests[figure_id])
-            if request.get("storage") != "project_store_v2":
-                raise EngineError("project_file_group_member_invalid", "Each member must be a new portable Managed v2 figure.")
+            factory = measured_members.get(figure_id)
+            if factory is None:
+                request = validate_create(requests[figure_id])
+                if request.get("storage") != "project_store_v2":
+                    raise EngineError("project_file_group_member_invalid", "Each member must be a new portable Managed v2 figure.")
             owner_key = _member_key(key, figure_id)
             identity = attachment_id(snapshot["project_id"], owner_key)
             origin = store.root / ".sciplot_semantic" / identity
@@ -129,14 +133,19 @@ def _prepare_group(
                     entry["catalog_name"] = name
             attachment = Attachment(store, entry)
             owner = AttachedProjectRepository(attachment, new_sources=pending)
-            document = new_managed_member(request, plot_id)
+            document = factory(plot_id) if factory is not None else new_managed_member(request, plot_id)
             declarations = document["scientific"]["data_sources"]
             if not declarations or any((row["path"], row["sha256"], row["source_id"]) not in covered for row in declarations):
                 raise EngineError("project_file_group_source_missing", "Capture every exact member source before binding the group.",
                                   figure_id=figure_id)
             with owner.backend_scope(), owner.prepare_new_member(snapshot) as members, repository_scope(
                     owner, capabilities=capabilities):
-                document, prepared = bind_managed_member(attachment.root, document, output)
+                if factory is not None:
+                    from sciplot_core.plot_engine.content_store import intern_document
+
+                    document = intern_document(attachment.root, document)
+                document, prepared = bind_managed_member(attachment.root, document, output,
+                                                         already_resolved=factory is not None)
                 if review_member is not None:
                     review_member(owner, document, prepared)
                 owner.commit(attachment.root, document, prepared.binding, FILE_MANAGED_GROUP_ADAPTER)

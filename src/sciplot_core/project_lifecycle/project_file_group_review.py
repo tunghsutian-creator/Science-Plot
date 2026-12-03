@@ -96,20 +96,38 @@ def _build(store, archive, key, requests, candidate_id, catalog_names, *, new):
     sources = prepared_sources(store, declarations, force=pins, snapshot=snapshot)
     mutation = _prepare_group(store, snapshot, key, figures, requests, sources,
                               capabilities=capability_profile(), catalog_names=catalog_names)
+    result_scope = {}
+    layouts = list(archive["pages"])
+    if (protocol := archive.get("reference_protocol")) is not None:
+        if new:
+            raise _blocked("protocol_requires_archive", "A repeated experiment must use the project that holds the validated protocol.")
+        from .project_file_protocol_comparison import prepare_protocol_comparison
+
+        mutation, report, layout = prepare_protocol_comparison(
+            Path(archive["project_file"]), snapshot, key, mutation, protocol,
+            capabilities=capability_profile())
+        if layout is not None:
+            layouts.append(layout)
+        result_scope = report
     written_pages, pages = _pages(snapshot["project_id"], page_members(snapshot["files"]),
-                                 archive["pages"], mutation.result["figures"])
+                                 layouts, mutation.result["figures"])
     originals = [{"path": source.locator, "sha256": source.version, "bytes": len(source.data)}
                  for source in sources]
     result = {"figures": mutation.result["figures"], "pages": pages,
-              "originals": originals, "candidate_id": candidate_id}
+              "originals": originals, "candidate_id": candidate_id, **result_scope}
     mutation = PreparedMutation.from_values({**mutation.writes, **written_pages}, result,
-                                             prepared_sources=sources)
+                                             prepared_sources=mutation.prepared_sources)
+    return _admit(store, snapshot, key, mutation, candidate_id=candidate_id, new=new)
+
+
+def _admit(store, snapshot, key, mutation, *, candidate_id, new=False):
     command = ProjectCommand.create("semantic_record", key, project_id=snapshot["project_id"],
         expected_generation=snapshot["generation"],
         read_set={name: snapshot["files"].get(name, {}).get("sha256") for name in mutation.writes},
         write_set=sorted(mutation.writes), request={"adapter": FILE_MANAGED_GROUP_ADAPTER,
             "prepared_digest": mutation.prepared_digest, "managed_group": {"destination": str(store.root),
-            "figure_ids": list(figures), "intent": "reviewed_intake", "candidate_id": candidate_id}})
+            "figure_ids": [row["figure_id"] for row in mutation.result["figures"]],
+            "intent": "reviewed_intake", "candidate_id": candidate_id}})
     app = ProjectCommands(store)
     if new:
         draft = app.stage_prepared(command, mutation)
@@ -135,7 +153,8 @@ def _result(path, saved):
                   **{k:v for k,v in row.items() if k != "name"}, "generation": generation}}
              for row in result["pages"]]
     return {"project_file": str(path), "project_id": project_id, "generation": generation,
-            "figures": figures, "pages": pages, "originals": result["originals"]}
+            "figures": figures, "pages": pages, "originals": result["originals"],
+            **{key:result[key] for key in ("reference_protocol", "comparisons") if key in result}}
 
 
 def _put_record(stage, record):
@@ -158,8 +177,8 @@ def _public(stage, record, status="needs_review", result=None):
         for entry in record["previews"]:
             path = stage / entry["file"]
             read_review_file(path, expected=entry["sha256"])
-            view["previews"].append({key: entry[key] for key in ("label", "kind", "sha256", "mime_type")}
-                                     | {"path": str(path)})
+            view["previews"].append({key: entry[key] for key in ("label", "kind", "sha256", "mime_type", "role", "item_id")
+                                     if key in entry} | {"path": str(path)})
     return view
 
 
@@ -195,6 +214,16 @@ def review(archive_review, group_key, requests, stage, *, catalog_names=None):
                           "pages":[{**row,"preview_label":row["name"]} for row in result["pages"]]}
                 previews = _native_previews(session, native_claims(session, claims,
                     generation=result["generation"], prior={}), pending)
+                if "reference_protocol" in result:
+                    derived = {part["figure_id"]:part["item_id"] for part in result["comparisons"] if "figure_id" in part}
+                    for proof, figure in zip(previews, result["figures"]):
+                        identifier = figure["figure_id"]
+                        proof.update(role="comparison" if identifier in derived else "cohort",
+                                     item_id=derived.get(identifier,identifier))
+                    comparison_page = archive_review["reference_protocol"]["comparison_page"]["id"]
+                    for proof, page in zip(previews[len(result["figures"]):], result["pages"], strict=True):
+                        proof.update(role="comparison_page" if page["page_id"] == comparison_page else "page",
+                                     item_id=page["page_id"])
             record = {"target":str(target), "key":key, "intent":intent, "candidate_id":candidate_id,
                       "portable_sha256":portable_sha256,
                       "baseline": None if baseline is None else {"identity":list(baseline.identity),"sha256":baseline.sha256},
