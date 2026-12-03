@@ -43,14 +43,13 @@ def scalar_cell_window(value: Any) -> tuple[int, int, int, int]:
 
 def _mark_panel_schema() -> dict[str, Any]:
     from sciplot_core.plot_document.schema import IDENTIFIER, closed
-    from sciplot_core.project_lifecycle.project_file_page_pins import saved_page_token_schema
+    from sciplot_core.panel_assembly.schema import saved_page_token_schema
 
     return closed({"expected_page": saved_page_token_schema(), "panel_id": IDENTIFIER})
 
 
 def mark_locator_schema() -> dict[str, Any]:
-    from sciplot_core.plot_document.schema import IDENTIFIER, closed, project_file_revision_schema
-    from sciplot_core.project_lifecycle.project_file_mark_evidence import mark_reference_schema
+    from sciplot_core.plot_document.schema import IDENTIFIER, closed, mark_reference_schema, project_file_revision_schema
 
     required = {"project_id": IDENTIFIER, "revision_token": project_file_revision_schema(),
                 "policy": {"enum": ["current", "exact"]}, "reference": mark_reference_schema()}

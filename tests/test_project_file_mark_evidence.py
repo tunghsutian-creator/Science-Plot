@@ -7,11 +7,12 @@ from jsonschema import Draft202012Validator
 import pytest
 
 from sciplot_core.foundation.file_hashing import file_sha256
+from sciplot_core.plot_document.schema import mark_reference_schema
 from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.plot_ir.figure_document import figure_spec
 from sciplot_core.project_lifecycle.contracts import RevisionToken
 from sciplot_core.project_lifecycle.errors import EngineError
-from sciplot_core.project_lifecycle.project_file_mark_evidence import mark_evidence, mark_reference_schema
+from sciplot_core.project_lifecycle.project_file_mark_evidence import mark_evidence
 from sciplot_core.project_lifecycle.project_file_summary import project_file_read_session, saved_project_file_figure
 from test_reviewed_paper_intake_native import intake_request, measured_fixture, staged_review, wire, _cli
 

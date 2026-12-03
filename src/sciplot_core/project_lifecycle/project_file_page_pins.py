@@ -4,18 +4,11 @@ from copy import deepcopy
 from hashlib import sha256
 
 from sciplot_core.panel_assembly.archive_pages import decode_page, encode_page, page_member
-from sciplot_core.panel_assembly.schema import PAGE_ID
+from sciplot_core.panel_assembly.schema import saved_page_token_schema
 from sciplot_core.plot_document.schema import IDENTIFIER, closed
 from sciplot_core.project_store.errors import ProjectStoreError
 
 from .errors import EngineError
-
-
-def saved_page_token_schema():
-    return closed({"project_id": IDENTIFIER, "page_id": PAGE_ID,
-                       "generation": {"type": "string", "minLength": 1},
-                       "revision": {"type": "integer", "minimum": 0},
-                       "member_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}})
 
 
 def page_rebinds_schema():

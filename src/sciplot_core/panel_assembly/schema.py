@@ -35,6 +35,13 @@ def archive_figure_binding_schema() -> dict[str, Any]:
                    "scientific_hash": DIGEST, "presentation_hash": DIGEST})
 
 
+def saved_page_token_schema():
+    return closed({"project_id": IDENTIFIER, "page_id": PAGE_ID,
+                       "generation": {"type": "string", "minLength": 1},
+                       "revision": {"type": "integer", "minimum": 0},
+                       "member_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}})
+
+
 def source_schema(*, archive: bool = False, asset_import: bool = False) -> dict[str, Any]:
     if archive:
         figure = closed({"kind": {"const": "archive_figure"}, "binding": archive_figure_binding_schema()})

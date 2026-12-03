@@ -18,6 +18,17 @@ RISKS = ["presentation", "review", "scientific"]
 KINDS = ["series", "title", "axis", "legend", "annotation", "figure", "view", "layer", "mark", "scale"]
 
 
+MARK_POSITION_FIELDS = {"curve": ("index",), "replicate": (), "scalar": ("row", "column")}
+
+
+def mark_reference_schema() -> dict[str, Any]:
+    """Closed pointer locator, independent of manuscript and scientific readers."""
+    return {"oneOf": [closed({"family": {"const": family},
+                              **{key: IDENTIFIER for key in ("view_id", "layer_id", "mark_id")},
+                              **{key: {"type": "integer", "minimum": 0} for key in positions}})
+                      for family, positions in MARK_POSITION_FIELDS.items()]}
+
+
 def document_schema() -> dict[str, Any]:
     capability = closed({
         "type": {"enum": ["physical_size", "color", "boolean", "string", "number", "number_pair", "enum"]},

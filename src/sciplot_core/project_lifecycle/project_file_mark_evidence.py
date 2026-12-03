@@ -7,7 +7,7 @@ from typing import Any
 
 from sciplot_core.panel_assembly.archive_selection import PageFigureReader, PanelWitness, selected_panel_inputs
 from sciplot_core.panel_assembly.errors import AssemblyError
-from sciplot_core.plot_document.schema import closed
+from sciplot_core.plot_document.schema import MARK_POSITION_FIELDS
 from sciplot_core.plot_grammar.scalar_grids import scalar_grid_edges
 from sciplot_core.plot_ir.figure_document import figure_spec
 
@@ -22,18 +22,9 @@ from .project_file_summary import project_file_read_session
 
 
 _ID = r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}"
-_INDEX = {"curve": ("index",), "replicate": (), "scalar": ("row", "column")}
 _MARK = {"curve": frozenset({"line", "point"}), "replicate": frozenset({"bar"}),
          "scalar": frozenset({"scalar_grid"})}
 _LOCATORS = ("view_id", "layer_id", "mark_id")
-
-
-def mark_reference_schema() -> dict[str, Any]:
-    """Closed wire shared by a native hit, Qt evidence and a later public read."""
-    return {"oneOf": [closed({"family": {"const": family},
-                              **{key: {"type": "string", "pattern": "^" + _ID + "$"} for key in _LOCATORS},
-                              **{key: {"type": "integer", "minimum": 0} for key in positions}})
-                      for family, positions in _INDEX.items()]}
 
 
 def _invalid(message: str, *, code: str = "invalid") -> EngineError:
@@ -42,10 +33,10 @@ def _invalid(message: str, *, code: str = "invalid") -> EngineError:
 
 def _mark(document: dict, reference: dict) -> tuple[dict, dict]:
     family = reference.get("family") if isinstance(reference, dict) else None
-    if (not isinstance(family, str) or family not in _INDEX
-            or set(reference) != {"family", *_LOCATORS, *_INDEX[family]}
+    if (not isinstance(family, str) or family not in MARK_POSITION_FIELDS
+            or set(reference) != {"family", *_LOCATORS, *MARK_POSITION_FIELDS[family]}
             or any(not isinstance(reference[k], str) or re.fullmatch(_ID, reference[k]) is None for k in _LOCATORS)
-            or any(type(reference[k]) is not int or reference[k] < 0 for k in _INDEX[family])):
+            or any(type(reference[k]) is not int or reference[k] < 0 for k in MARK_POSITION_FIELDS[family])):
         raise _invalid("Choose an exact view, layer, mark and original position from the saved figure.")
     spec = figure_spec(document)
     for view in spec["views"]:
