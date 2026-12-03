@@ -1,10 +1,13 @@
 """Do not adopt anything except the exact measured and historical paper review."""
 from copy import deepcopy
+from hashlib import sha256
 import json
 from pathlib import Path
 import subprocess
 import sys
+from zipfile import ZipFile
 
+from PIL import Image
 import pytest
 
 from sciplot_core.cli import main
@@ -42,20 +45,28 @@ def tiny_paper(tmp_path, capsys):
         return invoke("plot","intent",archive,"--request",path,"--direct")["revision_token"]
 
     old_figure = opened()
-    layout("main", [{"op":"create_page","name":"Main","rows":1,"columns":1,"width_mm":110,"height_mm":80},
-                                   {"op":"add_figure","id":"plot","plot_id":plot,"row":0,"column":0}])
+    original_sha = sha256(raw.read_bytes()).hexdigest()
+    artwork = tmp_path / "art.png"
+    Image.new("RGB", (24, 24), (31, 125, 220)).save(artwork)
+    art_sha = sha256(artwork.read_bytes()).hexdigest()
+    layout("main", [{"op":"create_page","name":"Main","rows":1,"columns":2,"width_mm":130,"height_mm":80},
+                    {"op":"add_figure","id":"plot","plot_id":plot,"row":0,"column":0},
+                    {"op":"add_asset","id":"old-art","row":0,"column":1,
+                     "source":{"kind":"archive_asset_import","binding":{"path":str(artwork),"expected_sha256":art_sha}}},
+                    {"op":"set_crop","id":"old-art","crop":[.25,.25,.75,.75]}])
     old_page = invoke("compose","archive-inspect",archive,"--page","main")["page_token"]
     new_figure = edit(old_figure, "Revised time (s)")
-    layout("main",[{"op":"set_page","width_mm":120,"height_mm":90},
-                              {"op":"rebind_figure","id":"plot","expected_plot_revision":1}],0)
+    layout("main",[{"op":"set_page","width_mm":145,"height_mm":90}, {"op":"remove_panel","id":"old-art"},
+                   {"op":"rebind_figure","id":"plot","expected_plot_revision":1}],0)
     new_page = invoke("compose","archive-inspect",archive,"--page","main")["page_token"]
     raw.unlink()
-    return archive, pid, old_page, new_page, old_figure, new_figure, invoke, layout, edit
+    artwork.unlink()
+    return archive, pid, old_page, new_page, old_figure, new_figure, invoke, layout, edit, (art_sha, original_sha)
 
 
 @pytest.mark.comprehensive
 def test_stale_sealed_artifacts_cancel_and_lost_adoption(tmp_path, capsys, monkeypatch):
-    archive, pid, old_page, new_page, old_form, new_form, invoke, layout, edit = tiny_paper(tmp_path, capsys)
+    archive, pid, old_page, new_page, old_form, new_form, invoke, layout, edit, raw_hashes = tiny_paper(tmp_path, capsys)
     formats = ["pdf","tiff_300","source_data"]
     target = tmp_path / "Submission"
     checkpoint = tmp_path / "paper"
@@ -88,6 +99,24 @@ def test_stale_sealed_artifacts_cancel_and_lost_adoption(tmp_path, capsys, monke
     forged["items"][2]["expected_revision"]["scientific_hash"] = "2"*64
     assert start(forged,code=1)["reason_code"] == "project_file_revision_conflict"
     assert not target.exists() and archive.read_bytes() == original
+
+    for i, physical_sha in enumerate(raw_hashes):
+        broken = tmp_path / f"corrupt-retained-{i}.sciplot"
+        changed_members = 0
+        with ZipFile(archive) as source, ZipFile(broken, "w") as target_file:
+            for member in source.infolist():
+                content = source.read(member)
+                if sha256(content).hexdigest() == physical_sha:
+                    content = bytes([content[0] ^ 1]) + content[1:]
+                    changed_members += 1
+                target_file.writestr(member, content)
+        assert changed_members
+        corrupted = {**request, "project_file": str(broken)}
+        assert start(corrupted,code=1)["reason_code"] in {
+            "project_file_invalid", "assembly_archive_asset_unavailable", "assembly_archive_saved_source_unavailable",
+            "figure_handoff_historical_ir_unavailable", "paper_export_failed",
+        }
+        assert not target.exists() and archive.read_bytes() == original
 
     native = paper._stage_figure
     observed = []
