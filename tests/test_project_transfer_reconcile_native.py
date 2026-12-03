@@ -165,6 +165,10 @@ def test_real_reconciliation_advances_two_editable_branches_without_stealing_his
     ticket=cli("project","transfer-review",reviewed_dir,"--request",wire(operation))
     review_s=monotonic()-start
     assert ticket["status"]=="needs_review"
+    assert len(ticket["previews"])==5 and sum("before_path" in row for row in ticket["previews"])==4
+    assert all(file_sha256(Path(row["path"]))==row["sha256"] for row in ticket["previews"])
+    assert all(file_sha256(Path(row["before_path"]))==row["before_sha256"]
+               for row in ticket["previews"] if "before_path" in row)
     assert before == {path:(file_sha256(path),path.stat().st_ino) for path in archives}
     reports=ticket["result"]["reconciliation"]["decisions"]
     assert sorted(item["action"] for item in reports)==["advance","advance","import","keep","no_change"]
