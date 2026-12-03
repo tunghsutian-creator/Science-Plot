@@ -30,7 +30,7 @@ class ArchiveHistoryObservation(QtWidgets.QDialog):
         layout = QtWidgets.QVBoxLayout(self)
         scope = service.open(path, self._token["plot_id"], description={"scope": "summary", **self._scope})
         current = scope["current_revision"]["revision"]
-        facts = QtWidgets.QLabel(f"正在核对历史 r{self._token['revision']}；当前图为 r{current}。此处只读。")
+        facts = QtWidgets.QLabel(f"正在核对历史 r{self._token['revision']}；当前图为 r{current}。此处只读。要恢复科学数据，另用稿件版面的审核清单。")
         layout.addWidget(facts)
         if scope.get("scalar_cell_report", {}).get("targets"):
             self.scalar_cells = QtWidgets.QPushButton("读取此历史标量图的封存单元格…")

@@ -19,8 +19,8 @@ class PortfolioReview(QtWidgets.QDialog):
         self.setWindowTitle("核对印刷交付集")
         self.resize(850, 680)
         receipts = ticket["items"]
-        if [(item["label"], item["policy"]) for item in receipts] != [
-            (item["label"], item["policy"]) for item in selection
+        if [(item["label"], item["policy"], item.get("history_role")) for item in receipts] != [
+            (item["label"], item["policy"], item.get("history_role")) for item in selection
         ]:
             raise ValueError("实际审核的图序或版本策略与所选不一致，未交付。")
         self.ticket, self.selection = ticket, selection
@@ -32,6 +32,8 @@ class PortfolioReview(QtWidgets.QDialog):
         self.items.setAccessibleName("核对稿件交付项")
         for i, item in enumerate(selection):
             state = "当前" if item["policy"] == "current" else "指定版本"
+            if item.get("history_role") == "superseded":
+                state = "已被替代的历史证据"
             self.items.addItem(f"{i + 1}. {item['label']} · {state}")
         layout.addWidget(self.items)
         self.fact = QtWidgets.QLabel()
@@ -105,8 +107,9 @@ def review_portfolio(parent: QtWidgets.QWidget, archive: Path, project_id: str, 
     from sciplot_core.task_papers import cancel_paper, start_paper
 
     draft = json.loads(draft_path.read_text(encoding="utf-8"))
-    if not isinstance(draft, dict) or set(draft) != {"title", "items", "out", "paper_dir"}:
-        raise ValueError("清单只填写 title、items、out 和 paper_dir；项目由当前窗口确定。")
+    required = {"title", "items", "out", "paper_dir"}
+    if not isinstance(draft, dict) or not required <= draft.keys() or draft.keys() - required - {"recovery_key"}:
+        raise ValueError("清单填写 title、items、out 和 paper_dir，可注明 recovery_key；项目由当前窗口确定。")
     root = draft_path.parent / Path(draft.pop("paper_dir")).expanduser()
     request = {"version": 1, "mode": "review", **draft, "project_file": str(archive), "expected_project_id": project_id}
     ticket = start_paper(request, paper_dir=root, base_dir=draft_path.parent)

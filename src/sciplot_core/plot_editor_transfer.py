@@ -60,6 +60,8 @@ def _recovery_text(request: dict[str, Any], result: dict[str, Any]) -> str:
     lines = ["旧版本仅用于核对。确认将新增修订，不回退历史记录，也不发布或覆盖任何已交付文件。"]
     if issue := request.get("trusted_issue"):
         lines.append(f"依据先前审核：{issue['review_id']}")
+    if issue := request.get("superseded_issue"):
+        lines.append(f"被替代的先前审核：{issue['review_id']}。已交付文件保持原样。")
     for figure in result["figures"]:
         before, old, after = (figure[key] for key in ("before_revision", "restored_revision", "revision_token"))
         chosen = next(row["appearance"] for row in request["figures"] if row["current"]["plot_id"] == before["plot_id"])
@@ -86,11 +88,13 @@ def review_transfer(parent: QtWidgets.QWidget, recipient: Path, project_id: str,
     if not isinstance(draft, dict):
         raise ValueError("请选择一个审核清单。")
     version = draft.get("version", 1)
+    if type(version) is not int:
+        raise ValueError("审核清单版本须为整数。")
     necessary = {1: {"include_whole_originals", "donors"},
                  2: {"include_whole_originals", "donors", "decisions", "page_rebinds"},
                  3: {"figures", "pages"}}
     required = necessary.get(version, set()) | {"review_dir"}
-    optional = {"transfer_key", "version"} | ({"trusted_issue"} if version == 3 else set())
+    optional = {"transfer_key", "version"} | ({"trusted_issue", "superseded_issue"} if version == 3 else set())
     if version not in necessary or not required <= draft.keys() or draft.keys() - required - optional:
         raise ValueError("审核清单的版本或字段不匹配。项目身份、位置及当前代次由此窗口提供。")
     root = draft_path.parent / Path(draft.pop("review_dir")).expanduser()
