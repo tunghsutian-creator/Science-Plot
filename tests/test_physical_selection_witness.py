@@ -119,3 +119,28 @@ def test_existing_archive_ambiguity_explains_only_actual_eligible_columns(tmp_pa
         {"row": 3, "value": "55"}, {"row": 3, "value": "4901"},
     ]
     assert "UNSELECTED" not in str(choice)
+
+
+@pytest.mark.parametrize("scale", [2, 8])
+def test_same_witness_keeps_actual_replicate_and_scalar_roles_distinct(tmp_path, scale):
+    from test_reviewed_paper_intake_native import measured_fixture
+
+    fixture = measured_fixture(tmp_path, scale)
+    book = fixture["originals"][-1]
+    snapshot = source_table_snapshot(book)
+    grouped = fixture["categorical"]
+    replicate = selection_witness(select_table(snapshot, grouped["table_selection"]), roles={
+        "sample": grouped["sample_column"], "condition": grouped["condition_column"],
+        "replicate_value": grouped["value_columns"][0]["column_index"],
+    })
+    scalar = fixture["heatmap"]
+    grid = selection_witness(select_table(snapshot, scalar["table_selection"]), roles=scalar["column_indices"])
+    assert replicate["source"] == grid["source"]
+    assert replicate["region"]["sheet"] == "Strength observations"
+    assert grid["region"]["sheet"] == "Selected field "
+    assert replicate["roles"]["replicate_value"]["non_numeric_count"] == scale * 2
+    assert replicate["roles"]["replicate_value"]["finite_rows"] == scale * 2 * (fixture["n"] - 1)
+    assert grid["roles"]["z"]["non_numeric_count"] == 1
+    assert grid["roles"]["z"]["finite_rows"] == len(fixture["field"]) - 1
+    assert grid["roles"]["z"]["observed_unit"] == "Pa"
+    assert "OMIT" not in str(replicate) + str(grid)
