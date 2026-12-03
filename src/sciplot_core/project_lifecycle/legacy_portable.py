@@ -172,13 +172,17 @@ def publish_legacy_portable(lineage: CompletedLegacyConversion, destination: Pat
             else:
                 logical = attachment.logical(attachment.root / name)
             writes[logical] = value
-        writes[INDEX] = encode(index)
         artifact = None
         if original_bytes is not None:
             if sha256(original_bytes).hexdigest() != lineage.original_vsz["sha256"]:
                 raise EngineError("legacy_portable_original_changed", "The original native document changed before it could be retained.")
             artifact = "legacy-native/" + lineage.original_vsz["sha256"] + ".vsz"
             writes[artifact] = original_bytes
+        entry["legacy_coordinate_authority"] = {"kind": "embedded_saved_vsz", "source_alias": source["source_id"],
+                                                "coordinate_sha256": lineage.coordinate_sha256,
+                                                "original_vsz_sha256": lineage.original_vsz["sha256"],
+                                                "embedded_member": artifact}
+        writes[INDEX] = encode(index)
         current = revisions[-1].to_payload()
         result = {**{key: current[key] for key in ("plot_id", "revision", "scientific_hash", "presentation_hash")},
                   "revision_token": current, "retained_revisions": [item.to_payload() for item in revisions],
