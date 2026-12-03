@@ -82,7 +82,7 @@ def assess_placement(prepare, session, proof, folder, item, quality):
         if exc.reason_code not in {"publication_qa_failed", "figure_layout_legend_no_space"} or not exc.issues:
             raise
         quality["issues"].extend({**issue, **context, "reason_code": exc.reason_code, "message": str(exc),
-                                  "native_issues": (issue.get("native_publication_qa") or {}).get("hard", issue.get("native_issues", []))} for issue in exc.issues)
+                                  "native_issues": (issue.get("native_publication_qa") or {}).get("hard", issue.get("layout_issues", []))} for issue in exc.issues)
         return None
     measurements = []
     threshold = quality["minimum"]
