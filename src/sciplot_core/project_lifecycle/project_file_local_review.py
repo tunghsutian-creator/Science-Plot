@@ -17,7 +17,7 @@ from .project_file_source_usage import source_change_page_impact
 
 
 def _marker_selection(document, figure, expected, refuse):
-    supported = measured_curve_styles(document)
+    supported = measured_curve_styles(document, include_specialized=True)
     changed, report, seen = [], [], set()
     for edit in figure["edits"]:
         layer_id = edit["target_id"]

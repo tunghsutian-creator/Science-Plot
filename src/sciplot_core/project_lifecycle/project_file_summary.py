@@ -355,7 +355,7 @@ def _summarize(session: ProjectFileSession, document: dict[str, Any], *, owner: 
 
     objects = document["presentation"]["objects"]
     targets = {item["id"]: ["annotation.text"] for item in spec["annotations"] if "observed_peak" not in item}
-    curve_styles = measured_curve_styles(document, spec, include_ftir_stack=True)
+    curve_styles = measured_curve_styles(document, spec, include_ftir_stack=True, include_specialized=True)
     targets.update({target: [DISPLAY_LABEL, *curve_styles.get(target, {})] for target in display_label_targets(spec)})
     viewports = viewport_targets(spec)
     targets.update({target: [SCALE_DOMAIN] for target in viewports})

@@ -10,9 +10,10 @@ from sciplot_core.plot_document import DocumentError
 from sciplot_core.plot_document.ftir_stack import ftir_stack_layers
 from sciplot_core.plot_engine.categorical_intent import CATEGORICAL_EDIT, categorical_edit_targets
 from sciplot_core.plot_engine.legend_intent import line_appearance, ordinary_line_review
+from sciplot_core.plot_engine.measured_curve_style import LINE_STYLE_PROPERTIES, specialized_style_review
 from sciplot_core.plot_engine.peak_intent import PEAK_EDIT
 from sciplot_core.plot_engine.scalar_color import SCALAR_COLOR_RANGE
-from sciplot_core.plot_engine.typed_intent import LINE_STYLE_PROPERTIES, SCALE_DOMAIN, compile_intent, intent_edits, validate_intent
+from sciplot_core.plot_engine.typed_intent import SCALE_DOMAIN, compile_intent, intent_edits, validate_intent
 from sciplot_core.plot_ir.figure_document import figure_spec
 from sciplot_core.project_store.runtime import project_runtime
 
@@ -208,7 +209,10 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
         if categorical:
             approved.enter_context(repository_scope(owner, capabilities=service.capabilities))
         stack_style = possible_stack_style and bool(ftir_stack_layers(before, figure_spec(before)))
-        legibility = ordinary_line_review(before, (edit["property"] for edit in intent_edits(request)))
+        properties = [edit["property"] for edit in intent_edits(request)]
+        ordinary_review = ordinary_line_review(before, properties)
+        specialized_review = specialized_style_review(before, properties)
+        legibility = ordinary_review or specialized_review
         recovery_review = force_native_review or request.get("native_review", False)
         reviewed = viewport or peak or stack_style or scalar_color or legibility or recovery_review
         intent_options = {"reviewed_ftir_stack": True} if stack_style else {"reviewed_scalar_color": True} if scalar_color else {}
@@ -216,7 +220,7 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
             intent_options.update(reviewed_categorical=True, categorical_root=owner.attachment.root)
             reviewed = True
         if legibility:
-            intent_options["reviewed_ordinary_appearance"] = True
+            intent_options.update(reviewed_ordinary_appearance=ordinary_review, reviewed_specialized_style=specialized_review)
         if not (legibility or categorical):
             _require_review_request(addressed_request, peak=peak, reviewed=reviewed)
         locator = {"project_file": str(session.path), "project_id": session.project_id,

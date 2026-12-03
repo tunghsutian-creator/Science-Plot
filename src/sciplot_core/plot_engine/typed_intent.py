@@ -163,7 +163,8 @@ def intent_edits(request: dict[str, Any]) -> list[dict[str, Any]]:
 
 def compile_intent(document: dict[str, Any], request: dict[str, Any], *,
                    reviewed_ftir_stack: bool = False, reviewed_scalar_color: bool = False,
-                   reviewed_ordinary_appearance: bool = False, reviewed_categorical: bool = False,
+                   reviewed_ordinary_appearance: bool = False, reviewed_specialized_style: bool = False,
+                   reviewed_categorical: bool = False,
                    categorical_root: Path | None = None) -> tuple[PatchRequest, dict[str, Any]]:
     """Resolve against one frozen revision and validate through the existing editor."""
     if document.get("plot_type") != "ManagedPlot" or not is_figure(document):
@@ -188,9 +189,13 @@ def compile_intent(document: dict[str, Any], request: dict[str, Any], *,
         raise EngineError("plot_intent_peak_archive_required", "An observed peak edit requires its reviewed standalone project owner.")
     if any(edit["property"] == SCALAR_COLOR_RANGE for edit in entries) and not reviewed_scalar_color:
         raise EngineError("plot_intent_scalar_color_archive_required", "Use the reviewed standalone scalar edit.")
-    if any(edit["property"] in (*_ORDINARY_APPEARANCE, POINT_MARKER_DENSITY) for edit in entries) and not reviewed_ordinary_appearance:
-        raise EngineError("plot_intent_appearance_archive_required", "Use the reviewed standalone ordinary figure.")
-    styles = (supported_curve_styles(document, spec, include_ftir_stack=reviewed_ftir_stack)
+    ordinary = any(edit["property"] in _ORDINARY_APPEARANCE for edit in entries)
+    density = any(edit["property"] == POINT_MARKER_DENSITY for edit in entries)
+    if (ordinary and not reviewed_ordinary_appearance
+            or density and not (reviewed_ordinary_appearance or reviewed_specialized_style)):
+        raise EngineError("plot_intent_appearance_archive_required", "Use the reviewed standalone measured figure.")
+    styles = (supported_curve_styles(document, spec, include_ftir_stack=reviewed_ftir_stack,
+                                    include_specialized=reviewed_specialized_style)
               if any(edit["property"] in CURVE_STYLE_FIELDS for edit in entries) else {})
     for edit in entries:
         change, plan = _compile_edit(document, spec, edit, styles, categorical_root=categorical_root)
@@ -208,6 +213,16 @@ def compile_intent(document: dict[str, Any], request: dict[str, Any], *,
             # may lower to the same complete style dictionary on one mark.
             field = CURVE_STYLE_FIELDS[edit["property"]][1]
             changes[key]["value"][field] = change["value"][field]
+    if reviewed_specialized_style:
+        policies = {plan["target"]["id"]: plan["after"] for plan in plans if plan["property"] == POINT_MARKER_DENSITY}
+        for plan in plans:
+            if plan["property"] != POINT_MARKER_THIN_FACTOR:
+                continue
+            target = plan["target"]["id"]
+            retained = styles[target].get(POINT_MARKER_DENSITY)
+            if policies.get(target, retained.value if retained else "manual") == "physical":
+                raise EngineError("plot_intent_marker_stride_requires_manual",
+                                  "A fixed stride needs manual marker density. Choose manual density in the same edit.")
     patch = admit_patch({"plot_id": request["plot_id"], "base_revision": request["base_revision"],
                         "idempotency_key": request["idempotency_key"],
                         "intent_class": "scientific" if any(p["property"] == SCALE_DOMAIN for p in plans) else "presentation",

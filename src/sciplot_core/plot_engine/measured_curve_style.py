@@ -1,5 +1,8 @@
 """Exact style capabilities of already represented source-bound line/point marks."""
+from collections.abc import Iterable
 from typing import Any, NamedTuple
+
+from sciplot_core.plot_grammar.current_view import is_current_view
 
 from sciplot_core.plot_grammar.house import StyleResolver
 from sciplot_core.plot_grammar.styles import POINT_MARKER_DENSITY as POINT_MARKER_DENSITY
@@ -20,6 +23,44 @@ CURVE_STYLE_FIELDS = {LINE_COLOR: ("line", "line_color"), LINE_WIDTH: ("line", "
                       POINT_MARKER_THIN_FACTOR: ("point", "marker_thin_factor"),
                       POINT_MARKER_OPACITY: ("point", "marker_opacity")}
 Targets = dict[str, tuple[dict[str, Any], dict[str, Any], dict[str, Any]]]
+_SPECIALIZED_STYLE = frozenset((LINE_WIDTH, POINT_MARKER, POINT_MARKER_THIN_FACTOR, POINT_MARKER_DENSITY))
+
+
+def _specialized_measurement(document: dict[str, Any], spec: dict[str, Any]) -> str | None:
+    """Admit only the represented measured DMA and sealed named frequency views."""
+    provenance = document["scientific"]["provenance"]
+    rule = provenance["managed"].get("rule_id")
+    if rule not in {"dma_temperature_sweep", "rheology_frequency_sweep"}:
+        return None
+    if (document.get("plot_type") != "ManagedPlot" or not is_current_view(spec)
+            or spec["composition"]["kind"] != "single" or len(spec["views"]) != 1
+            or "rendering_contract" not in spec or "display_stack" in spec["views"][0]):
+        return None
+    layers = spec["views"][0]["layers"]
+    if not layers or any(layer["role"] != "measurement" or not layer["marks"]
+                         or any(mark["type"] not in {"line", "point"} or "interpolation" in mark
+                                for mark in layer["marks"]) for layer in layers):
+        return None
+    axes = {scale["id"]: scale for scale in spec["scales"]}
+    if any(axes[layer[axis]]["transform"] not in {"linear", "log"}
+           for layer in layers for axis in ("x_scale", "y_scale")):
+        return None
+    if rule == "rheology_frequency_sweep":
+        from sciplot_core.project_lifecycle.project_file_frequency_trace import frequency_trace_targets
+
+        targets = frequency_trace_targets(document, spec) if "transform_execution" in provenance else {}
+        if not targets or len({target["metric"] for target in targets.values()}) != 1:
+            return None
+    else:
+        from sciplot_core.dma_temperature_contract import dma_temperature_curve_targets
+
+        targets = dma_temperature_curve_targets(document, spec)
+    return rule if set(targets) == {layer["id"] for layer in layers} else None
+
+
+def specialized_style_review(document: dict[str, Any], properties: Iterable[str]) -> bool:
+    """Select the existing archive review, without broadening legend or visibility."""
+    return bool(_SPECIALIZED_STYLE.intersection(properties)) and _specialized_measurement(document, figure_spec(document)) is not None
 
 
 def _is_raw_measurement(document: dict[str, Any], spec: dict[str, Any]) -> bool:
@@ -68,9 +109,13 @@ class CurveStyle(NamedTuple):
 
 
 def supported_curve_styles(document: dict[str, Any], spec: dict[str, Any], *,
-                           include_ftir_stack: bool = False) -> dict[str, dict[str, CurveStyle]]:
+                           include_ftir_stack: bool = False,
+                           include_specialized: bool = False) -> dict[str, dict[str, CurveStyle]]:
     """Read resolved native values from the one house resolver, without compiling."""
-    lines, points = line_style_targets(document, spec), point_marker_targets(document, spec)
+    specialized = _specialized_measurement(document, spec) if include_specialized else None
+    rule_ids = (specialized,) if specialized else None
+    lines = line_style_targets(document, spec, rule_ids=rule_ids)
+    points = point_marker_targets(document, spec, rule_ids=rule_ids)
     if include_ftir_stack and not lines:
         from sciplot_core.plot_document.ftir_stack import ftir_stack_layers
 
@@ -83,7 +128,7 @@ def supported_curve_styles(document: dict[str, Any], spec: dict[str, Any], *,
     from .legend_intent import ordinary_line_view
 
     resolver = StyleResolver(spec)
-    physical = ordinary_line_view(document, spec) is not None
+    physical = specialized is not None or ordinary_line_view(document, spec) is not None
     targets = {}
     for kind, marks in (("line", lines), ("point", points)):
         for target, (view, layer, mark) in marks.items():
@@ -97,7 +142,8 @@ def supported_curve_styles(document: dict[str, Any], spec: dict[str, Any], *,
             ))
             for prop, (mark_type, field) in CURVE_STYLE_FIELDS.items():
                 # An explicitly separate marker fill is not representable as one color.
-                if mark_type != kind or prop == POINT_COLOR and "marker_fill_color" in resolved:
+                if (mark_type != kind or specialized and prop not in _SPECIALIZED_STYLE
+                        or prop == POINT_COLOR and "marker_fill_color" in resolved):
                     continue
                 if prop == POINT_MARKER_DENSITY and not (physical and visible_line):
                     continue
@@ -108,8 +154,10 @@ def supported_curve_styles(document: dict[str, Any], spec: dict[str, Any], *,
 
 
 def measured_curve_styles(document: dict[str, Any], spec: dict[str, Any] | None = None, *,
-                          include_ftir_stack: bool = False) -> dict[str, dict[str, Any]]:
+                          include_ftir_stack: bool = False,
+                          include_specialized: bool = False) -> dict[str, dict[str, Any]]:
     """Per measured layer, only the typed literal fields that can be applied back."""
     return {target: {prop: info.value for prop, info in fields.items()}
             for target, fields in supported_curve_styles(
-                document, figure_spec(document) if spec is None else spec, include_ftir_stack=include_ftir_stack).items()}
+                document, figure_spec(document) if spec is None else spec, include_ftir_stack=include_ftir_stack,
+                include_specialized=include_specialized).items()}
