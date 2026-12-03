@@ -70,9 +70,7 @@ accepts the existing inside corners or `auto`, and `legend_columns` is an
 explicit integer from 1 to 12. Existing native QA still blocks clipping or
 collisions; explicit placement is preserved, and default axis bounds may use
 the existing bounded legend reserve. Explicit axis bounds remain fixed.
-Repeated-measurement bars retain
-their existing fixed categorical legend and reject explicit key columns or
-non-`auto` corner placement before plotting.
+At creation, repeated-measurement bars retain their fixed categorical legend. The standalone editor can subsequently change its represented key (see below).
 
 For a standalone file, open its exact saved figure and export that revision
 separately. For the compatibility directory route, read the returned final
@@ -83,10 +81,25 @@ For a saved `.sciplot`, use `plot open FILE.sciplot --scope summary --json`
 to read the exact figure's `edit_targets`. Plan an advertised edit with
 `plot intent FILE.sciplot --request REQUEST.json --json` (or
 `sciplot_plot_intent`), then submit the returned `apply_request` unchanged.
-Axis titles and eligible series display labels can be edited this way when
-advertised. Category aliases, categorical colors/markers, and categorical key
-placement or columns are not standalone edits. Set supported options at
-creation; options listed above as directory-only remain directory-only. Do not use `task edit-context` for a `.sciplot` file.
+Axis titles and eligible series labels remain individually editable. For a categorical
+figure, read `edit_targets["figure:main"].categorical_display.current`. Its
+category keys are original sample IDs; series keys are original measured series
+or original summary conditions, not mutable display names. Use only the fields
+advertised for that identity. A point-line supports its represented marker and
+fill, while condition bars support color and name, not raw-point markers.
+A figure with a visible key also advertises location and column count.
+
+Set `property:"categorical.display"`, `target_id:"figure:main"`, and pass a
+sparse value. For example, `{"category_aliases":{"S00":"Control"}}` edits
+only that sample's displayed tick. Include the exact project and revision token
+from open. Inspect the before/after native previews before applying. To
+review point-lines and summary bars together, submit the selected figures'
+revision tokens and their individual typed edits in one `project style-cohort`
+plan. Apply its returned request once; an invalid member saves nothing.
+Pages keep their prior bindings until you explicitly rebind the selected
+panels. Export an exact older appearance using its saved revision, without
+restoring the project. Source Data uses original sample and condition IDs in
+both versions. Do not use `task edit-context` for a standalone file.
 
 For an existing compatibility directory project, use the
 [categorical display edit route](categorical-presentation-edit.md) and keep
