@@ -81,8 +81,7 @@ def _rebind(old: dict[str, Any], new_path: Path, fields: list[dict[str, Any]], w
 
 
 def run_mechanical_batch(path: Path, wire: dict[str, Any], *,
-                         attached: tuple[Any, Any, Any] | None = None,
-                         sealed_path: Path | None = None) -> dict[str, Any] | PreparedBatch:
+                         attached: tuple[Any, Any, Any] | None = None) -> dict[str, Any] | PreparedBatch:
     _request(wire, joined=attached is not None)
     source=canonical_path(Path(wire["source"]))
     with (nullcontext(attached) if attached is not None else project_file_figure(

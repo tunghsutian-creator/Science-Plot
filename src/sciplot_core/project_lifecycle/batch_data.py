@@ -2,6 +2,7 @@
 from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
+from .batch_publish import PreparedBatch
 from .errors import EngineError
 from .project_file_summary import project_file_figure
 
@@ -22,9 +23,8 @@ def run_batch_data(path: Path, request: dict[str, Any]) -> dict[str, Any]:
 
 def prepare_batch_data(path: Path, request: dict[str, Any], *, session: Any, owner: Any,
                        document: dict[str, Any], sealed_path: Path | None = None,
-                       sealed_sha256: str | None = None):
+                       sealed_sha256: str | None = None) -> PreparedBatch:
     """Return scientific data for an in-project review without saving any member."""
-    from .batch_publish import PreparedBatch
     from sciplot_core.source_tables.read_session import table_read_session
 
     if (request.get("mode") != "plan" or "out" in request
@@ -38,17 +38,18 @@ def prepare_batch_data(path: Path, request: dict[str, Any], *, session: Any, own
             "path": request["source"], "actual": str(sealed_path), "sha256": sealed_sha256, "captured": None,
         }]) if sealed_path is not None else nullcontext())
         with sealed:
-            return _prepare_for_rule(path, request, (session, owner, document), rule, sealed_path, PreparedBatch)
+            attached = (session, owner, document)
+            if rule == "categorical_replicates":
+                from .mechanical_batch import run_mechanical_batch
 
+                prepared = run_mechanical_batch(path, request, attached=attached)
+            elif rule == "rheology_frequency_sweep":
+                from .frequency_batch import run_frequency_batch
 
-def _prepare_for_rule(path, request, attached, rule, sealed_path, prepared_type):
-        if rule == "categorical_replicates":
-            from .mechanical_batch import run_mechanical_batch
-            prepared = run_mechanical_batch(path, request, attached=attached, sealed_path=sealed_path)
-        elif rule == "rheology_frequency_sweep":
-            from .frequency_batch import run_frequency_batch
-            prepared = run_frequency_batch(path, request, attached=attached, sealed_path=sealed_path)
-        else:
-            raise EngineError("batch_analysis_unsupported", "Choose a saved replicate or measured-frequency recipe.")
-        assert isinstance(prepared, prepared_type)
-        return prepared
+                prepared = run_frequency_batch(path, request, attached=attached, sealed_path=sealed_path)
+            else:
+                raise EngineError("batch_analysis_unsupported", "Choose a saved replicate or measured-frequency recipe.")
+            assert isinstance(prepared, PreparedBatch)
+            if sealed_sha256 is not None and prepared.source_sha256 != sealed_sha256:
+                raise EngineError("batch_plan_changed", "The staged original differs from the admitted source version.")
+            return prepared
