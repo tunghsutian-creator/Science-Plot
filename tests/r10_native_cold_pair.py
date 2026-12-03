@@ -124,6 +124,7 @@ def _draw(c, input_):
     # The user's clock ends at the actual committed project, not a speculative
     # optional journal handoff; detailed source-data verification follows.
     end=perf_counter()
+    c.user_phase_keys = set(c.phases)
     assert [row["kind"] for row in rendered].count("page")==2 and len(rendered)==8
     exact={r["label"]:_pdf_proof(Path(r["path"])) for r in rendered}
     for r in rendered:
@@ -199,7 +200,11 @@ def _trial(runtime,folder,mode,input_):
     # The verification-only fresh output reads after the wall clock are real,
     # but are never claimed as a speed reduction or included on just one side.
     wall=end-c.started
-    proof={"actual_user_wait_s":wall,"subprocess_phase_times_s":c.phases,"outcome":evidence}
+    timed=getattr(c,"user_phase_keys",set(c.phases))
+    proof={"actual_user_wait_s":wall,
+           "subprocess_phase_times_s":{k:v for k,v in c.phases.items() if k in timed},
+           "validation_only_subprocess_phase_times_s":{k:v for k,v in c.phases.items() if k not in timed},
+           "outcome":evidence}
     (folder/"measured-proof.json").write_text(json.dumps(proof,ensure_ascii=False),encoding="utf-8")
     return proof
 
@@ -242,13 +247,18 @@ def main():
             summary={"runs_s":times,"medians_s":centers,"relative_decrease_pct":100*(1-ratio)}
             measurements[key]=summary
             print(key,json.dumps(summary),flush=True)
+            (root/"partial-measurements.json").write_text(json.dumps(measurements,indent=2),encoding="utf-8")
     relevant=[row["medians_s"]["B"]/row["medians_s"]["A"] for k,row in measurements.items()
               if not k.startswith("legacy")]
-    docket={"measured_cells":measurements,"complete_six_cell_gate":args.pairs>=5 and len(relevant)==6,
-            "all_primary_individually_pass":all(x<=.85 for x in relevant),
-            "geometric_decrease_pct":100*(1-geometric_mean(relevant)) if relevant else None,
-            "legacy_no_more_than_five_pct_regression":all(row["relative_decrease_pct"]>=-5
-                for k,row in measurements.items() if k.startswith("legacy"))}
+    complete=args.pairs>=5 and len(relevant)==6
+    pass_primary=len(relevant)==6 and all(x<=.85 for x in relevant)
+    gain=100*(1-geometric_mean(relevant)) if relevant else None
+    legacy=[row["relative_decrease_pct"] for k,row in measurements.items() if k.startswith("legacy")]
+    pass_legacy=len(legacy)==2 and all(p>=-5 for p in legacy)
+    docket={"measured_cells":measurements,"complete_six_cell_gate":complete,
+            "all_primary_individually_pass":pass_primary,"geometric_decrease_pct":gain,
+            "legacy_no_more_than_five_pct_regression":pass_legacy,
+            "quantitative_gate_pass":bool(complete and pass_primary and gain>=25 and pass_legacy)}
     (root/"summary.json").write_text(json.dumps(docket,indent=2),encoding="utf-8")
     print(json.dumps(docket),flush=True)
 
