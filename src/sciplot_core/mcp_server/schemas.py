@@ -58,7 +58,7 @@ _DAILY_CONTRACTS: dict[str, tuple[str, dict[str, Any], str]] = {
     ),
     "sciplot_project_file_style_cohort": (
         "request", {"type": "object", "required": ["mode"]},
-        "Plan with exact project generation, donor revision and recipe fingerprint, then selected target revision tokens with unmatched reject/skip. Preview reads the retained pair for one plot. Use the exact apply_request for apply, cancel or read-only lookup. If evidence expired, start a new plan.",
+        "Plan with exact project generation and target revision tokens. Supply either one donor recipe with unmatched reject/skip, or one categorical.display edit per target using its saved figure:main targets. Preview reads the retained pair for one plot. Use the exact apply_request for apply, cancel or read-only lookup. If evidence expired, start a new plan.",
     ),
     "sciplot_paper_start": (
         "request", {"type": "object", "required": ["version", "title", "out", "items"]},
@@ -255,7 +255,7 @@ def tool_definitions(profile: ToolProfile = "expert") -> list[Tool]:
     add("project_file_source_capture", "Capture exact complete CSV, TSV or standard XLSX originals into an existing .sciplot without creating figures. Plan, apply the reviewed request, or confirm an exact saved receipt.",
         {"target": semantic_path, "request": source_capture_schema()}, ["target", "request"], idempotent=True, destructive=True)
     from sciplot_core.project_lifecycle.style_cohort_contract import request_schema as style_cohort_schema
-    add("project_file_style_cohort", "Review exact selected archive figures under one named donor recipe, then save all approved style-only edits once. Read selected retained previews; cancel discards this pending approval. Look up the exact apply receipt without writing. If review evidence is unavailable, start a new review; never retry apply blindly. Never changes data or rebinds pages.",
+    add("project_file_style_cohort", "Review selected archive figure presentations from one donor recipe or explicit per-figure categorical labels, symbols, and keys. Save all approved edits once. Read selected retained previews; cancel discards this pending approval. Look up the exact apply receipt without writing. If review evidence is unavailable, start a new review; never retry apply blindly. Never changes data or rebinds pages.",
         {"target": semantic_path, "request": style_cohort_schema()}, ["target", "request"], idempotent=True, destructive=True)
     from sciplot_core.project_lifecycle.project_file_sources import project_file_sources_schema
     from sciplot_core.project_lifecycle.project_file_series import project_file_series_schema

@@ -36,10 +36,19 @@ def request_schema() -> dict[str, Any]:
                                             "items": review}}
     # Older completed cohorts keep their exact replay/lookup request. An
     # unfinished older approval lacks custody and requires a new review.
-    approved = closed({"mode": {"const": "apply"}, **base, **decided, "review_id": DIGEST},
-                      ["mode", *required, *decided])
+    from sciplot_core.plot_engine.categorical_intent import categorical_edit_schema
+
+    categorical = closed({"property": {"const": "categorical.display"}, "target_id": {"const": "figure:main"},
+                          "value": categorical_edit_schema()})
+    literal_target = closed({"revision_token": exact, "edits": {"type": "array", "minItems": 1,
+                                                                 "maxItems": 1, "items": categorical}})
+    common = {key: base[key] for key in ("expected_project_id", "expected_generation", "idempotency_key")}
+    literal = {**common, "targets": {**base["targets"], "items": literal_target}}
+    shapes = [(base, required), (literal, list(literal))]
+    approved = {"oneOf": [closed({"mode": {"const": "apply"}, **fields, **decided, "review_id": DIGEST},
+                                 ["mode", *needed, *decided]) for fields, needed in shapes]}
     return {"oneOf": [
-        closed({"mode": {"const": "plan"}, **base}, ["mode", *required]),
+        *(closed({"mode": {"const": "plan"}, **fields}, ["mode", *needed]) for fields, needed in shapes),
         approved,
         closed({"mode": {"enum": ["lookup", "cancel"]}, "approval": approved}),
         closed({"mode": {"const": "preview"}, "approval": approved, "plot_id": IDENTIFIER}),
@@ -50,7 +59,7 @@ def validate_request(request: dict[str, Any]) -> dict[str, Any]:
     validate_wire(request, request_schema(), code=CODE)
     chosen = request.get("approval", request)
     ids = [item["revision_token"]["plot_id"] for item in chosen["targets"]]
-    if len(ids) != len(set(ids)) or chosen["donor_revision"]["plot_id"] in ids:
+    if len(ids) != len(set(ids)) or chosen.get("donor_revision", {}).get("plot_id") in ids:
         raise EngineError(CODE, "Choose each target once and keep the donor separate from the edited figures.")
     if chosen["mode"] == "apply" and approval_digest(chosen) != chosen["plan_id"]:
         raise EngineError("project_file_style_cohort_approval_changed", "Use the entire approved request without changing its entries.")

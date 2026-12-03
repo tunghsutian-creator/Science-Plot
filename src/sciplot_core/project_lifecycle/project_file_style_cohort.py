@@ -212,9 +212,10 @@ def _publish(session: ProjectFileSession, app: ProjectCommands, key: str, reques
     command = ProjectCommand.create("semantic_record", key, project_id=session.project_id,
         expected_generation=session.opened_generation, read_set=reads, write_set=sorted(writes),
         request={"style_cohort_request": digest(request), "prepared_digest": mutation.prepared_digest,
-                 "style_recipe": {"revision_token": request["donor_revision"], "fingerprint": request["recipe_sha256"],
+                 **({"style_recipe": {"revision_token": request["donor_revision"], "fingerprint": request["recipe_sha256"],
                                   "saved_revision": request.get("saved_donor", False),
-                                  **({"selection": request["donor_selection"]} if "donor_selection" in request else {})},
+                                  **({"selection": request["donor_selection"]} if "donor_selection" in request else {})}}
+                    if "donor_revision" in request else {}),
                  "approval": review},
         read_memberships=[MembershipRead.capture(snapshot["files"], prefix) for prefix in sorted(directories)])
     try:
@@ -237,16 +238,18 @@ def _work(session: ProjectFileSession, service: "PlotService", request: dict[str
     with session.store._validation_window():
         entries = saved_project_file_entries(session, logical=True)
         snapshot = session.store.observe_members(generation=session.opened_generation, projection=False).selected
-        donor = RevisionToken.from_payload(request["donor_revision"])
-        recipe = read_style_recipe(session, donor, entries=entries, logical=True,
-                                   selection=request.get("donor_selection"), saved_revision=request.get("saved_donor", False))
-        if recipe["fingerprint"] != request["recipe_sha256"]:
-            raise EngineError("project_file_style_cohort_recipe_changed", "Capture the exact selected donor recipe before preparing the targets.")
+        recipe = None
+        if "donor_revision" in request:
+            donor = RevisionToken.from_payload(request["donor_revision"])
+            recipe = read_style_recipe(session, donor, entries=entries, logical=True,
+                                       selection=request.get("donor_selection"), saved_revision=request.get("saved_donor", False))
+            if recipe["fingerprint"] != request["recipe_sha256"]:
+                raise EngineError("project_file_style_cohort_recipe_changed", "Capture the exact selected donor recipe before preparing the targets.")
         rows = [admit_member(session, service, entries, t, recipe, key) for t in request["targets"]]
         changed = [member for member in rows if member.intent["edits"]]
         pages, page_files = _pages(session, snapshot, changed)
     data = {"targets": [m.proposal for m in rows], "page_bindings": pages,
-            "recipe_sha256": recipe["fingerprint"], "idempotency_key": request["idempotency_key"]}
+            **({"recipe_sha256": recipe["fingerprint"]} if recipe else {}), "idempotency_key": request["idempotency_key"]}
     if request["mode"] == "apply":
         assert retained is not None
         stage, members = retained

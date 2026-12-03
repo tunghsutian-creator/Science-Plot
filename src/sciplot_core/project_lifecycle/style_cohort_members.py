@@ -36,7 +36,7 @@ class Member(NamedTuple):
 
 
 def admit_member(session: ProjectFileSession, service: "PlotService", entries: list[dict[str, Any]],
-                 target: dict[str, Any], recipe: dict[str, Any], key: str) -> Member:
+                 target: dict[str, Any], recipe: dict[str, Any] | None, key: str) -> Member:
     token = RevisionToken.from_payload(target["revision_token"])
     owner, head = saved_project_file_figure(session, token.plot_id, exact_plot_id=True, entries=entries,
                                            logical=True, envelope=True)
@@ -50,23 +50,30 @@ def admit_member(session: ProjectFileSession, service: "PlotService", entries: l
 
 
 def _prepare_member(owner: AttachedProjectRepository, before: dict[str, Any], binding: dict[str, Any],
-                    token: RevisionToken, target: dict[str, Any], recipe: dict[str, Any], key: str,
+                    token: RevisionToken, target: dict[str, Any], recipe: dict[str, Any] | None, key: str,
                     service: "PlotService") -> Member:
     root = owner.attachment.root
     with project_query(root):
         if (pending := owner.active(root)) and pending["phase"] not in {"complete", "rejected"}:
             raise EngineError("document_transaction_pending", "Finish the pending edit before applying group styles.",
                               plot_id=token.plot_id)
-        matching = resolve_style_recipe(before, recipe, selection=target.get("pairs"), unmatched=target["unmatched"])
+        if recipe is None:
+            matching = {"matches": [], "skipped": [], "edits": target["edits"]}
+        else:
+            matching = resolve_style_recipe(before, recipe, selection=target.get("pairs"), unmatched=target["unmatched"])
+            if any(edit["property"] not in STYLES for edit in matching["edits"]):
+                raise EngineError("project_file_style_cohort_invalid", "Only measured line and point style fields belong to a donor recipe.")
         edits = matching["edits"]
-        if any(edit["property"] not in STYLES for edit in edits):
-            raise EngineError("project_file_style_cohort_invalid", "Only measured line and point style fields belong to this operation.")
         intent = {"mode": "apply", "plot_id": token.plot_id, "base_revision": token.revision,
                   "idempotency_key": "style-cohort:" + digest([key, token.plot_id]), "edits": edits}
         visible_changes = []
         patch = None
         if edits:
-            patch, typed = compile_intent(before, intent)
+            patch, typed = compile_intent(before, intent, reviewed_categorical=recipe is None)
+            if typed["status"] == "no_change":
+                edits = intent["edits"] = []
+                patch = None
+        if edits:
             visible_changes = [{**edit, "before": proof["before"]}
                                for edit, proof in zip(edits, typed["edits"], strict=True)]
             updated, changes, _, scientific = prepare_current_update(root, before, patch)
