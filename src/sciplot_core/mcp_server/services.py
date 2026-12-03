@@ -85,6 +85,19 @@ def invoke_owner(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         from sciplot_core.project_lifecycle.project_file_sources import inspect_project_file_sources
 
         return inspect_project_file_sources(Path(arguments["target"]), arguments["query"])
+    if name in {"sciplot_project_file_transfer_review", "sciplot_project_file_transfer_inspect",
+                "sciplot_project_file_transfer_approve", "sciplot_project_file_transfer_cancel"}:
+        from sciplot_core.project_lifecycle import project_file_transfer
+
+        root = Path(arguments["review_dir"])
+        recipient = Path(arguments["recipient"]) if "recipient" in arguments else None
+        if name == "sciplot_project_file_transfer_review":
+            return project_file_transfer.review(arguments["request"], root)
+        if name == "sciplot_project_file_transfer_inspect":
+            return project_file_transfer.inspect(root, recipient=recipient)
+        if name == "sciplot_project_file_transfer_approve":
+            return project_file_transfer.approve(root, arguments["review_id"], recipient=recipient)
+        return project_file_transfer.cancel(root, arguments["review_id"])
     if name == "sciplot_project_file_save_as":
         from sciplot_core.project_lifecycle.project_file_save_as import save_project_file_as
 

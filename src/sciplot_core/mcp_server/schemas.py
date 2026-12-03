@@ -21,6 +21,7 @@ _DAILY_TOOLS = frozenset({
     "capabilities", "task_capabilities", "task_start", "task_continue",
     "task_edit", "task_inspect", "task_table_region", "task_find", "task_resume",
     "project_open", "project_legacy_redraw", "project_legacy_convert", "project_inspect",
+    "project_file_transfer_review", "project_file_transfer_inspect", "project_file_transfer_approve", "project_file_transfer_cancel",
     "project_bundle_export", "project_bundle_import", "project_save_as", "project_file_save_as", "project_file_sources", "project_file_append", "project_file_add_series", "project_file_replace_series_source", "plot_describe", "plot_patch", "plot_intent",
     "plot_decide", "plot_resume", "plot_export", "plot_deliver", "preview", "annotation_inspect", "export",
     "compose_capabilities", "compose", "paper_capabilities", "paper_start", "paper_inspect", "paper_resume", "paper_approve", "paper_cancel",
@@ -273,6 +274,16 @@ def tool_definitions(profile: ToolProfile = "expert") -> list[Tool]:
         {"target": semantic_path, "request": project_file_series_schema(replace=True)}, ["target", "request"], idempotent=True, destructive=True)
     from sciplot_core.project_lifecycle.project_file_save_as import file_fork_selection_schema
 
+    from sciplot_core.project_lifecycle.project_file_transfer_contract import transfer_request_schema
+
+    add("project_file_transfer_review", "Preview exact editable current and retained donor figures and pages before importing into an existing project. Review complete originals and artwork (including data outside crops), local destinations and exact native previews. Nothing is saved to the recipient or donors.",
+        {"request": transfer_request_schema(), "review_dir": semantic_path}, ["request", "review_dir"], idempotent=True)
+    add("project_file_transfer_inspect", "Read the same transfer review, or its exact durable imported receipt after reconnecting or moving the recipient. Do not start a second import after an uncertain response.",
+        {"review_dir": semantic_path, "recipient": semantic_path}, ["review_dir"], read_only=True)
+    add("project_file_transfer_approve", "Install exactly the reviewed selection into the existing recipient in one atomic save, with new local edit tokens. Use its exact review ID. Never changes donors.",
+        {"review_dir": semantic_path, "review_id": string, "recipient": semantic_path}, ["review_dir", "review_id"], idempotent=True, destructive=True)
+    add("project_file_transfer_cancel", "Discard only the exact pending transfer review; does not alter an already imported recipient.",
+        {"review_dir": semantic_path, "review_id": string}, ["review_dir", "review_id"], idempotent=True, destructive=True)
     add("project_file_save_as", "Copy to a new editable .sciplot with new project and plot IDs. Whole-project default requires current pages. "
         "Plan one selection: revisions of exact current figure tokens, or page {page_id,expected_revision,source_policy?} from archive-inspect. "
         "Explicit exact_saved_bindings copies retained page revisions rather than current heads. Review complete_originals and complete_assets: "
