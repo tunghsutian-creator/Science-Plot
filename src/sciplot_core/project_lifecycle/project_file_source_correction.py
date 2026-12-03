@@ -114,6 +114,8 @@ def _workbook_patches(matched, pages, literal, old, replacement, key):
     except ValueError as exc:
         raise EngineError("project_file_shared_source_relayout", str(exc)) from exc
     patches = []
+    retained = []
+    used = set()
     for owner, before, usage in matched:
         if (usage["rule_id"] not in _WORKBOOK_RULES or usage.get("unproven_dataset_ids")
                 or not usage["curves"]):
@@ -156,10 +158,12 @@ def _workbook_patches(matched, pages, literal, old, replacement, key):
                 marker = (sheet, row, column)
                 if marker not in seen:
                     seen.add(marker)
+                    used.add((sheet, address))
                     entry["changed_cells"] += 1
                     if len(entry["examples"]) < 4:
                         entry["examples"].append({"row_index": row, "before": str(a), "after": str(b)})
         if not any(entry["changed_cells"] for entry in columns.values()):
+            retained.append({"plot_id": usage["plot_id"], "revision_token": usage["revision_token"]})
             continue
         root = owner.attachment.root
         with owner.backend_scope(), repository_scope(owner):
@@ -174,13 +178,17 @@ def _workbook_patches(matched, pages, literal, old, replacement, key):
         raise EngineError("project_file_shared_source_unchanged", "There are no changed values in the selected figures.")
     changed = {patch["plot_id"] for _, _, patch, _ in patches}
     return patches, [{**page, "impact": "changed" if page["binding"]["plot_id"] in changed else "unchanged"}
-                     for page in pages]
+                     for page in pages], {
+        "retained_uses": retained,
+        "unplotted_changed_cells": sum((sheet, address) not in used
+                                       for sheet, changes in delta.items() for address in changes),
+    }
 
 
 
 def _patches(session: ProjectFileSession, literal: Path, old: Path, selected: dict[str, Any],
              replacement: ReplacementSource, key: str) -> tuple[
-                 list[tuple[Any, dict[str, Any], dict[str, Any], dict[str, Any]]], list[dict[str, Any]]]:
+                 list[tuple[Any, dict[str, Any], dict[str, Any], dict[str, Any]]], list[dict[str, Any]], dict[str, Any]]:
     incoming, staged, sha256 = replacement.literal, replacement.read_path, replacement.sha256
     matched, pages = project_source_usage(session, literal, selected["sha256"])
     if literal.suffix.casefold() != incoming.suffix.casefold():
@@ -232,7 +240,7 @@ def _patches(session: ProjectFileSession, literal: Path, old: Path, selected: di
                  "idempotency_key": key, "intent_class": "scientific", "changes": [change]}
         usage["changed_columns"] = [changes[index] for index in physical]
         patches.append((owner, before, patch, usage))
-    return patches, pages
+    return patches, pages, {}
 
 
 
@@ -263,13 +271,13 @@ def correct_shared_source(path: Path, request: dict[str, Any], *, repository: Pr
               replacement_source(session, request, expected_sha256=request.get("replacement_sha256")) as replacement):
             sha256 = replacement.sha256
             with session.store._validation_window():
-                patches, pages = _patches(session, literal, old, selected, replacement, key)
+                patches, pages, impact = _patches(session, literal, old, selected, replacement, key)
             cohort = [usage for _, _, _, usage in patches]
             plan = {k: v for k, v in request.items() if k not in {"mode", "replacement_sha256", "plan_id"}}
             plan_id = digest([plan, sha256, cohort, pages, [patch for _, _, patch, _ in patches]])
             common = {"kind": "sciplot_project_file_shared_source_correction", "version": 1,
                       "project_id": session.project_id, "project_file": str(session.path),
-                      "source": selected, "replacement_sha256": sha256, "uses": cohort, "page_bindings": pages}
+                      "source": selected, "replacement_sha256": sha256, "uses": cohort, "page_bindings": pages, **impact}
             if reviewing:
                 return stage_correction_review(session, request, common, patches, replacement, repository, capabilities,
                                                backend=backend, decide=decide, apply_private=apply_private)
