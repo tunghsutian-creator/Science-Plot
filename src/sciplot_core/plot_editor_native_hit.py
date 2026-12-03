@@ -12,7 +12,7 @@ from sciplot_core.plot_grammar.mark_geometry import mark_data_geometry, visible_
 
 def _slot(edges, value):
     # A hit exactly on a shared edge does not claim either physical cell.
-    return next((i for i, (a, b) in enumerate(zip(edges, edges[1:]))
+    return next((i for i, (a, b) in enumerate(zip(edges, edges[1:], strict=False))
                  if min(a, b) < value < max(a, b)), None)
 
 
@@ -49,9 +49,9 @@ def native_hits(viewer: Any, ir: dict[str, Any], position: Any) -> list[dict[str
             (x_axis, xb), (y_axis, yb) = paint
             if not (xb[0] <= px <= xb[2] and yb[1] <= py <= yb[3]):
                 continue
-            def xplot(values):
+            def xplot(values, x_axis=x_axis, xb=xb):
                 return x_axis.dataToPlotterCoords(xb, np.asarray(values, dtype=float))
-            def yplot(values):
+            def yplot(values, y_axis=y_axis, yb=yb):
                 return y_axis.dataToPlotterCoords(yb, np.asarray(values, dtype=float))
 
             for mark in layer["marks"]:
@@ -80,7 +80,7 @@ def native_hits(viewer: Any, ir: dict[str, Any], position: Any) -> list[dict[str
                         hits.append({**identity, "row": row, "column": column})
                     continue
                 data = display["curve"] if kind == "line" and display else coordinates(ir, layer)
-                if not visible_mark(kind, mark["style"]):
+                if not visible_mark(kind, {"marker_opacity": 1, **mark["style"]}):
                     continue
                 indices = [i for i, (x, y) in enumerate(zip(data["x"], data["y"], strict=True))
                            if x is not None and y is not None]
@@ -91,17 +91,18 @@ def native_hits(viewer: Any, ir: dict[str, Any], position: Any) -> list[dict[str
                     drawn = ([i for i, p in enumerate(parts) if p.run_index > 0 or
                              (i + 1 < len(parts) and parts[i + 1].run_index == 1)]
                              if kind == "line" else range(len(parts)))
-                    xs, ys = zip(*(part.points[0] for part in parts)) if parts else ((), ())
+                    xs, ys = zip(*(part.points[0] for part in parts), strict=True) if parts else ((), ())
                     stride = nodes[0]["settings"].get("thinfactor", 1)
                     for i, (index, part, x, y) in enumerate(zip(indices, parts, xplot(xs), yplot(ys), strict=True)):
-                        if i in drawn and part.run_index % stride == 0 and isfinite(x) and isfinite(y):
+                        if (i in drawn and part.run_index % stride == 0 and isfinite(x) and isfinite(y)
+                                and xb[0] <= x <= xb[2] and yb[1] <= y <= yb[3]):
                             at = viewer.viewportTransform().map(QPointF(x * helper.cgscale, y * helper.cgscale))
                             if (position.x() - at.x()) ** 2 + (position.y() - at.y()) ** 2 <= 6 ** 2:
                                 hits.append({**identity, "index": index})
                 elif len(indices) == 1 and round((1 - mark["style"]["fill_opacity"]) * 100) < 100:
                     # Each filled polygon is ordered by its paired source index.
                     polygons = (node for node in nodes if node["type"] == "polygon")
-                    for index, node in zip(indices, polygons, strict=True):
+                    for _, node in zip(indices, polygons, strict=True):
                         if not painted(node):
                             continue
                         x, y = xplot(node["settings"]["xPos"]), yplot(node["settings"]["yPos"])
