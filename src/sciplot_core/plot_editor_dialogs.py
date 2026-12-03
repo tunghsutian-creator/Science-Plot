@@ -58,10 +58,10 @@ def archive_review_image(sealed: dict[str, Any]) -> QtGui.QPixmap:
 
 
 class NativePairReview(QtWidgets.QDialog):
-    """Display paired native images and require review of each changed figure before saving."""
+    """Show reviewed native images for changed figures and after-only images for new figures."""
 
     def __init__(self, parent: QtWidgets.QWidget, title: str, rows: list[dict[str, Any]], labels: dict[str, str],
-                 previews: dict[str, tuple[QtGui.QPixmap, QtGui.QPixmap]], describe: Callable[[dict[str, Any]], str],
+                 previews: dict[str, tuple[QtGui.QPixmap | None, QtGui.QPixmap]], describe: Callable[[dict[str, Any]], str],
                  *, after_caption: str, detail_name: str, ready: str) -> None:
         super().__init__(parent)
         self.setWindowTitle(title)
@@ -119,7 +119,10 @@ class NativePairReview(QtWidgets.QDialog):
         self.after.clear()
         if plot_id in self._previews:
             for pane, image in zip((self.before, self.after), self._previews[plot_id], strict=True):
-                pane.setPixmap(image)
+                if image is None:
+                    pane.setText("新增图，无旧版预览")
+                else:
+                    pane.setPixmap(image)
             self._reviewed.add(plot_id)
         remaining = len(self._previews.keys() - self._reviewed)
         self.save.setEnabled(remaining == 0)
