@@ -1,5 +1,6 @@
 """Native archive page rendering; bindings and publication remain caller-owned."""
 
+from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -14,20 +15,37 @@ if TYPE_CHECKING:
     from .archive_selection import PanelWitness
 
 
+@contextmanager
+def archive_native_scope():
+    """One native worker across this synchronous archive publication, not a cache."""
+    from sciplot_core.native_process import PersistentWorker, active_worker
+
+    if active_worker() is not None:
+        yield
+        return
+    worker = PersistentWorker()
+    try:
+        with worker.activate():
+            yield
+    finally:
+        worker.close()
+
+
 def render_archive_page(session: ProjectFileSession, document: dict[str, Any], solved: dict[str, Any],
             selected: dict[str, tuple[AttachedProjectRepository, dict[str, Any]]] | dict[str, "PanelWitness"], out: str, *,
             assets: dict[str, bytes], display_curves: dict[str, Any] | None = None,
             source_policy: str = "current") -> dict[str, Any]:
-    from sciplot_core.native_process import PersistentWorker
     from sciplot_core.plot_engine.managed_state import require_inputs
     from sciplot_core.project_lifecycle.capabilities import COMPATIBILITY_CAPABILITIES
     from sciplot_core.project_lifecycle.context import repository_scope
-    from sciplot_core.project_store.runtime import project_runtime
+    from sciplot_core.project_store.runtime import project_read_window, project_runtime
 
     from .archive_assets import asset_member_name
     from .archive_selection import PanelWitness
     from .export import _export_pdf, _native_mm, _place_image_bytes, _place_scientific
     from .native import _reflow_managed_head
+
+    inventory = session.opened_member_hashes() if session.store.observation_only else None
 
     def place(page: Any, panel: dict[str, Any], stage: Path) -> dict[str, Any]:
         token = panel["source"]["binding"]
@@ -57,8 +75,16 @@ def render_archive_page(session: ProjectFileSession, document: dict[str, Any], s
             if archive_figure_binding(session.project_id, sealed) != token:
                 raise AssemblyError("assembly_archive_source_stale", "The panel no longer matches its saved figure.")
             generation = head["binding"].get("_semantic_project_generation")
+            if isinstance(witness, PanelWitness) and frozen_ir is None and inventory is not None:
+                from sciplot_core.project_lifecycle.project_file_handoff import retained_or_reconstructed_ir
+
+                frozen_ir, _ = retained_or_reconstructed_ir(session, owner, head, inventory=inventory)
             with project_runtime(session.store, generation), repository_scope(owner, capabilities=COMPATIBILITY_CAPABILITIES), owner.query_scope(root):
-                require_inputs(sealed, observe_bound_sources=session.store.observation_only)
+                if session.store.observation_only:
+                    with project_read_window():
+                        require_inputs(sealed, observe_bound_sources=True)
+                else:
+                    require_inputs(sealed)
                 display = None if display_curves is None else display_curves.setdefault(panel["id"], {})
                 evidence = _reflow_managed_head(root, head, folder, width, height, pdf_only=True,
                                                 display_curves=display, frozen_ir=frozen_ir)
@@ -82,12 +108,8 @@ def render_archive_page(session: ProjectFileSession, document: dict[str, Any], s
         if not session.matches_path(session.path, exact=source_policy == "exact_saved_bindings"):
             raise AssemblyError("assembly_archive_changed", "The project file changed during export. Inspect the saved layout and export again.")
 
-    worker = PersistentWorker()
-    try:
-        with worker.activate():
-            result = _export_pdf(document, solved, out, place=place, verify=verify)
-    finally:
-        worker.close()
+    with archive_native_scope():
+        result = _export_pdf(document, solved, out, place=place, verify=verify)
     if source_policy == "exact_saved_bindings":
         result["source_currentness"] = source_policy
     return {**result, "revision": document["revision"], "project_file": str(session.path), "project_id": session.project_id}
