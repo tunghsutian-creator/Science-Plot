@@ -6,6 +6,7 @@ from hashlib import sha256
 import json
 import subprocess
 import sys
+from time import monotonic
 
 import pytest
 
@@ -23,7 +24,9 @@ def test_portfolio_qt_daily_restarted_cli_preserves_exact_archive(tmp_path, samp
     from test_mcp_stdio import _call, _parameters
     from test_paper_portfolio_two_checkpoints import portfolio_request, prepare_portfolio_study
 
+    started = monotonic()
     study = prepare_portfolio_study(tmp_path, samples, capsys)
+    prepared = monotonic()
     archive = study["archive"]
     review_dir, out = tmp_path / "paper-review", tmp_path / "release"
     request = portfolio_request(study, out)
@@ -71,6 +74,7 @@ def test_portfolio_qt_daily_restarted_cli_preserves_exact_archive(tmp_path, samp
         paper.close()
         paper.deleteLater()
         QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+    native_confirmed = monotonic()
     moved = archive.rename(tmp_path / "study-relocated.sciplot")
 
     @asynccontextmanager
@@ -96,6 +100,7 @@ def test_portfolio_qt_daily_restarted_cli_preserves_exact_archive(tmp_path, samp
             await _call(client, "sciplot_paper_approve", {**approval, "project_file": str(moved)})
 
     anyio.run(approve_from_restarted_daily)
+    adopted = monotonic()
     assert out.is_dir() and sha256(moved.read_bytes()).hexdigest() == source_before
     inventory = {p.relative_to(out): sha256(p.read_bytes()).hexdigest() for p in out.rglob("*") if p.is_file()}
     assert len(inventory) == 15
@@ -108,4 +113,8 @@ def test_portfolio_qt_daily_restarted_cli_preserves_exact_archive(tmp_path, samp
                                approval["paper"], "--review-id", approval["review_id"], "--project-file",
                                str(moved), "--json"], check=True, capture_output=True, text=True)
     assert json.loads(replayed.stdout)["review_id"] == approval["review_id"]
+    print(json.dumps({"samples": samples, "prepare_native_both_checkpoints_seconds": prepared-started,
+                      "qt_review_and_handoff_seconds": native_confirmed-prepared,
+                      "daily_review_restart_and_adopt_seconds": adopted-native_confirmed,
+                      "fresh_cli_lookup_and_replay_seconds": monotonic()-adopted}))
     assert {p.relative_to(out): sha256(p.read_bytes()).hexdigest() for p in out.rglob("*") if p.is_file()} == inventory
