@@ -41,3 +41,29 @@ def test_physical_density_native_point_arrays_leave_the_raw_line_and_science_unt
         assert line.settings.xData == dataset_name("raw:A", "column:0")
         assert native.data[point.settings.xData].data.tolist() == [1., 8.]
         assert native.data[line.settings.xData].data.tolist() == [1., 1.001, 8.]
+
+
+@pytest.mark.comprehensive
+def test_native_receipt_distinguishes_coincident_rows_and_unavoidable_physical_overlap(tmp_path):
+    from sciplot_core.rendering_contract.registry import writer_binding
+
+    spec, raw = example()
+    spec["rendering_contract"] = writer_binding()
+    spec["layout"].update(width_mm=90, height_mm=62)
+    spec["guides"] = []
+    spec["views"][0]["layers"][0]["marks"][1]["style"].update(marker_density="physical", marker="circle")
+    dataset = raw["raw:A"]
+    for column in dataset["columns"].values():
+        column["values"] = [1., 1., None, 1.001, 8.]
+    [origin] = dataset["provenance"]["sources"]
+    origin["rows"] = list(range(2, 7))
+    origin["table_selection"]["data_end_row"] = 7
+    ir = resolve(spec, raw)
+    result = ManagedVeuszCompiler().compile_ir(ir, tmp_path / "native", preview=False)
+    receipt = result["publication_qa"]["physical_markers"]["view:A"]
+    assert receipt["adaptive_painted"] == 3
+    assert receipt["coincident_glyphs"] == 1
+    assert receipt["coincident_observations"] == 2
+    [collision] = receipt["unavoidable_collisions"]
+    assert {collision["left"]["index"], collision["right"]["index"]} == {0, 3}
+    assert 0 < collision["distance_mm"] < collision["required_mm"]
