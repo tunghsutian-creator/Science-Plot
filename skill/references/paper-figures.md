@@ -423,4 +423,7 @@ The separate `uri` remains the original vector PDF for standard
 `resources/read` or delivery, not the image inspection route. Two placements
 can share PDF bytes while retaining different review evidence.
 After restarting or eviction, inspect the same held review again to recover
-fresh connection-local links. An image read never approves or issues a draft.
+fresh connection-local links. If one result or several together exceed the
+session limit, SciPlot shows the available links and reports which previews
+did not fit. Use the original PDF when offered, or review a smaller selection.
+An image read never approves or issues a draft.

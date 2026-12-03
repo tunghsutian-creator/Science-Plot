@@ -115,12 +115,12 @@ def _text_result(payload: dict[str, Any], *, is_error: bool = False) -> CallTool
 def _read_result(resources: ResourceStore, snapshot: ResourceSnapshot) -> CallToolResult:
     payload = {"kind": "sciplot_resource", "version": 1, "status": "ok", **snapshot.metadata()}
     if snapshot.mime_type in ("image/png", REVIEW_VISUAL):
-        image = snapshot
+        image = snapshot.data
         if snapshot.mime_type == REVIEW_VISUAL:
             proof, image = resources.review_visual(snapshot)
             payload.update(proof)
         result = _text_result(payload)
-        result.content.append(ImageContent(data=base64.b64encode(image.data).decode(), mime_type="image/png"))
+        result.content.append(ImageContent(data=base64.b64encode(image).decode(), mime_type="image/png"))
         return result
     if snapshot.mime_type == "application/pdf":
         raise AdapterError("select_review_visual", "For inspection use the selected item's visual_uri with read_result. "
@@ -286,11 +286,26 @@ class Adapter:
                             Path(path), expected_sha256=digest,
                             occurrence={"review_id": payload["review_id"], "scope": scope,
                                         **selected, **pin})
-                        group_resources.append({**selected, "uri": proof.uri, "sha256": digest, "visual_uri": visual.uri,
+                        group_resources.append({**selected, "uri": proof.uri, "sha256": digest, **({"visual_uri": visual.uri} if visual else {}),
                                                 **({"scope": scope} if "before_path" in record else {})})
                         links.append(proof)
                     except (AdapterError, OSError) as exc:
                         warnings.append(str(exc))
+            for row in group_resources:
+                had_pdf = self.resources.contains(row["uri"])
+                if not had_pdf:
+                    row.pop("uri")
+                if not had_pdf or not self.resources.contains(row.get("visual_uri", "")):
+                    row.pop("visual_uri", None)
+                    row["visual_unavailable"] = {
+                        "code": "review_preview_capacity",
+                        "message": ("The original PDF remains available through resources/read." if had_pdf else
+                                    "This preview did not fit with the other selected results. Use a smaller review selection."),
+                    }
+            links = [entry for entry in links if self.resources.contains(entry.uri)]
+            if (full := compact.get("full_result_resource")) and not self.resources.contains(full):
+                compact.pop("full_result_resource")
+                warnings.append("The expanded result did not fit with the selected previews.")
             compact = {**compact, "preview_resources": group_resources}
         if grouped or source_revision or correction:
             compact = {**compact, "preview_resources": group_resources}

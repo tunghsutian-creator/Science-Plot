@@ -70,15 +70,17 @@ class ResourceStore:
 
     def add_review_visual(
         self, path: Path, *, expected_sha256: str, occurrence: dict[str, Any],
-    ) -> tuple[ResourceSnapshot, ResourceSnapshot]:
+    ) -> tuple[ResourceSnapshot, ResourceSnapshot | None]:
         """Keep per-occurrence evidence apart from the immutable content-addressed PDF."""
         pdf = self.add_preview(path, expected_sha256=expected_sha256, mime_type="application/pdf")
         locator = {"occurrence": occurrence, "pdf_uri": pdf.uri, "pdf_sha256": expected_sha256}
         data = json.dumps(locator, ensure_ascii=False, allow_nan=False, sort_keys=True, separators=(",", ":")).encode()
+        if len(pdf.data) + len(data) > self._byte_limit:
+            return pdf, None  # Preserve the original PDF when the pair cannot fit even in an empty session.
         visual = self.add("SciPlot selected review visual (read_result)", REVIEW_VISUAL, data)
         return pdf, visual
 
-    def review_visual(self, visual: ResourceSnapshot) -> tuple[dict[str, Any], ResourceSnapshot]:
+    def review_visual(self, visual: ResourceSnapshot) -> tuple[dict[str, Any], bytes]:
         from sciplot_core.panel_assembly.archive_preview import single_page_preview_png
 
         locator = json.loads(visual.data)
@@ -92,9 +94,18 @@ class ResourceStore:
                 "review_visual_unavailable",
                 "The sealed PDF is not one renderable selected page. Use the original PDF resource or inspect the held review again.",
             ) from exc
-        image = self.add("SciPlot selected review PNG", "image/png", png)
-        return {**locator, "page_index": 0, "pixel_dimensions": dimensions,
-                "content_image_uri": image.uri, "image_sha256": sha256(image.data).hexdigest()}, image
+        receipt = {**locator, "page_index": 0, "pixel_dimensions": dimensions,
+                   "image_sha256": sha256(png).hexdigest()}
+        if len(self._entries) < 128 and sum(len(row.data) for row in self._entries.values()) + len(png) <= self._byte_limit:
+            receipt["content_image_uri"] = self.add("SciPlot selected review PNG", "image/png", png).uri
+        else:
+            # Inline pixels are still exact; adding an extra link must not evict an advertised review.
+            receipt["content_image_unavailable"] = "review_derivative_capacity"
+        return receipt, png
+
+    def contains(self, uri: str) -> bool:
+        """Check final reply availability without changing the store's eviction order."""
+        return uri in self._entries
 
     def get(self, uri: str) -> ResourceSnapshot:
         if uri not in self._entries:
@@ -106,4 +117,5 @@ class ResourceStore:
         return self._entries[uri]
 
     def list(self) -> list[ResourceSnapshot]:
-        return list(self._entries.values())
+        return [row for row in self._entries.values()
+                if row.mime_type != REVIEW_VISUAL or self.contains(json.loads(row.data)["pdf_uri"])]
