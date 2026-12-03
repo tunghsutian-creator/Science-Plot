@@ -605,5 +605,5 @@ def test_native_correction_detail_displays_physical_alternative_and_server_owned
     assert "行 5 = 87" in detail and "行 5 = 890" in detail and "同名候选（未选择）" in detail
     assert "gauge_mm=17" in detail and "factor=0.01" in detail and "offset=0" in detail
     assert "测量/科学：改变" in detail and "样式/呈现：未改变" in detail
-    assert "Main / a · 历史绑定：原绑定 r0，当前图 r1，审核后 r0；保留原绑定" in detail
+    assert "Main / a · 历史绑定：原绑定 r0，当前图 r1，图更正后 r0；保留原绑定" in detail
     assert "SI / b · 未受影响" in detail

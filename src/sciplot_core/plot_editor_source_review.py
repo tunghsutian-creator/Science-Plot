@@ -314,8 +314,15 @@ def _page_impact_details(impact: list[dict[str, Any]], plot_id: str) -> list[str
         if not any(token and token["plot_id"] == plot_id for token in tokens) and page["status"] != "unaffected":
             continue
         before, current, prospective = map(revision, tokens)
+        action = page["action"]
+        changed = page.get("changed", {})
+        delta = "，".join(f"{label}{'改变' if changed[field] else '不变'}"
+                         for field, label in (("scientific", "测量/科学"), ("presentation", "样式/呈现"))
+                         if changed.get(field) is not None)
+        detail = (f"原绑定 {before}；{actions[action]}。" if action == "unchanged" else
+                  f"原绑定 {before}，当前图 {current}，图更正后 {prospective}；{actions[action]}。")
         lines.append(f"版面 {page['page_name']} / {page['panel_id']} · {states[page['status']]}："
-                     f"原绑定 {before}，当前图 {current}，审核后 {prospective}；{actions[page['action']]}。")
+                     + detail + (f" {delta}。" if delta else ""))
     return lines
 
 
