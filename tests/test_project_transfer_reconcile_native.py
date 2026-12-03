@@ -1,6 +1,7 @@
 """Real two-laboratory correction with local manuscript preservation."""
 import csv
 import json
+from statistics import mean, stdev
 from pathlib import Path
 from time import monotonic
 
@@ -212,9 +213,16 @@ def test_real_reconciliation_advances_two_editable_branches_without_stealing_his
     assert "Manuscript-local elapsed time (s)" in main_scene[1] and "Donor lab elapsed time" not in main_scene[1]
     assert "Manuscript-local strength (MPa)" in si_scene[1]
     assert {row["source_sha256"] for row in main_rows if row["panel_id"]=="from-a"}=={f["corrected_a_sha"]}
+    updated_a=[row for row in main_rows if row["panel_id"]=="from-a" and row["row_0"]=="3"]
+    assert {(row["quantity"],row["raw_value"],row["raw_unit"]) for row in updated_a}=={("x","0.0","s"),("y","24.0","N")}
     included=[row for row in si_rows if row["panel_id"]=="from-b" and row["record"] in {"replicate","excluded"}]
     assert len(included)==samples*2*f["repeats"] and {row["source_sha256"] for row in included}=={f["corrected_b_sha"]}
     assert {(row["row_0"],row["raw_value"]) for row in included if row["row_0"] in {"1","2"}}=={("1","0.15"),("2","0.6")}
+    measured=[.15,.60,*[value*.5 for value in range(3,f["repeats"])]]
+    statistics={item["record"]:float(item["statistic_value"]) for item in si_rows if
+                item["panel_id"]=="from-b" and item["sample"]=="01" and item["condition"]=="Dry"
+                and item["record"] in {"n","mean","sample_sd"}}
+    assert statistics==pytest.approx({"n":len(measured),"mean":mean(measured),"sample_sd":stdev(measured)})
     assert "OMIT PRIVATE" not in Path(si_native["source_data"]).read_text()
     assert all(row["plot_revision"]==str(latest_b["revision"]) for row in included)
 
@@ -227,6 +235,7 @@ def test_real_reconciliation_advances_two_editable_branches_without_stealing_his
     f["compose"](recv,"main",[{"op":"rebind_figure","id":"from-a",
           "expected_plot_revision":followup["revision"]}],rev=main["revision"])
     current_main=f["page"](recv,"main")
+    main_followup=f["page_export"](recv,current_main,tmp_path/"After local follow-up Main")
     formats=["pdf","tiff_300","source_data"]
     pages=[("current",current_main,"Current_Main"),("current",si,"Current_SI"),("exact",f["prior_main"],"Historical_Main")]
     items=[{"kind":"page","policy":policy,"expected_page":token,"label":label,"formats":formats}
@@ -249,7 +258,7 @@ def test_real_reconciliation_advances_two_editable_branches_without_stealing_his
     def deliver(label,ext):
         member,=(path for path in files if label.lower() in path.name.lower() and path.suffix==ext)
         return member
-    for expected_layout,label in ((f["old_main_file"],"Historical_Main"),(si_native,"Current_SI")):
+    for expected_layout,label in ((f["old_main_file"],"Historical_Main"),(si_native,"Current_SI"),(main_followup,"Current_Main")):
         assert _page_geometry(deliver(label,".pdf"))==_page_geometry(expected_layout["pdf"])
         with Image.open(deliver(label,".tiff")) as img, Image.open(expected_layout["tiff"]) as control:
             assert img.info["dpi"]==control.info["dpi"]==(300.,300.) and img.tobytes()==control.tobytes()
