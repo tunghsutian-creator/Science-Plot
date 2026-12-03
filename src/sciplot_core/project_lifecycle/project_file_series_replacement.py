@@ -162,6 +162,17 @@ def replacement_change(request: dict[str, Any], document: dict[str, Any], root: 
     change = same_layout_source_change(document, source, list(columns.values()), facts, snapshot,
                                       matches, literal=literal, read_path=read_path,
                                       keep_locator="archived_source" in request, observe=observe)
+    contexts = [item for item in change["value"]["unit_context_bindings"]
+                if item["table_selection"] == selection and item["source_sha256"] == evidence["source"]["sha256"]]
+    for role, column in evidence["roles"].items():
+        coordinates = [item["coordinates"].get(role, {}) for item in contexts]
+        relations = [item["unit_relation"] for item in coordinates if item.get("column_index") == column["column_index"]
+                     and item.get("header") == column["header"] and item.get("observed_unit") == column["observed_unit"]
+                     and "unit_relation" in item]
+        if relations and all(relation == relations[0] for relation in relations):
+            column["unit_relation"] = relations[0]
+    if literal_conditions := [item["condition"] for item in contexts if item.get("condition")]:
+        evidence["condition"]["verified_instrument_contexts"] = literal_conditions
     return change, selection, evidence
 
 

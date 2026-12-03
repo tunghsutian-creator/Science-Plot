@@ -112,7 +112,7 @@ def _physical_changes(literal: Path, old: Path, old_sha: str, incoming: Path, ne
 
 
 
-def _workbook_selection_witnesses(usage, replacement, before_sha256):
+def _workbook_selection_witnesses(usage, replacement, before_sha256, changes):
     """Reuse proven physical regions, never match a same-named column across sheets."""
     rule = usage["rule_id"]
     sheets = {region["table_selection"]["sheet"] for region in usage["regions"]}
@@ -121,12 +121,23 @@ def _workbook_selection_witnesses(usage, replacement, before_sha256):
                                      expected_sha256=replacement.sha256)
     if snapshot is None:
         raise EngineError("project_file_shared_source_relayout", "The revised original has no exact selected table.")
+    contexts = [item for change in changes for item in change["value"].get("unit_context_bindings", [])]
     result = []
     for region in usage["regions"]:
         select = region["table_selection"]
         selected = select_table(snapshot, select, read_path=replacement.read_path)
         roles = {f'{row["role"]}:{row["column_index"]}': row["column_index"] for row in region["physical_ranges"]}
-        witness = selection_witness(selected, roles=roles)
+        candidates = [context for context in contexts if context["table_selection"] == select]
+        axes: dict[str, set[int]] = {}
+        for context in candidates:
+            for axis, coord in context["coordinates"].items():
+                if "column_index" in coord:
+                    axes.setdefault(axis, set()).add(coord["column_index"])
+        roles.update({axis: next(iter(indices)) for axis, indices in axes.items()
+                      if len(indices) == 1 and next(iter(indices)) in roles.values()})
+        witness = selection_witness(selected, roles=roles, contexts=candidates)
+        if literal_conditions := [context["condition"] for context in candidates if context.get("condition")]:
+            witness["condition"]["verified_instrument_contexts"] = literal_conditions
         result.append({**witness, "figure_id": usage["plot_id"], "rule_id": rule,
                        "before_source": {"source_id": region["source_id"], "sha256": before_sha256},
                        "physical_ranges": region["physical_ranges"], "protected_rows": region["protected_rows"]})
@@ -202,7 +213,7 @@ def _workbook_patches(matched, pages, literal, old, replacement, key):
                  "idempotency_key": key, "intent_class": "scientific", "changes": changes}
         patches.append((owner, before, patch, {**usage, "changed_columns": list(columns.values()),
                                              "selection_witnesses": _workbook_selection_witnesses(
-                                                 usage, replacement, before_sha256)}))
+                                                 usage, replacement, before_sha256, changes)}))
     if not patches:
         raise EngineError("project_file_shared_source_unchanged", "There are no changed values in the selected figures.")
     changed = {patch["plot_id"] for _, _, patch, _ in patches}
