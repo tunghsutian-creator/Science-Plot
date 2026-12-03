@@ -159,7 +159,7 @@ def _check_source_overlap(document, root, out):
     return sources
 
 
-def _portfolio_selection(session, request, root):
+def _portfolio_selection(session, request, root, *, native_evidence=False):
     from sciplot_core.panel_assembly.archive import hold_selected_page
     from sciplot_core.panel_assembly.archive_selection import PageFigureReader
 
@@ -184,7 +184,9 @@ def _portfolio_selection(session, request, root):
             observed = reader.selected_figure(token, policy=item["policy"])
             head = reader._head(token.plot_id)
             assert head is not None
-            historical = observed if item["policy"] == "exact" and observed is not head else None
+            # Waiting for a legacy document export isn't part of a portfolio review.
+            # Select the saved figure's exact retained IR even when it is currently the head.
+            historical = reader.selected_figure(token, policy="exact") if native_evidence else None
             sources = _check_source_overlap(observed.envelope["document"], root, out)
             result.append(((session, head.owner, head.envelope["document"]), historical,
                            {**common, "revision_token": token.to_payload(), "source_versions": sources}))
@@ -296,7 +298,7 @@ def _review_portfolio(root, state, checkpoint):
     if state["status"] in {"needs_review", "cancelled", "complete"} or out.exists() or out.is_symlink():
         return inspect_portfolio(root, state)
     with project_file_read_session(archive) as session:
-        selected = _portfolio_selection(session, request, root)
+        selected = _portfolio_selection(session, request, root, native_evidence=True)
         out.parent.mkdir(parents=True, exist_ok=True)
         working = Path(mkdtemp(prefix=".sciplot-paper-review-", dir=out.parent))
         candidate = working / "delivery"
