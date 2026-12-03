@@ -242,10 +242,8 @@ def project_file_summary(path: Path, figure_id: str | None,
     try:
         with project_file_read_session(path, logical=True) as session, session.store._validation_window():
             entries = saved_project_file_entries(session, logical=True)
-            if not entries and figure_id is None and (description is None or description["scope"] == "summary"):
-                candidate = prepared_archive_handoff(session)
-                if candidate is not None:
-                    return candidate
+            if not entries and figure_id is None and (description is None or description["scope"] == "summary") and (candidate := prepared_archive_handoff(session)) is not None:
+                return candidate
             report = description is not None and description["scope"] == RELAXATION_SCOPE
             if report and description is not None:
                 if description["expected_project_id"] != session.project_id:
