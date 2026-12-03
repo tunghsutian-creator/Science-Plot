@@ -734,6 +734,35 @@ pages still use the previous revisions. Use the same review ID to look up a
 saved result, even after moving the archive. A new run in the legacy standalone
 batch command still writes its own new project instead.
 
+### Review current and previously submitted paper views together
+
+Use the existing paper task with `version: 1`, `mode: "review"`, a title, the
+absolute `project_file`, its `expected_project_id`, a new `out` directory
+and an ordered list of `items`. An item has a unique ASCII `label`, a
+`policy` of `"current"` or `"exact"`, and `formats` containing `"pdf"`
+plus optional `"tiff_300"` and `"source_data"`.
+
+- Page: `kind: "page"`, with the full `page_token` in `expected_page` from
+  `compose archive-inspect` or the archive page catalogue. Keep the token
+  from the submitted Main/SI for later exact delivery. It names the original
+  saved layout, not the current layout with older figure pins.
+- Exhibit: `kind: "figure"`, with its `plot_id` and full `expected_revision`
+  token. Two different revisions of the same plot can have different labels
+  in this review.
+
+`task paper start --request REQUEST.json --paper-dir PAPER_STATE` prepares
+sealed review PDFs without creating the final output directory. Check each PDF,
+its layout/version label, and the selected Source Data. External artwork
+appears by its asset identity and has no original measurements to export.
+A client can open the same proof in the native page workbench or in Daily.
+Only after review, run `task paper approve PAPER_STATE --review-id REVIEW_ID`
+(or the corresponding Daily tool). Pass `--project-file` if the archive was
+moved. The exact reviewed files appear in one new folder, and nothing is
+re-exported on approval. A changed current selection requires a new review;
+a retained exact one can still be delivered. `task paper inspect PAPER_STATE`
+distinguishes a still-uninstalled review from a completed exact delivery,
+including after a lost approval reply. Do not reuse an occupied output folder.
+
 ### Reuse a reviewed measurement style across selected saved figures
 
 Use the saved donor's exact revision and captured recipe fingerprint. The target
