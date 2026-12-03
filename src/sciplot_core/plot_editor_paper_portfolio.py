@@ -115,12 +115,11 @@ def _item_identity(item: dict[str, Any]) -> tuple[str, int]:
 def _panel_scope_text(item: dict[str, Any]) -> str:
     """Describe only the physical frame and crop witnessed by the publisher."""
     occurrence = item["panel_occurrence"]
-    placed = item["panels"][0]
     x, y, width, height = occurrence["page_cell_mm"]
     dimensions = f"原版面位置 ({x:g}, {y:g}) mm；导出画框 {width:g} × {height:g} mm"
-    _, _, content_width, content_height = placed["content_mm"]
+    _, _, content_width, content_height = occurrence["page_content_mm"]
     content = f"内容尺寸 {content_width:g} × {content_height:g} mm"
-    crop = placed["evidence"].get("crop")
+    crop = occurrence["crop"]
     if crop is not None:
         content += f"；沿用原裁切 {crop}"
     return (f"\n{dimensions}；{content}。本项不包含相邻面板。"
@@ -151,8 +150,11 @@ def _require_exact_portfolio(receipts: list[dict[str, Any]], selection: list[dic
         fields = ("label", "kind", "policy", "formats", "history_role", "expected_page", "expected_revision", "panel_id")
         if any(actual.get(field) != chosen.get(field) for field in fields):
             raise ValueError("实际审核的图序、标识或版本策略与所选不一致，未交付。")
-        if actual["kind"] == "panel" and actual["panel_occurrence"]["panel_id"] != chosen["panel_id"]:
-            raise ValueError("实际原生证明的面板与所选不一致，未交付。")
+        if actual["kind"] == "panel":
+            occurrence = actual["panel_occurrence"]
+            if any(occurrence[field] != chosen[key] for field, key in (
+                    ("panel_id", "panel_id"), ("page_token", "expected_page"))):
+                raise ValueError("实际原生证明的版面或面板与所选不一致，未交付。")
         origin = actual.get("artifact_origin", {})
         if reuse := chosen.get("reuse_from"):
             if reuse_issue is None or origin != {"kind": "prior_issue", "review_id": reuse_issue["review_id"], **reuse}:
