@@ -3,10 +3,11 @@
 from collections.abc import Iterator
 from importlib import import_module
 from itertools import chain
+from math import isclose
 from typing import Any
 from weakref import ref
 
-from sciplot_core.plot_backends.figure_marks import coordinates, fraction
+from sciplot_core.plot_backends.figure_marks import coordinates, fraction, mark_path, physical_marker_occurrence
 from sciplot_core.plot_backends.figure_plan import drawing_plan
 from sciplot_core.plot_grammar.mark_geometry import (
     Geometry, Point, mark_data_geometry, polygon_appearance, visible_mark,
@@ -30,6 +31,32 @@ def native_publication_qa(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
     original = utils.Renderer
     live_renderers: list[Any] = []
     dpi = 150
+    physical = {}
+    for view in ir["views"]:
+        selected = [(layer, mark) for layer in view["layers"] for mark in layer["marks"]
+                    if layer.get("visible", True) and mark["style"].get("marker_density") == "physical"
+                    and visible_mark("point", mark["style"])]
+        if not selected:
+            continue
+        selection = physical_marker_occurrence(ir, view)
+        for layer, mark in selected:
+            path = mark_path(view["id"], layer["id"], mark["id"])
+            physical[path] = (view["id"], [(glyph.x_mm, glyph.y_mm) for glyph in selection.glyphs
+                                            if glyph.representative.mark_id == mark["id"]])
+    painted: dict[str, list[tuple[float, float]]] = {}
+    original_markers = utils.plotMarkers
+
+    def observed_markers(painter, xs, ys, *args, **kwargs):
+        result = original_markers(painter, xs, ys, *args, **kwargs)
+        widget = getattr(painter, "widget", None)
+        path = widget.path if widget is not None else ""
+        if path in physical:
+            clip = kwargs.get("clip")
+            factor = 25.4 / dpi
+            painted.setdefault(path, []).extend(
+                (float(x) * factor, float(y) * factor) for x, y in zip(xs, ys, strict=True)
+                if clip is None or (clip.left() <= x <= clip.right() and clip.top() <= y <= clip.bottom()))
+        return result
 
     def factory(*args: Any, **kwargs: Any) -> Any:
         renderer = original(*args, **kwargs)
@@ -64,14 +91,25 @@ def native_publication_qa(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
 
     try:
         utils.Renderer = factory
+        if physical:
+            utils.plotMarkers = observed_markers
         helper = import_module("veusz.document").PaintHelper(loaded, loaded.pageSize(0, dpi=(dpi, dpi), integer=False), dpi=(dpi, dpi))
         loaded.paintTo(helper, 0)
     finally:
         utils.Renderer = original
+        if physical:
+            utils.plotMarkers = original_markers
         live_renderers.clear()
     expected_ids = sorted({node["semantic_id"] for node in nodes if node["type"] in {"label", "axis", "key", "colorbar"} and "semantic_id" in node})
     scales = {scale["id"]: scale for scale in ir["scales"]}
     points = []
+    for path, (view_id, wanted) in physical.items():
+        actual = painted.get(path, [])
+        if len(actual) != len(wanted) or any(
+                not isclose(a, b, abs_tol=.12) for observed, predicted in zip(sorted(actual), sorted(wanted), strict=True)
+                for a, b in zip(observed, predicted, strict=True)):
+            raise ValueError("The native painter's physical marker centers do not match the approved occurrence.")
+        points.extend({"view_id": view_id, "x_mm": x, "y_mm": y} for x, y in actual)
     panels = {panel["view_id"]: panel for panel in ir["layout"].get("panels", ())}
     drawn_marks: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {}
     current = ir.get("rendering_contract", {}).get("contract_id") == CURRENT_HOUSE_CONTRACT_ID
@@ -89,6 +127,8 @@ def native_publication_qa(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
                     style = mark["style"]
                     if not visible_mark(kind, style):
                         continue
+                    if kind == "point" and style.get("marker_density") == "physical":
+                        continue  # already checked on the actual painter
                     if kind == "point":
                         points.extend(_native_marker_centers(ir, view["id"], layer, scales, panel["plot_mm"],
                                                             style["marker_thin_factor"]))

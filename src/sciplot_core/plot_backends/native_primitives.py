@@ -39,6 +39,20 @@ def native_datasets(ir: dict[str, Any]) -> dict[str, list[float]]:
         for channel in ("x", "y"):
             result[display_dataset_name(identifier, channel)] = [float("nan") if value is None else float(value)
                                                                for value in display["curve"][channel]]
+    if any(mark["style"].get("marker_density") == "physical" for view in ir.get("views", ())
+           for layer in view["layers"] for mark in layer["marks"]):
+        from sciplot_core.plot_backends.figure_marks import coordinates, physical_marker_occurrence
+
+        for view in ir["views"]:
+            selection = physical_marker_occurrence(ir, view)
+            for layer in view["layers"]:
+                for mark in layer["marks"]:
+                    if mark["style"].get("marker_density") != "physical":
+                        continue
+                    indices = selection.indices(mark["id"])
+                    data = coordinates(ir, layer)
+                    for channel in ("x", "y"):
+                        result[display_dataset_name(mark["id"], channel)] = [float(data[channel][i]) for i in indices]
     return result
 
 
