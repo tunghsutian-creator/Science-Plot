@@ -3,6 +3,7 @@ from typing import Any
 
 from sciplot_core.plot_document.errors import fail
 from sciplot_core.plot_layout import resolve_guides
+from sciplot_core.plot_layout.decorations import guide_metrics
 from sciplot_core.rendering_contract import contract_value
 from sciplot_core.style_values import marker_transparency
 
@@ -79,8 +80,14 @@ def resolve_house_legends(spec: dict[str, Any], guides: list[dict[str, Any]], da
                 else:
                     pairs = [point for mark in layer_geometry(layer, datasets) for point in mark.points]
                 curves.append((entry["label"], pairs))
-            placement, anchor = _placement(curves, options, resolver, paths=paths)
-            guide["position_fraction"] = anchor
+            native_frame = None
+            if current and guide.get("text_layout") == "legend-metric-flow":
+                _, _, width, height = next(panel["plot_mm"] for panel in layout["panels"]
+                                           if panel["view_id"] == guide["view_id"])
+                native_frame = guide, width, height
+            placement, anchor = _placement(curves, options, resolver, paths=paths, native_frame=native_frame)
+            if anchor is not None:
+                guide["position_fraction"] = anchor
             guide["location"] = {"upper_right": "top-right", "upper_left": "top-left",
                                  "lower_right": "bottom-right", "lower_left": "bottom-left"}[placement["position"]]
 
@@ -126,7 +133,9 @@ def _legend_paths(entry: dict[str, Any], geometry: list[Geometry]) -> list[tuple
 
 
 def _placement(curves: list[tuple[str, list[Point]]], options: dict[str, Any],
-               resolver: StyleResolver, *, paths: list[tuple[Point, ...]] | None) -> tuple[dict[str, Any], list[float]]:
+               resolver: StyleResolver, *, paths: list[tuple[Point, ...]] | None,
+               native_frame: tuple[dict[str, Any], float, float] | None = None
+               ) -> tuple[dict[str, Any], list[float] | None]:
     if resolver.current:
         from sciplot_core.rendering_contract.current_inside_best import (
             anchor_fraction, inside_best_geometry, score_inside_best,
@@ -141,15 +150,34 @@ def _placement(curves: list[tuple[str, list[Point]]], options: dict[str, Any],
             frame_visible=bool(contract_value("legend.frame_visible", binding)), paths=paths)
         if geometry is not None:
             samples, footprint = geometry
-            placement = score_inside_best(samples, footprint,
-                edge_padding_mm=float(contract_value("legend.edge_padding_mm", binding)),
-                clearance_mm=float(contract_value("legend.curve_clearance_mm", binding)))
+            padding = float(contract_value("legend.edge_padding_mm", binding))
+            clearance = float(contract_value("legend.curve_clearance_mm", binding))
+            placement = score_inside_best(samples, footprint, edge_padding_mm=padding, clearance_mm=clearance)
+            anchor = anchor_fraction(placement)
+            if native_frame is not None:
+                guide, width, height = native_frame
+                # The legacy scorer guesses a column count. For a genuinely
+                # overflowing authored key, score its actual row packing in the
+                # resolved graph, and let Veusz anchor its measured glyphs.
+                # Leave existing valid fractions and explicit corners alone.
+                if footprint["columns"] != guide["columns"]:
+                    body_width, body_height, inset = guide_metrics(guide)
+                    if ((1 - anchor[0]) * width < body_width or (1 - anchor[1]) * height < body_height):
+                        columns = guide["columns"]
+                        placement = score_inside_best(samples, {
+                            **footprint, "columns": columns,
+                            "rows": (len(guide["entries"]) + columns - 1) // columns,
+                            "box_width_mm": body_width, "box_height_mm": body_height,
+                            "graph_width_mm": width, "graph_height_mm": height,
+                            "font_height_mm": inset,
+                        }, edge_padding_mm=padding, clearance_mm=clearance)
+                        anchor = None
             resolver.trace["rendering:inside_best_binding"] = {
                 "algorithm_id": contract_value("legend.inside_best_algorithm", binding),
                 "rendering_contract": binding,
                 **({"geometry_policy": "display_paths_v1"} if paths is not None else {}),
             }
-            return placement, anchor_fraction(placement)
+            return placement, anchor
         if "rendering:legacy_legend_binding" not in resolver.trace:
             from sciplot_core.rendering_contract import contract_binding
 
