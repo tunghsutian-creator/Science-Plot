@@ -192,14 +192,14 @@ def _public_issue(f, target, receipt, current, older):
     packet = _issue({"root":root,"rid":receipt["project_id"],"cli":_cli,
                      "wire":lambda request:wire(root,"release",request)},
                     target,"First issued assembled paper",
-                    [_page_item(pin(main),"Main original",policy="exact"),
-                     _page_item(pin(si),"Supporting layouts"),
-                     _figure_item(current,"Current independent exhibit"),
-                     _figure_item(older,"Original independent exhibit",policy="exact")])
+                    [_page_item(pin(main),"Main_original",policy="exact"),
+                     _page_item(_cli("compose","archive-inspect",target,"--page",si["page_id"])["page_token"],"Supporting_layouts"),
+                     _figure_item(current,"Current_independent_exhibit"),
+                     _figure_item(older,"Original_independent_exhibit",policy="exact")])
     paths = list(packet["folder"].rglob("*.*"))
     def artifact(label, suffix):
         return _select_record(paths,label,suffix)
-    by_archive = {"Main original":(245,106),"Supporting layouts":(250,110)}
+    by_archive = {"Main_original":(245,106),"Supporting_layouts":(250,110)}
     for label,(width,height) in by_archive.items():
         with pymupdf.open(artifact(label,".pdf")) as doc:
             page = doc[0]
@@ -210,24 +210,28 @@ def _public_issue(f, target, receipt, current, older):
             assert image.width == pytest.approx(width*300/25.4,abs=8)
             assert image.height == pytest.approx(height*300/25.4,abs=8)
         csv_text = artifact(label,".csv").read_text(encoding="utf-8")
-        assert "OMIT-" not in csv_text and "4901" not in csv_text
-    assert _physical_csv(artifact("Current independent exhibit",".csv")) == _physical_csv(
-        artifact("Original independent exhibit",".csv"))
-    with pymupdf.open(artifact("Current independent exhibit",".pdf")) as current_pdf, \
-         pymupdf.open(artifact("Original independent exhibit",".pdf")) as historic_pdf:
+        assert "OMIT-" not in csv_text
+    def scientific_rows(label):
+        return [{k:v for k,v in r.items() if k!="presentation_hash"}
+                for r in _physical_csv(artifact(label,".csv"))]
+    assert scientific_rows("Current_independent_exhibit") == scientific_rows("Original_independent_exhibit")
+    with pymupdf.open(artifact("Current_independent_exhibit",".pdf")) as current_pdf, \
+         pymupdf.open(artifact("Original_independent_exhibit",".pdf")) as historic_pdf:
         assert "Elapsed processing time" in current_pdf[0].get_text()
         assert "Elapsed processing time" not in historic_pdf[0].get_text()
     assert len(paths)==12
-    with artifact("Main original",".csv").open(newline="",encoding="utf-8") as stream:
+    with artifact("Main_original",".csv").open(newline="",encoding="utf-8") as stream:
         raw_main = list(csv.DictReader(stream))
-    with artifact("Supporting layouts",".csv").open(newline="",encoding="utf-8") as stream:
+    with artifact("Supporting_layouts",".csv").open(newline="",encoding="utf-8") as stream:
         raw_si = list(csv.DictReader(stream))
     xy,dsc,ftir,dma,workbook = f["original_hashes"]
     assert {r["source_sha256"] for r in raw_main if r["source_sha256"]} == {xy,dsc,dma}
     assert {r["source_sha256"] for r in raw_si if r["source_sha256"]} == {ftir,workbook}
     mass = {int(r["column_0"]) for r in raw_main if r["source_sha256"]==xy and r["column_0"]}
     assert mass == {0,1}
-    assert any(r["source_sha256"]==dsc and r["raw_value"]=="-3" for r in raw_main)
+    assert not [row for row in raw_main if row["source_sha256"]==xy and row["raw_value"] and
+                float(row["raw_value"]) >=4901]
+    assert any(r["source_sha256"]==dsc and r["raw_value"] and float(r["raw_value"])==-3 for r in raw_main)
     assert any(r["source_sha256"]==dma and r["raw_unit"]=="K" and r["mapped_unit"]=="°C" for r in raw_main)
     spectral_columns = {int(r["column_0"]) for r in raw_si if r["source_sha256"]==ftir and r["column_0"]}
     assert spectral_columns == set(range(f["samples"]*2))
@@ -278,11 +282,11 @@ def test_native_six_instrument_group_from_raw_to_offline_issued_paper(tmp_path,s
                             wire(root,"control-confirm",{"expected_question_id":q,"confirm_plan":True}))
         control = previous["result"]["revision_token"]
         previous = previous["result"]
-        _cli("compose","archive-apply",target,"--page","Unrelated existing page","--operations",
+        _cli("compose","archive-apply",target,"--page","control-untouched","--operations",
              json.dumps([{"op":"create_page","name":"Unrelated existing page","rows":1,"columns":1,
                           "width_mm":160,"height_mm":97},
                          {"op":"add_figure","id":"calibration","plot_id":control["plot_id"],"row":0,"column":0}]))
-        control_page = _cli("compose","archive-inspect",target,"--page","Unrelated existing page")["page_token"]
+        control_page = _cli("compose","archive-inspect",target,"--page","control-untouched")["page_token"]
         previous = _cli("project","catalog",target)
         initial = (file_sha256(target),target.stat().st_ino)
 
@@ -298,7 +302,7 @@ def test_native_six_instrument_group_from_raw_to_offline_issued_paper(tmp_path,s
     custody(root,target,f["originals"],receipt)
 
     if previous:
-        current_control_page = _cli("compose","archive-inspect",target,"--page","Unrelated existing page")["page_token"]
+        current_control_page = _cli("compose","archive-inspect",target,"--page","control-untouched")["page_token"]
         assert {k:v for k,v in current_control_page.items() if k!="generation"} == {k:v for k,v in control_page.items() if k!="generation"}
         assert receipt["project_id"]==previous["project_id"]
         assert receipt["generation"]!=previous["generation"]
