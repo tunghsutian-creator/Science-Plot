@@ -249,7 +249,8 @@ def project_file_summary(path: Path, figure_id: str | None,
         locator = description["mark_locator"]
         return mark_evidence(path, expected_project_id=locator["project_id"],
                              expected_revision=locator["revision_token"],
-                             policy=locator["policy"], reference=locator["reference"])
+                             policy=locator["policy"], reference=locator["reference"],
+                             **({"panel": locator["panel"]} if "panel" in locator else {}))
     try:
         with project_file_read_session(path, logical=True) as session, session.store._validation_window():
             entries = saved_project_file_entries(session, logical=True)

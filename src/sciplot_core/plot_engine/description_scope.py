@@ -41,12 +41,20 @@ def scalar_cell_window(value: Any) -> tuple[int, int, int, int]:
     return row_start, row_end, column_start, column_end
 
 
+def _mark_panel_schema() -> dict[str, Any]:
+    from sciplot_core.plot_document.schema import IDENTIFIER, closed
+    from sciplot_core.project_lifecycle.project_file_page_pins import saved_page_token_schema
+
+    return closed({"expected_page": saved_page_token_schema(), "panel_id": IDENTIFIER})
+
+
 def mark_locator_schema() -> dict[str, Any]:
     from sciplot_core.plot_document.schema import IDENTIFIER, closed, project_file_revision_schema
     from sciplot_core.project_lifecycle.project_file_mark_evidence import mark_reference_schema
 
-    return closed({"project_id": IDENTIFIER, "revision_token": project_file_revision_schema(),
-                   "policy": {"enum": ["current", "exact"]}, "reference": mark_reference_schema()})
+    required = {"project_id": IDENTIFIER, "revision_token": project_file_revision_schema(),
+                "policy": {"enum": ["current", "exact"]}, "reference": mark_reference_schema()}
+    return {**closed(required), "properties": {**required, "panel": _mark_panel_schema()}}
 
 
 def selector_issues(value: Any, *, path: str = "/description",
@@ -63,7 +71,8 @@ def selector_issues(value: Any, *, path: str = "/description",
             return [{"path": path, "constraint": "mark_evidence_requires_only_native_mark_locator"}]
         locator = value["mark_locator"]
         mark_path = path + "/mark_locator"
-        if (not isinstance(locator, dict) or set(locator) != {"project_id", "revision_token", "policy", "reference"}
+        keys = {"project_id", "revision_token", "policy", "reference"}
+        if (not isinstance(locator, dict) or not keys <= locator.keys() <= keys | {"panel"}
                 or not isinstance(locator["project_id"], str) or _IDENTIFIER.fullmatch(locator["project_id"]) is None
                 or locator["policy"] not in ("current", "exact") or not isinstance(locator["reference"], dict)):
             return [{"path": mark_path, "constraint": "exact_saved_mark_locator"}]
@@ -72,6 +81,12 @@ def selector_issues(value: Any, *, path: str = "/description",
                 raise ValueError("Expected Managed authority.")
         except (AttributeError, KeyError, TypeError, ValueError):
             return [{"path": mark_path + "/revision_token", "constraint": "exact_managed_revision_token"}]
+        if "panel" in locator:
+            from jsonschema import Draft202012Validator
+
+            if (not Draft202012Validator(_mark_panel_schema()).is_valid(locator["panel"])
+                    or locator["panel"]["expected_page"]["project_id"] != locator["project_id"]):
+                return [{"path": mark_path + "/panel", "constraint": "exact_page_and_panel_of_selected_project"}]
         return []
     required = {"scope"} if scope == "summary" else {"scope", "target"}
     if scope == "edit":

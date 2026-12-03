@@ -11,11 +11,15 @@ from sciplot_core.project_store.errors import ProjectStoreError
 from .errors import EngineError
 
 
-def page_rebinds_schema():
-    expected = closed({"project_id": IDENTIFIER, "page_id": PAGE_ID,
+def saved_page_token_schema():
+    return closed({"project_id": IDENTIFIER, "page_id": PAGE_ID,
                        "generation": {"type": "string", "minLength": 1},
                        "revision": {"type": "integer", "minimum": 0},
                        "member_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}})
+
+
+def page_rebinds_schema():
+    expected = saved_page_token_schema()
     panel = closed({"panel_id": IDENTIFIER, "recipient_plot_id": IDENTIFIER})
     return {"type": "array", "maxItems": 16, "items": closed(
         {"expected_page": expected, "panels": {"type": "array", "minItems": 1, "maxItems": 64, "items": panel}})}

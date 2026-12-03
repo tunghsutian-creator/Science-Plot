@@ -406,8 +406,9 @@ sciplot plot open STUDY.sciplot --scope mark_evidence --mark-locator MARK.json -
 For Daily `sciplot_project_open`, pass the same archive as `target` and
 `description: {"scope":"mark_evidence","mark_locator":LOCATOR}`. Do not
 supply a new figure alias, display coordinates, or substitute the latest
-revision. This locator names the displayed saved figure and mark. If
-its current scope became stale, reselect the
+revision. The locator names the displayed saved figure and mark. When
+copied from a placed native panel, keep its exact page token and panel ID.
+If its current scope became stale, reselect the
 native mark on the current view; a retained historical mark is read only
 under the exact history recorded by its locator.
 
