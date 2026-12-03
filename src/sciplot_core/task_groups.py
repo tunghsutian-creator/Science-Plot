@@ -19,13 +19,14 @@ from sciplot_core.task_group_review import group_overview
 
 def group_review_schema() -> dict[str, Any]:
     from sciplot_core.plot_document.schema import closed
+    from sciplot_core.task_group_contract import group_layout_revision_schema
 
     review_id = {"type": "string", "pattern": "^[a-f0-9]{64}$"}
     approve = closed({"action": {"const": "approve"}, "review_id": review_id,
                       "recipient": {"type": "string", "pattern": r"^/.*\.sciplot$"}},
                      ["action", "review_id"])
     cancel = closed({"action": {"const": "cancel"}, "review_id": review_id}, ["action", "review_id"])
-    return {"oneOf": [approve, cancel]}
+    return {"oneOf": [approve, cancel, group_layout_revision_schema()]}
 
 
 def _decide_archive_review(root: Path, decision: dict[str, Any]) -> dict[str, Any]:
@@ -254,10 +255,12 @@ def resume_group(group: Path, responses: list[dict[str, Any]] | None = None, *,
     with external_project_session(root):
         state = load_group(root)
         if "archive_review" in state["request"]:
-            from sciplot_core.task_archive_group import resume_reviewed_intake
+            from sciplot_core.task_archive_group import resume_reviewed_intake, revise_reviewed_intake_layout
 
             if review is None:
                 return resume_reviewed_intake(root, state, responses)
+            if review["action"] == "revise_layout":
+                return revise_reviewed_intake_layout(root, state, review)
             return _decide_archive_review(root, review)
         if review is not None:
             raise TaskControlError("invalid_group_response", "This experiment group has no combined archive review.")

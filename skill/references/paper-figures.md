@@ -263,7 +263,11 @@ When the result is `needs_input`, answer its exact
 `next_step.responses_template` through `sciplot_group_resume`. A source
 selection is not approval to save. When the result becomes `needs_review`,
 inspect the physical source disclosure and the native PDF proofs for each
-figure and named page. You can view the same proofs in the Qt pane:
+figure and named page. If a panel is too small to retain its native labels,
+use the offered exact layout ID and a `revise_layout` review decision to
+submit explicit replacement pages without changing the selected science.
+The newly rendered review still needs its own approval. You can view the
+same proofs in the Qt pane:
 
 ```sh
 sciplot task group inspect "/workspace/intake-receipt" --review-ui

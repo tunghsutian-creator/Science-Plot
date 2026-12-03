@@ -28,6 +28,12 @@ def test_intake_review_handoff(tmp_path, samples):
     root = fixture["root"]
     archive, group = root / "Reviewed intake.sciplot", root / "Intake receipt"
     request = intake_request(fixture, archive)
+    wide_pages = request["archive_review"]["pages"]
+    if samples == 8:
+        compact = {**wide_pages[1], "rows": 1, "height_mm": 110, "panels": [
+            {"item_id": member, "row": 0, "column": i} for i, member in enumerate(("spectrum", "strength", "field"))
+        ]}
+        request["archive_review"]["pages"] = [wide_pages[0], compact]
     started = monotonic()
     seen, errors = [], []
     original_hashes = [sha256(path.read_bytes()).hexdigest() for path in fixture["originals"]]
@@ -45,7 +51,16 @@ def test_intake_review_handoff(tmp_path, samples):
             pending = await _call(client, "sciplot_group_start", {"request": request, "group_dir": str(group)})
             assert pending["status"] == "needs_input" and not archive.exists()
             answers = _responses(fixture, pending)
-            proof = await _call(client, "sciplot_group_resume", {"group": str(group), "responses": answers})
+            response = await client.call_tool("sciplot_group_resume", {"group": str(group), "responses": answers})
+            proof = response.structured_content
+            if samples == 8:
+                assert response.is_error and proof["blocker"]["reason_code"] == "figure_display_stack_label_layout"
+                assert proof["status"] == "blocked" and not archive.exists()
+                assert proof["blocker"]["issues"][0]["panel_id"] == "spectrum"
+                revision = {**proof["next_step"]["review_template"], "pages": wide_pages}
+                proof = await _call(client, "sciplot_group_resume", {"group": str(group), "review": revision})
+            else:
+                assert not response.is_error, response.content
             assert proof["status"] == "needs_review" and not archive.exists()
             return proof["review_id"]
 
