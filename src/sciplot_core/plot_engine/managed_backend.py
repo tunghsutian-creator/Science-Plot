@@ -78,7 +78,7 @@ def native_build_record(ir_hash: str, evidence: dict[str, Any], compile_id: str)
 class _FreshNativeReview(dict[str, Any]):
     """A just-audited native byte seal that is not restored by journal JSON."""
     document_sha256: str | None = None
-    selected_ir: tuple[dict[str, Any], str | None] | None = None
+    selected_ir: dict[str, Any] | None = None
 
 
 class ManagedBackend:
@@ -310,7 +310,7 @@ class ManagedBackend:
         verify_document_content(Path(prepared.binding["root"]), canonical)
         require_inputs(canonical)
         review = _FreshNativeReview(adopt(prepared.binding, prepared.ir, output, selected))
-        review.selected_ir = prepared.ir, existing_file_sha256(Path(prepared.binding["ir_path"]))
+        review.selected_ir = prepared.ir
         return review
 
     def apply(self, binding: dict[str, Any], review: dict[str, Any]) -> dict[str, Any]:
@@ -337,9 +337,9 @@ class ManagedBackend:
             else:
                 # Only an in-process exact adoption can supply this witness.
                 # A restarted journal still reconstructs from canonical state.
-                ir, ir_sha256 = retained
+                ir = retained
                 verify_document_content(Path(candidate["root"]), canonical)
-                if not ir_sha256 or existing_file_sha256(Path(candidate["ir_path"])) != ir_sha256:
+                if read(Path(candidate["ir_path"])) != ir:
                     raise EngineError("comparison_candidate_changed", "The adopted candidate PlotIR changed before its native reopen audit.")
             if (existing_file_sha256(native) != review["_selected_native_sha256"]
                     or compiler_identity() != review["compiler_identity"] or ir["ir_hash"] != candidate["ir_hash"]):
