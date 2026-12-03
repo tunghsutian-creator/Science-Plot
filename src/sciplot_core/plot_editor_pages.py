@@ -384,7 +384,7 @@ class PaperPages(QtWidgets.QDialog):
             except EngineError as exc:
                 details = "、".join(f"{label}：{exc.repair[key]}" for key, label in (
                     ("recipient_plot_id", "本地原图"), ("base_transfer_key", "初始转移记录"),
-                    ("page_id", "版面"), ("panel_id", "面板"),
+                    ("plot_id", "原图"), ("page_id", "版面"), ("panel_id", "面板"),
                 ) if key in exc.repair)
                 self.status.setText(f"未保存：{exc}" + (f"\n{details}" if details else ""))
             except (OSError, ValueError, RuntimeError, SubprocessError) as exc:
