@@ -1,10 +1,8 @@
 """Prepare explicitly reconciled figures and their selected local page pins."""
-from copy import deepcopy
 from dataclasses import replace
-from hashlib import sha256
 
 from sciplot_core.panel_assembly.archive import hold_selected_page
-from sciplot_core.panel_assembly.archive_pages import decode_page, encode_page, page_member, page_members
+from sciplot_core.panel_assembly.archive_pages import page_members
 from sciplot_core.panel_assembly.archive_selection import PageFigureReader
 from sciplot_core.panel_assembly.document import archive_figure_binding
 from sciplot_core.plot_backends.figure_plan import capability_profile
@@ -13,6 +11,7 @@ from .attachment_index import INDEX, OWNER, encode, owner_marker, read_index, re
 from .contracts import RevisionToken
 from .errors import EngineError
 from .project_file_fork_members import prepare_donor_fork_members
+from .project_file_page_pins import prepare_page_rebind
 from .project_file_reconcile_members import prepare_advanced_member
 from .project_file_save_as import _originals_for_members
 
@@ -101,21 +100,10 @@ def lower_reconciliation(session, snapshot, request, selection):
 
     for row in selection.page_rebinds:
         old = row["expected_page"]
-        member = page_member(old["page_id"])
-        payload = session.store.observe_members((member,),generation=session.opened_generation,projection=False).members[member].data
-        name,document,_ = decode_page(payload,old["page_id"])
-        layout = deepcopy(document)
-        layout["revision"] += 1
-        bindings = {item["panel_id"]:targets[item["recipient_plot_id"]] for item in row["panels"]}
-        for panel in layout["panels"]:
-            if panel["id"] in bindings:
-                panel["source"]["binding"] = bindings[panel["id"]]
-        encoded = encode_page(old["page_id"],name,layout)
-        decode_page(encoded,old["page_id"])
+        member, encoded, name, token = prepare_page_rebind(session, row, targets)
         writes[member] = encoded
-        pages.append({"origin_project_id":session.project_id,"origin_page":old,"preview_label":f"{name} ({old['page_id']})",
-                      "page_token":{**old,"revision":layout["revision"],"member_sha256":sha256(encoded).hexdigest()}})
-        pages[-1]["page_token"].pop("generation")
+        pages.append({"origin_project_id": session.project_id, "origin_page": old,
+                      "preview_label": f"{name} ({old['page_id']})", "page_token": token})
     if writes:
         writes[INDEX] = encode(index)
     selected_plots = {row["revision_token"]["plot_id"] for row in figures}

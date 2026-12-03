@@ -12,6 +12,7 @@ from sciplot_core.plot_document.schema import IDENTIFIER, closed
 
 from .errors import EngineError
 from .project_file import ProjectFileSession
+from .project_file_page_pins import page_rebinds_schema
 from .project_file_correction_inputs import (
     ReplacementSource, _capture_host, correction_replacement_schema, correction_source_selector,
     normalized_correction_request, replacement_source, verify_replacement_source,
@@ -33,7 +34,7 @@ def checkpoint_schema() -> dict[str, Any]:
     required = ["kind", "source", "plot_id", "base_revision"]
     return closed({
         "mode": {"const": "review"}, "expected_project_id": IDENTIFIER, "expected_generation": name,
-        "idempotency_key": {**name, "maxLength": 128},
+        "idempotency_key": {**name, "maxLength": 128}, "page_rebinds": page_rebinds_schema(),
         "operations": {"type": "array", "minItems": 2, "maxItems": 32, "items": {"oneOf": [
             workbook,
             closed({**batch, **categorical, "kind": {"const": "scoped_retest"}, "replace_samples": choices},
@@ -47,7 +48,7 @@ def checkpoint_schema() -> dict[str, Any]:
                         "mapping": frequency_mapping}, [*required, "figure_id", "mapping"]),
             ]},
         ]}},
-    })
+    }, ["mode", "expected_project_id", "expected_generation", "idempotency_key", "operations"])
 
 
 def normalized_checkpoint_request(request: dict[str, Any]) -> dict[str, Any]:

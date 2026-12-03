@@ -29,6 +29,7 @@ from .patch_execution import execute_patch
 from .ports import ProjectRepository
 from .project_file import ProjectFileSaveUnconfirmed, ProjectFileSession
 from .project_file_sources import archived_source
+from .project_file_page_pins import page_rebinds_schema
 from .project_file_summary import project_file_figure
 from .repository_router import ComposedProjectRepository
 
@@ -52,7 +53,7 @@ def _single_series_schema(*, replace: bool) -> dict[str, Any]:
                                    "sha256": proof}),
         "mode": {"enum": ["plan", "apply"]},
         "sheet": string, "x_column": index, "y_column": index,
-        **({"replace_layer": string, "review_native": {"const": True},
+        **({"replace_layer": string, "review_native": {"const": True}, "page_rebinds": page_rebinds_schema(),
             "conditions": {"type": "object", "additionalProperties": {"type": ["string", "integer", "number"]}}} if replace else {"sample": string, "label": string, "block_id": string}),
         "plan_id": proof, "source_sha256": proof,
     }, ["plot_id", "base_revision", "expected_generation", "mode",
@@ -60,6 +61,8 @@ def _single_series_schema(*, replace: bool) -> dict[str, Any]:
     schema["oneOf"] = [{"required": ["source"]}, {"required": ["archived_source"]}]
     schema["allOf"] = [{"if": {"properties": {"mode": {"const": "apply"}}},
                         "then": {"required": ["plan_id", "source_sha256"], "not": {"required": ["review_native"]}}}]
+    if replace:
+        schema["dependentRequired"] = {"page_rebinds": ["review_native"]}
     return schema
 
 
