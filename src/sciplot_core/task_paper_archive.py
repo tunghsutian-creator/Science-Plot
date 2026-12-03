@@ -140,6 +140,8 @@ def _stage_figure(service, selection, item, out, project_id, stage, *, historica
         result.update(data_rows=handoff["data_rows"], pdf_sha256=handoff["pdf_sha256"])
     if "data_authority" in handoff:
         result["data_authority"] = handoff["data_authority"]
+    if handoff.get("physical_markers"):
+        result["physical_markers"] = handoff["physical_markers"]
     if "editable_vsz" in formats:
         result.update({key: handoff[key] for key in ("mode", "managed_project_included", "native_state_sha256")})
     return result
@@ -248,7 +250,10 @@ def _stage_fresh_portfolio(stage, selected, out, session):
                     expected = exported[f"{key}_sha256"]
                     native_snapshot.copy_sealed_file(Path(exported[key]), stage / name, expected)
                     files.append({"format": fmt, "path": str(out / name), "relative_path": name, "sha256": expected})
+                marker_panels = {panel["id"]: panel["evidence"]["physical_markers"]
+                                 for panel in exported.get("panels", []) if "physical_markers" in panel["evidence"]}
                 result.append({**item, "exports": files,
+                               **({"physical_markers": marker_panels} if marker_panels else {}),
                                **{k: exported[k] for k in ("pdf_sha256", "data_rows", "tiff_source_pdf_sha256", "dpi")
                                   if k in exported}})
     return result

@@ -81,7 +81,8 @@ def _native_previews(session, items, stage):
             artifact, = item["exports"]
             data = read_review_file(folder / artifact["relative_path"], expected=artifact["sha256"], contents=True)
             previews.append({"label": item["label"], "kind":item["kind"], "file": _stage_bytes(stage, data),
-                             "sha256": artifact["sha256"], "mime_type": "application/pdf"})
+                             "sha256": artifact["sha256"], "mime_type": "application/pdf",
+                             **({"physical_markers": item["physical_markers"]} if item.get("physical_markers") else {})})
         return previews
 
 
@@ -267,7 +268,8 @@ def _view(stage, record):
         path = stage / entry["file"]
         read_review_file(path, expected=entry["sha256"])
         preview = {"label":entry["label"],"kind":entry.get("kind","figure"),"path":str(path),
-                   "sha256":entry["sha256"],"mime_type":entry["mime_type"]}
+                   "sha256":entry["sha256"],"mime_type":entry["mime_type"],
+                   **({"physical_markers": entry["physical_markers"]} if entry.get("physical_markers") else {})}
         if "before_file" in entry:
             old = stage / entry["before_file"]
             read_review_file(old,expected=entry["before_sha256"])

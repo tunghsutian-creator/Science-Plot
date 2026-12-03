@@ -41,7 +41,8 @@ def _publication(cache: dict[str, Any], head: dict[str, Any]) -> dict[str, Any] 
             or not native_sha256 or not records or any(not isinstance(record, dict) or record.get("sha256") is None
                 or files.get(record.get("path")) != record["sha256"] for record in records)):
         return None
-    return {"ir_hash": ir_hash, "document_sha256": native_sha256, "publication_qa": {"status": qa.get("status")},
+    return {"ir_hash": ir_hash, "document_sha256": native_sha256, "publication_qa": {"status": qa.get("status"),
+                **({"physical_markers": qa["physical_markers"]} if "physical_markers" in qa else {})},
             "scientific_audit": {"status": audit.get("status")},
             "ready_to_use": exported.get("ready_to_use") is True
                 and qa.get("status") == audit.get("status") == "passed",

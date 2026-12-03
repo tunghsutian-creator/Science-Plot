@@ -96,6 +96,7 @@ class _SelectedPublication:
     exports: list[dict[str, str]]
     editable: _EditableSeal | None = None
     plotted: _PlottedSeal | None = None
+    physical_markers: dict[str, Any] | None = None
 
 
 def _directory_identity(path: Path) -> list[int]:
@@ -152,7 +153,8 @@ def _publication(root: Path, out: Path, request: dict[str, Any],
             return _SelectedPublication(token, [])
         require_current(backend, binding)
         if generated is not None:
-            return _SelectedPublication(token, generated.verified(token, binding, set(request["formats"])))
+            return _SelectedPublication(token, generated.verified(token, binding, set(request["formats"])),
+                                        physical_markers=generated.proof["publication_qa"].get("physical_markers"))
         if (historical is not None and private_publication is None
                 or cold_export and not exists(root / "export-cache.json")):
             raise EngineError("figure_handoff_cache_missing", "This committed figure has no disposable export cache.")
@@ -176,7 +178,8 @@ def _publication(root: Path, out: Path, request: dict[str, Any],
                     data = _PlottedSeal(Path(binding["ir_path"]), publication["ir_hash"], publication["ir_sha256"], samples)
                 editable = (_EditableSeal(Path(binding["document"]), publication["document_sha256"])
                             if "editable_vsz" in request["formats"] else None)
-                return _SelectedPublication(token, records, editable, data)
+                return _SelectedPublication(token, records, editable, data,
+                                            publication.get("publication_qa", {}).get("physical_markers"))
             if cold_export:
                 raise EngineError("figure_handoff_format_missing", "The current publication does not include every selected format.")
         raise EngineError("figure_handoff_publication_unready", "Finish the existing plot export first; this handoff does not rebuild a publication.",
@@ -345,10 +348,13 @@ def handoff_figure(root: Path, request: dict[str, Any], backend: PlotBackend, *,
                 # the fence after copying. Only verify the newly produced bytes
                 # here; a third full head/source scan would prove nothing new.
                 evidence = (selected() if generated is None else _SelectedPublication(generated.token,
-                            generated.verified(generated.token,historical.head["binding"],set(request["formats"]))))
+                            generated.verified(generated.token,historical.head["binding"],set(request["formats"])),
+                            physical_markers=generated.proof["publication_qa"].get("physical_markers")))
             token, plotted = evidence.token, evidence.plotted
             result = {"kind": "sciplot_figure_handoff", "version": 1, "status": "exported", "ready_to_use": True,
                       "plot": str(root), "plot_id": token.plot_id, "revision": token.revision, "output_dir": str(out)}
+            if evidence.physical_markers:
+                result["physical_markers"] = evidence.physical_markers
             if historical is not None:
                 result.update(ir_hash=historical.head["binding"]["ir_hash"],
                               ir_sha256=historical.ir_sha256 or (generated.ir_sha256 if generated is not None

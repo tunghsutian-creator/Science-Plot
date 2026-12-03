@@ -127,8 +127,10 @@ def render_archive_page(session: ProjectFileSession, document: dict[str, Any], s
                 guidance = "The inline spectrum labels need a larger panel. Preserve the selected spectra and enlarge its frame."
             raise AssemblyError(code, f"Panel {panel['label'] or panel['id']} failed native export. {guidance}",
                                 issues=[{"code": code, "panel_id": panel["id"], "plot_id": token["plot_id"]}]) from exc
+        markers = evidence["publication_qa"].get("physical_markers")
         return {"status": "passed", "authority": "same_project_saved_figure", "source": token,
-                "physical_size": physical, "publication_qa": "passed", "scientific_data_preserved": True}
+                "physical_size": physical, "publication_qa": "passed", "scientific_data_preserved": True,
+                **({"physical_markers": markers} if markers else {})}
 
     def verify() -> None:
         if not session.matches_path(session.path, exact=source_policy == "exact_saved_bindings"):
