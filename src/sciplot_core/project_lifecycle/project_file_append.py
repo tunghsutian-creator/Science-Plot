@@ -19,6 +19,7 @@ from sciplot_core.plot_document.replicates import CATEGORICAL_OUTPUT_PREFIX
 from sciplot_core.plot_engine.contracts import validate_create
 from sciplot_core.plot_ir.figure_document import figure_spec
 from sciplot_core.project_store.errors import ProjectConflict
+from sciplot_core.project_store.locators import source_matches
 from sciplot_core.project_store.io import STORE
 from sciplot_core.project_store.repository import FileProjectStore
 from sciplot_core.source_tables.read_session import table_read_session
@@ -122,9 +123,23 @@ def _result(kind: str, status: str, path: Path, project_id: str, generation: str
         with repository_scope(owner), owner.query_scope(root):
             result["stress_relaxation"] = resolve_provenance_value(root, document, EVIDENCE)["analysis"]
     target = str(path)
+    token = RevisionToken.of(document).to_payload()
+    if status == "saved":
+        # The just-committed manifest already owns these identities. The
+        # witness is a locator, not a substitute for fresh resume validation.
+        manifest = store.observe_members((), generation=generation, projection=False).selected
+        witnesses = []
+        for source in document["scientific"]["data_sources"]:
+            locator, raw = source["path"], source["sha256"]
+            matches = source_matches(manifest, locator, expected_sha256=raw, source_id=source["source_id"])
+            if len(matches) == 1:
+                witnesses.append({"project_id": project_id, "revision_token": token,
+                                  "original": {"source_id": matches[0][0], "sha256": raw, "recorded_source": locator}})
+        if witnesses:
+            result["saved_witnesses"] = witnesses
     return {"kind": kind, "version": 1, "status": status, "project_file": target,
             "project_id": project_id, "generation": generation,
-            "revision_token": RevisionToken.of(document).to_payload(), **result,
+            "revision_token": token, **result,
             **{name: document[name] for name in ("plot_id", "revision", "scientific_hash", "presentation_hash")},
             "next_step": {"action": "project.open", "arguments": {"target": target, "figure_id": document["plot_id"],
                                                                   "description": {"scope": "summary"}}}}

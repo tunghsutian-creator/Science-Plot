@@ -37,21 +37,28 @@ def original_for_logical(value: dict[str, Any], logical: str) -> str:
     return str(Path(value["locators"][key]) / relative)
 
 
+def source_matches(value: dict[str, Any], original: str, *, expected_sha256: str,
+                   source_id: str | None) -> list[tuple[str, dict[str, Any]]]:
+    """Find the source identity in the manifest without reading source bytes."""
+    matches = []
+    for identity, versions in value["sources"].items():
+        entry = versions.get(expected_sha256)
+        if (entry is not None and entry.get("locator") == original
+                and (source_id in (None, identity) or source_id in entry.get("aliases", []))):
+            matches.append((identity, entry))
+    return matches
+
+
 def source_entry(io: StoreIO, value: dict[str, Any], original: str, *, expected_sha256: str | None,
                  source_id: str | None) -> tuple[str, str, dict[str, Any]]:
     if expected_sha256 is None:
         raise ProjectStoreError("An external source locator requires its exact registered version hash.")
-    matches = []
-    for identity, versions in value["sources"].items():
-        entry = versions.get(expected_sha256)
-        if source_id is not None and source_id != identity and (entry is None or source_id not in entry.get("aliases", [])):
-            continue
-        if entry is not None and entry.get("locator") == original:
-            io.get(entry)
-            matches.append((identity, expected_sha256, entry))
+    matches = source_matches(value, original, expected_sha256=expected_sha256, source_id=source_id)
     if len(matches) != 1:
         raise ProjectConflict("The original locator, source identity and version do not resolve uniquely.")
-    return matches[0]
+    identity, entry = matches[0]
+    io.get(entry)
+    return identity, expected_sha256, entry
 
 
 def checked_member(io: StoreIO, value: dict[str, Any], logical: str, expected: str | None) -> dict[str, Any]:

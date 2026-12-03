@@ -172,6 +172,9 @@ def test_native_continued_common_edit_requires_exact_current_saved_figure(tmp_pa
     created = cli("task", "create", source, "--rule", "ordinary_xy", "--x", "temperature", "--y",
                   "crystallinity", "--project-file", archive, "--task-dir", root / "create")
     figure = created["result"]["plot_id"]
+    witness, = created["result"]["saved_witnesses"]
+    assert witness["original"]["sha256"] == file_sha256(source)
+    assert witness["revision_token"] == created["result"]["revision_token"]
     opened = cli("plot", "open", archive, "--figure", figure, "--direct")
     expected = {k: opened[k] for k in ("project_id", "revision_token")}
     baseline, original = file_sha256(archive), file_sha256(source)
