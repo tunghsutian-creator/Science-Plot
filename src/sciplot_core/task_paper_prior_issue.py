@@ -77,7 +77,10 @@ def _read_prior_issue(ref, project_id, scopes, *, strong):
         if prior.get("kind") != ARCHIVE_PAPER or prior.get("status") != "complete":
             raise _invalid("The selected prior issue was not confirmed complete.")
         review_id = ref.get("review_id", prior.get("review_id"))
-        _require_review_id(prior, review_id)
+        try:
+            _require_review_id(prior, review_id)
+        except TaskControlError as exc:
+            raise _invalid("The selected prior issue does not match its exact approved receipt.") from exc
         publication = prior["publication"]
         result = publication["result"]
         recorded = Path(prior["request"]["out"])
