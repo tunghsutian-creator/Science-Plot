@@ -71,8 +71,8 @@ def test_native_qt_catalogue_categorical_two_figure_cancel_review_save(tmp_path,
         dialog.findChild(QtWidgets.QDialogButtonBox).button(QtWidgets.QDialogButtonBox.StandardButton.Ok).click()
 
     native_exec = QtWidgets.QDialog.exec
+    errors = []
     def handle_modal(dialog):
-        errors = []
         def on_open():
             try:
                 drive_modal(dialog)
@@ -80,10 +80,7 @@ def test_native_qt_catalogue_categorical_two_figure_cancel_review_save(tmp_path,
                 errors.append(error)
                 dialog.reject()
         QtCore.QTimer.singleShot(0, on_open)
-        result = native_exec(dialog)
-        if errors:
-            raise errors[0]
-        return result
+        return native_exec(dialog)
 
     monkeypatch.setattr(QtWidgets.QDialog, "exec", handle_modal)
     for confirmed in (False, True):
@@ -94,6 +91,8 @@ def test_native_qt_catalogue_categorical_two_figure_cancel_review_save(tmp_path,
         app.processEvents()
         assert editor.category_edit.isEnabled()
         editor.category_edit.click()
+        if errors:
+            raise errors[0]
         assert "未保存分类图：" not in editor.feedback.text(), editor.feedback.text()
         if not confirmed:
             assert path.read_bytes() == original
