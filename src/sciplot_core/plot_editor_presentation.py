@@ -275,11 +275,18 @@ def draft_recovery_notes(recovery: dict[str, Any]) -> list[str]:
     old, current = recovery["baseline_revision"], recovery["current_revision"]
     notes = ([f"草稿基于修订 {old['revision']}；磁盘已保存修订 {current['revision']}。"]
              if current is not None else [f"草稿基于修订 {old['revision']}。"])
-    if recovery.get("reason"):
-        notes.append(str(recovery["reason"]))
+    reason = recovery.get("reason")
+    if reason:
+        notes.append({
+            "project_identity_changed": "这个路径上的项目不是草稿所属的项目。",
+            "current_session_stale": "核对期间磁盘版本又变了。",
+            "baseline_not_exact": "无法确认草稿所依据的版本。",
+            "scientific_state_changed": "原始数据或科学设置已经变化；请在新版里重新核对。",
+            "overlapping_or_changed_target": "磁盘和草稿对同一属性的更改不一致。",
+        }.get(reason, f"无法核对这个新版（{reason}）。"))
     for item in recovery["comparisons"]:
         prop = item["property"]
-        prefix = "冲突：" if item["status"] == "conflict" else ""
+        prefix = {"conflict": "冲突：", "already_present": "磁盘已包含："}.get(item["status"], "")
         notes.append(f"{prefix}{item['label']} ({item['target_id']}) · {EDIT_LABELS[prop]}\n"
                      f"草稿起点：{edit_value_text(item['before'], prop)}\n"
                      f"磁盘版本：{edit_value_text(item['current'], prop)}\n"

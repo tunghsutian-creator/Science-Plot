@@ -349,7 +349,12 @@ class PlotEditor(QtWidgets.QMainWindow):
         if self.archive_request is not None:
             return False  # The existing unresolved receipt owns this editor.
         baseline = self._archive_session
-        if baseline is not None and not baseline.matches_path(self.plot):
+        try:
+            changed = baseline is not None and not baseline.matches_path(self.plot)
+        except OSError as exc:
+            self.status.setText(f"未保存；草稿仍在。不能读取磁盘上的项目：{exc}")
+            return False
+        if changed and baseline is not None:
             return self._review_archive_draft_recovery(request, baseline)
         return review_archive_edit(
             self._presentation_draft or self, self.status, request, service=self._archive_service,
