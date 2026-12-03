@@ -354,3 +354,34 @@ def test_view_compile_admits_exact_document_but_never_an_unrequested_preview(tmp
             assert cli._execute(argv) == 0
     assert calls == [(ir, document, None)] and not preview.exists()
     assert store.snapshot() == before
+
+
+def test_audited_display_requires_the_exact_retained_native_file_and_export_roles(tmp_path, monkeypatch):
+    from sciplot_core.veusz_worker import cli, managed
+
+    store, before, ir, document, _, _, inputs, _ = metadata_fixture(tmp_path)
+    document.write_bytes(b"reviewed VSZ")
+    document.chmod(0o600)
+    pdf, tiff = document.with_suffix(".pdf"), document.with_suffix(".tiff")
+    argv = ["render-panel-pdf", str(ir), str(pdf), "--tiff-300", str(tiff), "--document", str(document)]
+    outputs = (NativeArtifactOutput("pdf", pdf), NativeArtifactOutput("tiff", tiff))
+    retained = NativeArtifactInput("document", document, file_sha256(document), 0o600)
+    calls = []
+
+    def render(actual_ir, actual_pdf, *, tiff_300, document):
+        calls.append((actual_ir, actual_pdf, tiff_300, document))
+        return {}
+
+    monkeypatch.setattr(managed, "render_panel_pdf", render)
+    with project_runtime(store):
+        with pytest.raises(ProjectStoreError):
+            with native_artifact_runtime(argv, inputs=inputs, outputs=outputs):
+                cli._execute(argv)
+        with native_artifact_runtime(argv, inputs=(*inputs, retained), outputs=outputs):
+            assert cli._execute(argv) == 0
+        document.write_bytes(b"changed VSZ")
+        with pytest.raises(ProjectConflict):
+            with native_artifact_runtime(argv, inputs=(*inputs, retained), outputs=outputs):
+                cli._execute(argv)
+    assert calls == [(ir, pdf, tiff, document)]
+    assert not pdf.exists() and not tiff.exists() and store.snapshot() == before

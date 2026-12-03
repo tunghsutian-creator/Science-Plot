@@ -73,6 +73,7 @@ def _argument(argv: list[str], role: str, output: bool) -> Path:
         ("inspect-document-state", "document", False): 1,
         ("validate-document-settings", "document", False): 1}
     options = {("render-panel-pdf", "tiff", True): "--tiff-300",
+        ("render-panel-pdf", "document", False): "--document",
         ("compile-plot-ir", "preview", True): "--preview", ("inspect-plot-ir", "preview", True): "--preview",
         ("preview-document", "out", True): "--out",
         ("validate-document-settings", "changes", False): "--changes"}
@@ -184,7 +185,8 @@ def bound_native_artifacts(value: Any, argv: list[str], resolver: ProjectSourceR
             if argv[:1] in (["compile-plot-ir"], ["inspect-plot-ir"]) and len(argv) != 3 and not preview:
                 raise ProjectStoreError("Native compile or inspection requires exact IR and document arguments, plus one optional preview.")
             required = {"compile-plot-ir": ({"ir"}, {"document", "preview"} if preview else {"document"}),
-                "render-panel-pdf": ({"ir"}, {"pdf", "tiff"} if len(argv) == 5 and argv[3] == "--tiff-300" else {"pdf"}),
+                "render-panel-pdf": ({"ir", "document"} if "--document" in argv[3::2] else {"ir"},
+                    {"pdf", "tiff"} if "--tiff-300" in argv[3::2] else {"pdf"}),
                 "inspect-plot-ir": ({"ir", "document"}, {"preview"} if preview else set()),
                 "preview-document": ({"document"}, {"out"}),
                 "export-document": ({"document"}, set()), "inspect-document-state": ({"document"}, set())}

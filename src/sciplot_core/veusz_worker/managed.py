@@ -93,7 +93,8 @@ def compile_plot_ir(ir_path: Path, document: Path, preview: Path | None) -> dict
     with TemporaryDirectory(prefix=".sciplot-compile-", dir=document.parent) as staging:
         candidate = Path(staging) / "document.vsz"
         candidate_preview = Path(staging) / "preview.png"
-        with _audited_candidate(ir, candidate) as (loaded, result, audited_hash):
+        audit = _observed_retained if document is not None else _audited_candidate
+        with audit(ir, candidate) as (loaded, result, audited_hash):
             image = _preview(loaded, candidate_preview) if preview is not None else None
         if file_sha256(candidate) != audited_hash:
             raise ValueError("Managed native document changed after its compilation audit.")
@@ -113,14 +114,25 @@ def compile_plot_ir(ir_path: Path, document: Path, preview: Path | None) -> dict
             image = {**image, "path": str(preview)}
     return {"kind": "sciplot_managed_compile", "document": str(document),
             "document_sha256": audited_hash, "ir_path": str(ir_path), "ir_sha256": ir_sha256,
+            **({"document_sha256": audited_hash} if document is not None else {}),
             "ir_hash": ir["ir_hash"], "scientific_hash": ir["scientific_hash"],
             "native_state_hash": result["expected_native_state_hash"], "scientific_audit": result["scientific_audit"],
             **({"preview": image} if image is not None else {}),
             **({"publication_qa": result["publication_qa"]} if "publication_qa" in result else {})}
 
 
-def render_panel_pdf(ir_path: Path, destination: Path, *, tiff_300: Path | None = None) -> dict[str, Any]:
-    """Paint exact native formats from the same already-audited generated document."""
+@contextmanager
+def _observed_retained(ir: dict[str, Any], document: Path) -> Iterator[tuple[Any, dict[str, Any], str]]:
+    before = file_sha256(document)
+    with fresh_document(ir) as expected:
+        reference = native_state(expected)
+        with loaded_native_document(document, exact_scalar_grid=True) as loaded:
+            yield loaded, _inspect_loaded(ir, document, reference, loaded, before), before
+
+
+def render_panel_pdf(ir_path: Path, destination: Path, *, tiff_300: Path | None = None,
+                     document: Path | None = None) -> dict[str, Any]:
+    """Paint exact native formats from the same audited generated or retained document."""
     from sciplot_core.studio_core.native_export_adapter import paint_native_format
 
     if destination.suffix.lower() != ".pdf" or destination.exists() or destination.is_symlink():
@@ -133,10 +145,14 @@ def render_panel_pdf(ir_path: Path, destination: Path, *, tiff_300: Path | None 
     if ir["schema_version"] != 2:
         raise ValueError("Generated native formats require a Managed Figure with native layout QA.")
     with TemporaryDirectory(prefix=".sciplot-panel-", dir=destination.parent) as staging:
-        candidate = Path(staging) / "document.vsz"
+        candidate = document if document is not None else Path(staging) / "document.vsz"
         targets = {"pdf": destination, **({"tiff_300": tiff_300} if tiff_300 is not None else {})}
         files = {fmt: Path(staging) / ("panel" + target.suffix) for fmt, target in targets.items()}
-        with _audited_candidate(ir, candidate) as (loaded, result, audited_hash):
+        audit = _observed_retained if document is not None else _audited_candidate
+        with audit(ir, candidate) as (loaded, result, audited_hash):
+            if (result["status"] != "unchanged" or result["scientific_audit"]["status"] != "passed"
+                    or result["publication_qa"]["status"] != "passed"):
+                raise ValueError("The native document failed exact-current fidelity or publication QA.")
             interface = import_module("veusz.document").CommandInterface(loaded)
             for fmt, path in files.items():
                 paint_native_format(interface, fmt, path)
@@ -156,6 +172,7 @@ def render_panel_pdf(ir_path: Path, destination: Path, *, tiff_300: Path | None 
             raise
     return {"kind": "sciplot_generated_panel_pdf", "pdf": str(destination), "pdf_sha256": hashes["pdf"],
             **({"tiff_300": str(tiff_300), "tiff_300_sha256": hashes["tiff_300"]} if tiff_300 is not None else {}),
+            **({"document_sha256": audited_hash} if document is not None else {}),
             "ir_hash": ir["ir_hash"], "scientific_hash": ir["scientific_hash"],
             "native_state_hash": result["expected_native_state_hash"], "scientific_audit": result["scientific_audit"],
             "publication_qa": result["publication_qa"]}
@@ -169,22 +186,18 @@ def inspect_plot_ir(ir_path: Path, document: Path, *, preview: Path | None = Non
         if destination.suffix.lower() != ".png":
             raise ValueError("The preview output must be a PNG file.")
     ir, ir_sha256 = _read_ir(ir_path)
-    before = file_sha256(document)
-    with fresh_document(ir) as expected:
-        reference = native_state(expected)
-        with loaded_native_document(document, exact_scalar_grid=True) as actual:
-            result = _inspect_loaded(ir, document, reference, actual, before)
-            if (preview is None or result["status"] != "unchanged" or result["scientific_audit"]["status"] != "passed"
-                    or result.get("publication_qa", {}).get("status", "passed") != "passed"):
-                return result
-            preview.parent.mkdir(parents=True, exist_ok=True)
-            with TemporaryDirectory(prefix=".sciplot-preview-", dir=preview.parent) as staging:
-                candidate = Path(staging) / "preview.png"
-                image = _preview(actual, candidate)
-                if file_sha256(document) != before or file_sha256(ir_path) != ir_sha256:
-                    raise ValueError("Managed native document or IR changed during audited preview.")
-                os.replace(candidate, preview)
-            return {**result, "preview": {**image, "path": str(preview)}}
+    with _observed_retained(ir, document) as (actual, result, before):
+        if (preview is None or result["status"] != "unchanged" or result["scientific_audit"]["status"] != "passed"
+                or result.get("publication_qa", {}).get("status", "passed") != "passed"):
+            return result
+        preview.parent.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(prefix=".sciplot-preview-", dir=preview.parent) as staging:
+            candidate = Path(staging) / "preview.png"
+            image = _preview(actual, candidate)
+            if file_sha256(document) != before or file_sha256(ir_path) != ir_sha256:
+                raise ValueError("Managed native document or IR changed during audited preview.")
+            os.replace(candidate, preview)
+        return {**result, "preview": {**image, "path": str(preview)}}
 
 
 def _inspect_loaded(ir: dict[str, Any], document: Path, reference: dict[str, Any],

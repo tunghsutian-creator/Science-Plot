@@ -55,6 +55,7 @@ class _GeneratedDisplay:
     ir_sha256: str
     proof: dict[str, Any]
     exports: tuple[dict[str, str], ...]
+    retained: tuple[Path, str] | None
 
     def verified(self, token: RevisionToken, binding: dict[str, Any], formats: set[str]) -> list[dict[str, str]]:
         from sciplot_core.plot_backends.managed import compiler_identity
@@ -68,6 +69,7 @@ class _GeneratedDisplay:
                 or self.proof["scientific_audit"]["status"] != "passed"
                 or self.proof["publication_qa"]["status"] != "passed"
                 or file_sha256(self.ir_path) != self.ir_sha256
+                or self.retained is not None and file_sha256(self.retained[0]) != self.retained[1]
                 or {item["format"] for item in self.exports} != formats
                 or any(file_sha256(Path(item["path"])) != item["sha256"] for item in self.exports)):
             raise EngineError("figure_handoff_publication_changed", "The audited display or its exact retained proof changed.")
@@ -251,15 +253,18 @@ def _render_frozen_display(backend: PlotBackend, historical: HistoricalFigure,
     ir_sha256 = historical.ir_sha256 or file_sha256(ir_path)
     if file_sha256(ir_path) != ir_sha256 or ir["ir_hash"] != binding["ir_hash"]:
         raise EngineError("figure_handoff_publication_changed", "The retained PlotIR changed before native export.")
+    retained = ((Path(binding["document"]), historical.native_sha256)
+                if historical.native_sha256 is not None else None)
     try:
-        proof = backend.render_retained_display(ir, stage, tiff="tiff_300" in formats)
+        proof = backend.render_retained_display(ir, stage, tiff="tiff_300" in formats, retained=retained)
     except NativeRuntimeChanged:
         raise
     except (OSError, RuntimeError, ValueError) as exc:
         raise EngineError("figure_handoff_publication_unready", "The selected native figure did not pass export checks.") from exc
     exports = tuple({"format": fmt, "path": proof[fmt], "sha256": proof[fmt+"_sha256"]}
                     for fmt in ("pdf","tiff_300") if fmt in formats)
-    return _GeneratedDisplay(RevisionToken.of(head["document"]),ir_path,ir["ir_hash"],ir_sha256,proof,exports)
+    return _GeneratedDisplay(RevisionToken.of(head["document"]), ir_path, ir["ir_hash"], ir_sha256,
+                             proof, exports, retained)
 
 
 def _handoff_location(request: dict[str, Any], *, allow_existing: bool, prepared: bool) -> Path:
@@ -324,7 +329,7 @@ def handoff_figure(root: Path, request: dict[str, Any], backend: PlotBackend, *,
                 if render_missing_formats and (exc.reason_code in {"figure_handoff_cache_missing", "figure_handoff_format_missing"}
                                                or pending_edit and exc.reason_code == "figure_handoff_publication_unready"):
                     temporary = Path(cleanup.enter_context(TemporaryDirectory(prefix=".sciplot-render-", dir=stage_root)))
-                    if (historical is not None and historical.native_sha256 is None and historical.ir is not None
+                    if (historical is not None and historical.ir is not None
                             and historical.ir.get("schema_version") == 2 and "pdf" in request["formats"]
                             and not native_plotted and getattr(backend, "render_retained_display", None) is not None):
                         generated = _render_frozen_display(backend, historical, request["formats"], temporary)

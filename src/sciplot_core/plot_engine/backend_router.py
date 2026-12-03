@@ -65,8 +65,9 @@ class BackendRouter:
     def export(self, binding: dict[str, Any]) -> dict[str, Any]:
         return dict(self._owner(binding).export(binding))
 
-    def render_retained_display(self, ir: dict[str, Any], output: Path, *, tiff: bool) -> dict[str, Any]:
-        return self.managed.render_retained_display(ir, output, tiff=tiff)
+    def render_retained_display(self, ir: dict[str, Any], output: Path, *, tiff: bool,
+                                retained: tuple[Path, str] | None = None) -> dict[str, Any]:
+        return self.managed.render_retained_display(ir, output, tiff=tiff, retained=retained)
 
     def export_selected(self, binding: dict[str, Any], output: Path, formats: tuple[str, ...], *,
                         frozen_ir: dict[str, Any] | None = None) -> dict[str, Any]:

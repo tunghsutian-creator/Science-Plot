@@ -121,6 +121,7 @@ def _build_parser() -> argparse.ArgumentParser:
     panel.add_argument("ir", type=Path)
     panel.add_argument("pdf", type=Path)
     panel.add_argument("--tiff-300", type=Path)
+    panel.add_argument("--document", type=Path)
     managed_inspect = subparsers.add_parser("inspect-plot-ir")
     managed_inspect.add_argument("ir", type=Path)
     managed_inspect.add_argument("document", type=Path)
@@ -176,7 +177,7 @@ def _execute(argv: list[str] | None = None) -> int:
     elif args.command == "render-panel-pdf":
         from sciplot_core.veusz_worker.managed import render_panel_pdf
 
-        payload = render_panel_pdf(args.ir, args.pdf, tiff_300=args.tiff_300)
+        payload = render_panel_pdf(args.ir, args.pdf, tiff_300=args.tiff_300, document=args.document)
     elif args.command == "inspect-plot-ir":
         from sciplot_core.veusz_worker.managed import inspect_plot_ir
 

@@ -369,7 +369,8 @@ class ManagedBackend:
         """Produce the same reopened/audited VSZ, without an unused review image."""
         self._ensure(binding, verify_existing=False, preview=False)
 
-    def render_retained_display(self, ir: dict[str, Any], output: Path, *, tiff: bool) -> dict[str, Any]:
+    def render_retained_display(self, ir: dict[str, Any], output: Path, *, tiff: bool,
+                                retained: tuple[Path, str] | None = None) -> dict[str, Any]:
         """Use the current native renderer's audited load for a display-only artifact."""
         from sciplot_core.policy.export_formats import export_suffix
 
@@ -377,7 +378,10 @@ class ManagedBackend:
             renderer = compiler_identity()
             pdf = output / ("document" + export_suffix("pdf")[0])
             tiff_path = output / ("document" + export_suffix("tiff_300")[0]) if tiff else None
-            proof = self.compiler.render_panel_pdf(ir, pdf, tiff_300=tiff_path)
+            options = {"tiff_300": tiff_path} if tiff else {}
+            if retained is not None:
+                options["retained"] = retained
+            proof = self.compiler.render_panel_pdf(ir, pdf, **options)
             self.compiler._fence_runtime()
             if compiler_identity() != renderer:
                 raise ValueError("The audited display renderer changed during export.")
