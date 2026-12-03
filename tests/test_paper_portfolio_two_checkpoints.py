@@ -10,7 +10,7 @@ from test_archive_historical_page_publication import _triplet
 from test_experiment_checkpoint_paper import checkpoint_request, make_checkpoint_paper
 
 
-def prepare_portfolio_study(root, samples, capsys):
+def prepare_portfolio_study(root, samples, capsys, *, exhibit_baselines=False):
     prepared = make_checkpoint_paper(root, samples, capsys)
     archive, ids, cli, wire, _, fix, retest, fresh, new_frequency, *_ = prepared
     request = checkpoint_request(prepared)
@@ -61,7 +61,7 @@ def prepare_portfolio_study(root, samples, capsys):
             "label":"RunsB","formats":["pdf","tiff_300","source_data"]}]}),
             "--paper-dir",root/(name+"-state"))
 
-    old_exhibit_files = capture_exhibit(old_exhibit,"actual-prior-figure")
+    old_exhibit_files = capture_exhibit(old_exhibit,"actual-prior-figure") if exhibit_baselines else None
 
     second_book = root/"second-corrected.xlsx"
     updated = load_workbook(fix)
@@ -95,7 +95,7 @@ def prepare_portfolio_study(root, samples, capsys):
     newer_main = capture_page("main","actual-current-main")
     newer_si = capture_page("si","actual-current-si")
     new_exhibit = cli("plot","open",archive,"--figure",ids["RunsB"],"--direct")["revision_token"]
-    new_exhibit_files = capture_exhibit(new_exhibit,"actual-current-figure")
+    new_exhibit_files = capture_exhibit(new_exhibit,"actual-current-figure") if exhibit_baselines else None
     assert old_exhibit["plot_id"] == new_exhibit["plot_id"] and old_exhibit != new_exhibit
     assert old_main["observed"][1][0] != newer_main["observed"][1][0]
     assert old_main["observed"][1][3] and not newer_main["observed"][1][3]
@@ -137,7 +137,7 @@ def test_review_once_publish_retained_and_current_layouts(tmp_path, samples, cap
     from sciplot_core import task_paper_archive
     from sciplot_core.project_lifecycle.project_file import ProjectFileSession
 
-    study = prepare_portfolio_study(tmp_path,samples,capsys)
+    study = prepare_portfolio_study(tmp_path,samples,capsys,exhibit_baselines=True)
     archive, cli, wire = (study[key] for key in ("archive","cli","wire"))
     state = tmp_path/"paper-state"
     output = tmp_path/"Final response"
