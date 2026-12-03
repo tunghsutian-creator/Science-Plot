@@ -4,6 +4,7 @@ import re
 
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.panel_assembly.schema import PAGE_ID, PAGE_NAME
+from sciplot_core.plot_grammar.styles import POINT_MARKER_DENSITY
 
 from .contracts import RevisionToken
 from .errors import EngineError
@@ -154,17 +155,45 @@ def _recovery(request):
 
 
 
+def _marker_review(request):
+    _fields(request, "version recipient expected_project_id expected_generation transfer_key figures page_rebinds")
+    figures = request["figures"]
+    if not isinstance(figures, list) or not 1 <= len(figures) <= 12:
+        raise ValueError("Choose one or more exact point–line figures.")
+    labels, plots = set(), set()
+    for row in figures:
+        _fields(row, "expected_revision label edits")
+        token = RevisionToken.from_payload(row["expected_revision"])
+        _matches(row["label"], r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}")
+        if token.plot_id in plots or row["label"].casefold() in labels:
+            raise ValueError("Choose each figure once and give it a distinct proof label.")
+        plots.add(token.plot_id)
+        labels.add(row["label"].casefold())
+        edits = row["edits"]
+        if not isinstance(edits, list) or not 1 <= len(edits) <= 32:
+            raise ValueError("Choose the represented marker targets to review.")
+        targets = set()
+        for edit in edits:
+            _fields(edit, "property target_id value")
+            _matches(edit["target_id"], r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
+            if (edit["property"] != POINT_MARKER_DENSITY or edit["value"] not in ("manual", "physical")
+                    or edit["target_id"] in targets):
+                raise ValueError("Select each represented marker density policy once.")
+            targets.add(edit["target_id"])
+    _page_rebinds(request, request["page_rebinds"])
+
+
 def parse_request(request):
     try:
         version = request.get("version")
-        if type(version) is not int or version not in (1,2,3,4):
-            raise ValueError("Expected transfer request 1 (copy), 2 (reconcile), 3 (compensate) or 4 (return).")
-        if version == 3:
+        if type(version) is not int or version not in (1,2,3,4,5):
+            raise ValueError("Expected transfer request 1 (copy), 2 (reconcile), 3 (compensate), 4 (return) or 5 (marker layout).")
+        if version in (3,5):
             archive_path(request["recipient"])
             _matches(request["expected_project_id"], r"[a-f0-9]{32}")
             _matches(request["expected_generation"], r"[A-Za-z0-9_.:-]{1,128}")
             _matches(request["transfer_key"], r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
-            _recovery(request)
+            (_recovery if version == 3 else _marker_review)(request)
             return request
         common = "version recipient expected_project_id expected_generation transfer_key include_whole_originals donors"
         _fields(request, common + {1: "", 2: " decisions page_rebinds",
@@ -314,4 +343,14 @@ def transfer_request_schema():
                        "resolutions": {"type": "array", "maxItems": 128, "items": resolution}},
                       [*previous["required"], "returns", "resolutions", "page_rebinds"])
     del returned["properties"]["decisions"]
-    return {"oneOf": [previous, next_version, retained, returned]}
+    marker_edit = closed({"property": {"const": POINT_MARKER_DENSITY}, "target_id": panel_id,
+                          "value": {"enum": ["manual", "physical"]}})
+    marker_figure = closed({"expected_revision": token, "label": figure["properties"]["label"],
+                            "edits": {"type": "array", "minItems": 1, "maxItems": 32, "items": marker_edit}})
+    markers = closed({
+        **{key: common[key] for key in ("recipient", "expected_project_id", "expected_generation", "transfer_key")},
+        "version": {"type": "integer", "const": 5},
+        "figures": {"type": "array", "minItems": 1, "maxItems": 12, "items": marker_figure},
+        "page_rebinds": next_version["properties"]["page_rebinds"],
+    })
+    return {"oneOf": [previous, next_version, retained, returned, markers]}

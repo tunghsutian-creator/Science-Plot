@@ -449,6 +449,11 @@ def _run(review_dir, *, operation, review_id=None, recipient=None):
                             selection = resolve_recovery(session,request,seal_only=True)
                             if recovery_report(selection)!=record["result"]["recovery"]:
                                 raise _blocked("selection_changed","The reviewed compensation evidence changed.")
+                        elif request["version"] == 5:
+                            from .project_file_marker_review import marker_review_report
+
+                            if marker_review_report(session,request)!=record["result"]["marker_review"]:
+                                raise _blocked("selection_changed","The exact reviewed marker placements changed.")
                         else:
                             donors = inputs.enter_context(select_donors(request,seal_only=True))
                             if _donor_seals(request,donors)!=record["seals"]:
