@@ -173,6 +173,25 @@ def test_atomic_corrected_workbook_selected_publication(tmp_path, samples, capsy
        [{"op":"rebind_figure","id":key,"expected_plot_revision":1} for key in ("RunsB","Repeat","DMA","IR")]))
     current, new_draw = publish("main",1,"updated")
     assert old_sha not in json.dumps(current) and new_sha in json.dumps(current)
+    for rows, corrected in ((history, False), (current, True)):
+        runs = [r for r in rows if r["panel_id"] == "RunsB" and r["quantity"] == "y"]
+        assert [
+            float(r["raw_value"]) if r["raw_value"] else None for r in runs
+        ] == [23 if corrected else 11, 5, None, 15]
+        measured = [r for r in rows if r["panel_id"] == "Repeat" and r["sample"] == "E00"]
+        values = [20 if corrected else 10, 12, 14]
+        assert [float(r["raw_value"]) for r in measured if r["record"] == "replicate"] == values
+        statistics = {r["record"]:float(r["statistic_value"]) for r in measured if r["record"] in {"mean","sample_sd","n"}}
+        assert statistics == pytest.approx({"mean":sum(values)/3,"sample_sd":stdev(values),"n":3})
+        coordinates = [r for r in rows if r["panel_id"] == "DMA" and r["quantity"] == "y"
+                       and r["column_0"] == "1"]
+        assert float(next(r["mapped_value"] for r in coordinates if r["row_0"] == "3")) == pytest.approx(.9 if corrected else 1/6)
+        spectra = [r for r in rows if r["panel_id"] == "IR" and r["quantity"] == "y"
+                   and r["column_0"] == "1"]
+        point = next(r for r in spectra if r["row_0"] == "4")
+        assert float(point["raw_value"]) == pytest.approx(78.5 if corrected else 80.05)
+        assert float(point["mapped_value"]) == pytest.approx(float(point["raw_value"]))
+        assert point["display_policy"] == "spectral_stack_v1"
     assert new_draw != old_draw
     assert {row["plot_revision"] for row in current} == {"1"}
     assert cli("compose","archive-inspect",archive,"--page","si")["revision"] == 0
