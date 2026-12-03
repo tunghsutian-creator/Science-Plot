@@ -9,10 +9,8 @@ from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.plot_document.bound_heatmap import BOUND_HEATMAP_RULE, XYZ, heatmap_column_ids
 from sciplot_core.plot_engine.content_store import resolve_provenance_value
 from sciplot_core.plot_engine.description_scope import SCALAR_CELLS_SCOPE, scalar_cell_window
-from sciplot_core.plot_engine.managed_delivery_data import PlotData, capture_plot_data
 from sciplot_core.plot_ir.figure_document import figure_spec, is_figure
 from sciplot_core.project_store import locators, state
-from sciplot_core.project_store.io import STORE
 from sciplot_core.source_tables.heatmap_tables import project_heatmap_grid
 
 from .context import digest, repository_scope
@@ -70,23 +68,22 @@ def _invalid(detail: str) -> EngineError:
 
 
 def _sealed_ir(session: "ProjectFileSession", owner: "AttachedProjectRepository", document: dict[str, Any],
-               envelope: dict[str, Any]) -> PlotData:
+               envelope: dict[str, Any]) -> dict[str, Any]:
+    from .project_file_handoff import retained_or_reconstructed_ir
+
     binding = envelope["binding"]
     if (envelope["document"] != document or binding["kind"] != "sciplot_managed_binding"
             or binding["canonical_sha256"] != digest(document)):
         raise _invalid("The selected scalar field does not match its exact saved figure.")
-    ir = Path(binding["ir_path"])
-    if ir != owner.attachment.cache / "state" / "ir" / (binding["ir_hash"] + ".json"):
-        raise _invalid("The scalar PlotIR is not in its selected figure's archive namespace.")
-    sha = session.opened_member_hashes().get(ir.relative_to(session.store.root / STORE).as_posix())
-    if sha is None:
-        raise _invalid("The selected scalar revision has no retained exact PlotIR.")
-    return capture_plot_data(ir, sha256=sha, expected={"ir_hash": binding["ir_hash"],
-        **{key: document[key] for key in ("scientific_hash", "presentation_hash")}})
+    try:
+        ir, _ = retained_or_reconstructed_ir(session, owner, envelope)
+    except EngineError as exc:
+        raise _invalid("The selected scalar revision does not reproduce its exact bound PlotIR.") from exc
+    return ir
 
 
 def _bound_xyz(owner: "AttachedProjectRepository", document: dict[str, Any], layer: dict[str, Any],
-               data: PlotData) -> tuple[dict[str, Any], dict[str, Any], dict[str, list[float | None]], list[int]]:
+               ir: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any], dict[str, list[float | None]], list[int]]:
     science = document["scientific"]
     original, = science["data_sources"]
     reference = science["provenance"]["binding"][BOUND_HEATMAP_RULE]
@@ -99,7 +96,7 @@ def _bound_xyz(owner: "AttachedProjectRepository", document: dict[str, Any], lay
         raise _invalid("The saved scalar field does not bind three distinct physical XYZ columns.")
     datasets = resolve_provenance_value(owner.attachment.root, document, "datasets")
     if (set(datasets) != {layer["dataset_id"]}
-            or canonical_json_sha256(datasets, allow_nan=False) != canonical_json_sha256(data.ir["datasets"], allow_nan=False)):
+            or canonical_json_sha256(datasets, allow_nan=False) != canonical_json_sha256(ir["datasets"], allow_nan=False)):
         raise _invalid("The plotted XYZ dataset no longer matches the sealed original observations.")
     dataset = datasets[layer["dataset_id"]]
     provenance = dataset["provenance"]
@@ -134,7 +131,6 @@ def _source(session: "ProjectFileSession", binding: dict[str, Any], original: di
 
 @dataclass(frozen=True)
 class ScalarWitness:
-    data: PlotData
     layer_id: str
     mark_id: str
     source: dict[str, Any]
@@ -185,11 +181,11 @@ def read_scalar_witness(session: "ProjectFileSession", owner: "AttachedProjectRe
         with session.store._validation_window(), repository_scope(owner), owner.query_scope(root):
             if envelope is None:
                 envelope = owner.load_revision(root, document["revision"])
-            data = _sealed_ir(session, owner, document, envelope)
-            original, columns, values, rows = _bound_xyz(owner, document, layer, data)
+            ir = _sealed_ir(session, owner, document, envelope)
+            original, columns, values, rows = _bound_xyz(owner, document, layer, ir)
             source = _source(session, envelope["binding"], original)
         projected = project_heatmap_grid(mark["grid"]["x_values"], mark["grid"]["y_values"], values, original_rows=rows)
-        retained = data.ir["scalar_grids"][mark["id"]]
+        retained = ir["scalar_grids"][mark["id"]]
         if (canonical_json_sha256({key: projected[key] for key in _GRID_FIELDS}, allow_nan=False) !=
                 canonical_json_sha256({key: retained[key] for key in _GRID_FIELDS}, allow_nan=False)
                 or retained["z_unit"] != columns["z"]["unit"] or retained["z_label"] != columns["z"]["label"]
@@ -199,7 +195,7 @@ def read_scalar_witness(session: "ProjectFileSession", owner: "AttachedProjectRe
         raise
     except (OSError, KeyError, TypeError, ValueError) as exc:
         raise _invalid("The exact retained XYZ source or scalar PlotIR cannot be verified.") from exc
-    return ScalarWitness(data, layer["id"], mark["id"], source, columns, mark["color_range"], projected, values, rows)
+    return ScalarWitness(layer["id"], mark["id"], source, columns, mark["color_range"], projected, values, rows)
 
 
 def read_scalar_cells(session: "ProjectFileSession", owner: "AttachedProjectRepository", document: dict[str, Any],
