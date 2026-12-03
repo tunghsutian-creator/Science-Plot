@@ -5,17 +5,10 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from PyQt6 import QtGui, QtWidgets
+from PyQt6 import QtWidgets
 
 from sciplot_core.plot_editor_dialogs import NativePairReview
 from sciplot_core.plot_editor_page_review import _pdf_picture
-from sciplot_core.plot_editor_source_review import verified_source_preview
-
-
-def _picture(entry: dict[str, Any]) -> QtGui.QPixmap:
-    if entry.get("mime_type") == "application/pdf" or Path(entry["path"]).suffix.casefold() == ".pdf":
-        return _pdf_picture(entry["path"], entry["sha256"])
-    return verified_source_preview(entry)
 
 
 def review_transfer(parent: QtWidgets.QWidget, recipient: Path, project_id: str, generation: str, draft_path: Path) -> str:
@@ -39,7 +32,7 @@ def review_transfer(parent: QtWidgets.QWidget, recipient: Path, project_id: str,
         rows = [{"plot_id": str(i), **preview} for i, preview in enumerate(ticket["previews"])]
         if not rows:
             raise ValueError("未取得原生导入预览，项目未改动。")
-        previews = {row["plot_id"]: (None, _picture(row)) for row in rows}
+        previews = {row["plot_id"]: (None, _pdf_picture(row["path"], row["sha256"])) for row in rows}
         labels = {row["plot_id"]: row["label"] for row in rows}
         def detail(row: dict[str, Any]) -> str:
             return (f"{row['label']} · 原生预览 SHA-256：{row['sha256']}\n"
