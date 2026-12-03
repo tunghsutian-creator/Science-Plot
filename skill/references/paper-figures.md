@@ -286,3 +286,25 @@ cannot be used to redirect an unapproved save.
 
 Approval saves the editable project only. To deliver selected PDF, TIFF,
 or physical Source Data, start a separate `task paper` review.
+
+### Repeat an approved measurement protocol and compare independent runs
+
+Use the existing group review, not the style-only `task compare`.
+Select an approved reference generation and exact figure tokens in
+`archive_review.reference_protocol`. Provide the newly measured originals
+and explicitly bind specimen identity, physical units and conditions where
+needed. Use the reference recipe as instructions for interpreting the new
+measurements, never as substitute measurements.
+
+Read the inherited choices and remaining data questions before continuing.
+Inspect separately which scientific comparisons are supported, which
+observations match and which remain unmatched, and why a changed condition
+disallows a numerical comparison. For an incompatible acquisition, retain
+its own view only when you explicitly selected that scope. Do not treat a
+common label, an adjacent panel or a rendered thumbnail as matched science.
+
+The same Daily group receipt and the native `task group inspect --review-ui`
+pane present the prepared figures and pages for one approval. Saving the
+comparison does not modify the reference or publish the paper. Use the same
+receipt to look up an uncertain acknowledgement after restarting or moving
+the project. Selected publication still uses its own `task paper` review.
