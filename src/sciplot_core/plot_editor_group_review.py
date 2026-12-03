@@ -45,6 +45,9 @@ def _repeat_facts(protocol: dict[str, Any], comparisons: dict[str, Any],
         summary = (f"{heading}\n{axes}\n共同观测：{counts['matched']}；"
                    f"未匹配（参照／本次）：{counts['reference_unmatched']}／{counts['observed_unmatched']}；"
                    f"缺失（参照／本次）：{counts['reference_missing']}／{counts['observed_missing']}")
+        if counts.get("reference_not_selected") or counts.get("observed_not_selected"):
+            summary += (f"；范围外（参照／本次）：{counts['reference_not_selected']}／"
+                        f"{counts['observed_not_selected']}")
         sections.append(summary)
     return "\n\n".join(sections) + "\n配对双原件证据保存在审核后的原图中，可随所选论文图交付 Source Data。\n"
 
