@@ -8,6 +8,8 @@ import pytest
 
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.plot_document.schema import mark_reference_schema
+from sciplot_core.panel_assembly.archive import hold_selected_page
+from sciplot_core.panel_assembly.archive_selection import PageFigureReader
 from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.plot_ir.figure_document import figure_spec
 from sciplot_core.project_lifecycle.contracts import RevisionToken
@@ -50,9 +52,9 @@ def test_exact_archive_mark_evidence_for_curve_replicate_and_scalar_after_offlin
     bar_rev, bar = reference("strength","replicate","bar")
     scalar_rev, scalar = reference("field","scalar","scalar_grid",row=1,column=1)
 
-    def read(token, selected, policy="current", project=pid):
+    def read(token, selected, policy="current", project=pid, panel=None):
         return mark_evidence(path, expected_project_id=project, expected_revision=token,
-                             policy=policy, reference=selected)
+                             policy=policy, reference=selected, panel=panel)
 
     current = read(curve_rev, curve)
     x,y = (current["evidence"]["coordinates"][axis] for axis in ("x","y"))
@@ -64,6 +66,21 @@ def test_exact_archive_mark_evidence_for_curve_replicate_and_scalar_after_offlin
     assert point["original"] == {"x":{"row_index":2,"value":274.15},"y":{"row_index":2,"value":-3.611}}
     assert point["mapped"] == pytest.approx({"x":1.0,"y":-.003611})
     assert point["displayed"] == point["mapped"]
+
+    page = _cli("compose","archive-inspect",path,"--page","main")["page_token"]
+    with project_file_read_session(path, logical=True) as session:
+        saved = hold_selected_page(session, page, policy="current",
+                                   reader=PageFigureReader(session, authenticate_native=False))
+        ids = {panel["source"]["binding"]["plot_id"]: panel["id"] for panel in saved.document["panels"]}
+    occurrence = {"expected_page": page, "panel_id": ids[curve_rev["plot_id"]]}
+    selected = read(curve_rev, curve, panel=occurrence)
+    assert selected["evidence"] == current["evidence"]
+    assert selected["panel_occurrence"]["page_token"] == page
+    assert selected["panel_occurrence"]["label"] == "c"
+    assert selected["panel_occurrence"]["page_cell_mm"][0] > 160
+    wrong_occurrence = {**occurrence, "panel_id": next(p for f, p in ids.items() if f != curve_rev["plot_id"])}
+    with pytest.raises(EngineError, match="not the requested exact measured figure"):
+        read(curve_rev, curve, panel=wrong_occurrence)
 
     with closing(PlotService()) as service:
         updated = service.intent(path, {"mode":"plan","plot_id":curve_rev["plot_id"],"base_revision":0,
@@ -81,6 +98,12 @@ def test_exact_archive_mark_evidence_for_curve_replicate_and_scalar_after_offlin
         read(curve_rev,curve)
     assert stale.value.reason_code == "project_file_mark_evidence_revision_conflict"
     assert read(curve_rev,curve,policy="exact")["evidence"] == current["evidence"]
+    exact_panel = read(curve_rev, curve, policy="exact", panel=occurrence)
+    assert exact_panel["evidence"] == current["evidence"]
+    assert exact_panel["panel_occurrence"] == selected["panel_occurrence"]
+    with pytest.raises(EngineError) as stale_panel:
+        read(curve_rev, curve, panel=occurrence)
+    assert stale_panel.value.reason_code == "project_file_mark_evidence_panel_conflict"
     with pytest.raises(EngineError) as forged_target:
         read(curve_rev,{**curve,"mark_id":bar["mark_id"]},policy="exact")
     assert forged_target.value.reason_code == "project_file_mark_evidence_target_not_found"
