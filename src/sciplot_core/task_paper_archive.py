@@ -82,9 +82,10 @@ def _directory_identity(path: Path) -> list[int]:
     return [info.st_dev, info.st_ino]
 
 
-def _installed(out: Path, witness: dict[str, Any] | None) -> bool:
+def _installed(out: Path, witness: dict[str, Any] | None, *, flat=False) -> bool:
     try:
         return bool(witness and _directory_identity(out) == witness["directory_identity"]
+                    and (not flat or {entry.name for entry in out.iterdir()} == set(witness["files"]))
                     and native_snapshot.installed_snapshot_matches(out, witness["files"],
                                                                     pending_candidate=Path(witness["path"])))
     except (OSError, ValueError):
@@ -245,6 +246,8 @@ def _sealed_candidate(state, *, verify=True):
         raise TaskControlError("paper_review_changed", "The private reviewed directory changed; nothing was published.")
     if verify:
         try:
+            if {entry.name for entry in candidate.iterdir()} != set(witness["files"]):
+                raise ValueError("The exact flat publication has additional or missing entries.")
             native_snapshot.require_inventory(candidate, witness["files"])
         except (OSError, ValueError) as exc:
             raise TaskControlError("paper_review_changed", "The reviewed artifacts changed; nothing was published.") from exc
@@ -254,7 +257,7 @@ def _sealed_candidate(state, *, verify=True):
 def inspect_portfolio(root, state, *, current=None, archive=None):
     request, witness = state["request"], state.get("publication")
     out = Path(request["out"])
-    delivered = _installed(out, witness)
+    delivered = _installed(out, witness, flat=True)
     status, error = state["status"], state.get("blocker")
     if current is None:
         try:
@@ -338,7 +341,7 @@ def _discard_empty_review_workspace(candidate: Path) -> None:
 def approve_portfolio(root, state, review_id, *, archive, checkpoint):
     _require_review_id(state, review_id)
     out, witness = Path(state["request"]["out"]), state["publication"]
-    if _installed(out, witness):
+    if _installed(out, witness, flat=True):
         existing = inspect_portfolio(root, state, archive=archive)
         if state["status"] != "complete":
             _discard_empty_review_workspace(Path(witness["path"]))
@@ -369,7 +372,7 @@ def approve_portfolio(root, state, review_id, *, archive, checkpoint):
     except FileExistsError as exc:
         raise TaskControlError("paper_output_exists", "The requested destination became occupied; nothing was replaced.") from exc
     except OSError as exc:
-        if _installed(out, witness):
+        if _installed(out, witness, flat=True):
             raise TaskControlError("paper_delivery_unconfirmed", "Inspect the same review to recover the exact installed delivery.") from exc
         raise TaskControlError("paper_install_failed", "The approved export could not be installed. No destination was replaced.") from exc
     _discard_empty_review_workspace(candidate)
@@ -381,7 +384,7 @@ def approve_portfolio(root, state, review_id, *, archive, checkpoint):
 def cancel_portfolio(root, state, review_id, *, checkpoint):
     _require_review_id(state, review_id)
     out = Path(state["request"]["out"])
-    if _installed(out, state["publication"]):
+    if _installed(out, state["publication"], flat=True):
         return inspect_portfolio(root, state)
     if state["status"] == "needs_review":
         candidate = _sealed_candidate(state, verify=False)
