@@ -38,7 +38,7 @@ def assess_distribution(app: Path, evidence: Path) -> dict:
     return {"passed": all(item["passed"] for item in results.values()), "checks": results}
 
 
-def prepare_release(app: Path, out: Path, *, public: bool = False) -> dict:
+def prepare_release(app: Path, out: Path, *, public: bool = False, codex: Path | None = None) -> dict:
     app, out = app.resolve(strict=True), out.resolve()
     if app.suffix != ".app" or not app.is_dir():
         raise ValueError("--app must name an existing .app directory")
@@ -82,14 +82,19 @@ def prepare_release(app: Path, out: Path, *, public: bool = False) -> dict:
         save()
         if public and not signing["passed"]:
             raise ValueError("Public distribution requires Developer ID, a stapled notarization ticket and Gatekeeper acceptance; see signing logs")
+        codex_check = {"codex": codex} if codex is not None else {}
         verification = verify_app(extracted_app, out / "verification", smoke=True, candidate=True,
-                                  expected_bundle_sha256=identity)
+                                  expected_bundle_sha256=identity, **codex_check)
         if verification["status"] != "passed" or verification["bundle_sha256"] != identity:
             raise RuntimeError("Release verification does not identify the archive's extracted application")
         if bundle_snapshot(staged) != original:
             raise RuntimeError("Staged application changed while preparing the archive")
         report["verification_sha256"] = file_hash(out / "verification/verification.json")
         report["verified_payload"] = "extracted_archive_application"
+        if codex is not None:
+            transport = verification["codex_transport"]
+            report["scripted_codex_transport"] = {"status": transport["status"], "claim": transport["claim"],
+                "native_workflow_repeated": transport["native_workflow_repeated"]}
         manifest_path = extracted_app / "Contents/Resources/build-manifest.json"
         manifest = json.loads(manifest_path.read_text())
         report["build_manifest_sha256"] = file_hash(manifest_path)
@@ -118,9 +123,10 @@ def main() -> int:
     parser.add_argument("--app", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True, help="New release directory; never overwritten")
     parser.add_argument("--public", action="store_true", help="Require Developer ID, notarization ticket and Gatekeeper acceptance")
+    parser.add_argument("--codex", type=Path, help="Optional scripted Codex transport check on the same saved native receipt")
     args = parser.parse_args()
     try:
-        report = prepare_release(args.app, args.out, public=args.public)
+        report = prepare_release(args.app, args.out, public=args.public, codex=args.codex)
     except (ValueError, RuntimeError, OSError, subprocess.SubprocessError) as error:
         print(str(error), file=sys.stderr)
         return 1

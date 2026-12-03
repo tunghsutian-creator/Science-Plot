@@ -49,21 +49,7 @@ runtime smoke，不重复跑 quick。验证不调用模型，也不等于真实 
 状态失败同样不能通过。欢迎页提供不含数据、路径、
 错误全文或密钥的 `feedback.json`；本地页面下载用内嵌内容，避免浏览器阻止 file 链接下载。
 
-开发机另可用已安装的 Codex CLI 验证实际客户端。将欢迎页生成的两个配置文件放入同一目录，
-把 `--output` 指向尚不存在的目录：
-
-```bash
-python -m distribution.macos.codex_probe \
-  --codex "$(command -v codex)" \
-  --connection-directory "$welcome_directory" \
-  --command "$app/Contents/MacOS/sciplot" \
-  --output "$artifact_root/codex-first-figure"
-```
-
-探针使用临时 Codex 配置目录，通过 Codex App Server 调用工具而不启动模型回合。
-它用合成 CSV 完成选列、预览、单次保存，再由同一 App Server 的另一临时会话恢复保存回执并核对当前版和历史版的 PDF、TIFF 和所选原始数据。此探针不更改当前客户端配置，也不代表 App Server 进程重启、Finder 实操或真实模型对话。
-
-公测候选归档使用独立的新目录：
+候选归档使用独立的新目录：
 
 ```bash
 "${SCIPLOT_PYTHON:-.venv/bin/python}" -m distribution.macos.release \
@@ -71,10 +57,24 @@ python -m distribution.macos.codex_probe \
   --out "$artifact_root/candidate"
 ```
 
-此命令复制应用、核对身份，在搬移后的副本执行全部本地验证、runtime smoke 和一次通过 Daily MCP 的合成首图工作流，随后生成 ZIP。
-默认构建验证不运行首图工作流；发行候选缺少成功的首图记录时不会生成 ZIP。首图验证不启动模型，也不是 Finder 或独立用户验收。
-命令将 ZIP
-解压并逐文件复核，输出 `release.json`、`SHA256SUMS` 和新用户说明。失败记录不被重试覆盖。
+命令先在私有目录生成并解压待发布 ZIP，再用其**确切解压应用**执行完整 runtime smoke 和一次官方 Daily MCP 首图校验。首图校验包括选列、原始测量、前后预览、一次保存、新 stdio 与绘图引擎恢复保存回执，以及当前版和历史版的 PDF、300 dpi TIFF 和 Source Data。失败时不发布 ZIP。默认单独验证构建时不运行此首图流程。
+
+开发机可在同一发行命令加 `--codex /path/to/codex`，选择检查真实 Codex App Server 的连接。它只读取同一个合成项目已经保存的回执，不重复选列、绘图、审批或导出。实际检查包括临时 Codex 配置、同一包内可执行文件、完整 Daily 工具契约、任务契约、回执与当前归档版本，以及先前文档的文件校验。未显式要求时，不把 Codex 探针加到发行门槛。此前独立的完整 Codex 脚本只是可选诊断，不是重复执行的必需 CI。
+
+已有一次完整候选验证，也可单独验证同一构建的连接，而不重做首图。将该应用的两份未修改的 Welcome 配置放入同一目录。如果该应用移动过，用其新位置重新生成 Welcome 配置：
+
+```bash
+python -m distribution.macos.codex_probe \
+  --codex "$(command -v codex)" \
+  --verification "$artifact_root/candidate/verification/verification.json" \
+  --connection-directory "$welcome_directory" \
+  --command "$app/Contents/MacOS/sciplot" \
+  --output "$artifact_root/codex-transport"
+```
+
+缺少有效本地回执时，此方式会停止，不会默默回退到绘图。省略 `--verification` 则明确选择此前独立的完整脚本诊断。两种脚本都不修改日用 Codex 配置、不启动模型回合，不等同于真人验收、Finder 或真实模型任务。每次结果记录在新的证据目录中；失败记录不会被覆盖。
+
+候选归档结果包含 `release.json`、`SHA256SUMS` 和新用户说明。
 默认渠道是 candidate，不表示已具备公开分发身份。已由维护者完成签名/公证的应用可加
 `--public`，强制验证 Developer ID、附加公证票据和 Gatekeeper；不通过则不生成公开 ZIP。
 命令不会签名、上传或发布。公开包的技术门槛和独立用户/干净机器验收必须分别记录。

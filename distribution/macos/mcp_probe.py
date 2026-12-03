@@ -14,10 +14,18 @@ from tempfile import TemporaryDirectory
 from time import monotonic
 
 from distribution.macos.first_figure_publication import publish_first_figure
+from distribution.macos.identity import content_digest, file_hash
 from distribution.macos.first_figure_recovery import (
     ProbeToolError, ToolCall as ToolCall, open_observed_stdio, recover_first_figure, stop_probe_engine,
 )
 from distribution.macos.welcome import FIRST_FIGURE_CSV, FIRST_FIGURE_NAME, read_connection
+
+
+def tool_contract_digest(tools: list[dict]) -> str:
+    """Compare the same advertised tool contracts across SDK and Codex transport."""
+    fields = ("name", "description", "inputSchema", "outputSchema")
+    records = [{key: entry.get(key) for key in fields} for entry in tools]
+    return content_digest(sorted(records, key=lambda record: record["name"]))
 
 
 def training_preview_payload(payload: dict[str, Any], encoded: str) -> dict[str, Any]:
@@ -204,6 +212,11 @@ async def verify_first_figure(
     return {"status": "passed", "claim": claim, "project": str(project),
             "figure": {key: current[key] for key in identity}, "files": publication["current"]["files"],
             "publication": publication, "recovery": recovery,
+            "read_only_transport_receipt": {
+                "request": {key: figure.approval[key] for key in (
+                    "plot_id", "base_revision", "idempotency_key", "expected_project_id", "expected_revision")},
+                "project_sha256": file_hash(project),
+            },
             "summary_labels": {"axes": list(figure.axes_after), "series": list(figure.series_after)},
             "tool_calls": calls, "scripted_user_choices": 1, "model_calls": 0,
             "seconds_to_question": figure.question_at - figure.started, "seconds_to_save": figure.saved_at - figure.started,
@@ -251,6 +264,8 @@ def verify_mcp(command: Path, environment: dict[str, str], connection_directory:
             report = {
                 "status": "passed", "tool_count": len(names), "transport": "mcp_stdio", "model_calls": 0,
                 "task_contract_sha256": task["contract_sha256"], "profile": arguments[-1],
+                "tool_contract_sha256": tool_contract_digest([tool.model_dump(by_alias=True) for tool in tools.tools]),
+                "command_sha256": file_hash(Path(executable)),
                 "claim": "bundled_connection_and_tool_catalog_not_client_or_figure_acceptance",
             }
             if first_figure_directory is not None:

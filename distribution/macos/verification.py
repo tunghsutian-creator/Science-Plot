@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import platform
@@ -62,10 +63,12 @@ def _verify_finder_launch(app: Path, evidence: Path) -> dict:
 
 
 def verify_app(app: Path, evidence: Path, *, smoke: bool = False, candidate: bool = False,
-               expected_bundle_sha256: str | None = None) -> dict:
+               expected_bundle_sha256: str | None = None, codex: Path | None = None) -> dict:
     app, evidence = app.resolve(), evidence.resolve()
     if evidence.is_relative_to(app):
         raise ValueError("Verification evidence must be outside the application")
+    if codex is not None and not candidate:
+        raise ValueError("Scripted Codex evidence needs the existing full native candidate workflow")
     evidence.mkdir(parents=True, exist_ok=False)
     smoke_profile = "full" if smoke else "quick"
     connection_directory = evidence / "connection"
@@ -74,7 +77,7 @@ def verify_app(app: Path, evidence: Path, *, smoke: bool = False, candidate: boo
         "app": str(app), "platform": {"system": platform.system(), "macos": platform.mac_ver()[0], "architecture": platform.machine()}, "checks": [],
         "launch_environment": "inherited Python/Qt/SciPlot paths removed; PATH contains system tools only",
         "runtime_smoke_requested": smoke, "runtime_smoke_profile": smoke_profile,
-        "first_figure_required": candidate,
+        "first_figure_required": candidate, "codex_transport_requested": codex is not None,
         "clean_machine_test": "not_performed", "novice_user_test": "not_performed",
         "signing_assessed": False, "developer_id_signed": None, "notarized": None,
     }
@@ -160,6 +163,16 @@ def verify_app(app: Path, evidence: Path, *, smoke: bool = False, candidate: boo
             raise RuntimeError("Bundled MCP verification failed")
         if candidate and report["mcp"].get("first_figure", {}).get("status") != "passed":
             raise RuntimeError("Bundled Daily first-figure workflow did not pass")
+        if codex is not None:
+            from distribution.macos.codex_probe import verify_codex
+            from distribution.macos.codex_transport_receipt import read_transport_receipt
+
+            print("Verifying fresh scripted Codex transport against the saved Daily receipt…", flush=True)
+            receipt = read_transport_receipt(report["mcp"], evidence, command)
+            report["codex_transport"] = asyncio.run(
+                verify_codex(codex, connection_directory, command, evidence / "codex-transport", receipt=receipt))
+            if report["codex_transport"]["status"] != "passed":
+                raise RuntimeError("Fresh scripted Codex transport did not recover the exact native receipt")
         if bundle_snapshot(app) != before:
             raise RuntimeError("Application bytes or permissions changed during verification")
         report["status"] = "passed"
