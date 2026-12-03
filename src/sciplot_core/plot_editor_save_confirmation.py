@@ -80,6 +80,8 @@ def complete_archive_confirmation(plot: Path, request: dict[str, Any], status: Q
 def receipt_summary(receipt: dict[str, Any] | None) -> str:
     if receipt is None or "revision" in receipt:
         return ""
+    if receipt.get("created") and "modified" in receipt:
+        return f"已确认一次保存：更新 {len(receipt['modified'])} 张图，新增 {len(receipt['created'])} 张图。"
     if receipt.get("kind") == "sciplot_project_file_shared_source_correction":
         return f"已确认一次保存 {len(receipt['modified'])} 张图的原件更正。"
     if receipt.get("kind") == "sciplot_project_file_source_capture":
