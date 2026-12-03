@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 from typing import Any
 
-from sciplot_core.panel_assembly.archive_selection import PageFigureReader, PanelWitness
+from sciplot_core.panel_assembly.archive_selection import PageFigureReader, PanelWitness, selected_panel_inputs
 from sciplot_core.panel_assembly.errors import AssemblyError
 from sciplot_core.plot_document.schema import closed
 from sciplot_core.plot_grammar.scalar_grids import scalar_grid_edges
@@ -126,8 +126,33 @@ def read_mark_evidence(session: ProjectFileSession, witness: PanelWitness, refer
             "revision_token": revision.to_payload(), "reference": dict(reference), "evidence": facts}
 
 
+def _held_panel_mark(session, reader, token, panel, policy):
+    # archive itself uses the saved-figure summary owner.
+    from sciplot_core.panel_assembly.archive import hold_selected_panel
+
+    page_keys = {"project_id", "generation", "page_id", "revision", "member_sha256"}
+    if not isinstance(panel, dict) or set(panel) != {"expected_page", "panel_id"}:
+        raise _invalid("Choose one exact named panel occurrence.")
+    page = panel["expected_page"]
+    if (not isinstance(page, dict) or set(page) != page_keys
+            or any(not isinstance(page[key], str) or not page[key] for key in page_keys - {"revision"})
+            or type(page["revision"]) is not int or page["revision"] < 0
+            or re.fullmatch("[a-f0-9]{64}", page["member_sha256"]) is None):
+        raise _invalid("Choose a complete saved page identity.")
+    try:
+        occurrence = hold_selected_panel(session, page, panel_id=panel["panel_id"], policy=policy, reader=reader)
+    except AssemblyError as exc:
+        raise _invalid("The selected page occurrence is not available under the requested policy.",
+                       code="panel_conflict") from exc
+    witness = occurrence.page.selected.get(occurrence.panel["id"])
+    if (witness is None or occurrence.panel["crop"] is not None
+            or RevisionToken.of(witness.envelope["document"]) != token):
+        raise _invalid("This occurrence is not the requested exact measured figure.", code="panel_conflict")
+    return witness, selected_panel_inputs(occurrence)
+
+
 def mark_evidence(path: Path, *, expected_project_id: str, expected_revision: dict[str, Any],
-                  policy: str, reference: dict[str, Any]) -> dict[str, Any]:
+                  policy: str, reference: dict[str, Any], panel: dict[str, Any] | None = None) -> dict[str, Any]:
     """Verify one archived identity and return exact measurement facts without a render."""
     if policy not in ("current", "exact"):
         raise _invalid("Choose current or exact retained mark evidence.")
@@ -138,12 +163,17 @@ def mark_evidence(path: Path, *, expected_project_id: str, expected_revision: di
     with project_file_read_session(path, logical=True) as session, session.store._validation_window():
         if session.project_id != expected_project_id:
             raise _invalid("This path no longer contains the selected study.", code="project_conflict")
-        try:
-            witness = PageFigureReader(session, authenticate_native=False).selected_figure(token, policy)
-        except AssemblyError as exc:
-            raise _invalid("The selected figure revision is not available under the requested policy.",
-                           code="revision_conflict") from exc
-        result = read_mark_evidence(session, witness, reference)
+        reader = PageFigureReader(session, authenticate_native=False)
+        if panel is None:
+            try:
+                witness = reader.selected_figure(token, policy)
+            except AssemblyError as exc:
+                raise _invalid("The selected figure revision is not available under the requested policy.",
+                               code="revision_conflict") from exc
+            result = read_mark_evidence(session, witness, reference)
+        else:
+            witness, occurrence = _held_panel_mark(session, reader, token, panel, policy)
+            result = {**read_mark_evidence(session, witness, reference), "panel_occurrence": occurrence}
         if not session.matches_path(session.path, exact=True):
             raise _invalid("The archive changed while reading this mark. Select it again.", code="revision_conflict")
         return result
