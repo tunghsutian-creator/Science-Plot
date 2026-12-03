@@ -202,16 +202,15 @@ def _load_pages(session: ProjectFileSession, members: dict[str, str]) -> dict[
 
 
 def _page_listing(
-    session: ProjectFileSession, pages: dict[str, tuple[str, dict[str, Any], dict[str, Any]]],
+    session: ProjectFileSession, pages: dict[str, tuple[str, dict[str, Any], dict[str, Any]]], files: dict[str, Any],
 ) -> tuple[dict[str, Any], dict[str, list[dict[str, Any]]]]:
     reader = PageFigureReader(session)
-    files = session.opened_member_hashes()
     checked = {key: reader.figures(document["panels"])[1]
                for key, (_, document, _) in pages.items()}
     return ({"kind": "sciplot_project_file_assembly_pages", "version": 1, "status": "ready",
              "project_file": str(session.path), "project_id": session.project_id, "generation": session.opened_generation,
              "pages": [{"page_id": key, "name": name, "revision": document["revision"],
-                        "panel_count": len(document["panels"]), "page_token": _page_token(session, key, document, files[page_member(key)])} for key, (name, document, _) in pages.items()],
+                        "panel_count": len(document["panels"]), "page_token": _page_token(session, key, document, files[page_member(key)]["sha256"])} for key, (name, document, _) in pages.items()],
              "source_issues": [{"page_id": key, **issue} for key, issues in checked.items() for issue in issues]},
             checked)
 
@@ -236,7 +235,7 @@ def read_archive_page_workspace(path: Path, *, expected_project_id: str, page_id
             pages = _load_pages(session, {page_id: members[page_id]})
         else:
             pages = _load_pages(session, members)
-            listing, checked = _page_listing(session, pages)
+            listing, checked = _page_listing(session, pages, files)
             page_id = page_id if page_id in pages else next(iter(pages), None)
         summary = None
         if page_id is not None:
@@ -405,7 +404,7 @@ def compose_archive(request: dict[str, Any]) -> dict[str, Any]:
         pages = _load_pages(session, members if all_pages else
                             {page_id: members[page_id]} if page_id in members else {})
         if all_pages:
-            return _page_listing(session, pages)[0]
+            return _page_listing(session, pages, files)[0]
         name, before, solved = pages.get(page_id, ("Default", None, None))
         if action in {"archive-save", "archive-apply"}:
             planned = request.get("plan_only", False)
