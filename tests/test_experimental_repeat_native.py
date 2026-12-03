@@ -52,11 +52,11 @@ def independent_cohort(root, samples, *, visit):
         writer.writerow([name for i in reversed(range(samples)) for name in (
             "Temperature (°C)" if i%2==0 else "Temperature (K)",
             f"DMA {i:02} Storage Modulus ({'GPa' if i%2==0 else 'kPa'})")])
-        # Ref has repeated 4 and final size-3 keys. B doesn't measure those
+        # Ref has repeated 4 and final size-4 keys. B doesn't measure those
         # two temperatures, so repeated originals must remain *unmatched*;
         # C retains naturally overlapping repeated keys but its changed gauge
         # must pre-empt numerical pairing entirely.
-        coordinates = [n for n in range(1,points+3) if n not in {4,points-3}] if compatible_b else range(2,points+2)
+        coordinates = [n for n in range(1,points+3) if n not in {4,points-4}] if compatible_b else range(2,points+2)
         for j, kelvin_offset in enumerate(coordinates):
             t = float(kelvin_offset)
             values = []
