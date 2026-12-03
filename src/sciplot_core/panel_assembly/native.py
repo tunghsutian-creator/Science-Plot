@@ -232,30 +232,24 @@ def reflow_managed(source: dict[str, Any], output: Path, width_mm: float, height
     return _reflow_managed_head(root, head, output, width_mm, height_mm)
 
 
-def _reflow_managed_head(root: Path, head: dict[str, Any], output: Path,
-                         width_mm: float, height_mm: float, *, pdf_only: bool = False,
-                         display_curves: dict[str, Any] | None = None,
-                         frozen_ir: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Reflow an admitted ManagedPlot revision using its caller's exact source scope."""
-    from sciplot_core.plot_backends.managed import ManagedVeuszCompiler
+def managed_reflow_ir(root: Path, head: dict[str, Any], width_mm: float, height_mm: float, *,
+                      frozen_ir: dict[str, Any] | None = None, need_original: bool = False) -> tuple[dict, dict, Any, dict]:
+    """One exact dimensioned IR shared by paper publication and its native inspection view."""
     from sciplot_core.plot_document import seal_document
     from sciplot_core.plot_engine.content_store import resolve_document_content
     from sciplot_core.project_lifecycle.context import capability_profile
     from sciplot_core.plot_ir import compile_document
-    from sciplot_core.plot_ir.display_projection import capture_display_curves
     from sciplot_core.plot_ir.figure_document import figure_spec, is_figure, store_spec
 
     document = head["document"]
     datasets = resolve_document_content(root, document)["scientific"]["provenance"]["datasets"]
     original_ir = frozen_ir
-    if original_ir is None and not pdf_only:
+    if original_ir is None and need_original:
         original_ir = compile_document(document, datasets, capabilities=capability_profile())
     candidate = deepcopy(document)
     if is_figure(document):
         spec = figure_spec(document)
         spec["layout"].update(width_mm=width_mm, height_mm=height_mm)
-        # House minimum frame height is an explicit physical policy; retaining it
-        # can correctly refuse small target cells rather than shrink the frame.
         candidate = store_spec(candidate, spec)
     else:
         candidate["presentation"]["layout"]["dimensions"] = {"width_mm": width_mm, "height_mm": height_mm}
@@ -265,6 +259,20 @@ def _reflow_managed_head(root: Path, head: dict[str, Any], output: Path,
     reflowed_ir = compile_document(candidate, datasets)
     if (original_ir["datasets"] if original_ir is not None else datasets) != reflowed_ir["datasets"]:
         raise ValueError("Assembly reflow changed canonical datasets.")
+    return candidate, datasets, original_ir, reflowed_ir
+
+
+def _reflow_managed_head(root: Path, head: dict[str, Any], output: Path,
+                         width_mm: float, height_mm: float, *, pdf_only: bool = False,
+                         display_curves: dict[str, Any] | None = None,
+                         frozen_ir: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Reflow an admitted ManagedPlot revision using its caller's exact source scope."""
+    from sciplot_core.plot_backends.managed import ManagedVeuszCompiler
+    document = head["document"]
+    candidate, datasets, original_ir, reflowed_ir = managed_reflow_ir(
+        root, head, width_mm, height_mm, frozen_ir=frozen_ir, need_original=not pdf_only)
+    from sciplot_core.plot_ir.display_projection import capture_display_curves
+
     compiler = ManagedVeuszCompiler(warm=False)
     try:
         if pdf_only:

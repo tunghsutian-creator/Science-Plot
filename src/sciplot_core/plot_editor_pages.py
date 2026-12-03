@@ -72,6 +72,8 @@ class PaperPages(QtWidgets.QDialog):
         self.update_sources = QtWidgets.QPushButton("核对并更新多个来源…")
         self.export_page = self.saved_actions.export
         self.review_page = QtWidgets.QPushButton("编辑并预审印刷版面…")
+        self.inspect_panel = QtWidgets.QPushButton("检查所选面板的实测数据…")
+        self.inspect_panel.clicked.connect(self._inspect_panel)
         self.refresh = QtWidgets.QPushButton("读取最新版本")
         self.back = QtWidgets.QPushButton("返回原图")
         for button in (self.new_page, self.add_figure, self.move_panel, self.update_panel, self.update_sources):
@@ -98,6 +100,7 @@ class PaperPages(QtWidgets.QDialog):
         self.transfer_in = QtWidgets.QPushButton("核对导入、更正或历史恢复…")
         self.transfer_in.clicked.connect(self._transfer_in)
         copy.addWidget(self.transfer_in)
+        copy.addWidget(self.inspect_panel)
         layout.addLayout(copy)
         self.refresh.clicked.connect(self.reload)
         self.back.clicked.connect(self.accept)
@@ -147,7 +150,7 @@ class PaperPages(QtWidgets.QDialog):
         self.grid.clearContents()
         self.grid.setRowCount(0)
         for button in (self.add_figure, self.move_panel, self.update_panel, self.update_sources,
-                       self.export_page):
+                       self.export_page, self.inspect_panel):
             button.setEnabled(False)
 
     def reload(self, *, selected: str | None = None) -> None:
@@ -221,7 +224,19 @@ class PaperPages(QtWidgets.QDialog):
     def _selection_changed(self) -> None:
         panel, issue = self._selected()
         self.move_panel.setEnabled(self.page is not None and panel is not None)
+        self.inspect_panel.setEnabled(self.page is not None and panel is not None)
         self.update_panel.setEnabled(bool(self.page and issue and issue.get("current_source")))
+
+    def _inspect_panel(self) -> None:
+        panel, _ = self._selected()
+        if self.page is None or panel is None:
+            return
+        from sciplot_core.plot_editor_paper_hits import inspect_paper_panel
+
+        try:
+            inspect_paper_panel(self, self.path, self.page["page_token"], panel)
+        except (OSError, ValueError, RuntimeError, SubprocessError) as exc:
+            self.status.setText(f"不能读取面板证据：{exc}")
 
     def _figures(self) -> list[dict[str, Any]]:
         try:
