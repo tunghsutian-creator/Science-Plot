@@ -15,8 +15,9 @@ FREQUENCY_TERMINAL_SCOPE = "frequency_terminal"
 GROUPED_REPLICATES_SCOPE = "grouped_replicates"
 SCALAR_CELLS_SCOPE = "scalar_cells"
 SCALAR_CELL_MAX_COUNT = 100
+MARK_EVIDENCE_SCOPE = "mark_evidence"
 ARCHIVE_OPEN_SCOPES = ("summary", "curve_trace", RELAXATION_SCOPE, OBSERVED_PEAKS_SCOPE,
-                       FREQUENCY_TERMINAL_SCOPE, GROUPED_REPLICATES_SCOPE, SCALAR_CELLS_SCOPE)
+                       FREQUENCY_TERMINAL_SCOPE, GROUPED_REPLICATES_SCOPE, SCALAR_CELLS_SCOPE, MARK_EVIDENCE_SCOPE)
 RELAXATION_OBSERVATION_FIELDS = ("expected_project_id", "expected_generation")
 REVISION_OBSERVATION_FIELDS = ("expected_project_id", "expected_revision")
 
@@ -49,6 +50,10 @@ def selector_issues(value: Any, *, path: str = "/description",
     scopes = [*ARCHIVE_OPEN_SCOPES, "edit"] if allow_curve_trace else ["summary", "edit"]
     if scope not in scopes:
         return [{"path": path + "/scope", "constraint": "enum", "allowed": scopes}]
+    if scope == MARK_EVIDENCE_SCOPE:
+        if set(value) != {"scope", "mark_locator"} or not isinstance(value["mark_locator"], dict):
+            return [{"path": path, "constraint": "mark_evidence_requires_only_native_mark_locator"}]
+        return []
     required = {"scope"} if scope == "summary" else {"scope", "target"}
     if scope == "edit":
         required.add("property")
@@ -121,7 +126,7 @@ def require_selector(value: dict[str, Any] | None, *, allow_curve_trace: bool = 
                         "the project ID paired with an exact Managed revision token. Observed peaks require "
                         "both pins, an exact layer, a finite window with unit, and maximum or minimum. Frequency "
                         "terminal and grouped_replicates require both pins and an exact target layer. "
-                        "Scalar cells require both pins and an exact mark.")
+                        "Scalar cells require both pins and an exact mark. Mark evidence requires only the saved native mark locator.")
         error = EngineError("invalid_description_selector", message,
                             action="correct_description_selector")
         error.issues = issues

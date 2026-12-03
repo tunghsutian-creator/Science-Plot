@@ -17,7 +17,7 @@ from sciplot_core.project_lifecycle.ports import ProjectRepository, ProjectTarge
 from sciplot_core.project_lifecycle.target_adapter import FilesystemProjectTargets, PublicFilesystemProjectTargets
 
 from .backend import PlotBackend
-from .description_scope import ARCHIVE_OPEN_SCOPES, RELAXATION_SCOPE, require_selector
+from .description_scope import ARCHIVE_OPEN_SCOPES, MARK_EVIDENCE_SCOPE, RELAXATION_SCOPE, require_selector
 from sciplot_core.project_lifecycle.errors import EngineError
 from .prepared_routing import native_dispatch
 
@@ -70,6 +70,8 @@ class PlotService(ProjectApplication):
                 raise EngineError("project_file_summary_only", "Read .sciplot observations with project.open; edit through plot.intent.",
                                   action="project.open", target=str(target.absolute()), description={"scope": "summary"})
             return project_file_summary(target, figure_id, description)
+        if description is not None and description["scope"] == MARK_EVIDENCE_SCOPE:
+            raise EngineError("project_file_mark_evidence_unsupported", "Saved mark evidence requires the source .sciplot project.")
         if description is not None and description["scope"] == "curve_trace":
             raise EngineError("project_file_curve_trace_unsupported", "Curve traces require a standalone ordinary XY .sciplot project.")
         if description is not None and "expected_revision" in description:

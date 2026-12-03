@@ -392,6 +392,32 @@ select historical science or current science, even with external files missing.
 The report does not render or write; if exact evidence is unavailable it will
 not substitute a precomputed scalar or another metric.
 
+### Reopen the evidence for a mark selected in the native viewer
+
+Select a displayed measured point, replicate summary, or scalar cell in
+the native viewer and copy its evidence locator. If more than one mark
+can be hit, select the exact candidate first. Save the copied locator
+object unchanged to a JSON file, then reopen it without re-rendering:
+
+```bash
+sciplot plot open STUDY.sciplot --scope mark_evidence --mark-locator MARK.json --json
+```
+
+For Daily `sciplot_project_open`, pass the same archive as `target` and
+`description: {"scope":"mark_evidence","mark_locator":LOCATOR}`. Do not
+supply a new figure alias, display coordinates, or substitute the latest
+revision. The locator names the saved mark and, for a placed figure, its
+exact page occurrence. If its current scope became stale, reselect the
+native mark on the current view; a retained historical mark is read only
+under the exact history recorded by its locator.
+
+A measured point reports bound cells and units, not an interpolated pixel.
+A replicate mark reports the saved statistic and its contributing and
+excluded cells. A scalar cell reports its measured X/Y/Z identity or the
+saved missing value. Evidence reads do not write the project. Any supported
+annotation uses the separate reviewed plot edit and must preserve its
+scientific source.
+
 ### Check one saved curve against its original observations
 
 Use a stable layer ID from `plot open`'s `curve_trace_targets` when listed.

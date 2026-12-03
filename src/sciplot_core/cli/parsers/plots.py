@@ -59,6 +59,8 @@ def register_plot_commands(subparsers: Any) -> None:
             action.add_argument("--revision-token", type=Path, metavar="JSON_FILE",
                                 help="Exact saved revision token from history (with --project-id and --figure).")
             action.add_argument("--expected-generation", help="Archive generation from the summary for a sealed relaxation report.")
+            action.add_argument("--mark-locator", type=Path, metavar="JSON_FILE",
+                                help="Read the exact mark locator copied from the native workbench with --scope mark_evidence.")
             action.add_argument("--point-start", type=int, help="First bound point index (zero-based, inclusive).")
             action.add_argument("--point-end", type=int, help="End bound point index (exclusive); provide both for up to 100 points.")
             action.add_argument("--peak-min", type=float, help="Low end of the observed_peaks X window.")
