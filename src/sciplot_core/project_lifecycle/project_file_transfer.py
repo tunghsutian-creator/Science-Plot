@@ -381,6 +381,11 @@ def review(request, review_dir):
             snapshot = session.store.observe_members(generation=session.opened_generation, projection=False).selected
             if request["version"] == 3:
                 record = _prepare_recovery(session,snapshot,request,stage)
+            elif request["version"] == 5:
+                from .project_file_marker_review import lower_marker_review
+
+                result,writes,reads,prefixes = lower_marker_review(session,snapshot,request)
+                record = _paired_review(session,snapshot,request,(),stage,result,[],writes,reads,prefixes,())
             else:
                 _new_pages(snapshot,request)
                 with select_donors(request,verify_originals=request["version"] == 4) as donors:
