@@ -289,16 +289,17 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
                 if peak:
                     assert prepared is not None
                     comparison = work.enter_context(peak_selection(session, request, current_revision, prepared))
-                work.enter_context(project_runtime(session.store))
-                repository = service.repository
-                private = None
-                if isinstance(repository, ComposedProjectRepository):
-                    work.enter_context(repository_scope(repository, capabilities=service.capabilities))
-                    private = repository.select(owner.attachment)
-                    # Existing stage records belong to this disposable edit.
-                    # Only the complete result needs one Store publication;
-                    # archive save still verifies and atomically replaces the file.
-                    work.enter_context(private.storage_batch(root))
+                with session.store._validation_window():
+                    work.enter_context(project_runtime(session.store))
+                    repository = service.repository
+                    private = None
+                    if isinstance(repository, ComposedProjectRepository):
+                        work.enter_context(repository_scope(repository, capabilities=service.capabilities))
+                        private = repository.select(owner.attachment)
+                        # Open the private overlay alongside the exact runtime
+                        # selection. Close this check before native execution and
+                        # the overlay's eventual blank-or-complete publication.
+                        work.enter_context(private.storage_batch(root))
                 if delivery is not None:
                     work.enter_context(getattr(service.backend, "edit_inspection_scope", nullcontext)())
                 if ticket is not None:

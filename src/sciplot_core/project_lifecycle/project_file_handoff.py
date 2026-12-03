@@ -2,7 +2,6 @@
 
 from collections.abc import Callable
 from contextlib import nullcontext
-from functools import partial
 from pathlib import Path
 import re
 from typing import TYPE_CHECKING, Any
@@ -249,8 +248,12 @@ def _project_file_handoff(service: "ManagedPlotApplication", path: Path, request
 
             require_figure_source_data(document)
 
-            source_data = partial(write_figure_source_data, session=session, owner=owner, document=document,
-                                  envelope=historical.head if historical is not None else None)
+            def source_data(csv: Path, pdf_sha256: str) -> int:
+                # Like page Source Data, this finite physical-row read does no
+                # native rendering. Keep the artifact's later adoption fence.
+                with session.store._validation_window():
+                    return write_figure_source_data(csv, pdf_sha256, session=session, owner=owner,
+                        document=document, envelope=historical.head if historical is not None else None)
 
         def read_plotted_data():
             if request["formats"] != ["plotted_csv"]:
