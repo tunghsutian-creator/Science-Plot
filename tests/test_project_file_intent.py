@@ -866,3 +866,69 @@ def test_archive_presentation_batch_from_raw_source_commits_once_and_exports_exa
         assert _coordinates(owner, copied) == {"x": [66., 61., 61., 53.], "y": [-.023, .008, None, -.016]}
         assert figure_spec(copied)["views"][0]["layers"][0]["legend"]["label"] == "Run 1"
     assert archive.read_bytes() == published
+
+
+@pytest.mark.comprehensive
+def test_reviewed_edit_reuses_lowering_but_reopens_native_and_refuses_tampered_ir(tmp_path, monkeypatch):
+    from sciplot_core.plot_engine import managed_backend
+    from sciplot_core.project_lifecycle.context import write
+    from test_task_ordinary_categorical_native import _cli
+
+    source = tmp_path / "Measured original.csv"
+    source.write_text("Time,Force\ns,N\nObserved,Observed\n0,1\n1,2\n2,1\n3,0\n")
+    archive = tmp_path / "Reviewed edit.sciplot"
+    _cli("task", "create", source, "--x", "time", "--y", "force",
+         "--project-file", archive, "--task-dir", tmp_path / "Authoring")
+    source.unlink()
+    unchanged = (file_sha256(archive), archive.stat().st_ino)
+
+    with closing(PlotService()) as service:
+        current = service.open(archive)
+        layer, = [key for key, target in current["edit_targets"].items()
+                  if "series.display_label" in target["properties"]]
+        pending = service.intent(archive, {"mode": "plan", "plot_id": current["plot_id"],
+            "base_revision": current["revision"], "expected_project_id": current["project_id"],
+            "expected_revision": current["revision_token"], "idempotency_key": "reviewed-edit-proof",
+            "property": "series.display_label", "target_id": layer, "value": "Reviewed measured series"})
+        assert pending["status"] == "needs_review" and pending["before_preview"]["sha256"] != pending["preview"]["sha256"]
+        assert (file_sha256(archive), archive.stat().st_ino) == unchanged
+
+        preview = managed_backend.ManagedBackend.preview_comparison
+
+        def corrupt_ir(self, binding, document, output, selected):
+            review = preview(self, binding, document, output, selected)
+            write(Path(review["_managed_binding"]["ir_path"]), {"corrupt": "not the reviewed PlotIR"})
+            return review
+
+        with monkeypatch.context() as damaged:
+            damaged.setattr(managed_backend.ManagedBackend, "preview_comparison", corrupt_ir)
+            with pytest.raises(EngineError, match="exact reviewed project") as failure:
+                service.intent(archive, pending["apply_request"])
+            assert failure.value.reason_code == "project_file_native_review_changed"
+            assert (file_sha256(archive), archive.stat().st_ino) == unchanged
+
+        from sciplot_core.plot_backends.managed import ManagedVeuszCompiler
+        opened = []
+        inspect_ir = ManagedVeuszCompiler.inspect_ir
+        apply = managed_backend.ManagedBackend.apply
+
+        def audited(self, ir, native, *args, **kwargs):
+            proof = inspect_ir(self, ir, native, *args, **kwargs)
+            opened.append((ir["ir_hash"], proof["scientific_audit"]["status"]))
+            return proof
+
+        def apply_without_lowering(self, binding, review):
+            with monkeypatch.context() as guarded:
+                def repeated(*_args, **_kwargs):
+                    pytest.fail("The already adopted exact reviewed PlotIR was lowered again.")
+
+                guarded.setattr(managed_backend, "resolved_ir", repeated)
+                return apply(self, binding, review)
+
+        monkeypatch.setattr(ManagedVeuszCompiler, "inspect_ir", audited)
+        monkeypatch.setattr(managed_backend.ManagedBackend, "apply", apply_without_lowering)
+        saved = service.intent(archive, pending["apply_request"])
+
+    assert saved["status"] == "saved" and saved["revision"] == current["revision"] + 1
+    assert saved["scientific_hash"] == current["scientific_hash"]
+    assert opened == [(pending["review"]["ir_hash"], "passed")]
