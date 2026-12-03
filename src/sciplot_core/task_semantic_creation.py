@@ -103,14 +103,37 @@ def execute_managed(state: dict[str, Any], request: dict[str, Any]) -> dict[str,
     return create_managed(request)
 
 
-def _ask_plan(root: Path, state: dict[str, Any]) -> None:
+def _set_plan_question(state: dict[str, Any]) -> None:
     question = {"field": "semantic_plan", "intent_revision": state["intent_revision"],
                 "plan": state["semantic_plan"], "message": "Resolve the listed scientific choices in this same task; no native work has started."}
     if kind := review_kind(state["request"]):
         question["evidence"], question["message"] = review_evidence(state, kind)
     question["question_id"] = canonical_json_sha256(question)
     state.update(status="needs_input", phase="scientific_choice", question=question, semantic_plan_confirmed=False)
-    save_task(root, state)
+
+
+def plan_source_state(state: dict[str, Any]) -> None:
+    """Plan this item's physical sources without writing a task or archive."""
+    paths = [Path(value) for value in state["request"]["sources"]]
+    intent = state["request"]["intent"]
+    if is_ftir_stack_archive_request(state["request"]):
+        plan = prepare_archive_stack(paths[0], state["request"])
+    elif state["request"].get("choose_columns"):
+        from sciplot_core.task_ftir_block_choice import advertise_ftir_blocks
+        from sciplot_core.task_semantic_plan import prepare_plan as prepare_block_plan
+
+        plan = prepare_block_plan(paths, intent, ftir_block_choice=True)
+        advertise_ftir_blocks(plan, state["source_hashes"])
+    else:
+        plan = prepare_plan(paths, intent)
+    state["semantic_plan"] = plan
+    state.pop("blocker", None)
+    if plan.get("decisions") or requires_archive_source_review(state["request"]):
+        _set_plan_question(state)
+        return
+    state.update(semantic_plan_confirmed=True, semantic_choices={},
+                 plan_confirmation={"mode": "explicit_intent_and_unambiguous_source_evidence"})
+    state.pop("question", None)
 
 
 def run_creation(root: Path, state: dict[str, Any]) -> None:
@@ -153,26 +176,7 @@ def run_creation(root: Path, state: dict[str, Any]) -> None:
         if not archive_target and not require_available_output(state):
             save_task(root, state)
             return
-        paths = [Path(value) for value in state["request"]["sources"]]
-        intent = state["request"]["intent"]
-        if is_ftir_stack_archive_request(state["request"]):
-            plan = prepare_archive_stack(paths[0], state["request"])
-        elif state["request"].get("choose_columns"):
-            from sciplot_core.task_ftir_block_choice import advertise_ftir_blocks
-            from sciplot_core.task_semantic_plan import prepare_plan as prepare_block_plan
-
-            plan = prepare_block_plan(paths, intent, ftir_block_choice=True)
-            advertise_ftir_blocks(plan, state["source_hashes"])
-        else:
-            plan = prepare_plan(paths, intent)
-        state["semantic_plan"] = plan
-        state.pop("blocker", None)
-        if plan.get("decisions") or requires_archive_source_review(state["request"]):
-            _ask_plan(root, state)
-            return
-        state.update(semantic_plan_confirmed=True, semantic_choices={},
-                     plan_confirmation={"mode": "explicit_intent_and_unambiguous_source_evidence"})
-        state.pop("question", None)
+        plan_source_state(state)
         save_task(root, state)
     if not state.get("semantic_plan_confirmed"):
         return
@@ -315,6 +319,17 @@ def resume(root: Path, state: dict[str, Any], response: dict[str, Any]) -> None:
             state.pop(key, None)
         run_creation(root, state)
         return
+    accept_plan_response(state, response)
+    save_task(root, state)
+    run_creation(root, state)
+
+
+def accept_plan_response(state: dict[str, Any], response: dict[str, Any]) -> None:
+    """Admit the same authored source choices without executing or saving."""
+    from jsonschema import Draft202012Validator
+    from sciplot_core.task_semantic_contract import semantic_response_schemas
+
+    kind = review_kind(state["request"])
     if not Draft202012Validator(semantic_response_schemas()[0]).is_valid(response):
         raise TaskControlError("invalid_task_response", "Confirm the current semantic plan, or revise the complete intent in this task.")
     if response["expected_question_id"] != (state.get("question") or {}).get("question_id"):
@@ -328,14 +343,13 @@ def resume(root: Path, state: dict[str, Any], response: dict[str, Any]) -> None:
         plan = selected_table_plan(state["semantic_plan"], state["request"]["intent"], accumulated)
         state.update(semantic_plan=plan, semantic_choices=accumulated)
         if plan["decisions"]:
-            _ask_plan(root, state)
+            _set_plan_question(state)
             return
     state.update(semantic_choices=accumulated, semantic_plan_confirmed=True)
     if kind or "blocks" in choices:
         state["plan_confirmation"] = review_confirmation(state, response, kind)
     state.pop("question", None)
-    save_task(root, state)
-    run_creation(root, state)
+
 
 
 def current_result(state: dict[str, Any]) -> dict[str, Any]:
