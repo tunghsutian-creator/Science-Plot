@@ -141,13 +141,13 @@ def advertised_spine(tool):
         schema["$defs"] = definitions
     metadata: dict[str, Any] = {"input_schema": compact_schema(schema)}
     guides = {
-        "compose": "Inspect and arrange saved pages. Use compose_capabilities for exact fields. Review before approving; retained pins need exact_saved_bindings.",
-        "group_start": "Prepare 1–32 original-data items with stable IDs; review exact source choices and native pages before one archive save. Independent repeats require physically distinct acquisition records. For item studies fetch task_capabilities section=request name=create; for reviewed groups fetch name=tool.group_start.request.archive_review.",
-        "group_resume": "Use exact returned per-item response templates or existing native review_id; never combine data answers and approval. Layout changes use revise_layout with expected_layout_id.",
+        "compose": "Review saved pages before approval. Schema: compose_capabilities; retained pins: exact_saved_bindings.",
+        "group_start": "Review 1–32 stable-ID items in one save. Independent repeats need separate acquisition records. task_capabilities request names: create or tool.group_start.request.archive_review.",
+        "group_resume": "Use returned answers or native review_id, never both. revise_layout requires expected_layout_id.",
         "project_file_transfer_review": "Review before any recipient save. Request versions 1 copy, 2 reconcile, 3 restore, 4 branch return, 5 marker density, 6 physical axis window. Use named exact version schema and selected page pins.",
-        "plot_intent": "Plan from exact edit_targets; preserve project/revision guards. Review native evidence then apply the returned request unchanged; recover via plot_resume. annotation.peak selects a measured peak observation ID.",
+        "plot_intent": "Plan from edit_targets, preserve project/revision guards, review, apply unchanged. Recover via plot_resume. annotation.peak uses a measured observation ID.",
         "project_file_editable_handoff": "Review exact editable fork and permitted return edits; the approved request saves one copy and origin receipt. Lookup the same request after uncertainty.",
-        "project_file_add_series": "Select one exact original and physical X/Y column pairs. Review the proposed curves, then use the unchanged approve request. Lookup/cancel do not append, and nothing is exported.",
+        "project_file_add_series": "Review exact original X/Y pairs; approve unchanged. Lookup/cancel never append. No export.",
     }
     if name in guides:
         metadata["description"] = guides[name]
