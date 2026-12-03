@@ -16,7 +16,8 @@ from .project_file import ProjectFileSession
 from .project_file_summary import observe_project_file_revision, saved_project_file_entries, saved_project_file_figure
 
 
-def figure_source_usage(document: dict[str, Any], locator: Path, sha256: str) -> dict[str, Any] | None:
+def figure_source_usage(document: dict[str, Any], locator: Path, sha256: str, *,
+                        owner: AttachedProjectRepository | None = None) -> dict[str, Any] | None:
     science = document["scientific"]
     selected = {row["source_id"]: row for row in science["data_sources"]
                 if row["path"] == str(locator) and row["sha256"] == sha256}
@@ -31,8 +32,16 @@ def figure_source_usage(document: dict[str, Any], locator: Path, sha256: str) ->
                                "source_ids": sorted(selected.keys() & ancestors[node["output"]])})
     from sciplot_core.plot_document.replicates import CATEGORICAL_OUTPUT_PREFIX
 
+    bindings = science["provenance"].get("binding", {})
+    if science["provenance"]["managed"]["rule_id"] in CATEGORICAL_OUTPUT_PREFIX and owner:
+        from sciplot_core.plot_engine.content_store import resolve_provenance_value
+        from .context import repository_scope
+
+        root = owner.attachment.root
+        with repository_scope(owner), owner.query_scope(root):
+            bindings = resolve_provenance_value(root, document, "binding")
     for rule, prefix in CATEGORICAL_OUTPUT_PREFIX.items():
-        categorical = science["provenance"].get(rule, {}).get("categorical", {})
+        categorical = bindings.get(rule, {}).get("categorical", {})
         for source_id, row in selected.items():
             if (categorical.get("source_sha256") == row["sha256"]
                     and categorical.get("table_selection") == row["table_selection"]):
@@ -78,7 +87,7 @@ def project_source_usage(session: ProjectFileSession, locator: Path, sha256: str
     for entry in entries:
         owner, document = saved_project_file_figure(session, entry["plot_id"], exact_plot_id=True, entries=entries, logical=logical)
         observed[entry["plot_id"]] = (owner, document)
-        usage = figure_source_usage(document, locator, sha256)
+        usage = figure_source_usage(document, locator, sha256, owner=owner)
         if usage is not None:
             matched.append((owner, document, {**usage, "figure_id": entry["figure_id"]}))
     historical = {}
@@ -95,7 +104,7 @@ def project_source_usage(session: ProjectFileSession, locator: Path, sha256: str
                 historical[key] = owner.load_revision(owner.attachment.root, binding["revision"])["document"]
         document = head if current else historical[key]
         if (archive_figure_binding(session.project_id, document) == binding
-                and figure_source_usage(document, locator, sha256) is not None):
+                and figure_source_usage(document, locator, sha256, owner=owner) is not None):
             bindings.append({"page_id": page_id, "page_name": name,
                              "panel_id": panel_id, "binding": binding,
                              "status": "current" if current else "historical"})
