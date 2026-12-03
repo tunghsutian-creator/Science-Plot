@@ -161,7 +161,7 @@ def _quality_details(issue: dict[str, Any]) -> str:
                              f"实测边界 {actual} mm；允许边界 {allowed} mm。")
             else:
                 lines.append(f"{identity} · 画框空间不足（{finding.get('constraint', code)}）。未绘制字形。")
-        if frame := issue.get("frame_mm"):
+        if frame := issue.get("native_frame_mm"):
             lines.append(f"所选面板的实际画框：{frame} mm。")
         lines.append("只修改列出的原图/面板。图例边界不合格时，可调整图例位置、列数或画框布局；不要删去系列。")
     lines.append("修改必须另行核对并保存。本窗口不改图、不改版面，也不发布。")

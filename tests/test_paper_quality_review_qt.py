@@ -39,7 +39,7 @@ def test_native_blocker_shows_exact_layout_and_density_without_approval(tmp_path
 
 def test_native_reports_solver_space_without_inventing_measured_bounds():
     text = _quality_details({"label": "SI", "name": "Supplement", "panel_id": "curve",
-        "reason_code": "figure_layout_legend_no_space", "frame_mm": [105.8, 37.7],
+        "reason_code": "figure_layout_legend_no_space", "native_frame_mm": [105.8, 37.7],
         "native_issues": [{"guide_id": "guide:legend", "path": "/guides", "constraint": "legend_space"}]})
     assert "guide:legend" in text and "画框空间不足" in text and "[105.8, 37.7] mm" in text
     assert "未绘制字形" in text and "实测边界" not in text
