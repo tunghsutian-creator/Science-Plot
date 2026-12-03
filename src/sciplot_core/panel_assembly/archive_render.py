@@ -122,18 +122,23 @@ def render_archive_page(session: ProjectFileSession, document: dict[str, Any], s
                 raise AssemblyError("assembly_native_qa_failed", "Native panel reflow did not preserve the required scientific evidence.")
             physical = _place_scientific(page, folder / "panel.pdf", panel["content_mm"], panel["cell_mm"])
         except Exception as exc:
-            if physical_qa and isinstance(exc, DocumentError) and exc.reason_code == "publication_qa_failed":
-                # The worker already measured these native bounds. Preserve
-                # that exact report (not stderr, scratch paths or guessed fit)
-                # and locate it in the original saved paper occurrence.
-                if isinstance(qa := exc.repair.get("publication_qa"), dict) and qa.get("status") == "failed":
+            if physical_qa and isinstance(exc, DocumentError):
+                location = {"code": exc.reason_code, "panel_id": panel["id"],
+                            "panel_label": panel["label"], "plot_id": token["plot_id"],
+                            "revision_binding": token, **paper_frame, "native_frame_mm": [width, height]}
+                # Preserve exact native measurements when the worker measured.
+                if (exc.reason_code == "publication_qa_failed"
+                        and isinstance(qa := exc.repair.get("publication_qa"), dict) and qa.get("status") == "failed"):
                     raise AssemblyError(exc.reason_code,
                                         f"Panel {panel['label'] or panel['id']} failed native publication bounds.",
-                                        issues=[{"code": exc.reason_code, "panel_id": panel["id"],
-                                                 "panel_label": panel["label"], "plot_id": token["plot_id"],
-                                                 "revision_binding": token, **paper_frame,
-                                                 "native_frame_mm": [width, height],
-                                                 "native_publication_qa": qa}]) from exc
+                                        issues=[{**location, "native_publication_qa": qa}]) from exc
+                if exc.reason_code == "figure_layout_legend_no_space":
+                    # The layout solver blocked before painting: retain its
+                    # actual placement proof without inventing any text bounds.
+                    raise AssemblyError(exc.reason_code,
+                                        f"Panel {panel['label'] or panel['id']} has no space for its selected legend layout.",
+                                        issues=[{**location, "role": "legend", "measurement_stage": "layout_preflight",
+                                                 "layout_issues": exc.issues}]) from exc
             # Native diagnostics refer to disposable renderer and Store paths;
             # return the stable reason and readable panel identity instead.
             code = exc.code if isinstance(exc, AssemblyError) else "assembly_native_export_failed"
