@@ -3,12 +3,17 @@ from collections.abc import Callable
 from contextlib import closing
 from functools import partial
 from pathlib import Path
+import shutil
 from stat import S_ISDIR
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, mkdtemp
 from typing import Any
 
 from sciplot_core.delivery import native_snapshot
 from sciplot_core.foundation.research_destination import require_data_destination
+from sciplot_core.foundation.canonical_paths import canonical_path
+from sciplot_core.foundation.json_hashing import canonical_json_sha256
+from sciplot_core.panel_assembly.archive_selection import PageFigureReader
+from sciplot_core.panel_assembly.archive_source_data import prepare_saved_page
 from sciplot_core.project_lifecycle.attached_repository import AttachedProjectRepository
 from sciplot_core.project_lifecycle.contracts import RevisionToken
 from sciplot_core.project_lifecycle.managed_application import managed_task_application
@@ -61,9 +66,15 @@ def _selection(session: ProjectFileSession, request: dict[str, Any], root: Path)
     return selected
 
 
-def _current(request: dict[str, Any], root: Path) -> None:
+def _current(request: dict[str, Any], root: Path, archive: Path | None = None) -> None:
+    if archive is not None:
+        request = {**request, "project_file": str(canonical_path(archive))}
+        require_archive_paper_locations(root, request)
     with project_file_read_session(Path(request["project_file"])) as session:
-        _selection(session, request, root)
+        if request.get("mode") == "review":
+            _portfolio_selection(session, request, root)
+        else:
+            _selection(session, request, root)
 
 
 def _directory_identity(path: Path) -> list[int]:
@@ -84,6 +95,8 @@ def _installed(out: Path, witness: dict[str, Any] | None) -> bool:
 
 def inspect_archive_paper(root: Path, state: dict[str, Any], *, current: bool | None = None) -> dict[str, Any]:
     request, witness = state["request"], state.get("publication")
+    if request.get("mode") == "review":
+        return inspect_portfolio(root, state, current=current)
     out = Path(request["out"])
     delivery = _installed(out, witness)
     error = state.get("blocker")
@@ -109,36 +122,243 @@ def inspect_archive_paper(root: Path, state: dict[str, Any], *, current: bool | 
             "model_calls_by_sciplot": 0, "journal_acceptance_evaluated": False}
 
 
+
+def _stage_figure(service, selection, item, out, project_id, stage, *, historical=None):
+    stem, token, formats = item["stem"], item["revision_token"], item["formats"]
+    handoff = prepare_project_file_handoff(service, selection,
+        {"output_dir": str(out), "plot_id": token["plot_id"], "revision": token["revision"],
+         "expected_project_id": project_id, "expected_revision": token, "formats": formats,
+         **({"saved_revision": True} if historical is not None else {})}, stage,
+        name_for=partial(archive_paper_artifact_name, stem), selected_witness=historical)
+    exports = handoff["exports"]
+    kinds = [record["format"] for record in exports]
+    if (set(kinds) != set(formats) or any(kinds.count(kind) != 1 for kind in formats if kind != "plotted_csv")
+            or any(Path(record["path"]).parent != out for record in exports)):
+        raise TaskControlError("paper_export_incomplete", "The archive exporter did not prepare the exact selected formats.")
+    result = {**item, "exports": [{**record, "relative_path": Path(record["path"]).name}
+                                  for kind in formats for record in exports if record["format"] == kind]}
+    if "source_data" in formats:
+        result.update(data_rows=handoff["data_rows"], pdf_sha256=handoff["pdf_sha256"])
+    if "data_authority" in handoff:
+        result["data_authority"] = handoff["data_authority"]
+    if "editable_vsz" in formats:
+        result.update({key: handoff[key] for key in ("mode", "managed_project_included", "native_state_sha256")})
+    return result
+
+
 def _stage_figures(stage: Path, selected: list[_SelectedFigure], out: Path,
                    project_id: str) -> list[dict[str, Any]]:
-    results = []
     with closing(managed_task_application()) as service:
-        for selection, item in selected:
-            stem, token, formats = item["stem"], item["revision_token"], item["formats"]
-            handoff = prepare_project_file_handoff(service, selection,
-                {"output_dir": str(out), "plot_id": token["plot_id"], "revision": token["revision"],
-                 "expected_project_id": project_id, "expected_revision": token, "formats": formats}, stage,
-                name_for=partial(archive_paper_artifact_name, stem))
-            exports = handoff["exports"]
-            kinds = [record["format"] for record in exports]
-            if (set(kinds) != set(formats) or any(kinds.count(kind) != 1 for kind in formats if kind != "plotted_csv")
-                    or any(Path(record["path"]).parent != out for record in exports)):
-                raise TaskControlError("paper_export_incomplete", "The archive exporter did not prepare the exact selected formats.")
-            result = {**item, "exports": [{**record, "relative_path": Path(record["path"]).name}
-                                          for kind in formats for record in exports if record["format"] == kind]}
-            if "source_data" in formats:
-                result.update(data_rows=handoff["data_rows"], pdf_sha256=handoff["pdf_sha256"])
-            if "data_authority" in handoff:
-                result["data_authority"] = handoff["data_authority"]
-            if "editable_vsz" in formats:
-                result.update({key: handoff[key] for key in ("mode", "managed_project_included", "native_state_sha256")})
-            results.append(result)
-    return results
+        return [_stage_figure(service, selection, item, out, project_id, stage) for selection, item in selected]
 
+
+def _check_source_overlap(document, root, out):
+    sources = []
+    for source in document["scientific"]["data_sources"]:
+        if any(_overlap(path, Path(source["path"])) for path in (root, out)):
+            raise TaskControlError("paper_source_overlap", "The paper locations overlap a selected original data locator.")
+        sources.append({key: source[key] for key in ("source_id", "sha256")})
+    return sources
+
+
+def _portfolio_selection(session, request, root):
+    from sciplot_core.panel_assembly.archive import hold_selected_page
+
+    if session.project_id != request["expected_project_id"]:
+        raise TaskControlError("paper_selection_changed", "This file does not contain the selected paper project.")
+    out = Path(request["out"])
+    reader = PageFigureReader(session)
+    result = []
+    for index, item in enumerate(request["items"], 1):
+        common = {**item, "order": index, "stem": paper_stem(index, item)}
+        if item["kind"] == "page":
+            page = hold_selected_page(session, item["expected_page"], policy=item["policy"], reader=reader)
+            panels = [{"panel_id": panel_id, "revision_token": RevisionToken.of(witness.envelope["document"]).to_payload(),
+                       "source_versions": _check_source_overlap(witness.envelope["document"], root, out)}
+                      for panel_id, witness in page.selected.items()]
+            art = [{"panel_id": panel["id"], "asset": panel["source"],
+                    "source_data": "External artwork; no original measurements."}
+                   for panel in page.document["panels"] if panel["source"]["kind"] != "archive_figure"]
+            result.append((page, None, {**common, "name": page.name, "panels": panels, "artwork": art}))
+        else:
+            token = RevisionToken.from_payload(item["expected_revision"])
+            observed = reader.selected_figure(token, policy=item["policy"])
+            head = reader._head(token.plot_id)
+            assert head is not None
+            historical = observed if item["policy"] == "exact" else None
+            sources = _check_source_overlap(observed.envelope["document"], root, out)
+            result.append(((session, head.owner, head.envelope["document"]), historical,
+                           {**common, "revision_token": token.to_payload(), "source_versions": sources}))
+    return result
+
+
+def _stage_portfolio(stage, selected, out, session):
+    result = []
+    with closing(managed_task_application()) as service:
+        for proof, historical, item in selected:
+            if item["kind"] == "figure":
+                result.append(_stage_figure(service, proof, item, out, session.project_id, stage, historical=historical))
+                continue
+            with TemporaryDirectory(prefix=".page-", dir=stage.parent) as folder:
+                exported = prepare_saved_page(session, proof, Path(folder), formats=item["formats"])
+                names = {"pdf": "pdf", "tiff_300": "tiff", "source_data": "source_data"}
+                files = []
+                for fmt in item["formats"]:
+                    key = names[fmt]
+                    name = archive_paper_artifact_name(item["stem"], fmt)
+                    expected = exported[f"{key}_sha256"]
+                    native_snapshot.copy_sealed_file(Path(exported[key]), stage / name, expected)
+                    files.append({"format": fmt, "path": str(out / name), "relative_path": name, "sha256": expected})
+                result.append({**item, "exports": files,
+                               **{k: exported[k] for k in ("pdf_sha256", "source_data_rows", "tiff_source_pdf_sha256")
+                                  if k in exported}})
+    return result
+
+
+def _publication(candidate, out, archive, project_id, items):
+    exports = [record for item in items for record in item["exports"]]
+    files = {record["relative_path"]: record["sha256"] for record in exports}
+    if len(files) != len(exports):
+        raise TaskControlError("paper_export_incomplete", "Selected publication names collide.")
+    native_snapshot.require_inventory(candidate, files)
+    return {"path": str(candidate), "directory_identity": _directory_identity(candidate), "files": files,
+            "result": {"path": str(out), "project_id": project_id, "project_file": str(archive), "items": items,
+                       "plotted_csv_scope": "Scientific layer inputs; not original raw source files."}}
+
+
+def _sealed_candidate(state, *, verify=True):
+    witness = state["publication"]
+    candidate, out = Path(witness["path"]), Path(state["request"]["out"])
+    if (candidate.name != "delivery" or candidate.parent.parent != out.parent
+            or not candidate.parent.name.startswith(".sciplot-paper-review-")
+            or canonical_path(candidate) != candidate
+            or _directory_identity(candidate) != witness["directory_identity"]):
+        raise TaskControlError("paper_review_changed", "The private reviewed directory changed; nothing was published.")
+    if verify:
+        native_snapshot.require_inventory(candidate, witness["files"])
+    return candidate
+
+
+def inspect_portfolio(root, state, *, current=None, archive=None):
+    request, witness = state["request"], state.get("publication")
+    out = Path(request["out"])
+    delivered = _installed(out, witness)
+    status, error = state["status"], state.get("blocker")
+    if current is None:
+        try:
+            _current(request, root, archive)
+            current = True
+        except (OSError, ValueError, RuntimeError) as exc:
+            current = False
+            if not delivered and status != "cancelled":
+                error = {"reason_code": "paper_selection_changed", "message": str(exc)}
+    if delivered:
+        status = "complete"
+        error = None
+    elif out.exists() or out.is_symlink() or status == "complete":
+        status = "blocked"
+        error = {"reason_code": "paper_delivery_changed", "message": "The approved delivery is missing or changed; nothing was replaced."}
+    elif status == "needs_review":
+        try:
+            stage = _sealed_candidate(state)
+        except (OSError, ValueError) as exc:
+            status = "blocked"
+            error = {"reason_code": "paper_review_changed", "message": str(exc)}
+    result = {"kind": ARCHIVE_PAPER, "version": 1, "result_scope": "reviewed_paper_portfolio",
+              "paper_dir": str(root), "title": request["title"], "out": str(out),
+              "status": status, "recorded_status": state["status"], "ready_to_use": delivered,
+              "source_versions_current": current, "delivery_current": delivered,
+              "model_calls_by_sciplot": 0, "journal_acceptance_evaluated": False}
+    if "review_id" in state:
+        result["review_id"] = state["review_id"]
+    if delivered:
+        result["result"] = witness["result"]
+    elif status == "needs_review":
+        result["items"] = [{**item, "exports": [{**file, "path": str(stage / file["relative_path"])}
+                                               for file in item["exports"]]} for item in witness["result"]["items"]]
+        result["next_step"] = {"action": "approve_exact_paper_review", "paper_dir": str(root), "review_id": state["review_id"]}
+    if error:
+        result["blocker"] = error
+    return result
+
+
+def _review_portfolio(root, state, checkpoint):
+    request = state["request"]
+    out, archive = Path(request["out"]), Path(request["project_file"])
+    if state["status"] in {"needs_review", "cancelled", "complete"} or out.exists() or out.is_symlink():
+        return inspect_portfolio(root, state)
+    with project_file_read_session(archive) as session:
+        selected = _portfolio_selection(session, request, root)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        working = Path(mkdtemp(prefix=".sciplot-paper-review-", dir=out.parent))
+        candidate = working / "delivery"
+        try:
+            candidate.mkdir()
+            items = _stage_portfolio(candidate, selected, out, session)
+            witness = _publication(candidate, out, archive, session.project_id, items)
+            if not session.matches_path(archive, exact=True):
+                _current(request, root)
+            state.update(publication=witness, review_id=canonical_json_sha256([request, witness]), status="needs_review")
+            state.pop("blocker", None)
+            checkpoint()
+        except BaseException:
+            shutil.rmtree(working)
+            raise
+    return inspect_portfolio(root, state, current=True)
+
+
+def _require_review_id(state, review_id):
+    if state["request"].get("mode") != "review" or state.get("review_id") != review_id:
+        raise TaskControlError("paper_review_changed", "Use this paper checkpoint's exact review ID.")
+
+
+def approve_portfolio(root, state, review_id, *, archive, checkpoint):
+    _require_review_id(state, review_id)
+    out, witness = Path(state["request"]["out"]), state["publication"]
+    if _installed(out, witness):
+        state["status"] = "complete"
+        checkpoint()
+        return inspect_portfolio(root, state, archive=archive)
+    if state["status"] != "needs_review":
+        raise TaskControlError("paper_review_changed", "This paper checkpoint is not awaiting approval.")
+    if out.exists() or out.is_symlink():
+        raise TaskControlError("paper_output_exists", "The requested destination is occupied; nothing was replaced.")
+    candidate = _sealed_candidate(state)
+    try:
+        _current(state["request"], root, archive)
+    except (OSError, ValueError, RuntimeError) as exc:
+        raise TaskControlError("paper_selection_changed", str(exc)) from exc
+    # Bytes are already sealed in paper.json. A failed attempt stays recoverable under the same ID;
+    # after rename the directory identity and bytes prove installation independently of liveness.
+    try:
+        native_snapshot.publish_snapshot(candidate, out, assembled=witness["files"],
+                                         freeze=lambda _: None, validate=lambda: None)
+    except FileExistsError as exc:
+        raise TaskControlError("paper_output_exists", "The requested destination became occupied; nothing was replaced.") from exc
+    candidate.parent.rmdir()
+    state["status"] = "complete"
+    checkpoint()
+    return inspect_portfolio(root, state, archive=archive)
+
+
+def cancel_portfolio(root, state, review_id, *, checkpoint):
+    _require_review_id(state, review_id)
+    out = Path(state["request"]["out"])
+    if _installed(out, state["publication"]):
+        return inspect_portfolio(root, state)
+    if state["status"] == "needs_review":
+        candidate = _sealed_candidate(state, verify=False)
+        shutil.rmtree(candidate)
+        candidate.parent.rmdir()
+        state["status"] = "cancelled"
+        checkpoint()
+    return inspect_portfolio(root, state)
 
 def execute_archive_paper(root: Path, state: dict[str, Any], *, checkpoint: Callable[[], None]) -> dict[str, Any]:
     request = state["request"]
     require_archive_paper_locations(root, request)
+    if request.get("mode") == "review":
+        return _review_portfolio(root, state, checkpoint)
     out, archive = Path(request["out"]), Path(request["project_file"])
     if out.exists() or state["status"] == "complete":
         status = inspect_archive_paper(root, state)

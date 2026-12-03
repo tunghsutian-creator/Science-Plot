@@ -21,7 +21,7 @@ from sciplot_core.studio_core.source_update_commit import file_inventory
 from sciplot_core.project_lifecycle.paths import is_standalone_project
 from sciplot_core.task_contract import TaskControlError
 from sciplot_core.task_paper_archive import (
-    ARCHIVE_PAPER, execute_archive_paper, inspect_archive_paper, require_archive_paper_locations,
+    ARCHIVE_PAPER, approve_portfolio, cancel_portfolio, execute_archive_paper, inspect_archive_paper, require_archive_paper_locations,
 )
 from sciplot_core.task_paper_contract import (
     ARCHIVE_PAPER_FORMATS, normalize_archive_paper_request, normalize_paper_request, paper_stem, paper_request_schema,
@@ -357,6 +357,28 @@ def inspect_paper(paper: Path) -> dict[str, Any]:
     root = _path(paper)
     with external_project_session(root):
         return _inspect(root, _load(root))
+
+
+
+@managed_task_call
+def approve_paper(paper: Path, review_id: str, *, project_file: Path | None = None) -> dict[str, Any]:
+    root = _path(paper)
+    with external_project_session(root):
+        state = _load(root)
+        if state["kind"] != ARCHIVE_PAPER:
+            raise TaskControlError("paper_review_changed", "This paper is not an archive review.")
+        return approve_portfolio(root, state, review_id, archive=project_file, checkpoint=lambda: _save(root, state))
+
+
+@managed_task_call
+def cancel_paper(paper: Path, review_id: str) -> dict[str, Any]:
+    root = _path(paper)
+    with external_project_session(root):
+        state = _load(root)
+        if state["kind"] != ARCHIVE_PAPER:
+            raise TaskControlError("paper_review_changed", "This paper is not an archive review.")
+        return cancel_portfolio(root, state, review_id, checkpoint=lambda: _save(root, state))
+
 
 
 @managed_task_call
