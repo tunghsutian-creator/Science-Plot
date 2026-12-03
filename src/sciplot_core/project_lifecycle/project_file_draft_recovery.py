@@ -198,7 +198,7 @@ def prepare_draft_recovery(
 
 def recover_native_intent(service: "ProjectApplication", path: Path, review_id: str) -> dict[str, Any]:
     """Compare a held native edit without reconstructing it from user/model values."""
-    from .project_file_intent import project_file_intent, seal_apply_request
+    from .project_file_intent import _typed_review_scope, project_file_intent, seal_apply_request
 
     with hold_native_review(review_id) as (stage, record):
         command, scope = record.get("request"), record["scope"]
@@ -218,14 +218,22 @@ def recover_native_intent(service: "ProjectApplication", path: Path, review_id: 
             _require_project(fresh, project)
             owner, current = saved_project_file_figure(fresh, baseline.plot_id, exact_plot_id=True)
             full_request = seal_apply_request({**command, "review": {**record["review"], "review_id": review_id}})
-            _edit_guards(full_request)
-            saved = _published_intent(owner, full_request, expected_revision=baseline)
+            journal_request = full_request.copy()
+            _edit_guards(journal_request)
+            saved = _published_intent(owner, journal_request, expected_revision=baseline)
             if saved is not None:
                 locator = {**original, "project_file": str(fresh.path), "project_id": project}
                 return _receipt("already_saved", locator, saved["document"],
                                 current_revision=current["revision"], saved=True,
                                 **inspect_intent_delivery(fresh, saved))
             verify_review_assets(stage, record["assets"], review=record["review"], check_hashes=True)
+            if _typed_review_scope(fresh, command) == scope:
+                if not fresh.matches_path(path, exact=True):
+                    raise EngineError("project_file_save_conflict", "The project moved or changed while reading the review.")
+                return {"status": "needs_review", "held_review_unchanged": True, "saved": False,
+                        "review": full_request["review"], "apply_request": full_request,
+                        "next_step": {"action": "plot.intent", "mode": "apply",
+                                      "message": "Use this same held review only after its approval. No new preview was drawn."}}
             edits = []
             for edit in intent_edits(command):
                 if "target_id" not in edit:

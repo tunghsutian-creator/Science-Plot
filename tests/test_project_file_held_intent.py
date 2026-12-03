@@ -123,6 +123,15 @@ def test_recover_held_intent_without_repeating_an_approval(tmp_path, monkeypatch
         assert next_apply["expected_revision"] == published["revision_token"]
         assert next_apply["idempotency_key"] != "held"
         assert ("edits" in next_apply) == (intervening == "disjoint")
+        from sciplot_core.project_lifecycle import project_file_intent as native
+        with monkeypatch.context() as no_render:
+            def should_not_render(*args, **kwargs):
+                pytest.fail("An identical held review must not call the native renderer.")
+
+            no_render.setattr(native, "_typed_native_preview", should_not_render)
+            unchanged = restarted.intent(moved, {"mode": "recover", "review_id": recovery["review"]["review_id"]})
+        assert unchanged["held_review_unchanged"] and unchanged["apply_request"] == next_apply
+        assert file_sha256(moved) == original_after_external
         accepted = restarted.intent(moved, next_apply)
         after = file_sha256(moved)
         assert accepted["status"] == "saved" and accepted["revision"] == 2
