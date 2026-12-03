@@ -62,7 +62,7 @@ def build_cases(root, scale):
     # This change creates a genuinely different physical binding for same page, panel and
     # label. All originals are already unavailable.
     _cli("compose", "archive-apply", target, "--page", "si", "--expected-revision", si["revision"],
-         "--operations", json.dumps([{"op":"set_page", "width_mm":265}]))
+         "--operations", json.dumps([{"op":"set_page", "width_mm":265, "height_mm":si["layout"]["height_mm"]}]))
     si_current = page("si")
     measure1 = item(si_current["page_token"], "Same_result", panel_id)
     ref_b, prior_b = issue("two", draft("Second physical issue", [measure1, item(si_current["page_token"], "Same_layout")]))
