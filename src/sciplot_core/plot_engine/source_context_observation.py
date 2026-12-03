@@ -3,6 +3,8 @@
 from pathlib import Path
 from typing import Any
 
+from sciplot_core.dma_temperature_contract import DMA_TEMPERATURE_RULE_ID
+from sciplot_core.source_inspection.dma_temperature_evidence import dma_temperature_candidate
 from sciplot_core.plot_transforms import require_builtin, validate_node
 from sciplot_core.source_inspection.rheology_evidence import instrument_candidate
 from sciplot_core.source_inspection.semantic_evidence import _column
@@ -15,13 +17,19 @@ from .managed_source_groups import physical_path
 from .original_coordinate import Origin, _region_matches, coordinate_origins
 
 
-def observe_binding(observed: dict[str, Any], source: dict[str, Any], binding: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+def observe_binding(observed: dict[str, Any], source: dict[str, Any], binding: dict[str, Any], *, rule: str | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
     frame = observed["frame"]
     region = binding["table_selection"]
     if binding["table_id"] != observed["table_id"]:
         raise EngineError("managed_source_reconfirmation_required", "The source context must retain its original worksheet identity.")
-    candidate = instrument_candidate(frame, sheet=region["sheet"], position=int(observed["table_id"].removeprefix("table:")),
-                                     source=Path(physical_path(source["path"])), column_reader=_column)
+    path = Path(physical_path(source["path"]))
+    position = int(observed["table_id"].removeprefix("table:"))
+    if rule == DMA_TEMPERATURE_RULE_ID:
+        candidate = dma_temperature_candidate(frame, source=path, sheet=region["sheet"],
+                                              position=position, read_column=_column)
+    else:
+        candidate = instrument_candidate(frame, sheet=region["sheet"], position=position,
+                                         source=path, column_reader=_column)
     if candidate is None:
         columns = [_column(frame.iloc[:region["data_end_row"]], index, region["header_rows"][-1],
                            region.get("unit_row"), region["data_start_row"]) for index in range(frame.shape[1])]

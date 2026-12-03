@@ -15,6 +15,9 @@ from .managed_source_groups import physical_path, source_groups
 from .original_coordinate import _region_matches, coordinate_origins
 
 
+WORKBOOK_SOURCE_REVISION_RULES = frozenset({"ordinary_xy", "categorical_replicates", "dma_temperature_sweep", "ftir_spectrum"})
+
+
 def source_group(document: dict[str, Any], target: str) -> tuple[str, list[dict[str, Any]]]:
     for path, sources in source_groups(document).items():
         if any(target == "source:" + source["source_id"] for source in sources):
@@ -39,7 +42,7 @@ def _contexts(binding: dict[str, Any], path: str) -> list[dict[str, Any]]:
 
 def _frozen_schema(value: Any) -> dict[str, Any]:
     if isinstance(value, dict):
-        return closed({key: DIGEST if key == "source_sha256" else _frozen_schema(item) for key, item in value.items()})
+        return closed({key: DIGEST if key == "source_sha256" else {"type": "string", "pattern": "^/"} if key == "source_path" else _frozen_schema(item) for key, item in value.items()})
     return {"const": value}
 
 
@@ -97,7 +100,7 @@ def source_value_descriptor(document: dict[str, Any], current: dict[str, Any]) -
         "metadata_confirmations": metadata_confirmations_schema()}) for identifier in current["bindings"]}),
         "unit_context_bindings": contexts}
     required = list(properties)
-    if document["scientific"]["provenance"]["managed"].get("rule_id") in {"ordinary_xy", "categorical_replicates", "dma_temperature_sweep", "ftir_spectrum"}:
+    if document["scientific"]["provenance"]["managed"].get("rule_id") in WORKBOOK_SOURCE_REVISION_RULES:
         properties["replacement_path"] = {
             "type": "string", "pattern": "^/", "description": "A separate original file for all existing regions in this source group. The new version requires review."}
     bare_sha = {**DIGEST, "description": "A current-SHA no-op or a single source without existing confirmations/context; otherwise submit the complete group."}
@@ -302,7 +305,7 @@ def validate_reconfirmed_contexts(document: dict[str, Any], previous: dict[str, 
         physical = None
         if source_frames is not None and members[0]["source_id"] in source_frames:
             try:
-                physical = observe_binding(source_frames[members[0]["source_id"]], members[0], item)
+                physical = observe_binding(source_frames[members[0]["source_id"]], members[0], item, rule=semantic.get("intent", {}).get("rule_id"))
                 for source in members:
                     validate_stage_intervals(semantic, source, item, physical[1])
             except ValueError as exc:
@@ -322,7 +325,7 @@ def validate_reconfirmed_contexts(document: dict[str, Any], previous: dict[str, 
             coordinates.extend((quantity, leaf, is_derived) for quantity, leaf in leaves)
         for role, coordinate, is_derived in coordinates:
             if any(key not in coordinate for key in ("column_id", "header", "observed_quantity", "observed_unit",
-                                                      "source_unit", "unit", "quantity", "unit_context", "unit_relation")):
+                                                      "source_unit", "unit", "quantity", "unit_context")):
                 _reject(target, "Reconfirmation requires a complete literal source coordinate context.")
             if role in item["quantities"] and item["quantities"][role] != coordinate["quantity"]:
                 _reject(target, "Reconfirmed source quantity must agree with its literal coordinate.")
@@ -331,6 +334,11 @@ def validate_reconfirmed_contexts(document: dict[str, Any], previous: dict[str, 
             for source in members:
                 fact = column_facts[source["source_id"]].get(key)
                 observed_quantity = _quantity(fact["raw_metadata"]["header"]) if fact else None
+                observed_unit = fact["raw_metadata"]["unit"] if fact else None
+                if physical is not None and semantic.get("intent", {}).get("rule_id") == "dma_temperature_sweep":
+                    measured = next((col for col in physical[1]["columns"] if col["column_id"] == key), None)
+                    if measured is not None:
+                        observed_quantity, observed_unit = measured["quantity"], measured["unit"]
                 if is_derived:
                     authorized = True  # The actual typed edge was matched above; raw metadata cannot authorize a different edge.
                 else:
@@ -342,18 +350,24 @@ def validate_reconfirmed_contexts(document: dict[str, Any], previous: dict[str, 
                 if (fact is None or not authorized
                         or observed_quantity is not None and observed_quantity != coordinate["quantity"]
                         or coordinate["header"] != fact["raw_metadata"]["header"]
-                        or coordinate["observed_quantity"] != _quantity(fact["raw_metadata"]["header"])
-                        or coordinate["observed_unit"] != fact["raw_metadata"]["unit"]
+                        or coordinate["observed_quantity"] != observed_quantity
+                        or coordinate["observed_unit"] != observed_unit
                         or coordinate["source_unit"] != fact["unit"]
                         or proof.get("source_header") != coordinate["header"]
                         or proof.get("quantity") != coordinate["quantity"]
                         or proof.get("observed_quantity") != coordinate["observed_quantity"]):
                     _reject(target, "Reconfirmed context must match the fresh original column and current public mapping quantity.")
-            relation = resolve_unit_relation(coordinate["source_unit"], coordinate["unit"],
-                quantity=coordinate["quantity"], observed_quantity=coordinate["observed_quantity"],
-                explicit_quantity_binding=proof.get("explicit_quantity_binding") is True)
-            if coordinate["unit_relation"] != relation:
-                _reject(target, "Reconfirmed context must retain its declared registered unit relation.")
+            from sciplot_core.task_semantic_coordinates import unit_path
+
+            steps = unit_path(coordinate)
+            if (steps[0]["from_unit"] != coordinate["source_unit"] or steps[-1]["to_unit"] != coordinate["unit"]
+                    or any(a["to_unit"] != b["from_unit"] for a, b in zip(steps, steps[1:]))):
+                _reject(target, "Reconfirmed context must retain its declared registered unit path.")
+            for step in steps:
+                if step != resolve_unit_relation(step["from_unit"], step["to_unit"],
+                        quantity=coordinate["quantity"], observed_quantity=coordinate["observed_quantity"],
+                        explicit_quantity_binding=proof.get("explicit_quantity_binding") is True):
+                    _reject(target, "Reconfirmed context must retain its declared registered unit relation.")
 
 
 def _normalized_contexts(binding: dict[str, Any], path: str) -> list[dict[str, Any]]:
