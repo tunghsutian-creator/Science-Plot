@@ -196,7 +196,7 @@ def _portfolio_selection(session, request, root, *, native_evidence=False):
                            {**common, "revision_token": token.to_payload(), "source_versions": sources}))
     from sciplot_core.task_paper_recovery import paper_recovery_selection
 
-    correction = paper_recovery_selection(session,request,result)
+    correction = paper_recovery_selection(session,request,result,reader)
     return result,correction
 
 

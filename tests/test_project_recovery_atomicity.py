@@ -1,4 +1,5 @@
 """A compensating archive generation either adopts every selected member or none."""
+from contextlib import closing
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -7,6 +8,7 @@ import pytest
 
 from sciplot_core.cli import main
 from sciplot_core.foundation.file_hashing import file_sha256
+from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.project_lifecycle import project_file, project_file_transfer
 from sciplot_core.project_lifecycle.errors import EngineError
 
@@ -19,6 +21,11 @@ def test_compensating_save_rejects_a_stale_page_and_recovers_an_actual_lost_rena
         assert status==0,value
         return value
 
+    def wire(value):
+        path = tmp_path/"request.json"
+        path.write_text(json.dumps(value))
+        return path
+
     def fence(file):
         return file_sha256(file),file.stat().st_ino
 
@@ -28,7 +35,7 @@ def test_compensating_save_rejects_a_stale_page_and_recovers_an_actual_lost_rena
 
     first,bad=(tmp_path/name for name in ("trusted.csv","wrong.csv"))
     for path,y in ((first,11),(bad,15)):
-        path.write_text(f"Time,Force\ns,N\n01,01\n1,{y}\n3,14\n5,18\n")
+        path.write_text(f"Time,Force\ns,N\n0,21\n1,{y}\n3,14\n5,18\n")
     archive=tmp_path/"Paper.sciplot"
     made=cli("task","create",first,"--x","time","--y","force","--project-file",archive,
              "--task-dir",tmp_path/"Initial","--full")["result"]
@@ -45,10 +52,30 @@ def test_compensating_save_rejects_a_stale_page_and_recovers_an_actual_lost_rena
     revise_page(archive,[{"op":"set_page","width_mm":144,"height_mm":90},
                         {"op":"rebind_figure","id":"main-data","expected_plot_revision":1}],0)
     current_page=cli("compose","archive-inspect",archive,"--page","main")["page_token"]
+    observed = cli("plot","open",archive,"--figure",good["plot_id"],"--direct")
+    selector = {"target":layer,"window":{"min":1,"max":5,"unit":"s"},"polarity":"minimum"}
+    def measurements(token):
+        with closing(PlotService()) as service:
+            return service.open(archive,good["plot_id"],description={**selector,"scope":"observed_peaks",
+                "expected_project_id":made["project_id"],"expected_revision":token})
+    original_measurement = measurements(wrong)
+    peak, = original_measurement["candidates"]
+    annotation = {"mode":"plan","plot_id":good["plot_id"],"base_revision":wrong["revision"],
+        "idempotency_key":"mark-measured-peak","property":"annotation.peak","target_id":"annotation:observed",
+        "value":{"op":"add","selector":selector,"candidate_id":peak["candidate_id"],
+                 "text":"Measured minimum","offset_mm":[0,-5]},
+        "expected_project_id":made["project_id"],"expected_revision":wrong,"expected_generation":observed["generation"]}
+    planned = cli("plot","intent",archive,"--request",wire(annotation),"--direct")
+    annotated = cli("plot","intent",archive,"--request",wire(planned["apply_request"]),"--direct")["revision_token"]
+    assert annotated["scientific_hash"] != wrong["scientific_hash"]
+    annotated_measurement = measurements(annotated)
+    assert annotated_measurement["coordinates"] == original_measurement["coordinates"]
+    assert [x["y"] for x in annotated_measurement["candidates"]] == [peak["y"]]
+    current_generation = cli("project","catalog",archive)["generation"]
     first.unlink();bad.unlink()
     request={"version":3,"recipient":str(archive),"expected_project_id":made["project_id"],
-        "expected_generation":current_page["generation"],"transfer_key":"correct-exact-science",
-        "figures":[{"label":"Original","current":wrong,"restore":good,"appearance":"exact_old"}],
+        "expected_generation":current_generation,"transfer_key":"correct-exact-science",
+        "figures":[{"label":"Original","current":annotated,"restore":good,"appearance":"exact_old"}],
         "pages":[{"current":current_page,"restore":old_page,"rebinds":[{"panel_id":"main-data","plot_id":good["plot_id"]}]}]}
     saved_fence=fence(archive)
     forged=deepcopy(request)
@@ -112,3 +139,24 @@ def test_compensating_save_rejects_a_stale_page_and_recovers_an_actual_lost_rena
     assert result==project_file_transfer.approve(ticket,key,recipient=moved)["result"]
     assert fence(moved)==stored and result["figures"][0]["revision_token"]["scientific_hash"]==good["scientific_hash"]
     assert result["pages"][0]["page_token"]["revision"]==2
+
+    def figure(label, token, *, superseded=False):
+        return {"kind":"figure","policy":"exact","label":label.replace(" ","_"),"plot_id":good["plot_id"],
+            "expected_revision":token,"formats":["pdf","tiff_300","source_data"],
+            **({"history_role":"superseded"} if superseded else {})}
+    output, state = tmp_path/"Published correction", tmp_path/"Issue review"
+    paper = {"version":1,"mode":"review","title":"Measurement recovery","project_file":str(moved),
+             "expected_project_id":made["project_id"],"out":str(output),"recovery_key":"correct-exact-science"}
+    for token in (wrong, annotated):
+        paper["items"] = [figure("Unmarked withdrawn science",token)]
+        assert main(["task","paper","start","--request",str(wire(paper)),"--paper-dir",str(state),"--json"]) != 0
+        assert "paper_superseded_label_required" in capfd.readouterr().out
+        assert not state.exists() and not output.exists() and fence(moved)==stored
+    corrected = result["figures"][0]["revision_token"]
+    paper["items"] = [figure("Reviewed correction",corrected),figure("Trusted before",good),
+                      figure("Withdrawn before annotation",wrong,superseded=True),
+                      figure("Withdrawn after annotation",annotated,superseded=True)]
+    approved = cli("task","paper","start","--request",str(wire(paper)),"--paper-dir",state)
+    assert cli("task","paper","approve",state,"--review-id",approved["review_id"])["status"]=="complete"
+    names = [member.name for member in output.iterdir()]
+    assert len(names)==12 and sum("superseded_" in name for name in names)==6 and fence(moved)==stored

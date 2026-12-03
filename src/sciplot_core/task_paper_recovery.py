@@ -1,4 +1,6 @@
 """Use committed compensation evidence to label selected historical exhibits."""
+from sciplot_core.foundation.json_hashing import canonical_json_sha256
+from sciplot_core.project_lifecycle.project_file_reconcile_members import data_science
 from sciplot_core.project_lifecycle.contracts import RevisionToken
 from sciplot_core.project_lifecycle.project_file_transfer import RECOVERY_PREFIX
 from sciplot_core.project_store.save_as_sources import FILE_TRANSFER_ADAPTER
@@ -9,12 +11,7 @@ def _page_token(value):
     return value["page_id"],value["revision"],value["member_sha256"]
 
 
-def _science(value):
-    token = RevisionToken.from_payload(value)
-    return token.plot_id,token.scientific_hash
-
-
-def _proof(session, key=None):
+def _proof(session, science, key=None):
     prefix = RECOVERY_PREFIX
     result = None
     bad_figures,bad_pages = set(),set()
@@ -33,11 +30,11 @@ def _proof(session, key=None):
             raise TaskControlError("paper_recovery_invalid", "The recorded scientific compensation could not be verified.")
         for row in receipt["figures"]:
             before,after=(RevisionToken.from_payload(row[k]) for k in ("before_revision","revision_token"))
-            if before.scientific_hash!=after.scientific_hash:
-                bad_figures.add((before.plot_id,before.scientific_hash))
+            if science(before)!=science(after):
+                bad_figures.add(science(before))
         bad_pages.update(_page_token(row["origin_page"]) for row in receipt["pages"])
         if receipt["transfer_key"]==key:
-            corrected_figures = {_science(row["revision_token"]) for row in receipt["figures"]}
+            corrected_figures = {science(RevisionToken.from_payload(row["revision_token"])) for row in receipt["figures"]}
             corrected_pages = {_page_token(row["page_token"]) for row in receipt["pages"]}
             result = {"recovery_key":key,"review_id":receipt["review_id"],"generation":completed["generation"],
                       "trusted_issue":receipt["recovery"].get("issue"),
@@ -47,20 +44,32 @@ def _proof(session, key=None):
     return bad_figures,bad_pages,corrected_figures,corrected_pages,result
 
 
-def paper_recovery_selection(session,request,selected):
+def paper_recovery_selection(session,request,selected,reader):
     key = request.get("recovery_key")
     if key is None and not any(item.get("policy")=="exact" for _,_,item in selected):
         return None
+    fingerprints = {}
+    def science(token):
+        if token not in fingerprints:
+            held = reader.selected_figure(token,"exact")
+            fingerprints[token] = token.plot_id,canonical_json_sha256(data_science(held.envelope["document"]))
+        return fingerprints[token]
+
     with session.store._validation_window():
-        bad_figures,bad_pages,corrected_figures,corrected_pages,reference = _proof(session,key)
+        bad_figures,bad_pages,corrected_figures,corrected_pages,reference = _proof(session,science,key)
+    tracked = {plot_id for plot_id,_ in bad_figures | corrected_figures}
+
+    def evidence_for(values):
+        tokens = (RevisionToken.from_payload(value) for value in values)
+        return {science(token) for token in tokens if token.plot_id in tracked}
     linked = False
     for _,_,item in selected:
         if item["kind"]=="figure":
-            evidence = {_science(item["revision_token"])}
+            evidence = evidence_for([item["revision_token"]])
             layout = None
         else:
             layout = _page_token(item["expected_page"])
-            evidence = {_science(panel["revision_token"]) for panel in item["panels"]}
+            evidence = evidence_for(panel["revision_token"] for panel in item["panels"])
         replaced = layout in bad_pages or bool(evidence & bad_figures)
         marked = item.get("history_role")=="superseded"
         if replaced and (item["policy"]!="exact" or not marked):
