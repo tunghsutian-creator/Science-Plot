@@ -21,7 +21,7 @@ class PortfolioReview(QtWidgets.QDialog):
         self.resize(850, 680)
         receipts = ticket["items"]
         _require_exact_portfolio(receipts, selection, reuse_issue)
-        self.ticket, self.selection = ticket, selection
+        self.ticket = ticket
         self.pictures: dict[int, Any] = {}
         self.result_receipt: dict[str, Any] | None = None
         self.uncertain = False
@@ -60,12 +60,11 @@ class PortfolioReview(QtWidgets.QDialog):
         self._show_item(0)
 
     def _show_item(self, index: int) -> None:
-        item = self.selection[index]
-        exported = self.ticket["items"][index]["exports"]
-        revision = item["expected_page"] if item["kind"] == "page" else item["expected_revision"]
-        identity = revision["page_id"] if item["kind"] == "page" else item["plot_id"]
-        self.fact.setText(f"{item['label']} · {identity} · r{revision['revision']}\n"
-                          f"输出：{'、'.join(item['formats'])}")
+        item = self.ticket["items"][index]
+        exported = item["exports"]
+        identity, revision = _item_identity(item)
+        self.fact.setText(f"{item['label']} · {identity} · r{revision} · {_item_policy(item)}\n"
+                          f"{_origin_text(item)}\n输出：{'、'.join(item['formats'])}")
         self.image.clear()
         try:
             pdf = next(file for file in exported if file["format"] == "pdf")
