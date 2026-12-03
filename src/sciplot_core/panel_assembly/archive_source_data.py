@@ -3,7 +3,7 @@
 import csv
 import json
 from collections.abc import Callable, Iterable, Iterator, Sequence
-from contextlib import nullcontext
+from contextlib import nullcontext, nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -180,7 +180,11 @@ def _write_csv(path: Path, session: Any, document: dict[str, Any], page_id: str,
     scalar = any(scalar_figure(item.envelope["document"] if isinstance(item, PanelWitness) else item[1])
                  for item in selected.values())
     fields = (*FIELDS, *SCALAR_FIELDS) if scalar else FIELDS
-    return _write_evidence(path, fields, _page_rows(session, document, page_id, selected, digest, panel_labels, display_curves, strict))
+    # Bind all selected rows of this staged paper page to one checked Store
+    # ingress. This is pure evidence writing, never around a native worker.
+    with session.store._validation_window() if strict else nullcontext():
+        return _write_evidence(path, fields, _page_rows(
+            session, document, page_id, selected, digest, panel_labels, display_curves, strict))
 
 
 def _visible_layers(views: list[dict[str, Any]]) -> list[dict[str, Any]]:
