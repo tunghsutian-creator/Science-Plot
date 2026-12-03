@@ -12,6 +12,7 @@ from sciplot_core.delivery import native_snapshot
 from sciplot_core.delivery.filesystem_metadata import is_delivery_finder_metadata
 from sciplot_core.delivery.install import install_new_delivery
 from sciplot_core.foundation.file_hashing import file_sha256
+from sciplot_core.foundation.json_io import atomic_write_json
 from sciplot_core.foundation.research_destination import require_data_destination
 from sciplot_core.foundation.source_locations import selected_source_resolver
 from sciplot_core.native_process import NativeRuntimeChanged
@@ -43,6 +44,7 @@ class HistoricalFigure:
     head: dict[str, Any]
     ir_sha256: str | None
     native_sha256: str | None
+    ir: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -124,10 +126,11 @@ def _publication(root: Path, out: Path, request: dict[str, Any],
                 or cold_export and not exists(root / "export-cache.json")):
             raise EngineError("figure_handoff_cache_missing", "This committed figure has no disposable export cache.")
         if historical is not None and private_publication is not None:
-            head = {**head, "binding": {**binding, "document": private_publication["native_document"]}}
+            head = {**head, "binding": {**binding, "document": private_publication["native_document"],
+                                      "ir_path": private_publication["ir_path"]}}
         publication = (verify_publication(private_publication, head) if private_publication is not None
                        else sealed_publication(root, head)) or {}
-        if (historical is not None and private_publication is not None
+        if (historical is not None and historical.ir_sha256 is not None and private_publication is not None
                 and publication.get("ir_sha256") != historical.ir_sha256):
             raise EngineError("figure_handoff_publication_changed",
                               "The historical export does not match the opened archive's PlotIR bytes.")
@@ -184,15 +187,12 @@ def _render_missing_formats(root: Path, backend: PlotBackend, request: dict[str,
             raise EngineError("figure_handoff_publication_unready", "The selected saved native figure is not available for rendering.")
         options = {}
         if historical is not None:
+            if historical.ir is None:
+                raise EngineError("figure_handoff_historical_ir_unavailable", "This saved revision has no exact PlotIR witness.")
+            options["frozen_ir"] = historical.ir
             if historical.ir_sha256 is None:
-                raise EngineError("figure_handoff_historical_ir_unavailable", "This saved revision has no sealed PlotIR for a native export.")
-            try:
-                options["frozen_ir"] = capture_plot_data(Path(binding["ir_path"]), sha256=historical.ir_sha256,
-                    expected={"ir_hash": binding["ir_hash"], "scientific_hash": token.scientific_hash,
-                              "presentation_hash": token.presentation_hash}).ir
-            except (OSError, ValueError) as exc:
-                raise EngineError("figure_handoff_historical_ir_unavailable",
-                                  "This saved revision's PlotIR does not match its sealed evidence.") from exc
+                private_ir = atomic_write_json(output / "retained-plot-ir.json", historical.ir)
+                binding = {**binding, "ir_path": str(private_ir)}
             native = Path(binding["document"])
             if historical.native_sha256 is None:
                 binding = {**binding, "document": str(output / "compiled" / "document.vsz")}
@@ -207,7 +207,7 @@ def _render_missing_formats(root: Path, backend: PlotBackend, request: dict[str,
             raise EngineError("figure_handoff_publication_unready", "The selected native figure did not pass export checks.") from exc
         publication = _supplement_publication(exported, missing, existing)
         if historical is not None:
-            publication["native_document"] = binding["document"]
+            publication.update(native_document=binding["document"], ir_path=binding["ir_path"])
         return publication
 
 
@@ -283,7 +283,8 @@ def handoff_figure(root: Path, request: dict[str, Any], backend: PlotBackend, *,
             result = {"kind": "sciplot_figure_handoff", "version": 1, "status": "exported", "ready_to_use": True,
                       "plot": str(root), "plot_id": token.plot_id, "revision": token.revision, "output_dir": str(out)}
             if historical is not None:
-                result.update(ir_hash=historical.head["binding"]["ir_hash"], ir_sha256=historical.ir_sha256)
+                result.update(ir_hash=historical.head["binding"]["ir_hash"],
+                              ir_sha256=historical.ir_sha256 or publication["export"]["native_export_audit"]["ir_sha256"])
             if installed is not None:
                 if evidence.editable is None and plotted is None:
                     result["exports"] = [{**record, "path": str(out / Path(record["path"]).name)} for record in evidence.exports]

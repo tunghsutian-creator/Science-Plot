@@ -101,6 +101,37 @@ def _export_formats(service: "ManagedPlotApplication", owner: AttachedProjectRep
         ))
 
 
+def retained_or_reconstructed_ir(session: ProjectFileSession, owner: AttachedProjectRepository,
+                                 envelope: dict[str, Any], *, inventory: dict[str, str] | None = None) -> tuple[dict[str, Any], str | None]:
+    """Recover a disposable derived object only from the exact committed canonical state."""
+    from sciplot_core.project_lifecycle.capabilities import COMPATIBILITY_CAPABILITIES
+    from sciplot_core.plot_engine.managed_delivery_data import capture_plot_data
+    from sciplot_core.plot_engine.managed_state import resolved_ir
+
+    binding = envelope["binding"]
+    document = envelope["document"]
+    path = Path(binding["ir_path"])
+    expected = {"ir_hash": binding["ir_hash"], "scientific_hash": document["scientific_hash"],
+                "presentation_hash": document["presentation_hash"]}
+    if path != owner.attachment.cache / "state" / "ir" / (binding["ir_hash"] + ".json"):
+        raise EngineError("figure_handoff_historical_ir_unavailable", "The retained PlotIR path is not part of this committed binding.")
+    files = session.opened_member_hashes() if inventory is None else inventory
+    ir_sha = files.get(path.relative_to(session.store.root / STORE).as_posix())
+    try:
+        if ir_sha is not None:
+            return capture_plot_data(path, sha256=ir_sha, expected=expected).ir, ir_sha
+        with (repository_scope(owner, capabilities=COMPATIBILITY_CAPABILITIES),
+              owner.query_scope(owner.attachment.root),
+              project_runtime(session.store, binding.get("_semantic_project_generation"))):
+            ir = resolved_ir(owner.attachment.root, document)
+        if any(ir[key] != value for key, value in expected.items()):
+            raise ValueError("The committed document does not reconstruct its exact PlotIR.")
+        return ir, None
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise EngineError("figure_handoff_historical_ir_unavailable",
+                          "The saved revision's PlotIR does not match its committed evidence.") from exc
+
+
 def project_file_handoff(service: "ManagedPlotApplication", path: Path, request: dict[str, Any], *,
                          expected_project_id: str | None = None,
                          expected_revision: RevisionToken | None = None,
@@ -187,14 +218,15 @@ def _project_file_handoff(service: "ManagedPlotApplication", path: Path, request
             document, binding = head["document"], head["binding"]
             store_root = session.store.root / STORE
             inventory = session.opened_member_hashes()
-            ir_path = Path(binding["ir_path"])
-            ir_sha = (inventory.get(ir_path.relative_to(store_root).as_posix())
-                      if ir_path == owner.attachment.cache / "state" / "ir" / (binding["ir_hash"] + ".json") else None)
-            if selected_witness is not None and selected_witness.ir_sha256 != ir_sha:
-                raise EngineError("figure_handoff_historical_ir_unavailable", "The held witness differs from the sealed PlotIR.")
+            if selected_witness is not None and selected_witness.ir is not None:
+                ir, ir_sha = selected_witness.ir, selected_witness.ir_sha256
+                if ir["ir_hash"] != binding["ir_hash"]:
+                    raise EngineError("figure_handoff_historical_ir_unavailable", "The held witness differs from the committed PlotIR.")
+            else:
+                ir, ir_sha = retained_or_reconstructed_ir(session, owner, head, inventory=inventory)
             native = Path(binding["document"])
             native_sha = inventory.get(native.relative_to(store_root).as_posix()) if native.is_relative_to(store_root) else None
-            historical = HistoricalFigure(head, ir_sha, native_sha)
+            historical = HistoricalFigure(head, ir_sha, native_sha, ir)
         if ((document["plot_id"], document["revision"]) != (request["plot_id"], request["revision"])
                 or (expected_revision is not None and RevisionToken.of(document) != expected_revision)):
             raise EngineError("figure_handoff_revision_conflict",

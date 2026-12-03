@@ -3,7 +3,6 @@
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from sciplot_core.plot_engine.managed_delivery_data import capture_plot_data
 from sciplot_core.project_lifecycle.attached_repository import AttachedProjectRepository
 from sciplot_core.project_lifecycle.contracts import RevisionToken
 from sciplot_core.project_lifecycle.errors import EngineError
@@ -11,7 +10,6 @@ from sciplot_core.project_lifecycle.project_file import ProjectFileSession
 from sciplot_core.project_lifecycle.project_file_summary import (
     observe_project_file_revision, saved_project_file_entries, saved_project_file_figure,
 )
-from sciplot_core.project_store.io import STORE
 
 from .document import archive_figure_binding
 from .errors import AssemblyError
@@ -101,17 +99,14 @@ class PageFigureReader:
     def retained_witness(self, owner: AttachedProjectRepository, envelope: dict[str, Any],
                          token: RevisionToken) -> PanelWitness:
         """Authenticate retained native input for an already verified revision envelope."""
-        binding = envelope["binding"]
-        ir = Path(binding["ir_path"])
-        expected = owner.attachment.cache / "state" / "ir" / (binding["ir_hash"] + ".json")
+        from sciplot_core.project_lifecycle.project_file_handoff import retained_or_reconstructed_ir
+
         if self._members is None:
             self._members = self.session.opened_member_hashes()
-        ir_sha = self._members.get(ir.relative_to(self.session.store.root / STORE).as_posix()) if ir == expected else None
-        if ir_sha is None:
-            raise EngineError("assembly_archive_saved_ir_unavailable", "The saved figure has no retained PlotIR.")
-        data = capture_plot_data(ir, sha256=ir_sha, expected={"ir_hash": binding["ir_hash"],
-            "scientific_hash": token.scientific_hash, "presentation_hash": token.presentation_hash})
-        return PanelWitness(owner, envelope, data.ir, ir_sha)
+        if RevisionToken.of(envelope["document"]) != token:
+            raise EngineError("project_file_revision_conflict", "The retained envelope does not match the selected figure.")
+        ir, ir_sha = retained_or_reconstructed_ir(self.session, owner, envelope, inventory=self._members)
+        return PanelWitness(owner, envelope, ir, ir_sha)
 
     def figures(self, panels: list[dict[str, Any]], policy: str = CURRENT) -> tuple[
         dict[str, PanelWitness], list[dict[str, Any]],
