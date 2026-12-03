@@ -15,12 +15,14 @@ import pytest
 @pytest.mark.parametrize("samples", [2, 8])
 def test_qt_reconcile_native_pairs_and_restarted_daily(tmp_path, capfd, monkeypatch, samples):
     import anyio
+    from jsonschema import Draft202012Validator
     from mcp import Client
     from mcp.client.stdio import stdio_client
     from PyQt6 import QtCore, QtWidgets
 
     from sciplot_core.plot_editor_dialogs import NativePairReview
     from sciplot_core.plot_editor_pages import PaperPages
+    from sciplot_core.project_lifecycle.project_file_transfer_contract import transfer_request_schema
     from test_mcp_stdio import _call, _parameters
     from test_project_transfer_reconcile_native import prepare_reconciliation, _make_v2
 
@@ -29,6 +31,7 @@ def test_qt_reconcile_native_pairs_and_restarted_daily(tmp_path, capfd, monkeypa
     built = monotonic()
     recipient, donor_a, donor_b = (fixture[name] for name in ("recv", "a", "b"))
     request = _make_v2(fixture)
+    Draft202012Validator(transfer_request_schema()).validate(request)
     review_dir = tmp_path / "joined transfer"
     draft = tmp_path / "intake selections.json"
     draft.write_text(json.dumps({**{k: request[k] for k in ("version", "transfer_key", "include_whole_originals", "donors", "decisions", "page_rebinds")},
