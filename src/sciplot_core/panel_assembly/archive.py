@@ -64,7 +64,7 @@ def _selections(session: ProjectFileSession, panels: list[dict[str, Any]], *,
 def _require_current(mismatches: list[dict[str, Any]]) -> None:
     if mismatches:
         raise AssemblyError("assembly_archive_source_stale",
-                            "A panel no longer matches its saved source. Inspect the layout and bind the intended source.",
+                            "A panel no longer matches its saved source. Review its exact current binding or select the retained historical page explicitly.",
                             issues=mismatches)
 
 
@@ -112,6 +112,13 @@ def _write_layout(session: ProjectFileSession, document: dict[str, Any], files: 
                             "The project file changed while saving. Inspect its saved layout before retrying.") from exc
     except (OSError, ValueError, KeyError) as exc:
         raise AssemblyError("assembly_archive_save_failed", "The layout could not be saved to this project file.") from exc
+
+
+def _page_source_issues(issues: list[dict[str, Any]], name: str,
+                        page_token: dict[str, Any]) -> list[dict[str, Any]]:
+    """Describe one exact existing page without choosing a new binding for it."""
+    return [{**issue,"page_id":page_token["page_id"],"page_name":name,
+             "expected_page":page_token} for issue in issues]
 
 
 def _summary(session: ProjectFileSession, document: dict[str, Any], solved: dict[str, Any], *,
@@ -207,12 +214,16 @@ def _page_listing(
     reader = PageFigureReader(session)
     checked = {key: reader.figures(document["panels"])[1]
                for key, (_, document, _) in pages.items()}
+    rows = []
+    for key,(name,document,_) in pages.items():
+        token = _page_token(session,key,document,files[page_member(key)]["sha256"])
+        checked[key] = _page_source_issues(checked[key],name,token)
+        rows.append({"page_id":key,"name":name,"revision":document["revision"],
+                     "panel_count":len(document["panels"]),"page_token":token,
+                     "figure_pins":"stale" if checked[key] else "current"})
     return ({"kind": "sciplot_project_file_assembly_pages", "version": 1, "status": "ready",
              "project_file": str(session.path), "project_id": session.project_id, "generation": session.opened_generation,
-             "pages": [{"page_id": key, "name": name, "revision": document["revision"],
-                        "panel_count": len(document["panels"]), "page_token": _page_token(session, key, document, files[page_member(key)]["sha256"])} for key, (name, document, _) in pages.items()],
-             "source_issues": [{"page_id": key, **issue} for key, issues in checked.items() for issue in issues]},
-            checked)
+             "pages":rows,"source_issues":[issue for issues in checked.values() for issue in issues]},checked)
 
 
 def _archive_page_inventory(session: ProjectFileSession, expected_project_id: str | None) -> tuple[
@@ -242,9 +253,11 @@ def read_archive_page_workspace(path: Path, *, expected_project_id: str, page_id
             name, document, solved = pages[page_id]
             mismatches = checked[page_id] if page_id in checked else PageFigureReader(session).figures(document["panels"])[1]
             assets = asset_issues(session.store, document["panels"], files, {}, generation=generation)
-            summary = _summary(session, document, solved, status="ready", mismatches=[*mismatches, *assets],
+            token = _page_token(session,page_id,document,files[page_member(page_id)]["sha256"])
+            summary = _summary(session, document, solved, status="ready",
+                               mismatches=_page_source_issues([*mismatches,*assets],name,token),
                                page_id=page_id, name=name)
-            summary["page_token"] = _page_token(session, page_id, document, files[page_member(page_id)]["sha256"])
+            summary["page_token"] = token
         return {"generation": generation, "listing": listing, "selected": summary}
 
 
@@ -264,17 +277,20 @@ def _select_saved_layout(session: ProjectFileSession, page_id: str, *, generatio
     if member not in files:
         raise AssemblyError("assembly_archive_layout_not_found", "This generation has no such saved layout.")
     raw = observation.members[member].data
-    if (raw is None or member_sha256 is not None and files[member]["sha256"] != member_sha256):
+    if raw is None:
         raise AssemblyError("assembly_revision_conflict", "The saved page bytes differ from the selected layout.")
-    name, document, solved = decode_page(raw, page_id)
-    if document["revision"] != revision:
-        raise AssemblyError("assembly_revision_conflict", "The layout revision differs. Inspect the selected page again.")
+    name, document, solved = decode_page(raw,page_id)
+    token = {**_page_token(session,page_id,document,files[member]["sha256"]),"generation":generation}
+    if (member_sha256 is not None and token["member_sha256"]!=member_sha256) or document["revision"]!=revision:
+        issues = ([] if source_policy==EXACT_SAVED else _page_source_issues(
+            [{"code":"assembly_revision_conflict","bound_revision":revision}],name,token))
+        raise AssemblyError("assembly_revision_conflict", "The selected layout changed. Review the intended saved page again.",issues=issues)
     if not document["panels"]:
         raise AssemblyError("assembly_empty", "Add at least one panel before using this saved page.")
     selected, mismatches = reader.figures(document["panels"], source_policy)
     assets: dict[str, bytes] = {}
     mismatches.extend(asset_issues(session.store, document["panels"], files, {}, generation=generation, verified=assets))
-    _require_current(mismatches)
+    _require_current(_page_source_issues(mismatches,name,token))
     return SelectedPage(page_id, name, document, solved, selected, assets, source_policy)
 
 

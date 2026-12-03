@@ -258,6 +258,14 @@ def _sealed_candidate(state, *, verify=True):
     return candidate
 
 
+def _selection_error(exc):
+    """Keep exact sealed-page diagnostics when a paper check refuses selection."""
+    error = TaskControlError("paper_selection_changed",str(exc))
+    error.issues = getattr(exc,"issues",None)
+    error.repair = getattr(exc,"repair",None)
+    return error
+
+
 def inspect_portfolio(root, state, *, current=None, archive=None):
     request, witness = state["request"], state.get("publication")
     out = Path(request["out"])
@@ -270,7 +278,13 @@ def inspect_portfolio(root, state, *, current=None, archive=None):
         except (OSError, ValueError, RuntimeError) as exc:
             current = False
             if not delivered and status != "cancelled":
-                error = {"reason_code": "paper_selection_changed", "message": str(exc)}
+                from sciplot_core.task_error_feedback import exception_feedback
+
+                problem = _selection_error(exc)
+                error = {"reason_code":problem.reason_code,**exception_feedback(problem)}
+                if problem.repair is not None:
+                    error["repair"] = problem.repair
+                status = "blocked"
     if delivered:
         status = "complete"
         error = None
@@ -370,7 +384,7 @@ def approve_portfolio(root, state, review_id, *, archive, checkpoint):
             try:
                 _current(state["request"], root, archive)
             except (OSError, ValueError, RuntimeError) as exc:
-                raise TaskControlError("paper_selection_changed", str(exc)) from exc
+                raise _selection_error(exc) from exc
             validated = True
 
     def freeze_exact_publication(files):
