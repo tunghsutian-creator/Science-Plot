@@ -1,0 +1,200 @@
+"""Pair two exact saved measurement witnesses without inventing observations."""
+
+from collections import defaultdict
+from dataclasses import dataclass
+from math import isfinite
+from typing import TYPE_CHECKING, Any
+
+from sciplot_core.dma_temperature_contract import DMA_TEMPERATURE_RULE_ID, dma_temperature_curve_targets
+from sciplot_core.plot_document.bound_heatmap import BOUND_HEATMAP_RULE, XYZ
+from sciplot_core.plot_document.replicates import RULE as REPLICATES
+from sciplot_core.plot_ir.figure_document import figure_spec
+
+from .contracts import RevisionToken
+from .errors import EngineError
+from .project_file_curve_trace import read_selected_pair_traces
+from .project_file_replicate_evidence import read_replicate_evidence
+from .project_file_scalar_cells import read_scalar_witness
+
+if TYPE_CHECKING:
+    from sciplot_core.panel_assembly.archive_selection import PanelWitness
+    from .project_file import ProjectFileSession
+
+
+_RULES = {DMA_TEMPERATURE_RULE_ID: "dma", REPLICATES: "grouped", BOUND_HEATMAP_RULE: "scalar"}
+
+
+@dataclass(frozen=True)
+class Measurements:
+    axes: dict[str, dict[str, str]]
+    rows: list[dict[str, Any]]
+    metadata: dict[str, Any]
+
+
+def _physical(source_id, sha256, sheet, row, column, value, unit):
+    return {"source_id": source_id, "sha256": sha256, "sheet": sheet, "row_0": row, "column_0": column,
+            "value": value, "unit": unit}
+
+
+def _dma(session, witness):
+    document, owner = witness.envelope["document"], witness.owner
+    spec = figure_spec(document)
+    targets = dma_temperature_curve_targets(document, spec)
+    layers = [layer for view in spec["views"] for layer in view["layers"]
+              if layer["id"] in targets and layer.get("visible", True)]
+    axes, rows = {}, []
+    for layer, trace in zip(layers, read_selected_pair_traces(session, owner, document, layers), strict=True):
+        coords = trace["coordinates"]
+        view = {axis: {"quantity": layer["mapping_semantics"][axis], "unit": coords[axis]["mapped"]["unit"]}
+                for axis in ("x", "y")}
+        if axes and axes != view:
+            raise EngineError("project_file_comparison_units_incompatible", "Use measured DMA curves in the same verified mapped units.")
+        axes = view
+        for point in trace["points"]:
+            cells = {}
+            for axis in ("x", "y"):
+                origin, original = coords[axis]["original"], point["original"][axis]
+                cells[axis] = _physical(origin["source_id"], origin["sha256"], origin["table_selection"]["sheet"],
+                    original["row_index"], origin["column_index"], original["value"], origin["unit"])
+            rows.append({"sample": trace["sample"], "layer_id": trace["layer_id"], **point["mapped"],
+                         "cells": cells})
+    return Measurements(axes, rows, {"interpolation": "none"})
+
+
+def _groups(session, witness):
+    owner, document = witness.owner, witness.envelope["document"]
+    evidence = read_replicate_evidence(session, owner, document)
+    source = evidence.source
+    axes, rows = {}, []
+    for member in evidence.groups:
+        group = member.group
+        unit = group["unit"]
+        view = {"x": {"quantity": "sample_condition", "unit": ""},
+                "y": {"quantity": group["quantity"], "unit": unit}}
+        if axes and axes != view:
+            raise EngineError("project_file_comparison_units_incompatible", "Use replicate measurements of a single verified quantity and unit.")
+        axes = view
+        def cells(observations, present):
+            return [_physical(source["source_id"], source["sha256"], source["sheet"], row["row_index"],
+                              row["column_index"], row["value"] if present else None, unit)
+                    for row in observations]
+        rows.append({"sample": group["sample"], "condition": group["condition"], "mean": group["mean"],
+                     "sd": group["sample_sd"], "n": group["n"], "source_sha256": source["sha256"],
+                     "sheet": source["sheet"], "layer_id": member.layer["id"],
+                     "observations": cells(group["observations"], True), "excluded": cells(group["excluded"], False)})
+    return Measurements(axes, rows, {"missing_values": source["missing_values"],
+                                     "statistics": "independent_mean_sample_sd_ddof_1_no_pooling"})
+
+
+def _scalar(session, witness):
+    owner, document = witness.owner, witness.envelope["document"]
+    selected = read_scalar_witness(session, owner, document, envelope=witness.envelope)
+    source, columns = selected.source, selected.columns
+    axes = {axis: {"quantity": columns[axis]["label"], "unit": columns[axis]["unit"]} for axis in XYZ}
+    rows = []
+    for row, raw, mapped in selected.raw_rows():
+        cells = {axis: _physical(source["source_id"], source["sha256"], source["sheet"], row,
+                                columns[axis]["column_index"], raw[axis], columns[axis]["unit"]) for axis in XYZ}
+        rows.append({"x": mapped["x"], "y": mapped["y"], "z": raw["z"], "cells": cells})
+    yr, xr = selected.grid_shape
+    corners = [selected.cell(r, c) for r, c in ((0, 0), (yr - 1, xr - 1))]
+    return Measurements(axes, rows, {"extent": {axis: [corner[axis] for corner in corners] for axis in ("x", "y")},
+                                     "grid_shape": selected.grid_shape,
+                                     "unobserved_cells": yr * xr - len(rows),
+                                     "interpolation": "none"})
+
+
+_READ = {"dma": _dma, "grouped": _groups, "scalar": _scalar}
+
+
+def _bucket(kind, measurements, specimens):
+    by_key, excluded = defaultdict(list), []
+    for row in measurements.rows:
+        if kind == "scalar":
+            key = row["x"], row["y"]
+            reason = "blank_z" if row["z"] is None else None
+        else:
+            sample = specimens.get(row["sample"])
+            reason = None if sample is not None else "specimen_not_selected"
+            value = row["condition"] if kind == "grouped" else row["x"]
+            if kind == "dma" and (value is None or row["y"] is None):
+                reason = "missing_measurement"
+            key = sample, value
+        if reason:
+            excluded.append({**row, "reason": reason})
+        else:
+            by_key[key].append(row)
+    return by_key, excluded
+
+
+def compare_measured(session: "ProjectFileSession", reference: "PanelWitness", observed: "PanelWitness", *,
+                     specimens=(), condition=None, comparison: str = "match") -> dict[str, Any]:
+    """Report exact measurement intersections; no guessed identity or pooled science."""
+    docs = tuple(w.envelope["document"] for w in (reference, observed))
+    rules = tuple(d["scientific"]["provenance"]["managed"].get("rule_id") for d in docs)
+    kind = _RULES.get(rules[0])
+    outcome: dict[str, Any] = {"kind": kind, "condition": condition,
+        "reference_revision": RevisionToken.of(docs[0]).to_payload(), "observed_revision": RevisionToken.of(docs[1]).to_payload(),
+        "axes": {}, "pairs": [], "unmatched": {"reference": [], "observed": []},
+        "counts": {"matched": 0, "reference_unmatched": 0, "observed_unmatched": 0,
+                   "reference_missing": 0, "observed_missing": 0}}
+
+    def reject(reason, *, status="incompatible"):
+        return {**outcome, "status": status, "reason": reason}
+
+    if comparison == "separate":
+        return reject("requested_separate", status="separate")
+    if comparison != "match" or kind is None or rules[0] != rules[1]:
+        return reject("unsupported_or_different_measurement_family")
+    if any(w.owner.attachment.store is not session.store for w in (reference, observed)):
+        raise EngineError("project_file_comparison_scope_invalid", "Both measurements must belong to this exact held archive.")
+    if (not isinstance(condition, dict) or not condition.get("reference") or not condition.get("observed")
+            or condition["reference"] != condition["observed"]):
+        return reject("condition_unconfirmed_or_different")
+    original, later = ({source["sha256"] for source in d["scientific"]["data_sources"]} for d in docs)
+    if not original or not later or original.intersection(later):
+        return reject("independent_originals_not_proven")
+    left, right = (_READ[kind](session, w) for w in (reference, observed))
+    outcome["measurement_scope"] = {"reference": left.metadata, "observed": right.metadata}
+    if not left.axes or left.axes != right.axes or any(not axis["unit"] for name, axis in left.axes.items()
+                                                      if kind != "grouped" or name != "x"):
+        return reject("quantity_or_mapped_unit_incompatible")
+    outcome["axes"] = left.axes
+    if kind == "grouped" and left.metadata["missing_values"] != right.metadata["missing_values"]:
+        return reject("different_missing_observation_policy")
+    rnames = {item["reference"]: item["reference"] for item in specimens}
+    onames = {item["observed"]: item["reference"] for item in specimens}
+    if kind != "scalar" and (not specimens or len(rnames) != len(specimens) or len(onames) != len(specimens)
+                             or not rnames.keys() <= {row["sample"] for row in left.rows}
+                             or not onames.keys() <= {row["sample"] for row in right.rows}):
+        return reject("specimen_equivalence_unconfirmed")
+    reference_rows, left_excluded = _bucket(kind, left, rnames)
+    observed_rows, right_excluded = _bucket(kind, right, onames)
+    intersection = reference_rows.keys() & observed_rows.keys()
+    collisions = [key for key in reference_rows if key in intersection
+                  and (len(reference_rows[key]) != 1 or len(observed_rows[key]) != 1)]
+    if collisions:
+        outcome["ambiguous_keys"] = [list(key) for key in collisions]
+        return reject("ambiguous_repeated_measured_key")
+    coordinate_fields = {"dma": ("sample", "x"), "grouped": ("sample", "condition"), "scalar": ("x", "y")}[kind]
+    ordinate = {"dma": "y", "grouped": "mean", "scalar": "z"}[kind]
+    pairs = []
+    for key, matched in reference_rows.items():
+        if key not in intersection:
+            continue
+        before, after = matched[0], observed_rows[key][0]
+        delta = after[ordinate] - before[ordinate]
+        if not isfinite(delta):
+            return reject("difference_not_finite")
+        pairs.append({**dict(zip(coordinate_fields, key, strict=True)),
+                                 "reference": before, "observed": after, "delta": delta})
+    for side, keyed, unpaired in (("reference", reference_rows, left_excluded), ("observed", observed_rows, right_excluded)):
+        outcome["counts"][side + "_missing"] = sum(row["reason"] in {"missing_measurement", "blank_z"} for row in unpaired)
+        outcome["unmatched"][side] = [*unpaired, *({**row, "reason": "no_exact_measured_partner"}
+            for key, observations in keyed.items() if key not in intersection for row in observations)]
+        outcome["counts"][side + "_unmatched"] = len(outcome["unmatched"][side])
+    if not pairs:
+        return reject("no_shared_finite_observations")
+    outcome["pairs"] = pairs
+    outcome["counts"]["matched"] = len(pairs)
+    return {**outcome, "status": "comparable"}
