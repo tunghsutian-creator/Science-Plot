@@ -363,12 +363,14 @@ def tool_definitions(profile: ToolProfile = "expert") -> list[Tool]:
         ["source"], read_only=True)
     add("task_resume", "Continue a saved task. Semantic confirm_plan uses expected_question_id and listed choices; revise_intent uses the current intent_revision and retains prior attempts. Retry resumes the same frozen attempt/export. Column answers require expected_question_id; source-update decisions require expected_revision_id. Style previews use expected_operation_id and blocked preview corrections use expected_preview_revision. Existing user intent authorizes the requested work.",
         {"task": string, "response": task_response_schema(), "full": full}, ["task", "response"])
+    from sciplot_core.task_groups import group_review_schema
+
     add("group_start", "Run 1–32 independent experiment tasks from an explicit list. Optional shared sample_style_preset applies to each created figure through ordinary reviewed edits. In the explicit reviewed-paper mode, choose exact source questions and review the prepared native figures and layouts before one project save; paper delivery is separate. One legacy item needing judgment does not stop others. Ordinary original-source items with the same explicit .sciplot append_to and expected_generation prepare independently and save together, without export. Returns a local overview and current evidence; no model calls.",
         {"request": group_request_schema(), "group_dir": string}, ["request", "group_dir"])
     add("group_inspect", "Refresh an experiment group's current evidence and cached native previews. Does not advance tasks. Generated overview is read-only; pending candidates are marked separately from saved figures. Use this after an uncertain save to locate the exact accepted project and page tokens.",
-        {"group": string}, ["group"])
-    add("group_resume", "Continue pending/interrupted experiment tasks or supply per-item responses bound to each current task_dir. Preview responses require expected_operation_id. Never accepts previews or answers scientific questions automatically.",
-        {"group": string, "responses": group_responses_schema()}, ["group"])
+        {"group": string, "recipient": semantic_path}, ["group"], read_only=True)
+    add("group_resume", "Continue pending/interrupted experiment tasks or supply per-item responses bound to each current task_dir. Preview responses require expected_operation_id. In reviewed-paper mode send the exact native review_id and explicit approve or cancel, separately from data answers. Does not deliver paper files.",
+        {"group": string, "responses": group_responses_schema(), "review": group_review_schema()}, ["group"])
     add("comparison_start", "Generate 2–8 detached presentation alternatives from an exact saved Managed plot and revision (request version 2). For a .sciplot file supply expected_project_id and expected_revision from project_open; export=false. No live edit is reserved or applied. Returns audited PNGs, differences and a local comparison page. Version 1 preserves existing native comparisons and already admitted prepared-native figures.",
         {"request": comparison_request_schema(), "comparison_dir": string}, ["request", "comparison_dir"])
     add("comparison_inspect", "Read frozen alternatives, their validity and current project evidence. Does not render or advance tasks; queries reuse stored native images.",

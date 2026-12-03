@@ -167,7 +167,10 @@ def invoke_owner(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         if name == "sciplot_group_start":
             return start_group(arguments["request"], group_dir=Path(arguments["group_dir"]))
         group = Path(arguments["group"])
-        return inspect_group(group) if name == "sciplot_group_inspect" else resume_group(group, arguments.get("responses"))
+        if name == "sciplot_group_inspect":
+            recipient = Path(arguments["recipient"]) if "recipient" in arguments else None
+            return inspect_group(group, recipient=recipient)
+        return resume_group(group, arguments.get("responses"), review=arguments.get("review"))
     if name == "sciplot_capabilities":
         from sciplot_core.studio_core.annotation_schema import (
             annotation_operation_capabilities,

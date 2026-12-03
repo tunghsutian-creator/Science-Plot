@@ -28,6 +28,16 @@ def group_review_schema() -> dict[str, Any]:
     return {"oneOf": [approve, cancel]}
 
 
+def _decide_archive_review(root: Path, decision: dict[str, Any]) -> dict[str, Any]:
+    from sciplot_core.project_lifecycle import project_file_group_review
+
+    stage = root / "archive-review"
+    if decision["action"] == "cancel":
+        return project_file_group_review.cancel(stage, decision["review_id"])
+    path = Path(decision["recipient"]) if "recipient" in decision else None
+    return project_file_group_review.approve(stage, decision["review_id"], recipient=path)
+
+
 def _step(root: Path, identifier: str, name: str, request: dict[str, Any]) -> dict[str, Any]:
     return {"name": name, "task_dir": str(root / "tasks" / identifier / name), "request": request}
 

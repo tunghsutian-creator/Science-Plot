@@ -165,19 +165,24 @@ def dispatch_task(args: Any) -> int:
         else:
             result = inspect_comparison(args.target) if args.compare_action == "inspect" else resume_comparison(args.target)
     elif action == "group":
-        from sciplot_core.task_groups import inspect_group, resume_group, start_group
+        from sciplot_core.task_groups import group_review_schema, inspect_group, resume_group, start_group
         from sciplot_core.task_group_contract import group_request_schema, group_responses_schema
 
         if args.group_action == "capabilities":
-            result = {"request_schema": group_request_schema(), "responses_schema": group_responses_schema()}
+            result = {"request_schema": group_request_schema(), "responses_schema": group_responses_schema(),
+                      "review_schema": group_review_schema()}
         elif args.group_action == "start":
             result = start_group(_object(args.request), group_dir=args.group_dir,
                                  base_dir=args.request.expanduser().resolve().parent)
         elif args.group_action == "inspect":
-            result = inspect_group(args.target)
+            result = inspect_group(args.target, recipient=args.recipient)
+            if args.review_ui:
+                from sciplot_core.plot_editor_group_review import run_group_review
+
+                result = run_group_review(args.target, result)
         else:
-            responses = json.loads(args.responses.expanduser().read_text()) if args.responses else []
-            result = resume_group(args.target, responses)
+            responses = json.loads(args.responses.expanduser().read_text()) if args.responses else None
+            result = resume_group(args.target, responses, review=_object(args.review) if args.review else None)
     elif action == "capabilities":
         from sciplot_core.task_capabilities import task_capabilities
 
