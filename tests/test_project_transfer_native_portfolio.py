@@ -237,12 +237,14 @@ def test_native_transfer_continues_and_delivers_offline_portfolio(tmp_path,capfd
                 {k:v for k,v in i.items() if k not in independent} for i in expected_rows]
         assert not any("OMIT PRIVATE" in str(row) or f["excluded_sha"] in str(row) for row in actual_rows)
         if page_id == "main-b":
-            replicates = [row for row in actual_rows if row["record"] == "replicate"]
+            replicates = [row for row in actual_rows if row["record"] in {"replicate","excluded"}]
             assert len(replicates) == samples*2*f["repeats"]
             assert {row["sheet"] for row in replicates} == {"Strength observations"}
             assert {row["source_sha256"] for row in replicates}=={f["sb"]}
             assert {int(row["row_0"]) for row in replicates}==set(range(1,1+samples*2*f["repeats"]))
-            assert all(row["column_0"] == "2" and row["raw_unit"] == "MPa" for row in replicates)
+            assert all(row["column_0"] == "2" for row in replicates)
+            assert all(row["raw_unit"] == "MPa" for row in replicates if row["record"] == "replicate")
+            assert sum(row["record"] == "excluded" and not row["raw_value"] for row in replicates) == samples*2
 
     # The same selected inherited figure also round-trips as a standalone
     # historical exhibit, while retaining its local revision identity.
