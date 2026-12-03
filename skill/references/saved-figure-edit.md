@@ -456,3 +456,18 @@ page pins in the native before/after review. Approve once to save the selected
 figures and layout changes to the original project. A stale figure or page
 needs a fresh review. Export paper files separately with existing current or
 exact historical selection.
+
+
+## Recover a held native review
+
+For an unfinished native plot_intent review after an independent save, send
+`{"plot":"<exact current .sciplot>","request":{"mode":"recover","review_id":"<held review ID>"}}`.
+Use the ID from the earlier review, not values retyped from the conversation.
+Compare original, current and proposed fields. Conflict or no change does not
+offer an approval. Compatible outstanding edits produce a **new** native
+before/after review and exact apply request; use only that request after review.
+This path does not publish or transfer a previously requested delivery.
+
+If an apply was sent and its response was lost, use plot_resume with the
+original identity and revision instead. A saved receipt is authoritative;
+a missing/stale receipt is not permission to apply the old edit.

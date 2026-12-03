@@ -145,7 +145,7 @@ def advertised_spine(tool):
         "group_start": "Review 1–32 stable-ID items in one save. Repeat runs need separate acquisitions. Page panels are {item_id,row,column}. Read items.evidence; use group_inspect for held reviews. Exact schema: tool.group_start.request.archive_review.",
         "group_resume": "Use returned answers or native review_id, never both. revise_layout requires expected_layout_id.",
         "project_file_transfer_review": "Review before any recipient save. Request versions 1 copy, 2 reconcile, 3 restore, 4 branch return, 5 marker density, 6 physical axis window. Use named exact version schema and selected page pins.",
-        "plot_intent": "Plan from edit_targets, preserve project/revision guards, review, apply unchanged. Recover via plot_resume. annotation.peak uses a measured observation ID.",
+        "plot_intent": "Plan from edit_targets, preserve project/revision guards, review, apply unchanged. Lost save: plot_resume. Held review after another edit: mode=recover, review_id from native review; review new proof before applying. annotation.peak uses a measured observation ID.",
         "project_file_editable_handoff": "Review exact editable fork and permitted return edits; the approved request saves one copy and origin receipt. Lookup the same request after uncertainty.",
         "project_file_add_series": "Review exact original X/Y pairs; approve unchanged. Lookup/cancel never append. No export.",
     }

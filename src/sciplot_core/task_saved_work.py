@@ -146,6 +146,7 @@ def find_saved_work(source: Path, *, search_roots: list[Path] | None = None,
             if bound and unchanged and owner_match is not None:
                 owner_match.setdefault("deliveries", []).append(str(delivery))
                 continue
+            detached_reference = binding.root != str(delivery) and bool(copies) and unchanged
             delivery_state = "visible_edits_require_recovery" if bound else "export_snapshot"
             if bound and owner_match is not None:
                 owner_match.update(state="visible_edits_require_recovery", continuation_available=False,
@@ -157,6 +158,7 @@ def find_saved_work(source: Path, *, search_roots: list[Path] | None = None,
                 "recorded_source": owner_receipt["recorded_source"] if owner_receipt else str(recorded),
                 "delivery_bound_source": str(recorded), "historical_project": str(owner) if owner else None,
                 "authority": "export_snapshot", "documents": copies,
+                **({"reference_only": True} if detached_reference else {}),
                 "continuation_available": False, "ready_to_use": None, "readiness_evaluated": False,
                 "next_step": {"action": "recover_visible_edits" if bound else "open_portable_copy",
                               "message": "This exported copy does not establish current project or source authority."}}
@@ -175,8 +177,9 @@ def find_saved_work(source: Path, *, search_roots: list[Path] | None = None,
     complete = not truncated and issues_count == 0 and (source_error is None or
         (observed.offline and any(item["kind"] == "project_file" for item in values)))
     # A dead create receipt documents provenance, not a competing editable target.
+    references = [item for item in values if item.get("reference_only")]
     provenance = [item for item in values if item["state"] == "historical_task"]
-    live_choices = [item for item in values if item["state"] != "historical_task"]
+    live_choices = [item for item in values if item["state"] != "historical_task" and not item.get("reference_only")]
     choices = live_choices or provenance
     if not values:
         if source_error is not None:
@@ -190,6 +193,9 @@ def find_saved_work(source: Path, *, search_roots: list[Path] | None = None,
     elif len(choices) > 1 or not complete:
         next_step = {"action": "select_saved_target",
                      "message": "Choose the exact saved target from these results."}
+    elif not choices:
+        next_step = {"action": "inspect_delivery_reference", "target": references[0]["target"],
+                     "message": "Only read-only delivery copies matched. Inspect the published reference or search for its editable project."}
     else:
         next_step = {"action": "continue_saved_work",
                      "message": "Continue with the matched target; SciPlot checks its current revision again."}
@@ -201,7 +207,7 @@ def find_saved_work(source: Path, *, search_roots: list[Path] | None = None,
                       "default searches also check sibling .sciplot files without descending."),
             "scan_complete": complete, "scanned_entries": scanned, "issues": issues,
             "issue_count": issues_count, "tasks": receipts, "match_count": len(values),
-            "matches": (live_choices + provenance)[:limit],
+            "matches": (live_choices + references + provenance)[:limit],
             "has_more_matches": len(values) > limit,
             "selection_required": len(choices) > 1 or not complete,
             "selection_targets": [item["target"] for item in choices[:limit]],
@@ -246,6 +252,9 @@ def continue_saved_work(source: Path | None = None, *, search_roots: list[Path] 
     found = find_saved_work(source, search_roots=search_roots, tasks_root=tasks_root, limit=100)
     base["query_source_identity"] = found["query_source_identity"]
     if target is None and (found["selection_required"] or len(found["selection_targets"]) != 1):
+        if found["next_step"]["action"] == "inspect_delivery_reference":
+            return {**base, "status": "blocked", "reason_code": "export_snapshot",
+                    "search": found, "next_step": found["next_step"]}
         return {**base, "status": "needs_selection" if found["match_count"] else "blocked",
                 "reason_code": "saved_work_selection_required" if found["match_count"] else "saved_work_not_found",
                 "search": found, "next_step": found["next_step"]}

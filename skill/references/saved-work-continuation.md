@@ -958,3 +958,11 @@ An expired or stale review requires a fresh plan before approval. The
 legacy original single-curve CLI flags and plan/apply requests still work.
 
 For an earlier verified conversion, the receipt's `original_vsz.custody` distinguishes an exact embedded VSZ from a missing or unverified original. The latter cases preserve the measured saved-coordinate and edit history only. Keep the old VSZ; the portable project has not replaced it.
+
+
+A verified detached delivery remains in search as a read-only reference. It does
+not compete with a unique editable original. A bound delivery with independent
+visible edits still requires explicit recovery; incomplete search and two
+genuinely editable matches require a decision. A creation receipt's tree
+digest is distinct from its archived original's SHA-256. With that exact
+witness, a moved project can continue even when the original is offline.

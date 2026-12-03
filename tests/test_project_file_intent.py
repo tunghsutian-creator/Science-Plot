@@ -531,6 +531,28 @@ def test_public_resume_confirms_a_moved_archive_key_without_edit_or_export(tmp_p
     assert cli.returncode == 0, cli.stdout + cli.stderr
     assert json.loads(cli.stdout) == confirmed
 
+    current = operation("project.open", target=str(moved))
+    absent = {**lookup, "idempotency_key": "not-saved", "expected_project_id": opened["project_id"]}
+    for base, token, action in (
+        (opened["revision"], opened["revision_token"], "inspect_project_file"),
+        (current["revision"], {**current["revision_token"], "presentation_hash": "0" * 64}, "inspect_project_file"),
+        (current["revision"], None, "inspect_project_file"),
+        (current["revision"], current["revision_token"], "retry_same_request"),
+    ):
+        request = {**absent, "base_revision": base}
+        if token is not None:
+            request["expected_revision"] = token
+        with pytest.raises(RemoteError) as missing:
+            operation("plot.resume", plot=str(moved), request=request)
+        assert missing.value.reason_code == "project_file_intent_unconfirmed"
+        assert missing.value.repair["action"] == action
+        assert missing.value.repair["automatic_retry"] is False
+        assert missing.value.repair["current_revision"] == current["revision"]
+        assert file_sha256(moved) == before
+    assert operation("plot.resume", plot=str(moved), request={
+        **lookup, "expected_project_id": opened["project_id"], "expected_revision": opened["revision_token"],
+    }) == confirmed
+
     for changed, reason in (
         ({"idempotency_key": "unknown"}, "project_file_intent_unconfirmed"),
         ({"base_revision": 45}, "document_revision_conflict"),
@@ -892,6 +914,19 @@ def test_reviewed_edit_reuses_lowering_but_reopens_native_and_refuses_tampered_i
             "property": "series.display_label", "target_id": layer, "value": "Reviewed measured series"})
         assert pending["status"] == "needs_review" and pending["before_preview"]["sha256"] != pending["preview"]["sha256"]
         assert (file_sha256(archive), archive.stat().st_ino) == unchanged
+        from sciplot_core.plot_engine.contracts import archive_intent_lookup_request
+
+        lookup = archive_intent_lookup_request(pending["apply_request"])
+        generation = lookup["expected_generation"]
+        assert generation == current["generation"]
+        for expected, action in ((generation, "retry_same_request"), ("0" * 32, "inspect_project_file")):
+            with pytest.raises(EngineError) as missing:
+                service.resume(archive, {**lookup, "expected_generation": expected})
+            assert missing.value.reason_code == "project_file_intent_unconfirmed"
+            assert missing.value.repair["action"] == action
+            assert missing.value.repair["expected_generation"] == expected
+            assert missing.value.repair["current_generation"] == generation
+            assert (file_sha256(archive), archive.stat().st_ino) == unchanged
 
         preview = managed_backend.ManagedBackend.preview_comparison
 
@@ -928,6 +963,8 @@ def test_reviewed_edit_reuses_lowering_but_reopens_native_and_refuses_tampered_i
         monkeypatch.setattr(ManagedVeuszCompiler, "inspect_ir", audited)
         monkeypatch.setattr(managed_backend.ManagedBackend, "apply", apply_without_lowering)
         saved = service.intent(archive, pending["apply_request"])
+        assert service.open(archive)["generation"] != generation
+        assert service.resume(archive, lookup) == {**saved, "status": "already_saved"}
 
     assert saved["status"] == "saved" and saved["revision"] == current["revision"] + 1
     assert saved["scientific_hash"] == current["scientific_hash"]

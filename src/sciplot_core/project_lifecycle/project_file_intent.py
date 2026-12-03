@@ -52,7 +52,7 @@ def _typed_review_scope(session: ProjectFileSession, request: dict[str, Any]) ->
 
 def _typed_native_preview(service: "ProjectApplication", owner: AttachedProjectRepository,
                           session: ProjectFileSession, head: dict[str, Any], patch: Any, *,
-                          viewport: bool, legibility: bool, apply: dict[str, Any]) -> dict[str, Any]:
+                          viewport: bool, legibility: bool, compare_before: bool, apply: dict[str, Any]) -> dict[str, Any]:
     from sciplot_core.plot_document import seal_document
     from sciplot_core.plot_engine.current import require_current
     from sciplot_core.plot_engine.current_unit_admission import prepare_current_update
@@ -74,7 +74,7 @@ def _typed_native_preview(service: "ProjectApplication", owner: AttachedProjectR
         require_current(service.backend, head["binding"])
         candidate = seal_document({**candidate, "revision": before["revision"] + 1})
         ir = compile_document(candidate, datasets, capabilities=service.capabilities)
-        before_ir = compile_document(before, datasets, capabilities=service.capabilities) if legibility else None
+        before_ir = compile_document(before, datasets, capabilities=service.capabilities) if compare_before else None
     from sciplot_core.plot_backends.managed import ManagedVeuszCompiler
 
     with (stage_native_review() as stage, closing(ManagedVeuszCompiler()) as renderer,
@@ -87,7 +87,7 @@ def _typed_native_preview(service: "ProjectApplication", owner: AttachedProjectR
             raise EngineError("project_file_save_conflict", "The project changed during native review. Reopen the current figure.")
         proof = {**native["review"], "presentation_hash": candidate["presentation_hash"]}
         ticket = store_native_review(stage, {"scope": _typed_review_scope(session, apply),
-                                             "review": proof, "patch_digest": patch.digest,
+                                             "review": proof, "patch_digest": patch.digest, "request": apply,
                                              "assets": native["assets"]})
     details: dict[str, Any] = ({"clipped_geometry": [warning for warning in ir["layout_qa"]["soft"]
                                     if warning["code"] == "geometry_outside_current_domain"]} if (viewport or legibility) else {})
@@ -148,6 +148,10 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
                         preview_session: ProjectFileSession | None = None) -> dict[str, Any]:
     """Only the archive owner may acknowledge a saved edit, not its disposable Store."""
     request = validate_intent(request, standalone=True)
+    if request["mode"] == "recover":
+        from .project_file_draft_recovery import recover_native_intent
+
+        return recover_native_intent(service, path, request["review_id"])
     viewport = any(edit["property"] == SCALE_DOMAIN for edit in intent_edits(request))
     peak = request.get("property") == PEAK_EDIT
     scalar_color = request.get("property") == SCALAR_COLOR_RANGE
@@ -190,7 +194,7 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
             approved.enter_context(repository_scope(owner, capabilities=service.capabilities))
         stack_style = possible_stack_style and bool(ftir_stack_layers(before, figure_spec(before)))
         legibility = ordinary_line_review(before, (edit["property"] for edit in intent_edits(request)))
-        reviewed = viewport or peak or stack_style or scalar_color or legibility
+        reviewed = viewport or peak or stack_style or scalar_color or legibility or request.get("native_review", False)
         intent_options = {"reviewed_ftir_stack": True} if stack_style else {"reviewed_scalar_color": True} if scalar_color else {}
         if categorical:
             intent_options.update(reviewed_categorical=True, categorical_root=owner.attachment.root)
@@ -249,7 +253,9 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
                 apply["expected_generation"] = session.opened_generation
                 review = (peak_preview(service, session, owner, before, request, patch)
                           if peak else _typed_native_preview(service, owner, session, observed, patch,
-                                                             viewport=viewport, legibility=legibility or categorical, apply=apply))
+                                                             viewport=viewport, legibility=legibility or categorical,
+                                                             compare_before=legibility or categorical or bool(request.get("native_review")),
+                                                             apply=apply))
                 if peak and not session.matches_path(path):
                     raise EngineError("project_file_save_conflict", "The project changed during native review. Reopen the current figure.")
                 plan.update(review)

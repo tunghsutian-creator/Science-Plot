@@ -115,6 +115,7 @@ def intent_schema(*, standalone: bool = True) -> dict[str, Any]:
         # Newly applied reviews require this exact operation's held witness.
         review["properties"]["review_id"] = DIGEST
         request["properties"].update(plan_id=DIGEST, peak_review_id=DIGEST, review=review,
+                                     native_review={"const": True},
                                      expected_generation={"type": "string", "pattern": "^[0-9a-f]{32}$"})
         request["properties"]["delivery"] = closed({
             "output_dir": {"type": "string", "pattern": "^/"},
@@ -131,12 +132,17 @@ def intent_schema(*, standalone: bool = True) -> dict[str, Any]:
             }}]
     else:
         request["allOf"] = field_values
+    if standalone:
+        return {"oneOf": [request, closed({"mode": {"const": "recover"}, "review_id": DIGEST},
+                                          ["mode", "review_id"])]}
     return request
 
 
 def validate_intent(request: Any, *, standalone: bool = False) -> dict[str, Any]:
     validate_wire(request, intent_schema(standalone=standalone), code="plot_intent_invalid")
     assert isinstance(request, dict)
+    if request["mode"] == "recover":
+        return request.copy()
     for edit in intent_edits(request):
         if ("target_id" in edit) == ("target_label" in edit):
             raise EngineError("plot_intent_target_required", "Choose exactly one stable target ID or exact target label.",

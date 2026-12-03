@@ -858,4 +858,8 @@ def test_unknown_project_file_intent_outcome_offers_read_only_saved_key_lookup()
     bound = _recovery(request, request_sent=True)
     assert bound["next_step"] == {**sent["next_step"],
                                   "request": {**sent["next_step"]["request"], "expected_revision": revision}}
+    original["expected_generation"] = "c" * 32
+    assert _recovery(request, request_sent=True)["next_step"]["request"] == {
+        **bound["next_step"]["request"], "expected_generation": "c" * 32,
+    }
     assert _recovery(request, request_sent=False)["next_step"]["action"] == "project.open"

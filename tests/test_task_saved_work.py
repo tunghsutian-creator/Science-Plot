@@ -901,6 +901,28 @@ def test_snapshot_only_and_relocated_delivery_never_claim_current(tmp_path):
     assert continued["ready_to_use"] is None and inventory(tmp_path) == before
 
 
+def test_detached_pristine_copy_does_not_compete_with_editable_choices(tmp_path):
+    source = tmp_path / "raw.csv"
+    source.write_text("x,y\n1,2\n")
+    owner = legacy(tmp_path / "owner", source)
+    package = delivery(tmp_path / "snapshot", source)
+    detached = tmp_path / "detached"
+    package.rename(detached)
+    roots = [owner, detached]
+    found = work.find_saved_work(source, search_roots=roots)
+    assert found["selection_targets"] == [str(owner)] and not found["selection_required"]
+    reference = next(item for item in found["matches"] if item["kind"] == "delivery")
+    assert reference["reference_only"] and not reference["continuation_available"]
+    assert work.continue_saved_work(source, search_roots=roots, target=detached)["reason_code"] == "export_snapshot"
+    another = legacy(tmp_path / "another-owner", source)
+    contested = work.find_saved_work(source, search_roots=[*roots, another])
+    assert contested["selection_required"]
+    assert set(contested["selection_targets"]) == {str(owner), str(another)}
+    (detached / "project/figure.vsz").write_text("detached drift")
+    unproven = work.find_saved_work(source, search_roots=roots)
+    assert unproven["selection_required"] and str(detached) in unproven["selection_targets"]
+
+
 def test_snapshot_with_missing_project_is_associated_only_by_valid_creation_receipt(tmp_path):
     source = tmp_path / "raw.csv"
     source.write_text("x,y\n1,2\n")

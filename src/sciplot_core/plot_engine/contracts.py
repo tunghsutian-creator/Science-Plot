@@ -75,13 +75,14 @@ def resume_schema(*, standalone: bool = True) -> dict[str, Any]:
         from sciplot_core.plot_document.schema import project_file_edit_guards_schema
 
         properties.update(project_file_edit_guards_schema())
+        properties["expected_generation"] = {"type": "string", "pattern": "^[0-9a-f]{32}$"}
     return closed(properties, ["plot_id", "base_revision", "idempotency_key"])
 
 
 def archive_intent_lookup_request(request: dict[str, Any]) -> dict[str, Any]:
     """Project an approved edit onto the existing receipt-only operation."""
     return {key: request[key] for key in ("plot_id", "base_revision", "idempotency_key",
-                                         "expected_project_id", "expected_revision") if key in request}
+                                         "expected_project_id", "expected_revision", "expected_generation") if key in request}
 
 
 def decide_schema() -> dict[str, Any]:

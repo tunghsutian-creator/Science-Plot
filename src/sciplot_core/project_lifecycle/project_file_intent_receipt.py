@@ -91,10 +91,19 @@ def resume_project_file_intent(path: Path, request: dict[str, Any]) -> dict[str,
                               "The existing key cannot be confirmed as a saved edit.",
                               action="inspect_project_file", **locator) from exc
         if published is None:
+            current = RevisionToken.of(before)
+            same_base = (expected_project_id is not None and request["base_revision"] == current.revision
+                         and expected_revision == current)
+            generation = ({"expected_generation": request["expected_generation"],
+                           "current_generation": session.opened_generation} if "expected_generation" in request else {})
+            same_generation = not generation or generation["expected_generation"] == generation["current_generation"]
+            may_retry = same_base and same_generation
             raise EngineError(
                 "project_file_intent_unconfirmed",
-                "This project file does not record the key as saved. This lookup did not repeat the edit.",
-                action="retry_same_request", automatic_retry=False, **locator,
+                "This project file does not record the key as saved. This lookup did not repeat the edit."
+                + ("" if may_retry else " Reopen the current figure before recovering the held edit."),
+                action="retry_same_request" if may_retry else "inspect_project_file",
+                automatic_retry=False, current_revision=current.revision, **generation, **locator,
             )
         return _receipt("already_saved", locator, published["document"], current_revision=before["revision"],
                         saved=True, **inspect_intent_delivery(session, published))

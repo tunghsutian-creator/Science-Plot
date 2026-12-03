@@ -7,7 +7,6 @@ description: Create, edit, export and continue source-bound scientific figures t
 External AI interprets original data and user intent; SciPlot validates and plots locally without calling a model. Use `skill/scripts/sciplot` and its public contracts.
 
 ## Select one route
-
 Read only the matching route for routine plotting. Reuse it until the contract changes.
 | User intent | Route |
 | --- | --- |
@@ -33,12 +32,8 @@ For source revisions, groups, comparisons or legacy diagnostics, use [advanced w
 - Reuse current session results, readiness, capability schemas and bindings until
   the runtime, contract, source or saved document changes. A later session needs
   current state, not a replay of the earlier investigation.
-- For “change the last figure,” reuse the saved figure's exact continuation witness
-  and the already authorized project folders. Ask for a target only if the live
-  evidence leaves competing editable candidates or changing science. A moved
-  project with its original sealed bytes can continue offline. The creation
-  receipt's tree hash and the archived original file's SHA-256 are different
-  kinds of evidence, not different data sources.
+- For “change the last figure,” use the exact [saved work](references/saved-work-continuation.md) witness and authorized folders; a delivery is a reference, not another editable target.
+- To finish a held native edit after an independent save, use [review recovery](references/saved-figure-edit.md#recover-a-held-native-review); do not submit the stale approval again.
 - Follow the returned `next_step`. Use existing evidence first, then a named
   capability section for a missing field, then a relevant reference section.
   Do not repeat discovery merely to reconfirm a successful response.
@@ -73,7 +68,6 @@ For source revisions, groups, comparisons or legacy diagnostics, use [advanced w
   Retry an export in the same task without applying the edit again.
 
 ## Shared scientific and delivery boundaries
-
 Preserve raw cells, per-curve order/counts, identities, units and provenance.
 Never invent measurements, average silently, pad/truncate ragged curves or interpolate
 missing references. Unit conversion requires its scientific contract.
@@ -95,7 +89,6 @@ Development evidence belongs under ignored `.tmp_verify/`; its name never author
 For directory packages, reuse Doctor `status=ready` before handing off plotting CSVs, PDF/TIFF and editable VSZ. Portable archive export uses its own native checks; do not add a separate Doctor call. Continue changes through the current AI task/document commands; do not launch the retired browser editor. Keep PDF review marks on a separate copy. Use the registered-project PDF reference route for a trusted current binding; a standalone parser result or an unknown PDF is not such a binding.
 
 ## Authority
-
 - Live CLI and source-controlled contracts are executable truth.
 - `README.md` owns product behavior and the user workflow.
 - This skill owns agent routing and verification.
