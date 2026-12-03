@@ -109,11 +109,12 @@ def prepare_advanced_member(store: FileProjectStore, snapshot: dict[str, Any], d
             for name, content in captured.content.items():
                 publish_content(root / "content" / name, content, lambda: None)
             donor_science = data_science(resolve_document_content(root, captured.document))
-            continued_view = resolve_current_view(figure_spec(candidate), donor_science["provenance"]["datasets"])
-            expected_presentation = store_spec(candidate, continued_view)["presentation"]
-            after, prepared = bind_managed_member(root, store_spec(candidate, continued_view), output)
+            # Retain manual design choices; numeric auto domains/ticks are not authored style.
+            spec = resolve_current_view(figure_spec(candidate), donor_science["provenance"]["datasets"])
+            continued = store_spec(candidate, spec)
+            after, prepared = bind_managed_member(root, continued, output)
             if (data_science(resolve_document_content(root, after)) != donor_science
-                    or after["presentation"] != expected_presentation):
+                    or after["presentation"] != continued["presentation"]):
                 raise EngineError("project_file_reconcile_science_incompatible",
                                   "The exact original no longer reproduces the approved donor science with the saved local appearance.",
                                   plot_id=before["plot_id"])
