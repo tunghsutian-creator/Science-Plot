@@ -336,6 +336,7 @@ def approve_portfolio(root, state, review_id, *, archive, checkpoint):
     if _installed(out, witness):
         existing = inspect_portfolio(root, state, archive=archive)
         if state["status"] != "complete":
+            _discard_empty_review_workspace(Path(witness["path"]))
             state["status"] = "complete"
             checkpoint()
         return existing
@@ -344,15 +345,22 @@ def approve_portfolio(root, state, review_id, *, archive, checkpoint):
     if out.exists() or out.is_symlink():
         raise TaskControlError("paper_output_exists", "The requested destination is occupied; nothing was replaced.")
     candidate = _sealed_candidate(state)
-    try:
-        _current(state["request"], root, archive)
-    except (OSError, ValueError, RuntimeError) as exc:
-        raise TaskControlError("paper_selection_changed", str(exc)) from exc
-    # Bytes are already sealed in paper.json. A failed attempt stays recoverable under the same ID;
-    # after rename the directory identity and bytes prove installation independently of liveness.
+    validated = False
+
+    def validate_at_adoption():
+        nonlocal validated
+        if not validated:
+            try:
+                _current(state["request"], root, archive)
+            except (OSError, ValueError, RuntimeError) as exc:
+                raise TaskControlError("paper_selection_changed", str(exc)) from exc
+            validated = True
+
+    # Reviewer bytes already live in paper.json. Verify current selected identities at
+    # the adoption boundary, and after rename verify only the installed byte inventory.
     try:
         native_snapshot.publish_snapshot(candidate, out, assembled=witness["files"],
-                                         freeze=lambda _: None, validate=lambda: None)
+                                         freeze=lambda _: None, validate=validate_at_adoption)
     except FileExistsError as exc:
         raise TaskControlError("paper_output_exists", "The requested destination became occupied; nothing was replaced.") from exc
     except OSError as exc:
@@ -362,7 +370,7 @@ def approve_portfolio(root, state, review_id, *, archive, checkpoint):
     _discard_empty_review_workspace(candidate)
     state["status"] = "complete"
     checkpoint()
-    return inspect_portfolio(root, state, archive=archive)
+    return inspect_portfolio(root, state, current=True)
 
 
 def cancel_portfolio(root, state, review_id, *, checkpoint):

@@ -42,11 +42,13 @@ def tiny_paper(tmp_path, capsys):
         return invoke("plot","intent",archive,"--request",path,"--direct")["revision_token"]
 
     old_figure = opened()
-    old_page = layout("main", [{"op":"create_page","name":"Main","rows":1,"columns":1,"width_mm":110,"height_mm":80},
-                                   {"op":"add_figure","id":"plot","plot_id":plot,"row":0,"column":0}])["page_token"]
+    layout("main", [{"op":"create_page","name":"Main","rows":1,"columns":1,"width_mm":110,"height_mm":80},
+                                   {"op":"add_figure","id":"plot","plot_id":plot,"row":0,"column":0}])
+    old_page = invoke("compose","archive-inspect",archive,"--page","main")["page_token"]
     new_figure = edit(old_figure, "Revised time (s)")
-    new_page = layout("main",[{"op":"set_page","width_mm":120,"height_mm":90},
-                              {"op":"rebind_figure","id":"plot","expected_plot_revision":1}],0)["page_token"]
+    layout("main",[{"op":"set_page","width_mm":120,"height_mm":90},
+                              {"op":"rebind_figure","id":"plot","expected_plot_revision":1}],0)
+    new_page = invoke("compose","archive-inspect",archive,"--page","main")["page_token"]
     raw.unlink()
     return archive, pid, old_page, new_page, old_figure, new_figure, invoke, layout, edit
 
