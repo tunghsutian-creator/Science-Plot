@@ -243,6 +243,20 @@ class Adapter:
                 # Resource presentation failure does not turn a completed domain
                 # mutation into an ambiguous failed action.
                 warnings.append(str(exc))
+        if name in {"sciplot_paper_start", "sciplot_paper_inspect"} and payload.get("status") == "needs_review":
+            for position, item in enumerate(payload["items"], start=1):
+                for record in item["exports"]:
+                    if record["format"] != "pdf":
+                        continue
+                    try:
+                        proof = self.resources.add_preview(Path(record["path"]), expected_sha256=record["sha256"],
+                                                           mime_type="application/pdf")
+                        group_resources.append({"position": position, "label": item["label"], "uri": proof.uri,
+                                                "sha256": record["sha256"]})
+                        links.append(proof)
+                    except (AdapterError, OSError) as exc:
+                        warnings.append(str(exc))
+            compact = {**compact, "preview_resources": group_resources}
         if grouped or source_revision or correction:
             compact = {**compact, "preview_resources": group_resources}
         if warnings:

@@ -29,7 +29,7 @@ class ResourceSnapshot:
 
 
 class ResourceStore:
-    """Immutable result/PNG snapshots, valid until eviction or server restart."""
+    """Immutable result and native preview snapshots, valid until eviction or server restart."""
 
     def __init__(self, *, byte_limit: int = 32 * 1024 * 1024) -> None:
         self._entries: OrderedDict[str, ResourceSnapshot] = OrderedDict()
@@ -51,18 +51,19 @@ class ResourceStore:
         data = json.dumps(payload, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()
         return self.add("Full SciPlot result", "application/json", data)
 
-    def add_preview(self, path: Path, *, expected_sha256: str | None = None) -> ResourceSnapshot:
+    def add_preview(self, path: Path, *, expected_sha256: str | None = None, mime_type: str = "image/png") -> ResourceSnapshot:
         # The path comes only from an executed owner result, never a read-tool argument.
         if any(part.is_symlink() for part in (path, *path.parents)) or not path.is_file():
-            raise AdapterError("invalid_preview_resource", "The generated preview must be an ordinary PNG file.")
+            raise AdapterError("invalid_preview_resource", "The generated preview must be an ordinary file.")
         if path.stat().st_size > self._byte_limit:
             raise AdapterError("resource_too_large", "The generated preview exceeds the session resource limit.")
         data = path.read_bytes()
         if expected_sha256 is not None and sha256(data).hexdigest() != expected_sha256:
-            raise AdapterError("stale_preview_resource", "The generated PNG changed after its owner returned it; request a new preview.")
-        if not data.startswith(b"\x89PNG\r\n\x1a\n"):
-            raise AdapterError("invalid_preview_resource", "The generated preview is not a PNG image.")
-        return self.add("SciPlot preview", "image/png", data)
+            raise AdapterError("stale_preview_resource", "The generated preview changed after its owner returned it; request a new preview.")
+        signature = {"image/png": b"\x89PNG\r\n\x1a\n", "application/pdf": b"%PDF-"}[mime_type]
+        if not data.startswith(signature):
+            raise AdapterError("invalid_preview_resource", f"The generated preview is not a {mime_type} file.")
+        return self.add("SciPlot preview", mime_type, data)
 
     def get(self, uri: str) -> ResourceSnapshot:
         if uri not in self._entries:
