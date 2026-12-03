@@ -166,7 +166,7 @@ def test_review_once_publish_retained_and_current_layouts(tmp_path, samples, cap
     assert not output.exists() and file_sha256(archive) == before
     assert renders == ["page","page","page","figure","figure"] and not saves
     started = monotonic()
-    approved = cli("task","paper","approve","--review-id",reviewed["review_id"],"--paper-dir",state)
+    approved = cli("task","paper","approve",state,"--review-id",reviewed["review_id"])
     approval_s = monotonic()-started
     assert file_sha256(archive) == before and output.is_dir(), approved
     files = [p for p in output.rglob("*") if p.is_file()]
@@ -223,7 +223,7 @@ def test_review_once_publish_retained_and_current_layouts(tmp_path, samples, cap
     digest = {p.relative_to(output):file_sha256(p) for p in files}
     archive = archive.rename(tmp_path/"relocated-after-publication.sciplot")
     started = monotonic()
-    replay = cli("task","paper","approve","--review-id",reviewed["review_id"],"--paper-dir",state,
+    replay = cli("task","paper","approve",state,"--review-id",reviewed["review_id"],
                  "--project-file",archive)
     lookup_s = monotonic()-started
     assert replay["review_id"] == reviewed["review_id"] and digest == {
