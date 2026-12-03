@@ -94,7 +94,7 @@ def test_portfolio_qt_daily_restarted_cli_preserves_exact_archive(tmp_path, samp
             for evidence in result["preview_resources"]:
                 resource = await client.read_resource(evidence["uri"])
                 blob, = resource.contents
-                assert blob.mimeType == "application/pdf"
+                assert blob.mime_type == "application/pdf"
                 assert sha256(base64.b64decode(blob.blob)).hexdigest() == evidence["sha256"] == native[evidence["position"]]
         # Restart the real tool before approving; media resources are session-local, the review must not be.
         async with Client(transport(), read_timeout_seconds=100) as client:
