@@ -64,6 +64,7 @@ class PortfolioReview(QtWidgets.QDialog):
         self.image.clear()
         try:
             pdf = next(file for file in exported if file["format"] == "pdf")
+            self.fact.setText(f"{self.fact.text()}\nPDF SHA-256：{pdf['sha256']}")
             if index not in self.pictures:
                 self.pictures[index] = _pdf_picture(pdf["path"], pdf["sha256"])
             self.image.setPixmap(self.pictures[index])
