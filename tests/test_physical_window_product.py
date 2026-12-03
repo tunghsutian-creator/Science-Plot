@@ -164,10 +164,10 @@ def test_physical_window_native_mixed_science_exact_paper_and_single_project_sav
     sources, digests, fixtures, kinds = _seed(tmp_path, call, target, size)
     plots = [f["plot_id"] for f in fixtures.values()]
     pid = fixtures[0]["project_id"]
-    _layout(call, wire, target, "Main", plots[:size], 244, 2, 110*((size+1)//2))
-    _layout(call, wire, target, "SI", plots[:size], 190, 2, 110*((size+1)//2))
-    _layout(call, wire, target, "Held", plots[:1], 190, 1, 110)
-    names = ("Main", "SI", "Held")
+    _layout(call, wire, target, "main", plots[:size], 244, 2, 110*((size+1)//2))
+    _layout(call, wire, target, "si", plots[:size], 190, 2, 110*((size+1)//2))
+    _layout(call, wire, target, "held", plots[:1], 190, 1, 110)
+    names = ("main", "si", "held")
     pins = {n: _page(call, target, n, f"prior-{n}")["page_token"] for n in names}
     before = [_figure(call, target, f"before-figure-{i}", plot) for i, plot in enumerate(plots)]
     generation = before[0]["generation"]
@@ -183,7 +183,7 @@ def test_physical_window_native_mixed_science_exact_paper_and_single_project_sav
                           "ticks": _TICKS, "out_of_range": "crop"},
                "page_rebinds": [{"expected_page": pins[n], "panels": [{"panel_id": f"m{i}", "recipient_plot_id": p}
                                                                     for i,p in enumerate(plots[:size])]}
-                                for n in ("Main", "SI")]}
+                                for n in ("main", "si")]}
 
     def signature():
         return file_sha256(target), target.stat().st_ino
@@ -221,7 +221,7 @@ def test_physical_window_native_mixed_science_exact_paper_and_single_project_sav
     for i, facts in enumerate(report["edits"]):
         assert facts["plot_id"] == plots[i] and facts["crop"]
         assert {origin["sha256"] for origin in facts["orig_sources"]} == {digests[i]}
-    assert {row["page_id"] for row in report["impact"] if row["action"] == "rebind"} == {"Main", "SI"}
+    assert {row["page_id"] for row in report["impact"] if row["action"] == "rebind"} == {"main", "si"}
     import pymupdf
     for proof in pending["previews"]:
         for n in ("before_path", "path"):
@@ -248,27 +248,27 @@ def test_physical_window_native_mixed_science_exact_paper_and_single_project_sav
 
     new = {n: _page(call, target, n, f"after-{n}") for n in names}
     assert [new[n]["source_validation"] for n in names] == ["current", "current", "stale"]
-    assert new["Held"]["page_token"]["member_sha256"] == pins["Held"]["member_sha256"]
+    assert new["held"]["page_token"]["member_sha256"] == pins["held"]["member_sha256"]
     assert all(new[n]["revision"]==pins[n]["revision"]+1 for n in names[:2])
     if size == 2:
         loser = call("stale-adoption", "project", "transfer-approve", stale_stage, "--review-id",
                      stale_receipt["review_id"], code=1)
         assert loser["status"] == "failed" and signature() == after
-        stale, refused = review("stale-selector", {**request, "expected_generation": new["Main"]["generation"],
+        stale, refused = review("stale-selector", {**request, "expected_generation": new["main"]["generation"],
                                                    "transfer_key": "cannot-reuse-old-pins"}, code=1)
         assert refused["status"] == "failed" and signature() == after and not stale.exists()
 
     k_index = 0
     other_index = 1 if size==2 else 2
     output = _paper(call, wire, target, pid, tmp_path, "Window-native-qualified", [
-        _item(pins["Main"], "Main-history", "exact"),
-        _item(new["Main"]["page_token"], "Main-current", "current"),
-        _item(new["SI"]["page_token"], "SI-current", "current"),
-        _item(pins["Held"], "Held-history", "exact"),
-        _item(new["Main"]["page_token"], "Wide-K", "current", f"m{k_index}"),
-        _item(new["SI"]["page_token"], "Narrow-K", "current", f"m{k_index}"),
-        _item(new["Main"]["page_token"], "Wide-C", "current", f"m{other_index}"),
-        _item(new["SI"]["page_token"], "Narrow-C", "current", f"m{other_index}"),
+        _item(pins["main"], "Main-history", "exact"),
+        _item(new["main"]["page_token"], "Main-current", "current"),
+        _item(new["si"]["page_token"], "SI-current", "current"),
+        _item(pins["held"], "Held-history", "exact"),
+        _item(new["main"]["page_token"], "Wide-K", "current", f"m{k_index}"),
+        _item(new["si"]["page_token"], "Narrow-K", "current", f"m{k_index}"),
+        _item(new["main"]["page_token"], "Wide-C", "current", f"m{other_index}"),
+        _item(new["si"]["page_token"], "Narrow-C", "current", f"m{other_index}"),
     ])
     assert signature() == after
     pdf = {p.stem.split("_",1)[1]:p for p in output.glob("*.pdf")}
