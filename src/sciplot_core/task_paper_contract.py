@@ -33,7 +33,7 @@ def review_paper_request_schema() -> dict[str, Any]:
     text = {"type": "string", "minLength": 1}
     common = {"label": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"},
               "policy": {"enum": ["current", "exact"]}}
-    formats = _archive_formats(("pdf", "tiff_300", "source_data"))
+    formats = {**_archive_formats(("pdf", "tiff_300", "source_data")), "contains": {"const": "pdf"}}
     page_token = object_schema({
         "project_id": IDENTIFIER, "generation": text, "page_id": IDENTIFIER,
         "revision": {"type": "integer", "minimum": 0},
