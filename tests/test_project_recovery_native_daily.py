@@ -31,7 +31,7 @@ def test_qt_recovery_native_pairs_and_restarted_daily(tmp_path, capfd, monkeypat
     fixture = prepare_restore_study(tmp_path, samples, capfd)
     built = monotonic()
     recipient = fixture["recv"]
-    prior_issue_files = [file for name in ("trusted", "erroneous") for file in Path(fixture[name]["out"]).rglob("*") if file.is_file()]
+    prior_issue_files = [file for name in ("trusted", "erroneous") for file in Path(fixture[name]["folder"]).rglob("*") if file.is_file()]
     request = restore_request(fixture)
     review_dir = tmp_path / "joined transfer"
     review_tool, = [tool for tool in tool_definitions("daily") if tool.name == "sciplot_project_file_transfer_review"]

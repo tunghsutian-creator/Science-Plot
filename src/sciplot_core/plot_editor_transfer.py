@@ -77,6 +77,18 @@ def _recovery_text(request: dict[str, Any], result: dict[str, Any]) -> str:
         if selection["rebinds"]:
             names = "、".join(rebind["panel_id"] for rebind in selection["rebinds"])
             lines.append(f"版面 {selection['current']['page_id']}：仅按选择重新绑定 {names}。")
+    effects = result["recovery"]
+    for figure in effects["figures"]:
+        if figure["changes"]:
+            lines.append(f"{figure['label']}：{'科研内容将改变' if figure['science_differs'] else '科研内容不变'}。")
+            for title, key in (("当前原件", "current_sources"), ("恢复原件", "restored_sources")):
+                lines.extend(f"  {title} {source['file_name']} · SHA-256 {source['sha256']} · " +
+                             json.dumps(source["table_selection"], ensure_ascii=False)
+                             for source in figure[key])
+    choices = {"rebind": "采用恢复后的图", "restore_layout": "按旧布局所存绑定",
+               "retain_historical_pin": "继续保留历史绑定"}
+    for effect in effects["impact"]:
+        lines.append(f"{effect['page_id']} / {effect['panel_id']}：{choices[effect['action']]}。")
     lines.append("未选图和版面保持原样；未选面板不自动采用恢复后的数据。")
     return "\n".join(lines)
 
