@@ -111,6 +111,7 @@ def test_prepare_real_reconciliation_donor_checkpoints(tmp_path,capfd):
     assert f["conflicting"]["scientific_hash"]!=f["old_a"]["scientific_hash"]
     assert f["local_style"]["scientific_hash"]==f["main_a"]["scientific_hash"]
     assert f["local_group"]["scientific_hash"]==f["main_b"]["scientific_hash"]
+    (tmp_path/"pending-reconciliation.json").write_text(json.dumps(_make_v2(f)))
 
 
 def _make_v2(f):
