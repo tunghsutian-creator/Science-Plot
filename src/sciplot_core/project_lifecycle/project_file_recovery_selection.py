@@ -1,0 +1,235 @@
+"""Resolve exact history for a compensating save without writing the project."""
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from sciplot_core.panel_assembly.archive import hold_selected_page
+from sciplot_core.panel_assembly.archive_pages import page_member
+from sciplot_core.panel_assembly.archive_selection import PageFigureReader, PanelWitness, SelectedPage
+from sciplot_core.panel_assembly.document import archive_figure_binding
+from sciplot_core.project_store import locators, state
+from sciplot_core.task_control import TaskControlError
+
+from .contracts import RevisionToken
+from .errors import EngineError
+from .project_file import ProjectFileSession
+from .project_file_fork_members import source_custody_identity
+from .project_file_source_usage import _page_figure_bindings
+
+
+@dataclass(frozen=True)
+class FigureRecovery:
+    label: str
+    current: PanelWitness
+    restore: PanelWitness
+    current_token: RevisionToken
+    restore_token: RevisionToken
+    appearance: str
+    report: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class PageRecovery:
+    current: SelectedPage
+    restore: SelectedPage | None
+    current_token: dict[str, Any]
+    restore_token: dict[str, Any] | None
+    rebinds: tuple[dict[str, Any], ...]
+    report: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class RecoverySelection:
+    reader: PageFigureReader
+    figures: tuple[FigureRecovery, ...]
+    pages: tuple[PageRecovery, ...]
+    impact: list[dict[str, Any]]
+    issue: dict[str, Any] | None
+
+    @property
+    def reports(self):
+        return {"figures": [item.report for item in self.figures], "pages": [item.report for item in self.pages]}
+
+
+def _blocked(code, text, **facts):
+    return EngineError("project_file_recovery_" + code,text,**facts)
+
+
+def _issue_receipt(session, requested):
+    if requested is None:
+        return None, (), ()
+    from sciplot_core.task_paper_archive import ARCHIVE_PAPER, _require_review_id
+    from sciplot_core.task_papers import _load, _path
+
+    try:
+        root = _path(Path(requested["paper_dir"]))
+        if not Path(requested["paper_dir"]).is_absolute() or root == session.path or session.path.is_relative_to(root):
+            raise ValueError("Issue checkpoint overlaps the recovery project.")
+        issue = _load(root)
+        _require_review_id(issue,requested["review_id"])
+        record = issue["publication"]["result"]
+        if issue["kind"] != ARCHIVE_PAPER or issue["status"] != "complete":
+            raise ValueError("This approval is not a completed issue.")
+        if issue["request"]["expected_project_id"] != session.project_id or record["project_id"] != session.project_id:
+            raise ValueError("This issue belongs to a different project.")
+        figures, pages = [], []
+        for expected,item in zip(issue["request"]["items"],record["items"],strict=True):
+            if item["kind"] != expected["kind"]:
+                raise ValueError("Issue selection no longer matches its sealed items.")
+            if item["kind"] == "page":
+                if item["expected_page"] != expected["expected_page"]:
+                    raise ValueError("Issue page does not match the approved selection.")
+                pages.append(item["expected_page"])
+                figures.extend(RevisionToken.from_payload(panel["revision_token"]) for panel in item["panels"])
+            else:
+                if item["revision_token"] != expected["expected_revision"]:
+                    raise ValueError("Issue figure does not match the approved selection.")
+                figures.append(RevisionToken.from_payload(item["revision_token"]))
+    except (OSError,KeyError,TypeError,ValueError,TaskControlError) as exc:
+        raise _blocked("issue_unverified", "Use a completed verified issue's exact review ID from this same project.") from exc
+    return {"paper_dir":str(root),"review_id":requested["review_id"],"title":issue["request"]["title"],
+            "project_id":session.project_id,"restores_must_match_issue":True,
+            "previous_output_remains_unchanged":True}, tuple(figures), tuple(pages)
+
+
+def _version_sources(session, witness, *, historical, verified):
+    document = witness.envelope["document"]
+    attached = witness.owner.attachment.entry
+    generation = witness.envelope["binding"].get("_semantic_project_generation")
+    if not generation:
+        if historical:
+            raise _blocked("original_unavailable", "The historical figure does not prove its original receiving generation.")
+        generation = session.opened_generation
+    facts = []
+    with session.store._checked_locked() as (io,current,checked):
+        selected = state.reachable(io,current,generation,checked=checked)
+        for source in document["scientific"]["data_sources"]:
+            literal,sha,alias = (source[k] for k in ("path","sha256","source_id"))
+            scope = source_custody_identity(attached,literal,sha,alias) or alias
+            address = (generation,literal,sha,scope)
+            if address not in verified:
+                try:
+                    identity, version, _ = locators.source_entry(io,selected,literal,
+                                                              expected_sha256=sha,source_id=scope)
+                    locators.admitted_source_view(current,selected,identity,version)
+                    verified[address] = identity
+                except (OSError,KeyError,ValueError) as exc:
+                    raise _blocked("original_unavailable", "The retained figure's exact physical source cannot be verified.",
+                                   plot_id=document["plot_id"],source_alias=alias,sha256=sha) from exc
+            facts.append({"source_id":verified[address],"source_alias":alias,"file_name":Path(literal).name,
+                          "sha256":sha,"table_selection":source.get("table_selection")})
+    return facts
+
+
+def _anchors(document):
+    spec = document["scientific"]["provenance"].get("figure_spec", {})
+    return spec.get("data_annotations", [])
+
+
+def _figure_recoveries(session, request, reader, issue, issue_figures):
+    result = []
+    verified = {}
+    seen = set()
+    for entry in request["figures"]:
+        current = RevisionToken.from_payload(entry["current"])
+        restore = RevisionToken.from_payload(entry["restore"])
+        if (current.plot_id in seen or current.plot_id != restore.plot_id or current.authority != restore.authority
+                or current.revision <= restore.revision):
+            raise _blocked("figure_history_invalid", "Choose one exact earlier revision of each same local figure.")
+        seen.add(current.plot_id)
+        if issue is not None and restore not in issue_figures:
+            raise _blocked("issue_selection_mismatch", "This historical figure is not selected in the verified prior issue.",
+                           plot_id=current.plot_id)
+        current_view = reader.selected_figure(current,"current")
+        restore_view = reader.selected_figure(restore,"exact")
+        current_doc, restore_doc = (view.envelope["document"] for view in (current_view,restore_view))
+        changes_science = current.scientific_hash != restore.scientific_hash
+        changes_presentation = current.presentation_hash != restore.presentation_hash
+        report = {"label":entry["label"],"current":current.to_payload(),"restore":restore.to_payload(),
+                  "appearance":entry["appearance"],"science_differs":changes_science,
+                  "saved_appearance_differs":changes_presentation,
+                  "data_anchors_differ":_anchors(current_doc)!=_anchors(restore_doc),
+                  "changes":changes_science or entry["appearance"]=="exact_old" and changes_presentation,
+                  "current_sources":_version_sources(session,current_view,historical=False,verified=verified),
+                  "restored_sources":_version_sources(session,restore_view,historical=True,verified=verified)}
+        result.append(FigureRecovery(entry["label"],current_view,restore_view,current,restore,entry["appearance"],report))
+    return tuple(result)
+
+
+def _page_recoveries(session, request, reader, figure_updates, issue, issue_pages):
+    result = []
+    seen = set()
+    for entry in request["pages"]:
+        current_token, restore_token = entry["current"], entry.get("restore")
+        page_id = current_token["page_id"]
+        if (page_id in seen or current_token["project_id"] != session.project_id
+                or restore_token and (restore_token["project_id"] != session.project_id
+                    or restore_token["page_id"] != page_id or restore_token["revision"] >= current_token["revision"])):
+            raise _blocked("page_history_invalid", "Restore an earlier saved layout into the same named page only.")
+        seen.add(page_id)
+        if issue is not None and restore_token is not None and restore_token not in issue_pages:
+            raise _blocked("issue_selection_mismatch", "This historical named layout is not selected in the verified prior issue.",
+                           page_id=page_id)
+        logical = page_member(page_id)
+        physical = session.store.observe_members(generation=session.opened_generation,projection=False).selected["files"]
+        if physical.get(logical, {}).get("sha256") != current_token["member_sha256"]:
+            raise _blocked("page_stale", "The selected receiving layout changed. Review the exact current page again.",page_id=page_id)
+        # Current describes the layout identity, not whether every panel is live.
+        current = hold_selected_page(session,current_token,policy="exact",reader=reader)
+        historical = (hold_selected_page(session,restore_token,policy="exact",reader=reader)
+                      if restore_token is not None else None)
+        template = historical or current
+        slots = {panel["id"]:panel["source"] for panel in template.document["panels"]}
+        effective, seen_panels = [], set()
+        for rebind in entry["rebinds"]:
+            panel_id,plot_id = rebind["panel_id"],rebind["plot_id"]
+            source = slots.get(panel_id, {})
+            if (panel_id in seen_panels or source.get("kind")!="archive_figure"
+                    or source["binding"]["plot_id"]!=plot_id or plot_id not in figure_updates):
+                raise _blocked("page_pin_mismatch", "Rebind only a saved panel of its explicitly recovered local figure.",
+                               page_id=page_id,panel_id=panel_id)
+            seen_panels.add(panel_id)
+            if figure_updates[plot_id].report["changes"]:
+                effective.append(rebind)
+        changed_layout = bool(historical and (historical.name!=current.name or
+            {k:v for k,v in historical.document.items() if k!="revision"}!=
+            {k:v for k,v in current.document.items() if k!="revision"}))
+        report = {"page_id":page_id,"name":template.name,"current":current_token,"restore":restore_token,
+                  "changes":changed_layout or bool(effective),"rebinds":effective,
+                  "retained_panel_ids":[panel for panel in slots if panel not in {x["panel_id"] for x in effective}]}
+        result.append(PageRecovery(current,historical,current_token,restore_token,tuple(effective),report))
+    return tuple(result)
+
+
+def _impact(session, figures, pages):
+    changed = {member.current_token.plot_id:member for member in figures if member.report["changes"]}
+    selected = {(page.current_token["page_id"], panel["panel_id"]) for page in pages for panel in page.rebinds}
+    restored = {page.current_token["page_id"] for page in pages if page.restore is not None and page.report["changes"]}
+    if not changed and not restored:
+        return []
+    impact = []
+    for page_id,name,panel_id,binding in _page_figure_bindings(session):
+        if binding["plot_id"] not in changed and page_id not in restored:
+            continue
+        decision = changed.get(binding["plot_id"])
+        actual = archive_figure_binding(session.project_id,decision.current.envelope["document"]) if decision else None
+        action = ("rebind" if (page_id,panel_id) in selected else
+                  "restore_layout" if page_id in restored else "retain_historical_pin")
+        impact.append({"page_id":page_id,"page_name":name,"panel_id":panel_id,"binding":binding,
+                       "status":("current" if binding==actual else "historical") if actual else "unchanged_figure",
+                       "action":action})
+    return impact
+
+
+def resolve_recovery(session: ProjectFileSession, request: dict[str, Any], *, seal_only: bool = False) -> RecoverySelection:
+    """Authenticate affected pins and report exactly what a compensation can touch."""
+    if request["expected_project_id"] != session.project_id:
+        raise _blocked("identity_conflict", "Use the same project whose history was selected.")
+    issue,issue_figures,issue_pages = _issue_receipt(session,request.get("trusted_issue"))
+    reader = PageFigureReader(session,authenticate_native=not seal_only)
+    with session.store._validation_window():
+        figures = _figure_recoveries(session,request,reader,issue,issue_figures)
+        pages = _page_recoveries(session,request,reader,{item.current_token.plot_id:item for item in figures},issue,issue_pages)
+        impact = _impact(session,figures,pages)
+    return RecoverySelection(reader,figures,pages,impact,issue)
