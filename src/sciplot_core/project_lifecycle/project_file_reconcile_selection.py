@@ -463,42 +463,41 @@ def resolve_handoff_return(session: ProjectFileSession, request: dict[str, Any],
             if (origin.authority != incoming.authority or origin.revision > incoming.revision
                     or (origin.revision == incoming.revision and origin != incoming)):
                 raise _return_blocked("base_mismatch", "A return must use the authorized retained base or a selected descendant.")
-            with donor.session.store._validation_window():
-                parent_now = reader.selected_figure(parent, "current")
-                child_now = donor.reader.selected_figure(incoming, "current")
-                child_base = donor.reader.selected_figure(origin, "exact")
-                parent_base = reader.selected_figure(local_base, "exact")
-                witnesses = parent_base, parent_now, child_base, child_now
-                leg = {"plot":parent.plot_id,"parent":local_base,"current":parent_now,"donor":donor,"entry":entry,
-                       "capture":capture,"receipt":receipt,"origin":origin}
-                legs.append(leg)
-                local_seen = set()
-                for edit in claim["edits"]:
-                    prop, target = edit["property"], edit["target_id"]
-                    field = parent.plot_id, prop, target
-                    if field in local_seen:
-                        raise _return_blocked("selection_mismatch", "Propose each typed branch field only once.")
-                    local_seen.add(field)
-                    science = prop == "source_measurements"
-                    kind = "science" if science else "appearance"
-                    effect = {"id":digest([claim["handoff_id"],incoming.to_payload(),parent.plot_id,prop,target]),
-                              "kind":kind,"donor_project_id":pid,"recipient_plot_id":parent.plot_id,
-                              "property":prop,"target_id":target,"handoff_id":claim["handoff_id"]}
-                    grant = {"kind":kind,"plot_id":parent.plot_id,"target_id":target,
-                             **({} if science else {"property":prop})}
-                    if grant not in receipt["allowed_edits"]:
-                        status, work = {"status":"unsupported","reason":"outside_original_grant"},None
-                    elif science:
-                        status = (_measured_return(witnesses,target) if edit["value"] is None else
-                                  {"status":"unsupported","reason":"use_only_saved_measured_evidence"})
-                        work = ReconcileDecision("advance",donor,entry,capture,parent_now,origin,local_base,None,{})
-                    elif data_science(_document(parent_base)) != data_science(_document(parent_now)):
-                        status, work = {"status":"conflict","reason":"changed_scientific_prerequisite"},None
-                    else:
-                        status, work = _typed_return_edit(witnesses,edit)
-                    row = {**effect,**status}
-                    rows.append(row)
-                    candidates.setdefault(field,[]).append((row,work,leg))
+            parent_now = reader.selected_figure(parent, "current")
+            child_now = donor.reader.selected_figure(incoming, "current")
+            child_base = donor.reader.selected_figure(origin, "exact")
+            parent_base = reader.selected_figure(local_base, "exact")
+            witnesses = parent_base, parent_now, child_base, child_now
+            leg = {"plot":parent.plot_id,"parent":local_base,"current":parent_now,"donor":donor,"entry":entry,
+                   "capture":capture,"receipt":receipt,"origin":origin}
+            legs.append(leg)
+            local_seen = set()
+            for edit in claim["edits"]:
+                prop, target = edit["property"], edit["target_id"]
+                field = parent.plot_id, prop, target
+                if field in local_seen:
+                    raise _return_blocked("selection_mismatch", "Propose each typed branch field only once.")
+                local_seen.add(field)
+                science = prop == "source_measurements"
+                kind = "science" if science else "appearance"
+                effect = {"id":digest([claim["handoff_id"],incoming.to_payload(),parent.plot_id,prop,target]),
+                          "kind":kind,"donor_project_id":pid,"recipient_plot_id":parent.plot_id,
+                          "property":prop,"target_id":target,"handoff_id":claim["handoff_id"]}
+                grant = {"kind":kind,"plot_id":parent.plot_id,"target_id":target,
+                         **({} if science else {"property":prop})}
+                if grant not in receipt["allowed_edits"]:
+                    status, work = {"status":"unsupported","reason":"outside_original_grant"},None
+                elif science:
+                    status = (_measured_return(witnesses,target) if edit["value"] is None else
+                              {"status":"unsupported","reason":"use_only_saved_measured_evidence"})
+                    work = ReconcileDecision("advance",donor,entry,capture,parent_now,origin,local_base,None,{})
+                elif data_science(_document(parent_base)) != data_science(_document(parent_now)):
+                    status, work = {"status":"conflict","reason":"changed_scientific_prerequisite"},None
+                else:
+                    status, work = _typed_return_edit(witnesses,edit)
+                row = {**effect,**status}
+                rows.append(row)
+                candidates.setdefault(field,[]).append((row,work,leg))
         if seen != selected.keys():
             raise _return_blocked("selection_mismatch", "Account for all selected branch figures with exact typed proposals.")
 
@@ -509,11 +508,19 @@ def resolve_handoff_return(session: ProjectFileSession, request: dict[str, Any],
             competing = [(row,work) for row,work,_ in claims if work is not None
                          and row["status"] in {"ready","conflict"}]
             if len(competing) > 1:
-                for row,_ in competing:
-                    row.update(status="conflict", reason="competing_branch_field")
-                winners = [row["id"] for row,_ in competing if resolutions.get(row["id"]) == "take_return"]
-                if len(winners) > 1:
-                    raise _return_blocked("resolution_invalid", "Choose at most one return for the overlapping original field.")
+                first, *rest = competing
+                equivalent = field[1] != "source_measurements" and all(
+                    row["status"] == first[0]["status"] == "ready" and work == first[1]
+                    for row,work in rest)
+                if equivalent:
+                    for row,_ in rest:
+                        row.update(status="same_proposal", coalesced_with=first[0]["id"])
+                else:
+                    for row,_ in competing:
+                        row.update(status="conflict", reason="competing_branch_field")
+                    winners = [row["id"] for row,_ in competing if resolutions.get(row["id"]) == "take_return"]
+                    if len(winners) > 1:
+                        raise _return_blocked("resolution_invalid", "Choose at most one return for the overlapping original field.")
             for row,work,leg in claims:
                 take = (row.get("reason") == "competing_branch_field" and resolutions.get(row["id"]) == "take_return"
                         and work is not None and row["kind"] == "appearance")
