@@ -27,7 +27,7 @@ def test_checkpoint_host_evidence_collision_partial_failure_and_lost_ack(tmp_pat
 
     wrong = deepcopy(request)
     wrong["operations"][1]["replace_samples"] = ["001"]
-    assert correct(wrong, code=1)["reason_code"] == "batch_groups_changed"
+    assert correct(wrong, code=1)["reason_code"] == "batch_sample_scope_conflict"
     duplicate = deepcopy(request)
     duplicate["operations"].append(deepcopy(duplicate["operations"][1]))
     assert correct(duplicate, code=1)["reason_code"] == "checkpoint_duplicate_target"
