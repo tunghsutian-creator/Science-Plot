@@ -95,8 +95,9 @@ def checkpoint_request(prepared):
 
 @pytest.mark.comprehensive
 @pytest.mark.parametrize("samples",[2,8])
-def test_joined_checkpoint_reissues_only_selected_current_and_historical_paper(tmp_path, samples, capsys):
+def test_joined_checkpoint_reissues_only_selected_current_and_historical_paper(tmp_path, samples, capsys, monkeypatch):
     from time import monotonic
+    from sciplot_core.project_lifecycle.project_file import ProjectFileSession
 
     prepared = make_checkpoint_paper(tmp_path,samples,capsys)
     archive, ids, cli, wire, _, fix, retest, fresh, new_frequency, old_original, old_strength = prepared
@@ -119,13 +120,22 @@ def test_joined_checkpoint_reissues_only_selected_current_and_historical_paper(t
     def correct(payload):
         return cli("plot","replace-series-source",archive,"--request",wire(payload),"--direct")
 
+    writes = []
+    save_to_archive = ProjectFileSession.save
+
+    def count_save(session, **kwargs):
+        writes.append(session.path)
+        return save_to_archive(session, **kwargs)
+
+    monkeypatch.setattr(ProjectFileSession, "save", count_save)
     start = monotonic()
     reviewed = correct(request)
     review_s = monotonic()-start
-    assert file_sha256(archive) == pristine
+    assert file_sha256(archive) == pristine and writes == []
     start = monotonic()
     saved = correct(reviewed["apply_request"])
     save_s = monotonic()-start
+    assert writes == [archive]
     advanced = {"RunsB","RunsC","Repeat","Retest","DMA","IR"}
     assert {item["plot_id"] for item in saved["modified"]} == {ids[k] for k in advanced}
     created = [item["plot_id"] for item in saved["created"]]
@@ -140,7 +150,7 @@ def test_joined_checkpoint_reissues_only_selected_current_and_historical_paper(t
     committed = file_sha256(archive)
     replay = correct({**reviewed["apply_request"],"mode":"lookup"})
     assert replay["modified"] == saved["modified"] and replay["created"] == saved["created"]
-    assert file_sha256(archive) == committed
+    assert file_sha256(archive) == committed and len(writes) == 1
     def stable(triplet):
         rows, appearance = triplet
         return [{k:v for k,v in row.items() if k!="pdf_sha256"} for row in rows], appearance
