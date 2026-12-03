@@ -8,6 +8,8 @@ from sciplot_core.plot_document import seal_document
 from sciplot_core.plot_document.measured_comparison import RULE
 from sciplot_core.project_commands import PreparedMutation
 
+from .attachment_sources import prepared_sources
+from .attached_repository import AttachedProjectRepository
 from .contracts import RevisionToken
 from .errors import EngineError
 from .managed_creation import bind_managed_member
@@ -15,6 +17,7 @@ from .project_file import ProjectFileSession
 from .project_file_comparison_dependencies import SIDES, comparison_dependency_impact, comparison_evidence
 from .project_file_comparison_refresh import prepare_comparison_refresh
 from .project_file_group_review import _admit
+from .project_file_protocol_comparison import _union_sources
 from .project_file_protocol_comparison_figure import comparison_document
 from .project_file_reconcile_members import continued_presentation, prepare_existing_revision
 from .project_file_summary import saved_project_file_entries
@@ -80,7 +83,7 @@ def prepare_checkpoint_comparisons(session, initial, *, raw, created, writes, so
     else:
         prospective,state = _current_observation(session,initial,raw,created,writes,sources,key)
     reader = PageFigureReader(prospective,authenticate_native=False)
-    reports, images, deltas = [], [], []
+    reports, images, deltas, comparison_sources = [], [], [], []
     for update,before,evidence,impact in selected:
         identity = before["plot_id"]
         report = {"plot_id":identity,"expected_revision":update["expected_revision"],
@@ -102,7 +105,16 @@ def prepare_checkpoint_comparisons(session, initial, *, raw, created, writes, so
             raise _blocked("appearance_incompatible", "The exact local appearance does not fit the new comparisons.",
                            plot_id=identity) from exc
         witness = reader._head(identity)
-        owner = witness.owner
+        # A retained paired document gives its operands stable local aliases.
+        # Register only missing aliases for the already verified original, not
+        # copies or inferred locators. Bind against those bytes during preview.
+        aliases = prepared_sources(session.store,science["data_sources"],snapshot=state)
+        comparison_sources.append(aliases)
+        pending = tuple({"path": source.locator,"sha256":source.version,"source_id":alias,
+                         "actual":str(session.store.resolve_source(source.source_id,source.version,
+                                                                   generation=state["generation"]))}
+                        for source in aliases for alias in source.aliases)
+        owner = AttachedProjectRepository(witness.owner.attachment,new_sources=pending)
         root, output = owner.attachment.root, owner.attachment.output
         assert output is not None
         with prepare_existing_revision(owner,state,before,capabilities=capabilities) as batch:
@@ -113,4 +125,4 @@ def prepare_checkpoint_comparisons(session, initial, *, raw, created, writes, so
             owner.commit(root,after,prepared.binding,"archive-checkpoint-measured-comparison")
         deltas.append(batch)
         report.update(status="refreshed",before=result["before"],after=result["after"],revision_token=RevisionToken.of(after).to_payload())
-    return reports,images,deltas
+    return reports,images,deltas,_union_sources(sources,*comparison_sources)

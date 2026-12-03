@@ -264,7 +264,7 @@ def _collect(session: ProjectFileSession, stage: Path, patches: list[Any], repla
             def comparison_image(index, after, binding, review, before):
                 return _native_image(stage, len(images) + index + 1, after, binding, review, before)
 
-            comparison_report, reviewed, batches = prepare_checkpoint_comparisons(session, snapshot, raw=raw_heads,
+            comparison_report, reviewed, batches, sources = prepare_checkpoint_comparisons(session, snapshot, raw=raw_heads,
                 created=created,writes=writes,sources=sources,updates=checkpoint.comparison_updates,key=group_key,
                 stage=stage,backend=backend,capabilities=capabilities,native_image=comparison_image)
             images.extend(reviewed)
