@@ -37,6 +37,7 @@ class Measurements:
     axes: dict[str, dict[str, str]]
     rows: list[dict[str, Any]]
     metadata: dict[str, Any]
+    source_identity: tuple[str, str] | None = None
 
 
 def _physical(source_id, sha256, sheet, row, column, value, unit):
@@ -110,7 +111,7 @@ def _scalar(session, witness, *, prepared_ir_hash: str | None = None):
     return Measurements(axes, rows, {"extent": {axis: [corner[axis] for corner in corners] for axis in ("x", "y")},
                                      "grid_shape": selected.grid_shape,
                                      "unobserved_cells": yr * xr - len(rows),
-                                     "interpolation": "none"})
+                                     "interpolation": "none"}, (source["source_id"], source["source_alias"]))
 
 
 _READ = {"dma": _dma, "grouped": read_group_measurements}
@@ -144,7 +145,7 @@ def _measured_cells(measurements):
         row["cells"].values() if "cells" in row else (*row["observations"], *row["excluded"]))]
 
 
-def _require_acquisition_headers(document, cells, selectors):
+def _require_acquisition_headers(document, cells, selectors, source_identity=None):
     """A run header must be part of the actual selected scientific table."""
     from itertools import groupby
 
@@ -155,7 +156,11 @@ def _require_acquisition_headers(document, cells, selectors):
                for src in document["scientific"]["data_sources"] if "table_selection" in src}
     headers = {(entry["source_sha256"], entry["sheet"]): entry["header_row"] for entry in selectors}
     for physical, group in groupby(cells, key):
-        selected = sources.get(physical)
+        # Scalar custody records a registered ID; its sealed witness also binds the declaration alias.
+        sha, sheet, identifier = physical
+        if source_identity is not None and identifier == source_identity[0]:
+            identifier = source_identity[1]
+        selected = sources.get((sha, sheet, identifier))
         if (selected is None or headers.get(physical[:2]) not in selected["header_rows"]
                 or any(not selected["data_start_row"] <= cell["row_0"] < selected["data_end_row"] for cell in group)):
             raise AcquisitionIndependenceError("acquisition_header_not_bound",
@@ -260,8 +265,8 @@ def compare_measured(session: "ProjectFileSession", reference: "PanelWitness", o
             contributors = (_measured_cells(left), _measured_cells(right))
             proof = prove_acquisition_independence(*contributors, acquisition,
                                                     read_original=_read_acquisition_cells(session, docs))
-            for document, cells, side in zip(docs, contributors, ("reference", "observed"), strict=True):
-                _require_acquisition_headers(document, cells, acquisition[side])
+            for document, cells, side, measured in zip(docs, contributors, ("reference", "observed"), (left, right), strict=True):
+                _require_acquisition_headers(document, cells, acquisition[side], measured.source_identity)
         except AcquisitionIndependenceError as exc:
             return reject(exc.reason_code)
         outcome.update(acquisition=acquisition, acquisition_independence=proof)
