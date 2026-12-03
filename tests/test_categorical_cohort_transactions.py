@@ -4,6 +4,7 @@ import hashlib
 import json
 
 import pytest
+from test_mcp_stdio import Client, _call, _parameters
 
 
 @pytest.mark.comprehensive
@@ -81,8 +82,6 @@ def test_portable_mixed_categorical_cohort_is_one_replayable_commit(tmp_path, ca
     # A fresh Official Daily process starts the approval; the CLI then inspects
     # and commits that exact retained evidence from another session.
     import anyio
-    from mcp import Client
-    from test_mcp_stdio import _call, _parameters
     async def fresh_daily_plan():
         async with Client(_parameters(cli=True, profile="daily"), read_timeout_seconds=60) as client:
             return await _call(client, "sciplot_project_file_style_cohort",
