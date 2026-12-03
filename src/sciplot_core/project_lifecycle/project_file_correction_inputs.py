@@ -40,7 +40,7 @@ class ReplacementSource:
 
 
 def _check_version(version: str, request: dict[str, Any], expected: str | None) -> None:
-    if version == request["shared_source"]["sha256"] or expected is not None and version != expected:
+    if version == request.get("shared_source", {}).get("sha256") or expected is not None and version != expected:
         raise EngineError("project_file_shared_source_changed", "Use the reviewed changed original bytes.")
 
 
