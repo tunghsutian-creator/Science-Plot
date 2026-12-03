@@ -157,6 +157,32 @@ paper request contract remains strict; no generic JSON execution surface exists.
 CLI and MCP use these owners directly. Ordinary user instructions use the
 shared `sciplot task paper` entry above.
 
+## Deliver one exact panel as it appears on a saved page
+
+To deliver a specific panel without its neighbours, use the existing reviewed
+paper selection. Inspect the desired saved layout with `compose archive-inspect`
+and copy its complete page token and the actual panel ID. In the ordered
+`items` list use `kind: panel`, `expected_page`, `panel_id`, a delivery
+`label`, `policy: current` or `policy: exact`, and `formats`. A panel ID
+is local to the chosen saved page; two appearances of the same graph may
+have different physical frames or crops. Do not substitute the graph's
+standalone revision token for the panel selection.
+
+The native Paper Pages workbench uses the same draft and approved native
+PDFs. Its review identifies the page and panel separately and shows the
+original position, physical frame and actual appearance. CLI
+`task paper start/inspect/approve` and the corresponding Daily tools use
+the same receipt. When handing off, approve that receipt once rather than
+starting an equivalent review in another surface.
+
+Selected native plots can retain PDF, 300-dpi TIFF and eligible Source
+Data within the ordinary export contract; artwork does not have measured
+Source Data. The chosen panel export excludes adjacent panels and their
+resources, not hidden or off-frame information inside the selected panel.
+A visual crop is not redaction, and the Source Data still represents the
+selected plot's bound measurements. Prior approved whole-page artifacts
+cannot be reused as exact panel artifacts.
+
 ## Development verification
 
 The registered local-task owner includes the paper modules and public adapter,

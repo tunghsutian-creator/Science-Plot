@@ -9,7 +9,7 @@ from typing import Any
 
 
 def register_paper_commands(task_actions: Any) -> None:
-    parser = task_actions.add_parser("paper", help="Review and deliver exact selected pages and figures from a .sciplot or saved projects in paper order.")
+    parser = task_actions.add_parser("paper", help="Review and deliver exact selected pages, placed panels, and figures from a .sciplot or saved projects in paper order.")
     actions = parser.add_subparsers(dest="paper_action", required=True)
     for name in ("capabilities", "start", "inspect", "resume", "approve", "cancel"):
         action = actions.add_parser(name)
@@ -20,7 +20,7 @@ def register_paper_commands(task_actions: Any) -> None:
         elif name == "start":
             selection = action.add_mutually_exclusive_group(required=True)
             selection.add_argument("--request", type=Path,
-                                   help="Exact ordered review JSON. To retain unchanged approved page artifacts, give reuse_issue and explicit per-page reuse_from.")
+                                   help="Exact ordered review JSON. For a placed panel use kind=panel, expected_page and its saved panel_id. To retain unchanged approved page artifacts, give reuse_issue and explicit per-page reuse_from.")
             selection.add_argument("--group", type=Path, help="Freeze the current ordered group figures locally.")
             action.add_argument("--paper-dir", type=Path, required=True)
             action.add_argument("--out", type=Path, help="New output directory; required with --group.")

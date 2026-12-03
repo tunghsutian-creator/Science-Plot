@@ -63,8 +63,9 @@ class PortfolioReview(QtWidgets.QDialog):
         item = self.ticket["items"][index]
         exported = item["exports"]
         identity, revision = _item_identity(item)
+        selection_facts = _panel_scope_text(item) if item["kind"] == "panel" else ""
         self.fact.setText(f"{item['label']} · {identity} · r{revision} · {_item_policy(item)}\n"
-                          f"{_origin_text(item)}\n输出：{'、'.join(item['formats'])}")
+                          f"{_origin_text(item)}{selection_facts}\n输出：{'、'.join(item['formats'])}")
         self.image.clear()
         try:
             pdf = next(file for file in exported if file["format"] == "pdf")
@@ -101,11 +102,29 @@ class PortfolioReview(QtWidgets.QDialog):
 
 
 def _item_identity(item: dict[str, Any]) -> tuple[str, int]:
-    if item["kind"] == "page":
+    if item["kind"] in {"page", "panel"}:
         token = item["expected_page"]
-        return token["page_id"], token["revision"]
+        identity = token["page_id"]
+        if item["kind"] == "panel":
+            identity += f" / 面板 {item['panel_id']}"
+        return identity, token["revision"]
     token = item["expected_revision"]
     return token["plot_id"], token["revision"]
+
+
+def _panel_scope_text(item: dict[str, Any]) -> str:
+    """Describe only the physical frame and crop witnessed by the publisher."""
+    occurrence = item["panel_occurrence"]
+    placed = item["panels"][0]
+    x, y, width, height = occurrence["page_cell_mm"]
+    dimensions = f"原版面位置 ({x:g}, {y:g}) mm；导出画框 {width:g} × {height:g} mm"
+    _, _, content_width, content_height = placed["content_mm"]
+    content = f"内容尺寸 {content_width:g} × {content_height:g} mm"
+    crop = placed["evidence"].get("crop")
+    if crop is not None:
+        content += f"；沿用原裁切 {crop}"
+    return (f"\n{dimensions}；{content}。本项不包含相邻面板。"
+            "\n裁切只限定显示范围，不清除所选面板内的数据或媒体内容。")
 
 
 def _item_policy(item: dict[str, Any]) -> str:
@@ -129,9 +148,11 @@ def _require_exact_portfolio(receipts: list[dict[str, Any]], selection: list[dic
     if len(receipts) != len(selection):
         raise ValueError("实际审核的交付项数量与所选不一致，未交付。")
     for actual, chosen in zip(receipts, selection, strict=True):
-        fields = ("label", "kind", "policy", "formats", "history_role", "expected_page", "expected_revision")
+        fields = ("label", "kind", "policy", "formats", "history_role", "expected_page", "expected_revision", "panel_id")
         if any(actual.get(field) != chosen.get(field) for field in fields):
             raise ValueError("实际审核的图序、标识或版本策略与所选不一致，未交付。")
+        if actual["kind"] == "panel" and actual["panel_occurrence"]["panel_id"] != chosen["panel_id"]:
+            raise ValueError("实际原生证明的面板与所选不一致，未交付。")
         origin = actual.get("artifact_origin", {})
         if reuse := chosen.get("reuse_from"):
             if reuse_issue is None or origin != {"kind": "prior_issue", "review_id": reuse_issue["review_id"], **reuse}:

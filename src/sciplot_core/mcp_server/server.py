@@ -261,8 +261,10 @@ class Adapter:
                         item_facts = ({key: portfolio_item[key] for key in ("policy", "artifact_origin", "history_role")
                                        if key in portfolio_item} if portfolio_item is not None else {})
                         if portfolio_item is not None:
-                            if portfolio_item["kind"] == "page":
+                            if portfolio_item["kind"] in {"page", "panel"}:
                                 item_facts["page_id"] = portfolio_item["expected_page"]["page_id"]
+                                if portfolio_item["kind"] == "panel":
+                                    item_facts["panel_id"] = portfolio_item["panel_id"]
                             else:
                                 item_facts["plot_id"] = portfolio_item["plot_id"]
                         group_resources.append({"position": position, "label": label, "uri": proof.uri, "sha256": digest,
