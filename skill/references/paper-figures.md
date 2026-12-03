@@ -165,3 +165,34 @@ The registered local-task owner includes the paper modules and public adapter,
 `workflow/rheology_tts_creation.py` seam retains prepared-creation recovery
 controls. Synthetic native cases use the supported shared CLI. Real private-source
 acceptance remains separate ignored evidence; no private inputs are committed.
+
+## Receive editable exhibits into an existing paper project
+
+Use **project transfer**, not Save As or a paper export, when two independent
+donor archives must contribute selected editable figures or layouts to a paper
+that already exists. Read each exact figure or page token from the donor and
+the project ID and generation from the recipient. Use `policy: current` to
+require that exact current revision; use `policy: exact` to transfer a named
+historical revision. Give each imported layout a distinct new local page ID
+and display name. Native review previews the selected donor visuals, lists
+the remapped recipient targets and identifies existing figures and pages
+that stay in place.
+
+```sh
+sciplot project transfer-review "/workspace/intake-review" --request "/workspace/selection.json" --json
+sciplot project transfer-approve "/workspace/intake-review" --review-id "<review-id>" --json
+sciplot project transfer-inspect "/workspace/intake-review" --recipient "/workspace/moved-paper.sciplot" --json
+```
+
+The exact closed request schema is advertised by Daily
+`sciplot_project_file_transfer_review`. The workbench action “核对并导入其他项目…”
+opens the same typed selection: write its `donors`, `include_whole_originals`,
+and a new `review_dir` in a JSON draft. Optionally carry the same
+`transfer_key`. The open recipient supplies its identity and generation; the
+draft cannot redirect writes elsewhere. Review adds no recipient generation.
+Approval imports the whole disclosed original files and original artwork,
+including data beyond visible crops. This is not a redaction mechanism.
+Selected publication later exports only the physical source rows used by the
+selected PDF. After uncertain approval, inspect the original review instead
+of requesting a new one. Use `transfer-cancel` and the exact review ID for an
+unpublished review; neither action modifies a donor.

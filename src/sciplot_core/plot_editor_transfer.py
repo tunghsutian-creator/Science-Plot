@@ -39,6 +39,8 @@ def review_transfer(parent: QtWidgets.QWidget, recipient: Path, project_id: str,
     request = {"version": 1, "recipient": str(recipient), "expected_project_id": project_id,
                "expected_generation": generation, "transfer_key": uuid4().hex, **draft}
     ticket = project_file_transfer.review(request, root)
+    if ticket.get("status") == "complete":
+        return "已确认此前导入：\n" + json.dumps(ticket["result"], ensure_ascii=False)
     if ticket.get("status") != "needs_review":
         raise ValueError((ticket.get("blocker") or {}).get("message", "未取得完整导入预审。"))
     command = {"review_dir": str(root), "review_id": ticket["review_id"], "recipient": str(recipient)}
@@ -51,7 +53,10 @@ def review_transfer(parent: QtWidgets.QWidget, recipient: Path, project_id: str,
             raise ValueError("未取得原生导入预览，项目未改动。")
         previews = {row["plot_id"]: (None, _pdf_picture(row["path"], row["sha256"])) for row in rows}
         labels = {row["plot_id"]: row["label"] for row in rows}
-        disclosed = _disclosure_text(ticket["disclosures"])
+        unchanged = ticket["result"]
+        disclosed = _disclosure_text(ticket["disclosures"]) + (
+            f"\n接收项目的 {len(unchanged['unchanged_pages'])} 个已存版面和 "
+            f"{len(unchanged['unchanged_figures'])} 张原图保持不变。")
 
         def detail(row: dict[str, Any]) -> str:
             return (f"{row['label']} · 原生预览 SHA-256：{row['sha256']}\n"
