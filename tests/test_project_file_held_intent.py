@@ -8,14 +8,15 @@ from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.project_lifecycle.project_file_intent import project_file_intent
-from sciplot_core.project_lifecycle.project_file import create_project_file
+from sciplot_core.project_lifecycle.project_file import ProjectFileSaveUnconfirmed, ProjectFileSession, create_project_file
 from sciplot_core.project_lifecycle.project_file_summary import project_file_summary
 from sciplot_core.project_store.repository import FileProjectStore
 from test_figure_document import request_for_figure
 
 
 @pytest.mark.comprehensive
-@pytest.mark.parametrize("intervening", ["disjoint", "overlap", "already_present"])
+@pytest.mark.parametrize("intervening", ["disjoint", "overlap", "already_present", "same_key_other_edit",
+                                         "saved_reply_lost", "relocate_after_preview"])
 def test_recover_held_intent_without_repeating_an_approval(tmp_path, monkeypatch, intervening):
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
@@ -45,19 +46,67 @@ def test_recover_held_intent_without_repeating_an_approval(tmp_path, monkeypatch
     with closing(PlotService()) as external:
         other = (
             {"property": "axis.label", "target_id": "axis:xb", "value": "Final frequency"}
-            if intervening == "disjoint" else
+            if intervening in {"disjoint", "same_key_other_edit", "relocate_after_preview"} else
             {**y, "value": "Other signal"} if intervening == "overlap" else y
         )
-        proposed = external.intent(archive, {**base, "idempotency_key": "external", **other})
-        published = external.intent(archive, proposed["apply_request"])
-        assert published["status"] == "saved"
+        if intervening == "saved_reply_lost":
+            save = ProjectFileSession.save
+
+            def save_without_ack(session, **kwargs):
+                receipt = save(session, **kwargs)
+                raise ProjectFileSaveUnconfirmed(receipt)
+
+            with monkeypatch.context() as fault:
+                fault.setattr(ProjectFileSession, "save", save_without_ack)
+                with pytest.raises(EngineError) as lost:
+                    external.intent(archive, held["apply_request"])
+            assert lost.value.reason_code == "project_file_save_unconfirmed"
+        else:
+            key = "held" if intervening == "same_key_other_edit" else "external"
+            proposed = external.intent(archive, {**base, "idempotency_key": key, **other})
+            published = external.intent(archive, proposed["apply_request"])
+            assert published["status"] == "saved"
     moved = archive.rename(tmp_path / "moved.sciplot")
     original_after_external = file_sha256(moved)
     review_id = held["review"]["review_id"]
     with closing(PlotService()) as restarted:
+        request = {"mode": "recover", "review_id": review_id}
+        if intervening == "saved_reply_lost":
+            recovery = restarted.intent(moved, request)
+            assert recovery["status"] == "already_saved" and recovery["revision"] == 1
+            assert file_sha256(moved) == original_after_external
+            return
         with pytest.raises(EngineError):
             restarted.intent(moved, held["apply_request"])
-        recovery = restarted.intent(moved, {"mode": "recover", "review_id": review_id})
+        if intervening == "same_key_other_edit":
+            with pytest.raises(EngineError) as reused:
+                restarted.intent(moved, request)
+            assert reused.value.reason_code == "document_idempotency_conflict"
+            assert file_sha256(moved) == original_after_external
+            return
+        if intervening == "relocate_after_preview":
+            from sciplot_core.project_lifecycle import project_file_intent as native
+            render = native._typed_native_preview
+            relocated = tmp_path / "moved-during-native-review.sciplot"
+            produced = []
+
+            def move_after_preview(*args, **kwargs):
+                result = render(*args, **kwargs)
+                produced.append(result["review"]["review_id"])
+                moved.rename(relocated)
+                return result
+
+            with monkeypatch.context() as fault:
+                fault.setattr(native, "_typed_native_preview", move_after_preview)
+                with pytest.raises(EngineError) as changed:
+                    restarted.intent(moved, request)
+            assert changed.value.reason_code == "project_file_save_conflict"
+            assert not moved.exists() and file_sha256(relocated) == original_after_external
+            with pytest.raises(EngineError) as expired:
+                restarted.intent(relocated, {"mode": "recover", "review_id": produced[0]})
+            assert expired.value.reason_code == "project_file_native_review_unavailable"
+            return
+        recovery = restarted.intent(moved, request)
         assert file_sha256(moved) == original_after_external
         if intervening == "overlap":
             assert recovery["status"] == "conflict"

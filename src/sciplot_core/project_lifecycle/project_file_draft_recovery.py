@@ -21,7 +21,7 @@ from .contracts import RevisionToken
 from .errors import EngineError
 from .project_file import ProjectFileSession
 from .project_file_metadata import _path
-from .project_file_intent_receipt import _published_intent, _receipt, _require_project
+from .project_file_intent_receipt import _edit_guards, _published_intent, _receipt, _require_project
 from .project_file_intent_delivery import inspect_intent_delivery
 from .project_file_summary import (
     PROJECT_FILE_EDIT_PROPERTIES,
@@ -198,7 +198,7 @@ def prepare_draft_recovery(
 
 def recover_native_intent(service: "ProjectApplication", path: Path, review_id: str) -> dict[str, Any]:
     """Compare a held native edit without reconstructing it from user/model values."""
-    from .project_file_intent import project_file_intent
+    from .project_file_intent import project_file_intent, seal_apply_request
 
     with hold_native_review(review_id) as (stage, record):
         command, scope = record.get("request"), record["scope"]
@@ -217,7 +217,9 @@ def recover_native_intent(service: "ProjectApplication", path: Path, review_id: 
         with project_file_read_session(path) as fresh:
             _require_project(fresh, project)
             owner, current = saved_project_file_figure(fresh, baseline.plot_id, exact_plot_id=True)
-            saved = _published_intent(owner, original, lookup_only=True, expected_revision=baseline)
+            full_request = seal_apply_request({**command, "review": {**record["review"], "review_id": review_id}})
+            _edit_guards(full_request)
+            saved = _published_intent(owner, full_request, expected_revision=baseline)
             if saved is not None:
                 locator = {**original, "project_file": str(fresh.path), "project_id": project}
                 return _receipt("already_saved", locator, saved["document"],

@@ -105,6 +105,11 @@ def _typed_native_preview(service: "ProjectApplication", owner: AttachedProjectR
             "preview": native["preview"], "review": {**proof, "review_id": ticket}}
 
 
+def seal_apply_request(payload: dict[str, Any]) -> dict[str, Any]:
+    """Bind the same exact native apply shape for original review and receipt lookup."""
+    return {**payload, "plan_id": canonical_json_sha256(payload, allow_nan=False)}
+
+
 def _require_review_request(request: dict[str, Any], *, peak: bool, reviewed: bool) -> None:
     review_fields = {"expected_generation", "review"}
     if peak:
@@ -260,7 +265,9 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
                                                              viewport=viewport, legibility=legibility or categorical,
                                                              compare_before=legibility or categorical or recovery_review,
                                                              apply=apply))
-                if peak and not session.matches_path(path):
+                if not session.matches_path(path, exact=force_native_review):
+                    if ticket := review.get("review", {}).get("review_id"):
+                        discard_native_review(ticket)
                     raise EngineError("project_file_save_conflict", "The project changed during native review. Reopen the current figure.")
                 plan.update(review)
                 if review["status"] == "no_change":
@@ -269,7 +276,7 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
                 if peak:
                     apply["peak_review_id"] = review["peak_review_id"]
             if "edits" in request or reviewed or delivery is not None:
-                apply["plan_id"] = canonical_json_sha256(apply, allow_nan=False)
+                apply = seal_apply_request(apply)
             return {**plan, **locator, "saved": False, "apply_request": apply}
 
         comparison = None
