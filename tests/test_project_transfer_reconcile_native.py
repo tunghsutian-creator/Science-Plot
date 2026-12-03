@@ -88,8 +88,8 @@ def prepare_reconciliation(root,samples,capfd):
     wb_from.write_bytes(f["original_workbook"])
     wb=load_workbook(wb_from)
     sheet=wb["Strength observations"]
-    sheet["C2"]=-5.25
-    sheet["C3"]=0.
+    sheet["C2"]=0.15
+    sheet["C3"]=0.60
     wb.save(wb_from); wb.close()
     donor_b=_correct_group(f,b,f["b0"],wb_from)
     fresh_raw=_line_source(root/"new independent result.csv",samples,81.25)
@@ -200,7 +200,7 @@ def test_real_reconciliation_advances_two_editable_branches_without_stealing_his
     assert {row["source_sha256"] for row in main_rows if row["panel_id"]=="from-a"}=={f["corrected_a_sha"]}
     included=[row for row in si_rows if row["panel_id"]=="from-b" and row["record"] in {"replicate","excluded"}]
     assert len(included)==samples*2*f["repeats"] and {row["source_sha256"] for row in included}=={f["corrected_b_sha"]}
-    assert {(row["row_0"],row["raw_value"]) for row in included if row["row_0"] in {"1","2"}}=={("1","-5.25"),("2","0.0")}
+    assert {(row["row_0"],row["raw_value"]) for row in included if row["row_0"] in {"1","2"}}=={("1","0.15"),("2","0.6")}
     assert "OMIT PRIVATE" not in Path(si_native["source_data"]).read_text()
     assert all(row["plot_revision"]==str(latest_b["revision"]) for row in included)
 
