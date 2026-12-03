@@ -46,7 +46,7 @@ def task_request_schema(*, selected_formats: bool = True) -> dict[str, Any]:
         if action in {"create", "update_source"}:
             properties["choose_columns"] = {
                 "type": "boolean", "const": True,
-                "description": "Select original worksheet, metadata/data rows and x/y pairs in CSV/TSV or Excel; answer source-bound questions.",
+                "description": "For registered rules with table mapping. For ordinary_xy use a semantic intent and its original column bindings, not choose_columns.",
             }
         if action == "edit":
             properties["export"] = {"type": "boolean", "default": True,

@@ -27,7 +27,7 @@ def task_next_step(state: dict[str, Any]) -> dict[str, Any]:
                 **({"cancel_response": {"expected_question_id": state["question"]["question_id"], "confirm_plan": False}}
                    if requires_archive_source_review(state["request"]) else {}),
                 "cli": "task resume TASK --response ANSWER_JSON_FILE --json",
-                "message": "Confirm exact attachments, stages, coordinate quantities and any listed decisions together; the program expands source hashes, row/column IDs, units and its standard layout locally."}
+                "message": "Answer this question with its current ID and advertised choices. Use its original sheet/block/column evidence; task_table_region and choose_columns are not semantic plan answers. Confirm quantities and stages together."}
     if "intent" in state["request"] and status == "blocked":
         from sciplot_core.task_semantic_next_step import blocked_next_step
 

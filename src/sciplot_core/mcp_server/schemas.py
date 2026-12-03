@@ -371,7 +371,7 @@ def tool_definitions(profile: ToolProfile = "expert") -> list[Tool]:
         {"paper": string, "review_id": string}, ["paper", "review_id"], idempotent=True, destructive=True)
     add("task_inspect", "Resume context from a saved task. This does not rerun or certify its historical result.",
         {"task": string, "full": full}, ["task"], read_only=True)
-    add("task_table_region", "Read up to 128 original rows by 64 columns, bound to the current table question and source bytes. Does not change the question or select cells.",
+    add("task_table_region", "Read up to 128 original rows by 64 columns for a pending rule_id/table_selection/column_mapping question using its question_id. A semantic plan is not a table question; inspect and answer that plan instead.",
         {"task": string, "query": table_region_schema()}, ["task", "query"], read_only=True)
     add("task_find", "With explicit search_roots, find saved projects by exact original data, an authenticated offline path or a retained historical revision. Without search_roots this reads creation receipts. Returns candidates only; use task_continue for the exact open.",
         {"source": string, "tasks_root": string, "search_roots": {"type": "array", "minItems": 1, "maxItems": 20, "items": string},
