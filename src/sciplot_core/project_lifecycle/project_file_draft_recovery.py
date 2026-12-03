@@ -18,6 +18,7 @@ from .context import repository_scope
 from .contracts import RevisionToken
 from .errors import EngineError
 from .project_file import ProjectFileSession
+from .project_file_metadata import _path
 from .project_file_summary import (
     PROJECT_FILE_EDIT_PROPERTIES,
     observe_project_file_revision,
@@ -119,7 +120,7 @@ def prepare_draft_recovery(
 
         if fresh.project_id != baseline_session.project_id:
             return conflict("project_identity_changed")
-        if fresh.path != path.expanduser().absolute() or not fresh.matches_path(path):
+        if fresh.path != _path(path) or not fresh.matches_path(path):
             return conflict("current_session_stale")
         try:
             old_owner, old = saved_project_file_figure(baseline_session, baseline.plot_id, exact_plot_id=True)
