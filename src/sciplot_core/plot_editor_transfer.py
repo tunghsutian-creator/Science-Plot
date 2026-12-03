@@ -25,6 +25,12 @@ def _disclosure_text(disclosures: list[dict[str, Any]]) -> str:
                 before = item["expected_revision"]
                 lines.append(f"  图 {item['plot_id']} r{before['revision']}（{exact}） → {item['label']}")
         lines.extend(json.dumps(entry, ensure_ascii=False) for entry in [*originals, *assets])
+        for saved in donor.get("saved_native_coordinates", []):
+            native, table = saved["original_vsz"], saved["derived_coordinates"]
+            units = table["units"]
+            lines.append(f"  完整原始 VSZ {native['file_name']} · SHA-256 {native['sha256']}。")
+            lines.append(f"  从保存图形恢复的 XY 表：{table['rows']} 行，{units['x']} / {units['y']}，"
+                         f"SHA-256 {table['sha256']}；不是原始仪器数据。")
     return "\n".join(lines)
 
 

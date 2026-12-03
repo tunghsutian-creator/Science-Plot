@@ -19,6 +19,7 @@ from .save_as import _Captured, prepare_forked_member
 
 if TYPE_CHECKING:
     from sciplot_core.panel_assembly.archive_selection import PanelWitness, SelectedPage
+    from .legacy_transfer_coordinates import SavedNativeCoordinates
 
 
 _TERMINAL = {"complete", "rejected"}
@@ -30,9 +31,10 @@ def _unsupported(detail: str) -> EngineError:
                        action="inspect_project_file")
 
 
-def _require_forkable_entry(entry: dict[str, Any]) -> None:
-    if any(entry.get(key) for key in ("archived_derivatives", "archived_artifacts", "legacy_prefix",
-                                      "transfer_root", "publication_output", "history_root")):
+def _require_forkable_entry(entry: dict[str, Any], *, native: "SavedNativeCoordinates | None" = None) -> None:
+    if (any(entry.get(key) for key in ("archived_artifacts", "legacy_prefix", "transfer_root",
+                                       "publication_output", "history_root"))
+            or (native is None and (entry.get("archived_derivatives") or entry.get("legacy_coordinate_authority")))):
         raise _unsupported("A figure owns imported or published assets that are not supported by this Save As.")
 
 
@@ -74,13 +76,14 @@ def _require_historical_originals(session: ProjectFileSession, document: dict[st
         raise _unsupported("A historical figure no longer has its exact sealed original version.") from exc
 
 
-def capture_fork_member(session: ProjectFileSession, witness: "PanelWitness") -> tuple[dict[str, Any], _Captured]:
+def capture_fork_member(session: ProjectFileSession, witness: "PanelWitness", *,
+                        native: "SavedNativeCoordinates | None" = None) -> tuple[dict[str, Any], _Captured]:
     """Capture one already-selected immutable scientific member."""
     owner = witness.owner
     entry = owner.attachment.entry
     document, binding = witness.envelope["document"], witness.envelope["binding"]
     token = RevisionToken.of(document)
-    _require_forkable_entry(entry)
+    _require_forkable_entry(entry, native=native)
     _require_forkable_document(entry, document)
     root = owner.attachment.root
     with repository_scope(owner):

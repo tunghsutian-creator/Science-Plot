@@ -138,7 +138,10 @@ def _prepare(session, snapshot, request, donors, stage):
     index = read_index(session.store, snapshot)
     unchanged_figures = [entry["plot_id"] for entry in index["attachments"].values()]
     rank = 1 + max((row.get("catalog_order", i) for i, row in enumerate(index["attachments"].values())), default=-1)
+    from .legacy_transfer_coordinates import adopt_saved_coordinates
+
     writes, sources, figures, pages, originals = {}, [], [], [], []
+    derived = set()
     capabilities = capability_profile()
     for donor in donors:
         prepared, members, provenance = prepare_donor_fork_members(session.store, snapshot, donor,
@@ -146,10 +149,19 @@ def _prepare(session, snapshot, request, donors, stage):
         sources.extend(prepared)
         originals.extend(provenance)
         bindings = {}
+        selected_figures = {RevisionToken.from_payload(item["revision_token"]): item["label"]
+                            for item in donor.disclosure["items"] if item["kind"] == "figure"}
         for (origin_entry, captured), (attachment, document, files) in zip(donor.members, members, strict=True):
             target = RevisionToken.of(document)
             bindings[captured.revision] = archive_figure_binding(session.project_id, document)
             attachment.entry["catalog_order"] = rank
+            native = donor.saved_coordinates.get(captured.revision)
+            retained = adopt_saved_coordinates(attachment, native, snapshot, writes) if native is not None else None
+            if retained is not None:
+                catalog_name = selected_figures[captured.revision]
+                attachment.entry["catalog_name"] = catalog_name
+                retained = {**retained, "catalog_name": catalog_name}
+                derived.add(retained["derived_coordinates"]["receiver_source_id"])
             rank += 1
             register_entry(index, attachment)
             if set(files) & (writes.keys() | snapshot["files"].keys()):
@@ -158,7 +170,8 @@ def _prepare(session, snapshot, request, donors, stage):
             writes[attachment.logical(attachment.root / OWNER)] = owner_marker(attachment, session.project_id)
             figures.append({"origin_project_id": donor.session.project_id, "origin_figure_id": origin_entry["figure_id"],
                             "origin_revision": captured.revision.to_payload(), "origin_ir_sha256": captured.ir_hash,
-                            "revision_token": target.to_payload()})
+                            "revision_token": target.to_payload(),
+                            **({"saved_native_coordinates": retained} if retained is not None else {})})
         item_by_page = {item["destination_page_id"]: item for item in donor.disclosure["items"] if item["kind"] == "page"}
         for pid, name, page in donor.pages:
             member = page_member(pid)
@@ -175,7 +188,8 @@ def _prepare(session, snapshot, request, donors, stage):
                     writes[path] = asset
     writes[INDEX] = encode(index)
     result = {"transfer_key": request["transfer_key"], "recipient_project_id": session.project_id,
-              "figures": figures, "pages": pages, "originals": originals,
+              "figures": figures, "pages": pages,
+              "originals": [item for item in originals if item["receiver_source_id"] not in derived],
               "unchanged_pages": sorted(page_members(snapshot["files"])),
               "unchanged_figures": unchanged_figures}
     admitted = admissible_originals(session,snapshot,sources)

@@ -1,6 +1,8 @@
 """Read the authority left by the original one-plot legacy conversion."""
 
+import csv
 from dataclasses import dataclass
+from io import StringIO
 import json
 from pathlib import Path
 import re
@@ -32,6 +34,16 @@ class CompletedLegacyConversion:
     plot_id: str
     head: dict[str, Any]
     initial: dict[str, Any]
+
+
+def saved_xy_coordinate_bytes(x, y, *, x_unit: str, y_unit: str) -> bytes:
+    """Serialize the same pair table admission and exact portable transfer seal."""
+    with StringIO(newline="") as buffer:
+        writer = csv.writer(buffer)
+        writer.writerow(("x", "y"))
+        writer.writerow((x_unit, y_unit))
+        writer.writerows(zip(x, y, strict=True))
+        return buffer.getvalue().encode("utf-8")
 
 
 def _directory(target: Path) -> Path:

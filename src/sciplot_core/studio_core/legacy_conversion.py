@@ -1,7 +1,5 @@
 """One-way conversion of a supported saved XY plot into a new Managed project."""
-import csv
 from hashlib import sha256
-from io import StringIO
 import json
 from pathlib import Path
 from struct import pack
@@ -185,12 +183,10 @@ def _convert_legacy_directory(target: Path, *, output: Path, figure_id: str | No
     saved = _inspect(document)
     units = {axis: _axis_unit(saved["axes"][axis]["label"], value)
              for axis, value in (("x", x_unit), ("y", y_unit))}
-    with StringIO(newline="") as buffer:
-        writer = csv.writer(buffer)
-        writer.writerow(("x", "y"))
-        writer.writerow((units["x"], units["y"]))
-        writer.writerows(zip(saved["coordinates"]["x"], saved["coordinates"]["y"], strict=True))
-        coordinates = buffer.getvalue().encode("utf-8")
+    from sciplot_core.project_lifecycle.legacy_conversion_lineage import saved_xy_coordinate_bytes
+
+    coordinates = saved_xy_coordinate_bytes(saved["coordinates"]["x"], saved["coordinates"]["y"],
+                                             x_unit=units["x"], y_unit=units["y"])
     request = _request(source, sha256(coordinates).hexdigest(), destination, saved, units, document)
     _preflight_layout(request, saved, units)
     if file_sha256(document) != saved["document_sha256"]:

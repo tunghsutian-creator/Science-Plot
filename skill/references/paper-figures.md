@@ -256,6 +256,14 @@ selected PDF. After uncertain approval, inspect the original review instead
 of requesting a new one. Use `transfer-cancel` and the exact review ID for an
 unpublished review; neither action modifies a donor.
 
+An already converted native VSZ can be selected as an exact editable figure
+in a version 1 transfer. Use the chosen .sciplot donor and its observed saved
+figure token; similar filenames or display names do not identify the same
+measurement. The review lists each whole unchanged native VSZ and its separate
+derived XY coordinate table, with units. Those coordinates come from the saved
+plot, not original instrument records. Approve the same receipt once, then
+continue using the receiving project after the donor and original are offline.
+
 ### Continue from an explicitly identified later donor result
 
 Do not use a fresh copy to overwrite a manuscript figure. Use the same
