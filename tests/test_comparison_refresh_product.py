@@ -323,14 +323,18 @@ def _raw_only_legacy(root,call,wire,p,pid,old_pins,tokens,comparisons,b,fixed):
     assert applied["status"]=="saved" and _signature(clone)!=untouched
     unchanged=_signature(clone)
     late=call("legacy-late-pdf","task","paper","approve",stage,"--review-id",packet["review_id"],success=False)
-    assert late["status"]=="failed" and not out.exists() and _signature(clone)==unchanged
+    pending_code="project_file_measured_comparison_pending"
+    assert late["reason_code"]==pending_code and not out.exists() and _signature(clone)==unchanged
+    visible=call("legacy-pending-standalone","plot","open",clone,"--figure",tokens["grouped"]["plot_id"],
+                 "--direct",success=False)
+    assert visible["reason_code"]==pending_code
     next_page=call("legacy-comparator-currentness","compose","archive-inspect",clone,"--page","main")["page_token"]
     for label,item in [
         ("Legacy-current-page",_item("page","Main-PDF","current",next_page,full=False)),
         ("Legacy-current-figure",_item("figure","Figure-PDF","current",tokens["grouped"],full=False)),
     ]:
         refused, _, _=_stage_paper(call,wire,root,clone,pid,label,[item],success=False)
-        assert refused["status"]=="failed"
+        assert refused["reason_code"]==pending_code
     exact=_paper(call,wire,root,clone,pid,"Legacy-historical-fact",[
         _item("page","Exact-Historical-Main","exact",old_pins["main"]),
         _item("figure","Exact-Historical-Grouped","exact",tokens["grouped"])])
