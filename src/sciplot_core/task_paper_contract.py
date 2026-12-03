@@ -24,7 +24,39 @@ def paper_request_schema() -> dict[str, Any]:
     return {"oneOf": [_paper_request_schema(current_group=False), archive_paper_request_schema()]}
 
 
+def _archive_formats(eligible: tuple[str, ...]) -> dict[str, Any]:
+    return {"type": "array", "minItems": 1, "uniqueItems": True, "items": {"enum": list(eligible)},
+            "if": {"contains": {"const": "source_data"}}, "then": {"contains": {"const": "pdf"}}}
+
+
+def review_paper_request_schema() -> dict[str, Any]:
+    text = {"type": "string", "minLength": 1}
+    common = {"label": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"},
+              "policy": {"enum": ["current", "exact"]}}
+    formats = _archive_formats(("pdf", "tiff_300", "source_data"))
+    page_token = object_schema({
+        "project_id": IDENTIFIER, "generation": text, "page_id": IDENTIFIER,
+        "revision": {"type": "integer", "minimum": 0},
+        "member_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    }, ["project_id", "generation", "page_id", "revision", "member_sha256"])
+    figure = object_schema({**common, "kind": {"const": "figure"}, "plot_id": IDENTIFIER,
+        "expected_revision": project_file_revision_schema(), "formats": formats},
+        [*common, "kind", "plot_id", "expected_revision", "formats"])
+    page = object_schema({**common, "kind": {"const": "page"}, "expected_page": page_token, "formats": formats},
+        [*common, "kind", "expected_page", "formats"])
+    return object_schema({
+        "version": {"type": "integer", "const": 1}, "mode": {"const": "review"},
+        "title": {"type": "string", "minLength": 1, "maxLength": 200},
+        "project_file": text, "expected_project_id": IDENTIFIER, "out": text,
+        "items": {"type": "array", "minItems": 1, "maxItems": 32, "items": {"oneOf": [page, figure]}},
+    }, ["version", "mode", "title", "project_file", "expected_project_id", "out", "items"])
+
+
 def archive_paper_request_schema() -> dict[str, Any]:
+    return {"oneOf": [_legacy_archive_paper_schema(), review_paper_request_schema()]}
+
+
+def _legacy_archive_paper_schema() -> dict[str, Any]:
     label = {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"}
     path = {"type": "string", "minLength": 1}
     return object_schema({
@@ -33,10 +65,7 @@ def archive_paper_request_schema() -> dict[str, Any]:
         "project_file": path, "expected_project_id": IDENTIFIER, "out": path,
         "items": {"type": "array", "minItems": 1, "maxItems": 32, "items": object_schema({
             "plot_id": IDENTIFIER, "label": label, "expected_revision": project_file_revision_schema(),
-            "formats": {"type": "array", "minItems": 1, "uniqueItems": True,
-                        "items": {"enum": list(ARCHIVE_PAPER_FORMATS)},
-                        "if": {"contains": {"const": "source_data"}},
-                        "then": {"contains": {"const": "pdf"}}},
+            "formats": _archive_formats(ARCHIVE_PAPER_FORMATS),
         }, ["plot_id", "label", "expected_revision", "formats"])},
     }, ["version", "title", "project_file", "expected_project_id", "out", "items"])
 
@@ -50,17 +79,26 @@ def normalize_archive_paper_request(value: object, *, base_dir: Path | None = No
     if not is_standalone_project(Path(request["project_file"])):
         raise TaskControlError("invalid_paper_request", "Select a standalone .sciplot for archive paper delivery.")
     labels = [item["label"].casefold() for item in request["items"]]
-    plots = [item["plot_id"] for item in request["items"]]
     if len(labels) != len(set(labels)):
         raise TaskControlError("duplicate_paper_label", "Paper labels must be unique, including case.")
-    if len(plots) != len(set(plots)):
-        raise TaskControlError("duplicate_paper_figure", "Select each exact saved figure once.")
-    try:
-        tokens = [RevisionToken.from_payload(item["expected_revision"]) for item in request["items"]]
-    except ValueError as exc:
-        raise TaskControlError("invalid_paper_request", str(exc)) from exc
-    if any(token.plot_id != plot for token, plot in zip(tokens, plots, strict=True)):
-        raise TaskControlError("paper_selection_changed", "Use each selected plot's own exact revision token.")
+    seen = set()
+    for item in request["items"]:
+        if item.get("kind") == "page":
+            token = item["expected_page"]
+            if token["project_id"] != request["expected_project_id"]:
+                raise TaskControlError("paper_selection_changed", "Use a saved page in the selected project.")
+            identity = "page", token["page_id"], token["revision"], token["member_sha256"]
+        else:
+            try:
+                token = RevisionToken.from_payload(item["expected_revision"])
+            except ValueError as exc:
+                raise TaskControlError("invalid_paper_request", str(exc)) from exc
+            if token.plot_id != item["plot_id"]:
+                raise TaskControlError("paper_selection_changed", "Use each selected plot's own exact revision token.")
+            identity = ("figure", token) if request.get("mode") == "review" else ("figure", item["plot_id"])
+        if identity in seen:
+            raise TaskControlError("duplicate_paper_figure", "Select each exact figure or page revision once.")
+        seen.add(identity)
     return request
 
 
