@@ -26,3 +26,14 @@ def test_native_review_switches_existing_pair_to_new_after_only():
     dlg.choices.setCurrentIndex(0)
     assert dlg.before.pixmap().toImage() == old.toImage() and not dlg.before.text()
     dlg.close()
+
+
+def test_daily_advertises_the_canonical_checkpoint_operations_without_requiring_them_for_replay():
+    from sciplot_core.mcp_server.schemas import tool_definitions
+    from sciplot_core.project_lifecycle.project_file_checkpoint_inputs import checkpoint_schema
+
+    tool, = [tool for tool in tool_definitions("daily")
+             if tool.name == "sciplot_project_file_replace_series_source"]
+    request = tool.input_schema["properties"]["request"]
+    assert request["required"] == ["mode"]
+    assert request["properties"]["operations"] == checkpoint_schema()["properties"]["operations"]
