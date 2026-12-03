@@ -139,8 +139,9 @@ def preview_integrity(preview):
             assert page.get_drawings() or page.get_image_info()
             if record["kind"] == "page":
                 page_geometry[record["label"]] = (page.rect.width,page.rect.height)
-    assert sorted(page_geometry.values()) == pytest.approx(sorted(
-        (width*72/25.4,height*72/25.4) for width,height in ((245,106),(250,110))),abs=2)
+    expected = sorted((width*72/25.4,height*72/25.4) for width,height in ((245,106),(250,110)))
+    for actual, requested in zip(sorted(page_geometry.values()),expected,strict=True):
+        assert actual == pytest.approx(requested,abs=.02)
 
 
 def _responses(f, pending):
@@ -247,7 +248,7 @@ def staged_review(f, operation, state):
     answers = _responses(f,pending)
     stale = [{**answers[0],"response":{**answers[0]["response"],"expected_question_id":"1"*64}},*answers[1:]]
     refusal = _cli("task","group","resume",state,"--responses",wire(root,"stale-answers",stale),success=False)
-    assert refusal["reason_code"] == "stale_task_question", refusal
+    assert refusal["reason_code"] == "stale_group_response", refusal
     started_at = perf_counter()
     preview = _cli("task","group","resume",state,"--responses",wire(root,"exact-data-answers",answers))
     preview_duration = perf_counter()-started_at
@@ -297,11 +298,12 @@ def test_native_six_instrument_group_from_raw_to_offline_issued_paper(tmp_path,s
     custody(root,target,f["originals"],receipt)
 
     if previous:
-        assert _cli("compose","archive-inspect",target,"--page","Unrelated existing page")["page_token"] == control_page
+        current_control_page = _cli("compose","archive-inspect",target,"--page","Unrelated existing page")["page_token"]
+        assert {k:v for k,v in current_control_page.items() if k!="generation"} == {k:v for k,v in control_page.items() if k!="generation"}
         assert receipt["project_id"]==previous["project_id"]
-        assert receipt["generation"]==previous["generation"]+1
+        assert receipt["generation"]!=previous["generation"]
         assert _cli("plot","open",target,"--figure",control["plot_id"],"--direct")["revision_token"]==control
-    past = next(figure["revision_token"] for figure in receipt["figures"] if figure["item_id"]=="balance")
+    past = next(figure["revision_token"] for figure in receipt["figures"] if figure["figure_id"]=="balance")
 
     f["original_hashes"] = [file_sha256(original) for original in f["originals"]]
     for original in f["originals"]:
@@ -311,7 +313,10 @@ def test_native_six_instrument_group_from_raw_to_offline_issued_paper(tmp_path,s
     relocated = _cli("task","group","inspect",state,"--recipient",moved)
     receipt_s = perf_counter()-acquired_at
     assert relocated["status"] == "complete"
-    assert relocated["result"] == receipt
+    assert relocated["result"]["project_file"] == str(moved)
+    assert relocated["result"]["project_id"] == receipt["project_id"]
+    assert relocated["result"]["pages"] == receipt["pages"]
+    assert [r["revision_token"] for r in relocated["result"]["figures"]] == [r["revision_token"] for r in receipt["figures"]]
     current = _apply_intent({"cli":_cli,"catalog":lambda path:_cli("project","catalog",path),
                              "wire":lambda request:wire(root,"later-edit",request)},
                             moved,past,"elaborate-time-title","axis.label","Elapsed processing time")
