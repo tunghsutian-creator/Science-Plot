@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -56,6 +57,7 @@ def prepare_release(app: Path, out: Path, *, public: bool = False) -> dict:
         report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
 
     save()
+    pending_archive = out / ".unpublished-archive"
     try:
         original = bundle_snapshot(app)
         staged = out / "application" / app.name
@@ -64,40 +66,49 @@ def prepare_release(app: Path, out: Path, *, public: bool = False) -> dict:
         subprocess.run(["/usr/bin/ditto", str(app), str(staged)], check=True, capture_output=True, timeout=300)
         if bundle_snapshot(staged) != original or bundle_snapshot(app) != original:
             raise RuntimeError("Staged application does not match the source bundle")
-        signing = assess_distribution(staged, out / "signing")
+        identity = content_digest(original)
+        archive = out / f"SciPlot-{report['channel']}-{identity[:12]}.zip"
+        # Hold the ZIP privately until the exact extracted payload has passed
+        # the one full candidate check, including the official first figure.
+        subprocess.run([
+            "/usr/bin/ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", str(staged), str(pending_archive),
+        ], check=True, capture_output=True, timeout=300)
+        extracted = out / "archive-check"
+        subprocess.run(["/usr/bin/ditto", "-x", "-k", str(pending_archive), str(extracted)],
+                       check=True, capture_output=True, timeout=300)
+        extracted_app = extracted / app.name
+        signing = assess_distribution(extracted_app, out / "signing")
         report["distribution_assessment"] = signing
         save()
         if public and not signing["passed"]:
             raise ValueError("Public distribution requires Developer ID, a stapled notarization ticket and Gatekeeper acceptance; see signing logs")
-        verification = verify_app(staged, out / "verification", smoke=True, candidate=True)
-        if verification["status"] != "passed" or verification["bundle_sha256"] != content_digest(original):
-            raise RuntimeError("Release verification does not identify the staged application")
+        verification = verify_app(extracted_app, out / "verification", smoke=True, candidate=True,
+                                  expected_bundle_sha256=identity)
+        if verification["status"] != "passed" or verification["bundle_sha256"] != identity:
+            raise RuntimeError("Release verification does not identify the archive's extracted application")
+        if bundle_snapshot(staged) != original:
+            raise RuntimeError("Staged application changed while preparing the archive")
         report["verification_sha256"] = file_hash(out / "verification/verification.json")
-        manifest_path = staged / "Contents/Resources/build-manifest.json"
+        report["verified_payload"] = "extracted_archive_application"
+        manifest_path = extracted_app / "Contents/Resources/build-manifest.json"
         manifest = json.loads(manifest_path.read_text())
         report["build_manifest_sha256"] = file_hash(manifest_path)
-        report["bundle_sha256"] = content_digest(original)
+        report["bundle_sha256"] = identity
         report["app_version"] = manifest.get("app_version")
         report["architecture"] = manifest.get("architecture")
-        # Names use the verified content identity, never uncontrolled manifest strings.
-        archive = out / f"SciPlot-{report['channel']}-{report['bundle_sha256'][:12]}.zip"
-        subprocess.run([
-            "/usr/bin/ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", str(staged), str(archive),
-        ], check=True, capture_output=True, timeout=300)
-        extracted = out / "archive-check"
-        subprocess.run(["/usr/bin/ditto", "-x", "-k", str(archive), str(extracted)], check=True, capture_output=True, timeout=300)
-        if bundle_snapshot(extracted / app.name) != original or bundle_snapshot(staged) != original:
-            raise RuntimeError("Archived application differs from the verified bundle")
-        report["archive"] = {"name": archive.name, "sha256": file_hash(archive), "bytes": archive.stat().st_size}
+        report["archive"] = {"name": archive.name, "sha256": file_hash(pending_archive), "bytes": pending_archive.stat().st_size}
         (out / "SHA256SUMS").write_text(f"{report['archive']['sha256']}  {archive.name}\n")
-        guide = staged / "Contents/Resources/app/docs/PUBLIC_BETA.md"
+        guide = extracted_app / "Contents/Resources/app/docs/PUBLIC_BETA.md"
         shutil.copy2(guide, out / "START_HERE.md")
         shutil.rmtree(extracted)
+        # Publish without replacing even an unexpectedly occupied final name.
+        os.link(pending_archive, archive)
         report.update(status="passed", public_distribution_ready=public and signing["passed"])
     except Exception as error:
         report.update(status="failed", error=f"{type(error).__name__}: {error}")
         raise
     finally:
+        pending_archive.unlink(missing_ok=True)
         save()
     return report
 

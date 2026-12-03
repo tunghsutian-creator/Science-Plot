@@ -15,7 +15,7 @@ from packaging.version import Version
 
 from distribution.macos.entrypoints import compile_finder_launcher, write_entrypoints
 from distribution.macos.macho import Relocator, audit_runtime
-from distribution.macos.identity import content_digest, file_hash, source_snapshot
+from distribution.macos.identity import content_digest, file_hash, packaged_entrypoint_hashes, source_snapshot
 from distribution.macos.verification import verify_app
 from distribution.macos.runtime_files import CHECKOUT_ONLY_SOURCE, QT_MODULES, copy_runtime
 
@@ -78,7 +78,8 @@ def build_app(repo: Path, output: Path) -> Path:
     binaries = Relocator(resources, roots).run()
     manifest = {
         "kind": "sciplot_macos_distribution",
-        "version": 2,
+        "version": 3,
+        "entrypoint_file_hashes": packaged_entrypoint_hashes(output),
         "app_version": project["version"],
         "source_snapshot_sha256": content_digest(before),
         "python": sys.version,

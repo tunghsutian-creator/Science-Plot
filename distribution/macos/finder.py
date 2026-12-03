@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -264,4 +265,13 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--verify-bundled-entrypoint"]:
+        import PyQt6.QtCore
+
+        # The compiled launcher reached the real packaged Finder module and
+        # imported the actual Qt runtime. Do not create a window or register UI.
+        print(json.dumps({"kind": "sciplot_bundled_finder_entrypoint", "finder": str(Path(__file__).resolve()),
+                          "python": str(Path(sys.executable).resolve()),
+                          "qt_core": str(Path(PyQt6.QtCore.__file__).resolve())}))
+        raise SystemExit(0)
     raise SystemExit(main())

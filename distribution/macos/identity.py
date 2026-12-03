@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import plistlib
 from pathlib import Path
 
 
@@ -51,3 +52,39 @@ def bundle_snapshot(app: Path) -> dict[str, dict]:
     if not records:
         raise ValueError("Application bundle is empty")
     return records
+
+
+_ENTRYPOINTS = (
+    "Contents/Info.plist",
+    "Contents/MacOS/SciPlotLauncher",
+    "Contents/MacOS/sciplot",
+    "Contents/Resources/distribution-source/finder.py",
+    "Contents/Resources/welcome.py",
+    "Contents/Resources/app/skill/scripts/sciplot",
+)
+_EXECUTABLE_ENTRYPOINTS = frozenset((_ENTRYPOINTS[1], _ENTRYPOINTS[2], _ENTRYPOINTS[5]))
+
+
+def packaged_entrypoint_hashes(app: Path) -> dict[str, str]:
+    """Validate and describe the small concrete desktop/CLI entry closure."""
+    root = app.resolve(strict=True)
+    hashes = {}
+    for relative in _ENTRYPOINTS:
+        path = root / relative
+        if path.resolve() != path or not path.is_file():
+            raise ValueError(f"Missing or unconfined packaged entrypoint: {relative}")
+        if relative in _EXECUTABLE_ENTRYPOINTS and not path.stat().st_mode & 0o111:
+            raise ValueError(f"Packaged entrypoint is not executable: {relative}")
+        hashes[relative] = file_hash(path)
+    with (root / _ENTRYPOINTS[0]).open("rb") as stream:
+        info = plistlib.load(stream)
+    doc_id = "local.sciplot.desktop.project"
+    document = any(entry.get("CFBundleTypeRole") == "Editor" and doc_id in entry.get("LSItemContentTypes", ())
+                   for entry in info.get("CFBundleDocumentTypes", ()))
+    extension = any(entry.get("UTTypeIdentifier") == doc_id
+                    and "sciplot" in entry.get("UTTypeTagSpecification", {}).get("public.filename-extension", ())
+                    for entry in info.get("UTExportedTypeDeclarations", ()))
+    if (info.get("CFBundleExecutable") != "SciPlotLauncher" or info.get("CFBundlePackageType") != "APPL"
+            or not document or not extension):
+        raise ValueError("Packaged Info.plist does not identify the native launcher and editable .sciplot documents")
+    return hashes

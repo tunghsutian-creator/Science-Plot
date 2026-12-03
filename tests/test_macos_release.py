@@ -13,7 +13,8 @@ from urllib.parse import unquote
 import pytest
 
 from distribution.macos import release, verification, welcome
-from distribution.macos.identity import bundle_snapshot, content_digest, file_hash, source_snapshot
+from distribution.macos.entrypoints import write_entrypoints
+from distribution.macos.identity import bundle_snapshot, content_digest, file_hash, packaged_entrypoint_hashes, source_snapshot
 from distribution.macos.mcp_probe import read_connection, verify_mcp
 
 
@@ -23,18 +24,28 @@ def _app(root: Path) -> Path:
     source = resources / "app/src/sciplot_core/__init__.py"
     source.parent.mkdir(parents=True)
     source.write_text("# original application\n")
+    write_entrypoints(app, "3.14")
+    desktop = app / "Contents/MacOS/SciPlotLauncher"
+    desktop.touch(mode=0o700)
+    for relative in ("distribution-source/finder.py", "welcome.py", "runtime/bin/python3",
+                     "runtime/lib/python3.14/site-packages/PyQt6/QtCore.test.so"):
+        path = resources / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
     (resources / "build-manifest.json").write_text(json.dumps({
-        "source_file_hashes": {"src/sciplot_core/__init__.py": file_hash(source)},
-        "app_version": "0.1.0",
+        "version": 3, "source_file_hashes": {"src/sciplot_core/__init__.py": file_hash(source)},
+        "entrypoint_file_hashes": packaged_entrypoint_hashes(app), "app_version": "0.1.0",
     }))
-    command = app / "Contents/MacOS/sciplot"
-    command.parent.mkdir()
-    command.touch(mode=0o700)
     return app
 
 
 def _ok(command, **kwargs):
-    if command[1:] == ["doctor", "--json"]:
+    if command[1:] == ["--verify-bundled-entrypoint"]:
+        resources = Path(command[0]).parents[1] / "Resources"
+        payload = {"kind": "sciplot_bundled_finder_entrypoint", "finder": str(resources / "distribution-source/finder.py"),
+                   "python": str(resources / "runtime/bin/python3"),
+                   "qt_core": str(resources / "runtime/lib/python3.14/site-packages/PyQt6/QtCore.test.so")}
+    elif command[1:] == ["doctor", "--json"]:
         payload = {"status": "ready"}
     elif command[1] == "--welcome":
         assert command[2] == "--out" and command[4:] == ["--no-open"]
@@ -111,6 +122,8 @@ def test_verification_keeps_failed_check_and_durable_report(tmp_path, monkeypatc
     _mock_runtime(monkeypatch)
 
     def fail(command, **kwargs):
+        if command[1:] == ["--verify-bundled-entrypoint"]:
+            return _ok(command, **kwargs)
         if failure == "timeout":
             raise subprocess.TimeoutExpired(command, 900, output=b"last successful phase", stderr=b"actual error")
         return subprocess.CompletedProcess(command, 1 if failure == "exit" else 0,
@@ -188,8 +201,13 @@ def test_public_release_cannot_package_unsigned_app_or_overwrite_output(tmp_path
     original = bundle_snapshot(app)
 
     def copy(command, **kwargs):
-        assert command[0] == "/usr/bin/ditto" and len(command) == 3
-        shutil.copytree(command[1], command[2], symlinks=True)
+        assert command[0] == "/usr/bin/ditto"
+        if command[1:3] == ["-c", "-k"]:
+            Path(command[-1]).write_bytes(b"unpublished archive content")
+        elif command[1:3] == ["-x", "-k"]:
+            shutil.copytree(app, Path(command[-1]) / app.name, symlinks=True)
+        else:
+            shutil.copytree(command[1], command[2], symlinks=True)
         return subprocess.CompletedProcess(command, 0, "", "")
 
     monkeypatch.setattr(release.subprocess, "run", copy)
@@ -230,8 +248,15 @@ def test_release_removes_only_verified_archive_extraction(tmp_path, monkeypatch)
             shutil.copytree(command[1], command[2], symlinks=True)
         return subprocess.CompletedProcess(command, 0)
 
-    def verify(staged, evidence, *, smoke, candidate):
-        assert smoke and candidate and bundle_snapshot(staged) == original
+    verified = []
+
+    def verify(extracted, evidence, *, smoke, candidate, expected_bundle_sha256):
+        assert smoke and candidate and extracted.parent.name == "archive-check"
+        actual = content_digest(bundle_snapshot(extracted))
+        if actual != expected_bundle_sha256:
+            raise ValueError("Archived application differs from the verified release input")
+        assert actual == content_digest(original)
+        verified.append(extracted)
         evidence.mkdir()
         (evidence / "verification.json").write_text('{"status":"passed"}')
         return {"status": "passed", "bundle_sha256": content_digest(original)}
@@ -242,7 +267,8 @@ def test_release_removes_only_verified_archive_extraction(tmp_path, monkeypatch)
 
     out = tmp_path / "candidate"
     report = release.prepare_release(app, out)
-    assert report["status"] == "passed"
+    assert report["status"] == "passed" and report["verified_payload"] == "extracted_archive_application"
+    assert len(verified) == 1
     assert report["archive"]["sha256"] == file_hash(out / report["archive"]["name"])
     assert (out / "SHA256SUMS").is_file() and (out / "START_HERE.md").read_bytes() == guide.read_bytes()
     assert not (out / "archive-check").exists()
@@ -250,8 +276,9 @@ def test_release_removes_only_verified_archive_extraction(tmp_path, monkeypatch)
 
     damage = True
     failed = tmp_path / "failed"
-    with pytest.raises(RuntimeError, match="Archived application differs"):
+    with pytest.raises(ValueError, match="Archived application differs"):
         release.prepare_release(app, failed)
+    assert not list(failed.glob("*.zip")) and len(verified) == 1
     assert (failed / "archive-check" / app.name).is_dir()
     assert json.loads((failed / "release.json").read_text())["status"] == "failed"
     assert bundle_snapshot(app) == original
@@ -466,3 +493,32 @@ def test_synthetic_first_figure_runs_through_daily_stdio(tmp_path):
                        for axis in ("x", "y")} for layer in layers]
     assert arrays == [{"x": [0, 10, 20, 30, 40], "y": [100, 98, 95, 91, 90]},
                       {"x": [0, 10, 20, 30, 40], "y": [100, 97, 92, 86, 82]}]
+
+
+def test_missing_finder_module_is_rejected_before_any_bundled_probe(tmp_path, monkeypatch):
+    app = _app(tmp_path)
+    (app / "Contents/Resources/distribution-source/finder.py").unlink()
+    monkeypatch.setattr(verification.subprocess, "run", lambda *a, **k: pytest.fail("must not execute incomplete package"))
+    with pytest.raises(ValueError, match="Missing or unconfined packaged entrypoint: .*finder.py"):
+        verification.verify_app(app, tmp_path / "failed")
+    recorded = json.loads((tmp_path / "failed/verification.json").read_text())
+    assert recorded["status"] == "failed" and recorded["checks"] == []
+
+
+def test_finder_probe_must_use_own_bundle_even_when_process_exits_zero(tmp_path, monkeypatch):
+    app = _app(tmp_path)
+    _mock_runtime(monkeypatch)
+
+    def wrong(command, **kwargs):
+        assert command[1:] == ["--verify-bundled-entrypoint"]
+        result = _ok(command, **kwargs)
+        data = json.loads(result.stdout)
+        data["finder"] = "/other-installed-bundle/finder.py"
+        return subprocess.CompletedProcess(command, 0, json.dumps(data), "")
+
+    monkeypatch.setattr(verification.subprocess, "run", wrong)
+    evidence = tmp_path / "failed"
+    with pytest.raises(ValueError, match="own Python and Finder"):
+        verification.verify_app(app, evidence, candidate=True)
+    assert json.loads((evidence / "verification.json").read_text())["status"] == "failed"
+    assert "other-installed-bundle" in (evidence / "finder_launch.stdout.json").read_text()
