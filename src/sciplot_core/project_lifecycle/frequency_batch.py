@@ -271,7 +271,7 @@ def run_frequency_batch(path: Path, request: dict[str, Any], *,
             "plot_id": doc["plot_id"],
             "curves": change,
             "unchanged_layers": sorted(set(old_curves) - set(matched)),
-            "referencing_pages": affected_pages(session, doc["plot_id"]),
+            "referencing_pages": affected_pages(session, doc["plot_id"]) if attached is None else [],
             "pages_modified": [],
         }
         if attached is not None:

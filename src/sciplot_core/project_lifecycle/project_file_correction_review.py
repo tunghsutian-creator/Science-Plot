@@ -285,6 +285,24 @@ def stage_correction_review(session: ProjectFileSession, request: dict[str, Any]
             new = {token["plot_id"]: archive_figure_binding(session.project_id, token) for token in prepared["modified"]}
             impact = common["page_impact"] = source_change_page_impact(session, old, new, include_unaffected=True)
             by_panel = {(item["page_id"], item["panel_id"]): item for item in impact}
+            if checkpoint is not None:
+                # Read held pages once for all corrected/retested heads. Their
+                # consumers keep the respective existing wire shapes.
+                bindings = {(row["page_id"], row["panel_id"]): row for row in common["page_bindings"]}
+                references = {}
+                for row in impact:
+                    if row["status"] == "unaffected":
+                        continue
+                    key = row["page_id"], row["panel_id"]
+                    bindings[key] = {**row, "impact": "changed"}
+                    figure = row["binding"]["plot_id"]
+                    pages = references.setdefault(figure, {})
+                    pages.setdefault(row["page_id"], {"page_id": row["page_id"], "name": row["page_name"],
+                                                        "panels": []})["panels"].append(row["panel_id"])
+                common["page_bindings"] = list(bindings.values())
+                for item in common["uses"]:
+                    if item.get("action") == "scoped_retest":
+                        item["impact"]["referencing_pages"] = list(references.get(item["plot_id"], {}).values())
             rebound = {}
             for row in request.get("page_rebinds", []):
                 old_page = row["expected_page"]

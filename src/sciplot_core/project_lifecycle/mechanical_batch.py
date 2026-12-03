@@ -196,7 +196,7 @@ def run_mechanical_batch(path: Path, wire: dict[str, Any], *,
                     mark["style"]=deepcopy(old_mark["style"])
             align_replicate_legend(fresh["views"][0]["layers"], now["groups"], binding.get("category_aliases", {}))
         validate_figure_spec(candidate["template_definition"]["figure_spec"])
-        pages=affected_pages(session,document["plot_id"])
+        pages=affected_pages(session,document["plot_id"]) if attached is None and correction else []
         impact={"selected_plot":document["plot_id"],"changed_groups":changed,"role_columns":roles,
                 "physical_selection": {**witness, "rule_id": RULE, "figure_id": document["plot_id"]},
                 "referencing_pages":pages if correction else [],"other_figures_modified":False,"saved_pages_modified":False,
