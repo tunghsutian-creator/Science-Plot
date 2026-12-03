@@ -5,7 +5,7 @@ from typing import Any, NoReturn
 
 from sciplot_core.plot_document.errors import DocumentError
 from sciplot_core.plot_document.schema import closed
-from sciplot_core.task_semantic_coordinates import block_columns, unit_path
+from sciplot_core.task_semantic_coordinates import block_columns, coordinate_columns, unit_path
 from sciplot_core.task_errors import TaskControlError
 
 
@@ -55,6 +55,9 @@ def bound_views(sources: list[dict[str, Any]], intent: dict[str, Any]) -> list[t
                     x, y = binding["x_column_id"], binding["y_column_id"]
                     if x == y:
                         reject("Bind distinct original X and Y columns.")
+                    stripe = candidate.get("shared_response_stripe")
+                    if stripe is not None and y in stripe["labels"] and quantity != stripe["response_quantity"]:
+                        reject("The selected response header witnesses a different scientific quantity.")
                     if column_counts[x] != 1 or column_counts[y] != 1:
                         reject("Each qualified curve binding must name one existing original column within its original block.")
                     coordinates = {"x": {**intent["x"], "column_id": x},
@@ -68,6 +71,30 @@ def bound_views(sources: list[dict[str, Any]], intent: dict[str, Any]) -> list[t
     if len(consumed) != len(bindings):
         reject("Curve bindings must name only selected original source/table/block references.")
     return views
+
+
+def observed_shared_views(source: dict[str, Any], candidate: dict[str, Any],
+                           intent: dict[str, Any]) -> list[tuple[dict[str, Any], dict[str, Any]]] | None:
+    stripe = candidate.get("shared_response_stripe")
+    if (stripe is None or intent.get("rule_id", "ordinary_xy") != "ordinary_xy"
+            or intent["y"]["quantity"] != stripe["response_quantity"]
+            or any(field in intent for field in ("stages", "secondary_y")) or "quantity_members" in intent["y"]):
+        return None
+    block, = candidate["blocks"]
+    cols = block["columns"]
+    x = coordinate_columns(cols, block, intent["x"], "x")
+    y = coordinate_columns(cols, block, intent["y"], "y")
+    if len(x) != 1 or x[0]["column_id"] != stripe["x_column_id"] or {
+            item["column_id"] for item in y} != stripe["labels"].keys():
+        return None
+    # Pass observed complete pairs to the same existing qualified binding
+    # validator as explicit choices. No transformed numeric cells are supplied.
+    axes = {role: {key: val for key, val in intent[role].items() if key not in {"header", "headers", "column_id"}}
+            for role in ("x", "y")}
+    bindings = [{"source_id": source["source_id"], "table_id": candidate["candidate_id"], "block_id": block["block_id"],
+                 "x_column_id": stripe["x_column_id"], "y_column_id": column["column_id"],
+                 "y_quantity": intent["y"]["quantity"]} for column in y]
+    return bound_views([{**source, "candidates": [candidate]}], {**intent, **axes, "curve_bindings": bindings})
 
 
 def coalesce_curve_sources(sources: list[dict[str, Any]], transforms: list[dict[str, Any]],

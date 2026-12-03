@@ -8,7 +8,7 @@ from sciplot_core.plot_grammar.domain_values import CURRENT_VIEW_V1, CURRENT_VIE
 from sciplot_core.plot_transforms import builtin_executor, execute_node
 from sciplot_core.task_semantic_axes import axis_spec
 from sciplot_core.task_semantic_coordinates import resolved_binding, unit_path
-from sciplot_core.task_semantic_curve_bindings import _error, _select_column, _source_metadata
+from sciplot_core.task_semantic_curve_bindings import _error, _select_column, _source_metadata, observed_shared_views
 from sciplot_core.task_semantic_stages import stage_execution_error, validate_stage_domains
 from sciplot_core.plot_document.errors import DocumentError
 from sciplot_core.source_tables.read_session import with_table_reads
@@ -32,6 +32,9 @@ def _source_views(sources: list[dict[str, Any]], choices: dict[str, Any], intent
     views = []
     for source in sources:
         candidate = _source_candidate(source, choices)
+        if shared := observed_shared_views(source, candidate, intent):
+            views.extend(shared)
+            continue
         instrument = candidate.get("format") in {"instrument_intervals", "rheology_frequency_intervals"}
         concatenate = (intent["x"]["quantity"] == "time"
                        and intent.get("stages", {}).get("mode", choices.get("stage_mode")) == "concatenate")
@@ -150,7 +153,13 @@ def build_request(state: dict[str, Any], *, read_path: Path | None = None) -> di
                                 "executor": builtin_executor("select"), "determinism": "deterministic"}
                 raw_document = {"scientific": {"data_sources": [binding], "mappings": {}, "transforms": [first_select]}}
                 datasets.update(load_sources(raw_document, plan["resolved_rule_id"], column_facts=facts, read_path=read_path))
-                raw_samples.update(facts[stage_source][name]["sample"] for name in columns if facts[stage_source][name]["sample"])
+                if stripe := candidate.get("shared_response_stripe"):
+                    sample = facts[stage_source][selected["y"]["column_id"]]["sample"]
+                    if sample != stripe["labels"].get(selected["y"]["column_id"]):
+                        _error("semantic_resolved_binding_changed", "The original response sample does not match the selected physical stripe.")
+                    raw_samples.add(sample)
+                else:
+                    raw_samples.update(facts[stage_source][name]["sample"] for name in columns if facts[stage_source][name]["sample"])
                 data_sources.append(binding)
                 stage_sources[stage["stage_id"]] = stage_source
                 current = transform("select", [stage_source], {"columns": columns})
@@ -216,7 +225,8 @@ def build_request(state: dict[str, Any], *, read_path: Path | None = None) -> di
                         "sample": literal.get("sample") or next(iter(raw_samples), Path(source["path"]).stem),
                         **({"label": condition.get("label", literal.get("label"))} if condition.get("label") or literal.get("label") else {}), "stages": recorded_stages,
                         "quantities": {role: curve_intent[role]["quantity"] for role in ("x", "y")}})
-    if "curve_bindings" in intent and "quantity_members" not in intent["y"]:
+    has_shared_stripe = any(candidate.get("shared_response_stripe") for source in plan["sources"] for candidate in source["candidates"])
+    if ("curve_bindings" in intent or has_shared_stripe) and "quantity_members" not in intent["y"]:
         from sciplot_core.task_semantic_curve_bindings import coalesce_curve_sources
 
         data_sources = coalesce_curve_sources(data_sources, transforms, records)

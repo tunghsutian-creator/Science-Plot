@@ -178,7 +178,13 @@ def load_sources(document: dict[str, Any], rule_id: str, *,
         if file_sha256(path) != source["sha256"]:
             raise EngineError("managed_source_changed", "The source changed during original-table reading.")
         identifier = source["source_id"]
-        samples[identifier] = {f"column:{column['index']}": {column["sample"]} if column["sample"] else set()
+        shared_axis = None
+        if rule_id == "ordinary_xy" and "sample_row" in selection:
+            from sciplot_core.source_inspection.header_matching import verified_shared_response_axis
+
+            shared_axis = verified_shared_response_axis(frame, selection)
+        samples[identifier] = {f"column:{column['index']}": {column["sample"]}
+                               if column["sample"] and f"column:{column['index']}" != shared_axis else set()
                                for column in selected["columns"]}
         datasets[identifier] = {"id": identifier, "columns": columns, "provenance": {"sources": [{
             "source_id": identifier, "sha256": source["sha256"], "table_selection": selection,

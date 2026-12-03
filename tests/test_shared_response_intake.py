@@ -1,0 +1,131 @@
+"""Exact ordinary XY shared-axis labels through the existing native owner."""
+import csv
+import json
+from pathlib import Path
+
+import pytest
+
+from sciplot_core.foundation.file_hashing import file_sha256
+from sciplot_core.source_inspection.semantic_evidence import inspect_semantic_tables
+
+
+def _original(path, count, *, gap=False, alternative=None):
+    labels = ["E4", *(f"C{i:02d}" for i in range(1, count))]
+    values = [[20 + 10 * i, *(round(19.41 + (i - 2) * .51 + j * .23, 4) for j in range(count))]
+              for i in range(6)]
+    if gap:
+        values[2][-1] = None
+    if alternative == "interior text":
+        values[2][-1] = "Calibration"
+    if alternative == "second x":
+        # Two distinct literal measured Xs and a usable single response, no
+        # artificial text or unsupported unit to explain a refusal.
+        rows = [["Temperature", "Temperature", "Crystallinity"], ["C", "C", "%"],
+                *[[row[0], row[0] + 10, row[1]] for row in values]]
+    else:
+        units = ["C", *["%"] * count]
+        if alternative == "unit conflict":
+            units[-1] = "MPa"
+        stripe = ["Run", *labels]
+        if alternative == "repeated note":
+            stripe = ["Calibration", *["Standards"] * count]
+        rows = [["Temperature", *[f"Crystallinity {label}" for label in labels]], units, stripe, *values]
+    if path.suffix == ".xlsx":
+        from openpyxl import Workbook
+
+        book = Workbook()
+        sheet = book.active
+        sheet.title = "Measured"
+        for row in rows:
+            sheet.append(row)
+        unrelated = book.create_sheet("Reference")
+        for row in (["Time", "Temperature"], ["s", "C"], [0, 7], [1, 9]):
+            unrelated.append(row)
+        book.save(path)
+        book.close()
+    else:
+        with path.open("w", newline="") as target:
+            csv.writer(target).writerows(rows)
+    return labels, values
+
+
+@pytest.mark.parametrize("extension,count,gap", [("csv", 2, True), ("xlsx", 8, False)])
+def test_shared_response_intake_one_offline_archive_and_exact_selected_rows(tmp_path, capfd, extension, count, gap):
+    from sciplot_core.cli import main
+
+    def run(*args, expected=0):
+        status = main([*map(str, args), "--json"])
+        captured = capfd.readouterr()
+        assert status == expected, captured.out + captured.err
+        return json.loads(captured.out)
+
+    from sciplot_core.project_lifecycle.project_file_summary import project_file_figure
+
+    raw = tmp_path / f"instrument.{extension}"
+    labels, values = _original(raw, count, gap=gap)
+    original_sha = file_sha256(raw)
+    path = tmp_path / "current.sciplot"
+    options = ["--source-block", "source:0/table:0/block:0"] if extension == "xlsx" else []
+    created = run("task", "create", raw, "--rule", "ordinary_xy", "--x", "temperature", "--x-unit", "°C",
+                  "--y", "crystallinity", "--y-unit", "%", *options, "--project-file", path,
+                  "--task-dir", tmp_path / "intake")["result"]
+    assert created["status"] == "saved" and file_sha256(raw) == original_sha
+    with project_file_figure(path, created["plot_id"], logical=True) as (_, _, envelope):
+        document = envelope["document"] if "document" in envelope else envelope
+        science = document["scientific"]
+        assert len(science["data_sources"]) == 1
+        assert {mapping["sample"] for mapping in science["mappings"].values()} == set(labels)
+        assert "Run" not in {mapping["sample"] for mapping in science["mappings"].values()}
+    moved = path.rename(tmp_path / "moved.sciplot")
+    raw.unlink()
+    frozen = file_sha256(moved)
+    token = tmp_path / "expected.json"
+    token.write_text(json.dumps(created["revision_token"]))
+    export = run("plot", "export", moved, "--direct", "--plot-id", created["plot_id"], "--project-id",
+                 created["project_id"], "--revision", created["revision"], "--revision-token", token,
+                 "--source-data", "--output-dir", tmp_path / "only selected")
+    files = {record["format"]: Path(record["path"]) for record in export["exports"]}
+    with open(files["source_data"], newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    assert len(rows) == 12 * count
+    assert {r["pdf_sha256"] for r in rows} == {file_sha256(files["pdf"])}
+    assert {r["source_sha256"] for r in rows} == {original_sha}
+    assert {r["sheet"] for r in rows} == {"Measured" if extension == "xlsx" else ""}
+    assert {r["column_0"] for r in rows if r["quantity"] == "x"} == {"0"}
+    assert {r["sample"] for r in rows} == set(labels)
+    for row in rows:
+        index, column = int(row["row_0"]), int(row["column_0"])
+        value = values[index - 3][column]
+        assert row["raw_value"] == "" if value is None else float(row["raw_value"]) == value
+        assert row["raw_value"] == row["mapped_value"]
+    if gap:
+        omitted = [r for r in rows if r["sample"] == labels[-1] and r["row_0"] == "5"]
+        assert len(omitted) == 2 and all(not r["plotted_value"] for r in omitted)
+    assert file_sha256(moved) == frozen and not raw.exists()
+
+
+@pytest.mark.parametrize("alternative,reason", [
+    ("repeated note", None),
+    ("interior text", "managed_source_nonnumeric"),
+    ("unit conflict", "transform_unit_incompatible"),
+    ("second x", "semantic_coordinate_mapping_required"),
+])
+def test_no_false_shared_source_or_archive(tmp_path, capfd, alternative, reason):
+    from sciplot_core.cli import main
+
+    raw = tmp_path / "instrument.csv"
+    _original(raw, 2, alternative=alternative)
+    evidence = inspect_semantic_tables(raw, rule_id="ordinary_xy")["candidates"][0]
+    if alternative in {"repeated note", "second x"}:
+        assert "shared_response_stripe" not in evidence and "sample_row" not in evidence["table_selection"]
+    digest = file_sha256(raw)
+    project = tmp_path / "not-authorized.sciplot"
+    main(["task", "create", str(raw), "--rule", "ordinary_xy", "--x", "temperature", "--y", "crystallinity",
+          "--y-unit", "%", "--project-file", str(project), "--task-dir", str(tmp_path/"task"), "--json"])
+    reply = json.loads(capfd.readouterr().out)
+    # Some ambiguous headers give an explicit existing current question
+    # instead of a rejected block; neither condition may create a project.
+    assert reply["status"] in {"blocked", "needs_input"}
+    if reason is not None and reply["status"] == "blocked":
+        assert reply["blocker"]["reason_code"] == reason
+    assert not project.exists() and file_sha256(raw) == digest

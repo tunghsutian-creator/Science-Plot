@@ -21,30 +21,10 @@ from sciplot_core.semantic_sources.numeric_separators import (
     column_decimal_comma, numeric_cell_syntax, parse_numeric_cell,
 )
 from sciplot_core.semantic_sources.paired_curve_table_metadata import explicit_header_unit, header_quantity_text, looks_like_unit
-from sciplot_core.source_inspection.header_matching import cell_text
+from sciplot_core.source_inspection.header_matching import cell_text, quantity as _quantity
+from sciplot_core.source_inspection.header_matching import shared_response_headers, shared_response_stripe
 from sciplot_core.source_inspection.input_errors import SourceInputError, require_source_file
 from sciplot_core.source_tables.read_session import with_table_reads
-
-
-_QUANTITIES = {
-    'time': {'time', 't', '时间'},
-    'temperature': {'temperature', 'temp', 'ts', 'tr', '温度'},
-    'charge': {'charge', 'electric charge', 'electrical charge', '电荷'},
-    'derivative_mass': {'derivative mass', 'dtg'},
-    'mass': {'mass', 'weight', '质量', '重量'},
-    'wavelength': {'wavelength', '波长'},
-    'wavenumber': {'wavenumber', 'wave number', '波数'},
-    'absorbance': {'absorbance', '吸光度'},
-    'transmittance': {'transmittance', '透过率'},
-    'heat_flow': {'heat flow', 'heatflow', '热流'},
-    'angular_frequency': {'angular frequency', 'angularfrequency', 'frequency', 'omega', 'ω'},
-    'storage_modulus': {'storage modulus', 'storagemodulus', "g'", 'g′'},
-    'loss_modulus': {'loss modulus', 'lossmodulus', 'g"', 'g″'},
-    'loss_factor': {'loss factor', 'lossfactor', 'tan delta', 'tan δ'},
-    'complex_viscosity': {'complex viscosity', 'complexviscosity', '|η*|', '|eta*|'},
-    'imaginary_complex_viscosity': {'im(complex viscosity)', 'imaginary complex viscosity'},
-    'real_complex_viscosity': {'re(complex viscosity)', 'real complex viscosity'},
-}
 
 
 def _finite(value: Any) -> float | None:
@@ -72,18 +52,6 @@ def observed_finite_column(
         else _finite(value)
         for value in values
     ]
-
-
-def _quantity(header: str) -> str | None:
-    # A component's parentheses are part of its quantity, not a unit suffix.
-    from sciplot_core.semantic_sources.rheology_frequency_metrics import is_rheology_component_header, is_rheology_magnitude_header
-
-    token = header_quantity_text(header).replace('_', ' ').strip().casefold()
-    if is_rheology_component_header(header):
-        return next((name for name, aliases in _QUANTITIES.items() if token in aliases), 'rheology_component')
-    if is_rheology_magnitude_header(header, metric='complex_viscosity'):
-        return 'complex_viscosity'
-    return next((name for name, aliases in _QUANTITIES.items() if token in aliases), None)
 
 
 def _unit(value: Any) -> str:
@@ -245,10 +213,23 @@ def _candidate(frame: pd.DataFrame, sheet: str | None, position: int, *, source:
     if header is None:
         return None
     header_row, unit_row, sample_row = header
+    headers = [cell_text(value) for value in frame.iloc[header_row]]
+    shared_headers = shared_response_headers(headers) if rule_id in {None, "ordinary_xy"} else None
     start = max(value for value in (header_row, unit_row, sample_row) if value is not None) + 1
-    # One explicit sample metadata row is retained when it precedes numeric data.
-    if sample_row is None and start < len(frame) and _sample_row(
-            frame, start, [cell_text(value) for value in frame.iloc[header_row]], comma_numbers=comma_numbers):
+    shared = None
+    if shared_headers is not None and unit_row is not None:
+        stripe_row = sample_row if sample_row is not None else start
+        measured_start = max(stripe_row, unit_row) + 1
+        if measured_start < len(frame) and all(observed_finite_column(
+                frame, index, measured_start, measured_start + 1, comma_numbers=comma_numbers)[0] is not None
+                for index in (shared_headers[0], *shared_headers[1])):
+            shared = shared_response_stripe(frame, stripe_row, *shared_headers)
+        sample_row = stripe_row if shared is not None else None
+        if shared is not None:
+            start = measured_start
+    # Legacy paired metadata remains distinct from a shared-X response stripe.
+    if shared_headers is None and sample_row is None and start < len(frame) and _sample_row(
+            frame, start, headers, comma_numbers=comma_numbers):
         sample_row = start
         start += 1
     if start >= len(frame):
@@ -267,7 +248,7 @@ def _candidate(frame: pd.DataFrame, sheet: str | None, position: int, *, source:
                     "row_index": min(gaps), "message": "Preserve the original cells and confirm an exact original region before creation."})
     columns = [_column(frame.iloc[:end], index, header_row, unit_row, start, comma_numbers=comma_numbers)
                for index in range(frame.shape[1])]
-    blocks = _blocks(frame, columns, start, end, sample_row, comma_numbers=comma_numbers)
+    blocks = _blocks(frame, columns, start, end, None if shared is not None else sample_row, comma_numbers=comma_numbers)
     if not blocks:
         return None
     selection = {'sheet': sheet, 'header_rows': [header_row], 'data_start_row': start, 'data_end_row': end}
@@ -295,7 +276,8 @@ def _candidate(frame: pd.DataFrame, sheet: str | None, position: int, *, source:
                                     'message': 'A unit alone does not identify a measured quantity; bind it to explicit scientific intent or source evidence.'})
     return {'candidate_id': f'table:{position}', 'sheet': sheet, 'table_selection': selection,
             'columns': columns, 'blocks': blocks, 'ambiguities': ambiguities,
-            **({'format': 'sample_column_blocks'} if sample_row is not None else {})}
+            **({"shared_response_stripe": shared} if shared is not None else
+               {'format': 'sample_column_blocks'} if sample_row is not None else {})}
 
 
 def _bound_ftir_spectra(frame: pd.DataFrame, blocks: list[dict[str, Any]], response: str) -> None:
