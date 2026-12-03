@@ -26,7 +26,7 @@ from .errors import EngineError
 from .project_file import (_candidate, _path, ProjectFileSave, ProjectFileSaveUnconfirmed,
                            publish_reviewed_project_file)
 from .project_file_managed_group import _prepare_group
-from .project_file_metadata import _FileIdentity, _FileVersion
+from .project_file_metadata import _FileIdentity, _FileVersion, _identity
 from .project_file_reconcile import native_claims
 from .project_file_summary import project_file_read_session
 from .project_file_transfer import _native_previews
@@ -205,7 +205,15 @@ def review(archive_review, group_key, requests, stage, *, catalog_names=None):
 
 
 def _known(path, record):
-    if not path.exists() or path.is_symlink():
+    try:
+        current = _identity(path.lstat())
+    except FileNotFoundError:
+        return None
+    baseline = record["baseline"]
+    # An unchanged pre-review inode has no approval receipt. Only a newly
+    # installed/moved archive needs to be opened and read for replay.
+    if path.is_symlink() or (str(path) == record["target"] and baseline is not None
+                             and current == _FileIdentity(*baseline["identity"])):
         return None
     with project_file_read_session(path, logical=True) as session:
         if session.project_id != record["result"]["project_id"]:
@@ -247,7 +255,10 @@ def approve(stage, review_id, *, recipient=None):
         if review_digest(record) != review_id:
             raise _blocked("changed", "Approve the exact reviewed intake and native previews.")
         state = _inspect(stage, record, recipient)
-        if state["status"] in {"complete", "cancelled"}:
+        if state["status"] == "complete":
+            (stage / CANDIDATE).unlink(missing_ok=True)
+            return state
+        if state["status"] == "cancelled":
             return state
         if recipient is not None:
             raise _blocked("receipt_missing", "Relocation is only for finding an already-saved receipt.")
