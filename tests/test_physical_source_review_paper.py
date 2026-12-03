@@ -99,3 +99,66 @@ def test_checkpoint_proves_physical_regions_and_updates_only_selected_paper_pins
     assert values == pytest.approx({"mean": 102, "sample_sd": 8**.5, "n": 2})
     with capsys.disabled():
         print(f"R12 physical+paper {samples}: native review {t_review:.3f}s; atomic save {t_save:.3f}s; current+old {monotonic() - start:.3f}s; rows {len(now)}/{len(historic)}")
+
+
+@pytest.mark.comprehensive
+def test_independent_replicate_batches_may_use_disjoint_columns_of_one_exact_original(tmp_path, capsys):
+    from openpyxl import Workbook
+    from test_project_history_recovery_native import _figure_item
+
+    archive, ids, cli, wire, *_ = make_checkpoint_paper(tmp_path, 2, capsys)
+    project = cli("project", "catalog", archive)
+    incoming = tmp_path / "Run ledger.xlsx"
+    book = Workbook()
+    data = book.active
+    data.title = "Two physical acquisitions"
+    data.append(("Sample", "Strength (MPa)", "Strength (MPa)"))
+    for cells in (("01", 15, 150), ("01", 17, 170), ("1", 30, 300), ("1", 34, 340)):
+        data.append(cells)
+    book.save(incoming)
+    source_hash = file_sha256(incoming)
+    selection = {"sheet": data.title, "header_rows": [0], "data_start_row": 1, "data_end_row": 5}
+    first = {"kind": "new_runs", "plot_id": ids["Retest"], "base_revision": 0, "source": str(incoming),
+             "table_selection": selection, "figure_id": "separate-one", "batch_id": "first",
+             "role_columns": {"sample": 0, "value": 1}}
+    second = {**first, "batch_id": "second", "figure_id": "separate-two", "role_columns": {"sample": 0, "value": 2}}
+    request = {"mode": "review", "expected_project_id": project["project_id"], "expected_generation": project["generation"],
+               "idempotency_key": "explicit disjoint original measurements"}
+    pristine = file_sha256(archive)
+
+    def review(ops, code=0):
+        return cli("plot", "replace-series-source", archive, "--request", wire({**request, "operations": ops}),
+                   "--direct", code=code)
+
+    assert review([first, {key: value for key, value in second.items() if key != "role_columns"}], 1)[
+        "reason_code"] == "batch_role_unresolved"
+    assert review([first, {**second, "role_columns": first["role_columns"]}], 1)[
+        "reason_code"] == "independent_batch_regions_overlap"
+    assert review([first, {**second, "batch_id": first["batch_id"]}], 1)[
+        "reason_code"] == "independent_batch_identity_required"
+    pending = review([first, second])
+    assert file_sha256(archive) == pristine and len(pending["images"]) == 2
+    evidence = {item["batch_id"]: item for item in pending["selection_witnesses"]}
+    assert list(evidence) == ["first", "second"]
+    assert all(item["source"]["sha256"] == source_hash for item in evidence.values())
+    assert [item["roles"]["value"]["column_index"] for item in evidence.values()] == [1, 2]
+    assert [item["alternatives"]["value"][0]["column_index"] for item in evidence.values()] == [2, 1]
+
+    saved = cli("plot", "replace-series-source", archive, "--request", wire(pending["apply_request"]), "--direct")
+    assert saved["saved"] and len(saved["created"]) == 2
+    incoming.unlink()
+    moved = archive.rename(tmp_path / "later.sciplot")
+    output, state = tmp_path / "Release", tmp_path / "Approval"
+    paper = {"version": 1, "mode": "review", "title": "Two disjoint views of original", "project_file": str(moved),
+             "expected_project_id": project["project_id"], "out": str(output),
+             "items": [_figure_item(token, n) for token, n in zip(saved["created"], ("One", "Two"), strict=True)]}
+    waiting = cli("task", "paper", "start", "--request", wire(paper), "--paper-dir", state)
+    assert cli("task", "paper", "approve", state, "--review-id", waiting["review_id"])["status"] == "complete"
+    assert len(_artifact_proof(output)) == 2
+    for name, expected in (("one", {15., 17., 30., 34.}), ("two", {150., 170., 300., 340.})):
+        file, = [file for file in output.glob("*.csv") if name in file.stem.casefold()]
+        with file.open(newline="") as stream:
+            rows = [row for row in csv.DictReader(stream) if row["record"] == "replicate"]
+        assert {float(row["raw_value"]) for row in rows} == expected
+        assert {row["sample"] for row in rows} == {"01", "1"}
+        assert {row["source_sha256"] for row in rows} == {source_hash}
