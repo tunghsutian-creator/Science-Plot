@@ -14,6 +14,7 @@ from .project_file_fork_members import prepare_donor_fork_members
 from .project_file_page_pins import prepare_page_rebind
 from .project_file_reconcile_members import prepare_advanced_member, prepare_return_appearance
 from .project_file_save_as import _originals_for_members
+from .project_file_source_usage import page_pin_fact
 
 
 def _label_for(decision):
@@ -162,6 +163,12 @@ def lower_branch_return(session, snapshot, request, selection):
         targets[before.plot_id] = archive_figure_binding(session.project_id,native)
         figures.append({"action":"return","revision_token":RevisionToken.of(native).to_payload(),
                         "before_revision":before.to_payload(),"preview_label":before.plot_id})
+    report = return_report(selection)
+    # The preflight shows which occurrences might move. Once the actual
+    # canonical revisions exist, expose their exact scientific/presentation
+    # bindings alongside that approval witness.
+    landed = [{**row, **page_pin_fact(row["binding"],row["current_binding"],targets[row["binding"]["plot_id"]])}
+              for row in selection.impact if row["binding"]["plot_id"] in targets]
     result = _finish(session,snapshot,request,targets,selection.page_rebinds,index,writes,reads,
-                     figures,originals,existing,{"branch_return":return_report(selection)})
+                     figures,originals,existing,{"branch_return":report,"reviewed_page_impact":landed})
     return result,disclosures,writes,reads,prefixes,sources
