@@ -3,6 +3,7 @@
 import csv
 import json
 from collections.abc import Callable, Iterable, Iterator, Sequence
+from contextlib import nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -288,8 +289,10 @@ def _stage_page(session: Any, document: dict[str, Any], page_id: str, selected: 
                 stage: Path, destination: Path, render: Callable[..., dict[str, Any]], *,
                 formats: Sequence[str] | None, strict_source_data: bool) -> dict[str, Any]:
     chosen = ("pdf", "source_data") if formats is None else formats
-    with TemporaryDirectory(dir=stage.parent, prefix=".sciplot-page-native-") as scratch:
-        pdf = (stage if "pdf" in chosen else Path(scratch)) / PAGE_ARTIFACTS["pdf"]
+    work = (nullcontext(stage) if "pdf" in chosen
+            else TemporaryDirectory(dir=stage.parent, prefix=".sciplot-page-native-"))
+    with work as scratch:
+        pdf = Path(scratch) / PAGE_ARTIFACTS["pdf"]
         display_curves: dict[str, Any] | None = {} if "source_data" in chosen else None
         result = render(str(pdf), display_curves)
         digest = file_sha256(pdf)
