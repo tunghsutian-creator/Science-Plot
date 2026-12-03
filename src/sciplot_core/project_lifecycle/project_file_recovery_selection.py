@@ -15,7 +15,7 @@ from .contracts import RevisionToken
 from .errors import EngineError
 from .project_file import ProjectFileSession
 from .project_file_fork_members import source_custody_identity
-from .project_file_source_usage import _page_figure_bindings
+from .project_file_source_usage import _page_figure_bindings, page_pin_fact
 
 
 @dataclass(frozen=True)
@@ -231,8 +231,9 @@ def _impact(session, figures, pages):
         actual = archive_figure_binding(session.project_id,decision.current.envelope["document"]) if decision else None
         action = ("rebind" if (page_id,panel_id) in selected else
                   "restore_layout" if page_id in restored else "retain_historical_pin")
-        impact.append({"page_id":page_id,"page_name":name,"panel_id":panel_id,"binding":binding,
-                       "status":("current" if binding==actual else "historical") if actual else "unchanged_figure",
+        impact.append({"page_id":page_id,"page_name":name,"panel_id":panel_id,
+                       **page_pin_fact(binding,actual),
+                       **({} if actual else {"status":"unchanged_figure"}),
                        "action":action})
     return impact
 

@@ -160,6 +160,32 @@ def project_source_usage(session: ProjectFileSession, locator: Path, sha256: str
     return matched, bindings
 
 
+def page_pin_fact(binding: dict[str, Any], current: dict[str, Any] | None,
+                  prospective: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Share exact observed pin facts without deciding correction/rebind/restore policy."""
+    status = "unaffected" if current is None else "current" if binding == current else "historical"
+    comparable = current is not None and prospective is not None
+    return {"binding": binding, "current_binding": current, "prospective_binding": prospective, "status": status,
+            "changed": {key: None if not comparable else current[field] != prospective[field]
+                        for key, field in (("scientific", "scientific_hash"), ("presentation", "presentation_hash"))}}
+
+
+def source_change_page_impact(session: ProjectFileSession, before: dict[str, dict[str, Any]],
+                              after: dict[str, dict[str, Any]] | None = None,
+                              *, include_unaffected: bool = False) -> list[dict[str, Any]]:
+    """Project named view pins from one held archive generation."""
+    found = []
+    for page_id, name, panel_id, binding in _page_figure_bindings(session):
+        identity = binding["plot_id"]
+        if not include_unaffected and identity not in before:
+            continue
+        current = before.get(identity)
+        fact = page_pin_fact(binding, current, (after or {}).get(identity))
+        found.append({"page_id": page_id, "page_name": name, "panel_id": panel_id, **fact,
+                      "action": "unchanged" if current is None else "retain_historical_pin"})
+    return sorted(found, key=lambda item: (item["page_id"], item["panel_id"]))
+
+
 class _PageFigureBinding(NamedTuple):
     page_id: str
     name: str

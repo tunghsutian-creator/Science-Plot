@@ -14,7 +14,7 @@ from .errors import EngineError
 from .project_file import ProjectFileSession
 from .project_file_fork_members import source_custody_identity
 from .project_file_reconcile_members import data_science
-from .project_file_source_usage import _page_figure_bindings
+from .project_file_source_usage import _page_figure_bindings, page_pin_fact
 from .project_file_transfer_selection import SelectedDonor
 from .save_as import _Captured
 
@@ -215,8 +215,8 @@ def _targets_and_impact(session, request, decisions):
             continue
         actual = archive_figure_binding(session.project_id,decision.recipient_witness.envelope["document"])
         selection = (row.page_id,row.panel_id) in rebindings
-        result.append({"page_id":row.page_id,"page_name":row.name,"panel_id":row.panel_id,"binding":row.binding,
-                       "status":"current" if row.binding==actual else "historical",
+        result.append({"page_id":row.page_id,"page_name":row.name,"panel_id":row.panel_id,
+                       **page_pin_fact(row.binding,actual),
                        "action":"rebind" if selection else "retain",
                        "resulting_status":"current" if selection or decision.action!="advance" and row.binding==actual else "historical"})
     return result, tuple(effective_pages)

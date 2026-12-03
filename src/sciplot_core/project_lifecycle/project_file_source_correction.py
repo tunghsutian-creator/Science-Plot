@@ -38,7 +38,7 @@ from .project_file_correction_review import (
 )
 from .project_file_series_replacement import same_layout_source_change
 from .project_file_sources import archived_source
-from .project_file_source_usage import _page_figure_bindings, project_source_usage
+from .project_file_source_usage import project_source_usage, source_change_page_impact
 from .project_file_source_delta import workbook_delta
 from .project_file_summary import project_file_read_session, saved_project_file_figure
 from .repository_router import ComposedProjectRepository
@@ -321,13 +321,9 @@ def _checkpoint(session: ProjectFileSession, request: dict[str, Any], repository
                     summary["plot_ids"] = [before["plot_id"]]
                     summary["prior_sha256s"] = sorted({row["sha256"] for row in before["scientific"]["data_sources"]})
             source_changes.append(summary)
-        for page_id, name, panel_id, binding in _page_figure_bindings(session):
-            if (before := modified_heads.get(binding["plot_id"])) is None:
-                continue
-            current = archive_figure_binding(session.project_id, before) == binding
-            pages[page_id, panel_id] = {"page_id": page_id, "page_name": name, "panel_id": panel_id,
-                                       "binding": binding, "impact": "changed",
-                                       "status": "current" if current else "historical"}
+        for page in source_change_page_impact(session, {plot_id: archive_figure_binding(session.project_id, before)
+                                             for plot_id, before in modified_heads.items()}):
+            pages[page["page_id"], page["panel_id"]] = {**page, "impact": "changed"}
         common = {"kind": "sciplot_project_file_experiment_checkpoint", "version": 1,
                   "project_id": session.project_id, "project_file": str(session.path), "uses": uses,
                   "source_changes": source_changes, "page_bindings": list(pages.values())}
