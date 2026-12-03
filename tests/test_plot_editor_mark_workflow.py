@@ -288,3 +288,5 @@ def test_native_observed_peak_review_cancels_then_saves_exact_anchor(tmp_path, m
     assert active["evidence"] == exact["evidence"]
     assert exact["evidence"] == old["evidence"]
     assert exact["evidence"]["coordinates"]["y"]["original"]["sha256"] == source_hash
+    (tmp_path / "qt-mark-locators.json").write_text(json.dumps({"project_file": str(archive),
+                                                               "captures": [[history_locators[0], exact]]}))
