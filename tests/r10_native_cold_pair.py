@@ -81,7 +81,10 @@ def _artifact_proof(folder, *, independent_identities=False):
         # The normal named handoff owns the filenames. Anchor Source Data to
         # the *consumer's* delivered PDF, never compare two arbitrary rasters.
         tif, = folder.glob(pdf.stem+"*.tiff")
-        data, = folder.glob(pdf.stem+"*.csv")
+        candidates=tuple(folder.glob(pdf.stem+"*.csv"))
+        if not candidates and (folder/"Source Data.csv").is_file() and len(tuple(folder.glob("*.pdf")))==1:
+            candidates=(folder/"Source Data.csv",)
+        data, = candidates
         with Image.open(tif) as image:
             assert image.info["dpi"] == (300.,300.) and image.mode == "RGB",tif
             pixels = (image.size,hashlib.sha256(image.tobytes()).hexdigest())
@@ -213,7 +216,12 @@ def _legacy(c,input_):
       "--output-dir",editable,"--direct","--editable-vsz")
     end=perf_counter()
     vsz,=editable.glob("*.vsz")
-    return end,{"paper":_artifact_proof(output),"editable_vsz_sha256":file_sha256(vsz)}
+    program=vsz.read_bytes().splitlines()
+    assert program[0].startswith(b"# Veusz saved document")
+    durable_program=b"\n".join(line for line in program if not line.startswith(b"# Saved at "))
+    assert b"SetData(" in durable_program and b"Add(" in durable_program
+    return end,{"paper":_artifact_proof(output),"editable_vsz_name":vsz.name,
+                "editable_vsz_program_sha256":hashlib.sha256(durable_program).hexdigest()}
 
 
 def _trial(runtime,folder,mode,input_):
