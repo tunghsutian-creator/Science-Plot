@@ -326,10 +326,17 @@ def _compose(state: dict[str, Any], records: list[dict[str, Any]], sources: list
     if fitted is None:
         _error("semantic_layout_no_space", "No declared house size preset fits the confirmed axes and legend. Preserve scientific content and choose an explicit supported composition.", attempts=layout_attempts)
     figure = fitted
+    retained_intent = deepcopy(intent)
+    if physical_markers:
+        # The authored figure mark already owns this display choice. It must
+        # not make otherwise identical scientific input bindings incompatible.
+        retained_intent["display"].pop("marker_density")
+        if not retained_intent["display"]:
+            del retained_intent["display"]
     binding: dict[str, Any] = {"kind": "sciplot_binding", "schema_version": 1, "template_id": template,
                "data_sources": sources, "slots": slots, "transforms": transforms, "guards": {},
                "provenance": {"semantic_task": {"task": state["task_dir"], "intent_revision": state["intent_revision"],
-                   "intent": deepcopy(intent), "choices": deepcopy(state.get("semantic_choices", {})),
+                   "intent": retained_intent, "choices": deepcopy(state.get("semantic_choices", {})),
                    "resolution": {"rule_id": state["semantic_plan"]["resolved_rule_id"], "axes": deepcopy(resolved_axes),
                                   "bindings": deepcopy(state["semantic_plan"]["resolved_bindings"])},
                    "layout_selection": {"policy": "first_fitting_house_width", "attempts": layout_attempts},
