@@ -52,7 +52,8 @@ def _single_series_schema(*, replace: bool) -> dict[str, Any]:
                                    "sha256": proof}),
         "mode": {"enum": ["plan", "apply"]},
         "sheet": string, "x_column": index, "y_column": index,
-        **({"replace_layer": string, "review_native": {"const": True}} if replace else {"sample": string, "label": string, "block_id": string}),
+        **({"replace_layer": string, "review_native": {"const": True},
+            "conditions": {"type": "object", "additionalProperties": {"type": ["string", "integer", "number"]}}} if replace else {"sample": string, "label": string, "block_id": string}),
         "plan_id": proof, "source_sha256": proof,
     }, ["plot_id", "base_revision", "expected_generation", "mode",
         "x_column", "y_column", "replace_layer" if replace else "sample"])
@@ -135,7 +136,7 @@ def verify_series_source(session: ProjectFileSession, request: dict[str, Any], e
 
 
 def _patch(request: dict[str, Any], document: dict[str, Any], root: Path,
-           project_id: str, path: Path, sealed: Path | None) -> tuple[dict[str, Any], str, str, dict[str, Any]]:
+           project_id: str, path: Path, sealed: Path | None) -> tuple[dict[str, Any], str, str, dict[str, Any], dict[str, Any] | None]:
     if document["scientific"]["provenance"]["managed"].get("rule_id") != "ordinary_xy":
         raise EngineError("project_file_series_unsupported", "Choose a saved ordinary XY figure for adding a source series.")
     targets = append_targets(document, root=root)
@@ -161,10 +162,10 @@ def _patch(request: dict[str, Any], document: dict[str, Any], root: Path,
     if "replace_layer" in request:
         from .project_file_series_replacement import replacement_change
 
-        change, selection = replacement_change(request, document, root, snapshot, column_matches, literal=path, read_path=sealed)
+        change, selection, witness = replacement_change(request, document, root, snapshot, column_matches, literal=path, read_path=sealed)
         return {"plot_id": document["plot_id"], "base_revision": document["revision"],
                 "idempotency_key": "archive-series:" + plan_id, "intent_class": "scientific",
-                "changes": [change]}, plan_id, sha, selection
+                "changes": [change]}, plan_id, sha, selection, witness
     matches = [candidate for candidate in column_matches if block_id is None or candidate["block_id"] == block_id]
     # Generic ordinary input can contain adjacent blocks with identical bounds
     # and metadata. A physical sheet/region, not a candidate label, owns rows.
@@ -196,7 +197,7 @@ def _patch(request: dict[str, Any], document: dict[str, Any], root: Path,
     change = {"op": "set", "target": [next(iter(targets))], "property": "source.append", "value": value}
     return {"plot_id": document["plot_id"], "base_revision": document["revision"],
             "idempotency_key": "archive-series:" + plan_id, "intent_class": "scientific",
-            "changes": [change]}, plan_id, sha, selection
+            "changes": [change]}, plan_id, sha, selection, None
 
 
 def _result(status: str, session: Any, document: dict[str, Any], generation: str,
@@ -287,15 +288,17 @@ def add_project_file_series(path: Path, request: dict[str, Any], *, repository: 
                 raise EngineError("project_file_series_unsupported", "Adding a series requires the composed Managed runtime.")
             owner = repository.select(opened_owner.attachment)
             with owner.backend_scope():
-                with owner.lease(root), _series_source(session, owner, request) as (literal, sealed):
-                    patch, plan_id, sha, selection = _patch(request, before, root, session.project_id, literal, sealed)
+                with _series_source(session, owner, request) as (literal, sealed):
+                    with owner.lease(root):
+                        patch, plan_id, sha, selection, witness = _patch(request, before, root, session.project_id, literal, sealed)
                     if replace and request.get("review_native"):
                         from .project_file_correction_inputs import ReplacementSource
                         from .project_file_correction_review import stage_correction_review
 
                         return stage_correction_review(session, request,
                             _result("needs_review", session, before, session.opened_generation, replace=True,
-                                    saved=False, replacement_sha256=sha, page_bindings=[], selection=selection),
+                                    saved=False, replacement_sha256=sha, page_bindings=[], selection=selection,
+                                    selection_witnesses=[witness]),
                             [(opened_owner, before, patch, None)], ReplacementSource(literal, sealed or literal, sha, sealed is not None),
                             repository, capabilities, backend=backend, decide=decide, apply_private=apply_private_source_patch)
                 if not grouped:
@@ -303,11 +306,20 @@ def add_project_file_series(path: Path, request: dict[str, Any], *, repository: 
                     if not apply:
                         with scientific_sources(owner, patch, sealed=originals), owner.lease(root):
                             _, diff, _, _ = prepare_current_update(root, before, patch)
+                        extra: dict[str, Any] = {}
+                        if replace:
+                            from sciplot_core.panel_assembly.document import archive_figure_binding
+                            from .project_file_source_usage import source_change_page_impact
+
+                            old = archive_figure_binding(session.project_id, before)
+                            # Legacy plan has no saved prospective revision; only native review supplies that binding.
+                            extra = {"selection_witnesses": [witness], "page_impact": source_change_page_impact(
+                                session, {old["plot_id"]: old}, include_unaffected=True)}
                         return _result("ready", session, before, session.opened_generation, replace=replace, saved=False,
                                        selection={**diff[0]["after"], **({"table_selection": selection,
                                            "layer_id": request["replace_layer"], "x_column": request["x_column"],
                                            "y_column": request["y_column"]} if replace else {})},
-                                       apply_request={**request, "mode": "apply", "plan_id": plan_id, "source_sha256": sha})
+                                       apply_request={**request, "mode": "apply", "plan_id": plan_id, "source_sha256": sha}, **extra)
                     saved = apply_private_source_patch(owner, before, patch, backend=backend, decide=decide, sealed=originals)
         if grouped:
             from .project_file_correction_inputs import ReplacementSource

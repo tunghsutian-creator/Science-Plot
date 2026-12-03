@@ -1,6 +1,7 @@
 """Lower one explicitly selected independent curve to the existing source revision."""
 from pathlib import Path
 from typing import Any
+from collections.abc import Callable
 
 from sciplot_core.data_mapping.original_tables import read_original_table
 from sciplot_core.data_mapping.table_choice import select_table
@@ -13,6 +14,7 @@ from sciplot_core.plot_engine.managed_sources import load_source_facts
 from sciplot_core.plot_engine.observed_peak_bindings import require_current_peak_sources
 from sciplot_core.plot_ir.figure_document import figure_spec
 from sciplot_core.plot_transforms import ordered_nodes
+from sciplot_core.source_inspection.physical_selection import PhysicalSelectionError, selection_witness
 from sciplot_core.semantic_sources.instrument_regions import InstrumentLayoutError, rheology_instrument_regions
 
 from .errors import EngineError
@@ -119,7 +121,7 @@ def _rebind_literal_test(source: dict[str, Any], matches: list[dict[str, Any]],
 
 def replacement_change(request: dict[str, Any], document: dict[str, Any], root: Path,
                        snapshot: dict[str, Any], candidates: list[dict[str, Any]], *, literal: Path,
-                       read_path: Path | None) -> tuple[dict[str, Any], dict[str, Any]]:
+                       read_path: Path | None) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
     """Build a complete same-layout source revision; no new scientific selection is inferred."""
     document = resolve_document_content(root, document)
     identifier = request["replace_layer"]
@@ -141,14 +143,32 @@ def replacement_change(request: dict[str, Any], document: dict[str, Any], root: 
         raise EngineError("project_file_series_relayout_unsupported",
                           "Choose the same exact original worksheet, physical columns and row region. A layout remap is not a source revision.",
                           expected_selection=selection, expected_columns=columns)
-    return same_layout_source_change(document, source, list(columns.values()), facts, snapshot,
-                                     matches, literal=literal, read_path=read_path,
-                                     keep_locator="archived_source" in request), selection
+    evidence: dict[str, Any] = {}
+    baseline = _current_instrument_interval(document, source)
+
+    def observe(table: dict[str, Any]) -> None:
+        observed = tuple({"test_name": row["test_name"]} for row in matches if row.get("test_name"))
+        try:
+            evidence.update(selection_witness(
+                table, roles=columns, conditions=request.get("conditions"),
+                baseline_conditions={"test_name": baseline["test_name"]} if baseline and baseline.get("test_name") else None,
+                observed_conditions=observed, block_id=matches[0].get("block_id") if len(matches) == 1 else None))
+        except PhysicalSelectionError as exc:
+            raise EngineError(exc.reason_code, str(exc)) from exc
+        evidence["before_source"] = {"source_id": source_id, "sha256": source["sha256"], "path": source["path"]}
+        evidence["figure_id"] = document["plot_id"]
+        evidence["layer_id"] = identifier
+
+    change = same_layout_source_change(document, source, list(columns.values()), facts, snapshot,
+                                      matches, literal=literal, read_path=read_path,
+                                      keep_locator="archived_source" in request, observe=observe)
+    return change, selection, evidence
 
 
 def same_layout_source_change(document: dict[str, Any], source: dict[str, Any], columns: list[int],
                               facts: dict[str, Any], snapshot: dict[str, Any], matches: list[dict[str, Any]], *,
-                              literal: Path, read_path: Path | None, keep_locator: bool) -> dict[str, Any]:
+                              literal: Path, read_path: Path | None, keep_locator: bool,
+                              observe: Callable[[dict[str, Any]], None] | None = None) -> dict[str, Any]:
     """Preserve selected region, physical columns, metadata and source-revision semantics."""
     source_id = source["source_id"]
     selection = source["table_selection"]
@@ -157,6 +177,8 @@ def same_layout_source_change(document: dict[str, Any], source: dict[str, Any], 
     _require_same_instrument_interval(document, source, matches)
     confirmations = _rebind_literal_test(source, matches, {str(i): i for i in columns}, snapshot["file_sha256"])
     replacement = select_table(snapshot, selection, confirmations, read_path=read_path)
+    if observe is not None:
+        observe(replacement)
     old_facts = facts[source_id]
     new_facts = {column["index"]: column for column in replacement["columns"]}
     for index in columns:
