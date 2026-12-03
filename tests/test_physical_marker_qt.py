@@ -62,11 +62,11 @@ def _qualified_measurements(tmp_path, series):
                                   "task_dir": str(tmp_path / "task"), "intent_revision": 1})
     saved = project_file_create_xy(path, wire, capabilities=COMPATIBILITY_CAPABILITIES)
     plot = saved["plot_id"]
-    for label, width in (("Wide", 185.), ("Narrow", 89.)):
+    for label, width in (("Wide", 185.), ("Narrow", 111.)):
         compose({"action": "archive-apply", "project_file": str(path), "page_id": label.lower(),
                   "expected_revision": None, "operations": [
                       {"op": "create_page", "name": label, "rows": 1, "columns": 1, "width_mm": width,
-                       "height_mm": 112},
+                       "height_mm": 161},
                       {"op": "add_figure", "id": "measured", "row": 0, "column": 0, "plot_id": plot},
                   ]})
     for source in names:
@@ -77,7 +77,6 @@ def _qualified_measurements(tmp_path, series):
 @pytest.mark.comprehensive
 @pytest.mark.parametrize("series", [2, 8])
 def test_physical_marker_qt_chooses_shared_rows_only_on_painted_glyphs_then_daily(tmp_path, monkeypatch, series):
-    import base64
     import numpy as np
     import anyio
     from mcp import Client
