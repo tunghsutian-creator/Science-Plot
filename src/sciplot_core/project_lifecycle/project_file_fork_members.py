@@ -2,6 +2,8 @@
 
 from typing import TYPE_CHECKING, Any
 
+from sciplot_core.project_store.repository import FileProjectStore
+
 from sciplot_core.panel_assembly.document import archive_figure_binding
 from sciplot_core.plot_engine.content_store import capture_document_content
 from sciplot_core.plot_ir.figure_document import is_figure
@@ -13,7 +15,7 @@ from .context import digest, repository_scope
 from .contracts import RevisionToken
 from .errors import EngineError
 from .project_file import ProjectFileSession
-from .save_as import _Captured
+from .save_as import _Captured, prepare_forked_member
 
 if TYPE_CHECKING:
     from sciplot_core.panel_assembly.archive_selection import PanelWitness, SelectedPage
@@ -112,12 +114,13 @@ def _read_original(session: ProjectFileSession, identity: str, version: str) -> 
 
 
 def _copy_sources(session: ProjectFileSession, snapshot: dict[str, Any], project_id: str,
-                  *, selected: dict[tuple[str, str], set[str]] | None = None
+                  *, selected: dict[tuple[str, str], set[str]] | None = None, donor_id: str | None = None
                   ) -> tuple[tuple[PreparedSource, ...], dict[tuple[str, str, str], PreparedSource]]:
     sources: list[PreparedSource] = []
     use: dict[tuple[str, str, str], PreparedSource] = {}
     for identity, versions in snapshot["sources"].items():
-        source_id = digest([project_id, "saved-source", identity])[:32]
+        source_id = digest([project_id, "saved-source", identity] if donor_id is None
+                           else [project_id, "received-source", donor_id, identity])[:32]
         for version, entry in versions.items():
             if selected is not None and (identity, version) not in selected:
                 continue
@@ -135,3 +138,33 @@ def _copy_sources(session: ProjectFileSession, snapshot: dict[str, Any], project
                     raise _unsupported("One exact source alias identifies different saved inputs.")
                 use[key] = source
     return tuple(sources), use
+
+
+
+def prepare_donor_fork_members(store: FileProjectStore, snapshot: dict[str, Any], donor: Any, *,
+                               transfer_key: str, capabilities: dict[str, Any] | None):
+    """Lower one exact donor closure; the recipient transaction owns adoption."""
+    origin = donor.session.project_id
+    sources, by_alias = _copy_sources(donor.session, donor.snapshot, snapshot["project_id"],
+                                      selected=donor.selected_sources, donor_id=origin)
+    members = []
+    for entry, captured in donor.members:
+        admitted = member_sources(captured, by_alias)
+        key = "received:" + digest([transfer_key, origin, captured.revision.to_payload()])
+        attachment, document, writes = prepare_forked_member(
+            store, snapshot, key, captured, admitted, capabilities=capabilities, qualify_sources=True)
+        members.append((attachment, document, writes))
+    receipts = [{"donor_project_id": origin, "receiver_source_id": source.source_id, "locator": source.locator,
+                 "sha256": source.version, "original_aliases": list(source.aliases)} for source in sources]
+    return sources, members, receipts
+
+
+def member_sources(captured: _Captured, by_alias: dict[tuple[str, str, str], PreparedSource]) -> tuple[PreparedSource, ...]:
+    """The selected Save As and in-place transfer share the same exact alias admission."""
+    selected = {}
+    for declared in captured.document["scientific"]["data_sources"]:
+        item = by_alias.get((declared["path"], declared["sha256"], declared["source_id"]))
+        if item is None:
+            raise _unsupported("A figure refers to a source version that is not sealed in the archive.")
+        selected[item.source_id, item.version] = item
+    return tuple(selected.values())

@@ -2,6 +2,7 @@
 from pathlib import Path
 from contextlib import contextmanager
 from contextlib import nullcontext
+from contextvars import ContextVar
 from copy import deepcopy
 from collections.abc import Iterator, Iterable
 import tempfile
@@ -14,6 +15,20 @@ from .errors import ProjectConflict, ProjectStoreError
 from .io import digest, owned_io
 from .incoming_sources import literal_sealed_tree, resolve_expected_source, selected_expectations
 from .repository import FileProjectStore
+
+
+_ATTACHMENT_ORIGINALS: ContextVar[tuple[Path, list[dict[str, Any]]] | None] = ContextVar(
+    "sciplot_attachment_originals", default=None)
+
+
+@contextmanager
+def attachment_originals(root: Path, bindings: list[dict[str, Any]]) -> Iterator[None]:
+    """Limit preserved literal/alias collisions to the selected semantic attachment."""
+    token = _ATTACHMENT_ORIGINALS.set((root, bindings))
+    try:
+        yield
+    finally:
+        _ATTACHMENT_ORIGINALS.reset(token)
 
 
 class ProjectSourceResolver:
@@ -45,7 +60,16 @@ class ProjectSourceResolver:
         return self.generation
 
     def source_identity(self, original: str | Path, version: str | None, identity: str | None) -> str | None:
-        return identity
+        scoped = _ATTACHMENT_ORIGINALS.get()
+        if scoped is None or scoped[0] != self.store.root or version is None:
+            return identity
+        literal = self.literal_path(Path(original))
+        matches = {item["source_id"] for item in scoped[1]
+                   if item["locator"] == literal and item["sha256"] == version
+                   and (identity is None or identity == item["source_id"] or identity in item["original_aliases"])}
+        if len(matches) > 1:
+            raise ProjectConflict("The selected figure's original has ambiguous scoped custody.")
+        return next(iter(matches), identity)
 
     @staticmethod
     def _in_resource(path: Path, root: Path, members: tuple[str, ...] | None) -> bool:
@@ -59,6 +83,7 @@ class ProjectSourceResolver:
 
     def resolve_path(self, original: str | Path, *, expected_sha256: str | None = None,
                      source_id: str | None = None) -> Path:
+        source_id = self.source_identity(original, expected_sha256, source_id)
         expected = resolve_expected_source(self.store, self.snapshot, original,
                                            expected_sha256=expected_sha256, source_id=source_id)
         if expected is not None:
@@ -174,8 +199,9 @@ class QuerySourceResolver(ProjectSourceResolver):
         return self._inspection_generation
 
     def source_identity(self, original: str | Path, version: str | None, identity: str | None) -> str | None:
-        if version is None or identity is None:
-            return identity
+        qualified = super().source_identity(original, version, identity)
+        if qualified != identity or version is None or identity is None:
+            return qualified
         literal = self.literal_path(Path(original))
         return self._semantic_aliases.get((literal, version, identity), identity)
 

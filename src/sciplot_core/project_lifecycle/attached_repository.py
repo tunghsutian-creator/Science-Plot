@@ -62,6 +62,11 @@ class AttachedProjectRepository(FileProjectRepository):
     def runtime_path(self, path: Path) -> Path:
         return self._cache_path(path) or path
 
+    def invocation_scope(self) -> AbstractContextManager[Any]:
+        from sciplot_core.project_store.source_resolver import attachment_originals
+
+        return attachment_originals(self.attachment.store.root, self.attachment.entry.get("original_source_bindings", []))
+
     @contextmanager
     def backend_scope(self, generation: str | None = None) -> Iterator[None]:
         current = self._source.get()
