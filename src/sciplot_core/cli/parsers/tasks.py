@@ -139,7 +139,7 @@ def register_task_commands(subparsers: Any) -> None:
                 choice.add_argument("--review", type=Path, help="Exact review_id and action approve or cancel, separate from data answers.")
             if name == "inspect":
                 action.add_argument("--recipient", type=Path, help="Look up the exact saved recipient if the archive moved.")
-                action.add_argument("--review-ui", action="store_true", help="Open the existing native review pane; inspect alone is read-only.")
+                action.add_argument("--review-ui", action="store_true", help="Open the native review pane with physical acquisition and pairing evidence; inspect alone is read-only.")
     compare = actions.add_parser("compare", help="Compare independent native alternatives from one saved figure, then select one.")
     compare_actions = compare.add_subparsers(dest="compare_action", required=True)
     for name in ("capabilities", "start", "inspect", "resume", "select"):

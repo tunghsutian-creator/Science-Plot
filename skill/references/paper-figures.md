@@ -303,6 +303,17 @@ disallows a numerical comparison. For an incompatible acquisition, retain
 its own view only when you explicitly selected that scope. Do not treat a
 common label, an adjacent panel or a rendered thumbnail as matched science.
 
+Two recordings can be independent even when they are packaged in one
+workbook. Use the physical acquisition selector for the intended run,
+not a new filename or a manually assigned run label. Review the exact
+retained workbook identity, the two disjoint observation ranges, and
+the original records of acquisition before treating them as independent.
+Non-overlap alone is not proof. If acquisition records are missing,
+overlap, or show that the same observations were repackaged, use the
+explicit separate scope; it must not produce paired differences. Keep
+the physical acquisition evidence separate from specimen matching and
+unit or condition checks; all apply before a numerical pairing.
+
 The same Daily group receipt and the native `task group inspect --review-ui`
 pane present the prepared figures and pages for one approval. Saving the
 comparison does not modify the reference or publish the paper. Use the same
