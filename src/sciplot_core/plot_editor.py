@@ -77,7 +77,8 @@ class PlotEditor(QtWidgets.QMainWindow):
                 archive_export_actions(self, plot, self.status, lambda: self.summary, service=service)
                 if service is not None else (None, None, None, None))
             if service is not None:
-                current = lambda: self.summary if not self._has_archive_draft() else {}
+                def current() -> dict[str, Any]:
+                    return self.summary if not self._has_archive_draft() else {}
                 archive_history_action(self, plot, self.status, current, service=service, save=self._save_archive)
                 self._mark_annotate = archive_peak_action(
                     self, plot, self.status, current, service=service, save=self._save_archive)

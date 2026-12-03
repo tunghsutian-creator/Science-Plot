@@ -1,6 +1,7 @@
 """Exact archived native figures and original measurements, with separate style restoration."""
 
 from collections.abc import Callable
+from contextlib import closing
 from pathlib import Path
 from subprocess import SubprocessError
 from tempfile import TemporaryDirectory
@@ -93,6 +94,7 @@ class ArchiveHistoryObservation(QtWidgets.QDialog):
 
     def _inspect_native(self) -> None:
         from sciplot_core.panel_assembly.archive_selection import PageFigureReader
+        from sciplot_core.plot_backends.managed import ManagedVeuszCompiler
         from sciplot_core.plot_editor_hit_inspector import install_hit_inspector
         from sciplot_core.plot_editor_native_hit import native_hits
         from sciplot_core.plot_editor_native_view import open_plot_view
@@ -102,7 +104,7 @@ class ArchiveHistoryObservation(QtWidgets.QDialog):
 
         token = RevisionToken.from_payload(self._token)
         try:
-            with open_project_file_observation(self._path) as session, session.store._validation_window():
+            with open_project_file_observation(self._path) as session, session.archive_read_scope():
                 if session.project_id != self._scope["expected_project_id"]:
                     raise ValueError("此路径已不是选定的研究项目。")
                 reader = PageFigureReader(session)
@@ -111,7 +113,9 @@ class ArchiveHistoryObservation(QtWidgets.QDialog):
                     witness = reader.retained_witness(witness.owner, witness.envelope, token)
                 ir = witness.ir
                 with TemporaryDirectory(prefix="sciplot-history-hit-") as scratch:
-                    compiled = self._service.backend.compile_ir(ir, Path(scratch), preview=False)
+                    assert ir is not None
+                    with closing(ManagedVeuszCompiler(warm=False)) as compiler:
+                        compiled = compiler.compile_ir(ir, Path(scratch), preview=False)
                     if not session.matches_path(session.path, exact=True):
                         raise ValueError("准备历史原生图时项目已更新，请重新选择。")
                     viewer_window = QtWidgets.QMainWindow(self, QtCore.Qt.WindowType.Window)
@@ -123,12 +127,13 @@ class ArchiveHistoryObservation(QtWidgets.QDialog):
                         viewer_window.setCentralWidget(viewer)
                         inspector = install_hit_inspector(viewer, lambda widget, pos: native_hits(widget, ir, pos),
                             lambda hit: mark_evidence(self._path, **self._scope, policy="exact", reference=hit),
-                            parent=viewer_window)
+                            parent=viewer_window, policy="exact")
                         # Show the read-only sibling overlay, never the native graph's editing tools.
                         viewer_window.setWindowModality(QtCore.Qt.WindowModality.WindowModal)
                         viewer_window.setAttribute(QtCore.Qt.WidgetAttribute.WA_DeleteOnClose)
                         viewer_window._history_hit_inspector = inspector
                         viewer_window.show()
+                        viewer.actionForceUpdate()
                         inspector.set_enabled(True)
                     except Exception:
                         viewer_window.deleteLater()
