@@ -11,6 +11,23 @@ from sciplot_core.plot_editor_dialogs import NativePairReview
 from sciplot_core.plot_editor_page_review import _pdf_picture
 
 
+def _disclosure_text(disclosures: list[dict[str, Any]]) -> str:
+    lines = ["完整封存下列原件和艺术素材，包括裁剪边界之外的内容；科学交付仍只包含与选图相关的行。"]
+    for donor in disclosures:
+        originals, assets = donor["complete_originals"], donor["complete_assets"]
+        lines.append(f"{donor['project_file']}：{len(originals)} 份完整原件、{len(assets)} 件完整素材。")
+        for item in donor["items"]:
+            exact = "当前" if item["policy"] == "current" else "指定旧/留存版本"
+            if item["kind"] == "page":
+                before = item["expected_page"]
+                lines.append(f"  版面 {before['page_id']} r{before['revision']}（{exact}） → {item['destination_name']}")
+            else:
+                before = item["expected_revision"]
+                lines.append(f"  图 {item['plot_id']} r{before['revision']}（{exact}） → {item['label']}")
+        lines.extend(json.dumps(entry, ensure_ascii=False) for entry in [*originals, *assets])
+    return "\n".join(lines)
+
+
 def review_transfer(parent: QtWidgets.QWidget, recipient: Path, project_id: str, generation: str, draft_path: Path) -> str:
     from sciplot_core.project_lifecycle import project_file_transfer
 
@@ -34,10 +51,11 @@ def review_transfer(parent: QtWidgets.QWidget, recipient: Path, project_id: str,
             raise ValueError("未取得原生导入预览，项目未改动。")
         previews = {row["plot_id"]: (None, _pdf_picture(row["path"], row["sha256"])) for row in rows}
         labels = {row["plot_id"]: row["label"] for row in rows}
+        disclosed = _disclosure_text(ticket["disclosures"])
+
         def detail(row: dict[str, Any]) -> str:
             return (f"{row['label']} · 原生预览 SHA-256：{row['sha256']}\n"
-                    "将完整封存所列原件和艺术素材，包括裁剪边界之外的内容。原供体保持原样。\n"
-                    + json.dumps(ticket["disclosures"], ensure_ascii=False, indent=2))
+                    f"{disclosed}\n现有接收工程的原图和版面不会被替换。原供体保持原样。")
         dialog = NativePairReview(parent, "核对导入当前项目的原图和版面", rows, labels, previews, detail,
                                   after_caption="接收后的实物预览", detail_name="原件、素材和目标披露",
                                   ready="全部核对。确认后一次保存到当前项目，原供体不变。")
