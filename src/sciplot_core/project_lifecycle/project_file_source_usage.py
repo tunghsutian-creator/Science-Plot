@@ -29,6 +29,16 @@ def figure_source_usage(document: dict[str, Any], locator: Path, sha256: str) ->
         if selected.keys() & ancestors[node["output"]]:
             transforms.append({"output": node["output"], "kind": node["kind"],
                                "source_ids": sorted(selected.keys() & ancestors[node["output"]])})
+    from sciplot_core.plot_document.replicates import CATEGORICAL_OUTPUT_PREFIX
+
+    for rule, prefix in CATEGORICAL_OUTPUT_PREFIX.items():
+        categorical = science["provenance"].get(rule, {}).get("categorical", {})
+        for source_id, row in selected.items():
+            if (categorical.get("source_sha256") == row["sha256"]
+                    and categorical.get("table_selection") == row["table_selection"]):
+                for i in range(len(science["mappings"])):
+                    ancestors[prefix + str(i)] = {source_id}
+    unproven = set()
     curves = []
     spec = figure_spec(document)
     for view in spec["views"]:
@@ -39,6 +49,9 @@ def figure_source_usage(document: dict[str, Any], locator: Path, sha256: str) ->
             coordinates = {}
             for axis in ("x", "y"):
                 ref = mapping[axis]
+                if ref["source_id"] not in ancestors:
+                    unproven.add(ref["source_id"])
+                    continue
                 sources = selected.keys() & ancestors[ref["source_id"]]
                 if sources:
                     coordinates[axis] = {"source_ids": sorted(sources), "dataset_id": ref["source_id"],
@@ -49,6 +62,7 @@ def figure_source_usage(document: dict[str, Any], locator: Path, sha256: str) ->
     anchors = peak_anchors_for_sources(spec["annotations"], selected.values())
     return {"plot_id": document["plot_id"], "revision_token": RevisionToken.of(document).to_payload(),
             "rule_id": science["provenance"]["managed"]["rule_id"], "curves": curves, "transforms": transforms,
+            **({"unproven_dataset_ids": sorted(unproven)} if unproven else {}),
             **({"peak_anchors": anchors} if anchors else {}),
             "regions": [{"source_id": row["source_id"], "table_selection": row["table_selection"]}
                         for row in selected.values()]}
