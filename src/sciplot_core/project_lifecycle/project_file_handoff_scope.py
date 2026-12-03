@@ -8,6 +8,7 @@ from sciplot_core.panel_assembly.archive_selection import PageFigureReader
 from sciplot_core.plot_document.schema import DIGEST, IDENTIFIER, closed
 from sciplot_core.plot_document.validation import validate_wire
 from sciplot_core.project_commands import PreparedMutation, ProjectCommand, ProjectCommands
+from sciplot_core.project_store.errors import ProjectStoreError
 
 from .context import digest
 from .contracts import RevisionToken
@@ -67,6 +68,28 @@ def _require_scope(plan, edits):
             raise EngineError("editable_handoff_scope_invalid", "Authorize an exact selected plot or figure panel, not an unselected edit.", edit=item)
 
 
+def _child_base_proof(child, generation: str, handoff_id: str) -> str:
+    issue = child.store.observe_command(_CHILD)
+    if (not issue or issue["phase"] != "complete" or issue["generation"] != generation
+            or issue["metadata"]["request"].get("editable_handoff_id") != handoff_id):
+        raise EngineError("editable_handoff_child_base_unverified", "The selected archive lacks the original approved copy receipt.")
+    try:
+        state = child.store.observe_members(generation=generation, projection=False).selected
+    except ProjectStoreError as exc:
+        raise EngineError("editable_handoff_child_base_unverified", "The original approved copy generation is not retained.") from exc
+    # The portable reader verifies the physical closure; hash its exact saved
+    # Store state, rather than the changed byte order or ZIP of a descendant.
+    return digest(["editable-handoff-child-base-v1", child.project_id, generation, state, issue])
+
+
+def verify_handoff_branch(child, receipt: dict[str, Any]) -> None:
+    """Prove the original-issued base is still reachable inside this moved descendant."""
+    if (child.project_id != receipt["child_project_id"]
+            or _child_base_proof(child, receipt["child_generation"], receipt["handoff_id"])
+            != receipt.get("child_base_digest")):
+        raise EngineError("editable_handoff_child_base_unverified", "The retained copy is not the exact base authorized by the original.")
+
+
 def _issued_copy(path, handoff_id, plan):
     with project_file_read_session(path, logical=True) as child:
         record = child.store.observe_command(_CHILD)
@@ -92,7 +115,8 @@ def _issued_copy(path, handoff_id, plan):
                 raise EngineError("editable_handoff_scope_invalid", "The child base does not match the approved scientific and presentation evidence.")
             figures.append({"parent": original, "child": current})
         return {"child_project_id": child.project_id, "child_generation": child.opened_generation,
-                "child_sha256": child.opened_sha256, "figures": figures}
+                "child_sha256": child.opened_sha256,
+                "child_base_digest": _child_base_proof(child, child.opened_generation, handoff_id), "figures": figures}
 
 
 def handoff_scope(path: Path, request: dict[str, Any]) -> dict[str, Any]:
