@@ -356,3 +356,26 @@ def _normalized_contexts(binding: dict[str, Any], path: str) -> list[dict[str, A
     for item in items:
         item["source_path"] = physical_path(item["source_path"])
     return sorted(items, key=canonical_json_sha256)
+
+
+def workbook_revision_changes(document: dict[str, Any], *, root: Path, literal: Path,
+                              replacement_literal: Path, replacement_sha256: str) -> list[dict[str, Any]]:
+    """Rebind all already-admitted regions from this workbook as one managed source edit.
+
+    Callers prove physical header, role, unit and missing-cell equivalence before
+    using the existing, independently validated scientific revision operation.
+    """
+    sources = source_groups(document).get(physical_path(str(literal)))
+    if not sources:
+        raise EngineError("project_file_shared_source_unsupported", "The selected workbook is not a bound input.")
+    target = "source:" + sources[0]["source_id"]
+    value = source_value(document, target, root=root)
+    value["sha256"] = replacement_sha256
+    if physical_path(str(replacement_literal)) != physical_path(str(literal)):
+        value["replacement_path"] = str(replacement_literal)
+    for binding in value["bindings"].values():
+        for confirmation in binding["metadata_confirmations"]:
+            confirmation["source_sha256"] = replacement_sha256
+    for context in value["unit_context_bindings"]:
+        context.update(source_path=str(replacement_literal), source_sha256=replacement_sha256)
+    return [{"op": "set", "target": [target], "property": "source.sha256", "value": value}]
