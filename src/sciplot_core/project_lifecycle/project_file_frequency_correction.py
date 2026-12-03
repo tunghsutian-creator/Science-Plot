@@ -3,7 +3,7 @@ from math import isfinite
 
 from sciplot_core.data_mapping.original_tables import read_original_table
 from sciplot_core.data_mapping.raw_tables import _original_text
-from sciplot_core.plot_engine.content_store import resolve_document_content
+from sciplot_core.plot_engine.content_store import resolve_document_content, resolve_provenance_value
 
 from .context import repository_scope
 from .errors import EngineError
@@ -16,6 +16,20 @@ def _finite(value: str) -> bool:
         return isfinite(float(value))
     except ValueError:
         return False
+
+
+def frequency_plotted_delta(owner, before, after, uses):
+    """Read the two exact plotted arrays authenticated by the existing native review."""
+    root = owner.attachment.root
+    result = []
+    for document in (before, after):
+        with owner.query_scope(root):
+            datasets = resolve_provenance_value(root, document, "datasets")
+        mappings = document["scientific"]["mappings"]
+        result.append([[datasets[ref["source_id"]]["columns"][ref["column"]]["values"]
+                        for axis in ("x", "y") for ref in (mappings[item["layer_id"]][axis],)]
+                       for item in uses])
+    return [item["layer_id"] for item, old, new in zip(uses, *result, strict=True) if old != new]
 
 
 def _covers(item, row, column):
@@ -69,7 +83,7 @@ def frequency_correction_patches(matched, pages, literal, old, old_sha, replacem
                     entry["examples"].append({"row_index": row, "before": a, "after": b})
         if not columns:
             retained.append({"plot_id": usage["plot_id"], "revision_token": usage["revision_token"],
-                             "source_version": "retained", "measurement_inputs_changed": False})
+                             "source_version": "retained", "measurement_inputs_changed": False, "plotted_changed_layers": []})
             continue
         root = owner.attachment.root
         with owner.backend_scope(), repository_scope(owner):

@@ -207,7 +207,7 @@ def _collect(session: ProjectFileSession, stage: Path, patches: list[Any], repla
     with project_runtime(store), repository_scope(repository, capabilities=capabilities):
         snapshot = store.snapshot()
         reads[INDEX] = snapshot["files"][INDEX]["sha256"]
-        for discovered, before, patch, _usage in patches:
+        for discovered, before, patch, usage in patches:
             owner = repository.select(discovered.attachment)
             root = owner.attachment.root
             with owner.prepare_existing_member(snapshot) as batch, owner.backend_scope():
@@ -218,6 +218,10 @@ def _collect(session: ProjectFileSession, stage: Path, patches: list[Any], repla
                     if change["property"] != "source.append" or len(patches) != 1:
                         raise EngineError("project_file_series_review_changed", "Review one exact append to one saved figure.")
                     selection = change["after"]
+                if usage.get("source_version") == "reissued":
+                    from .project_file_frequency_correction import frequency_plotted_delta
+
+                    usage["plotted_changed_layers"] = frequency_plotted_delta(owner, before, after, usage["curves"])
                 image = _native_image(stage, len(images) + 1, after, tx["binding"], tx["review"], before)
                 images.append(image)
                 modified.append(image["after_revision"])
