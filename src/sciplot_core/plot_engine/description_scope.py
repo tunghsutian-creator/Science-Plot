@@ -16,8 +16,9 @@ GROUPED_REPLICATES_SCOPE = "grouped_replicates"
 SCALAR_CELLS_SCOPE = "scalar_cells"
 SCALAR_CELL_MAX_COUNT = 100
 MARK_EVIDENCE_SCOPE = "mark_evidence"
+HISTORY_SCOPE = "history"
 ARCHIVE_OPEN_SCOPES = ("summary", "curve_trace", RELAXATION_SCOPE, OBSERVED_PEAKS_SCOPE,
-                       FREQUENCY_TERMINAL_SCOPE, GROUPED_REPLICATES_SCOPE, SCALAR_CELLS_SCOPE, MARK_EVIDENCE_SCOPE)
+                       FREQUENCY_TERMINAL_SCOPE, GROUPED_REPLICATES_SCOPE, SCALAR_CELLS_SCOPE, MARK_EVIDENCE_SCOPE, HISTORY_SCOPE)
 RELAXATION_OBSERVATION_FIELDS = ("expected_project_id", "expected_generation")
 REVISION_OBSERVATION_FIELDS = ("expected_project_id", "expected_revision")
 
@@ -56,6 +57,14 @@ def mark_locator_schema() -> dict[str, Any]:
     return {**closed(required), "properties": {**required, "panel": _mark_panel_schema()}}
 
 
+def history_scope_schema() -> dict[str, Any]:
+    from sciplot_core.plot_document.schema import closed, project_file_edit_guards_schema
+
+    fields = {"scope": {"const": HISTORY_SCOPE}, **project_file_edit_guards_schema()}
+    return closed({**fields, "limit": {"type": "integer", "minimum": 1, "maximum": 20},
+                   "before_revision": {"type": "integer", "minimum": 0}}, list(fields))
+
+
 def selector_issues(value: Any, *, path: str = "/description",
                     allow_curve_trace: bool = False) -> list[dict[str, Any]]:
     """Return wire-style issues without assuming a particular transport."""
@@ -65,6 +74,11 @@ def selector_issues(value: Any, *, path: str = "/description",
     scopes = [*ARCHIVE_OPEN_SCOPES, "edit"] if allow_curve_trace else ["summary", "edit"]
     if scope not in scopes:
         return [{"path": path + "/scope", "constraint": "enum", "allowed": scopes}]
+    if scope == HISTORY_SCOPE:
+        from jsonschema import Draft202012Validator
+
+        return [{"path": path + "".join(f"/{part}" for part in error.absolute_path), "constraint": error.validator}
+                for error in Draft202012Validator(history_scope_schema()).iter_errors(value)]
     if scope == MARK_EVIDENCE_SCOPE:
         if set(value) != {"scope", "mark_locator"}:
             return [{"path": path, "constraint": "mark_evidence_requires_only_native_mark_locator"}]
@@ -159,7 +173,8 @@ def require_selector(value: dict[str, Any] | None, *, allow_curve_trace: bool = 
                         "the project ID paired with an exact Managed revision token. Observed peaks require "
                         "both pins, an exact layer, a finite window with unit, and maximum or minimum. Frequency "
                         "terminal and grouped_replicates require both pins and an exact target layer. "
-                        "Scalar cells require both pins and an exact mark. Mark evidence requires only the saved native mark locator.")
+                        "Scalar cells require both pins and an exact mark. Mark evidence requires only the saved native mark locator. "
+                        "History requires the existing project ID and exact current revision; limit at most 20.")
         error = EngineError("invalid_description_selector", message,
                             action="correct_description_selector")
         error.issues = issues

@@ -21,6 +21,7 @@ from .errors import EngineError
 from .head_observation import observe_plot_head
 from .managed_rollback import presentation_restore, rollback_managed
 from .project_file import ProjectFileSession
+from .project_file_history import retained_history
 from .project_file_intent_receipt import _published_intent, _receipt, _require_project, publish_archive_edit
 from .project_file_summary import project_file_figure
 from .repository_router import ComposedProjectRepository
@@ -39,23 +40,6 @@ def _scope(session: ProjectFileSession, request: dict[str, Any]) -> dict[str, An
     # target and exact baseline must remain the same literal command.
     return archive_review_scope(session, "history_restore", {key: request[key] for key in _PLAN - {"mode"}})
 
-
-
-def _history(owner: Any, root: Path, current: RevisionToken, request: dict[str, Any]) -> dict[str, Any]:
-    end = min(current.revision, request.get("before_revision", current.revision))
-    stop = max(-1, end - request.get("limit", 10))
-    rows = []
-    with owner.query_scope(root):
-        for revision in range(end - 1, stop - 1, -1):
-            if revision < 0:
-                break
-            token = RevisionToken.of(owner.load_revision(root, revision)["document"])
-            same_science = token.scientific_hash == current.scientific_hash
-            same_presentation = token.presentation_hash == current.presentation_hash
-            rows.append({"revision_token": token.to_payload(), "same_science": same_science,
-                         "same_presentation": same_presentation, "restorable": same_science and not same_presentation})
-    return {"status": "history", "revision_token": current.to_payload(), "history": rows,
-            "next_before_revision": stop if stop > 0 else None}
 
 
 def _plan(service: "ProjectApplication", session: ProjectFileSession, root: Path,
@@ -118,7 +102,8 @@ def project_file_rollback(service: "ProjectApplication", path: Path, request: di
         locator = {"project_file": str(session.path), "project_id": session.project_id, "plot_id": current.plot_id}
         if mode == "history":
             with session.store._validation_window():
-                return {**_history(owner, root, current, request), **locator, "generation": session.opened_generation}
+                history = retained_history(owner, current, limit=request.get("limit", 10), before_revision=request.get("before_revision"))
+                return {**history, **locator, "generation": session.opened_generation}
         locator["idempotency_key"] = request["idempotency_key"]
         baseline = RevisionToken.from_payload(request["expected_revision"])
         if mode == "apply":

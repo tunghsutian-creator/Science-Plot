@@ -17,7 +17,7 @@ from sciplot_core.project_lifecycle.ports import ProjectRepository, ProjectTarge
 from sciplot_core.project_lifecycle.target_adapter import FilesystemProjectTargets, PublicFilesystemProjectTargets
 
 from .backend import PlotBackend
-from .description_scope import ARCHIVE_OPEN_SCOPES, MARK_EVIDENCE_SCOPE, RELAXATION_SCOPE, require_selector
+from .description_scope import ARCHIVE_OPEN_SCOPES, HISTORY_SCOPE, MARK_EVIDENCE_SCOPE, RELAXATION_SCOPE, require_selector
 from sciplot_core.project_lifecycle.errors import EngineError
 from .prepared_routing import native_dispatch
 
@@ -67,6 +67,10 @@ class PlotService(ProjectApplication):
             raise EngineError("project_file_mark_evidence_use_locator",
                               "Pass the native mark locator through project.open.")
         if is_standalone_project(target):
+            if description is not None and description["scope"] == HISTORY_SCOPE:
+                from sciplot_core.project_lifecycle.project_file_history import project_file_history
+
+                return project_file_history(target, figure_id, description)
             from sciplot_core.project_lifecycle.project_file_summary import project_file_summary
 
             if description is not None and description["scope"] not in ARCHIVE_OPEN_SCOPES:

@@ -472,9 +472,18 @@ reports the original frequency and storage/loss modulus inputs; an imaginary
 viscosity column is not a magnitude. The operation neither changes the
 project nor renders or exports a figure.
 
+To identify a retained figure by its old axis title, use `sciplot_project_open`
+on the selected file and exact plot ID. Pass `description.scope: "history"`
+with `expected_project_id` and `expected_revision` from that plot's current
+summary. This is a read-only list, not a restore. Match the saved axis label
+and unit; continue using `next_before_revision` as `before_revision` before
+assuming a title is unique. If multiple retained revisions match, ask which
+one rather than picking by age. For an exact paper item use the matching
+retained token, not the live head.
+
 For a historical observation, use the exact plot ID, project ID and full
-`revision_token` from `plot rollback` history. Save the token object alone
-to a JSON file. Add `--project-id PROJECT_ID --revision-token TOKEN.json`
+`revision_token` from that history (or the Expert `plot rollback` history).
+For CLI, save the token object alone to a JSON file. Add `--project-id PROJECT_ID --revision-token TOKEN.json`
 to the command above, or add both `expected_project_id` and
 `expected_revision` (the token object) to the MCP description. The same pins
 with `--scope summary` (MCP: `scope:"summary"`) list that revision's trace

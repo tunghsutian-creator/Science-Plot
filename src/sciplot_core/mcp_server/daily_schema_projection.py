@@ -141,6 +141,7 @@ def advertised_spine(tool):
         schema["$defs"] = definitions
     metadata: dict[str, Any] = {"input_schema": compact_schema(schema)}
     guides = {
+        "project_open": tool.description + ' To identify a named older figure in the selected .sciplot, use description.scope="history" with the project ID and exact current revision_token as expected_project_id and expected_revision; use its exact plot ID as figure_id. Read saved axis labels and units and copy the matching retained revision_token into the existing exact read or paper selection. Continue with next_before_revision before assuming uniqueness; ask if several labels match. This only reads history, never restores it.',
         "compose": "Review saved pages before approval. Schema: compose_capabilities; retained pins: exact_saved_bindings.",
         "group_start": "Use an explicit shared archive review or give every creation item its authorized project_file, append_to or out. group_dir is only the journal, not a delivery destination. Review 1–32 new stable-ID experimental items; never correct an existing figure or rebind its page. To correct a retained original AND compare new acquisitions in one review, use project_file_replace_series_source (experiment checkpoint). Read items.evidence and group_inspect. Schema: tool.group_start.request.archive_review.",
         "group_resume": "Use returned answers or native review_id, never both. revise_layout requires expected_layout_id.",

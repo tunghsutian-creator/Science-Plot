@@ -155,7 +155,7 @@ def tool_definitions(profile: ToolProfile = "expert") -> list[Tool]:
     )
     from sciplot_core.plot_engine.description_scope import (
         FREQUENCY_TERMINAL_SCOPE, GROUPED_REPLICATES_SCOPE, MARK_EVIDENCE_SCOPE, OBSERVED_PEAKS_SCOPE, SCALAR_CELLS_SCOPE,
-        RELAXATION_OBSERVATION_FIELDS, RELAXATION_SCOPE, mark_locator_schema,
+        RELAXATION_OBSERVATION_FIELDS, RELAXATION_SCOPE, history_scope_schema, mark_locator_schema,
     )
     from sciplot_core.plot_engine.typed_intent import intent_schema
     from sciplot_core.project_lifecycle.project_file_style_recipe import style_recipe_capture_schema
@@ -234,7 +234,7 @@ def tool_definitions(profile: ToolProfile = "expert") -> list[Tool]:
     cell_bounds = ("row_start", "row_end", "column_start", "column_end")
     open_description = {"oneOf": [
         revision_observable({"scope": {"const": "summary"}}, ["scope"]), description["oneOf"][1],
-        trace_schema,
+        trace_schema, history_scope_schema(),
         object_schema({"scope": {"const": MARK_EVIDENCE_SCOPE}, "mark_locator": mark_locator_schema()},
                       ["scope", "mark_locator"]),
         object_schema({"scope": {"const": SCALAR_CELLS_SCOPE}, "target": string, **revision_fields,
