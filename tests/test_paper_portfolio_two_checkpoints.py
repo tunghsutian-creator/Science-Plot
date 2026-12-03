@@ -107,3 +107,77 @@ def prepare_portfolio_study(root, samples, capsys):
 @pytest.mark.comprehensive
 def test_two_real_checkpoints_record_prior_and_current_submission(tmp_path, capsys):
     prepare_portfolio_study(tmp_path,2,capsys)
+
+
+def portfolio_request(study, output):
+    """Five distinct native views, including two revisions of one exhibit."""
+    formats = ["pdf", "tiff_300", "source_data"]
+    layouts = (("new_main","Main revised","current"),("new_si","SI revised","current"),
+               ("prior_main","Main submitted","exact"))
+    items = [{"kind":"page","policy":policy,"label":label,
+              "expected_page":study[key]["layout"]["expected_page"],"formats":formats}
+             for key,label,policy in layouts]
+    items += [{"kind":"figure","policy":policy,"label":label,"plot_id":study[key]["plot_id"],
+               "expected_revision":study[key],"formats":formats}
+              for key,label,policy in (("prior_exhibit","Exhibit submitted","exact"),
+                                       ("new_exhibit","Exhibit revised","current"))]
+    return {"version":1,"mode":"review","title":"One reply to reviewers",
+            "project_file":str(study["archive"]),"expected_project_id":study["pid"],"out":str(output),"items":items}
+
+
+@pytest.mark.comprehensive
+@pytest.mark.parametrize("samples",[2,8])
+def test_review_once_publish_retained_and_current_layouts(tmp_path, samples, capsys):
+    from time import monotonic
+
+    study = prepare_portfolio_study(tmp_path,samples,capsys)
+    archive, cli, wire = (study[key] for key in ("archive","cli","wire"))
+    state = tmp_path/"paper-state"
+    output = tmp_path/"Final response"
+    request = portfolio_request(study,output)
+    before = file_sha256(archive)
+    started = monotonic()
+    reviewed = cli("task","paper","start","--request",wire(request),"--paper-dir",state)
+    review_s = monotonic()-started
+    assert reviewed["status"] == "needs_review" and len(reviewed["items"]) == 5
+    assert not output.exists() and file_sha256(archive) == before
+    started = monotonic()
+    approved = cli("task","paper","approve","--review-id",reviewed["review_id"],"--paper-dir",state)
+    approval_s = monotonic()-started
+    assert file_sha256(archive) == before and output.is_dir(), approved
+    files = [p for p in output.rglob("*") if p.is_file()]
+    assert len(files) == 15
+    assert sum(p.suffix == ".pdf" for p in files) == 5
+    expected = {
+        "Main revised": study["new_main"]["files"],
+        "SI revised": study["new_si"]["files"],
+        "Main submitted": study["prior_main"]["files"],
+    }
+    def norm(value):
+        return "".join(c for c in value.lower() if c.isalnum())
+    for label, base in expected.items():
+        refs = [p for p in files if norm(label) in norm(str(p.relative_to(output)))]
+        assert len(refs) == 3
+        by_type = {p.suffix:p for p in refs}
+        result = {**base,"pdf":by_type[".pdf"],"source_data":by_type[".csv"],"tiff":by_type[".tiff"],
+                  "pdf_sha256":file_sha256(by_type[".pdf"]),
+                  "tiff_source_pdf_sha256":file_sha256(by_type[".pdf"]),
+                  "source_data_sha256":file_sha256(by_type[".csv"])}
+        rows, draw = _triplet(result)
+        baseline_rows, baseline_draw = _triplet(base)
+        def normalize(rows):
+            return [{k:v for k,v in row.items() if k!="pdf_sha256"} for row in rows]
+        assert draw == baseline_draw and normalize(rows) == normalize(baseline_rows)
+        with Image.open(by_type[".tiff"]) as actual, Image.open(base["tiff"]) as original:
+            assert actual.tobytes() == original.tobytes()
+    digest = {p.relative_to(output):file_sha256(p) for p in files}
+    archive = archive.rename(tmp_path/"relocated-after-publication.sciplot")
+    started = monotonic()
+    replay = cli("task","paper","approve","--review-id",reviewed["review_id"],"--paper-dir",state,
+                 "--project-file",archive)
+    lookup_s = monotonic()-started
+    assert replay["review_id"] == reviewed["review_id"] and digest == {
+        p.relative_to(output):file_sha256(p) for p in output.rglob("*") if p.is_file()}
+    assert file_sha256(archive) == before
+    with capsys.disabled():
+        print(f"R04 cohort {samples}: native review {review_s:.3f}s, adoption {approval_s:.3f}s, lookup {lookup_s:.3f}s")
