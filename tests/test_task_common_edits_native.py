@@ -153,3 +153,46 @@ def test_native_legacy_legend_edit_keeps_vsz_and_shadow_science_authoritative(tm
         assert after_objects == before_objects
     finally:
         service.close()
+
+
+@pytest.mark.comprehensive
+def test_native_continued_common_edit_requires_exact_current_saved_figure(tmp_path, capsys):
+    from sciplot_core.cli import main
+    from sciplot_core.foundation.file_hashing import file_sha256
+
+    root = tmp_path.resolve()
+    source = root / "original.csv"
+    source.write_text("Temperature,Crystallinity\nC,%\nE4,E4\n20,18.9\n30,19.15\n40,19.41\n50,18.91\n")
+    archive = root / "active.sciplot"
+
+    def cli(*args):
+        assert main([*map(str, args), "--json"]) == 0
+        return json.loads(capsys.readouterr().out)
+
+    created = cli("task", "create", source, "--rule", "ordinary_xy", "--x", "temperature", "--y",
+                  "crystallinity", "--project-file", archive, "--task-dir", root / "create")
+    figure = created["result"]["plot_id"]
+    opened = cli("plot", "open", archive, "--figure", figure, "--direct")
+    expected = {k: opened[k] for k in ("project_id", "revision_token")}
+    baseline, original = file_sha256(archive), file_sha256(source)
+
+    with pytest.raises(EngineError, match="project or figure changed"):
+        edit_task(archive, expected_saved_figure={**expected, "project_id": "other-project"},
+                  series_labels={"E4": "E4 (R3)"})
+    with pytest.raises(EngineError, match="revision changed"):
+        edit_task(archive, expected_saved_figure={**expected, "revision_token": {**expected["revision_token"], "revision": 52}},
+                  series_labels={"E4": "E4 (R3)"})
+    assert file_sha256(archive) == baseline
+
+    ticket = edit_task(archive, expected_saved_figure=expected, series_labels={"E4": "E4 (R3)"},
+                       task_dir=root / "exact edit")
+    assert ticket["status"] == "needs_review" and file_sha256(archive) == baseline
+    request = root / "approve.json"
+    request.write_text(json.dumps(ticket["apply_request"]))
+    saved = cli("plot", "intent", archive, "--request", request, "--direct")
+    assert saved["revision_token"]["scientific_hash"] == expected["revision_token"]["scientific_hash"]
+    assert saved["revision_token"]["revision"] == 1 and file_sha256(source) == original
+    after = file_sha256(archive)
+    with pytest.raises(EngineError, match="revision changed"):
+        edit_task(archive, expected_saved_figure=expected, series_labels={"E4": "Stale alias"})
+    assert file_sha256(archive) == after

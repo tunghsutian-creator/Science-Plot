@@ -14,7 +14,7 @@ from uuid import uuid4
 
 from sciplot_core.doctor import doctor_payload
 from sciplot_core.plot_document.patch import validate_patch
-from sciplot_core.plot_document.schema import closed
+from sciplot_core.plot_document.schema import IDENTIFIER, closed, project_file_revision_schema
 from sciplot_core.plot_engine.edit_entry import admit_edit_entry, bind_edit_entry, edit_entry_session, edit_service_owner, read_edit_entry
 from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.project_lifecycle.paths import is_standalone_project
@@ -68,6 +68,7 @@ def common_edit_schema() -> dict[str, Any]:
                    "series_visibility": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "boolean"}},
                    "legend_position": {"type": "array", "minItems": 2, "maxItems": 2,
                                        "items": {"type": "number", "minimum": 0, "maximum": 1}},
+                   "expected_saved_figure": closed({"project_id": IDENTIFIER, "revision_token": project_file_revision_schema()}, ["project_id", "revision_token"]),
                    "figure_id": text, "task_dir": text}, ["target"])
 
 
@@ -304,7 +305,8 @@ def _bound_edit(saved: dict[str, Any], normalized: dict[str, Any]) -> tuple[Path
 
 
 def edit_task(target: Path, *, intent: str | None = None, figure_id: str | None = None,
-              task_dir: Path | None = None, service: PlotService | None = None, **options: Any) -> dict[str, Any]:
+              task_dir: Path | None = None, service: PlotService | None = None,
+              expected_saved_figure: dict[str, Any] | None = None, **options: Any) -> dict[str, Any]:
     """One discoverable entry; the existing engine owns all mutation and recovery."""
     selected = normalize_common_edit(intent=intent, **options)
     target = canonical_path(target)
@@ -315,7 +317,9 @@ def edit_task(target: Path, *, intent: str | None = None, figure_id: str | None 
     with edit_service_owner(owner, owned=service is None):
         if is_standalone_project(target):
             return plan_archive_common_edit(owner, target, selected, figure_id=figure_id, task_dir=entry,
-                                            compile_common=compile_common_edit)
+                                            compile_common=compile_common_edit, expected=expected_saved_figure)
+        if expected_saved_figure is not None:
+            raise _invalid("Continue the exact saved .sciplot figure before editing.", code="common_edit_saved_figure_changed")
         # Replay reads the original bound request before today's revision/currentness
         # discovery, preserving uncertain-apply and export-pending continuation.
         if entry is not None and read_edit_entry(entry, "semantic-edit.json") is not None:
