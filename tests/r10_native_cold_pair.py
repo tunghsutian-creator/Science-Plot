@@ -94,15 +94,16 @@ def _artifact_proof(folder, *, independent_identities=False):
     return evidence
 
 
-def _approve_release(c,project,project_id,items):
-    state,output=c.folder/"External reviewed handoff",c.folder/"Selected exact handoff"
+def _approve_release(c,project,project_id,items,*,name="paper"):
+    suffix="" if name=="paper" else " "+name
+    state,output=c.folder/("External reviewed handoff"+suffix),c.folder/("Selected exact handoff"+suffix)
     spec={"version":1,"mode":"review","title":"Controlled native output",
           "project_file":str(project),"expected_project_id":project_id,"out":str(output),"items":items}
     before=_snapshot(project)
-    pending=c("paper_review","task","paper","start","--request",wire(c.folder,"paper-request",spec),
+    pending=c(name+"_review","task","paper","start","--request",wire(c.folder,name+"-request",spec),
               "--paper-dir",state)
     assert pending["status"]=="needs_review" and not output.exists()
-    approved=c("paper_approve","task","paper","approve",state,"--review-id",pending["review_id"])
+    approved=c(name+"_approve","task","paper","approve",state,"--review-id",pending["review_id"])
     assert approved["status"]=="complete" and _snapshot(project)==before
     return output
 
@@ -154,14 +155,17 @@ def _edit(c,input_):
             "--request",wire(c.folder,"edit-approve-request",preview["apply_request"]),"--direct")
     exact=saved["revision_token"]
     assert exact["revision"]==old["revision"]+1 and exact["scientific_hash"]==old["revision_token"]["scientific_hash"]
-    output=_approve_release(c,target,cat["project_id"],
-        [_figure_item(exact,"Current_measured"),
-         _figure_item(old["revision_token"],"Historical_measured",policy="exact")])
+    output=_approve_release(c,target,cat["project_id"],[_figure_item(exact,"Current_measured")])
     end=perf_counter()
+    c.user_phase_keys=set(c.phases)
     result=_artifact_proof(output)
     assert any("Elapsed processing time" in item["pdf"]["text"]
                for name,item in result.items() if "Current_measured" in name)
-    return end,result
+    history=_approve_release(c,target,cat["project_id"],[
+        _figure_item(old["revision_token"],"Historical_measured",policy="exact")],name="compare_exact_history")
+    old_proof=_artifact_proof(history)
+    assert all("Elapsed processing time" not in item["pdf"]["text"] for item in old_proof.values())
+    return end,{"current":result,"historical":old_proof}
 
 
 def _paper(c,input_):
