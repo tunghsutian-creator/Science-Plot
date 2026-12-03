@@ -400,6 +400,7 @@ def _return_pages(session, request, legs, decisions):
     from sciplot_core.panel_assembly.archive_selection import selected_panel_inputs
 
     effects = {}
+    by_plot = {RevisionToken.of(_document(d.recipient_witness)).plot_id: d for d in decisions}
     reader = PageFigureReader(session, authenticate_native=False)
     for item in request.get("page_rebinds", []):
         for panel in item["panels"]:
@@ -408,6 +409,9 @@ def _return_pages(session, request, legs, decisions):
             grants = [entry["parent"] for leg in legs
                       if leg["plot"] == plot and {"kind":"layout","page_id":page,"panel_id":pid} in leg["receipt"]["allowed_edits"]
                       for entry in leg["receipt"]["pages"] if entry["parent"]["page_id"] == page]
+            if plot not in by_plot:
+                raise _return_blocked("page_without_return", "Remove this requested rebind or approve a corresponding return.",
+                                      page_id=page,panel_id=pid)
             if not grants:
                 raise _return_blocked("page_scope", "This original page occurrence was not granted return rights.",
                                       page_id=page,panel_id=pid)
@@ -418,7 +422,6 @@ def _return_pages(session, request, legs, decisions):
                            session,base,panel_id=pid,policy="exact",reader=reader)) for base in grants)):
                 raise _return_blocked("page_scope_changed", "The granted original occurrence changed. Rebind it separately.",
                                       page_id=page,panel_id=pid)
-    by_plot = {RevisionToken.of(_document(d.recipient_witness)).plot_id: d for d in decisions}
     for leg in legs:
         plot, token, current = leg["plot"], leg["parent"], leg["current"]
         row = by_plot.get(plot)
@@ -541,5 +544,7 @@ def resolve_handoff_return(session: ProjectFileSession, request: dict[str, Any],
             raise _return_blocked("resolution_invalid", "Only resolve conflicts in the exact original proposal.")
         decisions = tuple(HandoffFigureReturn(bundle["leg"]["current"],tuple(bundle["edits"]),bundle["science"])
                           for bundle in installed.values())
-        impact, rebinds = _return_pages(session,request,legs,decisions)
+        unsettled = any(row["status"] in {"conflict", "unsupported"} and "resolution" not in row for row in rows)
+        approved_pages = {**request, "page_rebinds": []} if unsettled else request
+        impact, rebinds = _return_pages(session,approved_pages,legs,decisions)
     return HandoffReturnSelection(decisions,rows,impact,rebinds)
