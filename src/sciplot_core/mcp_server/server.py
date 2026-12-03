@@ -334,17 +334,20 @@ class Adapter:
                     return await anyio.to_thread.run_sync(_read_result, self.resources, self.resources.get(arguments["uri"]))
                 return await anyio.to_thread.run_sync(self._execute, name, arguments)
         except Exception as exc:  # noqa: BLE001 - MCP must encode all owner failures as tool errors.
-            payload = error_payload(exc)
             from jsonschema.exceptions import ValidationError
 
+            repair = None
             if isinstance(exc, ValidationError) and name in {"sciplot_task_start", "sciplot_task_resume"}:
                 from sciplot_core.task_repair import adapter_repair
 
                 repair = await anyio.to_thread.run_sync(adapter_repair, name, arguments, exc)
-                if repair is not None:
-                    payload["repair"] = repair
-                    if repair["action"] == "select_xy_coordinates":
-                        payload["error"] = {"code": repair["reason_code"], "message": repair["message"]}
+                if repair is not None and repair["action"] == "select_xy_coordinates":
+                    # This named incomplete create already has an exact short
+                    # decision. Do not persist the rejected broad schema.
+                    exc = AdapterError(repair["reason_code"], repair["message"])
+            payload = error_payload(exc)
+            if repair is not None:
+                payload["repair"] = repair
             async with self.lock:
                 return self._repair_result(payload)
 
