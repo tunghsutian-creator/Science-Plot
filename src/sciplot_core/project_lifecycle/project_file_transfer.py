@@ -383,10 +383,10 @@ def review(request, review_dir):
             snapshot = session.store.observe_members(generation=session.opened_generation, projection=False).selected
             if request["version"] == 3:
                 record = _prepare_recovery(session,snapshot,request,stage)
-            elif request["version"] == 5:
-                from .project_file_marker_review import lower_marker_review
+            elif request["version"] in (5,6):
+                from .project_file_local_review import lower_local_review
 
-                result,writes,reads,prefixes = lower_marker_review(session,snapshot,request)
+                result,writes,reads,prefixes = lower_local_review(session,snapshot,request)
                 record = _paired_review(session,snapshot,request,(),stage,result,[],writes,reads,prefixes,())
             else:
                 _new_pages(snapshot,request)
@@ -456,11 +456,11 @@ def _run(review_dir, *, operation, review_id=None, recipient=None):
                             selection = resolve_recovery(session,request,seal_only=True)
                             if recovery_report(selection)!=record["result"]["recovery"]:
                                 raise _blocked("selection_changed","The reviewed compensation evidence changed.")
-                        elif request["version"] == 5:
-                            from .project_file_marker_review import marker_review_report
+                        elif request["version"] in (5,6):
+                            from .project_file_local_review import local_review_kind, local_review_report
 
-                            if marker_review_report(session,request)!=record["result"]["marker_review"]:
-                                raise _blocked("selection_changed","The exact reviewed marker placements changed.")
+                            if local_review_report(session,request)!=record["result"][local_review_kind(request)]:
+                                raise _blocked("selection_changed","The exact reviewed figure or placement facts changed.")
                         else:
                             donors = inputs.enter_context(select_donors(request,seal_only=True))
                             if _donor_seals(request,donors)!=record["seals"]:

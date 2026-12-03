@@ -1,4 +1,5 @@
 """Closed request for an in-place, explicitly selected archive transfer."""
+import math
 from pathlib import Path
 import re
 
@@ -155,20 +156,26 @@ def _recovery(request):
 
 
 
-def _marker_review(request):
-    _fields(request, "version recipient expected_project_id expected_generation transfer_key figures page_rebinds")
+def _local_figure_review(request):
+    is_window = request["version"] == 6
+    common = "version recipient expected_project_id expected_generation transfer_key figures page_rebinds"
+    _fields(request, common + (" window" if is_window else ""))
     figures = request["figures"]
-    if not isinstance(figures, list) or not 1 <= len(figures) <= 12:
-        raise ValueError("Choose one or more exact point–line figures.")
+    if not isinstance(figures, list) or not (2 if is_window else 1) <= len(figures) <= 12:
+        raise ValueError("Choose two to twelve physical comparison figures." if is_window else
+                         "Choose one or more exact point–line figures.")
     labels, plots = set(), set()
     for row in figures:
-        _fields(row, "expected_revision label edits")
+        _fields(row, "expected_revision label scale_id" if is_window else "expected_revision label edits")
         token = RevisionToken.from_payload(row["expected_revision"])
         _matches(row["label"], r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}")
         if token.plot_id in plots or row["label"].casefold() in labels:
             raise ValueError("Choose each figure once and give it a distinct proof label.")
         plots.add(token.plot_id)
         labels.add(row["label"].casefold())
+        if is_window:
+            _matches(row["scale_id"], r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
+            continue
         edits = row["edits"]
         if not isinstance(edits, list) or not 1 <= len(edits) <= 32:
             raise ValueError("Choose the represented marker targets to review.")
@@ -180,20 +187,36 @@ def _marker_review(request):
                     or edit["target_id"] in targets):
                 raise ValueError("Select each represented marker density policy once.")
             targets.add(edit["target_id"])
+    if is_window:
+        _window(request["window"])
     _page_rebinds(request, request["page_rebinds"])
+
+
+def _window(window):
+    _fields(window, "quantity dimension unit domain ticks out_of_range")
+    _matches(window["quantity"], r"[a-z][a-z0-9_]{0,63}")
+    if (window["dimension"] not in ("x", "y") or window["out_of_range"] not in ("refuse", "crop")
+            or not isinstance(window["unit"], str) or not 1 <= len(window["unit"].strip()) <= 64):
+        raise ValueError("Choose one measured quantity, axis, explicit unit and crop decision.")
+    domain, ticks = window["domain"], window["ticks"]
+    if (not isinstance(domain, list) or len(domain) != 2 or not isinstance(ticks, list) or not 2 <= len(ticks) <= 12
+            or any(type(value) not in (int, float) or not math.isfinite(value) for value in (*domain, *ticks))
+            or not domain[0] < domain[1] or ticks != sorted(set(ticks))
+            or not domain[0] <= ticks[0] < ticks[-1] <= domain[1]):
+        raise ValueError("Choose finite increasing bounds and two to twelve distinct increasing in-range physical ticks.")
 
 
 def parse_request(request):
     try:
         version = request.get("version")
-        if type(version) is not int or version not in (1,2,3,4,5):
-            raise ValueError("Expected transfer request 1 (copy), 2 (reconcile), 3 (compensate), 4 (return) or 5 (marker layout).")
-        if version in (3,5):
+        if type(version) is not int or version not in (1,2,3,4,5,6):
+            raise ValueError("Expected transfer request 1 (copy), 2 (reconcile), 3 (compensate), 4 (return), 5 (marker layout) or 6 (physical window).")
+        if version in (3,5,6):
             archive_path(request["recipient"])
             _matches(request["expected_project_id"], r"[a-f0-9]{32}")
             _matches(request["expected_generation"], r"[A-Za-z0-9_.:-]{1,128}")
             _matches(request["transfer_key"], r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
-            (_recovery if version == 3 else _marker_review)(request)
+            (_recovery if version == 3 else _local_figure_review)(request)
             return request
         common = "version recipient expected_project_id expected_generation transfer_key include_whole_originals donors"
         _fields(request, common + {1: "", 2: " decisions page_rebinds",
@@ -250,7 +273,7 @@ def parse_request(request):
         elif version == 4:
             _return_selection(request)
         return request
-    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+    except (AttributeError, KeyError, OverflowError, TypeError, ValueError) as exc:
         raise EngineError("project_file_transfer_invalid", str(exc)) from exc
 
 
@@ -353,4 +376,14 @@ def transfer_request_schema():
         "figures": {"type": "array", "minItems": 1, "maxItems": 12, "items": marker_figure},
         "page_rebinds": next_version["properties"]["page_rebinds"],
     })
-    return {"oneOf": [previous, next_version, retained, returned, markers]}
+    window = closed({"quantity": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$"},
+                     "dimension": {"enum": ["x", "y"]},
+                     "unit": {"type": "string", "minLength": 1, "maxLength": 64},
+                     "domain": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number"}},
+                     "ticks": {"type": "array", "minItems": 2, "maxItems": 12, "uniqueItems": True,
+                               "items": {"type": "number"}},
+                     "out_of_range": {"enum": ["refuse", "crop"]}})
+    window_figure = closed({"expected_revision": token, "label": figure["properties"]["label"], "scale_id": panel_id})
+    windows = closed({**markers["properties"], "version": {"type": "integer", "const": 6}, "window": window,
+                      "figures": {"type": "array", "minItems": 2, "maxItems": 12, "items": window_figure}})
+    return {"oneOf": [previous, next_version, retained, returned, markers, windows]}

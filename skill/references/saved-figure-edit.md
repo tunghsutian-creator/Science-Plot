@@ -425,3 +425,34 @@ Check the nested delivery receipt separately from the saved revision. A saved
 edit with `delivery.status: "not_delivered"` or `"unconfirmed"` is not a
 successful delivery. Look up that operation before retrying; the lookup
 verifies existing output and neither writes it nor repeats the edit.
+
+### Compare independent saved figures in one physical window
+
+Use version 6 of `sciplot_project_file_transfer_review` or
+`sciplot project transfer-review`. Select at least two **exact current**
+figures in the same editable project. Read each figure's typed `scale_id` from
+its edit targets. Choose a single measured quantity, axis role, unit, two
+increasing bounds and two to twelve distinct increasing in-range ticks. The
+review maps those numbers to each figure's existing units without remapping
+the measurements. The same label is not evidence of the same quantity; a
+temperature window cannot be applied to an elapsed time axis.
+
+The existing review requires `recipient`, `expected_project_id`,
+`expected_generation`, `transfer_key`, `version:6`, and these selections:
+
+- `figures`: rows with `expected_revision`, unique `label`, and `scale_id`.
+- `window`: for example
+  `{"quantity":"temperature","dimension":"x","unit":"°C","domain":[15,65],"ticks":[15,27,45,65],"out_of_range":"refuse"}`.
+  Format targets require a supported linear measured axis. Keep `refuse` to
+  stop if any new clipping would occur. Use `crop` only when the user wants
+  to cut the visible window; review all affected geometry and the selected
+  placements. Observations outside the view remain in Source Data.
+- `page_rebinds`: for each selected current layout, provide `expected_page`
+  and its exact `panels` rows, each with `panel_id` and `recipient_plot_id`.
+  Unselected page bindings and issued files are not updated.
+
+Check exact old and new windows, ticks, physical units, clipping and chosen
+page pins in the native before/after review. Approve once to save the selected
+figures and layout changes to the original project. A stale figure or page
+needs a fresh review. Export paper files separately with existing current or
+exact historical selection.
