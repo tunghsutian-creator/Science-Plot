@@ -102,10 +102,15 @@ def group_request_schema() -> dict[str, Any]:
 
 
 def group_responses_schema() -> dict[str, Any]:
+    coordinate = {"type":"string","pattern":"^column:[0-9]+$"}
+    columns = object_schema({"expected_question_id":{"type":"string","pattern":"^[a-f0-9]{64}$"},
+                             "confirm_plan":{"const":True},
+                             "choices":{**object_schema({"x_column":coordinate,"y_column":coordinate},[]),"minProperties":1}},
+                            ["expected_question_id","confirm_plan","choices"])
     return {"type": "array", "maxItems": 32, "items": object_schema({
         "item_id": {"type": "string", "minLength": 1},
         "task_dir": {"type": "string", "minLength": 1},
-        "response": task_response_schema(),
+        "response": {"oneOf":[task_response_schema(),columns]},
     }, ["item_id", "task_dir", "response"])}
 
 

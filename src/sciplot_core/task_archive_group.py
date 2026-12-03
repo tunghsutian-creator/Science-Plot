@@ -164,8 +164,10 @@ def _intake_question(item: dict[str, Any], question: dict[str, Any]) -> dict[str
     owned = {k:v for k,v in question.items() if k!="question_id"}
     binding = item["state"]["source_hashes"]
     expected = canonical_json_sha256([item["id"],item["task_dir"],binding,question],allow_nan=False)
-    return {**owned, "question_id":expected, "source_versions":[{"path":path,"sha256":sha}
-                                                               for path,sha in binding.items()]}
+    versions = [{"path":path,"sha256":sha} for path,sha in binding.items()]
+    if "plan" in owned and "sources" not in owned["plan"]:
+        owned["plan"] = {**owned["plan"],"sources":versions}
+    return {**owned,"question_id":expected,"source_versions":versions}
 
 
 def _check_reviewed_responses(state: dict[str, Any], responses: list[dict[str, Any]],
@@ -265,6 +267,11 @@ def reviewed_intake_overview(root: Path, state: dict[str, Any], *, recipient: Pa
         elif "question" in item:
             question = item["question"]
             step = task_next_step(item["state"])
+            if question["field"] == "exact_coordinate_columns":
+                step = {"action":"confirm_exact_original_columns","response_template":{
+                    "confirm_plan":True,
+                    "choices":{decision["field"]:"CHOOSE AN ADVERTISED COLUMN ID"
+                               for decision in question["plan"]["decisions"]}}}
             if template := step.get("response_template"):
                 template["expected_question_id"] = question["question_id"]
                 templates.append({"item_id":item["id"],"task_dir":item["task_dir"],"response":template})
