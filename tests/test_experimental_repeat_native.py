@@ -272,3 +272,168 @@ def repeat_answers(f,pending):
         answer["confirm_plan"]=True
     assert any(r["item_id"].endswith("modulus") for r in responses)
     return responses
+
+
+def _prepared_repeat(f,target,reference,current,state,*,separate=True,expect="needs_review"):
+    from time import perf_counter
+    root=f["root"]
+    before=(file_sha256(target),target.stat().st_ino)
+    request=repeat_request(f,target,reference,current,separate=separate)
+    start=perf_counter()
+    pending=_cli("task","group","start","--group-dir",state,
+                 "--request",wire(root,"request-"+state.name,request))
+    plan=perf_counter()-start
+    assert pending["status"]=="needs_input" and not pending["previews"] if "previews" in pending else pending["status"]=="needs_input"
+    assert {(row["item_id"].split("-",1)[1]) for row in pending["questions"]}=={"spectrum","modulus"}
+    assert pending["reference_protocol"]["generation"]==reference["generation"]
+    answers=repeat_answers(f,pending)
+    start=perf_counter()
+    preview=_cli("task","group","resume",state,"--responses",wire(root,"answers-"+state.name,answers),
+                 success=expect!="blocked")
+    review=perf_counter()-start
+    assert preview["status"]==expect,preview.get("blocker",preview)
+    assert (file_sha256(target),target.stat().st_ino)==before
+    if expect=="blocked":
+        assert preview["blocker"]["reason_code"]=="project_file_protocol_incompatible"
+        return preview,plan,review
+    _comparison_preview(preview,f)
+    return preview,plan,review
+
+
+def _comparison_preview(preview,cohort):
+    import pymupdf
+    compared=3 if cohort["cohort"]=="B" else 2
+    assert len(preview["result"]["figures"])==6+compared
+    assert len(preview["result"]["pages"])==3
+    assert sum(item.get("role")=="comparison" for item in preview["previews"])==compared
+    for item in preview["previews"]:
+        path=Path(item["path"])
+        assert file_sha256(path)==item["sha256"]
+        with pymupdf.open(path) as doc:
+            page=doc[0]
+            assert page.get_drawings() or page.get_image_info()
+            if item.get("item_id")==cohort["cohort"].lower()+"-paired":
+                assert (page.rect.width,page.rect.height)==pytest.approx((235*72/25.4,290*72/25.4),abs=.02)
+
+
+def _facts_from_exact_archive(target,receipt):
+    """Resolve rather than substitute the durable exact source-side evidence."""
+    from sciplot_core.panel_assembly.archive_comparison_rows import _read_exact
+    from sciplot_core.panel_assembly.archive_selection import PageFigureReader
+    from sciplot_core.project_lifecycle.contracts import RevisionToken
+    from sciplot_core.project_lifecycle.project_file_summary import project_file_read_session
+    figures={row["figure_id"]:row["revision_token"] for row in receipt["figures"]}
+    rows=[]
+    with project_file_read_session(target,logical=True) as session:
+        owner=PageFigureReader(session,authenticate_native=False)
+        for row in receipt["comparisons"]:
+            if row["status"]!="comparable":
+                rows.append({**row,"pairs":[]})
+                continue
+            selected=owner.selected_figure(RevisionToken.from_payload(figures[row["figure_id"]]),"exact")
+            evidence=_read_exact(session,selected.owner,selected.envelope["document"])
+            assert evidence["counts"]==row["counts"]
+            rows.append(evidence)
+    return rows
+
+
+def _select_page(receipt,id_):
+    return next(row["page_token"] for row in receipt["pages"] if row["page_id"]==id_)
+
+
+def _paper_selected_repeat(root,target,reference,earlier,later):
+    from test_project_history_recovery_native import _figure_item,_issue,_page_item
+    f={"root":root,"rid":reference["project_id"],"cli":_cli,"wire":lambda request:wire(root,"issue-request",request)}
+    edges={row["figure_id"]:row["revision_token"] for row in earlier["figures"]}
+    now={row["figure_id"]:row["revision_token"] for row in later["figures"]}
+    selected=_issue(f,target,"Issued independently compared experiment",[
+        _page_item(_select_page(earlier,"b-paired"),"Earlier_matched",policy="exact"),
+        _page_item(_select_page(later,"c-paired"),"Current_matched"),
+        _figure_item(edges["compare-b-modulus"],"Earlier_exact_DMA",policy="exact"),
+        _figure_item(now["c-modulus"],"Explicit_separate_DMA"),
+        _figure_item(now["compare-c-field"],"Current_exact_XYZ")])
+    return selected["folder"]
+
+
+def _read_pair_csv(folder,earlier,later,expected_records):
+    import pymupdf
+    from PIL import Image
+    for label,refs in (("Earlier_matched",earlier),("Current_matched",later)):
+        csv_file,=folder.glob("*"+label+"*.csv")
+        pdf_file,=folder.glob("*"+label+"*.pdf")
+        tiff_file,=folder.glob("*"+label+"*.tiff")
+        assert "OMIT-" not in csv_file.read_text()
+        exact=list(csv.DictReader(csv_file.open(newline="")))
+        matched=[row for row in exact if row["record"]=="comparison_difference"]
+        assert len(matched)==sum(item["counts"]["matched"] for item in refs["comparisons"])
+        for record in exact:
+            operation=record["operation"]
+            if not operation:
+                continue
+            fact=json.loads(operation)
+            if fact.get("kind")=="measured_comparison":
+                assert fact["role"] in {"reference","observed"} and fact["member"]["scientific_hash"]
+                assert fact["scope"] in {"paired","unmatched"}
+        with pymupdf.open(pdf_file) as doc:
+            assert doc[0].get_drawings() and doc[0].rect.width==pytest.approx(235*72/25.4,abs=.02)
+        with Image.open(tiff_file) as img:
+            assert img.mode=="RGB" and img.info["dpi"]==(300.,300.)
+        physical={r["source_sha256"] for r in exact if r["source_sha256"]}
+        assert physical==expected_records[label]
+    separate,=folder.glob("*Explicit_separate_DMA*.csv")
+    assert "comparison_difference" not in separate.read_text()
+
+
+@pytest.mark.comprehensive
+@pytest.mark.parametrize("samples",[2,8])
+def test_two_independent_repeats_measured_then_issued_from_one_offline_project(tmp_path,samples):
+    from time import perf_counter
+    root=tmp_path.resolve()
+    reference,target,baseline=reference_fixture_native(root,samples)
+    b,c=(independent_cohort(root,samples,visit=key) for key in "BC")
+    current=_cli("project","catalog",target)
+    earlier_state=root/"Review B observed data"
+    review_b,plan_b,elapsed_b=_prepared_repeat(b,target,baseline,current,earlier_state)
+    start=perf_counter()
+    approved_b=_cli("task","group","resume",earlier_state,"--review",
+                    wire(root,"approve-b",{"review_id":review_b["review_id"],"action":"approve"}))
+    save_b=perf_counter()-start
+    result_b=approved_b["result"]
+    assert approved_b["status"]=="complete" and result_b["generation"]!=baseline["generation"]
+    raw_measured_control(reference,b,_facts_from_exact_archive(target,result_b))
+
+    current=_cli("project","catalog",target)
+    if samples==2:
+        _prepared_repeat(c,target,baseline,current,root/"Incompatible condition cannot be paired",
+                         separate=False,expect="blocked")
+    later_state=root/"Review C observed data"
+    review_c,plan_c,elapsed_c=_prepared_repeat(c,target,baseline,current,later_state)
+    start=perf_counter()
+    approved_c=_cli("task","group","resume",later_state,"--review",
+                    wire(root,"approve-c",{"review_id":review_c["review_id"],"action":"approve"}))
+    save_c=perf_counter()-start
+    result_c=approved_c["result"]
+    assert approved_c["status"]=="complete" and result_c["generation"]!=result_b["generation"]
+    raw_measured_control(reference,c,_facts_from_exact_archive(target,result_c))
+    for row in baseline["figures"]:
+        assert _cli("plot","open",target,"--figure",row["revision_token"]["plot_id"],"--direct")[
+            "revision_token"]==row["revision_token"]
+    hashes={p:file_sha256(p) for f in (reference,b,c) for p in f["originals"]}
+    for p in hashes:
+        p.rename(p.with_name("offline "+p.name))
+    moved=target.rename(root/"Portable offline repeated experiments.sciplot")
+    start=perf_counter()
+    for state,result in ((earlier_state,result_b),(later_state,result_c)):
+        receipt=_cli("task","group","inspect",state,"--recipient",moved)
+        assert receipt["status"]=="complete"
+        assert receipt["result"]["comparisons"]==result["comparisons"]
+        assert receipt["result"]["pages"]==result["pages"]
+    reopen=perf_counter()-start
+    start=perf_counter()
+    package=_paper_selected_repeat(root,moved,baseline,result_b,result_c)
+    expected={"Earlier_matched":{hashes[p] for f in (reference,b) for p in f["originals"][3:]},
+              "Current_matched":{hashes[f["originals"][4]] for f in (reference,c)}}
+    _read_pair_csv(package,result_b,result_c,expected)
+    paper=perf_counter()-start
+    print(f"R09 native {samples}: B plan/review/save={plan_b:.3f}/{elapsed_b:.3f}/{save_b:.3f}s, "
+          f"C={plan_c:.3f}/{elapsed_c:.3f}/{save_c:.3f}s, two moved receipts={reopen:.3f}s, actual separate paper={paper:.3f}s",flush=True)
