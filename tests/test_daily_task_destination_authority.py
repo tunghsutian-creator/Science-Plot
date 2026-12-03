@@ -381,13 +381,22 @@ def test_daily_group_cannot_resume_pending_implicit_children_and_can_read_comple
     assert completed["status"] == "complete" and completed["counts"]["complete"] == 2
     old_outputs = [Path(item["project"]) for item in completed["items"]]
     assert all(path.is_dir() for path in old_outputs)
+    # Overview is a disposable presentation of the same receipt with the
+    # current query time. The authoritative group and all figure bytes stay exact.
+    overview = historic / "overview.html"
+    overview_key = str(overview.relative_to(tmp_path))
+    original_overview = overview.read_text().replace(completed["queried_at"], "{query time}")
     before = _inventory(tmp_path)
+    before.pop(overview_key)
     with monkeypatch.context() as probe:
         for name in ("save_group","_run","resume_task"):
             probe.setattr(task_groups,name,forbidden)
         recovered = _checked(_call(daily,"group_resume",group=str(historic)))
         assert recovered["status"] == "complete" and recovered["counts"] == completed["counts"]
-        assert _inventory(tmp_path) == before
+        observed = _inventory(tmp_path)
+        observed.pop(overview_key)
+        assert observed == before
+        assert overview.read_text().replace(recovered["queried_at"], "{query time}") == original_overview
 
     existing = tmp_path/"Legacy child waiting for a distinct output"
     _checked(_call(expert,"group_start",request=_laboratory_group([_request(legacy[0],rule_id=_RULE)]),
