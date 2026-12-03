@@ -10,7 +10,7 @@ from sciplot_core.data_mapping.original_tables import read_original_table, sourc
 from sciplot_core.data_mapping.raw_tables import _normalize_missing
 from sciplot_core.data_mapping.table_choice import select_table
 from sciplot_core.foundation.file_hashing import file_sha256
-from sciplot_core.source_inspection.physical_selection import selection_witness
+from sciplot_core.source_inspection.physical_selection import PhysicalSelectionError, selection_witness, validate_disjoint_runs
 from sciplot_core.plot_document.schema import DIGEST, IDENTIFIER, closed
 from sciplot_core.plot_engine.append_source_regions import append_source_candidates
 from sciplot_core.plot_engine.backend import PlotBackend
@@ -288,6 +288,8 @@ def _checkpoint(session: ProjectFileSession, request: dict[str, Any], repository
                           current_generation=session.opened_generation)
     operations = request["operations"]
     changes, pages, uses, source_changes = [], {}, [], []
+    independent: dict[str, list[Any]] = {}
+    physical_runs = []
     members = CheckpointMembers()
     modified_heads = {}
     key = "archive-checkpoint:" + digest(request)
@@ -331,30 +333,47 @@ def _checkpoint(session: ProjectFileSession, request: dict[str, Any], repository
                                           figure_id=figure_id)
                 else:
                     mark(before)
-                wire = {k: v for k, v in op.items() if k not in {"kind", "figure_id"}}
+                wire = {k: v for k, v in op.items() if k not in {"kind", "figure_id", "batch_id"}}
                 wire.update(mode="plan", operation="new_batch" if new_run else "correct_batch",
                             expected_generation=session.opened_generation)
                 prepared = prepare_batch_data(session.path, wire, session=session, owner=owner, document=before,
                                               sealed_path=source.read_path, sealed_sha256=source.sha256)
                 item = {"action": kind, "rule_id": before["scientific"]["provenance"]["managed"]["rule_id"],
                         "changed_columns": [], "impact": prepared.impact}
+                witness = prepared.impact.get("physical_selection")
                 if new_run:
+                    independent.setdefault(source.sha256, []).append(witness if op.get("batch_id") else None)
+                    if op.get("batch_id") and witness:
+                        physical_runs.append((op["batch_id"], {**witness, "roles": {"value": witness["roles"]["value"]}}))
+                    if witness:
+                        item["selection_witnesses"] = [{**witness, "batch_id": op.get("batch_id"),
+                                                         "figure_id": figure_id}]
                     members.additions[figure_id] = prepared.managed_request
                     members.addition_uses[figure_id] = {**item, "figure_id": figure_id}
                     summary["figure_id"] = figure_id
                 else:
                     members.retests.append((owner, before, prepared.managed_request))
+                    if witness:
+                        item["selection_witnesses"] = [witness]
                     uses.append({**item, "plot_id": before["plot_id"], "revision_token": RevisionToken.of(before).to_payload()})
                     summary["plot_ids"] = [before["plot_id"]]
                     summary["prior_sha256s"] = sorted({row["sha256"] for row in before["scientific"]["data_sources"]})
             source_changes.append(summary)
+        if any(len(group) > 1 and any(witness is None for witness in group) for group in independent.values()):
+            raise EngineError("independent_batch_identity_required",
+                              "Repeated originals require different explicit batch IDs and disjoint measured cells.")
+        try:
+            validate_disjoint_runs(physical_runs)
+        except PhysicalSelectionError as exc:
+            raise EngineError(exc.reason_code, str(exc)) from exc
         for page in source_change_page_impact(session, {plot_id: archive_figure_binding(session.project_id, before)
                                              for plot_id, before in modified_heads.items()}):
             pages[page["page_id"], page["panel_id"]] = {**page, "impact": "changed"}
         common = {"kind": "sciplot_project_file_experiment_checkpoint", "version": 1,
                   "project_id": session.project_id, "project_file": str(session.path), "uses": uses,
                   "source_changes": source_changes, "page_bindings": list(pages.values()),
-                  "selection_witnesses": [witness for item in uses for witness in item.pop("selection_witnesses", [])]}
+                  "selection_witnesses": [witness for item in [*uses, *members.addition_uses.values()]
+                                          for witness in item.pop("selection_witnesses", [])]}
         return stage_correction_review(session, request, common, changes, tuple(captured), repository, capabilities,
                                        checkpoint=members, **execute)
 

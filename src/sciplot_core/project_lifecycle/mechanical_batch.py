@@ -19,6 +19,7 @@ from sciplot_core.plot_document.validation import validate_wire
 from sciplot_core.plot_engine.categorical_replicates import resolve_replicates
 from sciplot_core.plot_engine.content_store import resolve_provenance_value
 from sciplot_core.plot_ir.figure_document import figure_spec
+from sciplot_core.source_inspection.physical_selection import selection_witness
 from sciplot_core.studio_render.categorical_bindings import categorical_table_facts
 from sciplot_core.task_categorical_archive import build_archive_request
 from sciplot_core.task_semantic_axes import ordinary_axis
@@ -28,13 +29,18 @@ from .errors import EngineError
 from .project_file_summary import project_file_figure
 
 
+def role_columns_schema() -> dict[str, Any]:
+    return closed({role: {"type": "integer", "minimum": 0} for role in ("sample", "value", "condition")}, [])
+
+
 def _request(wire: dict[str, Any], *, joined: bool = False) -> None:
     string={"type":"string","minLength":1}
     validate_wire(wire, closed({"operation":{"enum":["correct_batch","new_batch"]},"mode":{"enum":["plan","apply"]},
         "source":{**string,"pattern":"^/"},"out":{**string,"pattern":"^/.*\\.sciplot$"},"plan_id":DIGEST,"source_sha256":DIGEST,
         "expected_generation":string,"base_revision":{"type":"integer","minimum":0},"plot_id":string,
         "replace_samples":{"type":"array","items":string,"minItems":1,"uniqueItems":True},
-        "table_selection": table_selection_schema(), "metadata_confirmations": metadata_confirmations_schema()},
+        "table_selection": table_selection_schema(), "metadata_confirmations": metadata_confirmations_schema(),
+        "role_columns": role_columns_schema()},
         ["operation","mode","source","expected_generation","base_revision","plot_id"]),code="invalid_batch_request")
     correction=wire["operation"]=="correct_batch"
     if (("out" in wire) != (not correction and not joined) or ("replace_samples" in wire)!=correction
@@ -42,7 +48,7 @@ def _request(wire: dict[str, Any], *, joined: bool = False) -> None:
         raise EngineError("invalid_batch_request","Specify replace_samples for a correction, or an unused output file for a new batch. Apply only a confirmed plan.")
 
 
-def _rebind(old: dict[str, Any], new_path: Path, fields: list[dict[str, Any]], wire: dict[str, Any], old_row_count: int) -> tuple[dict[str, Any],dict[str,int]]:
+def _rebind(old: dict[str, Any], new_path: Path, fields: list[dict[str, Any]], wire: dict[str, Any], old_row_count: int) -> tuple[dict[str, Any],dict[str,int],dict[str,Any]]:
     before=old["categorical"]
     binding=deepcopy(before)
     sha=file_sha256(resolve_source_path(new_path))
@@ -60,24 +66,32 @@ def _rebind(old: dict[str, Any], new_path: Path, fields: list[dict[str, Any]], w
     if "metadata_confirmations" in wire:
         binding["metadata_confirmations"] = wire["metadata_confirmations"]
     binding.update(source_sha256=sha,source_namespace=str(new_path),table_selection=selection)
-    candidates=categorical_table_facts(new_path,binding)["columns"]
+    selected = categorical_table_facts(new_path,binding)
+    candidates = selected["columns"]
     by_index={c["index"]:c for c in fields}
-    def match(index: int) -> int:
+    declared = wire.get("role_columns", {})
+    if "condition" in declared and before.get("condition_column") is None:
+        raise EngineError("batch_role_unresolved", "The saved recipe declares no condition column.")
+
+    def match(role: str,index: int) -> int:
         src=by_index[index]
         matches=[c for c in candidates if (c["header"],c["unit"])==(src["header"],src["unit"])]
+        if role in declared:
+            matches = [item for item in matches if item["index"] == declared[role]]
         if len(matches)!=1:
             raise EngineError("batch_role_unresolved","Bind one exact original quantity, header and unit; no column-position fallback or implicit conversion.",
-                              expected={"header":src["header"],"unit":src["unit"]},
+                              expected={"role":role,"header":src["header"],"unit":src["unit"]},
                               source_sha256=sha, sheet=selection["sheet"],
-                              candidates=[{k:c[k] for k in ("index","header","unit")} for c in candidates])
+                              candidates=[{k:c[k] for k in ("index","header","unit")} for c in candidates],
+                              selection_witness=selection_witness(selected, roles={"candidate": matches[0]["index"]} if matches else {}))
         return int(matches[0]["index"])
-    roles={"sample":match(before["sample_column"]),"value":match(before["value_columns"][0]["column_index"])}
+    roles={"sample":match("sample",before["sample_column"]),"value":match("value",before["value_columns"][0]["column_index"])}
     binding["sample_column"]=roles["sample"]
     binding["value_columns"][0]["column_index"]=roles["value"]
     if before.get("condition_column") is not None:
-        roles["condition"]=match(before["condition_column"])
+        roles["condition"]=match("condition",before["condition_column"])
         binding["condition_column"]=roles["condition"]
-    return binding,roles
+    return binding,roles,selection_witness(selected, roles=roles)
 
 
 def run_mechanical_batch(path: Path, wire: dict[str, Any], *,
@@ -101,7 +115,7 @@ def run_mechanical_batch(path: Path, wire: dict[str, Any], *,
             old_catalog=source_table_snapshot(literal,sheets=[sheet],expected_sha256=old_source["sha256"])
             assert old_catalog is not None  # The original table was admitted above.
             old_rows=old_catalog["tables"][0]["row_count"]
-        binding,roles=_rebind(old,source,old_fields,wire,old_rows)
+        binding,roles,witness=_rebind(old,source,old_fields,wire,old_rows)
         correction = wire["operation"] == "correct_batch"
         if correction:
             binding["category_order"]=list(dict.fromkeys(g["sample"] for g in prior["groups"]))
@@ -184,6 +198,7 @@ def run_mechanical_batch(path: Path, wire: dict[str, Any], *,
         validate_figure_spec(candidate["template_definition"]["figure_spec"])
         pages=affected_pages(session,document["plot_id"])
         impact={"selected_plot":document["plot_id"],"changed_groups":changed,"role_columns":roles,
+                "physical_selection": {**witness, "rule_id": RULE, "figure_id": document["plot_id"]},
                 "referencing_pages":pages if correction else [],"other_figures_modified":False,"saved_pages_modified":False,
                 "source_groups_rebound":rebound if correction else [],"source_sha256_before":prior["sha256"],
                 "source_sha256_after":now["sha256"],"new_batch_groups":[list(i) for i in incoming] if not correction else []}

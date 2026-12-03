@@ -20,6 +20,7 @@ from .project_file_correction_inputs import (
 
 
 def checkpoint_schema() -> dict[str, Any]:
+    from .mechanical_batch import role_columns_schema
     path = {"type": "string", "pattern": "^/"}
     name = {"type": "string", "minLength": 1}
     workbook = correction_replacement_schema(closed({
@@ -27,7 +28,8 @@ def checkpoint_schema() -> dict[str, Any]:
         "source": path, "archived_source": correction_source_selector(),
     }, ["kind", "shared_source"]))
     batch = {"source": path, "plot_id": name, "base_revision": {"type": "integer", "minimum": 0}}
-    categorical = {"table_selection": table_selection_schema(), "metadata_confirmations": metadata_confirmations_schema()}
+    categorical = {"table_selection": table_selection_schema(), "metadata_confirmations": metadata_confirmations_schema(),
+                   "role_columns": role_columns_schema()}
     choices = {"type": "array", "items": name, "minItems": 1, "uniqueItems": True}
     frequency_mapping = {"type": "object", "minProperties": 1, "propertyNames": name,
                          "additionalProperties": closed({"sample": name, "result": name})}
@@ -42,7 +44,7 @@ def checkpoint_schema() -> dict[str, Any]:
             closed({**batch, "kind": {"const": "scoped_retest"}, "layers": choices},
                    [*required, "layers"]),
             {"oneOf": [
-                closed({**batch, **categorical, "kind": {"const": "new_runs"}, "figure_id": IDENTIFIER},
+                closed({**batch, **categorical, "kind": {"const": "new_runs"}, "figure_id": IDENTIFIER, "batch_id": IDENTIFIER},
                        [*required, "figure_id"]),
                 closed({**batch, "kind": {"const": "new_runs"}, "figure_id": IDENTIFIER,
                         "mapping": frequency_mapping}, [*required, "figure_id", "mapping"]),

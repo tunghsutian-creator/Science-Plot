@@ -6,7 +6,7 @@ from typing import Any
 from sciplot_core.foundation.canonical_paths import canonical_path
 from sciplot_core.plot_backends.figure_plan import capability_profile
 from sciplot_core.plot_document.model import seal_document
-from sciplot_core.panel_assembly.archive_pages import decode_page, page_members
+from .project_file_source_usage import _page_figure_bindings
 from .attached_repository import AttachedProjectRepository
 from .context import repository_scope
 from .contracts import RevisionToken
@@ -55,11 +55,8 @@ def publish_batch(session: Any, owner: AttachedProjectRepository, before: dict[s
 
 
 def affected_pages(session: Any, plot_id: str) -> list[dict[str, Any]]:
-    affected=[]
-    for page_id, member in page_members(session.store.snapshot()["files"]).items():
-        name, page, _ = decode_page(session.store.read_bytes(member), page_id)
-        panels=[p["id"] for p in page["panels"] if p["source"]["kind"]=="archive_figure"
-                and p["source"]["binding"]["plot_id"]==plot_id]
-        if panels:
-            affected.append({"page_id":page_id,"name":name,"panels":panels})
-    return affected
+    affected = {}
+    for page_id, name, panel_id, binding in _page_figure_bindings(session):
+        if binding["plot_id"] == plot_id:
+            affected.setdefault(page_id, {"page_id": page_id, "name": name, "panels": []})["panels"].append(panel_id)
+    return list(affected.values())
