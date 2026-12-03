@@ -13,6 +13,7 @@ def main():
     parser.add_argument("folder",type=Path)
     parser.add_argument("runtime",type=Path)
     parser.add_argument("real_study",type=Path)
+    parser.add_argument("--scale",type=int,choices=(2,8),default=2)
     args=parser.parse_args()
     folder=args.folder.resolve()
     folder.mkdir()
@@ -26,8 +27,10 @@ def main():
     layer,=(key for key,value in old["edit_targets"].items() if value["kind"]=="layer")
     raw=folder/"Independent measured replacement balance.csv"
     with raw.open("w",newline="",encoding="utf-8") as stream:
-        csv.writer(stream).writerows([("Time","Mass"),("s","%"),("Pressure step","Pressure step"),
-            *((float(t),None if t==9 else 46.5+t*.125) for t in (0,1,2,4,5,6,6,8,9,10,11))])
+        csv.writer(stream).writerows([("Time","Mass","Mass"),("s","%","%"),
+            ("Pressure step","Pressure step","Pressure step"),
+            *((i if i!=9 else 8,None if i==6 else 46.5+i*.125,4901+i)
+              for i in range(19 if args.scale==2 else 281))])
     bytes_approved=raw.read_bytes()
     update=["plot","replace-series-source",target,raw,"--plot-id",pos["plot_id"],"--revision",old["revision"],
             "--expected-generation",old["generation"],"--x-column",0,"--y-column",1,"--layer-id",layer,"--direct"]
@@ -36,7 +39,8 @@ def main():
     staged=reviewed["apply_request"]
     approve=update+["--apply","--plan-id",staged["plan_id"],"--source-sha256",staged["source_sha256"]]
     assert _snapshot(target)==baseline
-    raw.write_bytes(bytes_approved+b"14,72.2\n")
+    raw.write_bytes(bytes_approved.replace(b"46.5,4901",b"42.1,4901",1))
+    assert raw.read_bytes()!=bytes_approved
     try:
         c("reject-changed-original",*approve)
     except RuntimeError as failure:
