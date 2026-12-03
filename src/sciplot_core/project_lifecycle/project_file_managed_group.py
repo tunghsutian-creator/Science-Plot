@@ -100,6 +100,7 @@ def _prepare_group(
     store: FileProjectStore, snapshot: dict[str, Any], key: str, figure_ids: tuple[str, ...],
     requests: dict[str, dict[str, Any]], sources: tuple[PreparedSource, ...], *, capabilities: dict[str, Any] | None,
     catalog_names: dict[str, str] | None = None,
+    review_member: Callable[[Any, dict[str, Any], dict[str, Any]], None] | None = None,
 ) -> PreparedMutation:
     if set(requests) != set(figure_ids):
         raise EngineError("project_file_group_incomplete", "Prepare every selected figure exactly once.")
@@ -136,6 +137,8 @@ def _prepare_group(
             with owner.backend_scope(), owner.prepare_new_member(snapshot) as members, repository_scope(
                     owner, capabilities=capabilities):
                 document, prepared = bind_managed_member(attachment.root, document, output)
+                if review_member is not None:
+                    review_member(owner, document, prepared.binding)
                 owner.commit(attachment.root, document, prepared.binding, FILE_MANAGED_GROUP_ADAPTER)
             markers = attachment.logical(attachment.root / OWNER)
             if set(members).intersection(writes) or markers in writes:
