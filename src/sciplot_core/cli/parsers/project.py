@@ -117,9 +117,9 @@ def register_project_commands(subparsers: Any) -> None:
     whole.add_argument("--json", action="store_true")
     for mode in ("review", "inspect", "approve", "cancel"):
         transfer = actions.add_parser(f"transfer-{mode}", help={
-            "review": "Render an exact recipient import review; do not change either archive.",
+            "review": "Render exact import or donor reconciliation candidates without changing either archive.",
             "inspect": "Inspect the same private transfer review or look up its durable receipt.",
-            "approve": "Import exactly the reviewed donor selection into the existing project once.",
+            "approve": "Save the exact reviewed import or reconciliation in the recipient once.",
             "cancel": "Cancel an unpublished project transfer without changing either archive.",
         }[mode])
         transfer.add_argument("review_dir", type=Path)

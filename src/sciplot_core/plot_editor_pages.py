@@ -94,7 +94,7 @@ class PaperPages(QtWidgets.QDialog):
         self.review_portfolio = QtWidgets.QPushButton("核对并交付多个版本…")
         self.review_portfolio.clicked.connect(self._review_portfolio)
         copy.addWidget(self.review_portfolio)
-        self.transfer_in = QtWidgets.QPushButton("核对并导入其他项目…")
+        self.transfer_in = QtWidgets.QPushButton("核对其他项目的导入或更正…")
         self.transfer_in.clicked.connect(self._transfer_in)
         copy.addWidget(self.transfer_in)
         layout.addLayout(copy)
@@ -372,7 +372,7 @@ class PaperPages(QtWidgets.QDialog):
         if not self.can_review() or self._page_generation is None:
             self.status.setText("请先处理草稿或待确认的保存，再导入其他项目。")
             return
-        name, _ = QtWidgets.QFileDialog.getOpenFileName(self, "打开精确供体导入清单", str(self.path.parent),
+        name, _ = QtWidgets.QFileDialog.getOpenFileName(self, "打开精确供体导入或更正清单", str(self.path.parent),
                                                        "项目导入清单 (*.json)")
         if name:
             try:
