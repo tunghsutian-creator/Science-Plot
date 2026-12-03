@@ -204,8 +204,13 @@ def _check_exact_published_cells(rows, workbook, samples):
         actual_rows = defaultdict(set)
         offsets = defaultdict(list)
         summaries = defaultdict(dict)
+        plotted_summaries = defaultdict(dict)
         for item in rows:
             panel, family, record, sample = (item[k] for k in ("panel_id", "sheet", "record", "sample"))
+            if record == "plotted_summary":
+                assert panel == "Repeat" and not family
+                plotted_summaries[sample][item["quantity"]] = float(item["plotted_value"])
+                continue
             assert (panel, family) in {("RunsB", "Runs"), ("Repeat", "Repeat"), ("DMA", "DMA"), ("IR", "IR")}
             if not item["row_0"]:
                 if record in {"mean", "sample_sd", "n"}:
@@ -244,7 +249,9 @@ def _check_exact_published_cells(rows, workbook, samples):
         }
         for i in range(samples):
             values = [original["Repeat"].cell(2+i*3+j, 2).value for j in range(3)]
-            assert summaries[f"E{i:02}"] == pytest.approx({"mean": mean(values), "sample_sd": stdev(values), "n": 3})
+            average, spread = mean(values), stdev(values)
+            assert summaries[f"E{i:02}"] == pytest.approx({"mean": average, "sample_sd": spread, "n": 3})
+            assert plotted_summaries[f"E{i:02}"] == pytest.approx({"y": average, "y_low": average-spread, "y_high": average+spread})
         for differences in offsets.values():
             assert differences == pytest.approx([mean(differences)] * len(differences))
         return {sample: mean(differences) for sample, differences in offsets.items()}
