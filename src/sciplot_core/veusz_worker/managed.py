@@ -93,8 +93,7 @@ def compile_plot_ir(ir_path: Path, document: Path, preview: Path | None) -> dict
     with TemporaryDirectory(prefix=".sciplot-compile-", dir=document.parent) as staging:
         candidate = Path(staging) / "document.vsz"
         candidate_preview = Path(staging) / "preview.png"
-        audit = _observed_retained if document is not None else _audited_candidate
-        with audit(ir, candidate) as (loaded, result, audited_hash):
+        with _audited_candidate(ir, candidate) as (loaded, result, audited_hash):
             image = _preview(loaded, candidate_preview) if preview is not None else None
         if file_sha256(candidate) != audited_hash:
             raise ValueError("Managed native document changed after its compilation audit.")
