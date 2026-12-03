@@ -201,10 +201,11 @@ def _portfolio_selection(session, request, root, *, native_evidence=False):
 
 
 def _stage_portfolio(stage, selected, out, session):
+    from sciplot_core.panel_assembly.archive_render import archive_native_scope
     from sciplot_core.panel_assembly.archive_source_data import prepare_saved_page
 
     result = []
-    with closing(managed_task_application()) as service:
+    with closing(managed_task_application()) as service, archive_native_scope():
         for proof, historical, item in selected:
             if item["kind"] == "figure":
                 result.append(_stage_figure(service, proof, item, out, session.project_id, stage, historical=historical))

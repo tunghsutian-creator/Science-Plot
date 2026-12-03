@@ -119,29 +119,43 @@ def compile_plot_ir(ir_path: Path, document: Path, preview: Path | None) -> dict
             **({"publication_qa": result["publication_qa"]} if "publication_qa" in result else {})}
 
 
-def render_panel_pdf(ir_path: Path, destination: Path) -> dict[str, Any]:
-    """Publish the PDF of one newly generated private, audited native panel."""
+def render_panel_pdf(ir_path: Path, destination: Path, *, tiff_300: Path | None = None) -> dict[str, Any]:
+    """Paint exact native formats from the same already-audited generated document."""
     from sciplot_core.studio_core.native_export_adapter import paint_native_format
 
     if destination.suffix.lower() != ".pdf" or destination.exists() or destination.is_symlink():
         raise ValueError("A generated panel requires a new exact PDF path.")
+    if tiff_300 is not None and (tiff_300.parent != destination.parent
+                                or tiff_300.suffix.lower() != ".tiff"
+                                or tiff_300.exists() or tiff_300.is_symlink()):
+        raise ValueError("A generated TIFF requires a new exact companion path.")
     ir, ir_sha256 = _read_ir(ir_path)
     if ir["schema_version"] != 2:
-        raise ValueError("Private PDF-only panels require a Managed Figure with native layout QA.")
+        raise ValueError("Generated native formats require a Managed Figure with native layout QA.")
     with TemporaryDirectory(prefix=".sciplot-panel-", dir=destination.parent) as staging:
         candidate = Path(staging) / "document.vsz"
-        pdf = Path(staging) / "panel.pdf"
+        targets = {"pdf": destination, **({"tiff_300": tiff_300} if tiff_300 is not None else {})}
+        files = {fmt: Path(staging) / ("panel" + target.suffix) for fmt, target in targets.items()}
         with _audited_candidate(ir, candidate) as (loaded, result, audited_hash):
-            paint_native_format(import_module("veusz.document").CommandInterface(loaded), "pdf", pdf)
+            interface = import_module("veusz.document").CommandInterface(loaded)
+            for fmt, path in files.items():
+                paint_native_format(interface, fmt, path)
         if file_sha256(candidate) != audited_hash or file_sha256(ir_path) != ir_sha256:
-            raise ValueError("The generated panel's audited document or IR changed during PDF export.")
-        sha = file_sha256(pdf)
-        # Final page publication owns user-visible installation. This stage
-        # still never overwrites an existing candidate or returns partial bytes.
-        os.link(pdf, destination)
-        if file_sha256(destination) != sha:
-            raise ValueError("The generated panel PDF changed during publication.")
-    return {"kind": "sciplot_generated_panel_pdf", "pdf": str(destination), "pdf_sha256": sha,
+            raise ValueError("The generated panel's audited document or IR changed during export.")
+        hashes = {fmt: file_sha256(path) for fmt, path in files.items()}
+        adopted = []
+        try:
+            for fmt, target in targets.items():
+                os.link(files[fmt], target)
+                adopted.append(target)
+                if file_sha256(target) != hashes[fmt]:
+                    raise ValueError("The generated panel changed during publication.")
+        except BaseException:
+            for path in adopted:
+                path.unlink()
+            raise
+    return {"kind": "sciplot_generated_panel_pdf", "pdf": str(destination), "pdf_sha256": hashes["pdf"],
+            **({"tiff_300": str(tiff_300), "tiff_300_sha256": hashes["tiff_300"]} if tiff_300 is not None else {}),
             "ir_hash": ir["ir_hash"], "scientific_hash": ir["scientific_hash"],
             "native_state_hash": result["expected_native_state_hash"], "scientific_audit": result["scientific_audit"],
             "publication_qa": result["publication_qa"]}

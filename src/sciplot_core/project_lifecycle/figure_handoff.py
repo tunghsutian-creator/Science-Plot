@@ -48,6 +48,33 @@ class HistoricalFigure:
 
 
 @dataclass(frozen=True)
+class _GeneratedDisplay:
+    token: RevisionToken
+    ir_path: Path
+    ir_hash: str
+    ir_sha256: str
+    proof: dict[str, Any]
+    exports: tuple[dict[str, str], ...]
+
+    def verified(self, token: RevisionToken, binding: dict[str, Any], formats: set[str]) -> list[dict[str, str]]:
+        from sciplot_core.plot_backends.managed import compiler_identity
+
+        if (token != self.token or binding["ir_hash"] != self.ir_hash
+                or self.proof["kind"] != "sciplot_generated_panel_pdf"
+                or self.proof["ir_hash"] != self.ir_hash
+                or self.proof["scientific_hash"] != token.scientific_hash
+                or not self.proof["native_state_hash"]
+                or self.proof["compiler_identity"] != compiler_identity()
+                or self.proof["scientific_audit"]["status"] != "passed"
+                or self.proof["publication_qa"]["status"] != "passed"
+                or file_sha256(self.ir_path) != self.ir_sha256
+                or {item["format"] for item in self.exports} != formats
+                or any(file_sha256(Path(item["path"])) != item["sha256"] for item in self.exports)):
+            raise EngineError("figure_handoff_publication_changed", "The audited display or its exact retained proof changed.")
+        return list(self.exports)
+
+
+@dataclass(frozen=True)
 class _PlottedSeal:
     ir_path: Path
     ir_hash: str
@@ -97,7 +124,7 @@ def _publication(root: Path, out: Path, request: dict[str, Any],
                  private_publication: dict[str, Any] | None = None,
                  historical: HistoricalFigure | None = None,
                  plotted: bool = False,
-                 sealed_data_only: bool = False) -> _SelectedPublication:
+                 sealed_data_only: bool = False, generated: _GeneratedDisplay | None = None) -> _SelectedPublication:
     with project_query(root):
         if not has_head(root):
             raise EngineError("figure_handoff_managed_required", "Select an exact current Managed v2 plot.")
@@ -122,6 +149,8 @@ def _publication(root: Path, out: Path, request: dict[str, Any],
             # The standalone data owner checked the exact source and archived IR without the renderer.
             return _SelectedPublication(token, [])
         require_current(backend, binding)
+        if generated is not None:
+            return _SelectedPublication(token, generated.verified(token, binding, set(request["formats"])))
         if (historical is not None and private_publication is None
                 or cold_export and not exists(root / "export-cache.json")):
             raise EngineError("figure_handoff_cache_missing", "This committed figure has no disposable export cache.")
@@ -211,6 +240,27 @@ def _render_missing_formats(root: Path, backend: PlotBackend, request: dict[str,
         return publication
 
 
+def _render_frozen_display(backend: PlotBackend, historical: HistoricalFigure,
+                           formats: list[str], stage: Path) -> _GeneratedDisplay:
+    head = historical.head
+    binding = head["binding"]
+    ir_path = Path(binding["ir_path"])
+    ir = historical.ir
+    if historical.ir_sha256 is None:
+        ir_path = atomic_write_json(stage / "retained-plot-ir.json", ir)
+    ir_sha256 = historical.ir_sha256 or file_sha256(ir_path)
+    if file_sha256(ir_path) != ir_sha256 or ir["ir_hash"] != binding["ir_hash"]:
+        raise EngineError("figure_handoff_publication_changed", "The retained PlotIR changed before native export.")
+    try:
+        proof = backend.render_retained_display(ir, stage, tiff="tiff_300" in formats)
+    except NativeRuntimeChanged:
+        raise
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise EngineError("figure_handoff_publication_unready", "The selected native figure did not pass export checks.") from exc
+    exports = tuple({"format": fmt, "path": proof[fmt], "sha256": proof[fmt+"_sha256"]} for fmt in formats)
+    return _GeneratedDisplay(RevisionToken.of(head["document"]),ir_path,ir["ir_hash"],ir_sha256,proof,exports)
+
+
 def _handoff_location(request: dict[str, Any], *, allow_existing: bool, prepared: bool) -> Path:
     # Only the already validated paper request can add VSZ to another native format.
     wire = request
@@ -258,13 +308,14 @@ def handoff_figure(root: Path, request: dict[str, Any], backend: PlotBackend, *,
             render_missing_formats = (render_missing_formats and installed is None
                                       and set(request["formats"]) <= {"pdf", "tiff_300"})
             publication = None
+            generated = None
             data_only = data is not None and request["formats"] == ["plotted_csv"]
             native_plotted = plotted_data is not None and data is None
 
             def selected(*, cold_export: bool = False):
                 return _publication(root, out, request, backend, cold_export=cold_export,
                                     private_publication=publication, historical=historical,
-                                    plotted=native_plotted, sealed_data_only=data_only)
+                                    plotted=native_plotted, sealed_data_only=data_only, generated=generated)
 
             try:
                 evidence = selected(cold_export=rebuild_missing is not None or render_missing_formats)
@@ -272,8 +323,13 @@ def handoff_figure(root: Path, request: dict[str, Any], backend: PlotBackend, *,
                 if render_missing_formats and (exc.reason_code in {"figure_handoff_cache_missing", "figure_handoff_format_missing"}
                                                or pending_edit and exc.reason_code == "figure_handoff_publication_unready"):
                     temporary = Path(cleanup.enter_context(TemporaryDirectory(prefix=".sciplot-render-", dir=stage_root)))
-                    publication = _render_missing_formats(root, backend, request, temporary,
-                        extend=exc.reason_code == "figure_handoff_format_missing", historical=historical)
+                    if (historical is not None and historical.native_sha256 is None and historical.ir is not None
+                            and historical.ir.get("schema_version") == 2 and "pdf" in request["formats"]
+                            and not native_plotted and getattr(backend, "render_retained_display", None) is not None):
+                        generated = _render_frozen_display(backend, historical, request["formats"], temporary)
+                    else:
+                        publication = _render_missing_formats(root, backend, request, temporary,
+                            extend=exc.reason_code == "figure_handoff_format_missing", historical=historical)
                 elif not (rebuild_missing is not None and exc.reason_code in {
                         "figure_handoff_cache_missing", "figure_handoff_format_missing", "figure_handoff_publication_unready"}
                         and rebuild_missing(exc.reason_code)):
@@ -284,7 +340,8 @@ def handoff_figure(root: Path, request: dict[str, Any], backend: PlotBackend, *,
                       "plot": str(root), "plot_id": token.plot_id, "revision": token.revision, "output_dir": str(out)}
             if historical is not None:
                 result.update(ir_hash=historical.head["binding"]["ir_hash"],
-                              ir_sha256=historical.ir_sha256 or publication["export"]["native_export_audit"]["ir_sha256"])
+                              ir_sha256=historical.ir_sha256 or (generated.ir_sha256 if generated is not None
+                                  else publication["export"]["native_export_audit"]["ir_sha256"]))
             if installed is not None:
                 if evidence.editable is None and plotted is None:
                     result["exports"] = [{**record, "path": str(out / Path(record["path"]).name)} for record in evidence.exports]

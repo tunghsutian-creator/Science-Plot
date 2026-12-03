@@ -120,6 +120,7 @@ def _build_parser() -> argparse.ArgumentParser:
     panel = subparsers.add_parser("render-panel-pdf")
     panel.add_argument("ir", type=Path)
     panel.add_argument("pdf", type=Path)
+    panel.add_argument("--tiff-300", type=Path)
     managed_inspect = subparsers.add_parser("inspect-plot-ir")
     managed_inspect.add_argument("ir", type=Path)
     managed_inspect.add_argument("document", type=Path)
@@ -156,6 +157,8 @@ def _execute(argv: list[str] | None = None) -> int:
                 setattr(args, name, resolve_native_artifact(value, role=name))
     if args.command == "render-panel-pdf":
         args.pdf = resolve_native_artifact(args.pdf, role="pdf", output=True)
+        if args.tiff_300 is not None:
+            args.tiff_300 = resolve_native_artifact(args.tiff_300, role="tiff", output=True)
     if args.command in {"compile-plot-ir", "inspect-plot-ir"} and args.preview is not None:
         args.preview = resolve_native_artifact(args.preview, role="preview", output=True)
     elif args.command == "preview-document":
@@ -173,7 +176,7 @@ def _execute(argv: list[str] | None = None) -> int:
     elif args.command == "render-panel-pdf":
         from sciplot_core.veusz_worker.managed import render_panel_pdf
 
-        payload = render_panel_pdf(args.ir, args.pdf)
+        payload = render_panel_pdf(args.ir, args.pdf, tiff_300=args.tiff_300)
     elif args.command == "inspect-plot-ir":
         from sciplot_core.veusz_worker.managed import inspect_plot_ir
 

@@ -53,8 +53,8 @@ def validate_request(value: dict[str, Any]) -> tuple[str, list[str]]:
                 and argv[8:] in ([], ["--independent"])
                 or len(argv) == 5 and argv[1] == "inspect" and argv[3] == "--expected-sha256")):
             raise ValueError("Portable snapshots require one explicit sealed native operation.")
-    if argv[0] == "render-panel-pdf" and len(argv) != 3:
-        raise ValueError("A newly generated panel accepts exactly one IR and one PDF destination.")
+    if argv[0] == "render-panel-pdf" and not (len(argv) == 3 or len(argv) == 5 and argv[3] == "--tiff-300"):
+        raise ValueError("A generated IR accepts one PDF and an optional exact 300 dpi TIFF destination.")
     if argv[0] == "font-families" and len(argv) != 1:
         raise ValueError("The native font catalog command accepts no arguments.")
     if argv[0] == "validate-document-settings" and (len(argv) != 5 or argv[3] != "--changes"):

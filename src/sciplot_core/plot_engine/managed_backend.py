@@ -357,6 +357,20 @@ class ManagedBackend:
         """Produce the same reopened/audited VSZ, without an unused review image."""
         self._ensure(binding, verify_existing=False, preview=False)
 
+    def render_retained_display(self, ir: dict[str, Any], output: Path, *, tiff: bool) -> dict[str, Any]:
+        """Use the current native renderer's audited load for a display-only artifact."""
+        from sciplot_core.policy.export_formats import export_suffix
+
+        with self.native_scope(), runtime_proof_scope():
+            renderer = compiler_identity()
+            pdf = output / ("document" + export_suffix("pdf")[0])
+            tiff_path = output / ("document" + export_suffix("tiff_300")[0]) if tiff else None
+            proof = self.compiler.render_panel_pdf(ir, pdf, tiff_300=tiff_path)
+            self.compiler._fence_runtime()
+            if compiler_identity() != renderer:
+                raise ValueError("The audited display renderer changed during export.")
+        return {**proof, "compiler_identity": renderer}
+
     def export_selected(self, binding: dict[str, Any], output: Path, formats: tuple[str, ...], *,
                         frozen_ir: dict[str, Any] | None = None) -> dict[str, Any]:
         """Audit the exact native bytes; a frozen cold revision uses only private scratch."""

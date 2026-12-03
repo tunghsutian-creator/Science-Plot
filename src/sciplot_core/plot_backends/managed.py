@@ -117,18 +117,26 @@ class ManagedVeuszCompiler:
             result["evidence_files"][result["preview"]["path"]] = result["preview"]["sha256"]
         return result
 
-    def render_panel_pdf(self, ir: dict[str, Any], destination: Path) -> dict[str, Any]:
-        """Generate and audit a PDF-only panel; never adopt a caller's VSZ."""
+    def render_panel_pdf(self, ir: dict[str, Any], destination: Path, *, tiff_300: Path | None = None) -> dict[str, Any]:
+        """Paint a new audited native PDF and optional TIFF without adopting a VSZ."""
         destination = destination.parent.resolve() / destination.name
         ir_path = self._write_ir(ir, destination.parent)
         arguments = ["render-panel-pdf", str(ir_path), str(destination)]
-        with artifact_scope(arguments, inputs={"ir": ir_path}, outputs={"pdf": destination}):
+        outputs = {"pdf": destination}
+        if tiff_300 is not None:
+            tiff_300 = tiff_300.parent.resolve() / tiff_300.name
+            arguments.extend(("--tiff-300", str(tiff_300)))
+            outputs["tiff"] = tiff_300
+        with artifact_scope(arguments, inputs={"ir": ir_path}, outputs=outputs):
             result = self._run(arguments)
         if (result["kind"] != "sciplot_generated_panel_pdf" or result["pdf"] != str(destination)
                 or result["ir_hash"] != ir["ir_hash"] or result["scientific_hash"] != ir["scientific_hash"]
                 or result["scientific_audit"]["status"] != "passed" or result["publication_qa"]["status"] != "passed"
                 or file_sha256(destination) != result["pdf_sha256"]):
             raise ValueError("The generated panel PDF does not match its audited PlotIR or export bytes.")
+        if tiff_300 is not None and (result.get("tiff_300") != str(tiff_300)
+                                     or file_sha256(tiff_300) != result.get("tiff_300_sha256")):
+            raise ValueError("The generated TIFF does not match the audited figure.")
         return result
 
     def inspect_ir(self, ir: dict[str, Any], document: Path, *, preview: Path | None = None) -> dict[str, Any]:
