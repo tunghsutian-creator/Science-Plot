@@ -3,6 +3,7 @@
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
@@ -13,7 +14,7 @@ from .context import digest
 from .contracts import RevisionToken
 from .errors import EngineError
 from .project_file import ProjectFileSession
-from .project_file_fork_members import capture_fork_member
+from .project_file_fork_members import _read_original, capture_fork_member
 from .project_file_page_fork import page_asset_disclosure
 from .project_file_save_as import _originals_for_members
 from .project_file_summary import project_file_read_session
@@ -80,7 +81,7 @@ def _select(session: ProjectFileSession, request: dict[str, Any]) -> SelectedDon
 
 
 @contextmanager
-def select_donors(request: dict[str, Any]) -> Iterator[tuple[SelectedDonor, ...]]:
+def select_donors(request: dict[str, Any], *, verify_originals: bool = False) -> Iterator[tuple[SelectedDonor, ...]]:
     """Hold one logical observation per authorized donor until preparation closes."""
     if request.get("include_whole_originals") is not True:
         raise EngineError("transfer_original_disclosure_required",
@@ -111,5 +112,16 @@ def select_donors(request: dict[str, Any]) -> Iterator[tuple[SelectedDonor, ...]
             session = reads.enter_context(project_file_read_session(Path(donor["project_file"]),logical=True))
             if session.project_id != donor["expected_project_id"]:
                 raise EngineError("transfer_donor_identity_conflict", "This file no longer contains the selected donor project.")
-            selections.append(_select(session,donor))
+            selected = _select(session,donor)
+            if verify_originals:
+                for identity, version in selected.selected_sources:
+                    try:
+                        valid = sha256(_read_original(session,identity,version)).hexdigest() == version
+                    except (OSError, KeyError, ValueError) as exc:
+                        raise EngineError("transfer_donor_source_changed",
+                                          "The donor has lost an approved original version.", source_id=identity) from exc
+                    if not valid:
+                        raise EngineError("transfer_donor_source_changed",
+                                          "The donor original differs from the approved version.", source_id=identity)
+            selections.append(selected)
         yield tuple(selections)
