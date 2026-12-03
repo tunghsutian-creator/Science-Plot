@@ -7,7 +7,8 @@ from math import isclose
 from typing import Any
 from weakref import ref
 
-from sciplot_core.plot_backends.figure_marks import coordinates, fraction, mark_path, physical_marker_occurrence
+from sciplot_core.plot_backends.figure_marks import coordinates, fraction, mark_path
+from sciplot_core.plot_backends.physical_markers import physical_marker_occurrence
 from sciplot_core.plot_backends.figure_plan import drawing_plan
 from sciplot_core.plot_grammar.mark_geometry import (
     Geometry, Point, mark_data_geometry, polygon_appearance, visible_mark,
@@ -32,6 +33,7 @@ def native_publication_qa(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
     live_renderers: list[Any] = []
     dpi = 150
     physical = {}
+    occurrences = {}
     for view in ir["views"]:
         selected = [(layer, mark) for layer in view["layers"] for mark in layer["marks"]
                     if layer.get("visible", True) and mark["style"].get("marker_density") == "physical"
@@ -39,6 +41,7 @@ def native_publication_qa(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
         if not selected:
             continue
         selection = physical_marker_occurrence(ir, view)
+        occurrences[view["id"]] = selection
         for layer, mark in selected:
             path = mark_path(view["id"], layer["id"], mark["id"])
             physical[path] = (view["id"], [(glyph.x_mm, glyph.y_mm) for glyph in selection.glyphs
@@ -103,12 +106,14 @@ def native_publication_qa(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
     expected_ids = sorted({node["semantic_id"] for node in nodes if node["type"] in {"label", "axis", "key", "colorbar"} and "semantic_id" in node})
     scales = {scale["id"]: scale for scale in ir["scales"]}
     points = []
+    adaptive_counts: dict[str, int] = {}
     for path, (view_id, wanted) in physical.items():
         actual = painted.get(path, [])
         if len(actual) != len(wanted) or any(
                 not isclose(a, b, abs_tol=.12) for observed, predicted in zip(sorted(actual), sorted(wanted), strict=True)
                 for a, b in zip(observed, predicted, strict=True)):
             raise ValueError("The native painter's physical marker centers do not match the approved occurrence.")
+        adaptive_counts[view_id] = adaptive_counts.get(view_id, 0) + len(actual)
         points.extend({"view_id": view_id, "x_mm": x, "y_mm": y} for x, y in actual)
     panels = {panel["view_id"]: panel for panel in ir["layout"].get("panels", ())}
     drawn_marks: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {}
@@ -145,6 +150,15 @@ def native_publication_qa(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
                                    **({"data_geometry": geometry} if geometry else {}))
     if patterned:
         result["limitations"].append("Dashed and dotted line stroke collisions are not assessed.")
+    if occurrences:
+        result["physical_markers"] = {}
+        for view_id, selection in occurrences.items():
+            shared = [len(glyph.observations) for glyph in selection.glyphs if len(glyph.observations) > 1]
+            result["physical_markers"][view_id] = {
+                "status": "verified", "counts": selection.counts, "adaptive_painted": adaptive_counts[view_id],
+                "coincident_glyphs": len(shared), "coincident_observations": sum(shared),
+                "unavoidable_collisions": list(selection.collisions),
+            }
     result["observations"] = observations
     result["renderer"] = "veusz.native-text-bounds"
     result["dpi"] = dpi

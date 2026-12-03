@@ -3,7 +3,8 @@ from pathlib import Path
 
 import pytest
 
-from sciplot_core.plot_backends.figure_marks import mark_path, physical_marker_occurrence
+from sciplot_core.plot_backends.figure_marks import mark_path
+from sciplot_core.plot_backends.physical_markers import physical_marker_occurrence
 from sciplot_core.plot_backends.managed import ManagedVeuszCompiler
 from sciplot_core.plot_backends.native_primitives import dataset_name, display_dataset_name
 from test_figure_grammar import example, resolve
@@ -29,6 +30,10 @@ def test_physical_density_native_point_arrays_leave_the_raw_line_and_science_unt
     assert selected.indices("mark:point") == (0, 2)
     result = ManagedVeuszCompiler().compile_ir(ir, tmp_path / "native", preview=False)
     assert result["publication_qa"]["status"] == "passed"
+    receipt = result["publication_qa"]["physical_markers"][view["id"]]
+    assert receipt == {"status": "verified", "counts": {"eligible": 3, "painted": 2, "represented": 2},
+                       "adaptive_painted": 2, "coincident_glyphs": 0, "coincident_observations": 0,
+                       "unavoidable_collisions": []}
     with loaded_native_document(Path(result["document"])) as native:
         point = native.resolveWidgetPath(None, mark_path(view["id"], layer["id"], "mark:point"))
         line = native.resolveWidgetPath(None, mark_path(view["id"], layer["id"], "mark:line"))
