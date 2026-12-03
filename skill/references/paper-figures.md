@@ -215,3 +215,36 @@ review, approve, inspect and cancel handles apply to version 2 unchanged;
 use the same receipt after a relaunch or move. Review the actual native
 before/after PDFs for changed plots and layouts, along with after-only
 proofs for new arrivals and the disclosed whole originals.
+
+### Correct a known scientific or layout mistake from retained history
+
+Use version 3 of the same `project transfer-review` request. This is not a
+style rollback, a whole-project restore, or a paper publication. Identify
+the exact current project identity and generation, then choose the figures
+and named layouts to compensate:
+
+- For each selected figure, provide `label`, exact `current` and `restore`
+  tokens of the same plot, and `appearance: keep_current` or
+  `appearance: exact_old`. If the current data-dependent mark cannot be
+  proven on the old science, choose the exact old appearance or omit that
+  figure. Do not silently drop a mark.
+- For each selected page, provide its exact `current` token, optional
+  retained `restore` token for that same page, and explicit `rebinds`
+  containing `panel_id` and local `plot_id`. No unselected panel is
+  automatically refreshed.
+- When applicable, provide a verified `trusted_issue` and a separate
+  `superseded_issue`, each with its `paper_dir` and exact `review_id`.
+  The issue is evidence for selected versions, not authority to overwrite its
+  exports.
+
+The existing Qt workbench “核对导入、更正或历史恢复…” accepts the same typed
+preview selection with `review_dir`; the open project supplies recipient
+identity and generation. Review the paired native PDFs and exact original
+source hashes. Approve this recovery once to create new revisions. The older
+history and both issued directories stay untouched.
+
+Review a freshly corrected publication **separately** using `task paper
+start` with `recovery_key`. Use exact saved tokens and
+`history_role: superseded` for any explicitly included former evidence.
+Current slots must select current corrected evidence. The next publication
+always goes to a new directory with its own review and approval.
