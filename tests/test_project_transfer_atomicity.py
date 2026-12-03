@@ -42,6 +42,7 @@ def test_selected_transfer_disclosure_stale_failure_cancel_and_lost_reply(tmp_pa
     recv, pid, main_plot = project(tmp_path/"receiving",35)
     a, aid, a0 = project(tmp_path/"a",10)
     b, bid, b0 = project(tmp_path/"b",20)
+    layout(recv,"unchanged")
     generation = cli("project","catalog",recv)["generation"]
     request = {"version":1,"recipient":str(recv),"expected_project_id":pid,"expected_generation":generation,
         "transfer_key":"independent-origins","include_whole_originals":True,"donors":[
@@ -50,6 +51,12 @@ def test_selected_transfer_disclosure_stale_failure_cancel_and_lost_reply(tmp_pa
         for path,identity,token,label in ((a,aid,a0,"Lab_A"),(b,bid,b0,"Lab_B"))]}
     suppressed = deepcopy(request); suppressed["include_whole_originals"] = False
     original = {p:fingerprint(p) for p in (recv,a,b)}
+    wrong = deepcopy(request)
+    wrong["donors"][0]["expected_project_id"] = "a"*32
+    with pytest.raises(EngineError,match="selected donor project"):
+        transfer.review(wrong,tmp_path/"wrong")
+    with pytest.raises(EngineError,match="separate from the donor"):
+        transfer.review(request,recv/"subfolder")
     with pytest.raises(EngineError,match="permission to copy whole"):
         transfer.review(suppressed,tmp_path/"suppressed")
     with monkeypatch.context() as hook:
@@ -75,6 +82,20 @@ def test_selected_transfer_disclosure_stale_failure_cancel_and_lost_reply(tmp_pa
         transfer.approve(checkpoint,identifier)
     extra.unlink()
     assert {p:fingerprint(p) for p in original} == original
+    another = tmp_path/"another-copy.sciplot"
+    another.write_bytes(recv.read_bytes())
+    with pytest.raises(EngineError,match="Only the reviewed path"):
+        transfer.approve(checkpoint,identifier,recipient=another)
+    assert sha256(another.read_bytes()).hexdigest()==original[recv][0]
+    parked = recv.rename(tmp_path/"untouched-receiver.sciplot")
+    recv.write_bytes(parked.read_bytes())
+    layout(recv,"competing")
+    competing = fingerprint(recv)
+    with pytest.raises(EngineError,match="receiving project changed"):
+        transfer.approve(checkpoint,identifier)
+    assert fingerprint(recv)==competing
+    recv.unlink(); parked.rename(recv)
+    assert fingerprint(recv)==original[recv]
     copy = b.rename(b.with_suffix(".offline"))
     with pytest.raises(EngineError,match="not found"):
         transfer.approve(checkpoint,identifier)

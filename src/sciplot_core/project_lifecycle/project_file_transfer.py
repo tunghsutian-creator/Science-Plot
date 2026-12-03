@@ -235,6 +235,9 @@ def review(request, review_dir):
     # The directory is a durable handle, not a second project/archive.
     if pointer.exists() or pointer.is_symlink():
         raise _blocked("review_exists", "Choose a new review folder, or inspect the existing review.")
+    paths = [archive_path(request["recipient"]), *(archive_path(item["project_file"]) for item in request["donors"])]
+    if any(pointer.is_relative_to(path.resolve()) or path.resolve().is_relative_to(pointer) for path in paths):
+        raise _blocked("path_overlap", "Choose a transfer review folder separate from the donor and receiving archives.")
     root = review_root(create=True, family=_FAMILY)
     expire_reviews(root)
     stage = Path(mkdtemp(prefix=".review-", dir=root))
@@ -299,6 +302,8 @@ def _run(review_dir, *, operation, review_id=None, recipient=None):
                         atomic_write_json(pointer / _POINTER, {**handle, "cancelled": True})
                         shutil.rmtree(stage)
                         return {"status": "cancelled", "review_id": identifier, "previews": [], "disclosures": [], "result": None}
+                    if path.resolve() != archive_path(request["recipient"]).resolve():
+                        raise _blocked("identity_conflict", "Only the reviewed path can adopt this transfer. A moved completed receipt may be inspected.")
                     _check_receiver(session, request, before_save=True)
                     with select_donors(request, seal_only=True) as donors:
                         if [donor.seal for donor in donors] != record["seals"]:
