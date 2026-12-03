@@ -128,3 +128,36 @@ def validate_disjoint_runs(runs) -> None:
         if any(first < right and left < end and shared & cols for left, right, shared in prior):
             raise PhysicalSelectionError("independent_batch_regions_overlap", "Independent batches cannot share selected original measured cells.")
         prior.append((first, end, cols))
+
+
+def explain_coordinate_choices(issues, sources, *, read_path=None) -> None:
+    """Show only eligible physical choices in the existing ordinary ambiguity question."""
+    from pathlib import Path
+
+    from sciplot_core.data_mapping.original_tables import original_rows, read_original_table
+
+    by_id = {source["source_id"]: source for source in sources}
+    frames = {}
+    for issue in issues:
+        for group in issue["source_blocks"]:
+            columns = [column for column in group["columns"] if "column_index" in column]
+            if len(columns) < 2:
+                continue
+            source = by_id[group["source_id"]]
+            candidate, = [item for item in source["candidates"] if item["candidate_id"] == group["table_id"]]
+            block, = [item for item in candidate["blocks"] if item["block_id"] == group["block_id"]]
+            region = block["table_selection"]
+            key = source["source_id"], region["sheet"]
+            if key not in frames:
+                frames[key] = read_original_table(Path(source["path"]), region["sheet"], source["sha256"],
+                                                  read_path=read_path)
+            first, end = region["data_start_row"], region["data_end_row"]
+            indices = [column["column_index"] for column in columns]
+            examples = original_rows(frames[key].iloc[:, indices], [*range(first, min(first+4, end)), end-1])
+            group["physical_choices"] = {
+                "source": {"path": source["path"], "sha256": source["sha256"]},
+                "region": region, "index_basis": "zero_based_end_exclusive",
+                "columns": [{**{key: column[key] for key in ("column_index", "column_id", "header", "unit")},
+                             "measured_rows": [{"row": row["row_index"], "value": row["cells"][i]} for row in examples]}
+                            for i, column in enumerate(columns)],
+            }

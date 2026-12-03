@@ -233,7 +233,16 @@ def _prepare_plan(paths: list[Path], intent: dict[str, Any], *,
             "authority": "Preparation evidence only. Confirmed source facts compile into the existing Managed document; original bytes stay immutable.",
             "raw_data": "original bytes retained; selected original blocks and explicit exclusions are recorded; source row bounds are zero-based and data_end_row is exclusive. point_count and selected_point_count count physical row positions in the confirmed original region, including missing coordinates; they are not finite measurement counts",
             "interpolation": "Display interpolation retains raw marker points; gaps and non-increasing time boundaries remain separate runs."}
-    return _resolve_plan(plan, intent, {}, adapter, verified_pairs=verified_pairs)
+    try:
+        return _resolve_plan(plan, intent, {}, adapter, verified_pairs=verified_pairs)
+    except TaskControlError as exc:
+        if (exc.reason_code == "semantic_coordinate_mapping_required"
+                and intent.get("rule_id", "ordinary_xy") == "ordinary_xy"
+                and getattr(exc, "issues", ())):
+            from sciplot_core.source_inspection.physical_selection import explain_coordinate_choices
+
+            explain_coordinate_choices(exc.issues, sources, read_path=read_path)
+        raise
 
 
 def _plan_decisions(sources: list[dict[str, Any]], intent: dict[str, Any], choices: dict[str, Any], adapter: str | None,

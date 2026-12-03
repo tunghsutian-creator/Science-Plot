@@ -99,3 +99,23 @@ def test_unit_conversion_evidence_requires_actual_digest_region_column(tmp_path)
     assert got["block_id"] == "block:0"
     invalid = selection_witness(selected, roles={"x": 0, "y": 1}, contexts=[{**context, "source_sha256": "0"*64}])
     assert "unit_relation" not in invalid["roles"]["x"]
+
+
+def test_existing_archive_ambiguity_explains_only_actual_eligible_columns(tmp_path):
+    from sciplot_core.task_errors import TaskControlError
+    from sciplot_core.task_semantic_plan import prepare_plan
+
+    src = tmp_path / "observed.csv"
+    src.write_text("Time,Mass,Mass,Private memo\ns,%,%,\nstep,step,step,step\n0,55,4901,UNSELECTED\n"
+                   "1,53,4902,UNSELECTED\n2,52,4903,UNSELECTED\n")
+    with pytest.raises(TaskControlError) as error:
+        prepare_plan([src], {"x": {"quantity": "time"}, "y": {"quantity": "mass"}})
+    assert error.value.reason_code == "semantic_coordinate_mapping_required"
+    choice = error.value.issues[0]["source_blocks"][0]["physical_choices"]
+    assert choice["index_basis"] == "zero_based_end_exclusive"
+    assert choice["region"]["data_start_row"] == 3
+    assert [column["column_index"] for column in choice["columns"]] == [1, 2]
+    assert [column["measured_rows"][0] for column in choice["columns"]] == [
+        {"row": 3, "value": "55"}, {"row": 3, "value": "4901"},
+    ]
+    assert "UNSELECTED" not in str(choice)
