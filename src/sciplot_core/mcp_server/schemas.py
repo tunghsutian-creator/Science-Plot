@@ -128,7 +128,14 @@ def discovery_tool(tool: Tool) -> Tool:
         {**tool.input_schema["properties"], field: {**envelope, "description": guide}},
         tool.input_schema["required"],
     )
-    return tool.model_copy(update={"input_schema": schema})
+    day_labels = {
+        "sciplot_task_start": "Start one authorized plot task. Exact original source/semantic binding; save and export are separate.",
+        "sciplot_task_resume": "Use the saved task's exact pending response. Do not re-select sources or confirm unreviewed work.",
+        "sciplot_project_file_replace_series_source": "Review a single curve correction, shared original, or joint checkpoint before one atomic save.",
+        "sciplot_paper_start": "Prepare the exact ordered paper selection, issue reuse or physical quality review. Inspect before approval.",
+        "sciplot_project_file_append": "Append from explicitly bound original measurements to the exact current editable archive.",
+    }
+    return tool.model_copy(update={"input_schema": schema, "description": day_labels.get(tool.name, tool.description)})
 
 
 def object_schema(properties: dict[str, Any], required: list[str]) -> dict[str, Any]:
