@@ -44,6 +44,8 @@ def physical_marker_radius_mm(mark: dict[str, Any]) -> float:
         path = scalePath(path, area_scales[name])
     stroke = QPainterPathStroker()
     stroke.setJoinStyle(Qt.PenJoinStyle.MiterJoin)
+    stroke.setCapStyle(Qt.PenCapStyle.SquareCap)
+    stroke.setMiterLimit(4.0)
     stroke.setWidth(max(width * magnify, 0.1))
     outline = stroke.createStroke(path)
     return (max((hypot(point.x(), point.y()) for shape in (path, outline)

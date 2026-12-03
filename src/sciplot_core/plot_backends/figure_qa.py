@@ -153,21 +153,11 @@ def native_publication_qa(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
 
 def _native_marker_centers(ir: dict[str, Any], view: str, layer: dict[str, Any], scales: dict[str, Any],
                            plot: list[float], stride: int) -> Iterator[dict[str, Any]]:
-    # Veusz thins each finite run before clipping to the viewport.
-    px, py, width, height = plot
-    x_scale, y_scale = scales[layer["x_scale"]], scales[layer["y_scale"]]
-    columns = ir["datasets"][layer["dataset_id"]]["columns"]
-    xs, ys = (columns[layer["mappings"][key]]["values"] for key in ("x", "y"))
-    index = 0
-    for x, y in zip(xs, ys, strict=True):
-        if x is None or y is None:
-            index = 0
-            continue
-        if index % stride == 0:
-            fx, fy = fraction(x, x_scale), fraction(y, y_scale)
-            if 0 <= fx <= 1 and 0 <= fy <= 1:
-                yield {"view_id": view, "x_mm": px + fx * width, "y_mm": py + (1 - fy) * height}
-        index += 1
+    from sciplot_core.plot_grammar.marker_selection import paired_marker_centers
+
+    for center in paired_marker_centers(coordinates(ir, layer), scales[layer["x_scale"]], scales[layer["y_scale"]],
+                                        plot, stride=stride):
+        yield {"view_id": view, "x_mm": center.x_mm, "y_mm": center.y_mm}
 
 
 def _native_mark_geometry(ir: dict[str, Any], nodes: list[dict[str, Any]], scales: dict[str, Any],
