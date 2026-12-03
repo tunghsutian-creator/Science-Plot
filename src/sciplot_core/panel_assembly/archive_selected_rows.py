@@ -75,8 +75,30 @@ def _strict_pair(trace: dict[str, Any]) -> None:
                           "The ordinary figure needs original same-table X/Y pairs without changed values or units.")
 
 
+def saved_coordinate_note(owner: Any, document: dict[str, Any]) -> tuple[str, str, str] | None:
+    """Name only conversion coordinates witnessed by the attached archive admission."""
+    proof = owner.attachment.entry.get("legacy_coordinate_authority")
+    if not proof or proof.get("kind")!="embedded_saved_vsz":
+        return None
+    alias,sha = proof["source_alias"],proof["coordinate_sha256"]
+    if not any(row["source_id"]==alias and row["sha256"]==sha for row in document["scientific"]["data_sources"]):
+        return None
+    return (alias,sha,f"Saved coordinates recovered from native VSZ SHA-256 {proof['original_vsz_sha256']}. "
+            "Rows and columns refer to the reconstructed coordinate table, not original instrument data.")
+
+
+def annotate_saved_coordinate(row: dict[str, Any], trace: dict[str, Any],
+                              witness: tuple[str,str,str] | None) -> dict[str, Any]:
+    if witness is not None and row["record"]=="coordinate" and row.get("source_sha256")==witness[1]:
+        origin = trace["coordinates"][row["quantity"]]["original"]
+        if origin["source_id"]==witness[0]:
+            return {**row,"notes":(row.get("notes","")+" "+witness[2]).strip()}
+    return row
+
+
 def _physical_pair_rows(session: Any, owner: Any, document: dict[str, Any], layers: list[dict[str, Any]], *,
                         ordinary: bool) -> Iterator[dict[str, Any]]:
+    reconstructed = saved_coordinate_note(owner,document) if ordinary else None
     for layer, trace in zip(layers, read_selected_pair_traces(session, owner, document, layers), strict=True):
         if ordinary:
             _strict_pair(trace)
@@ -85,7 +107,8 @@ def _physical_pair_rows(session: Any, owner: Any, document: dict[str, Any], laye
             if row["point_index"] in gaps:
                 row.update(plotted_value=None, notes=(row["notes"] + " No plotted point at this observed gap.").strip())
             yield {"layer_id": layer["id"], "series_label": layer["label"],
-                   "source_id": trace["coordinates"][row["quantity"]]["original"]["source_id"], **row}
+                   "source_id": trace["coordinates"][row["quantity"]]["original"]["source_id"],
+                   **annotate_saved_coordinate(row,trace,reconstructed)}
 
 
 def selected_figure_evidence(session: Any, owner: Any, document: dict[str, Any], spec: dict[str, Any],

@@ -28,6 +28,7 @@ from .archive_curve_rows import _curve_rows, _interpolated_rows
 from .archive_replicate_rows import _replicate_rows as _replicate_rows, figure_replicate_rows
 from .archive_scalar_rows import SCALAR_FIELDS, figure_scalar_rows, scalar_figure
 from .archive_selected_rows import (
+    annotate_saved_coordinate, saved_coordinate_note,
     figure_ftir_rows, flexural_source_role, frequency_source_metric, replicate_source_targets, selected_figure_evidence,
     supports_ordinary_xy_source_data,
 )
@@ -89,6 +90,7 @@ def _figure_rows(session: Any, owner: Any, document: dict[str, Any], display_cur
         yield from figure_replicate_rows(session, owner, document, spec, layers)
         return
     frequency_proof = frequency_proof_check(owner, document, spec)
+    reconstructed = saved_coordinate_note(owner,document)
     for layer in layers:
         target = layer["id"]
         curves = display_curves.get(target, ())
@@ -109,7 +111,7 @@ def _figure_rows(session: Any, owner: Any, document: dict[str, Any], display_cur
                              else "No exact stored constituent-observation trace for this layer.")}
         else:
             for row in _curve_rows(trace, stack, bool(interpolations)):
-                yield {**context, **row}
+                yield {**context, **annotate_saved_coordinate(row,trace,reconstructed)}
         if interpolations:
             sample = document["scientific"]["mappings"][layer["id"]]["sample"]
             for projection in interpolations:

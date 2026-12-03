@@ -204,8 +204,9 @@ def test_committed_legacy_head_is_read_only_even_with_a_real_revision_pointer(tm
     root = tmp_path / "old-shadow"
     commit(root, doc, binding, "import")
     previous = _tree(tmp_path)
-    monkeypatch.setattr(project_query, "_inspect_document", lambda source: {
-        "document": {"path": str(source), "sha256": file_sha256(source)}, "pages": ["page1"], "linked_files": []})
+    monkeypatch.setattr(project_query, "_inspect_document", lambda source, *, legacy_custody: {
+        "document": {"path": str(source), "sha256": file_sha256(source)}, "pages": ["page1"],
+        "linked_files": [], "legacy_dependencies": []})
     service = PlotService(backend, read_only_legacy=True)
     try:
         assert service.open(root)["read_only"]
