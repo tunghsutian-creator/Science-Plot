@@ -136,7 +136,8 @@ def prepare_protocol_comparison(target: Path, prepared_store, baseline, key, ori
             plan_by_name[identifier] = factory(plot_id)
         attached_sources = _comparison_sources(work.store,plan_by_name,future)
         def preserve_native(owner,_document,prepared):
-            source_path = Path(prepared.binding["ir_path"])
+            owner_path = Path(prepared.binding["ir_path"])
+            source_path = owner.attachment.cache / "state" / owner_path.relative_to(owner.attachment.root)
             relative = source_path.relative_to(work.store.root / STORE)
             _copy_ir(work.store,prepared_store,relative)
 
