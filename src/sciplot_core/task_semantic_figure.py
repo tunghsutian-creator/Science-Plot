@@ -234,6 +234,10 @@ def _compose(state: dict[str, Any], records: list[dict[str, Any]], sources: list
     scales, axes, layers, slots = [], [], [], {}
     resolved_axes = state["semantic_plan"]["resolved_axes"]
     relative_constant_span = state["semantic_plan"]["resolved_rule_id"] == "ordinary_xy"
+    physical_markers = intent.get("display", {}).get("marker_density") == "physical"
+    if physical_markers and (not relative_constant_span or "secondary_y" in intent or raw_curve):
+        _error("semantic_marker_density_unsupported",
+               "Physical marker density requires an ordinary measured point–line with one shared pair of axes.")
     coordinates = [("x", resolved_axes["x"], "bottom"), ("y", resolved_axes["y"], "left")]
     if "secondary_y" in intent:
         coordinates.append(("temperature", resolved_axes["temperature"], "right"))
@@ -262,7 +266,8 @@ def _compose(state: dict[str, Any], records: list[dict[str, Any]], sources: list
         marks = [line]
         if not raw_curve and not display.get("line_only"):
             marks.append({"id": identifier + ":points", "type": "point", "style": {
-                "marker_thin_factor": display.get("marker_every", 1), **({"marker_color": "#888888"} if temperature else {})}})
+                "marker_thin_factor": display.get("marker_every", 1), **({"marker_color": "#888888"} if temperature else {}),
+                **({"marker_density": "physical"} if physical_markers else {})}})
         layers.append({"id": identifier, "dataset_id": record["dataset_id"], "mappings": {"x": "x", "y": role},
                        "mapping_semantics": {"x": intent["x"]["quantity"], "y": "temperature" if temperature else record.get("quantities", {}).get("y", intent["y"]["quantity"])},
                        "x_scale": "scale:x", "y_scale": "scale:" + role, "marks": marks,

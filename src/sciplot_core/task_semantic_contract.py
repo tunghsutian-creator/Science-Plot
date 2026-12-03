@@ -43,8 +43,12 @@ def intent_schema() -> dict[str, Any]:
     response = {**coordinate, "properties": {**coordinate["properties"], "quantity_members": quantity_members_schema()}}
     display = closed({**line_marker_fields(),
                       "line_width_pt": style_schema("line")["properties"]["line_width_pt"],
+                      "marker_density": {"const": "physical"},
                       "interpolation": interpolation}, [])
-    display["not"] = {"required": ["line_only", "marker_every"]}
+    display["allOf"] = [{"not": {"required": ["line_only", "marker_every"]}},
+                        {"if": {"required": ["marker_density"]},
+                         "then": {"not": {"anyOf": [{"required": [field]} for field in
+                                                                     ("line_only", "marker_every", "interpolation")]}}}]
     return closed({"x": coordinate, "y": response, "secondary_y": secondary,
                    "curve_bindings": {"type": "array", "minItems": 1, "maxItems": 256, "uniqueItems": True,
                                       "items": curve_binding_schema(), "description": "Exact original column pairs for every selected block; use distinct response columns for multiple curves of the same Y quantity, or one pair per quantity member on a shared axis."},
