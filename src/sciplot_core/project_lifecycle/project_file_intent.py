@@ -20,7 +20,7 @@ from .archive_native_review import (
     reviewed_comparison, stage_native_review, store_native_review, without_review_locations,
 )
 from .attached_repository import AttachedProjectRepository
-from .context import load_head, project_query, repository_scope, transaction_path
+from .context import project_query, repository_scope, transaction_path
 from .contracts import RevisionToken
 from .errors import EngineError
 from .head_observation import observe_plot_head
@@ -50,24 +50,30 @@ def _typed_review_scope(session: ProjectFileSession, request: dict[str, Any]) ->
 
 
 def _typed_native_preview(service: "ProjectApplication", owner: AttachedProjectRepository,
-                          session: ProjectFileSession, before: dict[str, Any], patch: Any, *,
+                          session: ProjectFileSession, head: dict[str, Any], patch: Any, *,
                           viewport: bool, legibility: bool, apply: dict[str, Any]) -> dict[str, Any]:
     from sciplot_core.plot_document import seal_document
     from sciplot_core.plot_engine.current import require_current
     from sciplot_core.plot_engine.current_unit_admission import prepare_current_update
-    from sciplot_core.plot_engine.managed_state import resolved_ir
+    from sciplot_core.plot_engine.content_store import resolve_document_content
+    from sciplot_core.plot_ir import compile_document
 
+    before = head["document"]
     root = owner.attachment.root
     with project_runtime(session.store), repository_scope(service.repository, capabilities=service.capabilities), project_query(root):
-        candidate, changes, _, reexecute = prepare_current_update(root, before, patch)
-        if not changes:
-            return {"status": "no_change"}
-        if reexecute or candidate["scientific_hash"] != before["scientific_hash"]:
-            raise EngineError("plot_intent_scientific_change", "A reviewed display edit cannot change measured data or transform science.")
-        require_current(service.backend, load_head(root)["binding"])
+        with session.store._validation_window():
+            candidate, changes, _, reexecute = prepare_current_update(root, before, patch)
+            if not changes:
+                return {"status": "no_change"}
+            if reexecute or candidate["scientific_hash"] != before["scientific_hash"]:
+                raise EngineError("plot_intent_scientific_change", "A reviewed display edit cannot change measured data or transform science.")
+            # The sealed presentation-only pair uses the same exact observed
+            # datasets. Keep both native device renderings independent.
+            datasets = resolve_document_content(root, before)["scientific"]["provenance"]["datasets"]
+        require_current(service.backend, head["binding"])
         candidate = seal_document({**candidate, "revision": before["revision"] + 1})
-        ir = resolved_ir(root, candidate)
-        before_ir = resolved_ir(root, before) if legibility else None
+        ir = compile_document(candidate, datasets, capabilities=service.capabilities)
+        before_ir = compile_document(before, datasets, capabilities=service.capabilities) if legibility else None
     from sciplot_core.plot_backends.managed import ManagedVeuszCompiler
 
     with stage_native_review() as stage, closing(ManagedVeuszCompiler()) as renderer:
@@ -171,7 +177,13 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
         selected = project_file_read_session(path, logical=logical)
     with selected as session, ExitStack() as approved:
         _require_project(session, expected_project_id)
-        owner, before = saved_project_file_figure(session, request["plot_id"], exact_plot_id=True, logical=logical)
+        # Check the index and its selected sealed envelope together; apply
+        # still establishes its independent archive write baseline.
+        read = session.archive_read_scope if logical else session.store._validation_window
+        with read():
+            owner, observed = saved_project_file_figure(session, request["plot_id"], exact_plot_id=True,
+                                                        logical=logical, envelope=True)
+        before = observed["document"]
         if categorical:
             approved.enter_context(repository_scope(owner, capabilities=service.capabilities))
         stack_style = possible_stack_style and bool(ftir_stack_layers(before, figure_spec(before)))
@@ -234,7 +246,7 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
             if reviewed:
                 apply["expected_generation"] = session.opened_generation
                 review = (peak_preview(service, session, owner, before, request, patch)
-                          if peak else _typed_native_preview(service, owner, session, before, patch,
+                          if peak else _typed_native_preview(service, owner, session, observed, patch,
                                                              viewport=viewport, legibility=legibility or categorical, apply=apply))
                 if peak and not session.matches_path(path):
                     raise EngineError("project_file_save_conflict", "The project changed during native review. Reopen the current figure.")
@@ -288,7 +300,8 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
                 if delivery is not None:
                     work.enter_context(getattr(service.backend, "edit_inspection_scope", nullcontext)())
                 result = service._apply_intent(root, request, defer_export=True,
-                                               comparison=comparison, prepared=prepared)
+                                               comparison=comparison, prepared=prepared,
+                                               read_window=session.store._validation_window)
                 if result.get("status") != "complete":
                     error = result.get("error") or {}
                     if ticket is not None and error.get("reason_code") in {
