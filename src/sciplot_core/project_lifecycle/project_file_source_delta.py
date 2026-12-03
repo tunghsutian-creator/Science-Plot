@@ -24,15 +24,33 @@ def workbook_delta(original: bytes, replacement: bytes, *, bound_sheets: Collect
         # Existing exact bindings determine whether a missing tab is a blocker.
         # A newly captured, unplotted tab is allowed, but nothing exposes its values.
         for name in after.sheetnames:
-            changes = {}
             before_rows = before[name].iter_rows() if name in before.sheetnames else ()
-            for row, pair in enumerate(zip_longest(before_rows, after[name].iter_rows(), fillvalue=()), 1):
-                for col, (a, b) in enumerate(zip_longest(*pair), 1):
-                    av, bv = getattr(a, "value", None), getattr(b, "value", None)
-                    if av != bv or (av is not None and bv is not None and a.data_type != b.data_type):
-                        changes[f"{get_column_letter(col)}{row}"] = (av, bv)
-            result[name] = changes
+            result[name] = {f"{get_column_letter(col)}{row}": values
+                            for row, col, values in _changed_cells(before_rows, after[name].iter_rows())}
         return result
     finally:
         for book in books:
             book.close()
+
+
+def _changed_cells(before, after):
+    for row, pair in enumerate(zip_longest(before, after, fillvalue=()), 1):
+        for col, (a, b) in enumerate(zip_longest(*pair), 1):
+            av, bv = getattr(a, "value", None), getattr(b, "value", None)
+            if av != bv or (av is not None and bv is not None and a.data_type != b.data_type):
+                yield row, col, (av, bv)
+
+
+def same_measured_worksheet(original: bytes, original_sheet: str, incoming: bytes, incoming_sheet: str) -> bool:
+    """Compare literal physical sheet cells, independent of container and selected ranges."""
+    before = load_workbook(BytesIO(original), read_only=True, data_only=False)
+    try:
+        after = load_workbook(BytesIO(incoming), read_only=True, data_only=False)
+        try:
+            if original_sheet not in before.sheetnames or incoming_sheet not in after.sheetnames:
+                raise ValueError("An exact bound worksheet is missing.")
+            return next(_changed_cells(before[original_sheet].iter_rows(), after[incoming_sheet].iter_rows()), None) is None
+        finally:
+            after.close()
+    finally:
+        before.close()

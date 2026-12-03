@@ -95,14 +95,10 @@ def _new_pair_references(session, pairs):
 def _same_unrecorded_scalar(evidence):
     if evidence["kind"] != "scalar" or "acquisition_independence" in evidence:
         return False
-    left, right = (evidence["measurement_scope"][side] for side in SIDES)
-    if left != right or any(pair["delta"] != 0 for pair in evidence["pairs"]):
-        return False
-    unmatched = evidence["unmatched"]
-    if any(row["reason"] != "blank_z" for rows in unmatched.values() for row in rows):
-        return False
-    blank_coordinates = [{(row["x"], row["y"]) for row in unmatched[side]} for side in SIDES]
-    return blank_coordinates[0] == blank_coordinates[1]
+    # A changed footprint, missing rows or extra blanks alone does not add
+    # measured evidence of a new run. True recorded acquisition supersedes it.
+    return (all(pair["delta"] == 0 for pair in evidence["pairs"])
+            and all(row["reason"] == "blank_z" for row in evidence["unmatched"]["observed"]))
 
 
 def _new_checkpoint_pairs(session, state, pairs, ids, key, *, hashes, capabilities, native_new):

@@ -212,3 +212,29 @@ def prepare_checkpoint_acquisition(op: dict[str, Any], captured: ReplacementSour
     managed = validate_create(managed)
     assert managed["rule_id"] == rule
     return PreparedAcquisition(managed, {"rule_id": rule, "physical_source": evidence})
+
+
+def require_distinct_scalar_original(session, baseline, pair, op, captured):
+    from .attachment_sources import registered_source_version
+    from .contracts import RevisionToken
+    from .project_file_source_delta import same_measured_worksheet
+    from .project_file_sources import archived_source
+    from .project_file_summary import saved_project_file_figure
+
+    token = RevisionToken.from_payload(pair["reference_revision"])
+    _, reference = saved_project_file_figure(session, token.plot_id, exact_plot_id=True)
+    if RevisionToken.of(reference) != token:
+        raise EngineError("checkpoint_comparison_stale", "Select the exact current scalar reference again.")
+    if reference["scientific"]["provenance"]["managed"]["rule_id"] != BOUND_HEATMAP_RULE:
+        return  # The existing measured comparator diagnoses unlike science.
+    original, = reference["scientific"]["data_sources"]
+    identity = registered_source_version(baseline, original["path"], original["sha256"])
+    if identity is None:
+        raise EngineError("checkpoint_acquisition_original_required", "The exact retained scalar original is unavailable.")
+    with archived_source(session, identity[0], original["sha256"]) as (literal, prior):
+        if literal.suffix.casefold() not in {".xlsx", ".xlsm"}:
+            return  # Cross-format scrutiny still uses exact measured comparison evidence.
+        if same_measured_worksheet(prior.read_bytes(), original["table_selection"]["sheet"],
+                                   captured.read_path.read_bytes(), op["heatmap"]["table_selection"]["sheet"]):
+            raise EngineError("checkpoint_comparison_same_scalar_acquisition",
+                              "The candidate worksheet contains the same original observations. A new selection is not a new acquisition.")

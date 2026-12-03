@@ -349,7 +349,9 @@ def _checkpoint(session: ProjectFileSession, request: dict[str, Any], repository
                 for page in bindings:
                     pages[page["page_id"], page["panel_id"]] = page
             elif kind == "new_acquisition":
-                from .project_file_checkpoint_inputs import prepare_checkpoint_acquisition
+                from .project_file_checkpoint_inputs import (
+                    prepare_checkpoint_acquisition, require_distinct_scalar_original,
+                )
 
                 figure_id = op["figure_id"]
                 if figure_id in occupied or figure_id in members.additions:
@@ -360,6 +362,9 @@ def _checkpoint(session: ProjectFileSession, request: dict[str, Any], repository
                     raise EngineError("checkpoint_new_source_already_saved",
                                       "Supply a distinct, uncaptured measured original for each new acquisition.", figure_id=figure_id)
                 intake = prepare_checkpoint_acquisition(op, source, key=key)
+                if "heatmap" in op:
+                    pair = next(row for row in members.new_comparisons if row["observed_figure_id"] == figure_id)
+                    require_distinct_scalar_original(session, snapshot, pair, op, source)
                 members.additions[figure_id] = intake.request
                 members.addition_uses[figure_id] = {"action": kind, "rule_id": intake.request["rule_id"],
                                                      "figure_id": figure_id, "impact": intake.evidence}
