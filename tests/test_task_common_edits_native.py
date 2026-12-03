@@ -193,6 +193,12 @@ def test_native_continued_common_edit_requires_exact_current_saved_figure(tmp_pa
     assert saved["revision_token"]["scientific_hash"] == expected["revision_token"]["scientific_hash"]
     assert saved["revision_token"]["revision"] == 1 and file_sha256(source) == original
     after = file_sha256(archive)
+    source.rename(root / "removed-original.csv")
+    # Recover the exact approved operation even if its first response was lost
+    # and the external path is now offline. Never start a second edit.
+    replay = cli("plot", "intent", archive, "--request", request, "--direct")
+    assert replay["revision_token"] == saved["revision_token"]
+    assert file_sha256(archive) == after
     with pytest.raises(EngineError, match="revision changed"):
         edit_task(archive, expected_saved_figure=expected, series_labels={"E4": "Stale alias"})
     assert file_sha256(archive) == after
