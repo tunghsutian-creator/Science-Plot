@@ -112,6 +112,14 @@ def invoke_owner(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         return continue_saved_work(Path(arguments["source"]), search_roots=[Path(item) for item in roots] if roots else None,
                                    tasks_root=Path(task_root) if task_root else None, target=Path(target) if target else None,
                                    figure_id=arguments.get("figure_id"))
+    if name in {"sciplot_paper_approve", "sciplot_paper_cancel"}:
+        from sciplot_core.task_papers import approve_paper, cancel_paper
+
+        paper = Path(arguments["paper"])
+        if name == "sciplot_paper_cancel":
+            return cancel_paper(paper, arguments["review_id"])
+        source = arguments.get("project_file")
+        return approve_paper(paper, arguments["review_id"], project_file=Path(source) if source else None)
     if name in {"sciplot_paper_capabilities", "sciplot_paper_start", "sciplot_paper_inspect", "sciplot_paper_resume"}:
         from sciplot_core.task_papers import paper_capabilities, start_paper, inspect_paper, resume_paper
 

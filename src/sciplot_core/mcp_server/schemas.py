@@ -23,7 +23,7 @@ _DAILY_TOOLS = frozenset({
     "project_open", "project_legacy_redraw", "project_legacy_convert", "project_inspect",
     "project_bundle_export", "project_bundle_import", "project_save_as", "project_file_save_as", "project_file_sources", "project_file_append", "project_file_add_series", "project_file_replace_series_source", "plot_describe", "plot_patch", "plot_intent",
     "plot_decide", "plot_resume", "plot_export", "plot_deliver", "preview", "annotation_inspect", "export",
-    "compose_capabilities", "compose", "paper_capabilities", "paper_start", "paper_inspect", "paper_resume",
+    "compose_capabilities", "compose", "paper_capabilities", "paper_start", "paper_inspect", "paper_resume", "paper_approve", "paper_cancel",
     "pdf_review_create", "pdf_review_read", "read_result", "project_file_catalog", "sample_style_capture", "project_file_style_cohort",
     "project_file_source_capture",
 })
@@ -62,7 +62,7 @@ _DAILY_CONTRACTS: dict[str, tuple[str, dict[str, Any], str]] = {
     ),
     "sciplot_paper_start": (
         "request", {"type": "object", "required": ["version", "title", "out", "items"]},
-        "Read paper_capabilities for the full closed request. From a .sciplot, copy the observed project and plot revision tokens and declare each item's label and formats in paper order.",
+        "Read paper_capabilities for the full closed request. From a .sciplot, copy the observed project and plot revision tokens and declare each item's label and formats in paper order. Use mode review for an ordered delivery of current and exact retained pages and figures. Inspect the selected native previews before approval.",
     ),
     "sciplot_project_file_replace_series_source": (
         "request", {"type": "object", "required": ["mode"]},
@@ -338,6 +338,10 @@ def tool_definitions(profile: ToolProfile = "expert") -> list[Tool]:
         {"paper": string}, ["paper"], read_only=True)
     add("paper_resume", "Resume only unfinished exact selected-figure exports or publication in the original paper_dir. Sealed items are rechecked and reused; changed sources or destination contents are blocked. Does not select new versions or overwrite an existing unrelated package.",
         {"paper": string}, ["paper"], idempotent=True, destructive=True)
+    add("paper_approve", "Adopt the exact reviewed paper portfolio as one new delivery directory. Pass the existing paper_dir and review_id; if the archive moved, give its new project_file. Do not start a second review after an uncertain response; use paper_inspect. Never writes to the archive.",
+        {"paper": string, "review_id": string, "project_file": string}, ["paper", "review_id"], idempotent=True, destructive=True)
+    add("paper_cancel", "Discard an unpublished paper preview from the exact review_id. Does not alter an installed delivery.",
+        {"paper": string, "review_id": string}, ["paper", "review_id"], idempotent=True, destructive=True)
     add("task_inspect", "Resume context from a saved task. This does not rerun or certify its historical result.",
         {"task": string, "full": full}, ["task"], read_only=True)
     add("task_table_region", "Read up to 128 original rows by 64 columns, bound to the current table question and source bytes. Does not change the question or select cells.",

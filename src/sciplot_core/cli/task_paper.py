@@ -9,9 +9,9 @@ from typing import Any
 
 
 def register_paper_commands(task_actions: Any) -> None:
-    parser = task_actions.add_parser("paper", help="Deliver exact selected figures from a .sciplot or saved projects in paper order.")
+    parser = task_actions.add_parser("paper", help="Review and deliver exact selected pages and figures from a .sciplot or saved projects in paper order.")
     actions = parser.add_subparsers(dest="paper_action", required=True)
-    for name in ("capabilities", "start", "inspect", "resume"):
+    for name in ("capabilities", "start", "inspect", "resume", "approve", "cancel"):
         action = actions.add_parser(name)
         action.add_argument("--json", action="store_true")
         if name == "capabilities":
@@ -30,6 +30,10 @@ def register_paper_commands(task_actions: Any) -> None:
                                          help="Select one registered figure from a group item. Repeat in paper order.")
         else:
             action.add_argument("target", type=Path)
+            if name in {"approve", "cancel"}:
+                action.add_argument("--review-id", required=True, help="Exact review ID from task paper start.")
+            if name == "approve":
+                action.add_argument("--project-file", type=Path, help="Relocated copy of the same sealed .sciplot, if moved.")
 
 
 def dispatch_paper(args: Any) -> int:
@@ -52,6 +56,11 @@ def dispatch_paper(args: Any) -> int:
             result = start_paper(json.loads(request.read_text(encoding="utf-8")), paper_dir=args.paper_dir, base_dir=request.parent)
     elif args.paper_action == "inspect":
         result = inspect_paper(args.target)
+    elif args.paper_action in {"approve", "cancel"}:
+        from sciplot_core.task_papers import approve_paper, cancel_paper
+
+        result = (approve_paper(args.target, args.review_id, project_file=args.project_file)
+                  if args.paper_action == "approve" else cancel_paper(args.target, args.review_id))
     else:
         result = resume_paper(args.target)
     print(json.dumps(result, ensure_ascii=False, indent=2))
