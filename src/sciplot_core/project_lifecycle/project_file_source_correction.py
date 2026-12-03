@@ -144,7 +144,7 @@ def _workbook_selection_witnesses(usage, replacement, before_sha256, changes):
     return result
 
 
-def _workbook_patches(matched, pages, literal, old, replacement, key):
+def _workbook_patches(session, matched, pages, literal, old, replacement, key):
     sheets = {region["table_selection"]["sheet"] for _, _, usage in matched for region in usage["regions"]}
     try:
         delta = workbook_delta(old.read_bytes(), replacement.read_path.read_bytes(), bound_sheets=sheets)
@@ -154,9 +154,22 @@ def _workbook_patches(matched, pages, literal, old, replacement, key):
     before_sha256 = file_sha256(old)
     retained = []
     used = set()
+    from sciplot_core.panel_assembly.archive_selection import PageFigureReader
+    from sciplot_core.plot_document.measured_comparison import RULE as COMPARISON
+    from .project_file_comparison_dependencies import comparison_evidence
+
+    comparisons = PageFigureReader(session, authenticate_native=False)
     for owner, before, usage in matched:
+        if usage["rule_id"] == COMPARISON:
+            comparison_evidence(comparisons, comparisons.selected_figure(RevisionToken.of(before), "exact"))
+            continue
         if (usage["rule_id"] not in WORKBOOK_SOURCE_REVISION_RULES or usage.get("unproven_dataset_ids")
                 or not usage["curves"]):
+            binding_sheets = {region["table_selection"]["sheet"] for region in usage["regions"]}
+            if (not usage.get("unproven_dataset_ids") and binding_sheets
+                    and all(sheet is not None and sheet in delta and not delta[sheet] for sheet in binding_sheets)):
+                retained.append({"plot_id": usage["plot_id"], "revision_token": usage["revision_token"]})
+                continue
             raise EngineError("project_file_shared_source_unsupported",
                               "A current workbook consumer does not have supported physical lineage.", use=usage)
         columns = {}
@@ -237,7 +250,7 @@ def _patches(session: ProjectFileSession, literal: Path, old: Path, selected: di
         if sum(len(usage["curves"]) for _, _, usage in matched) < 2:
             raise EngineError("project_file_shared_source_not_shared", "Use the single-curve replacement for fewer than two current dependents.",
                               uses=[usage for _, _, usage in matched])
-        return _workbook_patches(matched, pages, literal, old, replacement, key)
+        return _workbook_patches(session, matched, pages, literal, old, replacement, key)
     bindings = [_bindings(usage) for _, _, usage in matched]
     if sum(len(usage["curves"]) for _, _, usage in matched) < 2:
         raise EngineError("project_file_shared_source_not_shared", "Use the single-curve replacement for fewer than two current dependents.",
@@ -287,8 +300,6 @@ def _patches(session: ProjectFileSession, literal: Path, old: Path, selected: di
 
 def _checkpoint(session: ProjectFileSession, request: dict[str, Any], repository: Any, capabilities: Any,
                 **execute: Any) -> dict[str, Any]:
-    from sciplot_core.panel_assembly.document import archive_figure_binding
-
     request = normalized_checkpoint_request(request)
     if session.project_id != request["expected_project_id"]:
         raise EngineError("project_file_identity_conflict", "Open the same project chosen for this experiment checkpoint.")
@@ -301,7 +312,7 @@ def _checkpoint(session: ProjectFileSession, request: dict[str, Any], repository
     changes, pages, uses, source_changes = [], {}, [], []
     independent: dict[str, list[Any]] = {}
     physical_runs = []
-    members = CheckpointMembers()
+    members = CheckpointMembers(comparison_updates=request.get("comparison_updates", []))
     modified_heads = {}
     key = "archive-checkpoint:" + digest(request)
     snapshot = session.store.snapshot()

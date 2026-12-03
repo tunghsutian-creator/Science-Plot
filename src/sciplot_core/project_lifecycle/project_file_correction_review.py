@@ -119,6 +119,7 @@ class CheckpointMembers:
     retests: list[tuple[Any, dict[str, Any], dict[str, Any]]] = field(default_factory=list)
     additions: dict[str, dict[str, Any]] = field(default_factory=dict)
     addition_uses: dict[str, dict[str, Any]] = field(default_factory=dict)
+    comparison_updates: list[dict[str, Any]] = field(default_factory=list)
 
 
 def checkpoint_slot(request: dict[str, Any]) -> str:
@@ -170,7 +171,8 @@ def _collect(session: ProjectFileSession, stage: Path, patches: list[Any], repla
     writes: dict[str, bytes | None] = {}
     reads: dict[str, str | None] = {}
     prefixes: set[str] = set()
-    images, modified, created = [], [], []
+    images, modified, created, comparison_report = [], [], [], []
+    raw_heads = {}
     selection = {}
     inputs = replacement if isinstance(replacement, tuple) else (replacement,)
     sealed = {(str(item.literal), item.sha256): item.read_path for item in inputs}
@@ -202,6 +204,7 @@ def _collect(session: ProjectFileSession, stage: Path, patches: list[Any], repla
                 image = _native_image(stage, len(images) + 1, after, tx["binding"], tx["review"], before)
                 images.append(image)
                 modified.append(image["after_revision"])
+                raw_heads[after["plot_id"]] = after
                 merge(batch.writes, batch.reads, batch.directories)
 
         if checkpoint is not None:
@@ -222,6 +225,7 @@ def _collect(session: ProjectFileSession, stage: Path, patches: list[Any], repla
                     owner.commit(root, after, prepared.binding, "archive-checkpoint-retest")
                     images.append(image)
                     modified.append(image["after_revision"])
+                    raw_heads[after["plot_id"]] = after
                     merge(batch.writes, batch.reads, batch.directories)
 
         declarations = [source for name, data in writes.items() if data is not None
@@ -254,10 +258,24 @@ def _collect(session: ProjectFileSession, stage: Path, patches: list[Any], repla
                                            review_member=native_new)
             merge(prepared_group.writes, {name: snapshot["files"].get(name, {}).get("sha256")
                                          for name in prepared_group.writes})
+        if checkpoint is not None and checkpoint.comparison_updates:
+            from .project_file_comparison_checkpoint import prepare_checkpoint_comparisons
+
+            def comparison_image(index, after, binding, review, before):
+                return _native_image(stage, len(images) + index + 1, after, binding, review, before)
+
+            comparison_report, reviewed, batches = prepare_checkpoint_comparisons(session, snapshot, raw=raw_heads,
+                created=created,writes=writes,sources=sources,updates=checkpoint.comparison_updates,key=group_key,
+                stage=stage,backend=backend,capabilities=capabilities,native_image=comparison_image)
+            images.extend(reviewed)
+            modified.extend(item["after_revision"] for item in reviewed)
+            for batch in batches:
+                merge(batch.writes,batch.reads,batch.directories)
         memberships = [MembershipRead.capture(snapshot["files"], prefix).to_payload() for prefix in sorted(prefixes)]
     return {"writes": {name: None if data is None else _put(stage, data) for name, data in writes.items()},
             "reads": reads, "memberships": memberships, "images": images, "modified": modified,
             **({"created": created} if checkpoint is not None else {}),
+            **({"comparison_impact": comparison_report} if comparison_report else {}),
             **({"selection": selection} if append else {}),
             "sources": [{**source.descriptor(), "file": _put(stage, source.data)} for source in sources]}
 
@@ -282,6 +300,14 @@ def stage_correction_review(session: ProjectFileSession, request: dict[str, Any]
             if checkpoint is not None:
                 old.update({document["plot_id"]: archive_figure_binding(session.project_id, document)
                             for _, document, _ in checkpoint.retests})
+            if effects := prepared.pop("comparison_impact", None):
+                common["comparison_impact"] = effects
+                for row in effects:
+                    if row["status"] == "refreshed":
+                        token = row["expected_revision"]
+                        old[row["plot_id"]] = archive_figure_binding(session.project_id, token)
+                        common["uses"].append({"plot_id": row["plot_id"], "action":"comparison_refresh",
+                                               "revision_token":token, "changed_columns": []})
             new = {token["plot_id"]: archive_figure_binding(session.project_id, token) for token in prepared["modified"]}
             impact = common["page_impact"] = source_change_page_impact(session, old, new, include_unaffected=True)
             by_panel = {(item["page_id"], item["panel_id"]): item for item in impact}

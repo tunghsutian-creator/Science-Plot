@@ -232,6 +232,10 @@ def _project_file_handoff(service: "ManagedPlotApplication", path: Path, request
                               "The saved figure does not match the receipt." if archived
                               else "Choose the exact current plot ID and revision from project.open.",
                               action="plot.resume" if archived else "project.open", **locator)
+        if not archived:
+            from .project_file_summary import require_current_measurements
+
+            require_current_measurements(session, document)
         if ("editable_vsz" in request["formats"]
                 and document["scientific"]["provenance"]["managed"].get("rule_id") == BOUND_HEATMAP_RULE):
             raise EngineError("figure_handoff_vsz_unverified",

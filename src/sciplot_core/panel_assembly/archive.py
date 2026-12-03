@@ -63,6 +63,10 @@ def _selections(session: ProjectFileSession, panels: list[dict[str, Any]], *,
 
 def _require_current(mismatches: list[dict[str, Any]]) -> None:
     if mismatches:
+        from sciplot_core.project_lifecycle.project_file_comparison_dependencies import MESSAGE, PENDING
+
+        if any(issue["code"] == PENDING for issue in mismatches):
+            raise AssemblyError(PENDING, MESSAGE, issues=mismatches)
         raise AssemblyError("assembly_archive_source_stale",
                             "A panel no longer matches its saved source. Review its exact current binding or select the retained historical page explicitly.",
                             issues=mismatches)

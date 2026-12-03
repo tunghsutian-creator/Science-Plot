@@ -46,6 +46,9 @@ def _selection(session: ProjectFileSession, request: dict[str, Any], root: Path)
     selected = []
     for order, item in enumerate(request["items"], 1):
         owner, document = saved_project_file_figure(session, item["plot_id"], exact_plot_id=True, entries=entries)
+        from sciplot_core.project_lifecycle.project_file_summary import require_current_measurements
+
+        require_current_measurements(session, document)
         token = RevisionToken.of(document).to_payload()
         if token != item["expected_revision"]:
             raise TaskControlError("paper_selection_changed", "A selected plot changed; use its exact current revision in a new selection.")
@@ -293,7 +296,10 @@ def _sealed_candidate(state, *, verify=True):
 
 def _selection_error(exc):
     """Keep exact sealed-page diagnostics when a paper check refuses selection."""
-    error = TaskControlError("paper_selection_changed",str(exc))
+    from sciplot_core.project_lifecycle.project_file_comparison_dependencies import PENDING
+
+    code = PENDING if getattr(exc, "reason_code", None) == PENDING else "paper_selection_changed"
+    error = TaskControlError(code,str(exc))
     error.issues = getattr(exc,"issues",None)
     error.repair = getattr(exc,"repair",None)
     return error

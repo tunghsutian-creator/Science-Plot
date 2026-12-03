@@ -1,0 +1,114 @@
+"""Prepare selected measured comparison revisions inside the correction's private Store."""
+from dataclasses import replace
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from sciplot_core.panel_assembly.archive_selection import PageFigureReader
+from sciplot_core.plot_document import seal_document
+from sciplot_core.plot_document.measured_comparison import RULE
+from sciplot_core.project_commands import PreparedMutation
+
+from .contracts import RevisionToken
+from .errors import EngineError
+from .managed_creation import bind_managed_member
+from .project_file import ProjectFileSession
+from .project_file_comparison_dependencies import SIDES, comparison_dependency_impact, comparison_evidence
+from .project_file_comparison_refresh import prepare_comparison_refresh
+from .project_file_group_review import _admit
+from .project_file_protocol_comparison_figure import comparison_document
+from .project_file_reconcile_members import continued_presentation, prepare_existing_revision
+from .project_file_summary import saved_project_file_entries
+
+
+def _blocked(code, message, **details):
+    return EngineError("checkpoint_comparison_" + code, message, **details)
+
+
+def _selected_comparisons(session, raw, updates):
+    reader = PageFigureReader(session, authenticate_native=False)
+    requested = {item["expected_revision"]["plot_id"]: item for item in updates}
+    ready = []
+    for entry in saved_project_file_entries(session, logical=True):
+        identity = entry["plot_id"]
+        current = reader._head(identity)
+        before = current.envelope["document"]
+        if before["scientific"]["provenance"]["managed"]["rule_id"] != RULE:
+            continue
+        evidence, _ = comparison_evidence(reader, current)
+        touches = any(evidence[side + "_revision"]["plot_id"] in raw for side in SIDES)
+        choice = requested.pop(identity, None)
+        if choice is None and not touches:
+            continue
+        if choice is None:
+            raise _blocked("disposition_required", "Choose refresh or keep exact historical for each affected comparison.",
+                           plot_id=identity, expected_revision=RevisionToken.of(before).to_payload())
+        if RevisionToken.of(before).to_payload() != choice["expected_revision"]:
+            raise _blocked("stale", "Select the current comparison revision again.", plot_id=identity)
+        for side in SIDES:
+            operand = reader._head(evidence[side + "_revision"]["plot_id"])
+            if operand is None or RevisionToken.of(operand.envelope["document"]).to_payload() != choice["operands"][side]:
+                raise _blocked("stale", "Select the exact current measured operands again.", plot_id=identity, role=side)
+        impact = comparison_dependency_impact(reader,current,replacements=raw)
+        if not impact:
+            raise _blocked("unchanged", "No selected measured operand requires a refreshed comparison.", plot_id=identity)
+        ready.append((choice,before,evidence,impact))
+    if requested:
+        raise _blocked("selection_invalid", "Choose an existing exact measured comparison.", plot_ids=sorted(requested))
+    return ready
+
+
+def _current_observation(session, initial, raw, created, writes, sources, key):
+    """Admit the prospective raw overlay once into the already disposable Store."""
+    if not writes:
+        return session,initial
+    ids = {token["plot_id"] for token in created} | set(raw)
+    names = {row["plot_id"]:row["figure_id"] for row in saved_project_file_entries(session,logical=True)}
+    figures = [{"figure_id": names.get(plot_id,plot_id)} for plot_id in sorted(ids)]
+    mutation = PreparedMutation.from_values(writes, {"figures": figures}, prepared_sources=sources)
+    _admit(session.store,initial,key+":measured-inputs",mutation,candidate_id="prospective")
+    observed = session.store.snapshot()
+    manifest = replace(session._manifest,generation=observed["generation"])
+    return ProjectFileSession(session.path,session.store,manifest,session._version),observed
+
+
+def prepare_checkpoint_comparisons(session, initial, *, raw, created, writes, sources, updates, key,
+                                   stage, backend, capabilities, native_image):
+    selected = _selected_comparisons(session,raw,updates)
+    if not any(item[0]["action"] == "refresh" for item in selected):
+        prospective, state = session,initial
+    else:
+        prospective,state = _current_observation(session,initial,raw,created,writes,sources,key)
+    reader = PageFigureReader(prospective,authenticate_native=False)
+    reports, images, deltas = [], [], []
+    for update,before,evidence,impact in selected:
+        identity = before["plot_id"]
+        report = {"plot_id":identity,"expected_revision":update["expected_revision"],
+                  "roles":impact,"action":update["action"],"status":"historical_only"}
+        reports.append(report)
+        if update["action"] == "keep_historical":
+            continue
+        witnesses = tuple(reader._head(evidence[side+"_revision"]["plot_id"]) for side in SIDES)
+        result = prepare_comparison_refresh(prospective,evidence,*witnesses,update)
+        candidate = comparison_document(identity,result["evidence"],*(w.envelope["document"] for w in witnesses))
+        # Keep the user's supported viewport/appearance; if the reviewed scientific
+        # shape cannot carry it, explicitly keep the old comparison instead.
+        science = candidate["scientific"]
+        revision = seal_document({**before,"scientific":science,"revision":before["revision"]+1})
+        try:
+            revision = continued_presentation(revision,science["provenance"]["datasets"])
+        except ValueError as exc:
+            raise _blocked("appearance_incompatible", "The exact local appearance does not fit the new comparisons.",
+                           plot_id=identity) from exc
+        witness = reader._head(identity)
+        owner = witness.owner
+        root, output = owner.attachment.root, owner.attachment.output
+        assert output is not None
+        with prepare_existing_revision(owner,state,before,capabilities=capabilities) as batch:
+            after, prepared = bind_managed_member(root,revision,output)
+            with TemporaryDirectory(dir=stage,prefix=".render-comparison-") as folder:
+                review = backend.preview_prepared(before,witness.envelope["binding"],prepared,Path(folder),compare=True)
+                images.append(native_image(len(images),after,prepared.binding,review,before))
+            owner.commit(root,after,prepared.binding,"archive-checkpoint-measured-comparison")
+        deltas.append(batch)
+        report.update(status="refreshed",before=result["before"],after=result["after"],revision_token=RevisionToken.of(after).to_payload())
+    return reports,images,deltas

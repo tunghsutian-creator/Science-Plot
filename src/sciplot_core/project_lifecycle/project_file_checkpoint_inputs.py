@@ -8,7 +8,8 @@ from typing import Any
 
 from sciplot_core.mapping_contract.table_metadata import metadata_confirmations_schema
 from sciplot_core.mapping_contract.table_selection import table_selection_schema
-from sciplot_core.plot_document.schema import IDENTIFIER, closed
+from sciplot_core.plot_document.schema import IDENTIFIER, closed, project_file_revision_schema
+from sciplot_core.source_inspection.acquisition_independence import acquisition_schema
 
 from .errors import EngineError
 from .project_file import ProjectFileSession
@@ -34,10 +35,17 @@ def checkpoint_schema() -> dict[str, Any]:
     frequency_mapping = {"type": "object", "minProperties": 1, "propertyNames": name,
                          "additionalProperties": closed({"sample": name, "result": name})}
     required = ["kind", "source", "plot_id", "base_revision"]
-    return closed({
+    revision = project_file_revision_schema()
+    comparison = closed({"expected_revision": revision, "action": {"enum": ["refresh", "keep_historical"]},
+                         "operands": closed({side: revision for side in ("reference", "observed")}),
+                         "acquisition": acquisition_schema()}, ["expected_revision", "action", "operands"])
+    comparison["allOf"] = [{"if": {"properties": {"action": {"const": "keep_historical"}}},
+                            "then": {"not": {"required": ["acquisition"]}}}]
+    schema = closed({
         "mode": {"const": "review"}, "expected_project_id": IDENTIFIER, "expected_generation": name,
         "idempotency_key": {**name, "maxLength": 128}, "page_rebinds": page_rebinds_schema(),
-        "operations": {"type": "array", "minItems": 2, "maxItems": 32, "items": {"oneOf": [
+        "comparison_updates": {"type": "array", "minItems": 1, "maxItems": 12, "items": comparison},
+        "operations": {"type": "array", "minItems": 0, "maxItems": 32, "items": {"oneOf": [
             workbook,
             closed({**batch, **categorical, "kind": {"const": "scoped_retest"}, "replace_samples": choices},
                    [*required, "replace_samples"]),
@@ -51,6 +59,9 @@ def checkpoint_schema() -> dict[str, Any]:
             ]},
         ]}},
     }, ["mode", "expected_project_id", "expected_generation", "idempotency_key", "operations"])
+    schema["allOf"] = [{"if": {"not": {"required": ["comparison_updates"]}},
+                        "then": {"properties": {"operations": {"minItems": 2}}}}]
+    return schema
 
 
 def normalized_checkpoint_request(request: dict[str, Any]) -> dict[str, Any]:
@@ -65,6 +76,9 @@ def normalized_checkpoint_request(request: dict[str, Any]) -> dict[str, Any]:
             if key in targets:
                 raise EngineError("checkpoint_duplicate_target", "Choose one operation for each original or retest target.", target=key)
             targets.add(key)
+    comparisons = [row["expected_revision"]["plot_id"] for row in request.get("comparison_updates", ())]
+    if len(comparisons) != len(set(comparisons)):
+        raise EngineError("checkpoint_duplicate_target", "Choose one disposition for each exact comparison.")
     return {**request, "operations": operations}
 
 
