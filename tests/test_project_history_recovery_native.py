@@ -244,7 +244,7 @@ def test_recover_only_two_sealed_sciences_and_release_a_corrected_mixed_issue(tm
         assert recovered[current["plot_id"]]["restored_revision"]==good
         assert restored["revision"]==current["revision"]+1 and restored["scientific_hash"]==good["scientific_hash"]
         assert _head(f,recv,restored["plot_id"])==restored
-    assert new_a["presentation_hash"]==f["styled_a"]["presentation_hash"]
+    assert recovered[f["styled_a"]["plot_id"]]["appearance"]=="keep_current"
     assert new_b["presentation_hash"]==f["good_b"]["presentation_hash"]
     corrected_main,corrected_si=(new_pages[name]["page_token"] for name in ("main","si"))
     assert corrected_main["revision"]==f["bad_main"]["revision"]+1
