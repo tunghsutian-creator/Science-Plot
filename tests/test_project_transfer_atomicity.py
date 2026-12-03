@@ -79,7 +79,7 @@ def test_selected_transfer_disclosure_stale_failure_cancel_and_lost_reply(tmp_pa
 
     donor_opens, emitted = [], []
     open_donor = selection.project_file_read_session
-    stage_native = task_paper_archive._stage_portfolio
+    stage_native = task_paper_archive._stage_fresh_portfolio
 
     @contextmanager
     def count_donor(path, *, logical=False):
@@ -92,7 +92,7 @@ def test_selected_transfer_disclosure_stale_failure_cancel_and_lost_reply(tmp_pa
         return stage_native(stage, items, out, session)
 
     monkeypatch.setattr(selection,"project_file_read_session",count_donor)
-    monkeypatch.setattr(task_paper_archive,"_stage_portfolio",count_outputs)
+    monkeypatch.setattr(task_paper_archive,"_stage_fresh_portfolio",count_outputs)
     checkpoint = tmp_path/"review"
     ticket = transfer.review(request,checkpoint)
     assert donor_opens==[(a,False),(b,False)] and emitted==[(a,"figure"),(b,"figure")]
