@@ -219,7 +219,7 @@ def _legacy(c,input_):
     program=vsz.read_bytes().splitlines()
     assert program[0].startswith(b"# Veusz saved document")
     durable_program=b"\n".join(line for line in program if not line.startswith(b"# Saved at "))
-    assert b"SetData(" in durable_program and b"Add(" in durable_program
+    assert (b"ImportString(" in durable_program or b"SetData(" in durable_program) and b"Add(" in durable_program
     return end,{"paper":_artifact_proof(output),"editable_vsz_name":vsz.name,
                 "editable_vsz_program_sha256":hashlib.sha256(durable_program).hexdigest()}
 
