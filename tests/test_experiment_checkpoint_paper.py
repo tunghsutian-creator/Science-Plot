@@ -151,14 +151,22 @@ def test_joined_checkpoint_reissues_only_selected_current_and_historical_paper(t
     replay = correct({**reviewed["apply_request"],"mode":"lookup"})
     assert replay["modified"] == saved["modified"] and replay["created"] == saved["created"]
     assert file_sha256(archive) == committed and len(writes) == 1
+    def pixel_bytes(folder):
+        from PIL import Image
+        path, = folder.glob("*.tiff")
+        with Image.open(path) as image:
+            return image.size, image.mode, image.tobytes()
+
     def stable(triplet):
         rows, appearance = triplet
         return [{k:v for k,v in row.items() if k!="pdf_sha256"} for row in rows], appearance
     assert stable(publish("control",0,"still-control")) == stable(old["control"])
+    assert pixel_bytes(tmp_path/"still-control") == pixel_bytes(tmp_path/"before-control")
     for name in ("main","si"):
         fail = publish(name,0,"stale-"+name,code=1)
         assert fail["reason_code"] == "assembly_archive_source_stale"
         assert stable(publish(name,0,"historic-"+name,history=True)) == stable(old[name])
+        assert pixel_bytes(tmp_path/("historic-"+name)) == pixel_bytes(tmp_path/("before-"+name))
 
     for name, panels, added, col in (
             ("main",["RunsB","Repeat","Retest","DMA"],created[0],1),("si",["RunsC","IR"],created[1],2)):
