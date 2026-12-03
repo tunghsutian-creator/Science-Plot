@@ -304,8 +304,12 @@ its own view only when you explicitly selected that scope. Do not treat a
 common label, an adjacent panel or a rendered thumbnail as matched science.
 
 Two recordings can be independent even when they are packaged in one
-workbook. Use the physical acquisition selector for the intended run,
-not a new filename or a manually assigned run label. Review the exact
+workbook. For the selected item use `acquisition.reference` and
+`acquisition.observed`: each locator supplies `source_sha256`, `sheet`,
+`header_row`, `run_column`, `record_column`, `record_kind` (timestamp or
+batch), and `protocol_column`. Coordinates are zero-based. Select the
+original recorded cells, not a new filename or manually assigned run
+label. Review the exact
 retained workbook identity, the two disjoint observation ranges, and
 the original records of acquisition before treating them as independent.
 Non-overlap alone is not proof. If acquisition records are missing,
