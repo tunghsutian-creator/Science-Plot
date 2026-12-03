@@ -486,12 +486,16 @@ original sheet, block and columns and must be explicitly applied.
 
 ### Replace the original for one saved curve
 
-Use `plot replace-series-source FILE.sciplot REVISED.xlsx` with the same
+Use `plot replace-series-source FILE.sciplot REVISED.xlsx --review-native` with the same
 `--plot-id`, `--revision`, `--expected-generation`, `--sheet`, `--x-column`,
 and `--y-column` selectors as above, plus `--layer-id` from `plot open`'s
 `edit_targets` instead of `--sample`. MCP uses
-`sciplot_project_file_replace_series_source` with `replace_layer`. Plan first,
-then apply the exact returned proposal. The new original must retain the same
+`sciplot_project_file_replace_series_source` with `replace_layer`,
+`mode: "plan"` and `review_native: true`. Choose the measured column using
+`selection_witnesses` (zero-based physical indices, exact original SHA and
+literal samples). A matching printed label is not a selection. Review the
+native before/after and `page_impact` before approving the returned request
+once. The source workbench can open the same prepared AI review. The new original must retain the same
 worksheet, physical columns, row region and scientific metadata; a shared
 original or changed layout needs a different operation. Only the selected
 curve's version changes. Other curves and figures, and the old revision's
@@ -718,19 +722,28 @@ Use the same `plot replace-series-source … --request REQUEST.json` command or
   or `archived_source`, as above.
 - `scoped_retest`: exact current `plot_id`, `base_revision`, original
   `source`, and categorical `replace_samples` or frequency `layers`. Retest
-  inputs must leave every unselected sample or curve unchanged.
+  inputs must leave every unselected sample or curve unchanged. For competing
+  categorical columns with the same heading and unit, pin the observed indices
+  with `role_columns` (`sample`, `value` and, when mapped, `condition`).
 - `new_runs`: recipe donor `plot_id` and `base_revision`, an unused
   `figure_id`, and an uncaptured original `source`. For frequency recipes,
   `mapping` must assign every donor layer ID one literal instrument
   `{"sample": "...", "result": "..."}` pair. The donor supplies the scientific
-  recipe and appearance, not the incoming measurements.
+  recipe and appearance, not the incoming measurements. For two independent
+  categorical runs in the same original workbook, give distinct `batch_id`s
+  and choose nonoverlapping physical measured cells. Shared sample labels are
+  not themselves independent measurements.
 
 Use the source workbench’s **打开 AI 准备的联合审核…** to open an operations-only
 draft for the current project. Review before/after images for changed plots and
 after-only images for new figures. One approval returns revision tokens, grouped as `modified` and `created`. A
-checkpoint does not change existing page layouts or bind new figures to a page.
-Rebind only the affected panels and place new figures explicitly; historical
-pages still use the previous revisions. Use the same review ID to look up a
+checkpoint retains current pins by default and never places new figures on a
+page. To rebind a subset in the same approval, include `page_rebinds` with
+each exact current `expected_page` token and its explicitly changed `panels`
+(`panel_id` and `recipient_plot_id`). The review distinguishes those panels
+from retained exact historical pins and untouched views. Use a current and an
+explicit historical page selection to export the same named layout's two
+versions; historical exports still read their previous revisions. Use the same review ID to look up a
 saved result, even after moving the archive. A new run in the legacy standalone
 batch command still writes its own new project instead.
 
