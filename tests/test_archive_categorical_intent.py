@@ -40,3 +40,55 @@ def test_reject_unsupported_or_ambiguous_display_binding(delta):
     doc, spec = _bars()
     with pytest.raises(EngineError):
         categorical_change(doc, spec, spec["id"], delta)
+
+
+@pytest.mark.comprehensive
+def test_large_workbook_externalized_evidence_survives_single_review(tmp_path, capfd):
+    import json
+    from openpyxl import Workbook
+    from sciplot_core.cli import main
+    from sciplot_core.foundation.file_hashing import file_sha256
+    from sciplot_core.plot_engine.content_store import REFERENCE_KIND
+    from sciplot_core.project_lifecycle.project_file_summary import project_file_figure
+
+    def cli(*args):
+        exit_code = main([*map(str, args), "--json"])
+        body = json.loads(capfd.readouterr().out)
+        assert exit_code == 0, body
+        return body
+
+    def wire(value):
+        path = tmp_path / "request.json"
+        path.write_text(json.dumps(value))
+        return path
+
+    archive = tmp_path / "large.sciplot"
+    source = tmp_path / "physical.xlsx"
+    workbook = Workbook()
+    ws = workbook.active
+    ws.append(["Sample", "Condition", "Strength (MPa)"])
+    for sample in ["Control", "New"]:
+        for condition in ["Dry", "Wet"]:
+            for i in range(450):
+                ws.append([sample, condition, 10 + i / 150])
+    workbook.save(source)
+    create = {"version": 1, "action": "create", "source": str(source), "project_file": str(archive),
+              "categorical": {"source_sha256": file_sha256(source), "mode": "mean_sample_sd_n",
+                  "sample_column": 0, "condition_column": 1, "value_columns": [{"column_index": 2}],
+                  "table_selection": {"sheet": ws.title, "header_rows": [0], "data_start_row": 1,
+                                      "data_end_row": ws.max_row}}}
+    initial = cli("task", "start", "--request", wire(create), "--task-dir", tmp_path/"create", "--full")["result"]
+    source.unlink()
+    with project_file_figure(archive, initial["plot_id"]) as (_, _, doc):
+        assert doc["scientific"]["provenance"]["replicate_evidence"]["kind"] == REFERENCE_KIND
+    request = {"mode": "plan", "plot_id": initial["plot_id"], "base_revision": 0,
+               "expected_project_id": initial["project_id"], "expected_revision": initial["revision_token"],
+               "idempotency_key": "large categorical", "property": "categorical.display", "target_id": "figure:main",
+               "value": {"category_aliases": {"Control": "Reference"}, "series_styles": {"condition:Dry": {"color": "#117733"}}}}
+    original = archive.read_bytes()
+    planned = cli("plot", "intent", archive, "--request", wire(request), "--direct")
+    assert archive.read_bytes() == original
+    saved = cli("plot", "intent", archive, "--request", wire(planned["apply_request"]), "--direct")
+    assert saved["revision"] == 1
+    with project_file_figure(archive, initial["plot_id"]) as (_, _, doc):
+        assert doc["scientific_hash"] == initial["scientific_hash"]
