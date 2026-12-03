@@ -133,6 +133,7 @@ def portfolio_request(study, output):
 def test_review_once_publish_retained_and_current_layouts(tmp_path, samples, capsys, monkeypatch):
     from time import monotonic
     from sciplot_core import task_paper_archive
+    from sciplot_core.panel_assembly import archive_source_data
     from sciplot_core.project_lifecycle.project_file import ProjectFileSession
 
     study = prepare_portfolio_study(tmp_path,samples,capsys,exhibit_baselines=True)
@@ -142,7 +143,7 @@ def test_review_once_publish_retained_and_current_layouts(tmp_path, samples, cap
     request = portfolio_request(study,output)
     before = file_sha256(archive)
     renders, saves = [], []
-    native_page, native_figure = task_paper_archive.prepare_saved_page, task_paper_archive._stage_figure
+    native_page, native_figure = archive_source_data.prepare_saved_page, task_paper_archive._stage_figure
     archive_save = ProjectFileSession.save
 
     def page(*args, **kwargs):
@@ -157,7 +158,7 @@ def test_review_once_publish_retained_and_current_layouts(tmp_path, samples, cap
         saves.append(session.path)
         return archive_save(session, **kwargs)
 
-    monkeypatch.setattr(task_paper_archive, "prepare_saved_page", page)
+    monkeypatch.setattr(archive_source_data, "prepare_saved_page", page)
     monkeypatch.setattr(task_paper_archive, "_stage_figure", figure)
     monkeypatch.setattr(ProjectFileSession, "save", save)
     started = monotonic()
