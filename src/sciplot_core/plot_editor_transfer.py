@@ -56,18 +56,43 @@ def _reconciliation_text(effects: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _recovery_text(request: dict[str, Any], result: dict[str, Any]) -> str:
+    lines = ["旧版本仅用于核对。确认将新增修订，不回退历史记录，也不发布或覆盖任何已交付文件。"]
+    if issue := request.get("trusted_issue"):
+        lines.append(f"依据先前审核：{issue['review_id']}")
+    for figure in result["figures"]:
+        before, old, after = (figure[key] for key in ("before_revision", "restored_revision", "revision_token"))
+        chosen = next(row["appearance"] for row in request["figures"] if row["current"]["plot_id"] == before["plot_id"])
+        appearance = "保留兼容的当前样式" if chosen == "keep_current" else "恢复所选历史样式"
+        lines.append(f"图 {before['plot_id']}：当前 r{before['revision']} → 新修订 r{after['revision']}；"
+                     f"科研数据取自历史 r{old['revision']}；{appearance}。")
+    for page in result["pages"]:
+        before, after = page["origin_page"], page["page_token"]
+        old = page.get("restored_page")
+        how = f"几何取自历史 r{old['revision']}" if old else "当前布局几何保留"
+        lines.append(f"版面 {before['page_id']}：当前 r{before['revision']} → 新修订 r{after['revision']}；{how}。")
+    for selection in request["pages"]:
+        if selection["rebinds"]:
+            names = "、".join(rebind["panel_id"] for rebind in selection["rebinds"])
+            lines.append(f"版面 {selection['current']['page_id']}：仅按选择重新绑定 {names}。")
+    lines.append("未选图和版面保持原样；未选面板不自动采用恢复后的数据。")
+    return "\n".join(lines)
+
+
 def review_transfer(parent: QtWidgets.QWidget, recipient: Path, project_id: str, generation: str, draft_path: Path) -> str:
     from sciplot_core.project_lifecycle import project_file_transfer
 
     draft = json.loads(draft_path.read_text(encoding="utf-8"))
-    required = {"review_dir", "include_whole_originals", "donors"}
     if not isinstance(draft, dict):
-        raise ValueError("请选择一个供体导入或更正清单。")
+        raise ValueError("请选择一个审核清单。")
     version = draft.get("version", 1)
-    if version == 2:
-        required |= {"decisions", "page_rebinds"}
-    if not required <= draft.keys() or draft.keys() - required - {"transfer_key", "version"}:
-        raise ValueError("清单需要 review_dir、include_whole_originals 和 donors；版本 2 还需指定 decisions 和 page_rebinds。接收项目由当前窗口确定。")
+    necessary = {1: {"include_whole_originals", "donors"},
+                 2: {"include_whole_originals", "donors", "decisions", "page_rebinds"},
+                 3: {"figures", "pages"}}
+    required = necessary.get(version, set()) | {"review_dir"}
+    optional = {"transfer_key", "version"} | ({"trusted_issue"} if version == 3 else set())
+    if version not in necessary or not required <= draft.keys() or draft.keys() - required - optional:
+        raise ValueError("审核清单的版本或字段不匹配。项目身份、位置及当前代次由此窗口提供。")
     root = draft_path.parent / Path(draft.pop("review_dir")).expanduser()
     request = {"version": version, "recipient": str(recipient), "expected_project_id": project_id,
                "expected_generation": generation, "transfer_key": uuid4().hex, **draft}
@@ -75,7 +100,7 @@ def review_transfer(parent: QtWidgets.QWidget, recipient: Path, project_id: str,
     if ticket.get("status") == "complete":
         return "已确认此前导入：\n" + json.dumps(ticket["result"], ensure_ascii=False)
     if ticket.get("status") in {"no_changes"}:
-        return "所选供体版本没有需要更新的项目；没有保存。"
+        return "所选项目没有需要保存的变化。"
     if ticket.get("status") != "needs_review":
         raise ValueError((ticket.get("blocker") or {}).get("message", "未取得完整导入预审。"))
     root = Path(ticket["review_dir"])
@@ -92,7 +117,7 @@ def review_transfer(parent: QtWidgets.QWidget, recipient: Path, project_id: str,
             _pdf_picture(row["path"], row["sha256"])) for row in rows}
         labels = {row["plot_id"]: row["label"] for row in rows}
         unchanged = ticket["result"]
-        disclosed = _disclosure_text(ticket["disclosures"])
+        disclosed = _recovery_text(request, unchanged) if version == 3 else _disclosure_text(ticket["disclosures"])
         if version == 2:
             disclosed += "\n" + _reconciliation_text(unchanged["reconciliation"])
             admitted = {(row["receiver_source_id"], row["sha256"], row["admission"]) for row in unchanged["originals"]}
@@ -100,22 +125,28 @@ def review_transfer(parent: QtWidgets.QWidget, recipient: Path, project_id: str,
                 new_count = sum(kind == "new" for _, _, kind in admitted)
                 reused_count = sum(kind == "reused" for _, _, kind in admitted)
                 disclosed += f"\n{new_count} 份原件新封存；{reused_count} 份复用已封存原件。"
-        else:
+        elif version == 1:
             disclosed += (f"\n接收项目的 {len(unchanged['unchanged_pages'])} 个已存版面和 "
                           f"{len(unchanged['unchanged_figures'])} 张原图保持不变。")
 
         def detail(row: dict[str, Any]) -> str:
             return (f"{row['label']} · 原生预览 SHA-256：{row['sha256']}\n"
-                    f"{disclosed}\n原供体保持原样。")
-        dialog = NativePairReview(parent, "核对导入当前项目的原图和版面", rows, labels, previews, detail,
-                                  after_caption="接收后的实物预览", detail_name="原件、素材和目标披露",
-                                  ready="全部核对。确认后一次保存到当前项目，原供体不变。")
+                    f"{disclosed}")
+        recovery = version == 3
+        dialog = NativePairReview(parent, "核对要保存的历史恢复" if recovery else "核对当前项目的图和版面",
+                                  rows, labels, previews, detail,
+                                  after_caption="恢复后的原生预览" if recovery else "接收后的实物预览",
+                                  detail_name="原件、素材和目标披露",
+                                  ready=("全部核对。只保存此项目的新修订，不交付论文文件。" if recovery else
+                                         "全部核对。确认后一次保存到当前项目，原供体不变。"))
+        if recovery:
+            dialog.save.setText("保存恢复修订（不发布）")
         delegate = dialog.buttons.addButton("保留预审供 AI 接手…", QtWidgets.QDialogButtonBox.ButtonRole.ActionRole)
         delegate.clicked.connect(lambda: dialog.done(handoff))
         decision = dialog.exec()
         if decision == handoff:
             keep = True
-            return "保留原审核。用 Daily 查询或确认此导入：\n" + json.dumps(command, ensure_ascii=False)
+            return "保留原审核。用 Daily 查询或确认本次更改：\n" + json.dumps(command, ensure_ascii=False)
         if decision != QtWidgets.QDialog.DialogCode.Accepted:
             return "已取消，项目未改动。"
         # A lost response must not silently cancel or start a second archive write.
@@ -127,6 +158,9 @@ def review_transfer(parent: QtWidgets.QWidget, recipient: Path, project_id: str,
         if receipt.get("status") != "complete":
             return "导入尚未确认，请核对原审核：\n" + json.dumps(command, ensure_ascii=False)
         result = receipt["result"]
+        if version == 3:
+            return (f"已一次保存 {len(result['figures'])} 张图和 {len(result['pages'])} 个版面的恢复修订；未发布。\n"
+                    + json.dumps(command, ensure_ascii=False))
         if version == 2:
             return "已一次保存所选更正、独立新图和明确选定的版面更新。\n" + json.dumps(command, ensure_ascii=False)
         return (f"已导入 {len(result['figures'])} 张可编辑图和 {len(result['pages'])} 个版面。\n"
