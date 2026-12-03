@@ -18,6 +18,7 @@ from sciplot_core.plot_grammar.styles import COLOR, style_schema
 from sciplot_core.plot_ir.figure_document import figure_spec, is_figure
 
 from sciplot_core.project_lifecycle.errors import EngineError
+from .categorical_intent import CATEGORICAL_EDIT, categorical_change, categorical_edit_schema
 from .curve_visibility import SERIES_VISIBLE, series_visibility_targets
 from .figure_updates import current_edit_value, figure_edit_descriptor, patch_capabilities
 from .legend_intent import LEGEND_PROPERTIES, legend_input_schemas, legend_targets
@@ -67,7 +68,7 @@ def intent_schema(*, standalone: bool = True) -> dict[str, Any]:
     properties = [prop for prop in EDIT_KINDS if standalone or prop != POINT_COLOR]
     if standalone:
         properties.extend(_ORDINARY_APPEARANCE)
-    fields = {"property": {"enum": [*properties, *([SCALE_DOMAIN, PEAK_EDIT, SCALAR_COLOR_RANGE] if standalone else [])]}, "target_id": IDENTIFIER,
+    fields = {"property": {"enum": [*properties, *([SCALE_DOMAIN, PEAK_EDIT, SCALAR_COLOR_RANGE, CATEGORICAL_EDIT] if standalone else [])]}, "target_id": IDENTIFIER,
               "target_label": {"type": "string", "minLength": 1, "maxLength": 4096}, "value": {}}
     required = ["mode", "plot_id", "base_revision", "idempotency_key"]
     request = closed({
@@ -86,6 +87,7 @@ def intent_schema(*, standalone: bool = True) -> dict[str, Any]:
               **{prop: point[CURVE_STYLE_FIELDS[prop][1]] for prop in POINT_STYLE_PROPERTIES if prop != POINT_COLOR}}
     if standalone:
         values[SCALE_DOMAIN] = viewport_domain_schema()
+        values[CATEGORICAL_EDIT] = categorical_edit_schema()
         values[PEAK_EDIT] = peak_edit_schema()
         values[SCALAR_COLOR_RANGE] = PAIR
         values.update(legend_input_schemas())
@@ -139,7 +141,7 @@ def validate_intent(request: Any, *, standalone: bool = False) -> dict[str, Any]
                               action="choose_target", allowed=["target_id", "target_label"])
         if edit["property"] == PEAK_EDIT and "edits" in request:
             raise EngineError("plot_intent_peak_batch", "Review one observed peak annotation edit at a time.")
-        if edit["property"] in (PEAK_EDIT, SCALE_DOMAIN, SCALAR_COLOR_RANGE, DISPLAY_LABEL, *_ORDINARY_APPEARANCE, *POINT_STYLE_PROPERTIES) and "target_id" not in edit:
+        if edit["property"] in (CATEGORICAL_EDIT, PEAK_EDIT, SCALE_DOMAIN, SCALAR_COLOR_RANGE, DISPLAY_LABEL, *_ORDINARY_APPEARANCE, *POINT_STYLE_PROPERTIES) and "target_id" not in edit:
             raise EngineError("plot_intent_target_required", "Choose the stable target ID shown in the current figure.",
                               action="choose_target", allowed=["target_id"])
     return deepcopy(request)
@@ -152,7 +154,7 @@ def intent_edits(request: dict[str, Any]) -> list[dict[str, Any]]:
 
 def compile_intent(document: dict[str, Any], request: dict[str, Any], *,
                    reviewed_ftir_stack: bool = False, reviewed_scalar_color: bool = False,
-                   reviewed_ordinary_appearance: bool = False) -> tuple[PatchRequest, dict[str, Any]]:
+                   reviewed_ordinary_appearance: bool = False, reviewed_categorical: bool = False) -> tuple[PatchRequest, dict[str, Any]]:
     """Resolve against one frozen revision and validate through the existing editor."""
     if document.get("plot_type") != "ManagedPlot" or not is_figure(document):
         raise EngineError("plot_intent_v2_required", "This edit requires a managed FigureSpec v2 plot.",
@@ -170,6 +172,8 @@ def compile_intent(document: dict[str, Any], request: dict[str, Any], *,
     plans: list[dict[str, Any]] = []
     seen: set[tuple[str, str]] = set()
     entries = intent_edits(request)
+    if any(edit["property"] == CATEGORICAL_EDIT for edit in entries) and (not reviewed_categorical or len(entries) != 1):
+        raise EngineError("plot_intent_categorical_archive_required", "Review the categorical display as one exact figure edit.")
     if any(edit["property"] == PEAK_EDIT for edit in entries):
         raise EngineError("plot_intent_peak_archive_required", "An observed peak edit requires its reviewed standalone project owner.")
     if any(edit["property"] == SCALAR_COLOR_RANGE for edit in entries) and not reviewed_scalar_color:
@@ -209,6 +213,13 @@ def compile_intent(document: dict[str, Any], request: dict[str, Any], *,
 def _compile_edit(document: dict[str, Any], spec: dict[str, Any],
                   request: dict[str, Any], styles: dict[str, dict[str, CurveStyle]]) -> tuple[dict[str, Any], dict[str, Any]]:
     prop = request["property"]
+    if prop == CATEGORICAL_EDIT:
+        target, value = request["target_id"], request["value"]
+        before, after = categorical_change(document, spec, target, value)
+        return ({"op": "set", "target": [target], "property": prop, "value": value},
+                {"status": "ready" if before != after else "no_change", "target": {"id": target,
+                 "kind": "figure", "label": "Categorical display"}, "property": prop, "before": before,
+                 "after": after, "effective_risk": "presentation", "target_context": {}})
     kind = ("scale" if prop == SCALE_DOMAIN else "mark" if prop == SCALAR_COLOR_RANGE
             else "legend" if prop in LEGEND_PROPERTIES else "layer" if prop == SERIES_VISIBLE else EDIT_KINDS[prop])
     objects = document["presentation"]["objects"]

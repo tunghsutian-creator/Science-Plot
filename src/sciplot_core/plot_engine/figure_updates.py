@@ -8,10 +8,11 @@ from sciplot_core.plot_ir.figure_document import figure_spec, store_spec
 from sciplot_core.plot_grammar.current_view import is_current_view, resolve_current_view
 
 from sciplot_core.project_lifecycle.errors import EngineError
+from .categorical_intent import CATEGORICAL_EDIT, categorical_change
 from .peak_intent import PEAK_EDIT
 from .scalar_color import SCALAR_COLOR_RANGE, require_scalar_color_range, scalar_color_marks
 
-PROPERTIES = {PEAK_EDIT, SCALAR_COLOR_RANGE, "theme", "layout", "scale.domain", "axis.ticks", "axis.label", "style",
+PROPERTIES = {CATEGORICAL_EDIT, PEAK_EDIT, SCALAR_COLOR_RANGE, "theme", "layout", "scale.domain", "axis.ticks", "axis.label", "style",
               "legend.location", "annotation.text", "annotation.x", "annotation.y",
               "series.display_label", "series.visible", "legend.columns", "legend.order"}
 _PROPERTY_NAMES = {
@@ -133,6 +134,16 @@ def figure_edit_descriptor(spec: dict[str, Any], target: str, property_name: str
 def prepare_figure_update(document: dict[str, Any], request: dict[str, Any], *,
                           datasets: dict[str, dict[str, Any]] | None = None) -> tuple[dict[str, Any], list[dict[str, Any]], str, bool]:
     spec = figure_spec(document)
+    if any(change["property"] == CATEGORICAL_EDIT for change in request["changes"]):
+        if len(request["changes"]) != 1 or len(request["changes"][0]["target"]) != 1:
+            raise EngineError("plot_intent_invalid_value", "Review a single categorical display per figure.")
+        change, = request["changes"]
+        target, = change["target"]
+        before, after = categorical_change(document, spec, target, change["value"])
+        if before == after:
+            return document, [], "presentation", False
+        return store_spec(document, spec), [{"target": target, "property": CATEGORICAL_EDIT,
+            "before": before, "after": after, "risk": "presentation"}], "presentation", False
     peak_changes = [change for change in request["changes"] if change["property"] == PEAK_EDIT]
     if peak_changes:
         if len(request["changes"]) != 1:
