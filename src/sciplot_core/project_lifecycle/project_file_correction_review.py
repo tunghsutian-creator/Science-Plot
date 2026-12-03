@@ -510,20 +510,29 @@ def use_correction_review(path: Path, request: dict[str, Any], *, append: bool =
             stage, record = item
             origin = record["common"]["project_file"]
             moved = origin != str(session.path)
-            if (record["common"]["project_id"] != session.project_id
-                    or not session.bind_held_path(path, origin, None if append else record.get("archive_object"),
-                                                  archive_sha256=record["base_sha256"], generation=record["generation"])):
+            def original_custody() -> bool:
+                return session.bind_held_path(path, origin, None if append else record.get("archive_object"),
+                                              archive_sha256=record["base_sha256"], generation=record["generation"])
+
+            if record["common"]["project_id"] != session.project_id or not original_custody():
                 raise EngineError("project_file_identity_conflict", "Open the exact project selected for this source review.")
             if moved:
-                _exact(session, record)
                 record = {**record, "common": {**record["common"], "project_file": str(session.path)}}
+                preview = _show(stage, record) if mode == "review_preview" else None
+                _exact(session, record)
+                if not original_custody():
+                    raise EngineError("project_file_identity_conflict",
+                                      "The moved project changed while reading its held correction.")
+                if preview is not None:
+                    return preview
             if mode == "cancel":
                 shutil.rmtree(stage)
                 return {"status": "cancelled", "review_id": review_id, "saved": False}
             if mode == "lookup":
                 return {"status": "pending", "review_id": review_id, "saved": False,
                         **({"project_file": str(session.path)} if moved else {})}
-            _exact(session, record)
+            if not moved:
+                _exact(session, record)
             if mode == "review_preview":
                 return _show(stage, record)
             return _publish(session, stage, record, applied, append=append, verify_source=verify_source)
