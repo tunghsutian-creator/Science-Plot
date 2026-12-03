@@ -7,7 +7,9 @@ from sciplot_core.dma_temperature_contract import DMA_TEMPERATURE_RULE_ID
 from sciplot_core.plot_document.bound_heatmap import BOUND_HEATMAP_RULE
 from sciplot_core.plot_document.replicates import RULE as REPLICATE_RULE
 from sciplot_core.project_lifecycle.project_file_append import _admit_project_figure
-from sciplot_core.task_archive_source_review import review_evidence, review_kind, review_save_options
+from sciplot_core.task_archive_source_review import (
+    prepare_archive_stack, review_confirmation, review_evidence, review_kind, review_save_options,
+)
 from sciplot_core.task_errors import TaskControlError
 from sciplot_core.task_scientific_presentation import presentation_blocker, scientific_presentation
 from sciplot_core.task_semantic_contract import archive_task_target
@@ -41,9 +43,48 @@ def _admit_ready(state: dict[str, Any], request: dict[str, Any]) -> dict[str, An
     return {"status": "ready", "request": typed, "evidence": evidence}
 
 
+def _stack_choice(state: dict[str, Any]) -> None:
+    from sciplot_core.task_semantic_selection import block_reference
+
+    plan = state["semantic_plan"]
+    options = [block_reference(row) for row in plan["selection"]["available"]]
+    decision = {"field": "blocks", "options": options,
+                "message": "Select at least two exact observed spectra; other blocks do not enter the stack."}
+    question = state["question"]
+    question.update(field="stacked_ftir_blocks", plan={**plan, "decisions": [decision]})
+    question.pop("question_id")
+    question["question_id"] = canonical_json_sha256(question)
+
+
+def _accept_stack_blocks(state: dict[str, Any], response: dict[str, Any]) -> None:
+    from pathlib import Path
+
+    question = state["question"]
+    if response.get("expected_question_id") != question["question_id"]:
+        raise TaskControlError("stale_task_question", "Answer the exact current FTIR block question.")
+    choices = response.get("choices")
+    blocks = choices.get("blocks") if isinstance(choices, dict) else None
+    options = question["plan"]["decisions"][0]["options"]
+    if (set(response) != {"expected_question_id", "confirm_plan", "choices"} or response["confirm_plan"] is not True
+            or not isinstance(blocks, list) or len(blocks) < 2 or set(choices) != {"blocks"}
+            or [option for option in options if option in blocks] != blocks):
+        raise TaskControlError("invalid_task_response", "Select at least two distinct advertised FTIR blocks in acquisition order.")
+    request = state["request"]
+    request["intent"] = {**request["intent"], "selection": {"blocks": blocks}}
+    plan = prepare_archive_stack(Path(request["sources"][0]), request)
+    state.update(semantic_plan=plan, semantic_choices={}, semantic_plan_confirmed=True)
+    # Check the reduced stack is still on the approved physical original SHA.
+    review_evidence(state, "ftir_stack")
+    state["plan_confirmation"] = review_confirmation(state, response, "ftir_stack")
+    state.pop("question")
+
+
 def _plan_source(state: dict[str, Any]) -> None:
     try:
         plan_source_state(state)
+        if (state["request"].get("choose_columns") and review_kind(state["request"]) == "ftir_stack"
+                and "selection" not in state["request"]["intent"]):
+            _stack_choice(state)
     except TaskControlError as exc:
         if exc.reason_code != "semantic_coordinate_mapping_required":
             raise
@@ -111,13 +152,16 @@ def prepare_group_item(state: dict[str, Any], response: dict[str, Any] | None = 
             err.issues = blocker["issues"]
             raise err
         state["scientific_presentation"] = effective
-        if response is not None and state["question"]["field"] == "exact_coordinate_columns":
-            _accept_columns(state, response)
-        else:
-            if "semantic_plan" not in state and "question" not in state:
-                _plan_source(state)
-            if response is not None:
+        if response is not None:
+            field = state["question"]["field"]
+            if field == "exact_coordinate_columns":
+                _accept_columns(state, response)
+            elif field == "stacked_ftir_blocks":
+                _accept_stack_blocks(state, response)
+            else:
                 accept_plan_response(state, response)
+        elif "semantic_plan" not in state and "question" not in state:
+            _plan_source(state)
         prepared = build_managed_request(state) if state.get("semantic_plan_confirmed") else None
     if prepared is None:
         return {"status": "needs_input", "question": state["question"]}
