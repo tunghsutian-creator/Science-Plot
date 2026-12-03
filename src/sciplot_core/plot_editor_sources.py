@@ -168,7 +168,7 @@ class SourceWorkbench(QtWidgets.QDialog):
         self.review_host = _button("选择新原件并逐图核对…", self._review_host)
         correction_layout.addWidget(self.review_sealed)
         correction_layout.addWidget(self.review_host)
-        self.review_checkpoint = _button("打开 AI 准备的联合审核…", self._review_checkpoint)
+        self.review_checkpoint = _button("打开 AI 准备的科学更正…", self._review_checkpoint)
         correction_layout.addWidget(self.review_checkpoint)
         correction_layout.addStretch()
         self.correction_source.currentIndexChanged.connect(self._enable_correction)
@@ -348,10 +348,23 @@ class SourceWorkbench(QtWidgets.QDialog):
             return
         try:
             draft = json.loads(Path(path).read_text(encoding="utf-8"))
-            if not isinstance(draft, dict) or set(draft) != {"operations"}:
-                raise ValueError("清单只填写 operations。当前项目和版本由此窗口确定。")
-            self.receipt, message = review_shared_source(self, self._service, self._path, self.catalog,
-                                                          None, draft, self._pending)
+            if not isinstance(draft, dict):
+                raise ValueError("请选择科学更正的对象格式清单。")
+            if "operations" in draft:
+                if not draft.keys() <= {"operations", "page_rebinds"}:
+                    raise ValueError("联合更正清单只填写 operations 和明确的 page_rebinds。")
+                self.receipt, message = review_shared_source(self, self._service, self._path, self.catalog,
+                                                              None, draft, self._pending)
+            elif draft.get("mode") == "plan" and draft.get("review_native") is True:
+                current = self._current_figure
+                if (current is None or self.catalog["generation"] != current["expected_generation"]
+                        or any(draft.get(key) != current[key]
+                               for key in ("plot_id", "base_revision", "expected_generation"))):
+                    raise ValueError("此清单与当前图或当前版本不符。请打开对应项目和图后再审核。")
+                self.receipt, message = review_source_request(self, self._service, self._path, draft, self._pending,
+                                                              title="核对原始选列与曲线更正")
+            else:
+                raise ValueError("选择联合更正 operations，或带 review_native 的单曲线更正计划；不直接加载审批。")
         except _ERRORS as error:
             self.feedback.setText(f"未保存更新：{error}")
             return

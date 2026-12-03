@@ -132,7 +132,7 @@ def discovery_tool(tool: Tool) -> Tool:
         single = project_file_series_schema(replace=True)["oneOf"][0]["properties"]
         envelope = {**envelope, "properties": {
             "operations": checkpoint_schema()["properties"]["operations"],
-            **({"review_native": single["review_native"]} if "review_native" in single else {}),
+            **{key: single[key] for key in ("review_native", "conditions", "page_rebinds") if key in single},
         }}
     schema = object_schema(
         {**tool.input_schema["properties"], field: {**envelope, "description": guide}},
