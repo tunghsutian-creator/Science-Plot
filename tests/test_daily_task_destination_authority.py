@@ -233,6 +233,11 @@ def test_daily_distinguishes_old_pending_authority_from_read_only_completed_rece
     stale = _error(_call(daily,"task_resume",task=str(choice_task),
                          response={"expected_question_id":"0"*64,"out":str(new_choice)}))
     assert stale["error"]["code"] == "stale_task_question" and _inventory(tmp_path) == before
+    repaired = stale["repair"]
+    assert repaired["action"] == "correct_response"
+    assert repaired["question"] == occupied["question"] and not repaired["question_unchanged"]
+    assert repaired["next_step"]["response_template"] == occupied["next_step"]["response_template"]
+    assert repaired["task"] == str(choice_task)
     choice = _checked(_call(daily,"task_resume",task=str(choice_task),
                             response={"expected_question_id":occupied["question"]["question_id"],"out":str(new_choice)}))
     assert choice["status"] == "complete" and new_choice.is_dir()
@@ -286,3 +291,155 @@ def test_daily_explicit_append_and_selected_directory_are_distinct(tmp_path, mon
     after = _inventory(tmp_path)
     assert after[destination.name] == saved[destination.name]
     assert all(after[key] == val for key,val in initial.items())
+
+
+def _laboratory_group(children):
+    return {"version":1,"title":"Laboratory acquisition group","items":[
+        {"id":f"run{i}","label":f"Acquisition {i}","request":request}
+        for i,request in enumerate(children)]}
+
+
+@pytest.mark.focused
+@pytest.mark.parametrize("children",[2,8])
+@pytest.mark.parametrize("mixed",[False,True],ids=["all-unscoped","first-scoped"])
+@pytest.mark.parametrize("semantic_blank",[False,True],ids=["missing","blank-semantic-out"])
+def test_daily_group_admits_every_child_scope_before_group_or_plot_writes(
+    tmp_path, monkeypatch, children, mixed, semantic_blank,
+):
+    from sciplot_core import task_groups
+
+    _disposable_host(tmp_path,monkeypatch)
+    originals = [_original(tmp_path,f"Measured child {i}",150+5*i) for i in range(children)]
+    if semantic_blank:
+        items = [{"version":1,"action":"create","sources":[str(next(path.glob("*.csv")))],
+                  "intent":{"rule_id":_RULE,"x":{"quantity":"angular_frequency"},
+                            "y":{"quantity":"storage_modulus"}},"out":"   "}
+                 for path in originals]
+    else:
+        items = [_request(path,rule_id=_RULE) for path in originals]
+    declared = tmp_path/"Explicitly authorized first child"
+    if mixed:
+        items[0]["out"] = str(declared)
+    group = tmp_path/"Unapproved group journal"
+
+    def forbidden(*_args,**_kwargs):
+        pytest.fail("Batch authority must be checked before the first child and before any durable group allocation.")
+
+    for name in ("normalize_group_request","validate_group_location","external_project_session","save_group","_run"):
+        monkeypatch.setattr(task_groups,name,forbidden)
+    before = _inventory(tmp_path)
+    blocked = _error(_call(Adapter("daily"),"group_start",request=_laboratory_group(items),group_dir=str(group)))
+    assert blocked["error"]["code"] == "daily_create_destination_required"
+    assert blocked["repair"]["action"] == "choose_creation_destination"
+    refused = items[1 if mixed else 0]
+    assert blocked["repair"]["request_template"] == refused
+    assert _inventory(tmp_path) == before and not group.exists() and not declared.exists()
+
+
+@pytest.mark.comprehensive
+def test_daily_group_cannot_resume_pending_implicit_children_and_can_read_completed_legacy_group(tmp_path, monkeypatch):
+    from sciplot_core import task_control, task_groups
+
+    _disposable_host(tmp_path,monkeypatch)
+    daily, expert = Adapter("daily"), Adapter("expert")
+    first = _original(tmp_path,"Old named-output original",150)
+    second = _original(tmp_path,"Old implicit-output original",170)
+    pending_dir = tmp_path/"Pending inherited group"
+    declared = tmp_path/"Initial explicit choice"
+
+    def pause(*_args,**_kwargs):
+        raise TimeoutExpired(["old-group-pause-before-native-create"],1)
+
+    with monkeypatch.context() as fixture:
+        fixture.setattr(task_control,"run_creation",pause)
+        _call(expert,"group_start",
+              request=_laboratory_group([_request(first,rule_id=_RULE,out=str(declared)),_request(second,rule_id=_RULE)]),
+              group_dir=str(pending_dir))
+    pending = task_groups.load_group(pending_dir)
+    responses = []
+    for item in pending["items"]:
+        step, child = task_groups.active_step(item)
+        assert child["request"]["action"] == "create" and child["status"] == "blocked"
+        responses.append({"item_id":item["id"],"task_dir":step["task_dir"],"response":{"retry":True}})
+    before = _inventory(tmp_path)
+
+    def forbidden(*_args,**_kwargs):
+        pytest.fail("Retry must not run or advance the first valid child ahead of a later unscoped child.")
+
+    with monkeypatch.context() as probe:
+        for name in ("save_group","_run","resume_task"):
+            probe.setattr(task_groups,name,forbidden)
+        for answer in ({}, {"responses":responses}):
+            stopped = _error(_call(daily,"group_resume",group=str(pending_dir),**answer))
+            assert stopped["error"]["code"] == "daily_create_destination_required"
+            assert _inventory(tmp_path) == before and not declared.exists()
+
+    legacy = [_original(tmp_path,f"Already completed legacy input {i}",180+10*i) for i in range(2)]
+    historic = tmp_path/"Completed inherited experiment group"
+    completed = _checked(_call(expert,"group_start",request=_laboratory_group([
+        _request(source,rule_id=_RULE) for source in legacy]),group_dir=str(historic)))
+    assert completed["status"] == "complete" and completed["counts"]["complete"] == 2
+    old_outputs = [Path(item["project"]) for item in completed["items"]]
+    assert all(path.is_dir() for path in old_outputs)
+    before = _inventory(tmp_path)
+    with monkeypatch.context() as probe:
+        for name in ("save_group","_run","resume_task"):
+            probe.setattr(task_groups,name,forbidden)
+        recovered = _checked(_call(daily,"group_resume",group=str(historic)))
+        assert recovered["status"] == "complete" and recovered["counts"] == completed["counts"]
+        assert _inventory(tmp_path) == before
+
+    existing = tmp_path/"Legacy child waiting for a distinct output"
+    _checked(_call(expert,"group_start",request=_laboratory_group([_request(legacy[0],rule_id=_RULE)]),
+                   group_dir=str(existing)))
+    child_item, = task_groups.load_group(existing)["items"]
+    step, child = task_groups.active_step(child_item)
+    assert child["status"] == "needs_input" and child["question"]["field"] == "out"
+    current = _checked(_call(daily,"task_inspect",task=step["task_dir"]))
+    stale_retry = [{"item_id":child_item["id"],"task_dir":step["task_dir"],"response":{
+        "expected_question_id":"0"*64,"out":str(tmp_path/"Do not create from stale choice")}}]
+    before = _inventory(tmp_path)
+    stale = _error(_call(daily,"group_resume",group=str(existing),responses=stale_retry))
+    assert stale["error"]["code"] == "stale_task_question" and _inventory(tmp_path) == before
+    assert stale["repair"]["question"] == current["question"]
+    assert stale["repair"]["next_step"]["response_template"] == current["next_step"]["response_template"]
+    explicitly_chosen = tmp_path/"Exact current child delivery"
+    requested = [{"item_id":child_item["id"],"task_dir":step["task_dir"],"response":{
+        "expected_question_id":current["question"]["question_id"],"out":str(explicitly_chosen)}}]
+    accepted = _checked(_call(Adapter("daily"),"group_resume",group=str(existing),responses=requested))
+    assert accepted["status"] == "complete" and accepted["counts"]["complete"] == 1
+    assert len(list(explicitly_chosen.rglob("*.pdf"))) == 4
+    after = _inventory(tmp_path)
+    assert all(after[key] == value for key,value in before.items() if key.startswith(historic.name+"/"))
+
+
+@pytest.mark.comprehensive
+def test_daily_named_reviewed_group_inherits_only_its_exact_portable_archive_scope(tmp_path, monkeypatch):
+    _disposable_host(tmp_path,monkeypatch)
+    children = []
+    for i in range(2):
+        source = tmp_path/f"Observed sample {i}.csv"
+        source.write_text("Time,Stress\ns,Pa\nRun,Run\n"+
+                          "".join(f"{x},{(i+1)*x}\n" for x in range(1,8)))
+        children.append({"version":1,"action":"create","sources":[str(source)],
+                         "intent":{"rule_id":"ordinary_xy","x":{"quantity":"time"},"y":{"quantity":"stress"}}})
+    archive = tmp_path/"One selected laboratory project.sciplot"
+    group = tmp_path/"One existing native archive review"
+    wire = {**_laboratory_group(children),"archive_review":{"project_file":str(archive),"pages":[
+        {"id":"selected","name":"Two exact original samples","rows":1,"columns":2,"width_mm":175,"height_mm":95,
+         "panels":[{"item_id":f"run{i}","row":0,"column":i} for i in range(2)]}]}}
+    adapter = Adapter("daily")
+    before = _inventory(tmp_path)
+    staged = _checked(_call(adapter,"group_start",request=wire,group_dir=str(group)))
+    assert staged["status"] == "needs_review" and not archive.exists()
+    pending = _inventory(tmp_path)
+    assert all(pending[key] == value for key,value in before.items())
+    completed = _checked(_call(adapter,"group_resume",group=str(group),
+                               review={"action":"approve","review_id":staged["review_id"]}))
+    assert completed["status"] == "complete" and archive.is_file()
+    assert len(completed["result"]["figures"]) == 2
+    assert [page["page_token"]["page_id"] for page in completed["result"]["pages"]] == ["selected"]
+    assert {path.name for path in tmp_path.iterdir()} - {Path(k).name for k in before} == {
+        archive.name,group.name,".sciplot_session_locks"}
+    after = _inventory(tmp_path)
+    assert all(after[key] == value for key,value in before.items())
