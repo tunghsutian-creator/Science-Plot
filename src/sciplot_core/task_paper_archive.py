@@ -185,7 +185,7 @@ def _portfolio_selection(session, request, root):
             observed = reader.selected_figure(token, policy=item["policy"])
             head = reader._head(token.plot_id)
             assert head is not None
-            historical = observed if item["policy"] == "exact" else None
+            historical = observed if item["policy"] == "exact" and observed is not head else None
             sources = _check_source_overlap(observed.envelope["document"], root, out)
             result.append(((session, head.owner, head.envelope["document"]), historical,
                            {**common, "revision_token": token.to_payload(), "source_versions": sources}))
