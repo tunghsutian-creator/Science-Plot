@@ -97,7 +97,7 @@ def source_value_descriptor(document: dict[str, Any], current: dict[str, Any]) -
         "metadata_confirmations": metadata_confirmations_schema()}) for identifier in current["bindings"]}),
         "unit_context_bindings": contexts}
     required = list(properties)
-    if document["scientific"]["provenance"]["managed"].get("rule_id") == "ordinary_xy":
+    if document["scientific"]["provenance"]["managed"].get("rule_id") in {"ordinary_xy", "categorical_replicates", "dma_temperature_sweep", "ftir_spectrum"}:
         properties["replacement_path"] = {
             "type": "string", "pattern": "^/", "description": "A separate original file for all existing regions in this source group. The new version requires review."}
     bare_sha = {**DIGEST, "description": "A current-SHA no-op or a single source without existing confirmations/context; otherwise submit the complete group."}
