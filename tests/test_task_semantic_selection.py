@@ -134,6 +134,30 @@ def test_unknown_test_name_cannot_use_filename_or_inferred_sample(tmp_path):
     assert rejected.value.reason_code == "semantic_test_selection_unavailable"
 
 
+def test_worksheet_selection_repair_discloses_qualified_originals(tmp_path):
+    from openpyxl import Workbook
+
+    workbook = Workbook()
+    workbook.active.title = "Cooling"
+    workbook.create_sheet("Heating")
+    for sheet in workbook:
+        for row in (["Time", "Mass"], ["s", "%"], [0, 100], [1, 99]):
+            sheet.append(row)
+    source = tmp_path / "instrument.xlsx"
+    workbook.save(source)
+    value = {"x": {"quantity": "time"}, "y": {"quantity": "mass"}}
+    with pytest.raises(TaskControlError) as rejected:
+        prepare_plan([source], {**value, "selection": {"test_names": ["Heating"]}})
+    repair = rejected.value.repair
+    assert [(b["sheet"], b["table_id"]) for b in repair["available_blocks"]] == [
+        ("Cooling", "table:0"), ("Heating", "table:1")]
+    chosen = repair["available_blocks"][1]
+    ref = {name: chosen[name] for name in ("source_id", "table_id", "block_id")}
+    plan = prepare_plan([source], {**value, "selection": {"blocks": [ref]}})
+    assert plan["selection"]["selected"] == [ref]
+    assert plan["selection"]["observation_scope"][0]["observed_sheets"] == ["Heating"]
+
+
 def test_qualified_blocks_are_scoped_to_attachment_and_preserve_source_id(tmp_path):
     first = instrument_source(tmp_path / "first.csv", temperatures=(210,))
     second = instrument_source(tmp_path / "second.csv", temperatures=(150,))

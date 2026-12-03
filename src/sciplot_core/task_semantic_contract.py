@@ -31,6 +31,7 @@ def intent_schema() -> dict[str, Any]:
     interpolation = closed({"method": {"const": "pchip"}, "subdivisions": {"type": "integer", "minimum": 2, "maximum": 32},
                             "purpose": {"const": "display"}, "boundary": {"const": "preserve_gaps"}})
     selection = closed({"test_names": {"type": "array", "minItems": 1, "maxItems": 32, "uniqueItems": True,
+                                        "description": "Literal instrument Test metadata, not worksheet names. For a worksheet, use its observed qualified blocks.",
                                         "items": {"type": "string", "minLength": 1, "maxLength": 512}},
                         "blocks": block_selection_schema()}, [])
     selection["minProperties"] = 1

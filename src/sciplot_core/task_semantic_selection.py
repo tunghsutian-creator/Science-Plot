@@ -26,7 +26,7 @@ def _reject(reason: str, message: str, available: list[dict[str, Any]], **facts:
     error.issues = [{"path": "/intent/selection", "constraint": reason, **facts}]
     error.repair = {"action": "revise_intent", "supported_selectors": ["intent.selection.test_names", "intent.selection.blocks"],
                     "available_blocks": deepcopy(available),
-                    "message": "Revise this same draft using exact observed Test names or qualified source/table/block references. Both selectors intersect; no raw file or existing project was changed."}
+                    "message": "For a worksheet, match its literal sheet name in available_blocks and use only source_id/table_id/block_id under intent.selection.blocks. test_names selects literal instrument Test metadata, not a sheet or sample. Both selectors intersect; no data changed."}
     raise error
 
 
@@ -80,6 +80,8 @@ def select_source_blocks(sources: list[dict[str, Any]], selection: dict[str, Any
                         "block_id": block["block_id"], "source_sha256": source["sha256"],
                         "data_start_row": block["data_start_row"], "data_end_row": block["data_end_row"],
                         "point_count": count, "order": block["order"]}
+                if candidate.get("sheet") is not None:
+                    fact["sheet"] = candidate["sheet"]
                 for name in ("test_name", "test_row", "result", "result_row", "sample", "label", "source_interval", "dma_temperature_measurement"):
                     if name in block:
                         fact[name] = deepcopy(block[name])
