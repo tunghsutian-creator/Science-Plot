@@ -2,9 +2,11 @@
 
 from dataclasses import replace
 from functools import partial
+from hashlib import sha256
 from pathlib import Path
 
 from sciplot_core.panel_assembly.archive_selection import PageFigureReader
+from sciplot_core.project_store.io import STORE
 from sciplot_core.project_commands import PreparedMutation, PreparedSource
 
 from .attachment_index import INDEX, read_index
@@ -42,15 +44,33 @@ def _union_sources(*groups):
     return tuple(sources.values())
 
 
-def _observed_view(session, there):
-    # Existing retained readers see the exact private Store's committed envelope,
-    # source versions and IR member inventory, without a second .sciplot copy.
-    # This disposable generation is not in the candidate delivered to the user.
-    members = {**session._manifest.members,
-               **{"store/"+name:(entry["sha256"],entry.get("size",0))
-                  for name,entry in there["files"].items()}}
+def _copy_ir(origin, destination, relative):
+    # These are the prepared figures' derived immutable native IR files,
+    # not user originals or guessed caches. The retained reader authenticates
+    # each SHA, selected figure revision and declared PlotIR identity after copy.
+    data = (origin.root / STORE / relative).read_bytes()
+    path = destination.root / STORE / relative
+    path.parent.mkdir(parents=True,exist_ok=True)
+    path.write_bytes(data)
+    return sha256(data).hexdigest(),len(data)
+
+
+def _observed_view(session, there, prepared_store, figures):
+    # Reuse exact compiled native evidence in the disposable canonical Store.
+    # The derived IR members are outside its logical active-file index.
+    members = dict(session._manifest.members)
     manifest = replace(session._manifest,generation=there["generation"],members=members)
-    return ProjectFileSession(session.path,session.store,manifest,session._version)
+    observed = ProjectFileSession(session.path,session.store,manifest,session._version)
+    reader = PageFigureReader(observed,authenticate_native=False)
+    for figure in figures:
+        head = reader.selected_figure(_token(figure),"current").envelope
+        relative = Path(head["binding"]["ir_path"]).relative_to(session.store.root / STORE)
+        members["store/"+relative.as_posix()] = _copy_ir(prepared_store,session.store,relative)
+    return observed,reader
+
+
+def _token(figure):
+    return RevisionToken.from_payload({"authority":"managed",**{k:v for k,v in figure.items() if k!="figure_id"}})
 
 
 def _outcome(item, policy, before, after, session):
@@ -68,7 +88,7 @@ def _outcome(item, policy, before, after, session):
     return evidence
 
 
-def prepare_protocol_comparison(target: Path, baseline, key, original, protocol, *, capabilities):
+def prepare_protocol_comparison(target: Path, prepared_store, baseline, key, original, protocol, *, capabilities):
     """A single final Store generation contains both intake plots and comparisons."""
     from .project_file_group_review import _admit
     from .project_file_protocol_comparison_figure import comparison_document
@@ -83,14 +103,12 @@ def prepare_protocol_comparison(target: Path, baseline, key, original, protocol,
         reference = resolve_reference_protocol(work,protocol)
         _admit(work.store,initial,key+":observed-proof",original,candidate_id="prospective")
         future = work.store.snapshot()
-        observed_session = _observed_view(work,future)
-        reader = PageFigureReader(observed_session,authenticate_native=False)
+        observed_session,reader = _observed_view(work,future,prepared_store,original.result["figures"])
         formats, summaries, labels, plan_by_name = {}, [], {}, {}
         for figure in original.result["figures"]:
             item = figure["figure_id"]
             before = reference.witnesses[item]
-            token = RevisionToken.from_payload({"authority":"managed",**{k:v for k,v in figure.items() if k!="figure_id"}})
-            after = reader.selected_figure(token,"current")
+            after = reader.selected_figure(_token(figure),"current")
             evidence = _outcome(item,protocol["items"][item],before,after,observed_session)
             summary = {"item_id":item,**{name:evidence[name] for name in (
                 "kind","status","condition","axes","counts","reference_revision","observed_revision","reason")
@@ -117,8 +135,13 @@ def prepare_protocol_comparison(target: Path, baseline, key, original, protocol,
             plot_id = "plot:"+digest([future["project_id"],_member_key(key,identifier)])[:24]
             plan_by_name[identifier] = factory(plot_id)
         attached_sources = _comparison_sources(work.store,plan_by_name,future)
+        def preserve_native(owner,_document,prepared):
+            source_path = Path(prepared.binding["ir_path"])
+            relative = source_path.relative_to(work.store.root / STORE)
+            _copy_ir(work.store,prepared_store,relative)
+
         detached = _prepare_group(work.store,future,key,tuple(formats),{},attached_sources,
-            capabilities=capabilities,catalog_names=labels,
+            capabilities=capabilities,catalog_names=labels,review_member=preserve_native,
             measured_members={name:(lambda _identity, doc=doc:doc) for name,doc in plan_by_name.items()})
         if ((set(detached.writes) & set(original.writes)) - {INDEX}):
             raise EngineError("project_file_protocol_comparison_collision", "A comparison cannot overwrite an independently observed plot.")

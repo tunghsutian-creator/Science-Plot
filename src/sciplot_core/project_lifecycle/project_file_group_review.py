@@ -104,7 +104,7 @@ def _build(store, archive, key, requests, candidate_id, catalog_names, *, new):
         from .project_file_protocol_comparison import prepare_protocol_comparison
 
         mutation, report, layout = prepare_protocol_comparison(
-            Path(archive["project_file"]), snapshot, key, mutation, protocol,
+            Path(archive["project_file"]), store, snapshot, key, mutation, protocol,
             capabilities=capability_profile())
         if layout is not None:
             layouts.append(layout)
