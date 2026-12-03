@@ -27,7 +27,8 @@ def comparison_document(plot_id, evidence, reference_document, observed_document
     view["layers"] = []
     view.pop("display_stack", None)
     spec["annotations"] = []
-    spec.pop("domain_semantics", None)
+    from sciplot_core.plot_grammar.domain_values import CURRENT_VIEW_V2
+    spec["domain_semantics"] = CURRENT_VIEW_V2
     spec["guides"] = []
     if kind != "scalar":
         spec["guides"] = [{"id":"guide:legend","type":"legend","scope":"view","view_id":view["id"],
@@ -35,6 +36,11 @@ def comparison_document(plot_id, evidence, reference_document, observed_document
                            "location":"inside-best","columns":1,"style":{}}]
     datasets, slots, declarations, bounds = {}, {}, {}, defaultdict(list)
     samples = list(dict.fromkeys(p["sample"] for p in pairs)) if kind=="dma" else []
+    if kind == "dma" and len(samples) > 4:
+        spec["layout"].update(width_mm=160, height_mm=100)
+        spec["guides"][0]["columns"] = 2
+    if kind == "grouped" and len(pairs) > 6:
+        spec["layout"]["width_mm"] = max(155, 12 * len(pairs))
     groups = [([p for p in pairs if p["sample"]==sample],side,sample) for sample in samples for side in SIDES
               ] if kind=="dma" else ([(pairs,side,"") for side in SIDES] if kind=="grouped" else [(pairs,None,"")])
     for i,(rows,side,sample) in enumerate(groups):
