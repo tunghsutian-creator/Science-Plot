@@ -38,6 +38,7 @@ def render_archive_page(session: ProjectFileSession, document: dict[str, Any], s
     from sciplot_core.plot_engine.managed_state import require_inputs
     from sciplot_core.project_lifecycle.capabilities import COMPATIBILITY_CAPABILITIES
     from sciplot_core.project_lifecycle.context import repository_scope
+    from sciplot_core.project_store.io import STORE
     from sciplot_core.project_store.runtime import project_read_window, project_runtime
 
     from .archive_assets import asset_member_name
@@ -45,7 +46,7 @@ def render_archive_page(session: ProjectFileSession, document: dict[str, Any], s
     from .export import _export_pdf, _native_mm, _place_image_bytes, _place_scientific
     from .native import _reflow_managed_head
 
-    inventory = session.opened_member_hashes() if session.store.observation_only else None
+    inventory = {session.store.root / STORE / path: sha for path, sha in session.opened_member_hashes().items()} if session.store.observation_only else {}
 
     def place(page: Any, panel: dict[str, Any], stage: Path) -> dict[str, Any]:
         token = panel["source"]["binding"]
@@ -75,12 +76,12 @@ def render_archive_page(session: ProjectFileSession, document: dict[str, Any], s
             if archive_figure_binding(session.project_id, sealed) != token:
                 raise AssemblyError("assembly_archive_source_stale", "The panel no longer matches its saved figure.")
             generation = head["binding"].get("_semantic_project_generation")
-            if (isinstance(witness, PanelWitness) and frozen_ir is None and inventory is not None and
-                    head["binding"]["ir_path"] and Path(head["binding"]["ir_path"]).is_relative_to(session.store.root) and
-                    Path(head["binding"]["ir_path"]).relative_to(session.store.root / ".sciplot_store").as_posix() in inventory):
+            ir_path = Path(head["binding"]["ir_path"])
+            if isinstance(witness, PanelWitness) and frozen_ir is None and ir_path in inventory:
                 from sciplot_core.project_lifecycle.project_file_handoff import retained_or_reconstructed_ir
 
-                frozen_ir, _ = retained_or_reconstructed_ir(session, owner, head, inventory=inventory)
+                frozen_ir, _ = retained_or_reconstructed_ir(session, owner, head,
+                    inventory={ir_path.relative_to(session.store.root / STORE).as_posix(): inventory[ir_path]})
             with project_runtime(session.store, generation), repository_scope(owner, capabilities=COMPATIBILITY_CAPABILITIES), owner.query_scope(root):
                 if session.store.observation_only:
                     with project_read_window():
