@@ -106,7 +106,8 @@ def test_native_workbook_review_is_same_five_head_daily_transaction(tmp_path, ca
             socket = Path(directory) / "e.sock"
             monkeypatch.setenv("SCIPLOT_ENGINE_SOCKET", str(socket))
             try:
-                receipt = anyio.run(approve_through_daily)
+                with capsys.disabled():
+                    receipt = anyio.run(approve_through_daily)
             finally:
                 with suppress(OSError, TypeError, KeyError):
                     os.kill(read_owner(socket)["pid"], signal.SIGTERM)
