@@ -139,6 +139,22 @@ def _measured_cells(measurements):
         row["cells"].values() if "cells" in row else (*row["observations"], *row["excluded"]))]
 
 
+def _require_acquisition_headers(document, cells, selectors):
+    """A run header must be part of the actual selected scientific table."""
+    from itertools import groupby
+
+    key = lambda row: (row["sha256"], row["sheet"], row["source_id"])
+    sources = {(src["sha256"], src["table_selection"]["sheet"], src["source_id"]): src["table_selection"]
+               for src in document["scientific"]["data_sources"] if "table_selection" in src}
+    headers = {(entry["source_sha256"], entry["sheet"]): entry["header_row"] for entry in selectors}
+    for physical, group in groupby(cells, key):
+        selected = sources.get(physical)
+        if (selected is None or headers.get(physical[:2]) not in selected["header_rows"]
+                or any(not selected["data_start_row"] <= cell["row_0"] < selected["data_end_row"] for cell in group)):
+            raise AcquisitionIndependenceError("acquisition_header_not_bound",
+                                               "Choose recorded metadata in the exact selected scientific table header.")
+
+
 def _read_acquisition_cells(session, documents):
     from openpyxl import load_workbook
     from openpyxl.utils.exceptions import InvalidFileException
@@ -226,8 +242,11 @@ def compare_measured(session: "ProjectFileSession", reference: "PanelWitness", o
     left, right = (_READ[kind](session, w) for w in (reference, observed))
     if acquisition is not None:
         try:
-            proof = prove_acquisition_independence(_measured_cells(left), _measured_cells(right), acquisition,
+            contributors = (_measured_cells(left), _measured_cells(right))
+            proof = prove_acquisition_independence(*contributors, acquisition,
                                                     read_original=_read_acquisition_cells(session, docs))
+            for document, cells, side in zip(docs, contributors, ("reference", "observed"), strict=True):
+                _require_acquisition_headers(document, cells, acquisition[side])
         except AcquisitionIndependenceError as exc:
             return reject(exc.reason_code)
         outcome.update(acquisition=acquisition, acquisition_independence=proof)
