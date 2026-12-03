@@ -102,7 +102,10 @@ def source_value_descriptor(document: dict[str, Any], current: dict[str, Any]) -
         "metadata_confirmations": metadata_confirmations_schema()}) for identifier in current["bindings"]}),
         "unit_context_bindings": contexts}
     required = list(properties)
-    if document["scientific"]["provenance"]["managed"].get("rule_id") in WORKBOOK_SOURCE_REVISION_RULES:
+    from sciplot_core.project_lifecycle.project_file_frequency_trace import frequency_trace_targets
+
+    if (document["scientific"]["provenance"]["managed"].get("rule_id") in WORKBOOK_SOURCE_REVISION_RULES
+            or frequency_trace_targets(document)):
         properties["replacement_path"] = {
             "type": "string", "pattern": "^/", "description": "A separate original file for all existing regions in this source group. The new version requires review."}
     bare_sha = {**DIGEST, "description": "A current-SHA no-op or a single source without existing confirmations/context; otherwise submit the complete group."}
@@ -229,6 +232,14 @@ def prepare_source_revision(document: dict[str, Any], target: str, value: Any, *
         binding = deepcopy(binding)
         revise_replicate_binding(binding["categorical_replicates"]["categorical"],
                                  sources[0], document, root=root)
+        document["scientific"]["provenance"]["binding"] = binding
+    if "frequency_mean_original_blocks" in binding:
+        binding = deepcopy(binding)
+        aliases = {source["source_id"] for source in sources}
+        for regions in binding["frequency_mean_original_blocks"].values():
+            for region in regions:
+                if region["source_id"] + ":" + region["block_id"] in aliases:
+                    region.update(path=sources[0]["path"], sha256=sha)
         document["scientific"]["provenance"]["binding"] = binding
     if after["unit_context_bindings"] != before["unit_context_bindings"]:
         binding = deepcopy(binding)
@@ -379,26 +390,3 @@ def _normalized_contexts(binding: dict[str, Any], path: str) -> list[dict[str, A
     for item in items:
         item["source_path"] = physical_path(item["source_path"])
     return sorted(items, key=canonical_json_sha256)
-
-
-def workbook_revision_changes(document: dict[str, Any], *, root: Path, literal: Path,
-                              replacement_literal: Path, replacement_sha256: str) -> list[dict[str, Any]]:
-    """Rebind all already-admitted regions from this workbook as one managed source edit.
-
-    Callers prove physical header, role, unit and missing-cell equivalence before
-    using the existing, independently validated scientific revision operation.
-    """
-    sources = source_groups(document).get(physical_path(str(literal)))
-    if not sources:
-        raise EngineError("project_file_shared_source_unsupported", "The selected workbook is not a bound input.")
-    target = "source:" + sources[0]["source_id"]
-    value = source_value(document, target, root=root)
-    value["sha256"] = replacement_sha256
-    if physical_path(str(replacement_literal)) != physical_path(str(literal)):
-        value["replacement_path"] = str(replacement_literal)
-    for binding in value["bindings"].values():
-        for confirmation in binding["metadata_confirmations"]:
-            confirmation["source_sha256"] = replacement_sha256
-    for context in value["unit_context_bindings"]:
-        context.update(source_path=str(replacement_literal), source_sha256=replacement_sha256)
-    return [{"op": "set", "target": [target], "property": "source.sha256", "value": value}]

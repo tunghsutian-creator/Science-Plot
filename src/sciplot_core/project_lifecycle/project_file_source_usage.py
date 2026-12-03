@@ -99,6 +99,25 @@ def figure_source_usage(document: dict[str, Any], locator: Path, sha256: str, *,
                                         "measurement" if axis == "z" else "identity"))
         else:
             unproven.add("scalar:physical_xyz")
+    elif owner and rule_id == "rheology_frequency_sweep" and curves:
+        from .project_file_frequency_trace import frequency_trace_reader
+
+        try:
+            reader = frequency_trace_reader(owner, document)
+        except EngineError:
+            unproven.update(curve["layer_id"] for curve in curves)
+        else:
+            for curve in curves:
+                try:
+                    trace = reader.curve(curve["layer_id"])
+                    trace.verify_points()
+                    members = selected.keys() & trace.physical_inputs.keys()
+                    if not members:
+                        unproven.add(curve["layer_id"])
+                    for source_id in members:
+                        physical[source_id].update(trace.physical_inputs[source_id])
+                except EngineError:
+                    unproven.add(curve["layer_id"])
     elif owner and rule_id in {"ordinary_xy", "dma_temperature_sweep", "ftir_spectrum"}:
         from .project_file_curve_trace import _sealed_pair_content, sealed_pair_coordinates
 

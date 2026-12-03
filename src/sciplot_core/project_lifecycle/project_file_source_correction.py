@@ -18,7 +18,7 @@ from sciplot_core.plot_engine.content_store import resolve_document_content
 from sciplot_core.plot_engine.current_unit_admission import prepare_current_update
 from sciplot_core.plot_engine.managed_source_groups import source_groups
 from sciplot_core.plot_engine.managed_sources import load_source_facts
-from sciplot_core.plot_engine.managed_source_revision import WORKBOOK_SOURCE_REVISION_RULES, workbook_revision_changes
+from sciplot_core.plot_engine.managed_source_revision import WORKBOOK_SOURCE_REVISION_RULES
 from sciplot_core.project_commands import PreparedMutation
 from sciplot_core.project_store.runtime import project_runtime
 
@@ -34,7 +34,7 @@ from .ports import ProjectRepository
 from .project_file import ProjectFileSession
 from .project_file_correction_inputs import (
     ReplacementSource, correction_replacement_schema, correction_source_selector, normalized_correction_request, replacement_source,
-    verify_replacement_source,
+    verify_replacement_source, proven_source_revision_changes,
 )
 from .project_file_correction_review import (
     CheckpointMembers, checkpoint_replay, publish_correction, replay_correction, stage_correction_review, use_correction_review,
@@ -54,11 +54,16 @@ def correction_schema() -> dict[str, Any]:
               "shared_source": correction_source_selector(),
               "source": {"type": "string", "pattern": "^/"},
               "archived_source": correction_source_selector()}
+    from .project_file_page_pins import page_rebinds_schema
+
     required = [key for key in fields if key not in {"source", "archived_source"}]
+    fields["page_rebinds"] = page_rebinds_schema()
     fields["mode"] = {"enum": ["plan", "review", "apply"]}
     fields.update(plan_id=DIGEST, replacement_sha256=DIGEST)
     selection = correction_replacement_schema(closed(fields, [*required, "mode"]))
-    selection["allOf"] = [{"if": {"properties": {"mode": {"const": "apply"}}},
+    selection["allOf"] = [{"if": {"required": ["page_rebinds"]},
+                           "then": {"properties": {"mode": {"const": "review"}}}},
+                          {"if": {"properties": {"mode": {"const": "apply"}}},
                           "then": {"required": ["plan_id", "replacement_sha256"]},
                           "else": {"not": {"anyOf": [{"required": ["plan_id"]}, {"required": ["replacement_sha256"]}]}}}]
     return {"oneOf": [selection, checkpoint_schema(), closed({"mode": {"enum": ["review_preview", "approve", "lookup", "cancel"]},
@@ -219,7 +224,7 @@ def _workbook_patches(session, matched, pages, literal, old, replacement, key):
         root = owner.attachment.root
         with owner.backend_scope(), repository_scope(owner):
             document = resolve_document_content(root, before)
-            changes = workbook_revision_changes(document, root=root, literal=literal,
+            changes = proven_source_revision_changes(document, root=root, literal=literal,
                                                 replacement_literal=replacement.literal,
                                                 replacement_sha256=replacement.sha256)
         patch = {"plot_id": before["plot_id"], "base_revision": before["revision"],
@@ -256,6 +261,10 @@ def _patches(session: ProjectFileSession, literal: Path, old: Path, selected: di
             raise EngineError("project_file_shared_source_not_shared", "Use the single-curve replacement for fewer than two current curve dependents, unless a bound scalar field is selected.",
                               uses=[usage for _, _, usage in matched])
         return _workbook_patches(session, matched, pages, literal, old, replacement, key)
+    if any(usage["rule_id"] == "rheology_frequency_sweep" for _, _, usage in matched):
+        from .project_file_frequency_correction import frequency_correction_patches
+
+        return frequency_correction_patches(matched, pages, literal, old, selected["sha256"], replacement, key)
     bindings = [_bindings(usage) for _, _, usage in matched]
     if sum(len(usage["curves"]) for _, _, usage in matched) < 2:
         raise EngineError("project_file_shared_source_not_shared", "Use the single-curve replacement for fewer than two current dependents.",
@@ -471,7 +480,7 @@ def correct_shared_source(path: Path, request: dict[str, Any], *, repository: Pr
                            or any(usage["rule_id"] != "ordinary_xy" for usage in cohort)):
                 if applying:
                     raise EngineError("project_file_correction_review_required",
-                                      "Review all native before-and-after figures before approving a mixed workbook correction.")
+                                      "Review all native before-and-after figures before approving the scientific correction.")
                 return {**common, "status": "review_required", "generation": session.opened_generation,
                         "review_request": {**plan, "mode": "review"}}
             if applying and request["plan_id"] != plan_id:

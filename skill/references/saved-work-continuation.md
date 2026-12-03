@@ -805,8 +805,18 @@ Corrections to metadata or unsupported inputs require an explicit rebind rather
 than a partial update. The receipt identifies revised figures and retained
 unchanged figures, and counts edits to cells outside the plotted inputs.
 The archive keeps both raw versions and all historical figure revisions.
-For CSV and TSV, the shared correction still requires at least two direct ordinary
-XY curves with the same physical table region.
+For ordinary CSV and TSV, shared correction still requires two direct XY
+curves with the same region. For a saved native frequency-sweep campaign,
+the same review can correct an exact archived instrument CSV: keep specimen,
+headers, units, measured coordinates and missing positions intact. A corrected
+G′ updates G′ and any response genuinely derived from it, not measured G″,
+tanδ, or independently measured viscosity. Read `changed_columns` and
+`retained_uses`; a retained figure still seals its original raw version.
+If the user elects a current paper panel change in this review, use the current
+`expected_page` and select only its affected panel and existing plot ID in
+`page_rebinds`. After this save, issue only the separately selected pages and
+formats; native paper Source Data links their verified physical contributors
+to the exact PDF. No export is made during the correction.
 A source-usage row can list `peak_anchors` with annotations tied to that
 exact original version. Remove a still-current measured anchor before replacing
 its source; after replacement, observe and approve a new peak if needed. An

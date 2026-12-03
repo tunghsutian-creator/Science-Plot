@@ -71,6 +71,7 @@ class FrequencyCurve:
     y: list[float | None]
     point: Callable[[int], dict[str, Any]]
     verify_points: Callable[[], None]
+    physical_inputs: dict[str, tuple[tuple[int, int, int, str], ...]]
 
 
 @dataclass
@@ -310,8 +311,17 @@ class FrequencyTraceReader:
             for index in range(len(x)):
                 verified(index)
 
+        physical_inputs = {}
+        for source_id, rep in by_source.items():
+            (witness,) = rep.raw["provenance"]["sources"]
+            table = rep.original["table_selection"]
+            physical_inputs[source_id] = tuple(
+                (witness["column_indices"][column], table["data_start_row"], table["data_end_row"],
+                 "identity" if quantity == "angular_frequency" else "measurement")
+                for quantity, column in rep.inputs.items()
+            )
         return FrequencyCurve(target, sample, metric, "pooled" if pooled else "singleton", coordinates,
-                              cast(list[float], x), cast(list[float | None], y), point, verify_points)
+                              cast(list[float], x), cast(list[float | None], y), point, verify_points, physical_inputs)
 
 
 def frequency_trace_reader(owner: AttachedProjectRepository, document: dict[str, Any]) -> FrequencyTraceReader:
@@ -368,20 +378,3 @@ def read_frequency_page(session: ProjectFileSession, owner: AttachedProjectRepos
     curve = frequency_curve(owner, document, target)
     selector = {"target": target, "point_start": point_start, "point_end": min(len(curve.x), point_start + page_size)}
     return _project(session, document, curve, selector, all_points=False)
-
-
-def frequency_proof_check(owner: AttachedProjectRepository, document: dict[str, Any],
-                          spec: dict[str, Any]) -> Callable[[str], bool]:
-    """Check each selected curve's proof without projecting its point/contribution dictionaries."""
-    targets = frequency_trace_targets(document, spec)
-    reader = None
-
-    def verify(target: str) -> bool:
-        nonlocal reader
-        if target not in targets:
-            return False
-        reader = reader or frequency_trace_reader(owner, document)
-        reader.curve(target).verify_points()
-        return True
-
-    return verify
