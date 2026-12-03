@@ -173,7 +173,8 @@ def _paper(c,input_):
     pages=[c(f"paper_pin_{name}","compose","archive-inspect",target,"--page",name)["page_token"]
            for name in _STUDY_LAYOUTS]
     output=_approve_release(c,target,pages[0]["project_id"],
-                            [_page_item(page,page["page_id"],policy="exact") for page in pages])
+                            [_page_item(page,page["page_id"],policy="exact" if page["page_id"].startswith("b-") else "current")
+                             for page in pages])
     end=perf_counter()
     return end,_artifact_proof(output)
 
