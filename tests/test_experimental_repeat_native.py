@@ -157,7 +157,9 @@ def repeat_request(f, target, reference, current, *, separate=True):
                           "observed":"21 mm gauge dry DMA" if incompatible else known_condition},
              "comparison":"separate" if incompatible and separate else "match"}
     scope = operation["archive_review"]
-    scope["reference_protocol"] = {"generation":reference["generation"],"items":roles}
+    scope["reference_protocol"] = {"generation":reference["generation"],"items":roles,
+        "comparison_page":{"id":f"{prefix}-paired","name":f"Run {f['cohort']} independently paired",
+                           "width_mm":235,"height_mm":290}}
     for page in scope["pages"]:
         page["id"] = prefix+"-"+page["id"]
         page["name"] = f"Run {f['cohort']} {page['name']}"
@@ -178,3 +180,72 @@ def reference_fixture_native(root,samples):
                 wire(root,"reference-approved",{"review_id":preview["review_id"],"action":"approve"}))
     assert done["status"]=="complete"
     return f,archive,done["result"]
+
+
+def raw_measured_control(reference, cohort, comparisons):
+    """Expect each paired cell/arithmetic from independent raw candidate exports."""
+    by_kind = {item["kind"]:item for item in comparisons if item["kind"] in {"dma","grouped","scalar"}}
+    d,g,s=(by_kind[kind] for kind in ("dma","grouped","scalar"))
+    names = ("reference","observed")
+    # Owner emits rows from the exact corpus; this test separately derives
+    # expected measured intersection and checks both stored cell coordinates.
+    if cohort["cohort"] == "B":
+        assert d["status"] == "comparable"
+        raw_reference=list(csv.reader(reference["originals"][3].open()))
+        refs={}
+        for i in range(cohort["samples"]):
+            for r,values in enumerate(raw_reference[1:],start=1):
+                t = float(values[2*i]) - (0 if i%2 else 273.15)
+                y = float(values[2*i+1]) * (1000 if i%2 else .001) if values[2*i+1] else None
+                refs.setdefault((i,t),[]).append((r,y))
+        expected={(i,t) for (i,t), (_,y,_) in cohort["expected_dma"].items()
+                  if y is not None and len(refs.get((i,t),[]))==1 and refs[i,t][0][1] is not None}
+        assert d["counts"]["matched"]==len(expected)
+        assert {(int(p["sample"].removeprefix("DMA ")),p["x"]) for p in d["pairs"]}==expected
+        sha_l,sha_r=file_sha256(reference["originals"][3]),file_sha256(cohort["originals"][3])
+        for point in d["pairs"]:
+            i,t = int(point["sample"].removeprefix("DMA ")),point["x"]
+            old,new=(point[n] for n in names)
+            r,y0=refs[i,t][0]
+            rr,y1,c=cohort["expected_dma"][i,t]
+            assert (old["y"],new["y"],point["delta"])==pytest.approx((y0,y1,y1-y0))
+            assert (old["cells"]["y"]["row_0"],old["cells"]["y"]["column_0"],old["cells"]["y"]["sha256"])==(r,2*i+1,sha_l)
+            assert (new["cells"]["y"]["row_0"],new["cells"]["y"]["column_0"],new["cells"]["y"]["sha256"])==(rr,c+1,sha_r)
+        for temperature in (4,cohort["points"]-4):
+            assert any(m["x"]==temperature and m["reason"]=="no_exact_measured_partner"
+                       for m in d["unmatched"]["reference"])
+        assert any(m["reason"]=="missing_measurement" for m in d["unmatched"]["observed"])
+    else:
+        assert d["status"]=="separate" and not d["pairs"] and d["counts"]["matched"]==0
+        assert d["condition"]["observed"]!=d["condition"]["reference"]
+    assert g["status"]==s["status"]=="comparable"
+    assert g["counts"]["matched"]==cohort["samples"]*2
+    assert g["axes"]["y"]["unit"]=="MPa"
+    for row in g["pairs"]:
+        i,j=int(row["sample"])-1,("Dry","Wet").index(row["condition"])
+        earlier,later=(row[n] for n in names)
+        base=[i+j+k*.5-2 for k in range(reference["n"]) if k!=2]
+        expected=cohort["expected_group"][row["sample"],row["condition"]]
+        assert (earlier["n"],earlier["mean"],earlier["sd"])==pytest.approx((len(base),mean(base),stdev(base)))
+        assert (later["n"],later["mean"],later["sd"],row["delta"])==pytest.approx(
+            (expected["n"],expected["mean"],expected["sd"],expected["mean"]-mean(base)))
+        reconstructed=sorted((r["row_0"],r["value"]) for r in later["observations"]+later["excluded"])
+        assert [r for r,y in reconstructed] == [r for r,y in expected["raw"]]
+        assert [r for r,y in reconstructed if y is None] == [r for r,y in expected["raw"] if y is None]
+        assert [y for _,y in reconstructed if y is not None] == pytest.approx(
+            [y for _,y in expected["raw"] if y is not None])
+        assert all(r["column_0"]==2 and r["sheet"]==f"Observed {cohort['cohort']} replicates"
+                   for r in later["observations"]+later["excluded"])
+    old_field={(x,y):(r,z) for r,(x,y,z) in enumerate(reference["field"],start=2)}
+    later_field=cohort["expected_field"]
+    exact={(x,y) for (x,y),(_,z) in old_field.items() if z is not None and later_field.get((x,y),(0,None))[1] is not None}
+    assert {(p["x"],p["y"]) for p in s["pairs"]}==exact and s["counts"]["matched"]==len(exact)
+    assert [s["axes"][axis]["unit"] for axis in ("x","y","z")]==["mm","mm","Pa"]
+    for point in s["pairs"]:
+        key = point["x"],point["y"]
+        a,b=old_field[key],later_field[key]
+        assert [(point[name]["cells"]["z"]["row_0"],point[name]["z"]) for name in names] == [a,b]
+        assert point["delta"]==pytest.approx(b[1]-a[1])
+    assert (0,0) in exact and any(p["reference"]["z"]==p["observed"]["z"]==0 for p in s["pairs"])
+    assert any(r["reason"]=="blank_z" for r in s["unmatched"]["reference"])
+    assert any(r["reason"]=="blank_z" for r in s["unmatched"]["observed"])
