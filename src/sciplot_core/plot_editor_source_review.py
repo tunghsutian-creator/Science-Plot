@@ -188,10 +188,28 @@ def verified_source_preview(item: dict[str, Any]) -> QtGui.QPixmap:
 
 
 def _correction_detail(ticket: dict[str, Any], row: dict[str, Any]) -> str:
-    lines = [f"{row['figure_id']} · 当前 r{row['revision_token']['revision']}",
-             f"原件 SHA-256：{ticket['source']['sha256']}",
-             f"更正原件 SHA-256：{ticket['replacement_sha256']}",
-             "以下为从 0 开始的实际行、列坐标。"]
+    if "source_changes" in ticket:
+        action = {"workbook_correction": "更正已有原件", "scoped_retest": "替换指定复测样品",
+                  "new_runs": "加入新实验图"}[row["action"]]
+        version = "新图" if row["action"] == "new_runs" else f"当前 r{row['revision_token']['revision']}"
+        lines = [f"{action}：{row['figure_id']} · {version} · {row['rule_id']}"]
+        for source in ticket["source_changes"]:
+            if row["plot_id"] in source["plot_ids"]:
+                lines.extend(f"旧原件 SHA-256：{sha}" for sha in source["prior_sha256s"])
+                lines.append(f"候选原件：{source['replacement_path']}")
+                lines.append(f"候选原件 SHA-256：{source['replacement_sha256']}")
+        impact = row.get("impact") or {}
+        for key, caption in (("changed_groups", "范围内的样品/条件与测量统计"),
+                             ("role_columns", "物理列与测量角色"), ("curves", "测量曲线变更"),
+                             ("new_batch_groups", "新样品与条件")):
+            if impact.get(key):
+                lines.append(f"{caption}：{json.dumps(impact[key], ensure_ascii=False)}")
+    else:
+        lines = [f"{row['figure_id']} · 当前 r{row['revision_token']['revision']}",
+                 f"原件 SHA-256：{ticket['source']['sha256']}",
+                 f"更正原件 SHA-256：{ticket['replacement_sha256']}"]
+    if row["changed_columns"]:
+        lines.append("以下为从 0 开始的实际行、列坐标。")
     for col in row["changed_columns"]:
         count = col["changed_cells"]
         sheet = f"工作表 {col['sheet']} · " if col.get("sheet") else ""
