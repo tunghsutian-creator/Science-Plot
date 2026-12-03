@@ -14,7 +14,7 @@ from sciplot_core.plot_engine.scalar_color import SCALAR_COLOR_RANGE
 from sciplot_core.plot_engine.typed_intent import LINE_STYLE_PROPERTIES, compile_intent, intent_edits, validate_intent
 from sciplot_core.plot_ir.figure_document import figure_spec
 
-from .archive_native_review import hold_native_review, verify_review_assets
+from .archive_native_review import hold_native_review, read_review_preview, verify_review_assets
 from .attached_repository import AttachedProjectRepository
 from .context import repository_scope
 from .contracts import RevisionToken
@@ -198,7 +198,7 @@ def prepare_draft_recovery(
 
 def recover_native_intent(service: "ProjectApplication", path: Path, review_id: str) -> dict[str, Any]:
     """Compare a held native edit without reconstructing it from user/model values."""
-    from .project_file_intent import _typed_review_scope, project_file_intent, seal_apply_request
+    from .project_file_intent import _matches_typed_review, project_file_intent, seal_apply_request
 
     with hold_native_review(review_id) as (stage, record):
         command, scope = record.get("request"), record["scope"]
@@ -227,13 +227,22 @@ def recover_native_intent(service: "ProjectApplication", path: Path, review_id: 
                                 current_revision=current["revision"], saved=True,
                                 **inspect_intent_delivery(fresh, saved))
             verify_review_assets(stage, record["assets"], review=record["review"], check_hashes=True)
-            if _typed_review_scope(fresh, command) == scope:
+            if _matches_typed_review(fresh, path, command, record):
                 if not fresh.matches_path(path, exact=True):
                     raise EngineError("project_file_save_conflict", "The project moved or changed while reading the review.")
+                preview = ({"preview": read_review_preview(stage, record["assets"]["preview"])}
+                           if str(fresh.path) != scope["path"] else {})
                 return {"status": "needs_review", "held_review_unchanged": True, "saved": False,
-                        "review": full_request["review"], "apply_request": full_request,
-                        "next_step": {"action": "plot.intent", "mode": "apply",
+                        "project_file": str(fresh.path), "review": full_request["review"], "apply_request": full_request,
+                        **preview,
+                        "next_step": {"action": "plot.intent", "mode": "apply", "plot": str(fresh.path),
                                       "message": "Use this same held review only after its approval. No new preview was drawn."}}
+            # Never grant the old approval to an exact copy at another path. A
+            # genuinely changed archive still uses R27's independent conflict
+            # analysis and, if needed, a freshly sealed review, not this ticket.
+            if str(fresh.path) != scope["path"] and fresh.opened_sha256 == scope["archive_sha256"]:
+                raise EngineError("project_file_native_review_changed",
+                                  "The requested path is not the unchanged moved file from this review.", action="review_again")
             edits = []
             for edit in intent_edits(command):
                 if "target_id" not in edit:

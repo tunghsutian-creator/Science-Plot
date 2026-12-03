@@ -30,7 +30,8 @@ from sciplot_core.project_store.portable import exporting_bundle, import_capture
 from sciplot_core.project_store.repository import FileProjectStore
 
 from .project_file_metadata import (
-    _FileVersion, _copy_hash, _fingerprint, _identity, _path, _preserve_finder_tags, _preserve_permissions, _regular_file,
+    _FileVersion, _copy_hash, _fingerprint, _identity, _origin_absent, _path, _preserve_finder_tags, _preserve_permissions,
+    _regular_file, _review_object,
 )
 
 _HEADER = "bundle.json"
@@ -199,7 +200,8 @@ def _candidate(
         stage.unlink(missing_ok=True)
 
 
-def _publish(path: Path, stage: Path, candidate: _Candidate, baseline: _FileVersion | None) -> _FileVersion:
+def _publish(path: Path, stage: Path, candidate: _Candidate, baseline: _FileVersion | None, *,
+             before_replace: Callable[[], None] | None = None) -> _FileVersion:
     # Share the parent only with new archive writers. An older version using
     # the exclusive parent flock still cannot enter this publication window.
     with closing(DirectoryWriterLease(path.parent, shared=True)) as lease, ExitStack() as held:
@@ -243,6 +245,8 @@ def _publish(path: Path, stage: Path, candidate: _Candidate, baseline: _FileVers
                 if (published_identity != _identity(os.stat(stage.name, dir_fd=fd, follow_symlinks=False))
                         or existing.identity != _identity(os.stat(path.name, dir_fd=fd, follow_symlinks=False))):
                     raise ProjectConflict("The .sciplot save target or candidate changed before replacement.")
+            if before_replace is not None:
+                before_replace()
             os.replace(stage.name, path.name, src_dir_fd=fd, dst_dir_fd=fd)
         try:
             lease.verify()
@@ -280,6 +284,7 @@ class ProjectFileSession:
         self._manifest = manifest
         self._pending: _Candidate | None = None
         self._closed = False
+        self._held_move: Callable[[], None] | None = None
 
     @contextmanager
     def archive_read_scope(self) -> Iterator[None]:
@@ -313,6 +318,32 @@ class ProjectFileSession:
         except FileNotFoundError:
             return False
 
+    def opened_review_object(self) -> list[int] | None:
+        return _review_object(self.path, self._version)
+
+    def bind_held_path(self, requested: Path, origin: str, witness: list[int] | None, *,
+                       archive_sha256: str, generation: str) -> bool:
+        """Allow a parked approval to follow an explicitly named, unchanged rename only."""
+        if self.path == Path(origin):
+            return True  # In-place scope and the ordinary publication fence are unchanged.
+        if (requested.expanduser().absolute() != self.path or witness is None
+                or self.opened_sha256 != archive_sha256 or self.opened_generation != generation):
+            return False
+
+        def verify() -> None:
+            current = self.opened_review_object()
+            if (current is None or current[:2] != witness[:2] or not _origin_absent(Path(origin), witness)
+                    or not self.matches_path(self.path)):
+                raise ProjectConflict("The held .sciplot file no longer has a unique verified moved location.")
+
+        try:
+            require_data_destination(self.path)
+            verify()
+        except (ProjectConflict, OSError, ValueError):
+            return False
+        self._held_move = verify
+        return True
+
     def save(self, *, expected_generation: str) -> ProjectFileSave:
         """Persist this exact accepted Store generation; never replay its edits."""
         if self._closed:
@@ -343,7 +374,7 @@ class ProjectFileSession:
         baseline = self._version
         with _candidate(self.store, self.path, expected_generation, project_id=self.project_id) as (stage, candidate):
             try:
-                self._version = _publish(self.path, stage, candidate, baseline)
+                self._version = _publish(self.path, stage, candidate, baseline, before_replace=self._held_move)
             except ProjectFileSaveUnconfirmed:
                 self._pending = candidate
                 raise

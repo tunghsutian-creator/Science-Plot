@@ -50,6 +50,15 @@ def _typed_review_scope(session: ProjectFileSession, request: dict[str, Any]) ->
         key: value for key, value in request.items() if key not in {"review", "plan_id"}})
 
 
+def _matches_typed_review(session: ProjectFileSession, path: Path, request: dict[str, Any],
+                          record: dict[str, Any]) -> bool:
+    scope = record["scope"]
+    current = _typed_review_scope(session, request)
+    return (current == {**scope, "path": current["path"]}
+            and session.bind_held_path(path, scope["path"], record.get("archive_object"),
+                                       archive_sha256=scope["archive_sha256"], generation=scope["generation"]))
+
+
 def _typed_native_preview(service: "ProjectApplication", owner: AttachedProjectRepository,
                           session: ProjectFileSession, head: dict[str, Any], patch: Any, *,
                           viewport: bool, legibility: bool, compare_before: bool, apply: dict[str, Any]) -> dict[str, Any]:
@@ -88,7 +97,7 @@ def _typed_native_preview(service: "ProjectApplication", owner: AttachedProjectR
         proof = {**native["review"], "presentation_hash": candidate["presentation_hash"]}
         ticket = store_native_review(stage, {"scope": _typed_review_scope(session, apply),
                                              "review": proof, "patch_digest": patch.digest, "request": apply,
-                                             "assets": native["assets"]})
+                                             "assets": native["assets"], "archive_object": session.opened_review_object()})
     details: dict[str, Any] = ({"clipped_geometry": [warning for warning in ir["layout_qa"]["soft"]
                                     if warning["code"] == "geometry_outside_current_domain"]} if (viewport or legibility) else {})
     if prior is not None:
@@ -291,7 +300,7 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
             stage, record = approved.enter_context(hold_native_review(ticket))
             proof = {key: value for key, value in submitted.items() if key != "review_id"}
             prepared, _ = compile_intent(before, request, **intent_options)
-            if (record["scope"] != _typed_review_scope(session, addressed_request)
+            if (not _matches_typed_review(session, path, addressed_request, record)
                     or record["review"] != proof or record["patch_digest"] != prepared.digest):
                 raise EngineError("project_file_native_review_changed",
                                   "The exact reviewed project or edit no longer matches. Review it again.", action="review_again")

@@ -12,6 +12,7 @@ import sys
 from typing import BinaryIO, IO, NamedTuple
 
 from sciplot_core.project_store.errors import ProjectConflict, ProjectStoreError
+from sciplot_core.project_store.io import directory
 
 
 class _FileIdentity(NamedTuple):
@@ -40,6 +41,43 @@ class _FileVersion:
     def matches_published(self, candidate: "_FileVersion") -> bool:
         # A rename can change ctime; it does not change the inode or file bytes.
         return self.identity[:2] == candidate.identity[:2] and self.sha256 == candidate.sha256
+
+
+@contextmanager
+def _review_parent(path: Path) -> Iterator[int]:
+    fd = os.open(path.anchor, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        with directory(fd, path.parent.parts[1:]) as parent:
+            yield parent
+    finally:
+        os.close(fd)
+
+
+def _review_object(path: Path, version: _FileVersion) -> list[int] | None:
+    try:
+        with _review_parent(path) as parent:
+            link = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
+            info = os.fstat(parent)
+            if link.st_nlink == 1 and _identity(link) == version.identity:
+                return [version.identity.device, version.identity.inode, info.st_dev, info.st_ino]
+    except OSError:
+        pass
+    return None
+
+
+def _origin_absent(path: Path, witness: list[int]) -> bool:
+    try:
+        with _review_parent(path) as parent:
+            info = os.fstat(parent)
+            if [info.st_dev, info.st_ino] != witness[2:]:
+                return False
+            try:
+                os.stat(path.name, dir_fd=parent, follow_symlinks=False)
+            except FileNotFoundError:
+                return True
+    except OSError:
+        pass
+    return False
 
 
 def _copy_hash(incoming: IO[bytes], output: BinaryIO | None = None) -> str:

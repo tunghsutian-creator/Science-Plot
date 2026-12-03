@@ -764,7 +764,14 @@ before/after image. MCP supplies image resources; reopen them with
 Send only the returned `apply_request` to approve. Use the same IDs with
 `mode: "cancel"` to discard the private review, or `mode: "lookup"` to check for
 a saved result without repeating a write. The older `plan` only checks structure
-and is not a visual review. For an XLSX workbook, ordinary XY, grouped replicate
+and is not a visual review. If the unchanged project file was renamed or moved
+on the same volume, use its explicit new path with the same review ID; do not
+restage to discover it. The old location must be vacant and the move must be
+verifiable. This does not follow a copy, link, or cloud rematerialization.
+For a held ordinary display edit at a new path, use `plot.intent` with
+`mode: "recover"` and the same review ID. Approve only the returned unchanged
+request, after approval from the user. A changed project needs its own review.
+For an XLSX workbook, ordinary XY, grouped replicate
 bars, DMA temperature sweeps, and stacked FTIR can share one review across
 different worksheets. The correction keeps the archived row/column layout,
 sample identities, units, and existing missing positions. Edit values in a

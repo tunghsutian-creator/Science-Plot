@@ -175,3 +175,44 @@ def test_only_completed_review_transient_locations_are_removed_from_the_receipt(
         "assets": {"files": {"plot.vsz": "sha"}, "scientific_audit": {"status": "passed"},
                    "preview": {"sha256": "png"}}}
     assert data["comparison_selection"]["assets"]["directory"] == "/tmp/private/stage"
+
+
+def test_reviewed_archive_different_name_needs_verified_file_and_absent_origin(tmp_path):
+    from sciplot_core.project_lifecycle.project_file import ProjectFileSession
+    from sciplot_core.project_lifecycle.project_file_metadata import _fingerprint, _regular_file
+
+    root = tmp_path.resolve()
+    origin = root / "original"
+    destination = root / "moved"
+    origin.mkdir()
+    destination.mkdir()
+    original, moved = origin / "Measured.sciplot", destination / "Renamed.sciplot"
+    original.write_bytes(b"original scientific archive")
+
+    def read(path):
+        with _regular_file(path) as opened:
+            version = _fingerprint(opened)
+        return ProjectFileSession(path, None, SimpleNamespace(project_id="p", generation="g"), version)
+
+    before = read(original)
+    witness = before.opened_review_object()
+    assert witness is not None
+    original.rename(moved)
+    after = read(moved)
+    base = {"archive_sha256": before.opened_sha256, "generation": before.opened_generation}
+    assert after.bind_held_path(moved, str(original), witness, **base)
+    assert not after.bind_held_path(moved, str(original), None, **base)  # pre-existing receipt format
+    assert not after.bind_held_path(moved, str(original), witness, **{**base, "generation": "wrong"})
+    alias = root / "alias"
+    alias.symlink_to(destination, target_is_directory=True)
+    assert not after.bind_held_path(alias / moved.name, str(original), witness, **base)
+    original.symlink_to(root / "does not exist")
+    assert not after.bind_held_path(moved, str(original), witness, **base)
+    original.unlink()
+    held_parent = root / "original parent parked"
+    origin.rename(held_parent)
+    origin.mkdir()
+    assert not after.bind_held_path(moved, str(original), witness, **base)
+    origin.rmdir()
+    origin.symlink_to(held_parent, target_is_directory=True)
+    assert not after.bind_held_path(moved, str(original), witness, **base)

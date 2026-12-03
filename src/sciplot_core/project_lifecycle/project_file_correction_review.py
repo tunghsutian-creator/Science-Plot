@@ -379,6 +379,8 @@ def stage_correction_review(session: ProjectFileSession, request: dict[str, Any]
         record = {"kind": _APPEND_KIND if append else _KIND, "nonce": uuid4().hex, "generation": session.opened_generation,
                   "base_sha256": session.opened_sha256, "runtime": runtime, "request": request,
                   "common": common, **prepared}
+        if not append:
+            record["archive_object"] = session.opened_review_object()
         review_id = review_digest(record)
         atomic_write_json(stage / "review.json", record)
         target = cache / review_id
@@ -506,13 +508,21 @@ def use_correction_review(path: Path, request: dict[str, Any], *, append: bool =
                                       action="review_again")
                 raise EngineError("project_file_correction_review_missing", "Prepare the exact correction again; this review expired or was discarded.")
             stage, record = item
-            if record["common"]["project_file"] != str(session.path) or record["common"]["project_id"] != session.project_id:
+            origin = record["common"]["project_file"]
+            moved = origin != str(session.path)
+            if (record["common"]["project_id"] != session.project_id
+                    or not session.bind_held_path(path, origin, None if append else record.get("archive_object"),
+                                                  archive_sha256=record["base_sha256"], generation=record["generation"])):
                 raise EngineError("project_file_identity_conflict", "Open the exact project selected for this source review.")
+            if moved:
+                _exact(session, record)
+                record = {**record, "common": {**record["common"], "project_file": str(session.path)}}
             if mode == "cancel":
                 shutil.rmtree(stage)
                 return {"status": "cancelled", "review_id": review_id, "saved": False}
             if mode == "lookup":
-                return {"status": "pending", "review_id": review_id, "saved": False}
+                return {"status": "pending", "review_id": review_id, "saved": False,
+                        **({"project_file": str(session.path)} if moved else {})}
             _exact(session, record)
             if mode == "review_preview":
                 return _show(stage, record)
