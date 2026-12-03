@@ -265,8 +265,13 @@ def stage_correction_review(session: ProjectFileSession, request: dict[str, Any]
         prepared = _collect(session, stage, patches, replacement, repository, capabilities, append=append,
                             checkpoint=checkpoint, group_key=digest(request) if checkpoint is not None else None, **execute)
         if checkpoint is not None:
+            new_ids = {}
             for spec, token in zip(checkpoint.addition_uses.values(), prepared["created"], strict=True):
+                new_ids[spec["figure_id"]] = token["plot_id"]
                 common["uses"].append({**spec, **token})
+            for source in common["source_changes"]:
+                if "figure_id" in source:
+                    source["plot_ids"] = [new_ids[source["figure_id"]]]
         if not session.matches_path(session.path, exact=True):
             raise EngineError("project_file_generation_conflict", "The project changed while preparing its source correction.")
         with runtime_proof_scope():
