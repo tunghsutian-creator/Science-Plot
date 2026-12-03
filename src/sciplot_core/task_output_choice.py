@@ -43,7 +43,13 @@ def require_explicit_creation_destination(
 def require_explicit_resume_destination(state: dict[str, Any], response: dict[str, Any]) -> None:
     chosen = creation_output(state)
     if state["request"]["action"] == "create" and "out" in response:
-        chosen = validated_output_response(state, response)
+        try:
+            chosen = validated_output_response(state, response)
+        except TaskControlError as exc:
+            from sciplot_core.task_repair import response_repair
+
+            exc.repair = response_repair(state, response, exc)
+            raise
     require_explicit_creation_destination(state["request"], chosen_out=chosen)
 
 
