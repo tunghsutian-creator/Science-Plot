@@ -19,12 +19,13 @@ from .context import digest
 from .contracts import RevisionToken
 from .errors import EngineError
 from .project_file import ProjectFileSaveUnconfirmed, ProjectFileSession, create_project_file
-from .project_file_fork_members import _copy_sources, _unsupported
+from .project_file_fork_members import _copy_sources, _unsupported, member_sources
 from .save_as import _Captured, prepare_forked_member
 
 
 def _selected_page_member(page: SelectedPage, source_project: str,
-                          bindings: dict[RevisionToken, dict[str, Any]]) -> bytes:
+                          bindings: dict[RevisionToken, dict[str, Any]], *, page_id: str | None = None,
+                          name: str | None = None) -> bytes:
     document = deepcopy(page.document)
     document["revision"] = 0
     for panel in document["panels"]:
@@ -39,7 +40,7 @@ def _selected_page_member(page: SelectedPage, source_project: str,
         if token not in bindings:
             raise _unsupported("A selected panel's exact figure was not copied.")
         ref["binding"] = bindings[token]
-    return encode_page(page.page_id, page.name, document)
+    return encode_page(page_id or page.page_id, name or page.name, document)
 
 
 def _install_fork(source: ProjectFileSession, path: Path, old: dict[str, Any],
@@ -60,12 +61,6 @@ def _install_fork(source: ProjectFileSession, path: Path, old: dict[str, Any],
         lineages = Counter(entry["plot_id"] for entry, _ in members) if selected_page else Counter()
         capabilities = capability_profile()
         for order, (entry, captured) in enumerate(members):
-            selected = {}
-            for declared in captured.document["scientific"]["data_sources"]:
-                item = by_alias.get((declared["path"], declared["sha256"], declared["source_id"]))
-                if item is None:
-                    raise _unsupported("A current figure refers to a source version that is not sealed in the archive.")
-                selected[item.source_id, item.version] = item
             # The logical name selects this figure inside a project. Plot handles
             # identify a revision lineage and must not select anything in the fork.
             figure_id = entry["figure_id"]
@@ -75,7 +70,7 @@ def _install_fork(source: ProjectFileSession, path: Path, old: dict[str, Any],
                 if lineages[entry["plot_id"]] > 1:
                     figure_id = entry["plot_id"]
             attachment, document, files = prepare_forked_member(
-                store, fresh, key, captured, tuple(selected.values()), capabilities=capabilities,
+                store, fresh, key, captured, member_sources(captured, by_alias), capabilities=capabilities,
                 figure_id=figure_id if figure_id != entry["plot_id"] and not figure_id.startswith("plot:") else None,
             )
             for field in ("catalog_name", "catalog_order"):

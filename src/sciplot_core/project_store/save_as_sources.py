@@ -8,7 +8,9 @@ from .repository import FileProjectStore
 SAVE_AS_ADAPTER = "managed_save_as_v1"
 FILE_SAVE_AS_ADAPTER = "project_file_save_as_v1"
 FILE_MANAGED_GROUP_ADAPTER = "project_file_managed_group_v1"
-_ARCHIVE_COPY_CONTEXTS = {FILE_SAVE_AS_ADAPTER: "save_as", FILE_MANAGED_GROUP_ADAPTER: "managed_group"}
+FILE_TRANSFER_ADAPTER = "project_file_selected_transfer_v1"
+_ARCHIVE_COPY_CONTEXTS = {FILE_SAVE_AS_ADAPTER: "save_as", FILE_MANAGED_GROUP_ADAPTER: "managed_group",
+                          FILE_TRANSFER_ADAPTER: "transfer"}
 
 
 def bind_staged_source_copies(store: FileProjectStore, command: ProjectCommand) -> None:
@@ -32,9 +34,11 @@ def bind_staged_source_copies(store: FileProjectStore, command: ProjectCommand) 
             raise ProjectConflict("Only the exact prepared project creation can bind its local source copies.")
         frozen = state.sealed_draft(io, record)
         record_sources = frozen.get("sources")
+        transferring = adapter == FILE_TRANSFER_ADAPTER
         if (not isinstance(record_sources, dict) or not record_sources
-                or current["sources"] or current["commands"]
-                or adapter in _ARCHIVE_COPY_CONTEXTS and current["files"]):
+                or (transferring and set(record_sources) & set(current["sources"]))
+                or (not transferring and (current["sources"] or current["commands"]
+                    or adapter in _ARCHIVE_COPY_CONTEXTS and current["files"]))):
             raise ProjectConflict("Copied originals belong only to this new empty project.")
         versions: dict[str, dict[str, str]] = {}
         for identity, entries in record_sources.items():
@@ -50,6 +54,10 @@ def bind_staged_source_copies(store: FileProjectStore, command: ProjectCommand) 
                 versions[identity][version] = entry["sha256"]
         binding = {"versions": versions}
         prior = io.read("local_sources.json")
+        if transferring:
+            versions = {**(prior or {}).get("versions", {}), **versions}
+            io.write("local_sources.json", {"versions": versions})
+            return
         if prior is not None and prior != binding:
             raise ProjectConflict("The new project already has another local source binding.")
         if prior is None:

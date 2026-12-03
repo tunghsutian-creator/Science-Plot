@@ -1,0 +1,322 @@
+"""One reviewed transfer of exact editable donor branches into a receiving project."""
+from collections.abc import Callable
+from hashlib import sha256
+from pathlib import Path
+import shutil
+from tempfile import TemporaryDirectory, mkdtemp
+
+from sciplot_core.foundation.json_io import atomic_write_json
+from sciplot_core.foundation.research_destination import require_data_destination
+from sciplot_core.foundation.writer_lease import WriterLeaseBusy, WriterLeaseChanged, exclusive_directory_lease
+from sciplot_core.panel_assembly.archive_pages import page_member, page_members
+from sciplot_core.panel_assembly.archive_review_storage import (
+    expire_reviews, held_review, read_record, read_review_file, review_digest, review_root,
+)
+from sciplot_core.panel_assembly.document import archive_figure_binding
+from sciplot_core.panel_assembly.errors import AssemblyError
+from sciplot_core.plot_backends.figure_plan import capability_profile
+from sciplot_core.project_commands import PreparedMutation, PreparedSource, ProjectCommand, ProjectCommands
+from sciplot_core.project_store.errors import ProjectConflict
+from sciplot_core.project_store.save_as_sources import FILE_TRANSFER_ADAPTER, bind_staged_source_copies
+
+from .attachment_index import INDEX, OWNER, encode, owner_marker, read_index, register_entry
+from .contracts import RevisionToken
+from .errors import EngineError
+from .project_file import ProjectFileSaveUnconfirmed
+from .project_file_fork_members import prepare_donor_fork_members
+from .project_file_save_as_publication import _selected_page_member
+from .project_file_summary import project_file_read_session, observe_project_file_revision, saved_project_file_figure
+from .project_file_transfer_contract import archive_path, parse_request, request_digest
+from .project_file_transfer_selection import select_donors
+
+_FAMILY = "archive-transfer-reviews"
+_KIND = "sciplot_private_archive_transfer"
+_POINTER = "transfer.json"
+
+
+def _blocked(code, message):
+    return EngineError("project_file_transfer_" + code, message)
+
+
+def _key(request):
+    return "archive-selected-transfer:" + request["transfer_key"]
+
+
+def _check_receiver(session, request, *, before_save=False):
+    if session.project_id != request["expected_project_id"]:
+        raise _blocked("identity_conflict", "This is not the reviewed receiving project.")
+    if before_save and session.opened_generation != request["expected_generation"]:
+        raise _blocked("stale", "The receiving project changed. Review the transfer again.")
+
+
+def _new_pages(snapshot, request):
+    existing = page_members(snapshot["files"])
+    for donor in request["donors"]:
+        for item in donor["items"]:
+            if item["kind"] == "page" and item["destination_page_id"] in existing:
+                raise _blocked("page_exists", "The requested receiving page identity already exists. Select another name.")
+
+
+def _stage_bytes(stage, data):
+    digest = sha256(data).hexdigest()
+    path = stage / digest
+    if not path.exists():
+        path.write_bytes(data)
+    return digest
+
+
+def _stage_native(donors, stage):
+    from sciplot_core.task_paper_archive import _stage_portfolio
+
+    previews = []
+    for donor in donors:
+        pages = {pid: page for pid, _, page in donor.pages}
+        items = []
+        for number, item in enumerate(donor.disclosure["items"], len(previews)):
+            label = item.get("destination_page_id", item.get("label"))
+            common = {"kind": item["kind"], "stem": f"review-{number}", "formats": ["pdf"]}
+            if item["kind"] == "page":
+                items.append((pages[label], None, {**common, "label": label}))
+            else:
+                token = RevisionToken.from_payload(item["revision_token"])
+                head = donor.reader.selected_figure(token, item["policy"])
+                # Historical selection already supplies the exact audited native input.
+                exact = (head if head.ir_sha256 else donor.reader.retained_witness(head.owner, head.envelope, token))
+                items.append(((donor.session, head.owner, head.envelope["document"]), exact,
+                              {**common, "label": label, "revision_token": token.to_payload()}))
+        with TemporaryDirectory(prefix="sciplot-transfer-preview-") as native:
+            folder = Path(native)
+            for item in _stage_portfolio(folder, items, folder, donor.session):
+                artifact, = item["exports"]
+                data = read_review_file(Path(artifact["path"]), expected=artifact["sha256"], contents=True)
+                previews.append({"label": item["label"], "file": _stage_bytes(stage, data),
+                                 "sha256": artifact["sha256"], "mime_type": "application/pdf"})
+    return previews
+
+
+def _prepare(session, snapshot, request, donors, stage):
+    index = read_index(session.store, snapshot)
+    unchanged_figures = [entry["plot_id"] for entry in index["attachments"].values()]
+    rank = 1 + max((row.get("catalog_order", i) for i, row in enumerate(index["attachments"].values())), default=-1)
+    writes, sources, figures, pages, originals = {}, [], [], [], []
+    capabilities = capability_profile()
+    for donor in donors:
+        prepared, members, provenance = prepare_donor_fork_members(session.store, snapshot, donor,
+            transfer_key=request["transfer_key"], capabilities=capabilities)
+        sources.extend(prepared)
+        originals.extend(provenance)
+        bindings = {}
+        for (origin_entry, captured), (attachment, document, files) in zip(donor.members, members, strict=True):
+            target = RevisionToken.of(document)
+            bindings[captured.revision] = archive_figure_binding(session.project_id, document)
+            attachment.entry["catalog_order"] = rank
+            rank += 1
+            register_entry(index, attachment)
+            if set(files) & (writes.keys() | snapshot["files"].keys()):
+                raise _blocked("collision", "A selected figure would overwrite an existing project resource.")
+            writes.update(files)
+            writes[attachment.logical(attachment.root / OWNER)] = owner_marker(attachment, session.project_id)
+            figures.append({"origin_project_id": donor.session.project_id, "origin_figure_id": origin_entry["figure_id"],
+                            "origin_revision": captured.revision.to_payload(), "origin_ir_sha256": captured.ir_hash,
+                            "revision_token": target.to_payload()})
+        item_by_page = {item["destination_page_id"]: item for item in donor.disclosure["items"] if item["kind"] == "page"}
+        for pid, name, page in donor.pages:
+            member = page_member(pid)
+            page_bytes = _selected_page_member(page, donor.session.project_id, bindings, page_id=pid, name=name)
+            writes[member] = page_bytes
+            pages.append({"origin_project_id": donor.session.project_id, "origin_page": item_by_page[pid]["expected_page"],
+                          "page_token": {"project_id": session.project_id, "page_id": pid, "revision": 0,
+                                         "member_sha256": sha256(page_bytes).hexdigest()}})
+            for path, asset in page.assets.items():
+                past = snapshot["files"].get(path)
+                if (path in writes and asset != writes[path]) or (past and sha256(asset).hexdigest() != past["sha256"]):
+                    raise _blocked("collision", "Selected art conflicts with a saved asset. No existing asset was replaced.")
+                if not past:
+                    writes[path] = asset
+    writes[INDEX] = encode(index)
+    if len({(v.source_id, v.version) for v in sources}) != len(sources):
+        raise _blocked("collision", "Two admitted originals would share one source identity and version.")
+    result = {"transfer_key": request["transfer_key"], "recipient_project_id": session.project_id,
+              "figures": figures, "pages": pages, "originals": originals,
+              "unchanged_pages": sorted(page_members(snapshot["files"])),
+              "unchanged_figures": unchanged_figures}
+    source_members = [{"source_id": v.source_id, "locator": v.locator, "version": v.version, "file": _stage_bytes(stage, v.data),
+                       "aliases": list(v.aliases), "mode": v.mode} for v in sources]
+    return {"kind": _KIND, "request": request, "seals": [donor.seal for donor in donors], "result": result,
+            "disclosures": [donor.disclosure for donor in donors], "previews": _stage_native(donors, stage),
+            "sources": source_members, "writes": {name: _stage_bytes(stage, value) for name, value in writes.items()},
+            "reads": {name: snapshot["files"].get(name, {}).get("sha256") for name in writes}}
+
+
+def _view(stage, record):
+    previews = []
+    for entry in record["previews"]:
+        path = stage / entry["file"]
+        read_review_file(path, expected=entry["sha256"])
+        previews.append({"label": entry["label"], "path": str(path), "sha256": entry["sha256"], "mime_type": entry["mime_type"]})
+    return {"status": "needs_review", "review_id": stage.name, "previews": previews,
+            "disclosures": record["disclosures"], "result": record["result"]}
+
+
+def _receipt(session, request, review_id):
+    with session.store._validation_window():
+        saved = ProjectCommands(session.store).query(_key(request))
+        if saved is None:
+            return None
+        if (saved["metadata"]["request"].get("adapter") != FILE_TRANSFER_ADAPTER
+                or saved["metadata"]["request"].get("request_sha256") != request_digest(request)):
+            raise _blocked("key_conflict", "This transfer key belongs to another reviewed selection.")
+        if saved["phase"] != "complete":
+            raise _blocked("unconfirmed", "This archive has no complete transfer receipt.")
+        result = saved["result"]
+        if review_id is not None and result["review_id"] != review_id:
+            raise _blocked("review_changed", "This is not the approval that saved the transfer.")
+        generation = saved["generation"]
+        for row in result["figures"]:
+            token = RevisionToken.from_payload(row["revision_token"])
+            owner, head = saved_project_file_figure(session, token.plot_id, exact_plot_id=True, logical=session.store.observation_only)
+            observe_project_file_revision(session, owner, head, expected_project_id=session.project_id, expected_revision=token)
+        for row in result["pages"]:
+            token = row["page_token"]
+            name = page_member(token["page_id"])
+            item = session.store.observe_members((name,), generation=generation, projection=False).members[name]
+            if item.data is None or sha256(item.data).hexdigest() != token["member_sha256"]:
+                raise _blocked("unconfirmed", "A saved receiving page does not match its exact transfer receipt.")
+            token["generation"] = generation
+    return {"status": "complete", "review_id": result["review_id"], "previews": [],
+            "disclosures": result.pop("disclosures"), "recipient": str(session.path),
+            "result": {**result, "recipient_generation": generation}}
+
+
+def _approve(session, stage, record, donors):
+    _view(stage, record)
+    expected_files = {"review.json", *(item["file"] for item in record["previews"]),
+                      *(item["file"] for item in record["sources"]), *record["writes"].values()}
+    if {path.name for path in stage.iterdir()} != expected_files:
+        raise _blocked("review_changed", "The prepared transfer inventory changed. Review it again.")
+    read: Callable = lambda digest: read_review_file(stage / digest, expected=digest, contents=True)
+    sources = tuple(PreparedSource(item["source_id"], item["locator"], item["version"], read(item["file"]),
+                                   tuple(item["aliases"]), item["mode"]) for item in record["sources"])
+    request = record["request"]
+    mutation = PreparedMutation.from_values({key: read(value) for key, value in record["writes"].items()},
+        {**record["result"], "review_id": stage.name, "disclosures": record["disclosures"]},
+        prepared_sources=sources)
+    command = ProjectCommand.create("semantic_record", _key(request), project_id=session.project_id,
+        expected_generation=session.opened_generation, read_set=record["reads"], write_set=sorted(mutation.writes),
+        request={"adapter": FILE_TRANSFER_ADAPTER, "prepared_digest": mutation.prepared_digest,
+                 "request_sha256": request_digest(request), "transfer": {"destination": str(session.store.root)}})
+    app = ProjectCommands(session.store)
+    try:
+        draft = app.stage_prepared(command, mutation)
+        bind_staged_source_copies(session.store, command)
+        adopted = app.decide(command, decision_id=draft["decision_id"], accept=True)
+        if adopted["phase"] != "complete":
+            raise _blocked("unconfirmed", "The prepared recipient generation did not complete.")
+        if not all(donor.session.matches_path(donor.session.path, exact=True) for donor in donors):
+            raise _blocked("donor_changed", "A selected donor changed before adoption. No recipient was written.")
+        session.save(expected_generation=adopted["generation"])
+    except ProjectFileSaveUnconfirmed as exc:
+        raise _blocked("unconfirmed", "Look up this exact review in the saved recipient before retrying.") from exc
+    except (ProjectConflict, WriterLeaseBusy, WriterLeaseChanged) as exc:
+        raise _blocked("stale", "The receiving project changed; no competing save was replaced.") from exc
+    result = _receipt(session, request, stage.name)
+    if result is None:
+        raise _blocked("unconfirmed", "The saved recipient receipt could not be read.")
+    return result
+
+
+def _review_root(review_dir):
+    return require_data_destination(Path(review_dir))
+
+
+def review(request, review_dir):
+    request = parse_request(request)
+    pointer = _review_root(review_dir)
+    # The directory is a durable handle, not a second project/archive.
+    if pointer.exists() or pointer.is_symlink():
+        raise _blocked("review_exists", "Choose a new review folder, or inspect the existing review.")
+    root = review_root(create=True, family=_FAMILY)
+    expire_reviews(root)
+    stage = Path(mkdtemp(prefix=".review-", dir=root))
+    keep = False
+    try:
+        with project_file_read_session(archive_path(request["recipient"])) as session:
+            _check_receiver(session, request)
+            prior = _receipt(session, request, None)
+            if prior is not None:
+                return {**prior, "review_dir": str(pointer)}
+            _check_receiver(session, request, before_save=True)
+            snapshot = session.store.observe_members(generation=session.opened_generation, projection=False).selected
+            _new_pages(snapshot, request)
+            with select_donors(request) as donors:
+                record = _prepare(session, snapshot, request, donors, stage)
+        identifier = review_digest(record)
+        atomic_write_json(stage / "review.json", record)
+        final = root / identifier
+        stage.rename(final)
+        stage = final
+        result = _view(stage, record)
+        pointer.mkdir(mode=0o700)
+        try:
+            atomic_write_json(pointer / _POINTER, {"request": request, "review_id": identifier, "cancelled": False})
+        except OSError:
+            if not (pointer / _POINTER).exists():
+                pointer.rmdir()
+            raise
+        keep = True
+    except AssemblyError as exc:
+        raise _blocked("review_changed", str(exc)) from exc
+    except FileExistsError as exc:
+        raise _blocked("review_exists", "An identical review or review folder already exists.") from exc
+    finally:
+        if not keep:
+            shutil.rmtree(stage, ignore_errors=True)
+    return {**result, "review_dir": str(pointer)}
+
+
+def _run(review_dir, *, operation, review_id=None, recipient=None):
+    pointer = _review_root(review_dir)
+    try:
+        with exclusive_directory_lease(pointer):
+            handle = read_record(pointer / _POINTER)
+            request, identifier = parse_request(handle["request"]), handle["review_id"]
+            if review_id is not None and review_id != identifier:
+                raise _blocked("review_changed", "Approval or cancellation requires the exact review ID.")
+            path = archive_path(str(recipient) if recipient is not None else request["recipient"])
+            with project_file_read_session(path, logical=operation != "approve") as session:
+                _check_receiver(session, request)
+                result = _receipt(session, request, identifier)
+                if result is not None:
+                    return result
+                if handle["cancelled"]:
+                    return {"status": "cancelled", "review_id": identifier, "previews": [], "disclosures": [], "result": None}
+                with held_review(identifier, family=_FAMILY, kind=_KIND) as (stage, record):
+                    if record["request"] != request:
+                        raise _blocked("review_changed", "The private selection no longer matches the review.")
+                    if operation == "inspect":
+                        return _view(stage, record)
+                    if operation == "cancel":
+                        atomic_write_json(pointer / _POINTER, {**handle, "cancelled": True})
+                        shutil.rmtree(stage)
+                        return {"status": "cancelled", "review_id": identifier, "previews": [], "disclosures": [], "result": None}
+                    _check_receiver(session, request, before_save=True)
+                    with select_donors(request, seal_only=True) as donors:
+                        if [donor.seal for donor in donors] != record["seals"]:
+                            raise _blocked("donor_changed", "A selected donor changed. Review the exact sources again.")
+                        result = _approve(session, stage, record, donors)
+                    shutil.rmtree(stage)
+                    return result
+    except (AssemblyError, FileNotFoundError, WriterLeaseBusy, WriterLeaseChanged) as exc:
+        raise _blocked("review_changed", str(exc)) from exc
+
+
+def inspect(review_dir, *, recipient=None):
+    return {"review_dir": str(_review_root(review_dir)), **_run(review_dir, operation="inspect", recipient=recipient)}
+
+
+def approve(review_dir, review_id, *, recipient=None):
+    return {"review_dir": str(_review_root(review_dir)), **_run(review_dir, operation="approve", review_id=review_id, recipient=recipient)}
+
+
+def cancel(review_dir, review_id):
+    return {"review_dir": str(_review_root(review_dir)), **_run(review_dir, operation="cancel", review_id=review_id)}
