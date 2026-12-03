@@ -13,6 +13,41 @@ from sciplot_core.foundation.canonical_paths import canonical_path
 from sciplot_core.task_contract import TaskControlError, task_request_schema, task_response_schema, validate_task_request
 
 
+def archive_review_schema() -> dict[str, Any]:
+    """One explicitly new archive, or an existing exact receiving generation."""
+    from sciplot_core.panel_assembly.schema import PAGE_ID, PAGE_NAME
+
+    text = {"type": "string", "minLength": 1}
+    axis = {"type": "integer", "minimum": 1, "maximum": 12}
+    position = {"type": "integer", "minimum": 0, "maximum": 11}
+    size = {"type": "number", "exclusiveMinimum": 0, "maximum": 1000}
+    panel = object_schema({"item_id": text, "row": position, "column": position,
+                           "row_span": axis, "column_span": axis}, ["item_id", "row", "column"])
+    page = object_schema({"id": PAGE_ID, "name": PAGE_NAME, "rows": axis, "columns": axis,
+                          "width_mm": size, "height_mm": size,
+                          "panels": {"type": "array", "minItems": 1, "maxItems": 32, "items": panel}},
+                         ["id", "name", "rows", "columns", "width_mm", "height_mm", "panels"])
+    schema = object_schema({"project_file": text,
+                            "expected_project_id": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
+                            "expected_generation": text,
+                            "pages": {"type":"array","minItems":1,"maxItems":16,"items":page}},
+                           ["project_file","pages"])
+    schema["dependentRequired"] = {"expected_project_id":["expected_generation"],
+                                    "expected_generation":["expected_project_id"]}
+    return schema
+
+
+def reviewed_child_request(task: dict[str, Any], archive: dict[str, Any]) -> dict[str, Any]:
+    if task.get("action") != "create" or {"append_to","project_file","out","expected_generation","task_dir"} & task.keys():
+        raise TaskControlError("group_archive_child_scope",
+                               "Choose scientific creation items without a separate archive, output, or child task.")
+    if "expected_project_id" in archive:
+        target = {"append_to":archive["project_file"],"expected_generation":archive["expected_generation"]}
+    else:
+        target = {"project_file":archive["project_file"]}
+    return validate_task_request({**task, **target})
+
+
 def group_request_schema() -> dict[str, Any]:
     text = {"type": "string", "minLength": 1, "maxLength": 200}
     preset = object_schema({
@@ -28,12 +63,18 @@ def group_request_schema() -> dict[str, Any]:
         "Native create requests only (source, not sources+intent). Explicit existing edit operations after native preparation and before first export. "
         "A multi-figure project requires figure_id. Every changed candidate still requires review."
     )
+    task = task_request_schema(selected_formats=False)
+    # A reviewed group supplies the heatmap target at the common parent.
+    for variant in task["oneOf"]:
+        if "heatmap" in variant.get("properties", {}):
+            variant["oneOf"].append({"not":{"anyOf":[{"required":[key]} for key in
+                                         ("project_file","append_to","expected_generation")]}})
     return object_schema({
-        "version": {"type": "integer", "const": 1}, "title": text,
+        "version": {"type": "integer", "const": 1}, "title": text, "archive_review": archive_review_schema(),
         "sample_style_preset": preset,
         "items": {"type": "array", "minItems": 1, "maxItems": 32, "items": object_schema({
             "id": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$"},
-            "label": text, "request": task_request_schema(selected_formats=False), "presentation": presentation,
+            "label": text, "request": task, "presentation": presentation,
         }, ["id", "label", "request"])},
     }, ["version", "title", "items"])
 
@@ -69,8 +110,35 @@ def normalize_group_request(value: dict[str, Any], *, base_dir: Path | None = No
     ids = [item["id"] for item in request["items"]]
     if len(set(ids)) != len(ids):
         raise TaskControlError("duplicate_group_item", "实验组中的 id 必须唯一。")
+    archive = request.get("archive_review")
+    if archive is not None:
+        archive["project_file"] = absolute(archive["project_file"])
+        if Path(archive["project_file"]).suffix != ".sciplot":
+            raise TaskControlError("group_archive_target_invalid", "Use one standalone .sciplot target.")
+        if request.get("sample_style_preset") or any("presentation" in item for item in request["items"]):
+            raise TaskControlError("group_archive_presentation_scope", "Reviewed archive groups use each existing scientific intent and the named shared layouts.")
+        pages = [row["id"].casefold() for row in archive["pages"]]
+        if "default" in pages or len(pages)!=len(set(pages)):
+            raise TaskControlError("group_archive_page_identity", "Use distinct explicit non-default names for all new archive pages.")
+        for page in archive["pages"]:
+            labels = set()
+            occupied = set()
+            for panel in page["panels"]:
+                key,row,column = (panel[field] for field in ("item_id","row","column"))
+                if key not in ids or key in labels:
+                    raise TaskControlError("group_archive_panel_identity", "Select an admitted item once per named layout panel.")
+                labels.add(key)
+                cells = {(i,j) for i in range(row,row+panel.get("row_span",1))
+                                   for j in range(column,column+panel.get("column_span",1))}
+                if any(i>=page["rows"] or j>=page["columns"] for i,j in cells) or cells & occupied:
+                    raise TaskControlError("group_archive_layout_invalid", "Panel positions must fit the declared grid without overlap.")
+                occupied.update(cells)
     for item in request["items"]:
-        task = validate_task_request(item["request"])
+        if archive is not None:
+            reviewed_child_request(item["request"],archive)
+            task = item["request"]
+        else:
+            task = validate_task_request(item["request"])
         for key in ("source", "project", "out", "profile"):
             if key in task:
                 task[key] = absolute(task[key])
