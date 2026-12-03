@@ -33,6 +33,12 @@ For source revisions, groups, comparisons or legacy diagnostics, use [advanced w
 - Reuse current session results, readiness, capability schemas and bindings until
   the runtime, contract, source or saved document changes. A later session needs
   current state, not a replay of the earlier investigation.
+- For “change the last figure,” reuse the saved figure's exact continuation witness
+  and the already authorized project folders. Ask for a target only if the live
+  evidence leaves competing editable candidates or changing science. A moved
+  project with its original sealed bytes can continue offline. The creation
+  receipt's tree hash and the archived original file's SHA-256 are different
+  kinds of evidence, not different data sources.
 - Follow the returned `next_step`. Use existing evidence first, then a named
   capability section for a missing field, then a relevant reference section.
   Do not repeat discovery merely to reconfirm a successful response.

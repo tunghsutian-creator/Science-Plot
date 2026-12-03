@@ -87,6 +87,29 @@ or recreates an absent project.
 not certify delivery readiness: `ready_to_use` remains null and
 `readiness_evaluated` remains false.
 
+## Follow up on the same saved figure
+
+For “change the last figure,” keep the selected figure's `saved_witness` from
+its confirmed continuation. Give it unchanged to `sciplot_task_continue` with
+the previously authorized `search_roots` when those locations still apply. No
+need to ask for an original data path, scan additional folders, or recompute
+the data. The witness binds the project, exact figure revision, and the archived
+original. Choose a witness that actually applies to the requested figure; a PDF
+or a dangling old creation receipt isn't another editable target.
+
+A result may carry both an original file SHA-256 and a receipt tree hash. They
+identify different objects and aren't expected to match. The location can be
+offline while the matching archived original is available. Preserve an explicit
+historical selection as read-only; do not switch to the new head or assume
+that different live source bytes have already been accepted. Do not choose
+between genuinely competing editable copies without evidence from the user.
+
+Use the returned next action rather than repeating discovery or reading the
+same exact saved figure again. Apply only the user's requested revision and
+export only the requested figure/artifacts. Source Data are the literal bound
+rows used by the selected figure, with the exact original-file and PDF hashes,
+not an arbitrary choice between source digests or a copy of the whole original.
+
 ## Copy a diagnostic summary
 
 Use `sciplot task continue SOURCE --search-root FOLDER --shareable-diagnostic`
