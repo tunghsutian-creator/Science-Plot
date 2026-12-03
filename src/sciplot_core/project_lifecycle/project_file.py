@@ -30,7 +30,7 @@ from sciplot_core.project_store.portable import exporting_bundle, import_capture
 from sciplot_core.project_store.repository import FileProjectStore
 
 from .project_file_metadata import (
-    _FileVersion, _copy_hash, _fingerprint, _identity, _origin_absent, _path, _preserve_finder_tags, _preserve_permissions,
+    _FileVersion, _ObjectInstance, _copy_hash, _fingerprint, _identity, _object_instance, _origin_absent, _path, _preserve_finder_tags, _preserve_permissions,
     _regular_file, _review_object,
 )
 
@@ -274,7 +274,8 @@ def create_project_file(path: Path, store: FileProjectStore, *, expected_generat
 class ProjectFileSession:
     """A private Store and its opening document baseline, valid until close."""
 
-    def __init__(self, path: Path, store: FileProjectStore, manifest: _Manifest, version: _FileVersion) -> None:
+    def __init__(self, path: Path, store: FileProjectStore, manifest: _Manifest, version: _FileVersion, *,
+                 opened_instance: _ObjectInstance | None = None) -> None:
         self.path = path
         self.store = store
         self.project_id = manifest.project_id
@@ -282,6 +283,7 @@ class ProjectFileSession:
         self._version = version
         self.opened_sha256 = version.sha256
         self._manifest = manifest
+        self._opened_instance = opened_instance
         self._pending: _Candidate | None = None
         self._closed = False
         self._held_move: Callable[[], None] | None = None
@@ -319,7 +321,7 @@ class ProjectFileSession:
             return False
 
     def opened_review_object(self) -> list[int | str] | None:
-        return _review_object(self.path, self._version)
+        return _review_object(self.path, self._version, self._opened_instance)
 
     def bind_held_path(self, requested: Path, origin: str, witness: list[int | str] | None, *,
                        archive_sha256: str, generation: str) -> bool:
@@ -400,7 +402,7 @@ def _open_project_file(
     target = _path(path)
     with TemporaryDirectory(prefix="sciplot-open-", dir=workspace_parent) as temporary:
         root = Path(temporary)
-        def capture(candidate: Path) -> tuple[dict[str, Any], tuple[_Manifest, _FileVersion]]:
+        def capture(candidate: Path) -> tuple[dict[str, Any], tuple[_Manifest, _FileVersion, _ObjectInstance | None]]:
             with _regular_file(target) as stream:
                 version = _fingerprint(stream)
                 descriptor = os.open(candidate, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -409,15 +411,16 @@ def _open_project_file(
                         manifest, header = _read_archive(stream, extract=members)
                 finally:
                     os.close(descriptor)
-                if version.identity != _identity(os.fstat(stream.fileno())):
+                info = os.fstat(stream.fileno())
+                if version.identity != _identity(info):
                     raise ProjectConflict("The .sciplot file changed during extraction.")
-            return header, (manifest, version)
+            return header, (manifest, version, _object_instance(info))
 
-        store, (manifest, version) = import_captured_bundle(
+        store, (manifest, version, opened_instance) = import_captured_bundle(
             root / "project", capture=capture, project_active_members=not observation_only,
             factory=lambda folder, locations: FileProjectStore(folder, locations=locations, observation_only=observation_only),
         )
-        session = ProjectFileSession(target, store, manifest, version)
+        session = ProjectFileSession(target, store, manifest, version, opened_instance=opened_instance)
         try:
             yield session
         finally:

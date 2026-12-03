@@ -179,7 +179,7 @@ def test_only_completed_review_transient_locations_are_removed_from_the_receipt(
 
 def test_reviewed_archive_different_name_needs_verified_file_and_absent_origin(tmp_path):
     from sciplot_core.project_lifecycle.project_file import ProjectFileSession
-    from sciplot_core.project_lifecycle.project_file_metadata import _fingerprint, _regular_file
+    from sciplot_core.project_lifecycle.project_file_metadata import _fingerprint, _object_instance, _regular_file
 
     root = tmp_path.resolve()
     origin = root / "original"
@@ -192,7 +192,9 @@ def test_reviewed_archive_different_name_needs_verified_file_and_absent_origin(t
     def read(path):
         with _regular_file(path) as opened:
             version = _fingerprint(opened)
-        return ProjectFileSession(path, None, SimpleNamespace(project_id="p", generation="g"), version)
+            identity = _object_instance(os.fstat(opened.fileno()))
+        return ProjectFileSession(path, None, SimpleNamespace(project_id="p", generation="g"), version,
+                                  opened_instance=identity)
 
     before = read(original)
     witness = before.opened_review_object()

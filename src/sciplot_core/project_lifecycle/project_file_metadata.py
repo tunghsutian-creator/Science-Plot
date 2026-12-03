@@ -53,9 +53,12 @@ def _review_parent(path: Path) -> Iterator[int]:
         os.close(fd)
 
 
+_ObjectInstance = tuple[int, int, str]
+
+
 # An inode number from a parked review may later be recycled. Use a
 # filesystem-reported creation time or generation, never ctime or mtime.
-def _object_instance(info: os.stat_result) -> tuple[int, int, str] | None:
+def _object_instance(info: os.stat_result) -> _ObjectInstance | None:
     if (birth_ns := getattr(info, "st_birthtime_ns", 0)) > 0:
         proof = f"birth-ns:{birth_ns}"
     elif (birth := getattr(info, "st_birthtime", 0.0)) > 0:
@@ -67,13 +70,15 @@ def _object_instance(info: os.stat_result) -> tuple[int, int, str] | None:
     return (info.st_dev, info.st_ino, proof)
 
 
-def _review_object(path: Path, version: _FileVersion) -> list[int | str] | None:
+def _review_object(path: Path, version: _FileVersion, opened: _ObjectInstance | None) -> list[int | str] | None:
+    if opened is None:
+        return None
     try:
         with _review_parent(path) as parent:
             link = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
             target_instance = _object_instance(link)
             parent_instance = _object_instance(os.fstat(parent))
-            if link.st_nlink == 1 and _identity(link) == version.identity and target_instance and parent_instance:
+            if link.st_nlink == 1 and _identity(link) == version.identity and target_instance == opened and parent_instance:
                 return [*target_instance, *parent_instance]
     except OSError:
         pass
