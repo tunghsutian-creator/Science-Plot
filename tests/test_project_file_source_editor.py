@@ -555,3 +555,19 @@ def test_existing_editor_reviews_exact_old_source_and_daily_approves_same_ticket
     finally:
         window.close()
         QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+
+
+def test_shared_workbook_review_distinguishes_identical_cell_coordinates_on_different_sheets():
+    from sciplot_core.plot_editor_source_review import _correction_detail
+
+    ticket = {"source": {"sha256": "original"}, "replacement_sha256": "corrected",
+              "page_bindings": [{"page_name": "Main", "panel_id": "a",
+                                 "binding": {"plot_id": "p1", "revision": 4}}]}
+    row = {"figure_id": "measurement", "plot_id": "p1", "revision_token": {"revision": 4},
+           "changed_columns": [{"sheet": sheet, "column_index": 2, "changed_cells": 1,
+                                "examples": [{"row_index": 5, "before": 0, "after": value}]}
+                               for sheet, value in (("Runs", 12), ("Aux", -3))]}
+    detail = _correction_detail(ticket, row)
+    assert "工作表 Runs · 物理列 2：改变 1 个值。\n  行 5：0 → 12" in detail
+    assert "工作表 Aux · 物理列 2：改变 1 个值。\n  行 5：0 → -3" in detail
+    assert "Main / a 保留 r4" in detail
