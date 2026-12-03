@@ -1,0 +1,177 @@
+"""Independent synthetic repeat cohorts, exact cells and portable publication custody."""
+
+import csv
+import json
+from pathlib import Path
+from statistics import mean, stdev
+
+import pytest
+
+from sciplot_core.foundation.file_hashing import file_sha256
+from test_reviewed_paper_intake_native import guide_items, measured_fixture, wire
+from test_task_ordinary_categorical_native import _cli
+
+
+def independent_cohort(root, samples, *, visit):
+    """Independent *measured* exports, including intentionally incompatible C."""
+    from openpyxl import Workbook
+    assert visit in ("B", "C")
+    base = root / f"Run {visit} independent originals"
+    base.mkdir(parents=True)
+    points = 19 if samples == 2 else 281
+    proposed = {"root":base,"samples":samples,"points":points,"cohort":visit}
+    compatible_b = visit == "B"
+    delta = 3 if compatible_b else -5
+    xy = base / "Pressure balance after maintenance.csv"
+    with xy.open("w",newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerows([("Time","Mass"),("s","%"),("Pressure step","Pressure step")]
+                         + [(i, None if i==6 else 54-i*.128+delta) for i in range(points)])
+    dsc = base / "Independent cooling block.tsv"
+    with dsc.open("w",newline="") as stream:
+        writer = csv.writer(stream,delimiter="\t")
+        writer.writerows([("Temperature","Heat Flow"),("C","W/g"),("Cooling","Cooling")]
+                         + [(39-i*.25, None if i==10 else -3.25+i*.11+delta*.02) for i in range(points)])
+    ftir = base / "Replacement infrared instrument run.csv"
+    with ftir.open("w",newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow([value for i in reversed(range(samples+1)) for value in ("Wavenumber","Absorbance")])
+        writer.writerow([value for i in reversed(range(samples+1)) for value in ("cm^-1","a.u.")])
+        writer.writerow([f"E{i:02}" for i in reversed(range(samples+1)) for _ in range(2)])
+        for j in range(points):
+            row = []
+            for i in reversed(range(samples+1)):
+                w = 400+j*3000/(points-1)+i*.25
+                y = 63+2*i+14*abs((j/points-.47)*2)-5*(j%(7+i))/(7+i)+delta*.045
+                row += [None,None] if i==0 and j==points//2 + 1 else [w,y]
+            writer.writerow(row)
+    dma = base / ("Calibrated DMA stock B.csv" if compatible_b else "Re-mounted DMA stock C.csv")
+    expected_dma = {}
+    with dma.open("w",newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow([name for i in reversed(range(samples)) for name in (
+            "Temperature (°C)" if i%2==0 else "Temperature (K)",
+            f"DMA {i:02} Storage Modulus ({'GPa' if i%2==0 else 'kPa'})")])
+        for j in range(points):
+            # Reference ends earlier; B/C start at +1/+2 and intentionally
+            # leave the (4) repeated reference key at single occupancy here.
+            t = float(j+(1 if compatible_b else 2))
+            values = []
+            for i in reversed(range(samples)):
+                y_mpa = (delta/100 if j==0 else .43/(j+1)+i/100)
+                value = None if i==0 and j==5 else y_mpa
+                values += [t if i%2==0 else t+273.15,
+                           None if value is None else value*(.001 if i%2==0 else 1000)]
+                expected_dma[i,t] = (j+1,value,2*(samples-1-i))
+            writer.writerow(values)
+    workbook = base / "Independent local workbook.xlsx"
+    book = Workbook()
+    secret = book.active
+    secret.title = "Private first worksheet"
+    secret.append(("OMIT-LATER-PRIVATE-WORKSHEET-86181","=1+1",821981))
+    grid = book.create_sheet(f"Map {visit} ")
+    grid.append(("Z response","Y height","UNSELECTED INTERNAL","X position"))
+    grid.append(("Pa","mm","","mm"))
+    w,h=((4,3) if samples==2 else (41,31))
+    field = {}
+    for y in range(h):
+        for x in range(w):
+            if (x,y)==((0,h-1) if compatible_b else (w-1,0)):
+                continue
+            z = (None if (x,y)==((2,1) if compatible_b else (1,2)) else
+                 0.0 if (x,y)==(0,0) else (y*w+x)*.0625+delta)
+            grid.append((z,y,"OMIT-LATER-COLUMN-96181",x))
+            field[x,y] = (grid.max_row-1,z)
+    bars = book.create_sheet(f"Observed {visit} replicates")
+    bars.append(("Condition","Unused record","Strength (MPa)","Sample"))
+    n=5 if samples==2 else 261
+    expected_group={}
+    for i in reversed(range(samples)):
+        for j,condition in reversed(list(enumerate(("Dry","Wet")))):
+            raw = []
+            for k in range(n):
+                value=None if k==1 else i+j+k*.475-2+delta
+                bars.append((condition,"OMIT-LATER-COLUMN-96181",value,f"{i+1:02}"))
+                raw.append((bars.max_row-1,value))
+            values=[v for _,v in raw if v is not None]
+            expected_group[(f"{i+1:02}",condition)]={"raw":raw,"mean":mean(values),
+                "sd":stdev(values),"n":len(values)}
+    book.active=1
+    secret.sheet_state="veryHidden"
+    book.save(workbook)
+    book.close()
+    categorical={"source_sha256":file_sha256(workbook),"mode":"mean_sample_sd_n","sample_column":3,
+        "condition_column":0,"value_columns":[{"column_index":2}],
+        "category_order":[f"{i+1:02}" for i in range(samples)],"condition_order":["Dry","Wet"],
+        "table_selection":{"sheet":bars.title,"header_rows":[0],"data_start_row":1,"data_end_row":1+samples*2*n}}
+    heatmap={"table_selection":{"sheet":grid.title,"header_rows":[0],"unit_row":1,
+        "data_start_row":2,"data_end_row":2+len(field)},"column_indices":{"x":3,"y":1,"z":0},
+        "grid":{"x_values":list(range(w)),"y_values":list(range(h))}}
+    originals=(xy,dsc,ftir,dma,workbook)
+    return proposed | {"categorical":categorical,"heatmap":heatmap,"originals":originals,
+        "hashes":{str(p):file_sha256(p) for p in originals},"expected_group":expected_group,
+        "expected_dma":expected_dma,"expected_field":field}
+
+
+def measured_later_requests(f):
+    requests = guide_items(f,{})
+    for i, item in enumerate(requests):
+        chosen = item["request"]
+        if item["id"]=="spectrum":
+            # The independent file lists the intentionally unselected block
+            # first; this exact binding is not the original leading subset.
+            chosen.pop("choose_columns")
+            rules=chosen["intent"]
+            rules["selection"]={"blocks":[{"source_id":"source:0","table_id":"table:0","block_id":f"block:{j}"}
+                                          for j in range(1,f["samples"]+1)]}
+    return requests
+
+
+def repeat_request(f, target, reference, current, *, separate=True):
+    from test_reviewed_paper_intake_native import intake_request
+    operation = intake_request(f,target,current)
+    operation["title"] = f"Independent observed cohort {f['cohort']}"
+    operation["items"] = measured_later_requests(f)
+    roles_by_item = {record["figure_id"]:record["revision_token"] for record in reference["figures"]}
+    roles = {}
+    prefix = f["cohort"].lower()
+    for item in operation["items"]:
+        original = item["id"]
+        item["id"] = prefix + "-" + original
+        ids = {"spectrum":[f"E{i:02}" for i in range(f["samples"])],
+               "modulus":[f"DMA {i:02}" for i in range(f["samples"])],
+               "strength":[f"{i+1:02}" for i in range(f["samples"])]}.get(original)
+        known_condition = {"balance":"50 mbar pressure step",
+            "cooling":"Dry nitrogen cooling at 5 K/min",
+            "spectrum":"ATR 32 scans",
+            "modulus":"17 mm gauge dry DMA",
+            "strength":"Room temperature",
+            "field":"Pa at calibrated physical surface"}[original]
+        incompatible = original=="modulus" and f["cohort"]=="C"
+        roles[item["id"]] = {"figure_id":original,"expected_revision":roles_by_item[original],
+             **({"specimens":[{"reference":label,"observed":label} for label in ids]} if ids else {}),
+             "condition":{"reference":known_condition,
+                          "observed":"21 mm gauge dry DMA" if incompatible else known_condition},
+             "comparison":"separate" if incompatible and separate else "match"}
+    scope = operation["archive_review"]
+    scope["reference_protocol"] = {"generation":reference["generation"],"items":roles}
+    for page in scope["pages"]:
+        page["id"] = prefix+"-"+page["id"]
+        page["name"] = f"Run {f['cohort']} {page['name']}"
+        for panel in page["panels"]:
+            panel["item_id"] = prefix+"-"+panel["item_id"]
+    return operation
+
+
+def reference_fixture_native(root,samples):
+    from test_reviewed_paper_intake_native import intake_request, staged_review
+    original = root / "Protocol reference originals"
+    original.mkdir()
+    f = measured_fixture(original,samples)
+    archive = root / "One editable independent experiment.sciplot"
+    stage = root / "Reference scientific protocol"
+    preview,*_ = staged_review(f,intake_request(f,archive),stage)
+    done = _cli("task","group","resume",stage,"--review",
+                wire(root,"reference-approved",{"review_id":preview["review_id"],"action":"approve"}))
+    assert done["status"]=="complete"
+    return f,archive,done["result"]
