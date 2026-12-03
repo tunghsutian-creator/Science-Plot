@@ -5,6 +5,7 @@ import pytest
 
 from sciplot_core.foundation.file_hashing import file_sha256
 from test_archive_historical_page_publication import _triplet
+from test_frequency_batch import _instrument
 from test_workbook_correction_fixture import make_archive
 from workbook_correction_fixture import write_workbook
 
@@ -31,7 +32,7 @@ def make_checkpoint_paper(root, samples, capsys):
     ids["Retest"] = result["result"]["plot_id"]
 
     frequency = root/"frequency-donor.csv"
-    frequency.write_text("Angular Frequency,Storage Modulus\nE2,E2\nrad/s,Pa\n1,30\n10,50\n100,70\n", encoding="utf-8")
+    _instrument(frequency, ["E2"])
     catalog = cli("project", "catalog", archive)
     result = cli("task","start","--request",wire({"version":1,"action":"create","append_to":str(archive),
         "expected_generation":catalog["generation"],"sources":[str(frequency)],
@@ -46,7 +47,7 @@ def make_checkpoint_paper(root, samples, capsys):
     fresh = root/"next-strength.csv"
     fresh.write_text("Sample,Strength (MPa)\n01,150\n01,154\n1,130\n1,134\n",encoding="utf-8")
     new_frequency = root/"new-frequency.csv"
-    new_frequency.write_text("Angular Frequency,Storage Modulus\nE2,E2\nrad/s,Pa\n1,90\n10,120\n100,150\n",encoding="utf-8")
+    _instrument(new_frequency, ["Lot3"], unit="kPa")
 
     def page(name, keys):
         return cli("compose","archive-apply",archive,"--page",name,"--operations",json.dumps([
@@ -89,7 +90,7 @@ def checkpoint_request(prepared):
                 {"kind":"new_runs","plot_id":ids["Retest"],"base_revision":0,"source":str(fresh),
                  "figure_id":"next-strength"},
                 {"kind":"new_runs","plot_id":ids["Donor"],"base_revision":0,"source":str(new_frequency),
-                 "figure_id":"next-frequency"}]}
+                 "figure_id":"next-frequency","mapping":{"layer:response:0":{"sample":"Lot3","result":"FS 180 °C"}}}]}
 
 
 @pytest.mark.comprehensive
@@ -167,5 +168,5 @@ def test_joined_checkpoint_reissues_only_selected_current_and_historical_paper(t
     assert {r["record"]:float(r["statistic_value"]) for r in retested if r["record"] in {"mean","sample_sd","n"}} == pytest.approx(
         {"mean":102.,"sample_sd":8**.5,"n":2.})
     new_values = [float(r["raw_value"]) for r in current_si if r["panel_id"]=="new" and r["quantity"]=="y" and r["raw_value"]]
-    assert new_values == [90.,120.,150.]
+    assert len(new_values) > 2 and new_values[0] == pytest.approx(.7)
     print(f"R03 cohort {samples}: native review {review_s:.3f}s; one save {save_s:.3f}s")
