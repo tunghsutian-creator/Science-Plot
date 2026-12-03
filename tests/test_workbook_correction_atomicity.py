@@ -44,6 +44,7 @@ def test_workbook_correction_refusal_cancel_stale_and_saved_receipt(tmp_path, ca
 
     monkeypatch.setattr(ProjectFileSession, "save", counted)
     for filename, sheet, cell, value, guard in [
+        ("shape", "Runs", "B8", 34, "project_file_shared_source_relayout"),
         ("units", "Runs", "B2", "MPa", "managed_source_reconfirmation_required"),
         ("gap", "DMA", "B6", 100, "project_file_shared_source_relayout"),
         ("sample", "Repeat", "A2", "different", "managed_source_reconfirmation_required"),

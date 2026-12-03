@@ -1,6 +1,7 @@
 from io import BytesIO
 
 from openpyxl import Workbook
+import pytest
 
 from sciplot_core.project_lifecycle.project_file_source_delta import workbook_delta
 
@@ -29,3 +30,11 @@ def test_unplotted_sheet_changes_do_not_rewrite_existing_sheet_coordinates():
     changed = workbook_delta(_book([[1]]), _book([[1]], "Other"))
     assert "Data" not in changed  # coordinator rejects if a plotted input needs it
     assert changed == {"Other": {"A1": (None, 1)}, "Capture": {}}
+
+
+
+def test_bound_worksheet_requires_original_dimensions():
+    with pytest.raises(ValueError, match="Data.*dimensions"):
+        workbook_delta(_book([[1]]), _book([[1], [2]]), bound_sheets={"Data"})
+    with pytest.raises(ValueError, match="Data.*absent"):
+        workbook_delta(_book([[1]]), _book([[1]], "Other"), bound_sheets={"Data"})

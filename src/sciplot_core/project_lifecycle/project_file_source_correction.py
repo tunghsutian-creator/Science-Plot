@@ -106,8 +106,9 @@ def _physical_changes(literal: Path, old: Path, old_sha: str, incoming: Path, ne
 
 
 def _workbook_patches(matched, pages, literal, old, replacement, key):
+    sheets = {region["table_selection"]["sheet"] for _, _, usage in matched for region in usage["regions"]}
     try:
-        delta = workbook_delta(old.read_bytes(), replacement.read_path.read_bytes())
+        delta = workbook_delta(old.read_bytes(), replacement.read_path.read_bytes(), bound_sheets=sheets)
     except ValueError as exc:
         raise EngineError("project_file_shared_source_relayout", str(exc)) from exc
     patches = []

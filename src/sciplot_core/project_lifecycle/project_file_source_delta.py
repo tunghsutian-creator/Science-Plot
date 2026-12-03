@@ -1,4 +1,5 @@
 """Worksheet-level original/replacement changes, keyed by physical Excel cell."""
+from collections.abc import Collection
 from io import BytesIO
 from itertools import zip_longest
 
@@ -6,12 +7,19 @@ from openpyxl import load_workbook
 from openpyxl.utils import get_column_letter
 
 
-def workbook_delta(original: bytes, replacement: bytes) -> dict[str, dict[str, tuple[object, object]]]:
+def workbook_delta(original: bytes, replacement: bytes, *, bound_sheets: Collection[str] = ()
+                   ) -> dict[str, dict[str, tuple[object, object]]]:
     books = []
     try:
         for data in (original, replacement):
             books.append(load_workbook(BytesIO(data), read_only=True, data_only=False))
         before, after = books
+        for name in bound_sheets:
+            if name not in before.sheetnames or name not in after.sheetnames:
+                raise ValueError(f"The bound worksheet {name!r} is absent; rebind explicitly.")
+            shapes = [(book[name].max_row, book[name].max_column) for book in (before, after)]
+            if shapes[0] != shapes[1]:
+                raise ValueError(f"The bound worksheet {name!r} changed its physical dimensions; rebind explicitly.")
         result = {}
         # Existing exact bindings determine whether a missing tab is a blocker.
         # A newly captured, unplotted tab is allowed, but nothing exposes its values.

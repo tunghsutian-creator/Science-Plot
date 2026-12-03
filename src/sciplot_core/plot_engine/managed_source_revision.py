@@ -1,6 +1,7 @@
 """Explicit whole-file source reconfirmation through the existing SHA edit."""
 
 from copy import deepcopy
+from itertools import pairwise
 from pathlib import Path
 from typing import Any, NoReturn
 
@@ -361,7 +362,7 @@ def validate_reconfirmed_contexts(document: dict[str, Any], previous: dict[str, 
 
             steps = unit_path(coordinate)
             if (steps[0]["from_unit"] != coordinate["source_unit"] or steps[-1]["to_unit"] != coordinate["unit"]
-                    or any(a["to_unit"] != b["from_unit"] for a, b in zip(steps, steps[1:]))):
+                    or any(a["to_unit"] != b["from_unit"] for a, b in pairwise(steps))):
                 _reject(target, "Reconfirmed context must retain its declared registered unit path.")
             for step in steps:
                 if step != resolve_unit_relation(step["from_unit"], step["to_unit"],
