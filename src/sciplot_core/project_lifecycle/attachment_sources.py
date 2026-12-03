@@ -73,8 +73,26 @@ def prepared_sources(store: FileProjectStore, sources: Iterable[dict[str, Any]],
         if isinstance(source.get("source_id"), str):
             aliases.add(source["source_id"])
     result = []
+    resolver = selected_source_resolver()
     for (literal, version), aliases in sorted(collected.items()):
-        matched = registered_source_version(snapshot, literal, version)
+        # Retained transferred graphs continue to use the donor alias. The
+        # attachment binding proves it without publishing a second raw alias.
+        mapped = {resolver.source_identity(literal, version, alias) for alias in aliases
+                  if isinstance(resolver, ProjectSourceResolver)}
+        scoped = mapped - aliases
+        if len(scoped) > 1:
+            raise EngineError("semantic_attachment_source_ambiguous", "The figure's original has competing scoped custody.")
+        qualified = next(iter(scoped), None)
+        if qualified is not None:
+            entry = snapshot["sources"].get(qualified, {}).get(version)
+            if entry is None or entry.get("locator") != literal:
+                raise EngineError("semantic_attachment_source_unavailable", "The figure's exact original custody is unavailable.")
+            if (literal, version) not in force:
+                continue
+            matched = (qualified, entry)
+            aliases = set(entry.get("aliases", ()))
+        else:
+            matched = registered_source_version(snapshot, literal, version)
         if matched is not None:
             identity, entry = matched
             known = set(entry.get("aliases", ())) | {identity}
@@ -89,7 +107,6 @@ def prepared_sources(store: FileProjectStore, sources: Iterable[dict[str, Any]],
             if len(identities) > 1:
                 raise EngineError("semantic_attachment_source_ambiguous", "The original source locator has competing stable identities.")
             identity = next(iter(identities)) if identities else digest([snapshot["project_id"], "source", literal])[:32]
-            resolver = selected_source_resolver()
             admitted = [item["captured"] for item in resolver.pending if item["path"] == literal
                         and item["sha256"] == version and item.get("captured") is not None] if isinstance(resolver, AttachmentSourceResolver) else []
             if admitted:

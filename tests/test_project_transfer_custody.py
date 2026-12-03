@@ -2,6 +2,8 @@ from hashlib import sha256
 
 import pytest
 
+from sciplot_core.foundation.source_locations import source_location_scope
+from sciplot_core.project_lifecycle.attachment_sources import prepared_sources
 from sciplot_core.project_commands import PreparedMutation, PreparedSource, ProjectCommand, ProjectCommands
 from sciplot_core.project_store.errors import ProjectConflict
 from sciplot_core.project_store.repository import FileProjectStore
@@ -33,10 +35,11 @@ def test_identical_originals_and_raw_alias_keep_distinct_receiver_custody(tmp_pa
     assert set(resolver.snapshot["sources"]) == set(ids)
     for identity in ids:
         binding = dict(locator=literal, sha256=version, source_id=identity, original_aliases=["source:0"])
-        with attachment_originals(store.root, [binding]):
+        with attachment_originals(store.root, [binding]), source_location_scope(resolver):
             original = resolver.resolve_path(literal, expected_sha256=version, source_id="source:0")
             assert original.read_bytes() == data and identity in original.parts
             assert resolver.source_identity(literal, version, "source:wrong") == "source:wrong"
+            assert prepared_sources(store, [{"path": literal, "sha256": version, "source_id": "source:0"}]) == ()
     # Neither a coincident locator nor identical bytes authorize an anonymous selection.
     with pytest.raises(ProjectConflict):
         resolver.resolve_path(literal, expected_sha256=version, source_id="source:0")
