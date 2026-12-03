@@ -92,7 +92,7 @@ def make_archive(root, samples, capsys):
                              ("IR","ftir_spectrum",({"quantity":"wavenumber","direction":"descending"},
                               {"quantity":"transmittance"}))):
         catalog = cli("project", "sources", archive)
-        path.write_text(json.dumps({**selection,"sheet":key,"rule_id":rule}))
+        path.write_text(json.dumps({**selection,"sheet":key,**({"rule_id":rule} if key=="DMA" else {})}))
         blocks = cli("project","sources",archive,"--query",path)["blocks"]
         assert len(blocks) == samples, blocks
         selected = [{ "block_id":b["block_id"], "table_id":b["candidate_id"]} |
