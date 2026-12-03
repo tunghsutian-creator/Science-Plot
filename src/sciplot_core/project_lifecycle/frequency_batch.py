@@ -150,7 +150,8 @@ def _validate_preview(
 
 @with_table_reads
 def run_frequency_batch(path: Path, request: dict[str, Any], *,
-                        attached: tuple[Any, Any, Any] | None = None) -> dict[str, Any] | PreparedBatch:
+                        attached: tuple[Any, Any, Any] | None = None,
+                        sealed_path: Path | None = None) -> dict[str, Any] | PreparedBatch:
     from .batch_publish import affected_pages, publish_batch
 
     separate = request.get("operation") == "new_batch"
@@ -180,7 +181,7 @@ def run_frequency_batch(path: Path, request: dict[str, Any], *,
             "Use explicit curve layers for a correction or a complete sample/result mapping and new output for a new batch."
         )
     source = Path(request["source"])
-    if not source.is_absolute() or not source.is_file():
+    if not source.is_absolute() or not (sealed_path or source).is_file():
         reject_mapping("Choose an existing absolute original instrument table path.")
     source = source.resolve()
     if separate and attached is None:
@@ -236,14 +237,14 @@ def run_frequency_batch(path: Path, request: dict[str, Any], *,
         incoming = build_managed_request(
             {
                 "request": {"intent": intent, "project_file": str(path)},
-                "semantic_plan": prepare_plan([source], intent),
+                "semantic_plan": prepare_plan([source], intent, read_path=sealed_path),
                 "intent_revision": 1,
                 "task_dir": str(path),
             }
         )
         incoming_data = incoming["data_binding"]
         new_curves = frequency_curves(incoming_data)
-        new_sha = file_sha256(source)
+        new_sha = file_sha256(sealed_path or source)
         if any(s["sha256"] != new_sha for s in incoming_data["data_sources"]):
             reject_mapping("The incoming table changed while its intervals were read. Plan again.")
         matched, change = compare_intervals(desired, old_curves, new_curves, incoming_data, datasets)

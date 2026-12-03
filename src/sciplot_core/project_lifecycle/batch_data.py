@@ -1,4 +1,5 @@
 """Dispatch by the actual saved analysis, not by a user-invented rule name."""
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 from .errors import EngineError
@@ -20,7 +21,8 @@ def run_batch_data(path: Path, request: dict[str, Any]) -> dict[str, Any]:
 
 
 def prepare_batch_data(path: Path, request: dict[str, Any], *, session: Any, owner: Any,
-                       document: dict[str, Any]):
+                       document: dict[str, Any], sealed_path: Path | None = None,
+                       sealed_sha256: str | None = None):
     """Return scientific data for an in-project review without saving any member."""
     from .batch_publish import PreparedBatch
     from sciplot_core.source_tables.read_session import table_read_session
@@ -29,14 +31,24 @@ def prepare_batch_data(path: Path, request: dict[str, Any], *, session: Any, own
             or request.get("plot_id") != document.get("plot_id")):
         raise EngineError("invalid_batch_request", "Review the exact saved recipe without an output path.")
     rule = document["scientific"]["provenance"]["managed"]["rule_id"]
-    with table_read_session():
+    if (sealed_path is None) != (sealed_sha256 is None):
+        raise ValueError("A sealed prospective original requires both its read path and digest.")
+    with table_read_session(), owner.backend_scope(session.opened_generation):
+        sealed = (owner._source.get().declaration_scope([{
+            "path": request["source"], "actual": str(sealed_path), "sha256": sealed_sha256, "captured": None,
+        }]) if sealed_path is not None else nullcontext())
+        with sealed:
+            return _prepare_for_rule(path, request, (session, owner, document), rule, sealed_path, PreparedBatch)
+
+
+def _prepare_for_rule(path, request, attached, rule, sealed_path, prepared_type):
         if rule == "categorical_replicates":
             from .mechanical_batch import run_mechanical_batch
-            prepared = run_mechanical_batch(path, request, attached=(session, owner, document))
+            prepared = run_mechanical_batch(path, request, attached=attached, sealed_path=sealed_path)
         elif rule == "rheology_frequency_sweep":
             from .frequency_batch import run_frequency_batch
-            prepared = run_frequency_batch(path, request, attached=(session, owner, document))
+            prepared = run_frequency_batch(path, request, attached=attached, sealed_path=sealed_path)
         else:
             raise EngineError("batch_analysis_unsupported", "Choose a saved replicate or measured-frequency recipe.")
-    assert isinstance(prepared, PreparedBatch)
-    return prepared
+        assert isinstance(prepared, prepared_type)
+        return prepared

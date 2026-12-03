@@ -8,6 +8,7 @@ from typing import Any
 from sciplot_core.data_mapping.original_tables import source_table_snapshot
 from sciplot_core.foundation.canonical_paths import canonical_path
 from sciplot_core.foundation.file_hashing import file_sha256
+from sciplot_core.foundation.source_locations import resolve_source_path
 from sciplot_core.foundation.json_hashing import canonical_json_sha256 as digest
 from sciplot_core.mapping_contract.table_metadata import metadata_confirmations_schema
 from sciplot_core.mapping_contract.table_selection import table_selection_schema
@@ -44,7 +45,7 @@ def _request(wire: dict[str, Any], *, joined: bool = False) -> None:
 def _rebind(old: dict[str, Any], new_path: Path, fields: list[dict[str, Any]], wire: dict[str, Any], old_row_count: int) -> tuple[dict[str, Any],dict[str,int]]:
     before=old["categorical"]
     binding=deepcopy(before)
-    sha=file_sha256(new_path)
+    sha=file_sha256(resolve_source_path(new_path))
     selection=deepcopy(wire.get("table_selection",binding["table_selection"]))
     if "table_selection" not in wire and selection["data_end_row"]==old_row_count:
         catalog=source_table_snapshot(new_path,sheets=[selection["sheet"]],expected_sha256=sha)
@@ -80,7 +81,8 @@ def _rebind(old: dict[str, Any], new_path: Path, fields: list[dict[str, Any]], w
 
 
 def run_mechanical_batch(path: Path, wire: dict[str, Any], *,
-                         attached: tuple[Any, Any, Any] | None = None) -> dict[str, Any] | PreparedBatch:
+                         attached: tuple[Any, Any, Any] | None = None,
+                         sealed_path: Path | None = None) -> dict[str, Any] | PreparedBatch:
     _request(wire, joined=attached is not None)
     source=canonical_path(Path(wire["source"]))
     with (nullcontext(attached) if attached is not None else project_file_figure(
