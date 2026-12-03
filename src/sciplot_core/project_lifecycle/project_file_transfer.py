@@ -294,6 +294,8 @@ def _view(stage, record):
 
 
 def _receipt(session, request, review_id):
+    from .legacy_transfer_coordinates import verify_received_coordinates
+
     with session.store._validation_window():
         saved = session.store.observe_command(_key(request))
         if saved is None:
@@ -310,7 +312,10 @@ def _receipt(session, request, review_id):
         for row in result["figures"]:
             token = RevisionToken.from_payload(row["revision_token"])
             owner, head = saved_project_file_figure(session, token.plot_id, exact_plot_id=True, logical=session.store.observation_only)
-            observe_project_file_revision(session, owner, head, expected_project_id=session.project_id, expected_revision=token)
+            selected = observe_project_file_revision(session, owner, head, expected_project_id=session.project_id,
+                                                     expected_revision=token)
+            if "saved_native_coordinates" in row:
+                verify_received_coordinates(session, owner, selected, row["saved_native_coordinates"], generation)
         for row in result["pages"]:
             token = row["page_token"]
             name = page_member(token["page_id"])

@@ -134,3 +134,29 @@ def adopt_saved_coordinates(attachment, saved: SavedNativeCoordinates, snapshot,
                 if entry["sha256"] == coordinates["sha256"] and coordinates["source_alias"] in entry["original_aliases"]]
     attachment.entry["legacy_coordinate_authority"] = saved.authority
     return {**saved.disclosure, "derived_coordinates": {**coordinates, "receiver_source_id": binding["source_id"]}}
+
+
+def verify_received_coordinates(session, owner, envelope, retained, generation):
+    """A completed receipt still names retained local versions, not its old donor."""
+    native, coordinates = retained["original_vsz"], retained["derived_coordinates"]
+    proof = owner.attachment.entry.get("legacy_coordinate_authority")
+    if proof != {"kind": "embedded_saved_vsz", "source_alias": coordinates["source_alias"],
+                 "coordinate_sha256": coordinates["sha256"], "original_vsz_sha256": native["sha256"],
+                 "embedded_member": native["embedded_member"]}:
+        raise _bad()
+    source, = envelope["document"]["scientific"]["data_sources"]
+    binding = {"locator": source["path"], "sha256": coordinates["sha256"],
+               "original_aliases": [coordinates["source_alias"]], "source_id": coordinates["receiver_source_id"]}
+    if (binding not in owner.attachment.entry.get("original_source_bindings", [])
+            or source["source_id"] != coordinates["source_alias"] or source["sha256"] != coordinates["sha256"]
+            or source["table_selection"] != coordinates["table_selection"]):
+        raise _bad()
+    with session.store._checked_locked() as (io, current, checked):
+        selected = state.reachable(io, current, generation, checked=checked)
+        logical = native["embedded_member"]
+        if any(head["files"].get(logical, {}).get("sha256") != native["sha256"] for head in (current, selected)):
+            raise _bad()
+        _, table = locators.admitted_source_view(current, selected, coordinates["receiver_source_id"], coordinates["sha256"])
+        if (sha256(io.get(table)).hexdigest() != coordinates["sha256"]
+                or sha256(io.get(selected["files"][logical])).hexdigest() != native["sha256"]):
+            raise _bad()
