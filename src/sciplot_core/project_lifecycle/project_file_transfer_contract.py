@@ -1,0 +1,92 @@
+"""Closed request for an in-place, explicitly selected archive transfer."""
+from pathlib import Path
+import re
+
+from sciplot_core.foundation.json_hashing import canonical_json_sha256
+from sciplot_core.panel_assembly.schema import PAGE_ID, PAGE_NAME
+
+from .contracts import RevisionToken
+from .errors import EngineError
+
+
+def _fields(value, keys):
+    if not isinstance(value, dict) or set(value) != set(keys.split()):
+        raise ValueError("Unexpected or missing transfer fields.")
+
+
+def _matches(value, pattern):
+    if not isinstance(value, str) or not re.fullmatch(pattern, value):
+        raise ValueError("Invalid transfer identity.")
+
+
+def archive_path(value):
+    if not isinstance(value, str) or not Path(value).is_absolute() or Path(value).suffix != ".sciplot":
+        raise ValueError("Select an explicit absolute .sciplot path.")
+    return Path(value)
+
+
+def parse_request(request):
+    try:
+        _fields(request, "version recipient expected_project_id expected_generation transfer_key include_whole_originals donors")
+        if type(request["version"]) is not int or request["version"] != 1:
+            raise ValueError("Expected transfer request version 1.")
+        if request["include_whole_originals"] is not True:
+            raise ValueError("An editable transfer needs explicit permission to copy whole selected originals and cropped assets.")
+        archive_path(request["recipient"])
+        _matches(request["expected_project_id"], r"[a-f0-9]{32}")
+        _matches(request["expected_generation"], r"[A-Za-z0-9_.:-]{1,128}")
+        _matches(request["transfer_key"], r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
+        donors = request["donors"]
+        if not isinstance(donors, list) or not 2 <= len(donors) <= 8:
+            raise ValueError("Select two to eight donor projects for this joined transfer.")
+        identities = {request["expected_project_id"]}
+        labels = set()
+        for donor in donors:
+            _fields(donor, "project_file expected_project_id items")
+            archive_path(donor["project_file"])
+            identity = donor["expected_project_id"]
+            _matches(identity, r"[a-f0-9]{32}")
+            if identity in identities:
+                raise ValueError("Recipient and donors must have independent project identities.")
+            identities.add(identity)
+            items = donor["items"]
+            if not isinstance(items, list) or not 1 <= len(items) <= 16:
+                raise ValueError("Select between one and sixteen views from each donor.")
+            for item in items:
+                if not isinstance(item, dict) or item.get("policy") not in ("current", "exact"):
+                    raise ValueError("Select current or exact saved donor evidence.")
+                if item.get("kind") == "page":
+                    _fields(item, "kind policy expected_page destination_page_id destination_name")
+                    label = item["destination_page_id"]
+                    _matches(label, PAGE_ID["pattern"])
+                    if label == "default":
+                        raise ValueError("Assign imported pages an explicit named recipient identity.")
+                    name = item["destination_name"]
+                    _matches(name, PAGE_NAME["pattern"])
+                    if not name.strip() or len(name) > PAGE_NAME["maxLength"]:
+                        raise ValueError("Give the recipient page a nonempty name.")
+                    token = item["expected_page"]
+                    _fields(token, "project_id generation page_id revision member_sha256")
+                    if token["project_id"] != identity or type(token["revision"]) is not int or token["revision"] < 0:
+                        raise ValueError("The page token does not identify this donor.")
+                    _matches(token["generation"], r"[A-Za-z0-9_.:-]{1,128}")
+                    _matches(token["page_id"], PAGE_ID["pattern"])
+                    _matches(token["member_sha256"], r"[a-f0-9]{64}")
+                elif item.get("kind") == "figure":
+                    _fields(item, "kind policy plot_id expected_revision label")
+                    label = item["label"]
+                    _matches(label, r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}")
+                    if RevisionToken.from_payload(item["expected_revision"]).plot_id != item["plot_id"]:
+                        raise ValueError("The figure token does not identify the selected figure.")
+                else:
+                    raise ValueError("Select an existing plot or page.")
+                if label.casefold() in labels:
+                    raise ValueError("Imported views need distinct labels.")
+                labels.add(label.casefold())
+        return request
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        raise EngineError("project_file_transfer_invalid", str(exc)) from exc
+
+
+def request_digest(request):
+    return canonical_json_sha256(request, allow_nan=False)
