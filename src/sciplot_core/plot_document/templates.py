@@ -70,6 +70,9 @@ def validate_binding(binding: Any) -> dict[str, Any]:
         fail("document_binding_duplicate", "Source IDs and bound series IDs must be unique.", "/slots", "unique_ids")
     from .replicates import categorical_outputs
 
+    from .measured_comparison import output_ids
+
+    outputs.extend(output_ids(binding))
     outputs.extend(categorical_outputs(binding))
     prepared = validate_prepared_tts_reference(binding)
     if prepared is not None:

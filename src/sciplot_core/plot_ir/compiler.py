@@ -35,7 +35,11 @@ def compile_document(document: Any, datasets: dict[str, dict[str, Any]] | None =
     prepared = prepared_tts_reference(science["provenance"].get("binding", {}))
     from sciplot_core.plot_document.stress_relaxation import RULE as RELAXATION
 
-    if RELAXATION in science["provenance"].get("binding", {}):
+    from sciplot_core.plot_document.measured_comparison import RULE as COMPARISON
+
+    if COMPARISON in science["provenance"].get("binding", {}):
+        expected_ids = {mapping["x"]["source_id"] for mapping in science["mappings"].values()}
+    elif RELAXATION in science["provenance"].get("binding", {}):
         expected_ids = {mapping["x"]["source_id"] for mapping in science["mappings"].values()}
     elif prepared is None:
         expected_ids = {source["source_id"] for source in science["data_sources"]}

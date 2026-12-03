@@ -31,6 +31,11 @@ def validate_managed(document: Any) -> dict[str, Any]:
     from sciplot_core.plot_document.stress_relaxation import RULE as RELAXATION
 
     rule = marker.get("rule_id")
+    from sciplot_core.plot_document.measured_comparison import RULE as COMPARISON
+
+    comparison = {COMPARISON: binding_provenance[COMPARISON]} if COMPARISON in binding_provenance else {}
+    if bool(comparison) != (rule == COMPARISON) and rule is not None:
+        fail("invalid_measured_comparison", "Comparison authority must match its measured rule.", "/scientific/provenance", "comparison_rule")
     relaxation = {RELAXATION: binding_provenance[RELAXATION]} if RELAXATION in binding_provenance else {}
     if ((rule == RELAXATION and not relaxation)
             or relaxation and (rule not in (None, RELAXATION) or categorical or prepared is not None)):
@@ -43,7 +48,7 @@ def validate_managed(document: Any) -> dict[str, Any]:
              "/scientific/provenance/managed", "prepared_rule")
     validate_binding({"kind": "sciplot_binding", "schema_version": 1, "template_id": marker["template_id"],
         "data_sources": scientific["data_sources"], "slots": scientific["mappings"], "transforms": scientific["transforms"],
-        "guards": scientific["guards"], "provenance": {**categorical, **relaxation, **({"prepared_tts": prepared} if prepared is not None else {})}})
+        "guards": scientific["guards"], "provenance": {**comparison, **categorical, **relaxation, **({"prepared_tts": prepared} if prepared is not None else {})}})
     sorted_nodes = ordered_nodes(scientific["transforms"], [source["source_id"] for source in scientific["data_sources"]])
     if scientific["guards"]:
         fail("managed_guard_unsupported", "Custom scientific guards require an implemented executor.", "/scientific/guards", "supported_guards")
@@ -55,7 +60,7 @@ def validate_managed(document: Any) -> dict[str, Any]:
             fail("managed_unused_transform", "Managed documents cannot retain unreferenced scientific transforms.", "/scientific/transforms", "used_dependency")
         needed.update(node["inputs"])
     unused = [source["source_id"] for source in scientific["data_sources"] if source["source_id"] not in needed]
-    if prepared is None and not categorical and not relaxation and unused:
+    if prepared is None and not categorical and not relaxation and not comparison and unused:
         fail("managed_unused_source", "Only sources used by the plot's dependency graph may be bound.", "/scientific/data_sources", "used_dependency", unused=unused)
     if prepared is None and not relaxation and any("table_selection" not in source for source in scientific["data_sources"]):
         fail("managed_table_selection_required", "Managed sources require explicit original table regions.", "/scientific/data_sources", "explicit_region")

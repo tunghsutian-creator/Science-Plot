@@ -16,7 +16,19 @@ def dependency_graph(document: dict[str, Any], datasets: dict[str, dict[str, Any
     owners = {source["source_id"]: "source:" + source["source_id"] for source in sources}
     prepared = prepared_tts_reference(document["scientific"]["provenance"].get("binding", {}))
     provenance = document["scientific"]["provenance"].get("binding", {})
-    if RULE in provenance or VALUES_RULE in provenance:
+    from sciplot_core.plot_document.measured_comparison import RULE as COMPARISON
+
+    if COMPARISON in provenance:
+        nodes = [{"id": owners[s["source_id"]], "kind": "source", "dependencies": [],
+                  "parameters": {"table_selection": s["table_selection"]}, "version": "original-bytes-1",
+                  "content_hash": s["sha256"]} for s in sources]
+        for name, dataset in datasets.items():
+            dependencies = [owners[s["source_id"]] for s in dataset["provenance"]["sources"]]
+            owners[name] = "comparison:" + name
+            nodes.append({"id": owners[name], "kind": "transform", "dependencies": dependencies,
+                          "parameters": {"operation": provenance[COMPARISON]["kind"]},
+                          "version": "paired-measurements-1", "content_hash": dataset_hash(dataset)})
+    elif RULE in provenance or VALUES_RULE in provenance:
         measured = VALUES_RULE in provenance
         source, = sources
         raw = owners[source["source_id"]]
