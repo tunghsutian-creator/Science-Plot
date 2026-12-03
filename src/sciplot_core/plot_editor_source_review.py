@@ -200,6 +200,10 @@ def _correction_detail(ticket: dict[str, Any], row: dict[str, Any]) -> str:
                 lines.extend(f"旧原件 SHA-256：{sha}" for sha in source["prior_sha256s"])
                 lines.append(f"候选原件：{source['replacement_path']}")
                 lines.append(f"候选原件 SHA-256：{source['replacement_sha256']}")
+                if source.get("unplotted_changed_cells"):
+                    lines.append(f"原件另有 {source['unplotted_changed_cells']} 个未用于本次出图的变化单元格。")
+                if source.get("retained_uses"):
+                    lines.append(f"{len(source['retained_uses'])} 个未受影响的原件引用保持原版。")
         impact = row.get("impact") or {}
         for key, caption in (("changed_groups", "范围内的样品/条件与测量统计"),
                              ("role_columns", "物理列与测量角色"), ("curves", "测量曲线变更"),
@@ -219,5 +223,6 @@ def _correction_detail(ticket: dict[str, Any], row: dict[str, Any]) -> str:
         lines.extend(f"  行 {item['row_index']}：{item['before']} → {item['after']}" for item in col["examples"])
     for page in ticket["page_bindings"]:
         if page["binding"]["plot_id"] == row["plot_id"]:
-            lines.append(f"版面 {page['page_name']} / {page['panel_id']} 保留 r{page['binding']['revision']}，不会自动更新。")
+            pin = "（已绑定历史修订）" if page.get("status") == "historical" else ""
+            lines.append(f"版面 {page['page_name']} / {page['panel_id']} 保留 r{page['binding']['revision']}{pin}，不会自动更新。")
     return "\n".join(lines)
