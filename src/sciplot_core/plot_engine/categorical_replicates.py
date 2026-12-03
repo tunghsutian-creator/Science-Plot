@@ -58,3 +58,40 @@ def resolve_document_replicates(science: dict[str, Any]) -> tuple[dict[str, Any]
         fail("replicate_mapping_mismatch","Each selected original group needs exactly one layer.",
              "/scientific/mappings","original_replicate_group")
     return result
+
+
+def revise_replicate_binding(binding: dict[str, Any], source: dict[str, Any],
+                             document: dict[str, Any], *, root: Path | None) -> None:
+    """Keep the same sample and condition role while changing its physical workbook version."""
+    from sciplot_core.mapping_contract.source_identity import source_view_id
+    from sciplot_core.project_lifecycle.errors import EngineError
+    from .content_store import resolve_provenance_value
+
+    binding["source_sha256"] = source["sha256"]
+    for fact in binding.get("metadata_confirmations", []):
+        fact["source_sha256"] = source["sha256"]
+    if binding.get("source_identity_version") != 1:
+        return
+    previous = binding["source_namespace"]
+    current = str(Path(source["path"]).resolve())
+    binding["source_namespace"] = current
+    if previous == current or not binding.get("series_styles"):
+        return
+    evidence = document["scientific"]["provenance"]["replicate_evidence"]
+    if evidence.get("kind") == "sciplot_content_reference":
+        if root is None:
+            raise EngineError("managed_source_context_unavailable", "Open the archived replicate observations.")
+        evidence = resolve_provenance_value(root, document, "replicate_evidence")
+    condition = binding.get("condition_column")
+    columns = [binding["sample_column"], *([condition] if condition is not None else []),
+               binding["value_columns"][0]["column_index"]]
+    names = {}
+    for group in evidence["groups"]:
+        selector = {"sample": group["sample"], "condition": group["condition"] if condition is not None else None}
+        old, new = (source_view_id(namespace, binding["table_selection"], columns, selector=selector)
+                    for namespace in (previous, current))
+        names[old] = new
+    for style in binding["series_styles"]:
+        if style["series_id"] not in names:
+            raise EngineError("managed_source_reconfirmation_required", "The retained condition style has no original group.")
+        style["series_id"] = names[style["series_id"]]

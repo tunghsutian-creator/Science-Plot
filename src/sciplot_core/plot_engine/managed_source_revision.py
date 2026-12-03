@@ -218,6 +218,13 @@ def prepare_source_revision(document: dict[str, Any], target: str, value: Any, *
         metadata = after["bindings"][source["source_id"]]["metadata_confirmations"]
         if metadata != source.get("metadata_confirmations", []):
             source["metadata_confirmations"] = deepcopy(metadata)
+    if "categorical_replicates" in binding:
+        from .categorical_replicates import revise_replicate_binding
+
+        binding = deepcopy(binding)
+        revise_replicate_binding(binding["categorical_replicates"]["categorical"],
+                                 sources[0], document, root=root)
+        document["scientific"]["provenance"]["binding"] = binding
     if after["unit_context_bindings"] != before["unit_context_bindings"]:
         binding = deepcopy(binding)
         semantic = binding.setdefault("semantic_task", {})
