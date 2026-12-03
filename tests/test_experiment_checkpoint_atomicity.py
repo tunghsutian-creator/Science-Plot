@@ -63,6 +63,15 @@ def test_checkpoint_host_evidence_collision_partial_failure_and_lost_ack(tmp_pat
 
     last_preview = Path(review["images"][-1]["preview"]["path"])
     old_image = last_preview.read_bytes()
+    cli("compose", "archive-apply", archive, "--page", "competing", "--operations", json.dumps([
+        {"op": "create_page", "name": "Competing save", "rows": 1, "columns": 1, "width_mm": 80, "height_mm": 70},
+    ]))
+    competing = archive.read_bytes()
+    assert competing != original
+    assert correct(approval, code=1)["reason_code"] == "project_file_generation_conflict"
+    assert archive.read_bytes() == competing
+    # Restore only this synthetic baseline to exercise the other independent faults against the same ticket.
+    archive.write_bytes(original)
     last_preview.unlink()
     failed = correct(approval, code=1)
     assert failed["reason_code"].startswith("project_file_correction")
