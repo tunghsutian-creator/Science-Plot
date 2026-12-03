@@ -171,11 +171,12 @@ def _portfolio_selection(session, request, root, *, native_evidence=False):
     observed_reader = PageFigureReader(session,authenticate_native=False) if native_evidence else reader
     result = []
     for index, item in enumerate(request["items"], 1):
+        selected_reader = observed_reader if "reuse_from" in item else reader
         common = {**item, "order": index, "stem": paper_stem(index, item)}
         if item["kind"] in {"page", "panel"}:
             if item["kind"] == "panel":
                 proof = hold_selected_panel(session, item["expected_page"], panel_id=item["panel_id"],
-                                            policy=item["policy"], reader=reader)
+                                            policy=item["policy"], reader=selected_reader)
                 page, declared = proof.page, (proof.panel,)
                 if not page.selected and "source_data" in item["formats"]:
                     raise TaskControlError("paper_panel_source_data_not_available",
@@ -183,7 +184,7 @@ def _portfolio_selection(session, request, root, *, native_evidence=False):
                 inputs = {"panel_occurrence": selected_panel_inputs(proof)}
             else:
                 page = proof = hold_selected_page(session,item["expected_page"],policy=item["policy"],
-                                                  reader=observed_reader if "reuse_from" in item else reader)
+                                                  reader=selected_reader)
                 declared = page.document["panels"]
                 inputs = {"selected_page_inputs": selected_page_inputs(page,item["expected_page"])}
             panels = [{"panel_id": panel_id, "revision_token": RevisionToken.of(witness.envelope["document"]).to_payload(),
@@ -214,10 +215,10 @@ def _portfolio_selection(session, request, root, *, native_evidence=False):
 
 
 def _stage_portfolio(stage, selected, out, session, adoptions):
-    from sciplot_core.task_paper_prior_issue import copy_prior_page
+    from sciplot_core.task_paper_prior_issue import copy_prior_item
 
     # Prove and stage all adopted bytes before dispatching a native request.
-    adopted = {item["order"]:copy_prior_page(adoptions[item["order"]],item,stage,out)
+    adopted = {item["order"]:copy_prior_item(adoptions[item["order"]],item,stage,out)
                for _,_,item in selected if item["order"] in adoptions}
     fresh = [row for row in selected if row[2]["order"] not in adoptions]
     if fresh:
@@ -350,12 +351,12 @@ def _review_portfolio(root, state, checkpoint):
     out, archive = Path(request["out"]), Path(request["project_file"])
     if state["status"] in {"needs_review", "cancelled", "complete"} or out.exists() or out.is_symlink():
         return inspect_portfolio(root, state)
-    from sciplot_core.task_paper_prior_issue import select_prior_pages
+    from sciplot_core.task_paper_prior_issue import select_prior_items
 
     with project_file_read_session(archive) as session:
         with session.store._validation_window():
             selected,correction = _portfolio_selection(session,request,root,native_evidence=True)
-        adoptions = select_prior_pages(request,selected,root)
+        adoptions = select_prior_items(request,selected,root)
         out.parent.mkdir(parents=True, exist_ok=True)
         working = Path(mkdtemp(prefix=".sciplot-paper-review-", dir=out.parent))
         candidate = working / "delivery"
