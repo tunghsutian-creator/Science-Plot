@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 import json
 from pathlib import Path
 from typing import Any
@@ -38,14 +39,23 @@ def archive_review_schema() -> dict[str, Any]:
 
 
 def reviewed_child_request(task: dict[str, Any], archive: dict[str, Any]) -> dict[str, Any]:
-    if task.get("action") != "create" or {"append_to","project_file","out","expected_generation","task_dir"} & task.keys():
+    if task.get("action") != "create" or {"append_to","project_file","out","expected_generation","expected_project_id","task_dir"} & task.keys():
         raise TaskControlError("group_archive_child_scope",
                                "Choose scientific creation items without a separate archive, output, or child task.")
+    stack = task.get("curve_display")=="stacked_offset" and task.get("intent",{}).get("rule_id")=="ftir_spectrum"
+    stack_choice = stack and task.get("choose_columns") is True
+    dma = task.get("intent",{}).get("rule_id")=="dma_temperature_sweep"
     if "expected_project_id" in archive:
         target = {"append_to":archive["project_file"],"expected_generation":archive["expected_generation"]}
+        if stack or dma:
+            target["expected_project_id"] = archive["expected_project_id"]
     else:
         target = {"project_file":archive["project_file"]}
-    return validate_task_request({**task, **target})
+    complete = {**task, **target}
+    if stack_choice:
+        complete.pop("choose_columns")
+        return {**validate_task_request(complete),"choose_columns":True}
+    return validate_task_request(complete)
 
 
 def group_request_schema() -> dict[str, Any]:
@@ -64,19 +74,31 @@ def group_request_schema() -> dict[str, Any]:
         "A multi-figure project requires figure_id. Every changed candidate still requires review."
     )
     task = task_request_schema(selected_formats=False)
-    # A reviewed group supplies the heatmap target at the common parent.
-    for variant in task["oneOf"]:
+    intake = deepcopy(task)
+    for variant in tuple(intake["oneOf"]):
         if "heatmap" in variant.get("properties", {}):
+            # Group heatmaps get their mandatory exact archive from the parent.
             variant["oneOf"].append({"not":{"anyOf":[{"required":[key]} for key in
                                          ("project_file","append_to","expected_generation")]}})
-    return object_schema({
+        if "intent" in variant.get("properties", {}):
+            # In this reviewed flow the existing FTIR choice happens before the
+            # existing stacked-spectrum planner. Singular task rules do not change.
+            stacked = deepcopy(variant)
+            stacked["dependentSchemas"].pop("choose_columns")
+            stacked["properties"]["curve_display"] = {"const":"stacked_offset"}
+            stacked["required"] += ["curve_display","choose_columns"]
+            intake["oneOf"].append(stacked)
+    schema = object_schema({
         "version": {"type": "integer", "const": 1}, "title": text, "archive_review": archive_review_schema(),
         "sample_style_preset": preset,
         "items": {"type": "array", "minItems": 1, "maxItems": 32, "items": object_schema({
             "id": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$"},
-            "label": text, "request": task, "presentation": presentation,
+            "label": text, "request": {"anyOf":[task,intake]}, "presentation": presentation,
         }, ["id", "label", "request"])},
     }, ["version", "title", "items"])
+    schema["else"] = {"properties":{"items":{"items":{"properties":{"request":task}}}}}
+    schema["if"] = {"required":["archive_review"]}
+    return schema
 
 
 def group_responses_schema() -> dict[str, Any]:
