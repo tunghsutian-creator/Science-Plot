@@ -205,8 +205,11 @@ def _correction_detail(ticket: dict[str, Any], row: dict[str, Any]) -> str:
                 if source.get("retained_uses"):
                     lines.append(f"{len(source['retained_uses'])} 个未受影响的原件引用保持原版。")
         impact = row.get("impact") or {}
-        for key, caption in (("changed_groups", "范围内的样品/条件与测量统计"),
-                             ("role_columns", "物理列与测量角色"), ("curves", "测量曲线变更"),
+        for group in impact.get("changed_groups", ()):
+            condition = f" / {group['condition']}" if group.get("condition") is not None else ""
+            lines.append(f"样品 {group['sample']}{condition}："
+                         f"{_group_statistics(group['before'])} → {_group_statistics(group['after'])}")
+        for key, caption in (("role_columns", "物理列与测量角色"), ("curves", "测量曲线变更"),
                              ("new_batch_groups", "新样品与条件")):
             if impact.get(key):
                 lines.append(f"{caption}：{json.dumps(impact[key], ensure_ascii=False)}")
@@ -226,3 +229,9 @@ def _correction_detail(ticket: dict[str, Any], row: dict[str, Any]) -> str:
             pin = "（已绑定历史修订）" if page.get("status") == "historical" else ""
             lines.append(f"版面 {page['page_name']} / {page['panel_id']} 保留 r{page['binding']['revision']}{pin}，不会自动更新。")
     return "\n".join(lines)
+
+
+def _group_statistics(summary: dict[str, Any] | None) -> str:
+    if summary is None:
+        return "无旧值"
+    return f"均值 {summary['mean']}，样本标准差 {summary['sample_sd']}，n={summary['n']}"
