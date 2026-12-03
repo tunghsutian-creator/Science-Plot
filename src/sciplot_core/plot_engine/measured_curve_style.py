@@ -2,6 +2,7 @@
 from typing import Any, NamedTuple
 
 from sciplot_core.plot_grammar.house import StyleResolver
+from sciplot_core.plot_grammar.styles import POINT_MARKER_DENSITY as POINT_MARKER_DENSITY
 from sciplot_core.plot_ir.figure_document import figure_spec
 
 
@@ -12,9 +13,10 @@ POINT_COLOR = "style.point.color"
 POINT_MARKER = "style.point.marker"
 POINT_MARKER_THIN_FACTOR = "style.point.marker_thin_factor"
 POINT_MARKER_OPACITY = "style.point.marker_opacity"
-POINT_STYLE_PROPERTIES = (POINT_COLOR, POINT_MARKER, POINT_MARKER_THIN_FACTOR, POINT_MARKER_OPACITY)
+POINT_STYLE_PROPERTIES = (POINT_COLOR, POINT_MARKER, POINT_MARKER_DENSITY, POINT_MARKER_THIN_FACTOR, POINT_MARKER_OPACITY)
 CURVE_STYLE_FIELDS = {LINE_COLOR: ("line", "line_color"), LINE_WIDTH: ("line", "line_width_pt"),
                       POINT_COLOR: ("point", "marker_color"), POINT_MARKER: ("point", "marker"),
+                      POINT_MARKER_DENSITY: ("point", "marker_density"),
                       POINT_MARKER_THIN_FACTOR: ("point", "marker_thin_factor"),
                       POINT_MARKER_OPACITY: ("point", "marker_opacity")}
 Targets = dict[str, tuple[dict[str, Any], dict[str, Any], dict[str, Any]]]
@@ -78,7 +80,10 @@ def supported_curve_styles(document: dict[str, Any], spec: dict[str, Any], *,
             lines = {key: (view, layer, layer["marks"][0]) for key, layer in layers.items()}
     if not (lines or points):
         return {}
+    from .legend_intent import ordinary_line_view
+
     resolver = StyleResolver(spec)
+    physical = ordinary_line_view(document, spec) is not None
     targets = {}
     for kind, marks in (("line", lines), ("point", points)):
         for target, (view, layer, mark) in marks.items():
@@ -94,7 +99,10 @@ def supported_curve_styles(document: dict[str, Any], spec: dict[str, Any], *,
                 # An explicitly separate marker fill is not representable as one color.
                 if mark_type != kind or prop == POINT_COLOR and "marker_fill_color" in resolved:
                     continue
-                props[prop] = CurveStyle(view["id"], mark, resolved[field],
+                if prop == POINT_MARKER_DENSITY and not (physical and visible_line):
+                    continue
+                value = resolved.get(field, "manual") if prop == POINT_MARKER_DENSITY else resolved[field]
+                props[prop] = CurveStyle(view["id"], mark, value,
                                          resolved.get("line_opacity", 1) > 0 if kind == "line" else visible_line)
     return targets
 

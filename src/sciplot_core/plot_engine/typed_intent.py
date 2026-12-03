@@ -29,6 +29,7 @@ from .measured_curve_style import (
     CURVE_STYLE_FIELDS, CurveStyle, LINE_COLOR as LINE_COLOR, LINE_WIDTH as LINE_WIDTH,
     LINE_STYLE_PROPERTIES as LINE_STYLE_PROPERTIES, POINT_COLOR as POINT_COLOR,
     POINT_MARKER as POINT_MARKER, POINT_MARKER_OPACITY as POINT_MARKER_OPACITY,
+    POINT_MARKER_DENSITY as POINT_MARKER_DENSITY,
     POINT_MARKER_THIN_FACTOR as POINT_MARKER_THIN_FACTOR, POINT_STYLE_PROPERTIES as POINT_STYLE_PROPERTIES,
     line_style_targets as line_style_targets, point_marker_targets as point_marker_targets,
     measured_curve_styles as measured_curve_styles, supported_curve_styles,
@@ -66,7 +67,7 @@ def viewport_domain_schema() -> dict[str, Any]:
 
 def intent_schema(*, standalone: bool = True) -> dict[str, Any]:
     """Closed request used identically by the service, RPC, CLI, and MCP."""
-    properties = [prop for prop in EDIT_KINDS if standalone or prop != POINT_COLOR]
+    properties = [prop for prop in EDIT_KINDS if standalone or prop not in {POINT_COLOR, POINT_MARKER_DENSITY}]
     if standalone:
         properties.extend(_ORDINARY_APPEARANCE)
     fields = {"property": {"enum": [*properties, *([SCALE_DOMAIN, PEAK_EDIT, SCALAR_COLOR_RANGE, CATEGORICAL_EDIT] if standalone else [])]}, "target_id": IDENTIFIER,
@@ -180,7 +181,7 @@ def compile_intent(document: dict[str, Any], request: dict[str, Any], *,
         raise EngineError("plot_intent_peak_archive_required", "An observed peak edit requires its reviewed standalone project owner.")
     if any(edit["property"] == SCALAR_COLOR_RANGE for edit in entries) and not reviewed_scalar_color:
         raise EngineError("plot_intent_scalar_color_archive_required", "Use the reviewed standalone scalar edit.")
-    if any(edit["property"] in _ORDINARY_APPEARANCE for edit in entries) and not reviewed_ordinary_appearance:
+    if any(edit["property"] in (*_ORDINARY_APPEARANCE, POINT_MARKER_DENSITY) for edit in entries) and not reviewed_ordinary_appearance:
         raise EngineError("plot_intent_appearance_archive_required", "Use the reviewed standalone ordinary figure.")
     styles = (supported_curve_styles(document, spec, include_ftir_stack=reviewed_ftir_stack)
               if any(edit["property"] in CURVE_STYLE_FIELDS for edit in entries) else {})
@@ -299,6 +300,8 @@ def _compile_edit(document: dict[str, Any], spec: dict[str, Any],
         if prop == POINT_MARKER_OPACITY and after == 0 and not current.visible_line:
             raise EngineError("plot_intent_invalid_value", "Hiding markers requires a visible connecting line.",
                               action="choose_target")
+        if prop == POINT_MARKER_DENSITY:
+            validate_wire(after, style_schema("point")["properties"][style_field], code="plot_intent_invalid_value")
         before = current.value
         patch_target, patch_property = mark["id"], "style"
         patch_value = mark["style"] if before == after else {**mark["style"], style_field: after}

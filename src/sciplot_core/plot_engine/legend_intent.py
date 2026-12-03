@@ -5,9 +5,10 @@ from typing import Any
 from sciplot_core.plot_grammar.current_view import is_current_view
 from sciplot_core.plot_grammar.schema import guide_schema
 from sciplot_core.plot_ir.figure_document import figure_spec
+from sciplot_core.plot_grammar.styles import POINT_MARKER_DENSITY
 
 LEGEND_PROPERTIES = ("legend.columns", "legend.location", "legend.order")
-_LEGIBILITY_PROPERTIES = frozenset({"series.display_label", "series.visible", *LEGEND_PROPERTIES})
+_LEGIBILITY_PROPERTIES = frozenset({"series.display_label", "series.visible", POINT_MARKER_DENSITY, *LEGEND_PROPERTIES})
 _INSIDE = ("top-right", "top-left", "bottom-right", "bottom-left", "inside-best")
 
 

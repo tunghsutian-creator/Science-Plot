@@ -44,6 +44,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "legend": _BASE_FONT,
     "annotation": {**_BASE_FONT, "align_h": "left", "align_v": "center"},
 }
+POINT_MARKER_DENSITY = "style.point.marker_density"
 MARK_TYPES = ("line", "point", "bar", "errorbar", "band", "rule", "text", "scalar_grid", "boxplot")
 
 
@@ -54,7 +55,8 @@ def style_schema(kind: str, *, resolved: bool = False) -> dict[str, Any]:
         "bar": {"baseline_border_visible": {"type": "boolean"}},
         "line": {"line_opacity": {"type": "number", "minimum": 0, "maximum": 1}},
         "point": {"marker_fill_color": COLOR, "marker_opacity": {"type": "number", "minimum": 0, "maximum": 1},
-                  "marker_thin_factor": {"type": "integer", "minimum": 1}},
+                  "marker_thin_factor": {"type": "integer", "minimum": 1},
+                  "marker_density": {"enum": ["manual", "physical"]}},
         "axis": {"major_tick_width_pt": POSITIVE, "minor_tick_width_pt": POSITIVE,
                  "tick_color": COLOR, "tick_notation": {"enum": ["general", "power10"]}, "grid_visible": {"type": "boolean"},
                  "minor_grid_visible": {"type": "boolean"}, "minor_ticks_visible": {"type": "boolean"},
