@@ -6,6 +6,7 @@ from typing import Any
 from sciplot_core.panel_assembly.archive_pages import decode_page, page_member
 from sciplot_core.panel_assembly.archive_selection import PageFigureReader, PanelWitness
 from sciplot_core.panel_assembly.document import archive_figure_binding
+from sciplot_core.project_store.errors import ProjectStoreError
 from sciplot_core.project_store.save_as_sources import FILE_TRANSFER_ADAPTER
 
 from .contracts import RevisionToken
@@ -167,6 +168,8 @@ def _decisions(session, request, donors):
 
 def _targets_and_impact(session, request, decisions):
     chosen = {d.recipient_witness.envelope["document"]["plot_id"]:d for d in decisions if d.recipient_witness}
+    if not chosen and not request.get("page_rebinds"):
+        return []
     bindings = list(_page_figure_bindings(session))
     by_panel = {(row.page_id,row.panel_id):row for row in bindings}
     rebindings = {}
@@ -178,7 +181,15 @@ def _targets_and_impact(session, request, decisions):
             raise _blocked("page_mismatch", "Rebind each explicitly selected recipient page once.")
         pages.add(page_id)
         logical = page_member(page_id)
-        observation = session.store.observe_members((logical,),generation=session.opened_generation,projection=False)
+        try:
+            observed_token = session.store.observe_members((logical,), generation=token["generation"], projection=False)
+        except ProjectStoreError as exc:
+            raise _blocked("page_mismatch", "The selected page has no authenticated recipient generation.",page_id=page_id) from exc
+        address = observed_token.selected["files"].get(logical)
+        if address is None or address["sha256"] != token["member_sha256"]:
+            raise _blocked("page_mismatch", "This selected page token did not come from that generation.",page_id=page_id)
+        observation = (observed_token if token["generation"] == session.opened_generation else
+                       session.store.observe_members((logical,), generation=session.opened_generation, projection=False))
         row = observation.selected["files"].get(logical)
         data = observation.members[logical].data
         if row is None or data is None or row["sha256"] != token["member_sha256"]:
