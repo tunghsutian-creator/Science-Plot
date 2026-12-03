@@ -90,3 +90,34 @@ def parse_request(request):
 
 def request_digest(request):
     return canonical_json_sha256(request, allow_nan=False)
+
+
+def transfer_request_schema():
+    """Describe the closed transfer form; parse_request also binds identities across fields."""
+    from sciplot_core.plot_document.schema import closed
+    from sciplot_core.task_paper_contract import project_file_revision_schema
+
+    path = {"type": "string", "pattern": r"^/.*\.sciplot$"}
+    project_id = {"type": "string", "pattern": "^[a-f0-9]{32}$"}
+    generation = {"type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$"}
+    policy = {"enum": ["current", "exact"]}
+    page_token = closed({"project_id": project_id, "generation": generation, "page_id": PAGE_ID,
+                         "revision": {"type": "integer", "minimum": 0},
+                         "member_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}},
+                        ["project_id", "generation", "page_id", "revision", "member_sha256"])
+    page = closed({"kind": {"const": "page"}, "policy": policy, "expected_page": page_token,
+                   "destination_page_id": {**PAGE_ID, "not": {"const": "default"}}, "destination_name": PAGE_NAME},
+                  ["kind", "policy", "expected_page", "destination_page_id", "destination_name"])
+    figure = closed({"kind": {"const": "figure"}, "policy": policy, "plot_id": {"type": "string"},
+                     "expected_revision": project_file_revision_schema(),
+                     "label": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$"}},
+                    ["kind", "policy", "plot_id", "expected_revision", "label"])
+    donor = closed({"project_file": path, "expected_project_id": project_id,
+                    "items": {"type": "array", "minItems": 1, "maxItems": 16, "items": {"oneOf": [page, figure]}}},
+                   ["project_file", "expected_project_id", "items"])
+    return closed({"version": {"type": "integer", "const": 1}, "recipient": path, "expected_project_id": project_id,
+                   "expected_generation": generation, "include_whole_originals": {"const": True},
+                   "transfer_key": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"},
+                   "donors": {"type": "array", "minItems": 2, "maxItems": 8, "items": donor}},
+                  ["version", "recipient", "expected_project_id", "expected_generation", "include_whole_originals",
+                   "transfer_key", "donors"])
