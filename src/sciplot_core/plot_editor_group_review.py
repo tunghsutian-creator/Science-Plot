@@ -10,6 +10,26 @@ from sciplot_core.plot_editor_dialogs import NativePairReview
 from sciplot_core.plot_editor_page_review import _pdf_picture
 
 
+def _acquisition_facts(proof: dict[str, Any]) -> str:
+    """Project the exact owner's witness; infer nothing from printable labels."""
+    rows = [f"独立采集证据：{proof['authority']}；物理坐标：{proof['index_basis']}"]
+    for side, label in (("reference", "参照"), ("observed", "本次")):
+        record = proof[side]
+        rows.append(
+            f"{label}采集：{record['run_id']}；{record['record_kind']}：{record['record']}；"
+            f"仪器协议：{record['protocol_id']}"
+        )
+        for region in record["regions"]:
+            rows.append(
+                f"  工作表 {region['sheet']} · 原件 SHA-256：{region['source_sha256']}\n"
+                f"  原始记录：标题行 {region['header_row']}，采集列 {region['run_column']}，"
+                f"记录列 {region['record_column']}，协议列 {region['protocol_column']}\n"
+                f"  数据行段 {region['measured_row_ranges']}；列 {region['measured_columns']}；"
+                f"实测单元格 {region['measured_cell_count']} · SHA-256：{region['measured_cell_sha256']}"
+            )
+    return "\n".join(rows)
+
+
 def _repeat_facts(protocol: dict[str, Any], comparisons: dict[str, Any],
                   labels: dict[str, str], subject: str | None) -> str:
     """Describe the owner's exact scientific scope separately from artwork."""
@@ -29,6 +49,10 @@ def _repeat_facts(protocol: dict[str, Any], comparisons: dict[str, Any],
         if check is None:
             sections.append(heading + "\n独立出图，未提交成对数值证据。")
             continue
+        if proof := check.get("acquisition_independence"):
+            heading += "\n" + _acquisition_facts(proof)
+        if plan.get("acquisition") and not check.get("acquisition_independence") and check["status"] == "separate":
+            heading += "\n仅独立展示；未核准为可比较的独立采集。"
         if check["status"] == "repeated":
             sections.append(heading + "\n同一测量规则已用于独立复测；此类图不做数值配对。")
             continue
@@ -42,7 +66,7 @@ def _repeat_facts(protocol: dict[str, Any], comparisons: dict[str, Any],
         axes = "；".join(f"{axis.upper()} {entry['quantity']}" + (f" [{entry['unit']}]" if entry['unit'] else "")
                          for axis, entry in check["axes"].items())
         counts = check["counts"]
-        summary = (f"{heading}\n{axes}\n共同观测：{counts['matched']}；"
+        summary = (f"{heading}\n配对核对通过：{axes}\n共同观测：{counts['matched']}；"
                    f"未匹配（参照／本次）：{counts['reference_unmatched']}／{counts['observed_unmatched']}；"
                    f"缺失（参照／本次）：{counts['reference_missing']}／{counts['observed_missing']}")
         if counts.get("reference_not_selected") or counts.get("observed_not_selected"):
