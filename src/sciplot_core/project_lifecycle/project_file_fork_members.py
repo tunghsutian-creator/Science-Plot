@@ -16,7 +16,7 @@ from .project_file import ProjectFileSession
 from .save_as import _Captured
 
 if TYPE_CHECKING:
-    from sciplot_core.panel_assembly.archive_selection import SelectedPage
+    from sciplot_core.panel_assembly.archive_selection import PanelWitness, SelectedPage
 
 
 _TERMINAL = {"complete", "rejected"}
@@ -61,6 +61,26 @@ def _require_historical_originals(session: ProjectFileSession, document: dict[st
         raise _unsupported("A historical figure no longer has its exact sealed original version.") from exc
 
 
+def capture_fork_member(session: ProjectFileSession, witness: "PanelWitness") -> tuple[dict[str, Any], _Captured]:
+    """Capture one already-selected immutable scientific member."""
+    owner = witness.owner
+    entry = owner.attachment.entry
+    document, binding = witness.envelope["document"], witness.envelope["binding"]
+    token = RevisionToken.of(document)
+    _require_forkable_entry(entry)
+    _require_forkable_document(entry, document)
+    root = owner.attachment.root
+    with repository_scope(owner):
+        _require_terminal_member(owner.active(root))
+        content = capture_document_content(root, document)
+    generation = binding.get("_semantic_project_generation")
+    if witness.ir_sha256 is not None:
+        if not generation:
+            raise _unsupported("A historical figure has no authenticated originating generation.")
+        _require_historical_originals(session, document, generation)
+    return entry, _Captured(token, document, binding["ir_hash"], session.project_id, content, ())
+
+
 def capture_page_fork_members(session: ProjectFileSession, page: "SelectedPage") -> list[
     tuple[dict[str, Any], _Captured],
 ]:
@@ -71,26 +91,12 @@ def capture_page_fork_members(session: ProjectFileSession, page: "SelectedPage")
         if source["kind"] != "archive_figure":
             continue
         witness = page.selected[panel["id"]]
-        owner = witness.owner
-        entry = owner.attachment.entry
-        document, binding = witness.envelope["document"], witness.envelope["binding"]
+        document = witness.envelope["document"]
         if archive_figure_binding(session.project_id, document) != source["binding"]:
             raise _unsupported("A panel lost its exact selected figure revision.")
         token = RevisionToken.of(document)
-        if token in result:
-            continue
-        _require_forkable_entry(entry)
-        _require_forkable_document(entry, document)
-        root = owner.attachment.root
-        with repository_scope(owner):
-            _require_terminal_member(owner.active(root))
-            content = capture_document_content(root, document)
-        if witness.ir_sha256 is not None:
-            generation = binding.get("_semantic_project_generation")
-            if not generation:
-                raise _unsupported("A historical figure has no authenticated originating generation.")
-            _require_historical_originals(session, document, generation)
-        result[token] = (entry, _Captured(token, document, binding["ir_hash"], session.project_id, content, ()))
+        if token not in result:
+            result[token] = capture_fork_member(session, witness)
     return list(result.values())
 
 

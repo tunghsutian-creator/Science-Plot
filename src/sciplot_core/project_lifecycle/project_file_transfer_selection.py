@@ -1,0 +1,115 @@
+"""Resolve exactly the scientific members selected from independent donors."""
+
+from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from sciplot_core.panel_assembly.archive import hold_selected_page
+from sciplot_core.panel_assembly.archive_selection import PageFigureReader, SelectedPage
+
+from .context import digest
+from .contracts import RevisionToken
+from .errors import EngineError
+from .project_file import ProjectFileSession
+from .project_file_fork_members import capture_fork_member
+from .project_file_page_fork import page_asset_disclosure
+from .project_file_save_as import _originals_for_members
+from .project_file_summary import project_file_read_session
+from .save_as import _Captured
+
+
+@dataclass(frozen=True)
+class SelectedDonor:
+    session: ProjectFileSession
+    snapshot: dict[str, Any]
+    members: tuple[tuple[dict[str, Any], _Captured], ...]
+    pages: tuple[tuple[str, str, SelectedPage], ...]
+    selected_sources: dict[tuple[str, str], set[str]]
+    originals: list[dict[str, Any]]
+    disclosure: dict[str, Any]
+    seal: dict[str, Any]
+
+
+def _select(session: ProjectFileSession, request: dict[str, Any]) -> SelectedDonor:
+    reader = PageFigureReader(session)
+    members: dict[RevisionToken, tuple[dict[str, Any], _Captured]] = {}
+    pages: list[tuple[str, str, SelectedPage]] = []
+    effects: list[dict[str, Any]] = []
+    assets: dict[str, dict[str, Any]] = {}
+
+    def member(witness):
+        revision = RevisionToken.of(witness.envelope["document"])
+        if revision not in members:
+            members[revision] = capture_fork_member(session, witness)
+        return revision.to_payload()
+
+    with session.store._validation_window():
+        snapshot = session.store.observe_members(generation=session.opened_generation, projection=False).selected
+        for item in request["items"]:
+            if item["kind"] == "figure":
+                expected = RevisionToken.from_payload(item["expected_revision"])
+                if item["plot_id"] != expected.plot_id:
+                    raise EngineError("transfer_figure_identity_conflict", "Select one exact donor figure; its token names a different figure.")
+                token = member(reader.selected_figure(expected, item["policy"]))
+                effects.append({**item, "revision_token":token})
+                continue
+            page = hold_selected_page(session, item["expected_page"], policy=item["policy"], reader=reader)
+            figures = [{"panel_id":panel_id,"revision_token":member(witness)} for panel_id,witness in page.selected.items()]
+            if not figures:
+                raise EngineError("transfer_page_no_editable_figures", "Select a saved donor page with at least one editable scientific figure.")
+            pages.append((item["destination_page_id"], item["destination_name"], page))
+            for art in page_asset_disclosure(page):
+                entry = assets.setdefault(art["sha256"], {**art,"selected_uses":[]})
+                entry["selected_uses"].extend({"page_id": page.page_id, "page_revision": page.document["revision"],
+                                              "destination_page_id":item["destination_page_id"], **use}
+                                             for use in art["selected_uses"])
+            effects.append({**item,"name":page.name,"document_sha256":digest(page.document),"figures":figures})
+        selected, originals = _originals_for_members(snapshot,list(members.values()),exact_revisions=True)
+
+    disclosure = {"project_id":session.project_id,"project_file":str(session.path),"items":effects,
+                  "complete_originals":originals,"complete_assets":list(assets.values()),
+                  "disclosure":"The listed original files are copied in full, including unselected or hidden worksheets, columns, and rows. "
+                               "Each listed image or PDF is copied in full. A crop changes display only; it does not redact the original."}
+    # Do not bind the current head generation of a donor whose unrelated work advanced.
+    # Exact page items already bind their originating generation, file digest, and pins.
+    seal = {"project_id":session.project_id,"project_file":str(session.path),
+            "selection_sha256":digest(disclosure)}
+    return SelectedDonor(session,snapshot,tuple(members.values()),tuple(pages),selected,originals,disclosure,seal)
+
+
+@contextmanager
+def select_donors(request: dict[str, Any]) -> Iterator[tuple[SelectedDonor, ...]]:
+    """Hold one logical observation per authorized donor until preparation closes."""
+    if request.get("include_whole_originals") is not True:
+        raise EngineError("transfer_original_disclosure_required",
+                          "Review whole-original and crop disclosure before copying any scientific members.")
+    recipient = Path(request["recipient"]).resolve()
+    ids = {request["expected_project_id"]}
+    paths = {recipient}
+    page_ids = set()
+    for donor in request["donors"]:
+        path = Path(donor["project_file"])
+        if not path.is_absolute() or path.is_symlink():
+            raise EngineError("transfer_donor_path_invalid", "Use an absolute, regular donor .sciplot file, not a symbolic link.")
+        resolved = path.resolve()
+        identity = donor["expected_project_id"]
+        if identity in ids or resolved in paths:
+            raise EngineError("transfer_duplicate_project", "Each donor must be independent of the receiving project and other donors.")
+        ids.add(identity)
+        paths.add(resolved)
+        for item in donor["items"]:
+            if item["kind"] == "page":
+                page_id = item["destination_page_id"]
+                if page_id in page_ids:
+                    raise EngineError("transfer_duplicate_page", "Give every selected layout a different destination page ID.")
+                page_ids.add(page_id)
+    with ExitStack() as reads:
+        selections = []
+        for donor in request["donors"]:
+            session = reads.enter_context(project_file_read_session(Path(donor["project_file"]),logical=True))
+            if session.project_id != donor["expected_project_id"]:
+                raise EngineError("transfer_donor_identity_conflict", "This file no longer contains the selected donor project.")
+            selections.append(_select(session,donor))
+        yield tuple(selections)
