@@ -398,6 +398,16 @@ def test_native_comparison_refresh_rebinds_only_selected_and_recomputes_exact_pa
     copyfile(fixed["file"],tmp_path/"Qt correction witness.xlsx")
     pending=edit("checkpoint-review",request)
     assert pending["status"]=="needs_review" and _signature(p)==before
+    report={row["plot_id"]:row for row in pending["comparison_impact"]}
+    assert set(report)=={tokens[k]["plot_id"] for k in ("grouped","dma")}
+    assert {row["action"] for row in report.values()}=={"refresh"}
+    assert {row["status"] for row in report.values()}=={"refreshed"}
+    for k in ("grouped","dma"):
+        row=report[tokens[k]["plot_id"]]
+        assert row["before"]["observed_revision"]==comparisons[k]["observed_revision"]
+        assert row["after"]["reference_revision"]==comparisons[k]["reference_revision"]
+        assert row["after"]["observed_revision"]["revision"]==comparisons[k]["observed_revision"]["revision"]+1
+        assert {impact["role"] for impact in row["roles"]}=={"observed"}
     applied=edit("checkpoint-approve",pending["apply_request"])
     assert _signature(p)!=before
     signature=_signature(p)
