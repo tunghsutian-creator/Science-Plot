@@ -55,7 +55,7 @@ def test_fresh_selected_native_reuses_real_audit_and_fails_closed(tmp_path, capf
     assert commands == ["compile-plot-ir", "export-document"]
     commands.clear()
     historical = delivery("historical", saved=True)
-    assert commands == ["compile-plot-ir", "inspect-plot-ir", "export-document"]
+    assert commands == ["render-panel-pdf"]
 
     def files(result):
         paths = {item["format"]: Path(item["path"]) for item in result["exports"]}
@@ -144,3 +144,25 @@ def test_fresh_selected_native_reuses_real_audit_and_fails_closed(tmp_path, capf
             assert refusal["reason_code"] == "native_runtime_changed"
             assert len(commands) in (1, 2) and "inspect-plot-ir" not in commands
         assert source.stat().st_size == stamp.st_size and source.stat().st_mtime_ns == stamp.st_mtime_ns
+
+
+    # The new historical route has its own audited one-open publisher and
+    # must detect renderer mutation before adopting its private files as well.
+    source.write_text("VERSION = 1\n")
+    stamp = source.stat()
+    history_render = managed.ManagedVeuszCompiler.render_panel_pdf
+
+    def change_after_history_render(self, *args, **kwargs):
+        result = history_render(self, *args, **kwargs)
+        assert all(Path(result[fmt]).is_file() for fmt in ("pdf", "tiff_300"))
+        source.write_text("VERSION = 2\n")
+        os.utime(source, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        return result
+
+    with monkeypatch.context() as inject:
+        inject.setattr(identity, "PACKAGE_ROOT", witness)
+        inject.setattr(managed.ManagedVeuszCompiler, "render_panel_pdf", change_after_history_render)
+        commands.clear()
+        refusal = delivery("runtime changed after historical paint", code=1, saved=True)
+        assert refusal["reason_code"] == "native_runtime_changed"
+        assert commands == ["render-panel-pdf"]
