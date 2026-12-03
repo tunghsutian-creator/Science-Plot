@@ -190,7 +190,8 @@ def _correction_detail(ticket: dict[str, Any], row: dict[str, Any]) -> str:
              "以下为从 0 开始的实际行、列坐标。"]
     for col in row["changed_columns"]:
         count = col["changed_cells"]
-        lines.append(f"物理列 {col['column_index']}：改变 {count} 个值。")
+        sheet = f"工作表 {col['sheet']} · " if col.get("sheet") else ""
+        lines.append(f"{sheet}物理列 {col['column_index']}：改变 {count} 个值。")
         lines.extend(f"  行 {item['row_index']}：{item['before']} → {item['after']}" for item in col["examples"])
     for page in ticket["page_bindings"]:
         if page["binding"]["plot_id"] == row["plot_id"]:

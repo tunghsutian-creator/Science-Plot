@@ -18,7 +18,8 @@ def register_plot_commands(subparsers: Any) -> None:
             action.add_argument("target", type=Path, help="Existing .sciplot for one supported independent figure.")
             action.add_argument("--expected-generation", required=True, help="Current generation returned by plot open for this file.")
         elif name in {"add-series", "replace-series-source"}:
-            action.add_argument("target", type=Path, help="Existing .sciplot file; only the selected figure is changed.")
+            action.add_argument("target", type=Path, help=("Existing .sciplot; shared_source reviews all dependent figures before a single save."
+                                                        if name == "replace-series-source" else "Existing .sciplot; only the selected figure is changed."))
             origin = action.add_mutually_exclusive_group(required=True)
             origin.add_argument("source", type=Path, nargs="?", help="Exact original CSV, TSV or Excel file.")
             origin.add_argument("--archived-source", nargs=2, metavar=("SOURCE_ID", "SHA256"),
