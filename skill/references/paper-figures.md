@@ -271,6 +271,41 @@ use the same receipt after a relaunch or move. Review the actual native
 before/after PDFs for changed plots and layouts, along with after-only
 proofs for new arrivals and the disclosed whole originals.
 
+
+### Send an editable copy and review its return to the original
+
+Ordinary **Save As** makes an independent copy with no right to update the
+original. For a returnable copy choose **交付可返还** in the Catalog or on a
+saved page, or send a plan to `sciplot_project_file_editable_handoff`
+(`sciplot project editable-handoff ORIGINAL.sciplot --request REQUEST.json`).
+Select the exact figure fields, measured curve or named page panels allowed
+to return, and read the full-original and full-media disclosure before
+approving the returned request. Cropping does not redact the source. Return
+rights start only when the original has the saved handoff receipt. If the
+output exists but original approval did not complete, the file remains an
+independent copy. Look up the same receipt or retry its exact approved
+request; do not overwrite the copy.
+
+After editing and moving the copies, open the original and review their
+return. Use the native return intake or version 4 of
+`sciplot_project_file_transfer_review` with the exact current child figures,
+original revision tokens, and each original's handoff ID. Add only the typed
+edits saved in each branch. A measured curve proposes `source_measurements`
+on its stable layer with a null value; SciPlot derives values and units from
+the approved original attachment. Select only the named original panels
+whose pins should advance. Read changed physical rows and the complete scope
+of any newly incoming original; unselected pages and earlier deliveries do
+not change.
+
+If the review identifies conflicts, supply an explicit disposition for
+each reported ID. An incompatible scientific dependency cannot be
+overridden. Compatible effects stay selected while conflicts are decided.
+Review native before/after views, then approve the exact return once using
+the existing transfer approval. Check that same receipt after an uncertain
+acknowledgment rather than starting a second return. A changed copy requires
+a new review. Issuing updated PDFs, TIFFs or physical Source Data is still a
+separate `task paper` approval.
+
 ### Correct a known scientific or layout mistake from retained history
 
 Use version 3 of the same `project transfer-review` request. This is not a
