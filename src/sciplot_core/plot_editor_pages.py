@@ -91,6 +91,9 @@ class PaperPages(QtWidgets.QDialog):
         copy = QtWidgets.QHBoxLayout()
         copy.addWidget(self.saved_actions.saved)
         copy.addWidget(self.saved_actions.copy_project)
+        self.review_portfolio = QtWidgets.QPushButton("核对并交付多个版本…")
+        self.review_portfolio.clicked.connect(self._review_portfolio)
+        copy.addWidget(self.review_portfolio)
         layout.addLayout(copy)
         self.refresh.clicked.connect(self.reload)
         self.back.clicked.connect(self.accept)
@@ -359,6 +362,20 @@ class PaperPages(QtWidgets.QDialog):
         if self._entry_form(f"核对来源修订 · {page['name']}", [("选择本次更新的面板", choices)]):
             self._apply_bindings(page, [issue for idx, issue in enumerate(issues)
                                         if choices.item(idx).checkState() == QtCore.Qt.CheckState.Checked])
+
+    def _review_portfolio(self) -> None:
+        from sciplot_core.plot_editor_paper_portfolio import review_portfolio
+
+        if not self.can_review():
+            self.status.setText("请先处理当前图的草稿或待确认的保存。")
+            return
+        name, _ = QtWidgets.QFileDialog.getOpenFileName(self, "打开精确版本交付清单", str(self.path.parent),
+                                                       "稿件交付清单 (*.json)")
+        if name:
+            try:
+                self.status.setText(review_portfolio(self, self.path, self.project_id, Path(name)))
+            except (OSError, ValueError, RuntimeError, SubprocessError) as exc:
+                self.status.setText(f"未交付：{exc}")
 
     def _review_page(self) -> None:
         from sciplot_core.plot_editor_page_draft import edit_page_draft
