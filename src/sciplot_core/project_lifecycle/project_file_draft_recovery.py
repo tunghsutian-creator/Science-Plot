@@ -33,8 +33,8 @@ def _request(token: RevisionToken, key: str, edits: list[dict[str, Any]]) -> dic
                             "idempotency_key": key, **body}, standalone=True)
 
 
-def _compile(owner: AttachedProjectRepository, document: dict[str, Any],
-             request: dict[str, Any], properties: set[str]) -> list[dict[str, Any]]:
+def compile_recovery_intent(owner: AttachedProjectRepository, document: dict[str, Any],
+             request: dict[str, Any], properties: set[str]):
     options: dict[str, Any] = {
         "reviewed_ordinary_appearance": ordinary_line_review(document, properties),
         "reviewed_ftir_stack": bool(properties.intersection(LINE_STYLE_PROPERTIES)
@@ -45,7 +45,11 @@ def _compile(owner: AttachedProjectRepository, document: dict[str, Any],
     if categorical:
         options.update(reviewed_categorical=True, categorical_root=owner.attachment.root)
     with (repository_scope(owner) if categorical else nullcontext()):
-        _, plan = compile_intent(document, request, **options)
+        return compile_intent(document, request, **options)
+
+
+def _compile(owner, document, request, properties):
+    _, plan = compile_recovery_intent(owner, document, request, properties)
     return plan["edits"] if "edits" in plan else [plan]
 
 

@@ -96,7 +96,7 @@ def prepare_existing_revision(owner: AttachedProjectRepository, snapshot: dict[s
 
 
 def prepare_advanced_member(store: FileProjectStore, snapshot: dict[str, Any], decision: Any, *,
-                            capabilities: dict[str, Any] | None) -> AdvancedMember:
+                            capabilities: dict[str, Any] | None, edits=()) -> AdvancedMember:
     """Prepare one existing revision without writing the archive or rendering a duplicate."""
     witness, captured = decision.recipient_witness, decision.proposed
     assert witness is not None and captured is not None
@@ -126,6 +126,8 @@ def prepare_advanced_member(store: FileProjectStore, snapshot: dict[str, Any], d
                 publish_content(root / "content" / name, content, lambda: None)
             donor_science = data_science(resolve_document_content(root, captured.document))
             continued = continued_presentation(candidate, donor_science["provenance"]["datasets"])
+            if edits:
+                continued = apply_return_appearance(owner, continued, edits)
             after, prepared = bind_managed_member(root, continued, output)
             if (data_science(resolve_document_content(root, after)) != donor_science
                     or after["presentation"] != continued["presentation"]):
@@ -138,3 +140,31 @@ def prepare_advanced_member(store: FileProjectStore, snapshot: dict[str, Any], d
                  "original_aliases": sorted({alias for (_, _, alias, _), item in by_alias.items() if item == source}),
                  "receiver_aliases": list(source.aliases)} for source in sources]
     return AdvancedMember(attachment, after, batch.writes, batch.reads, batch.directories, sources, receipts)
+
+def apply_return_appearance(owner, document, edits):
+    """Lower selected appearance edits using the same typed admission as draft recovery."""
+    from sciplot_core.plot_engine.current_unit_admission import prepare_current_update
+    from .project_file_draft_recovery import _request, compile_recovery_intent
+
+    request = _request(RevisionToken.of(document), "review-branch-return", list(edits))
+    patch, _ = compile_recovery_intent(owner, document, request, {item["property"] for item in edits})
+    candidate, _, _, reexecutes = prepare_current_update(owner.attachment.root, document, patch)
+    if reexecutes or candidate["scientific_hash"] != document["scientific_hash"]:
+        raise EngineError("project_file_return_science_changed", "An appearance return cannot change scientific data.")
+    return candidate
+
+
+def prepare_return_appearance(snapshot, witness, edits, *, capabilities):
+    owner = witness.owner
+    attachment = owner.attachment
+    before = witness.envelope["document"]
+    root, output = attachment.root, attachment.output
+    assert output is not None
+    with prepare_existing_revision(owner, snapshot, before, capabilities=capabilities) as batch:
+        candidate = apply_return_appearance(owner, before, edits)
+        after = seal_document({**candidate, "revision": before["revision"] + 1})
+        native, prepared = bind_managed_member(root, after, output, already_resolved=True)
+        if native != after:
+            raise EngineError("project_file_return_science_changed", "The reviewed appearance is not the saved native appearance.")
+        owner.commit(root, native, prepared.binding, "archive-branch-return")
+    return AdvancedMember(attachment, native, batch.writes, batch.reads, batch.directories, (), [])

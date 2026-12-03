@@ -206,6 +206,21 @@ def _prepare_reconciliation(session,snapshot,request,donors,stage):
     return _paired_review(session,snapshot,request,donors,stage,result,disclosures,writes,reads,prefixes,admitted)
 
 
+def _prepare_branch_return(session,snapshot,request,donors,stage):
+    from .project_file_reconcile import lower_branch_return, return_report
+    from .project_file_reconcile_selection import resolve_handoff_return
+
+    selection = resolve_handoff_return(session,request,donors)
+    if selection.unresolved:
+        return {"status":"resolve_conflicts","previews":[],"disclosures":[],"result":return_report(selection)}
+    result,disclosures,writes,reads,prefixes,sources = lower_branch_return(session,snapshot,request,selection)
+    admitted = admissible_originals(session,snapshot,sources)
+    added = {(member.source_id,member.version) for member in admitted}
+    for row in result["originals"]:
+        row["admission"] = "new" if (row["receiver_source_id"],row["sha256"]) in added else "reused"
+    return _paired_review(session,snapshot,request,donors,stage,result,disclosures,writes,reads,prefixes,admitted)
+
+
 def _prepare_recovery(session,snapshot,request,stage):
     from .project_file_recovery import lower_recovery
     from .project_file_recovery_selection import resolve_recovery
@@ -360,9 +375,9 @@ def review(request, review_dir):
             else:
                 _new_pages(snapshot,request)
                 with select_donors(request) as donors:
-                    prepare = _prepare_reconciliation if request["version"] == 2 else _prepare
+                    prepare = {1:_prepare,2:_prepare_reconciliation,4:_prepare_branch_return}[request["version"]]
                     record = prepare(session,snapshot,request,donors,stage)
-            if record.get("status") == "no_changes":
+            if record.get("status") in ("no_changes","resolve_conflicts"):
                 return {**record,"review_dir":str(pointer)}
         identifier = review_digest(record)
         atomic_write_json(stage / "review.json", record)
@@ -435,6 +450,13 @@ def _run(review_dir, *, operation, review_id=None, recipient=None):
                                 selection = resolve_reconciliation(session,request,donors)
                                 if {"decisions":selection.reports,"impact":selection.impact} != record["result"]["reconciliation"]:
                                     raise _blocked("selection_changed","The reviewed scientific reconciliation changed.")
+                            if request["version"] == 4:
+                                from .project_file_reconcile import return_report
+                                from .project_file_reconcile_selection import resolve_handoff_return
+
+                                selection = resolve_handoff_return(session,request,donors)
+                                if selection.unresolved or return_report(selection) != record["result"]["branch_return"]:
+                                    raise _blocked("selection_changed","The exact approved branch return changed.")
                         result = _approve(session,stage,record,donors)
                     shutil.rmtree(stage)
                     return result

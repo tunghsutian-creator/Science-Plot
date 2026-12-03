@@ -12,7 +12,7 @@ from .contracts import RevisionToken
 from .errors import EngineError
 from .project_file_fork_members import prepare_donor_fork_members
 from .project_file_page_pins import prepare_page_rebind
-from .project_file_reconcile_members import prepare_advanced_member
+from .project_file_reconcile_members import prepare_advanced_member, prepare_return_appearance
 from .project_file_save_as import _originals_for_members
 
 
@@ -47,7 +47,7 @@ def lower_reconciliation(session, snapshot, request, selection):
     index = read_index(session.store,snapshot)
     rank = 1 + max((row.get("catalog_order",i) for i,row in enumerate(index["attachments"].values())),default=-1)
     existing_figures = [item["plot_id"] for item in index["attachments"].values()]
-    writes, reads, prefixes, sources, figures, pages, originals, targets = {}, {}, set(), [], [], [], [], {}
+    writes, reads, prefixes, sources, figures, originals, targets = {}, {}, set(), [], [], [], {}
     capabilities = capability_profile()
     disclosures = []
     for decision in selection.decisions:
@@ -98,7 +98,15 @@ def lower_reconciliation(session, snapshot, request, selection):
             "items":[item for item in decision.donor.disclosure["items"] if item["revision_token"]==captured.revision.to_payload()],
             "complete_originals":shown,"complete_assets":[],"disclosure":decision.donor.disclosure["disclosure"]})
 
-    for row in selection.page_rebinds:
+    result = {"reconciliation":{"decisions":selection.reports,"impact":selection.impact}}
+    result = _finish(session,snapshot,request,targets,selection.page_rebinds,index,writes,reads,
+                     figures,originals,existing_figures,result)
+    return result,disclosures,writes,reads,prefixes,sources
+
+
+def _finish(session,snapshot,request,targets,page_rebinds,index,writes,reads,figures,originals,existing_figures,result):
+    pages = []
+    for row in page_rebinds:
         old = row["expected_page"]
         member, encoded, name, token = prepare_page_rebind(session, row, targets)
         writes[member] = encoded
@@ -108,10 +116,52 @@ def lower_reconciliation(session, snapshot, request, selection):
         writes[INDEX] = encode(index)
     selected_plots = {row["revision_token"]["plot_id"] for row in figures}
     selected_pages = {row["page_token"]["page_id"] for row in pages}
-    result = {"transfer_key":request["transfer_key"],"recipient_project_id":session.project_id,
+    reads.update({name:snapshot["files"].get(name,{}).get("sha256") for name in writes})
+    return {"transfer_key":request["transfer_key"],"recipient_project_id":session.project_id,
         "figures":figures,"pages":pages,"originals":originals,
         "unchanged_pages":[pid for pid in sorted(page_members(snapshot["files"])) if pid not in selected_pages],
-        "unchanged_figures":[plot_id for plot_id in existing_figures if plot_id not in selected_plots],
-        "reconciliation":{"decisions":selection.reports,"impact":selection.impact}}
-    reads.update({name:snapshot["files"].get(name,{}).get("sha256") for name in writes})
+        "unchanged_figures":[plot_id for plot_id in existing_figures if plot_id not in selected_plots], **result}
+
+
+def return_report(selection):
+    return {"comparisons": selection.comparisons, "impact": selection.impact}
+
+
+def lower_branch_return(session, snapshot, request, selection):
+    """Reconstruct sanctioned edits in the receiving native member, never copy a child history."""
+    index = read_index(session.store, snapshot)
+    existing = [item["plot_id"] for item in index["attachments"].values()]
+    writes, reads, prefixes, sources, figures, originals, targets = {}, {}, set(), [], [], [], {}
+    disclosures = []
+    capabilities = capability_profile()
+    for decision in selection.decisions:
+        witness = decision.recipient_witness
+        before = RevisionToken.of(witness.envelope["document"])
+        if decision.science:
+            incoming = decision.science
+            advanced = prepare_advanced_member(session.store,snapshot,incoming,
+                                              capabilities=capabilities,edits=decision.edits)
+            donor, captured = incoming.donor, incoming.proposed
+            _, shown = _originals_for_members(donor.snapshot,[(incoming.donor_entry,captured)],exact_revisions=True)
+            if shown:
+                disclosures.append({"project_id":donor.session.project_id,"project_file":str(donor.session.path),
+                    "items":[item for item in donor.disclosure["items"] if item["revision_token"]==captured.revision.to_payload()],
+                    "complete_originals":shown,"complete_assets":[],"disclosure":donor.disclosure["disclosure"]})
+        else:
+            advanced = prepare_return_appearance(snapshot,witness,decision.edits,capabilities=capabilities)
+        entry = advanced.attachment.entry
+        index["attachments"][entry["id"]] = entry
+        if writes.keys() & advanced.writes:
+            raise EngineError("project_file_reconcile_identity_conflict","Two returns would write the same local resource.")
+        writes.update(advanced.writes)
+        reads.update(advanced.reads)
+        prefixes.update(advanced.directories)
+        sources.extend(advanced.sources)
+        originals.extend(advanced.source_receipts)
+        native = advanced.document
+        targets[before.plot_id] = archive_figure_binding(session.project_id,native)
+        figures.append({"action":"return","revision_token":RevisionToken.of(native).to_payload(),
+                        "before_revision":before.to_payload(),"preview_label":before.plot_id})
+    result = _finish(session,snapshot,request,targets,selection.page_rebinds,index,writes,reads,
+                     figures,originals,existing,{"branch_return":return_report(selection)})
     return result,disclosures,writes,reads,prefixes,sources

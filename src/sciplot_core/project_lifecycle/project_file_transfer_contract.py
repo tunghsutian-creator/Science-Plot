@@ -53,6 +53,10 @@ def _reconciliation(request):
             RevisionToken.from_payload(value["recipient_revision"])
         if action not in ("advance","keep","import") or action == "advance" and value["preserve_local_presentation"] is not True:
             raise ValueError("Choose keep, independent import, or advance with exact local presentation kept.")
+    _page_rebinds(request, pages)
+
+
+def _page_rebinds(request, pages):
     if not isinstance(pages,list) or len(pages) > 16:
         raise ValueError("Select up to sixteen exact local pages.")
     for page in pages:
@@ -64,6 +68,45 @@ def _reconciliation(request):
             _fields(panel,"panel_id recipient_plot_id")
             _matches(panel["panel_id"],r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
             _matches(panel["recipient_plot_id"],r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
+
+def _return_selection(request):
+    returns = request["returns"]
+    if not isinstance(returns, list) or not 1 <= len(returns) <= 128:
+        raise ValueError("Choose the exact branches and fields to return.")
+    seen = set()
+    for row in returns:
+        _fields(row, "donor_project_id handoff_id donor_revision recipient_revision edits")
+        _matches(row["donor_project_id"], r"[a-f0-9]{32}")
+        _matches(row["handoff_id"], r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
+        donor = RevisionToken.from_payload(row["donor_revision"])
+        RevisionToken.from_payload(row["recipient_revision"])
+        key = row["donor_project_id"], donor
+        if key in seen:
+            raise ValueError("Choose one return selection per exact branch figure.")
+        seen.add(key)
+        edits = row["edits"]
+        if not isinstance(edits, list) or not 1 <= len(edits) <= 64:
+            raise ValueError("Choose the typed fields this return proposes.")
+        edit_keys = set()
+        for edit in edits:
+            _fields(edit, "property target_id value")
+            _matches(edit["property"], r"[a-z][a-z0-9_.]{0,63}")
+            _matches(edit["target_id"], r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
+            key = edit["property"], edit["target_id"]
+            if key in edit_keys:
+                raise ValueError("Choose each typed target at most once.")
+            edit_keys.add(key)
+    resolutions = request["resolutions"]
+    if not isinstance(resolutions, list) or len(resolutions) > 128:
+        raise ValueError("Resolve each displayed conflict explicitly.")
+    keys = set()
+    for row in resolutions:
+        _fields(row, "conflict_id choice")
+        _matches(row["conflict_id"], r"[a-f0-9]{64}")
+        if row["choice"] not in ("keep_parent", "take_return", "set_aside") or row["conflict_id"] in keys:
+            raise ValueError("Choose exactly one valid resolution for each conflict.")
+        keys.add(row["conflict_id"])
+    _page_rebinds(request, request["page_rebinds"])
 
 
 def _recovery(request):
@@ -114,8 +157,8 @@ def _recovery(request):
 def parse_request(request):
     try:
         version = request.get("version")
-        if type(version) is not int or version not in (1,2,3):
-            raise ValueError("Expected transfer request 1 (copy), 2 (reconcile) or 3 (compensate).")
+        if type(version) is not int or version not in (1,2,3,4):
+            raise ValueError("Expected transfer request 1 (copy), 2 (reconcile), 3 (compensate) or 4 (return).")
         if version == 3:
             archive_path(request["recipient"])
             _matches(request["expected_project_id"], r"[a-f0-9]{32}")
@@ -124,7 +167,8 @@ def parse_request(request):
             _recovery(request)
             return request
         common = "version recipient expected_project_id expected_generation transfer_key include_whole_originals donors"
-        _fields(request,common if version == 1 else common + " decisions page_rebinds")
+        _fields(request, common + {1: "", 2: " decisions page_rebinds",
+                                   4: " returns page_rebinds resolutions"}[version])
         if request["include_whole_originals"] is not True:
             raise ValueError("An editable transfer needs explicit permission to copy whole selected originals and cropped assets.")
         archive_path(request["recipient"])
@@ -174,6 +218,8 @@ def parse_request(request):
                 labels.add(label.casefold())
         if version == 2:
             _reconciliation(request)
+        elif version == 4:
+            _return_selection(request)
         return request
     except (AttributeError, KeyError, TypeError, ValueError) as exc:
         raise EngineError("project_file_transfer_invalid", str(exc)) from exc
@@ -255,4 +301,17 @@ def transfer_request_schema():
         "trusted_issue": issue, "superseded_issue": issue,
     }, ["version", "recipient", "expected_project_id", "expected_generation", "transfer_key", "figures", "pages"])
     retained["anyOf"] = [{"properties": {key: {"minItems": 1}}} for key in ("figures", "pages")]
-    return {"oneOf": [previous, next_version, retained]}
+    typed_edit = closed({"property": {"type": "string", "pattern": "^[a-z][a-z0-9_.]{0,63}$"},
+                         "target_id": panel_id, "value": {}}, ["property", "target_id", "value"])
+    incoming = closed({**decision, "handoff_id": common["transfer_key"], "recipient_revision": token,
+                       "edits": {"type": "array", "minItems": 1, "maxItems": 64, "items": typed_edit}},
+                      [*decision, "handoff_id", "recipient_revision", "edits"])
+    resolution = closed({"conflict_id": issue["properties"]["review_id"],
+                         "choice": {"enum": ["keep_parent", "take_return", "set_aside"]}},
+                        ["conflict_id", "choice"])
+    returned = closed({**next_version["properties"], "version": {"type": "integer", "const": 4},
+                       "returns": {"type": "array", "minItems": 1, "maxItems": 128, "items": incoming},
+                       "resolutions": {"type": "array", "maxItems": 128, "items": resolution}},
+                      [*previous["required"], "returns", "resolutions", "page_rebinds"])
+    del returned["properties"]["decisions"]
+    return {"oneOf": [previous, next_version, retained, returned]}
