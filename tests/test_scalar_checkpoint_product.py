@@ -1,9 +1,13 @@
 """Correct two original workbooks with one native checkpoint and recover exact output."""
 
+from base64 import b64decode
+from hashlib import sha256
 import json
+import os
 from copy import deepcopy
 from pathlib import Path
 from shutil import copyfile
+import sys
 
 import pytest
 from openpyxl import Workbook, load_workbook
@@ -11,7 +15,7 @@ from openpyxl import Workbook, load_workbook
 from sciplot_core.foundation.file_hashing import file_sha256
 from test_comparison_refresh_product import (
     _figure, _independent_numbers, _instrument, _intake, _item, _name_parts, _paper,
-    _physical_triplet, _raw_signature, _refresh_request, _session, _signature, _stage,
+    _physical_triplet, _raw_signature, _refresh_request, _session, _signature, _stage, _stage_paper,
 )
 
 
@@ -105,6 +109,17 @@ def _pins(call,archive,label):
 @pytest.mark.comprehensive
 @pytest.mark.parametrize("samples",[2,8])
 def test_measured_scalar_checkpoint_two_originals_one_save_and_exact_prior_issue(tmp_path,samples):
+    _scientific_acceptance(tmp_path,samples,relocate_held=False)
+
+
+@pytest.mark.comprehensive
+@pytest.mark.skipif(sys.platform != "darwin", reason="native same-file custody relies on the macOS instance witness")
+@pytest.mark.parametrize("samples",[2,8])
+def test_single_file_renames_preserve_held_science_typed_edit_and_selected_issue(tmp_path,samples,monkeypatch):
+    _scientific_acceptance(tmp_path,samples,relocate_held=True,monkeypatch=monkeypatch)
+
+
+def _scientific_acceptance(tmp_path,samples,*,relocate_held,monkeypatch=None):
     call, wire = _session(tmp_path)
     p = tmp_path/"Editable measurements.sciplot"
     names = [f"S{i+1:02}" for i in range(samples)]
@@ -124,7 +139,16 @@ def test_measured_scalar_checkpoint_two_originals_one_save_and_exact_prior_issue
     assert maps_b[(2,1)][1] is None
     assert ((1,1) in maps_b) == (samples == 2)
 
-    prior = _stage(call,wire,tmp_path,"reference",_intake(p,"reference",a,names,repeats,maps[0]))
+    first_intake = _intake(p,"reference",a,names,repeats,maps[0])
+    if relocate_held:
+        ordinary_original = tmp_path/"Literal impact trace.csv"
+        ordinary_original.write_text("Time,Force\ns,N\nImpact,Impact\n"+
+            "".join(f"{i/2},{i*(points-i)/10}\n" for i in range(points)))
+        first_intake["items"].append({"id":"held-ordinary","label":"Impact trace","request":{
+            "version":1,"action":"create","sources":[str(ordinary_original)],"intent":{
+                "rule_id":"ordinary_xy","x":{"quantity":"time","unit":"s"},"y":{"quantity":"force","unit":"N"}}}})
+        first_intake["archive_review"]["pages"][0]["panels"].append({"item_id":"held-ordinary","row":1,"column":1})
+    prior = _stage(call,wire,tmp_path,"reference",first_intake)
     paired = _stage(call,wire,tmp_path,"observed",_intake(p,"observed",b,names,repeats,maps[1],baseline=prior,first=a))
     pid = paired["project_id"]
     descriptions = {row["kind"]:row for row in paired["comparisons"]}
@@ -203,12 +227,16 @@ def test_measured_scalar_checkpoint_two_originals_one_save_and_exact_prior_issue
         assert stale["reason_code"] == "project_file_generation_conflict" and _signature(copy) == before_race
         assert _signature(p) == initial
 
-    saved = checkpoint("one-approval",held["apply_request"])
+    active = _held_checkpoint_move(tmp_path,p,checkpoint,held,samples) if relocate_held else p
+    saved = checkpoint("one-approval",held["apply_request"],target=active)
     assert saved["status"] == "saved"
     assert {entry["plot_id"] for entry in saved["modified"]} == affected
-    assert _signature(p) != initial
-    moved = p.rename(tmp_path/"Moved and offline.sciplot")
-    for original in [a["file"],b["file"],fixed["file"],*scalar_paths,patched_map]:
+    assert _signature(active) != initial
+    moved = active if relocate_held else p.rename(tmp_path/"Moved and offline.sciplot")
+    originals = [a["file"],b["file"],fixed["file"],*scalar_paths,patched_map]
+    if relocate_held:
+        originals.append(ordinary_original)
+    for original in originals:
         original.rename(original.with_suffix(".offline"))
     current_sig = _signature(moved)
     replay = checkpoint("lost-reply-lookup",{**held["apply_request"],"mode":"lookup"},target=moved)
@@ -223,12 +251,25 @@ def test_measured_scalar_checkpoint_two_originals_one_save_and_exact_prior_issue
 
     observed_token = descriptions["scalar"]["observed_revision"]
     current_raw_map = next(item for item in saved["modified"] if item["plot_id"] == observed_token["plot_id"])
-    after_folder = _paper(call,wire,tmp_path,moved,pid,"Selected-current-and-exact-historical",[
+    items = [
         *[_item("page",f"{name}Current","current",after_pins[name]) for name in layouts],
         *[_item("page",f"{name}Archived","exact",before_pins[name]) for name in ("Main","SI")],
         _item("figure","RawMapCurrent","current",current_raw_map),
         _item("figure","RawMapArchived","exact",observed_token),
-    ])
+    ]
+    if relocate_held:
+        ordinary = next(row["revision_token"] for row in prior["figures"] if row["figure_id"] == "held-ordinary")
+        moved = _held_typed_move(tmp_path,moved,call,wire,description=ordinary,samples=samples,monkeypatch=monkeypatch)
+        current_sig = _signature(moved)
+        # Layout membership did not change, but current selections are refreshed to
+        # the post-typed-save generation before parking the independent paper.
+        latest_pins = _pins(call,moved,"after-typed-unchanged-layouts")
+        for i,name in enumerate(layouts):
+            assert after_pins[name]["member_sha256"] == latest_pins[name]["member_sha256"]
+            items[i]["expected_page"] = latest_pins[name]
+        moved, after_folder = _held_paper_move(tmp_path,moved,call,wire,pid,items)
+    else:
+        after_folder = _paper(call,wire,tmp_path,moved,pid,"Selected-current-and-exact-historical",items)
     assert _signature(moved) == current_sig
     assert {item.name:_signature(item) for item in old_folder.iterdir() if item.is_file()} == old_issued
     after_pdfs = _name_parts(after_folder)
@@ -252,3 +293,185 @@ def test_measured_scalar_checkpoint_two_originals_one_save_and_exact_prior_issue
     reference = _physical_triplet(after_pdfs["ReferenceCurrent"])
     reference_prior = _physical_triplet(_name_parts(old_folder)["ReferenceOriginal"])
     assert _raw_signature(reference) == _raw_signature(reference_prior) and reference["pixels"] == reference_prior["pixels"]
+
+
+def _move_same_file(path,destination):
+    destination.parent.mkdir(exist_ok=True)
+    old_stat, digest = path.stat(), file_sha256(path)
+    path.rename(destination)
+    new_stat = destination.stat()
+    assert not path.exists()
+    assert (old_stat.st_dev,old_stat.st_ino,old_stat.st_birthtime) == (
+        new_stat.st_dev,new_stat.st_ino,new_stat.st_birthtime)
+    assert file_sha256(destination) == digest
+    return destination
+
+
+def _image_seal(*descriptors):
+    seal = []
+    for item in descriptors:
+        path = Path(item["path"])
+        file = path.stat()
+        assert file_sha256(path) == item["sha256"]
+        seal.append((path,file.st_dev,file.st_ino,file.st_mtime_ns,item["sha256"]))
+    return seal
+
+
+def _held_checkpoint_move(root,archive,checkpoint,held,samples):
+    token = held["apply_request"]
+    preview = {**token,"mode":"review_preview"}
+    original = checkpoint("held-correction-old-preview",preview)
+    assert original["review_id"] == held["review_id"]
+    seal = _image_seal(*(image[side] for image in original["images"] for side in ("before_preview","preview")))
+    initial = _signature(archive)
+    moved = _move_same_file(archive,root/"new scientific folder"/"Held scientific correction.sciplot")
+    if samples == 2:
+        unrelated = root/"Unrelated identical archive.sciplot"
+        copyfile(moved,unrelated)
+        copy_signature = _signature(unrelated)
+        assert copy_signature[0] == initial[0] and copy_signature[1] != initial[1]
+        assert checkpoint("held-correction-refuse-copy",token,target=unrelated,success=False)["status"] == "failed"
+        assert _signature(unrelated) == copy_signature
+        os.link(moved,archive)
+        try:
+            assert checkpoint("held-correction-refuse-hardlink",token,target=moved,success=False)["status"] == "failed"
+            assert _signature(archive) == _signature(moved) == initial
+        finally:
+            archive.unlink()
+    lookup = checkpoint("held-correction-moved-lookup",{**token,"mode":"lookup"},target=moved)
+    assert lookup["status"] == "pending" and lookup["review_id"] == held["review_id"]
+    recovered = checkpoint("held-correction-moved-preview",preview,target=moved)
+    assert recovered["review_id"] == held["review_id"] and recovered["apply_request"] == token
+    assert Path(recovered["project_file"]) == moved
+    assert recovered["comparison_impact"] == original["comparison_impact"]
+    assert _image_seal(*(image[side] for image in recovered["images"] for side in ("before_preview","preview"))) == seal
+    assert _signature(moved) == initial and not archive.exists()
+    return moved
+
+
+def _held_typed_move(root,archive,call,wire,*,description,samples,monkeypatch):
+    plot = description["plot_id"]
+    observed = call("typed-original-open","plot","open",archive,"--figure",plot,"--direct")
+    series = next(key for key,item in observed["edit_targets"].items() if "series.display_label" in item["properties"])
+    request = {"mode":"plan","plot_id":plot,"base_revision":description["revision"],
+               "expected_project_id":observed["project_id"],"expected_revision":description,
+               "idempotency_key":"held-call-native-display-only","edits":[
+                   {"property":"axis.label","target_id":"axis:y","value":"Force (measured, N)"},
+                   {"property":"series.display_label","target_id":series,"value":"Impact trace measured"}]}
+
+    def intent(label,target,body,*,success=True):
+        return call(label,"plot","intent",target,"--request",wire(label,body),"--direct",success=success)
+
+    initial = _signature(archive)
+    held = intent("held-typed-plan",archive,request)
+    assert held["status"] == "needs_review" and _signature(archive) == initial
+    for asset in (held["before_preview"],held["preview"]):
+        assert sha256(b64decode(asset["base64"],validate=True)).hexdigest() == asset["sha256"]
+    ticket = held["apply_request"]
+    moved = _move_same_file(archive,root/"renamed typed folder"/"Held native label edit.sciplot")
+    if samples == 2:
+        # This is an occupied old name with a distinct clone, not a new route
+        # to authorize a previously reviewed mutation on either path.
+        elsewhere = root/"Typed exact bytes separate copy.sciplot"
+        copyfile(moved,elsewhere)
+        copy_signature = _signature(elsewhere)
+        assert intent("held-typed-refuse-copy",elsewhere,ticket,success=False)["status"] == "failed"
+        assert _signature(elsewhere) == copy_signature and _signature(moved) == initial
+        copyfile(moved,archive)
+        occupied = _signature(archive)
+        try:
+            assert intent("held-typed-refuse-occupied",moved,ticket,success=False)["status"] == "failed"
+            assert _signature(archive) == occupied and _signature(moved) == initial
+        finally:
+            archive.unlink()
+
+        stale = intent("held-typed-stale-control-plan",elsewhere,{**request,"idempotency_key":"typed-stale-control"})
+        assert stale["status"] == "needs_review"
+        stale_target = _move_same_file(elsewhere,root/"stale typed folder"/"Conflicting label.sciplot")
+        external_request = {key:request[key] for key in (
+            "mode","plot_id","base_revision","expected_project_id","expected_revision")}
+        external_plan = intent("held-typed-external-plan",stale_target,{**external_request,
+            "idempotency_key":"competing-exact-same-field","property":"axis.label","target_id":"axis:y",
+            "value":"Force (independent edit, N)"})
+        external = intent("held-typed-external-save",stale_target,external_plan["apply_request"])
+        assert external["status"] == "saved"
+        stale_signature = _signature(stale_target)
+        assert intent("held-typed-refuse-stale-apply",stale_target,stale["apply_request"],
+                      success=False)["status"] == "failed"
+        conflict = intent("held-typed-same-field-disagreement",stale_target,
+                          {"mode":"recover","review_id":stale["review"]["review_id"]})
+        assert conflict["status"] == "conflict" and "apply_request" not in conflict
+        assert _signature(stale_target) == stale_signature and _signature(moved) == initial
+    recovered = intent("held-typed-moved-recover",moved,{"mode":"recover","review_id":held["review"]["review_id"]})
+    assert recovered["status"] == "needs_review" and recovered["review"] == held["review"]
+    assert recovered["held_review_unchanged"] and recovered["apply_request"] == ticket
+    assert recovered["preview"] == held["preview"]
+    assert _signature(moved) == initial
+    if samples == 2:
+        _held_typed_late_old_path(archive,moved,ticket,monkeypatch,reinspection=True)
+        _held_typed_late_old_path(archive,moved,ticket,monkeypatch,reinspection=False)
+    approved = intent("held-typed-moved-save",moved,ticket)
+    assert approved["status"] == "saved" and approved["revision"] == description["revision"]+1
+    assert approved["scientific_hash"] == description["scientific_hash"]
+    assert approved["presentation_hash"] != description["presentation_hash"]
+    final = _signature(moved)
+    assert final != initial and not archive.exists()
+    assert intent("held-typed-moved-saved-replay",moved,ticket)["status"] == "already_saved"
+    assert _signature(moved) == final
+    return moved
+
+
+def _held_paper_move(root,archive,call,wire,pid,items):
+    initial = _signature(archive)
+    review, stage, out = _stage_paper(call,wire,root,archive,pid,"Selected-current-and-exact-historical",items)
+    assert review["status"] == "needs_review" and not out.exists()
+    before = call("held-paper-original-inspect","task","paper","inspect",stage)
+    moved = _move_same_file(archive,root/"release folder"/"Held exact scientific release.sciplot")
+    after = call("held-paper-moved-inspect","task","paper","inspect",stage,"--project-file",moved)
+    assert after["review_id"] == before["review_id"] == review["review_id"]
+    assert after["items"] == before["items"] and not out.exists()
+    assert _signature(moved) == initial
+    approved = call("held-paper-moved-approve","task","paper","approve",stage,"--review-id",review["review_id"],
+                    "--project-file",moved)
+    assert approved["status"] == "complete" and _signature(moved) == initial
+    contents = {item.name:_signature(item) for item in out.iterdir() if item.is_file()}
+    replay = call("held-paper-moved-previous-delivery","task","paper","approve",stage,"--review-id",review["review_id"],
+                  "--project-file",moved)
+    assert replay["review_id"] == review["review_id"] and _signature(moved) == initial
+    assert {item.name:_signature(item) for item in out.iterdir() if item.is_file()} == contents
+    return moved,out
+
+
+def _held_typed_late_old_path(origin,moved,ticket,monkeypatch,*,reinspection):
+    from contextlib import closing
+
+    from sciplot_core.plot_engine.service import PlotService
+    from sciplot_core.project_lifecycle import project_file, project_file_draft_recovery
+    from sciplot_core.project_lifecycle.errors import EngineError
+
+    if reinspection:
+        owner, attribute = project_file_draft_recovery, "read_review_preview"
+        action = {"mode":"recover","review_id":ticket["review"]["review_id"]}
+    else:
+        owner, attribute = project_file, "_preserve_finder_tags"
+        action = ticket
+    finish = getattr(owner,attribute)
+    sentinel = b"Independent old path, do not write or remove."
+    before = _signature(moved)
+    invoked = []
+
+    def occupied_after_exact_work(*args):
+        result = finish(*args)
+        assert not origin.exists()
+        origin.write_bytes(sentinel)
+        invoked.append(_signature(origin))
+        return result
+
+    with monkeypatch.context() as hook, closing(PlotService()) as service:
+        hook.setattr(owner,attribute,occupied_after_exact_work)
+        with pytest.raises(EngineError) as refusal:
+            service.intent(moved,action)
+    assert refusal.value.reason_code == "project_file_save_conflict"
+    assert origin.read_bytes() == sentinel and invoked == [_signature(origin)]
+    assert _signature(moved) == before
+    origin.unlink()
