@@ -142,7 +142,7 @@ def review_source_request(parent: QtWidgets.QWidget, service: PlotService, archi
                         verified_source_preview(row["preview"]))
                     for row in ticket["images"]}
         labels = {row["plot_id"]: ("、".join(curve["label"] or curve["layer_id"] for curve in row.get("curves", ()))
-                  or row["rule_id"]) + f" · {row.get('figure_id', row['plot_id'])[:12]}" for row in rows}
+                  or _correction_rule(row)) + f" · {row.get('figure_id', row['plot_id'])[:12]}" for row in rows}
         if not previews or len(ticket["images"]) != len(previews) or previews.keys() != labels.keys():
             raise ValueError("更正前后的原生预览不完整，未保存更正。")
         comparison_impact = ticket.get("comparison_impact", ())
@@ -201,12 +201,16 @@ def verified_source_preview(item: dict[str, Any]) -> QtGui.QPixmap:
                         QtCore.Qt.TransformationMode.SmoothTransformation)
 
 
+def _correction_rule(row: dict[str, Any]) -> str:
+    return "实测比较" if row.get("action") == "comparison_refresh" else row["rule_id"]
+
+
 def _correction_detail(ticket: dict[str, Any], row: dict[str, Any]) -> str:
     if "source_changes" in ticket:
         action = {"workbook_correction": "更正已有原件", "scoped_retest": "替换指定复测样品",
                   "new_runs": "加入新实验图", "comparison_refresh": "重新计算实测比较"}[row["action"]]
         version = "新图" if row["action"] == "new_runs" else f"当前 r{row['revision_token']['revision']}"
-        lines = [f"{action}：{row.get('figure_id', row['plot_id'])} · {version} · {row['rule_id']}"]
+        lines = [f"{action}：{row.get('figure_id', row['plot_id'])} · {version} · {_correction_rule(row)}"]
         for source in ticket["source_changes"]:
             if row["plot_id"] in source["plot_ids"] or (
                 row["action"] == "new_runs" and row["figure_id"] == source.get("figure_id")

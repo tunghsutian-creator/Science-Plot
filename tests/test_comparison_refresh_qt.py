@@ -12,7 +12,7 @@ def test_correction_review_narrates_exact_comparison_roles_and_no_current_held_r
            "revision_token": _token("plot:source", 2), "rule_id": "grouped_replicates",
            "action": "workbook_correction"}
     compared = {"plot_id": "plot:delta", "figure_id": "Paired change",
-                "revision_token": _token("plot:delta", 0), "rule_id": "comparison",
+                "revision_token": _token("plot:delta", 0),
                 "action": "comparison_refresh"}
     reference = _token("plot:reference", 3)
     expected = _token("plot:source", 2)
