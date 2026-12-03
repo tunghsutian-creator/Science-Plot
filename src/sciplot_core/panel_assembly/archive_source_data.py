@@ -286,7 +286,7 @@ def publication_result(result: dict[str, Any], formats: Sequence[str] | None, de
 
 def _stage_page(session: Any, document: dict[str, Any], page_id: str, selected: dict[str, Any],
                 stage: Path, destination: Path, render: Callable[..., dict[str, Any]], *,
-                formats: Sequence[str] | None, source_policy: str) -> dict[str, Any]:
+                formats: Sequence[str] | None, strict_source_data: bool) -> dict[str, Any]:
     chosen = ("pdf", "source_data") if formats is None else formats
     with TemporaryDirectory(dir=stage.parent, prefix=".sciplot-page-native-") as scratch:
         pdf = (stage if "pdf" in chosen else Path(scratch)) / PAGE_ARTIFACTS["pdf"]
@@ -302,7 +302,7 @@ def _stage_page(session: Any, document: dict[str, Any], page_id: str, selected: 
             data = stage / PAGE_ARTIFACTS["source_data"]
             details.update(source_data=str(destination / data.name),
                            **stage_page_source_data(data, session, document, page_id, selected, digest, result,
-                                                    display_curves, strict=source_policy == EXACT_SAVED))
+                                                    display_curves, strict=strict_source_data))
     return publication_result(result, formats, details)
 
 
@@ -315,7 +315,7 @@ def prepare_saved_page(session: Any, page: SelectedPage, stage: Path, *, formats
                        display_curves=display_curves, source_policy=page.source_policy)
 
     staged = _stage_page(session, page.document, page.page_id, page.selected, stage, stage, render,
-                         formats=formats, source_policy=page.source_policy)
+                         formats=formats, strict_source_data=True)
     return {**staged, "page_id": page.page_id, "name": page.name, "source_policy": page.source_policy}
 
 
@@ -328,7 +328,7 @@ def publish_page(session: Any, document: dict[str, Any], page_id: str, selected:
         stage = Path(scratch) / "publication"
         stage.mkdir()
         result = _stage_page(session, document, page_id, selected, stage, destination, render,
-                             formats=formats, source_policy=source_policy)
+                             formats=formats, strict_source_data=source_policy == EXACT_SAVED)
         if not session.matches_path(session.path, exact=source_policy == EXACT_SAVED):
             raise AssemblyError("assembly_archive_changed", "The saved project changed while preparing the page export.")
         try:
