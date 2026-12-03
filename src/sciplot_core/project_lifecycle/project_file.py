@@ -318,10 +318,10 @@ class ProjectFileSession:
         except FileNotFoundError:
             return False
 
-    def opened_review_object(self) -> list[int] | None:
+    def opened_review_object(self) -> list[int | str] | None:
         return _review_object(self.path, self._version)
 
-    def bind_held_path(self, requested: Path, origin: str, witness: list[int] | None, *,
+    def bind_held_path(self, requested: Path, origin: str, witness: list[int | str] | None, *,
                        archive_sha256: str, generation: str) -> bool:
         """Allow a parked approval to follow an explicitly named, unchanged rename only."""
         if self.path == Path(origin):
@@ -332,7 +332,7 @@ class ProjectFileSession:
 
         def verify() -> None:
             current = self.opened_review_object()
-            if (current is None or current[:2] != witness[:2] or not _origin_absent(Path(origin), witness)
+            if (current is None or current[:3] != witness[:3] or not _origin_absent(Path(origin), witness)
                     or not self.matches_path(self.path)):
                 raise ProjectConflict("The held .sciplot file no longer has a unique verified moved location.")
 

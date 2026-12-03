@@ -53,23 +53,37 @@ def _review_parent(path: Path) -> Iterator[int]:
         os.close(fd)
 
 
-def _review_object(path: Path, version: _FileVersion) -> list[int] | None:
+# An inode number from a parked review may later be recycled. Use a
+# filesystem-reported creation time or generation, never ctime or mtime.
+def _object_instance(info: os.stat_result) -> tuple[int, int, str] | None:
+    if (birth_ns := getattr(info, "st_birthtime_ns", 0)) > 0:
+        proof = f"birth-ns:{birth_ns}"
+    elif (birth := getattr(info, "st_birthtime", 0.0)) > 0:
+        proof = f"birth:{birth.hex()}"
+    elif (generation := getattr(info, "st_gen", 0)) > 0:
+        proof = f"generation:{generation}"
+    else:
+        return None
+    return (info.st_dev, info.st_ino, proof)
+
+
+def _review_object(path: Path, version: _FileVersion) -> list[int | str] | None:
     try:
         with _review_parent(path) as parent:
             link = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
-            info = os.fstat(parent)
-            if link.st_nlink == 1 and _identity(link) == version.identity:
-                return [version.identity.device, version.identity.inode, info.st_dev, info.st_ino]
+            target_instance = _object_instance(link)
+            parent_instance = _object_instance(os.fstat(parent))
+            if link.st_nlink == 1 and _identity(link) == version.identity and target_instance and parent_instance:
+                return [*target_instance, *parent_instance]
     except OSError:
         pass
     return None
 
 
-def _origin_absent(path: Path, witness: list[int]) -> bool:
+def _origin_absent(path: Path, witness: list[int | str]) -> bool:
     try:
         with _review_parent(path) as parent:
-            info = os.fstat(parent)
-            if [info.st_dev, info.st_ino] != witness[2:]:
+            if _object_instance(os.fstat(parent)) != tuple(witness[3:]):
                 return False
             try:
                 os.stat(path.name, dir_fd=parent, follow_symlinks=False)

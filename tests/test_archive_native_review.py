@@ -196,11 +196,16 @@ def test_reviewed_archive_different_name_needs_verified_file_and_absent_origin(t
 
     before = read(original)
     witness = before.opened_review_object()
-    assert witness is not None
     original.rename(moved)
     after = read(moved)
     base = {"archive_sha256": before.opened_sha256, "generation": before.opened_generation}
+    if witness is None:
+        # Without a stable creation identity present in the existing stat
+        # API, the moved write is not authorized.
+        assert not after.bind_held_path(moved, str(original), witness, **base)
+        return
     assert after.bind_held_path(moved, str(original), witness, **base)
+    assert not after.bind_held_path(moved, str(original), [*witness[:2], "recycled", *witness[3:]], **base)
     assert not after.bind_held_path(moved, str(original), None, **base)  # pre-existing receipt format
     assert not after.bind_held_path(moved, str(original), witness, **{**base, "generation": "wrong"})
     alias = root / "alias"
