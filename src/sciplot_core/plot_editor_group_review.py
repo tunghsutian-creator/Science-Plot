@@ -23,20 +23,22 @@ def run_group_review(group: Path, ticket: dict[str, Any], parent: QtWidgets.QWid
         raise ValueError("缺少整组原生证据，项目未保存。")
     figures = sum(row["kind"] == "figure" for row in rows)
     pages = sum(row["kind"] == "page" for row in rows)
-    originals = ticket["disclosures"]
+    originals = ticket["disclosures"]["complete_originals"]
     destination = ticket["project_file"]
     ready = "全部核对。只保存一个可编辑的项目版本；不发布论文文件。"
     previews = {row["plot_id"]: (None, _pdf_picture(row["path"], row["sha256"])) for row in rows}
     labels = {row["plot_id"]: row["label"] for row in rows}
 
-    def detail(row: dict[str, Any]) -> str:
-        from json import dumps
+    original_lines = "\n".join(
+        f"{source['path']} · {source['bytes']:,} B\nSHA-256：{source['sha256']}" for source in originals
+    )
 
+    def detail(row: dict[str, Any]) -> str:
         item = "图" if row["kind"] == "figure" else "版面"
         return (f"{item} {row['label']} · 审核 PDF SHA-256：{row['sha256']}\n"
                 f"本次选择 {figures} 张图和 {pages} 个命名版面，目标：{destination}\n"
-                "以下为科学与完整原件披露；确认仅保存到项目，论文交付另行审核。\n"
-                + dumps(originals, ensure_ascii=False, indent=2))
+                f"项目将嵌入以下 {len(originals)} 个完整原件，并非仅保留图中选用的行。\n"
+                f"确认仅保存到项目，论文交付另行审核。\n{original_lines}")
 
     dialog = NativePairReview(host, "核对首次绘图与稿件版面", rows, labels, previews, detail,
                               after_caption="待保存的原生 PDF", detail_name="科学原件与拟保存目标", ready=ready)
