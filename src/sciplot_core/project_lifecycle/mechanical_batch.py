@@ -1,5 +1,6 @@
 """Plan a scoped correction or independent new batch of raw mechanical repeats."""
 from collections import Counter
+from contextlib import nullcontext
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
@@ -20,13 +21,13 @@ from sciplot_core.plot_ir.figure_document import figure_spec
 from sciplot_core.studio_render.categorical_bindings import categorical_table_facts
 from sciplot_core.task_categorical_archive import build_archive_request
 from sciplot_core.task_semantic_axes import ordinary_axis
-from .batch_publish import affected_pages, publish_batch
+from .batch_publish import PreparedBatch, affected_pages, publish_batch
 from .context import repository_scope
 from .errors import EngineError
 from .project_file_summary import project_file_figure
 
 
-def _request(wire: dict[str, Any]) -> None:
+def _request(wire: dict[str, Any], *, joined: bool = False) -> None:
     string={"type":"string","minLength":1}
     validate_wire(wire, closed({"operation":{"enum":["correct_batch","new_batch"]},"mode":{"enum":["plan","apply"]},
         "source":{**string,"pattern":"^/"},"out":{**string,"pattern":"^/.*\\.sciplot$"},"plan_id":DIGEST,"source_sha256":DIGEST,
@@ -35,7 +36,7 @@ def _request(wire: dict[str, Any]) -> None:
         "table_selection": table_selection_schema(), "metadata_confirmations": metadata_confirmations_schema()},
         ["operation","mode","source","expected_generation","base_revision","plot_id"]),code="invalid_batch_request")
     correction=wire["operation"]=="correct_batch"
-    if (("out" in wire)==correction or ("replace_samples" in wire)!=correction
+    if (("out" in wire) != (not correction and not joined) or ("replace_samples" in wire)!=correction
             or any((wire["mode"]=="apply") != (key in wire) for key in ("plan_id", "source_sha256"))):
         raise EngineError("invalid_batch_request","Specify replace_samples for a correction, or an unused output file for a new batch. Apply only a confirmed plan.")
 
@@ -78,13 +79,15 @@ def _rebind(old: dict[str, Any], new_path: Path, fields: list[dict[str, Any]], w
     return binding,roles
 
 
-def run_mechanical_batch(path: Path, wire: dict[str, Any]) -> dict[str, Any]:
-    _request(wire)
+def run_mechanical_batch(path: Path, wire: dict[str, Any], *,
+                         attached: tuple[Any, Any, Any] | None = None) -> dict[str, Any] | PreparedBatch:
+    _request(wire, joined=attached is not None)
     source=canonical_path(Path(wire["source"]))
-    with project_file_figure(path,wire["plot_id"],exact_plot_id=True) as (session,owner,document):
+    with (nullcontext(attached) if attached is not None else project_file_figure(
+            path, wire["plot_id"], exact_plot_id=True)) as (session,owner,document):
         if session.opened_generation!=wire["expected_generation"] or document["revision"]!=wire["base_revision"]:
             raise EngineError("batch_revision_conflict","Reopen the figure and plan against its current revision and generation.")
-        if wire["operation"]=="new_batch" and Path(wire["out"]).exists():
+        if attached is None and wire["operation"]=="new_batch" and Path(wire["out"]).exists():
             raise EngineError("batch_destination_exists","Choose an unused .sciplot file. The original stays unchanged.")
         root=owner.attachment.root
         with repository_scope(owner), owner.backend_scope(), owner.query_scope(root):
@@ -185,6 +188,8 @@ def run_mechanical_batch(path: Path, wire: dict[str, Any]) -> dict[str, Any]:
                 "source_sha256_after":now["sha256"],"new_batch_groups":[list(i) for i in incoming] if not correction else []}
         sha=binding["source_sha256"]
         approval=digest([session.project_id,{k:v for k,v in wire.items() if k not in {"mode","plan_id","source_sha256"}},sha,impact])
+        if attached is not None:
+            return PreparedBatch(candidate, impact, sha, approval)
         if wire["mode"]=="plan":
             return {"status":"ready","saved":False,"impact":impact,"apply_request":{**wire,"mode":"apply","plan_id":approval,"source_sha256":sha}}
         if wire["plan_id"]!=approval or wire["source_sha256"]!=sha:

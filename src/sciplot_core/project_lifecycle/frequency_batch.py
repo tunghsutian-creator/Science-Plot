@@ -1,5 +1,6 @@
 """Rebind explicitly named frequency-sweep curves to original instrument intervals."""
 
+from contextlib import nullcontext
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
@@ -18,6 +19,7 @@ from sciplot_core.task_semantic_creation import build_managed_request
 from sciplot_core.task_semantic_plan import prepare_plan
 
 from .attached_repository import AttachedProjectRepository
+from .batch_publish import PreparedBatch
 from .context import repository_scope
 from .errors import EngineError
 from .frequency_batch_evidence import FrequencyCurve, compare_intervals, frequency_curves, reject_mapping
@@ -147,7 +149,8 @@ def _validate_preview(
 
 
 @with_table_reads
-def run_frequency_batch(path: Path, request: dict[str, Any]) -> dict[str, Any]:
+def run_frequency_batch(path: Path, request: dict[str, Any], *,
+                        attached: tuple[Any, Any, Any] | None = None) -> dict[str, Any] | PreparedBatch:
     from .batch_publish import affected_pages, publish_batch
 
     separate = request.get("operation") == "new_batch"
@@ -158,7 +161,8 @@ def run_frequency_batch(path: Path, request: dict[str, Any]) -> dict[str, Any]:
         "base_revision",
         "expected_generation",
         "source",
-        *({"out", "mapping"} if separate else {"layers"}),
+        *({"mapping"} if separate else {"layers"}),
+        *({"out"} if separate and attached is None else set()),
         *({"plan_id", "source_sha256"} if request.get("mode") == "apply" else set()),
     }
     if (
@@ -170,7 +174,7 @@ def run_frequency_batch(path: Path, request: dict[str, Any]) -> dict[str, Any]:
         )
         or type(request["base_revision"]) is not int
         or request["base_revision"] < 0
-        or (separate and not isinstance(request["out"], str))
+        or (separate and attached is None and not isinstance(request["out"], str))
     ):
         reject_mapping(
             "Use explicit curve layers for a correction or a complete sample/result mapping and new output for a new batch."
@@ -179,12 +183,13 @@ def run_frequency_batch(path: Path, request: dict[str, Any]) -> dict[str, Any]:
     if not source.is_absolute() or not source.is_file():
         reject_mapping("Choose an existing absolute original instrument table path.")
     source = source.resolve()
-    if separate:
+    if separate and attached is None:
         out = Path(request["out"])
         if not out.is_absolute() or out.suffix != ".sciplot" or out.exists() or out.is_symlink():
             reject_mapping("Select a new absolute .sciplot filename; do not overwrite an existing project.")
     request = {**request, "source": str(source)}
-    with project_file_figure(path, request["plot_id"], exact_plot_id=True) as (session, owner, doc):
+    with (nullcontext(attached) if attached is not None else project_file_figure(
+            path, request["plot_id"], exact_plot_id=True)) as (session, owner, doc):
         if (
             session.opened_generation != request["expected_generation"]
             or doc["revision"] != request["base_revision"]
@@ -265,6 +270,8 @@ def run_frequency_batch(path: Path, request: dict[str, Any]) -> dict[str, Any]:
             "referencing_pages": affected_pages(session, doc["plot_id"]),
             "pages_modified": [],
         }
+        if attached is not None:
+            return PreparedBatch(wire, impact, new_sha, token)
         if request["mode"] == "plan":
             _validate_preview(owner, wire, doc["plot_id"], source)
             return {

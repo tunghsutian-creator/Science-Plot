@@ -1,4 +1,5 @@
 """Save a confirmed role-bound analysis with the existing archive and revision owners."""
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +13,14 @@ from .contracts import RevisionToken
 from .errors import EngineError
 from .managed_creation import bind_managed_member, new_managed_member
 from .project_file_append import project_file_create_xy
+
+
+@dataclass(frozen=True)
+class PreparedBatch:
+    managed_request: dict[str, Any]
+    impact: dict[str, Any]
+    source_sha256: str
+    plan_id: str
 
 
 def publish_batch(session: Any, owner: AttachedProjectRepository, before: dict[str, Any], request: dict[str, Any],
