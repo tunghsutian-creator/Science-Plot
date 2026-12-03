@@ -128,16 +128,14 @@ def _attachment(store: FileProjectStore, project_id: str, key: str, figure_id: s
 def prepare_forked_member(
     store: FileProjectStore, snapshot: dict[str, Any], key: str,
     captured: _Captured, sources: tuple[PreparedSource, ...], *, capabilities: dict[str, Any] | None,
-    figure_id: str | None = None, qualify_sources: bool = False,
+    figure_id: str | None = None, source_bindings: list[dict[str, Any]] | None = None,
 ) -> tuple[Attachment, dict[str, Any], dict[str, bytes | None]]:
     """Build one independent current revision, without publishing it."""
     attachment = _attachment(store, snapshot["project_id"], key, figure_id)
     if snapshot["project_id"] == captured.project_id or attachment.entry["plot_id"] == captured.revision.plot_id:
         raise EngineError("save_as_identity_conflict", "The new file must receive a different project and plot identity.")
-    if qualify_sources:
-        attachment.entry["original_source_bindings"] = [
-            {"locator": item.locator, "sha256": item.version, "original_aliases": list(item.aliases),
-             "source_id": item.source_id} for item in sources]
+    if source_bindings is not None:
+        attachment.entry["original_source_bindings"] = source_bindings
     document = seal_document({**captured.document, "plot_id": attachment.entry["plot_id"], "revision": 0})
     if any(document[name] != captured.document[name] for name in ("scientific", "presentation", "scientific_hash", "presentation_hash")):
         raise EngineError("save_as_science_changed", "Save As cannot reinterpret the saved scientific or presentation domains.")
@@ -145,6 +143,11 @@ def prepare_forked_member(
     # These private source views are only for the first binding admission.
     # Normal later operations resolve the new Store's own sealed source versions.
     with prepared_source_views(store, sources) as pending:
+        if source_bindings is not None:
+            actual = {(item["path"], item["sha256"]): item["actual"] for item in pending}
+            pending = tuple({"path": binding["locator"], "sha256": binding["sha256"], "source_id": alias,
+                             "actual": actual[binding["locator"], binding["sha256"]]}
+                            for binding in source_bindings for alias in binding["original_aliases"])
         repository = AttachedProjectRepository(attachment, new_sources=pending)
         output = attachment.output
         assert output is not None

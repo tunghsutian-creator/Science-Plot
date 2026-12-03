@@ -130,7 +130,9 @@ def _copy_sources(session: ProjectFileSession, snapshot: dict[str, Any], project
             aliases = tuple(sorted(set(entry.get("aliases", ())) | {identity} if selected is None
                                    else selected[identity, version]))
             sealed = _read_original(session, identity, version)
-            source = PreparedSource(source_id, locator, version, sealed, aliases, entry["mode"])
+            registered_aliases = aliases if donor_id is None else tuple(sorted(
+                digest([project_id, "received-alias", donor_id, locator, version, alias])[:32] for alias in aliases))
+            source = PreparedSource(source_id, locator, version, sealed, registered_aliases, entry["mode"])
             sources.append(source)
             for alias in aliases:
                 key = (locator, version, alias)
@@ -152,10 +154,14 @@ def prepare_donor_fork_members(store: FileProjectStore, snapshot: dict[str, Any]
         admitted = member_sources(captured, by_alias)
         key = "received:" + digest([transfer_key, origin, captured.revision.to_payload()])
         attachment, document, writes = prepare_forked_member(
-            store, snapshot, key, captured, admitted, capabilities=capabilities, qualify_sources=True)
+            store, snapshot, key, captured, admitted, capabilities=capabilities,
+            source_bindings=[{"locator": locator, "sha256": version, "original_aliases": [alias], "source_id": source.source_id}
+                             for (locator, version, alias), source in by_alias.items()
+                             if source in admitted])
         members.append((attachment, document, writes))
     receipts = [{"donor_project_id": origin, "receiver_source_id": source.source_id, "locator": source.locator,
-                 "sha256": source.version, "original_aliases": list(source.aliases)} for source in sources]
+                 "sha256": source.version, "original_aliases": sorted(alias for (_, _, alias), item in by_alias.items() if item == source),
+                 "receiver_aliases": list(source.aliases)} for source in sources]
     return sources, members, receipts
 
 
