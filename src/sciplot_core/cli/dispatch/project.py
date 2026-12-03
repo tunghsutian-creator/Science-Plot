@@ -22,6 +22,20 @@ from sciplot_core.studio_core.project_capabilities import project_control_capabi
 
 def dispatch_project_control(args: Any) -> int:
     action = args.project_action
+    if action in {"transfer-review", "transfer-inspect", "transfer-approve", "transfer-cancel"}:
+        from sciplot_core.cli.dispatch.tasks import _object
+        from sciplot_core.project_lifecycle import project_file_transfer
+
+        if action == "transfer-review":
+            result = project_file_transfer.review(_object(args.request), args.review_dir)
+        elif action == "transfer-inspect":
+            result = project_file_transfer.inspect(args.review_dir, recipient=args.recipient)
+        elif action == "transfer-approve":
+            result = project_file_transfer.approve(args.review_dir, args.review_id, recipient=args.recipient)
+        else:
+            result = project_file_transfer.cancel(args.review_dir, args.review_id)
+        _print_json(result)
+        return 1 if result.get("status") in {"failed", "blocked", "error"} else 0
     if action == "batch-data":
         from sciplot_core.cli.dispatch.tasks import _object
         from sciplot_core.project_lifecycle.batch_data import run_batch_data

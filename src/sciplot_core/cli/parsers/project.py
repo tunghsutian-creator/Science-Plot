@@ -115,6 +115,21 @@ def register_project_commands(subparsers: Any) -> None:
     whole.add_argument("--selection", type=Path, help="JSON with revisions (exact current tokens) or page {page_id,expected_revision,source_policy?}; plans a selected copy.")
     whole.add_argument("--approve-plan", help="Save the exact selected copy after reviewing the whole originals and embedded-media disclosure.")
     whole.add_argument("--json", action="store_true")
+    for mode in ("review", "inspect", "approve", "cancel"):
+        transfer = actions.add_parser(f"transfer-{mode}", help={
+            "review": "Render an exact recipient import review; do not change either archive.",
+            "inspect": "Inspect the same private transfer review or look up its durable receipt.",
+            "approve": "Import exactly the reviewed donor selection into the existing project once.",
+            "cancel": "Cancel an unpublished project transfer without changing either archive.",
+        }[mode])
+        transfer.add_argument("review_dir", type=Path)
+        transfer.add_argument("--json", action="store_true")
+        if mode == "review":
+            transfer.add_argument("--request", type=Path, required=True)
+        if mode in {"approve", "cancel"}:
+            transfer.add_argument("--review-id", required=True)
+        if mode in {"inspect", "approve"}:
+            transfer.add_argument("--recipient", type=Path, help="The exact recipient archive, if moved.")
     for name in ("annotations", "operations-preview", "peaks"):
         action = actions.add_parser(name)
         action.add_argument("target", type=Path)
