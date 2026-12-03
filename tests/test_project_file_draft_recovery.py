@@ -69,6 +69,12 @@ def test_draft_recovery_is_exact_read_only_and_normal_planner_saves_only_nonconf
             recovered = recover([x_ai, y_local], current_session=now)
             assert recovered["status"] == "ready"
             assert recovered["expected_generation"] == now.opened_generation
+            alias = tmp_path / "alternate-parent"
+            alias.symlink_to(tmp_path, target_is_directory=True)
+            through_alias = prepare_draft_recovery(alias / archive.name, baseline_session=baseline_session,
+                baseline_token=baseline, edits=[y_local], current_session=now)
+            assert through_alias["status"] == "ready"
+            assert through_alias["current_revision"] == recovered["current_revision"]
         assert (archive.read_bytes(), archive.stat().st_ino) == snapshot
         assert recovered["baseline_revision"] == baseline.to_payload()
         assert recovered["current_revision"] == published["revision_token"]
