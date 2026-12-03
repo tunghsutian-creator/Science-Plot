@@ -163,6 +163,17 @@ def test_r33_native_donor_transfer_retains_exact_editable_saved_coordinates(tmp_
                  "--request",wire("wrong-same-basename",wrong),ok=False)
     assert denied["reason_code"] == "transfer_donor_identity_conflict"
 
+    first = payload["donors"][0]
+    repeated_item = {**first["items"][0], "label": "Different_native_copy"}
+    repeat = {**payload, "transfer_key": "repeated-exact-converted-figure",
+              "donors": [{**first, "items": [*first["items"], repeated_item]}, *payload["donors"][1:]]}
+    repeat_review = tmp_path/"duplicate native selection review"
+    repeated = run("wrong-repeated-native-selection","project","transfer-review",repeat_review,
+                   "--request",wire("repeat",repeat),ok=False)
+    assert repeated["reason_code"] == "transfer_saved_native_selection_repeated"
+    assert not repeat_review.exists() and _signature(recipient) == signatures[recipient]
+
+
     if target_count == 2:
         rejected_output = tmp_path/"unsupported native.sciplot"
         unsupported, _ = _native(tmp_path/"unsupported artwork", 1)
