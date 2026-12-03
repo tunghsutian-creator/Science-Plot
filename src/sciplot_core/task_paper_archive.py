@@ -12,8 +12,6 @@ from sciplot_core.delivery import native_snapshot
 from sciplot_core.foundation.research_destination import require_data_destination
 from sciplot_core.foundation.canonical_paths import canonical_path
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
-from sciplot_core.panel_assembly.archive_selection import PageFigureReader
-from sciplot_core.panel_assembly.archive_source_data import prepare_saved_page
 from sciplot_core.project_lifecycle.attached_repository import AttachedProjectRepository
 from sciplot_core.project_lifecycle.contracts import RevisionToken
 from sciplot_core.project_lifecycle.managed_application import managed_task_application
@@ -163,6 +161,7 @@ def _check_source_overlap(document, root, out):
 
 def _portfolio_selection(session, request, root):
     from sciplot_core.panel_assembly.archive import hold_selected_page
+    from sciplot_core.panel_assembly.archive_selection import PageFigureReader
 
     if session.project_id != request["expected_project_id"]:
         raise TaskControlError("paper_selection_changed", "This file does not contain the selected paper project.")
@@ -193,6 +192,8 @@ def _portfolio_selection(session, request, root):
 
 
 def _stage_portfolio(stage, selected, out, session):
+    from sciplot_core.panel_assembly.archive_source_data import prepare_saved_page
+
     result = []
     with closing(managed_task_application()) as service:
         for proof, historical, item in selected:
@@ -238,7 +239,10 @@ def _sealed_candidate(state, *, verify=True):
             or _directory_identity(candidate) != witness["directory_identity"]):
         raise TaskControlError("paper_review_changed", "The private reviewed directory changed; nothing was published.")
     if verify:
-        native_snapshot.require_inventory(candidate, witness["files"])
+        try:
+            native_snapshot.require_inventory(candidate, witness["files"])
+        except (OSError, ValueError) as exc:
+            raise TaskControlError("paper_review_changed", "The reviewed artifacts changed; nothing was published.") from exc
     return candidate
 
 
@@ -276,6 +280,7 @@ def inspect_portfolio(root, state, *, current=None, archive=None):
         result["review_id"] = state["review_id"]
     if delivered:
         result["result"] = witness["result"]
+        result["delivery_recovered"] = state["status"] != "complete"
     elif status == "needs_review":
         result["items"] = [{**item, "exports": [{**file, "path": str(stage / file["relative_path"])}
                                                for file in item["exports"]]} for item in witness["result"]["items"]]
@@ -320,9 +325,11 @@ def approve_portfolio(root, state, review_id, *, archive, checkpoint):
     _require_review_id(state, review_id)
     out, witness = Path(state["request"]["out"]), state["publication"]
     if _installed(out, witness):
-        state["status"] = "complete"
-        checkpoint()
-        return inspect_portfolio(root, state, archive=archive)
+        existing = inspect_portfolio(root, state, archive=archive)
+        if state["status"] != "complete":
+            state["status"] = "complete"
+            checkpoint()
+        return existing
     if state["status"] != "needs_review":
         raise TaskControlError("paper_review_changed", "This paper checkpoint is not awaiting approval.")
     if out.exists() or out.is_symlink():
@@ -339,6 +346,10 @@ def approve_portfolio(root, state, review_id, *, archive, checkpoint):
                                          freeze=lambda _: None, validate=lambda: None)
     except FileExistsError as exc:
         raise TaskControlError("paper_output_exists", "The requested destination became occupied; nothing was replaced.") from exc
+    except OSError as exc:
+        if _installed(out, witness):
+            raise TaskControlError("paper_delivery_unconfirmed", "Inspect the same review to recover the exact installed delivery.") from exc
+        raise TaskControlError("paper_install_failed", "The approved export could not be installed. No destination was replaced.") from exc
     candidate.parent.rmdir()
     state["status"] = "complete"
     checkpoint()
