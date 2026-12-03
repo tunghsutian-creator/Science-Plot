@@ -143,6 +143,24 @@ def test_stale_sealed_artifacts_cancel_and_lost_adoption(tmp_path, capsys, monke
     assert not target.exists() and archive.read_bytes() == original
     proof.write_bytes(exact)
 
+    publish = native_snapshot.publish_snapshot
+
+    def publish_with_unreviewed_file(candidate, *args, **kwargs):
+        # Change the stage after the caller's initial inspection, before the
+        # shared snapshot helper captures the files eligible for installation.
+        extra = candidate / "unreviewed.txt"
+        extra.write_text("Not part of the approved paper.")
+        try:
+            return publish(candidate, *args, **kwargs)
+        finally:
+            if extra.is_file():
+                extra.unlink()
+
+    with monkeypatch.context() as hook:
+        hook.setattr(native_snapshot, "publish_snapshot", publish_with_unreviewed_file)
+        assert approve(identifier,code=1)["reason_code"] == "paper_review_changed"
+    assert not target.exists() and archive.read_bytes() == original
+
     target.mkdir()
     (target/"keep").write_text("Unrelated owner")
     assert approve(identifier,code=1)["reason_code"] == "paper_output_exists"

@@ -364,11 +364,15 @@ def approve_portfolio(root, state, review_id, *, archive, checkpoint):
                 raise TaskControlError("paper_selection_changed", str(exc)) from exc
             validated = True
 
+    def freeze_exact_publication(files):
+        if files != witness["files"] or {entry.name for entry in candidate.iterdir()} != set(files):
+            raise TaskControlError("paper_review_changed", "The reviewed artifacts changed; nothing was published.")
+
     # Reviewer bytes already live in paper.json. Verify current selected identities at
     # the adoption boundary, and after rename verify only the installed byte inventory.
     try:
         native_snapshot.publish_snapshot(candidate, out, assembled=witness["files"],
-                                         freeze=lambda _: None, validate=validate_at_adoption)
+                                         freeze=freeze_exact_publication, validate=validate_at_adoption)
     except FileExistsError as exc:
         raise TaskControlError("paper_output_exists", "The requested destination became occupied; nothing was replaced.") from exc
     except OSError as exc:
