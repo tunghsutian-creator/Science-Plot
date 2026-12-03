@@ -55,7 +55,7 @@ def validate_request(value: dict[str, Any]) -> tuple[str, list[str]]:
             raise ValueError("Portable snapshots require one explicit sealed native operation.")
     if argv[0] == "render-panel-pdf" and (len(argv) not in {3, 5, 7} or argv[3::2] not in
             ([], ["--tiff-300"], ["--document"], ["--tiff-300", "--document"])):
-        raise ValueError("An audited display accepts one PDF, optional TIFF, and optional exact native source.")
+        raise ValueError("An audited display accepts exactly one IR and one PDF, with optional TIFF and exact native source.")
     if argv[0] == "font-families" and len(argv) != 1:
         raise ValueError("The native font catalog command accepts no arguments.")
     if argv[0] == "validate-document-settings" and (len(argv) != 5 or argv[3] != "--changes"):
