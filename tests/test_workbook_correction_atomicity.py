@@ -10,6 +10,8 @@ from workbook_correction_fixture import write_workbook
 
 @pytest.mark.comprehensive
 def test_workbook_correction_refusal_cancel_stale_and_saved_receipt(tmp_path, capsys, monkeypatch):
+    from sciplot_core.project_lifecycle import project_file_series
+    from sciplot_core.project_lifecycle.errors import EngineError
     from sciplot_core.project_lifecycle.project_file import ProjectFileSession
 
     archive, original, selection, ids, cli = make_archive(tmp_path, 2, capsys)
@@ -50,6 +52,21 @@ def test_workbook_correction_refusal_cancel_stale_and_saved_receipt(tmp_path, ca
         failed = correction({**review_request, "source": revised(filename, sheet, cell, value)}, code=1)
         assert failed["reason_code"] == guard
         assert archive.read_bytes() == pristine and not writes
+
+    apply_private = project_file_series.apply_private_source_patch
+    seen = []
+
+    def fail_last(owner, before, patch, **kwargs):
+        seen.append(before["plot_id"])
+        if len(seen) == 5:
+            raise EngineError("r02_native_late_failure", "Native review failed on the last member.")
+        return apply_private(owner, before, patch, **kwargs)
+
+    with monkeypatch.context() as failure:
+        failure.setattr(project_file_series, "apply_private_source_patch", fail_last)
+        failed = correction(review_request, code=1)
+    assert failed["reason_code"] == "r02_native_late_failure" and len(seen) == 5
+    assert archive.read_bytes() == pristine and not writes
 
     review = correction(review_request)
     cohort = review["apply_request"]
