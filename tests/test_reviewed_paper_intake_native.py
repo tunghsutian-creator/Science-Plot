@@ -98,10 +98,18 @@ def intake_request(f, target, previous=None):
     def page(id_, name, arrangement, width, height):
         return {"id":id_,"name":name,"width_mm":width,"height_mm":height,"rows":1,"columns":3,
                 "panels":[{"item_id":key,"row":0,"column":column} for column,key in enumerate(arrangement)]}
+    si = page("si","SI",("spectrum","strength","field"),250,110)
+    if f["samples"]==8:
+        # Eight end labels need their real, wider native frame. Leave no
+        # fallback to overlay, hidden labels or silently dropped spectra.
+        si.update(rows=2,height_mm=220,panels=[
+            {"item_id":"spectrum","row":0,"column":0,"column_span":3},
+            {"item_id":"strength","row":1,"column":0,"column_span":2},
+            {"item_id":"field","row":1,"column":2}])
     return {"version":1,"title":"Independent measured instruments",
             "archive_review":{"project_file":target,**fence,"pages":[
                 page("main","Main",("balance","cooling","modulus"),245,106),
-                page("si","SI",("spectrum","strength","field"),250,110)]},
+                si]},
             "items":guide_items(f,{})}
 
 
@@ -125,7 +133,7 @@ def custody(root,target,originals,approved):
     assert not [path for path in root.glob("*.sciplot") if path != target]
 
 
-def preview_integrity(preview):
+def preview_integrity(preview,samples=2):
     import pymupdf
     records = preview["previews"]
     assert sorted(record["kind"] for record in records) == ["figure"]*6+["page"]*2
@@ -139,7 +147,7 @@ def preview_integrity(preview):
             assert page.get_drawings() or page.get_image_info()
             if record["kind"] == "page":
                 page_geometry[record["label"]] = (page.rect.width,page.rect.height)
-    expected = sorted((width*72/25.4,height*72/25.4) for width,height in ((245,106),(250,110)))
+    expected = sorted((width*72/25.4,height*72/25.4) for width,height in ((245,106),(250,220 if samples==8 else 110)))
     for actual, requested in zip(sorted(page_geometry.values()),expected,strict=True):
         assert actual == pytest.approx(requested,abs=.02)
 
@@ -199,7 +207,7 @@ def _public_issue(f, target, receipt, current, older):
     paths = list(packet["folder"].rglob("*.*"))
     def artifact(label, suffix):
         return _select_record(paths,label,suffix)
-    by_archive = {"Main_original":(245,106),"Supporting_layouts":(250,110)}
+    by_archive = {"Main_original":(245,106),"Supporting_layouts":(250,220 if f["samples"]==8 else 110)}
     for label,(width,height) in by_archive.items():
         with pymupdf.open(artifact(label,".pdf")) as doc:
             page = doc[0]
@@ -270,7 +278,7 @@ def staged_review(f, operation, state):
     preview = _cli("task","group","resume",state,"--responses",wire(root,"exact-data-answers",answers))
     preview_duration = perf_counter()-started_at
     assert preview["status"] == "needs_review", preview
-    preview_integrity(preview)
+    preview_integrity(preview,f["samples"])
     return preview,question_duration,preview_duration
 
 
