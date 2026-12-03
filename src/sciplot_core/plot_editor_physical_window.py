@@ -123,7 +123,7 @@ def _inventory(path: Path, project_id: str) -> dict[str, Any]:
 
     from sciplot_core.panel_assembly.document import archive_figure_binding
     from sciplot_core.plot_engine.physical_axis_window import physical_window_targets
-    from sciplot_core.plot_ir.figure_document import figure_spec
+    from sciplot_core.plot_ir.figure_document import figure_spec, is_figure
     from sciplot_core.project_lifecycle.project_file_summary import (
         figure_choices, project_file_read_session, saved_project_file_entries, saved_project_file_figure,
     )
@@ -142,6 +142,8 @@ def _inventory(path: Path, project_id: str) -> dict[str, Any]:
                 continue
             _, document = saved_project_file_figure(session, figure["plot_id"], entries=entries,
                                                     exact_plot_id=True, logical=True)
+            if not is_figure(document):
+                continue
             title = figure["label"]
             label = f"{index}-" + (re.sub(r"[^A-Za-z0-9_.-]+", "-", title).strip("-.") or "Figure")[:70]
             targets = physical_window_targets(figure_spec(document))
@@ -160,7 +162,8 @@ def review_physical_window(parent: QtWidgets.QWidget, path: Path, project_id: st
     from sciplot_core.plot_editor_transfer import review_transfer_request
     from sciplot_core.project_lifecycle.errors import EngineError
 
-    dialog = PhysicalWindowAuthor(parent, path, _inventory(path, project_id))
+    inventory = _inventory(path, project_id)
+    dialog = PhysicalWindowAuthor(parent, path, inventory)
     try:
         if not dialog.exec():
             return "已取消，项目未改动。"
@@ -175,7 +178,7 @@ def review_physical_window(parent: QtWidgets.QWidget, path: Path, project_id: st
         return review_transfer_request(parent, path, request, root)
     except EngineError as exc:
         plot_id = exc.repair.get("plot_id")
-        choice = next((axis for axis in dialog.inventory["axes"]
+        choice = next((axis for axis in inventory["axes"]
                        if axis["expected_revision"]["plot_id"] == plot_id and axis["scale_id"] == exc.repair.get("scale_id")),
                       None)
         target = choice["display_label"] if choice else exc.repair.get("label", plot_id)
