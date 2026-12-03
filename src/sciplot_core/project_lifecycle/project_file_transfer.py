@@ -183,8 +183,17 @@ def _prepare(session, snapshot, request, donors, stage):
                    _stage_native(donors,stage))
 
 
+def _donor_seals(request, donors):
+    if request["version"] == 4:
+        # Return has an explicitly reviewed whole-branch witness, not the
+        # older transfer promise that unrelated donor work needn't block.
+        return [{**donor.seal, "archive_sha256": donor.session.opened_sha256,
+                 "generation": donor.session.opened_generation} for donor in donors]
+    return [donor.seal for donor in donors]
+
+
 def _record(request,donors,stage,result,disclosures,writes,reads,memberships,sources,previews):
-    return {"kind":_KIND,"request":request,"seals":[donor.seal for donor in donors],"result":result,
+    return {"kind":_KIND,"request":request,"seals":_donor_seals(request,donors),"result":result,
             "disclosures":disclosures,"previews":previews,"reads":reads,
             "memberships":[item.to_payload() for item in memberships],
             "sources":[{"source_id":v.source_id,"locator":v.locator,"version":v.version,"file":_stage_bytes(stage,v.data),
@@ -374,7 +383,7 @@ def review(request, review_dir):
                 record = _prepare_recovery(session,snapshot,request,stage)
             else:
                 _new_pages(snapshot,request)
-                with select_donors(request) as donors:
+                with select_donors(request,verify_originals=request["version"] == 4) as donors:
                     prepare = {1:_prepare,2:_prepare_reconciliation,4:_prepare_branch_return}[request["version"]]
                     record = prepare(session,snapshot,request,donors,stage)
             if record.get("status") in ("no_changes","resolve_conflicts"):
@@ -442,7 +451,7 @@ def _run(review_dir, *, operation, review_id=None, recipient=None):
                                 raise _blocked("selection_changed","The reviewed compensation evidence changed.")
                         else:
                             donors = inputs.enter_context(select_donors(request,seal_only=True))
-                            if [donor.seal for donor in donors]!=record["seals"]:
+                            if _donor_seals(request,donors)!=record["seals"]:
                                 raise _blocked("donor_changed","A selected donor changed. Review the exact sources again.")
                             if request["version"] == 2:
                                 from .project_file_reconcile_selection import resolve_reconciliation
