@@ -113,10 +113,12 @@ def _normalize_prior_issue_scope(request: dict[str, Any], base: Path) -> None:
     for item in adoptions:
         chosen = item["reuse_from"]
         if (chosen["page_id"] != item["expected_page"]["page_id"]
-                or chosen.get("panel_id") != item.get("panel_id")
-                or set(item["formats"]) != set(PAPER_PAGE_TRIO)):
+                or chosen.get("panel_id") != item.get("panel_id")):
             raise TaskControlError("paper_prior_issue_scope",
-                                   "Carry forward the same exact page or panel ID with its PDF, TIFF, and Source Data trio.")
+                                   "Carry forward the same exact page or panel ID and its explicitly requested, already issued formats.")
+        if named is None and set(item["formats"]) != set(PAPER_PAGE_TRIO):
+            raise TaskControlError("paper_prior_issue_scope",
+                                   "Use named reuse_issues to carry forward only selected issued formats.")
     for location in locations:
         for key in ("paper_dir", "delivery_dir"):
             if key in location:

@@ -16,12 +16,14 @@ def _page(number, *, page="main"):
 
 def _alpha():
     return {"paper_dir": "/old/review-A", "review_id": "1" * 64,
-            "items": [{"kind": "page", "expected_page": _page(1), "label": "Same"}]}
+            "items": [{"kind": "page", "expected_page": _page(1), "label": "Same",
+                       "formats": list(PAPER_PAGE_TRIO)}]}
 
 
 def _beta():
     return {"paper_dir": "/old/review-B", "review_id": "2" * 64,
-            "items": [{"kind": "panel", "expected_page": _page(2), "panel_id": "wide", "label": "Same"}]}
+            "items": [{"kind": "panel", "expected_page": _page(2), "panel_id": "wide", "label": "Same",
+                       "formats": ["pdf", "source_data"]}]}
 
 
 def test_qt_issue_draft_binds_exact_moved_roots_and_uses_shared_review(tmp_path, monkeypatch):
@@ -47,8 +49,12 @@ def test_qt_issue_draft_binds_exact_moved_roots_and_uses_shared_review(tmp_path,
     draft.candidates.setCurrentIndex(2)
     assert "issue-1 · review-A · Same" in draft.candidates.currentText()
     assert "/moved/issue-A" in draft.status.text()
+    assert draft.reused_formats["tiff_300"].isEnabled()
+    draft.reused_formats["tiff_300"].setChecked(False)
     draft.add.click()
     draft.candidates.setCurrentIndex(3)
+    assert not draft.reused_formats["tiff_300"].isEnabled()
+    assert draft.reused_formats["source_data"].isChecked()
     assert "issue-2 · review-B · Same" in draft.candidates.currentText()
     draft.add.click()
     assert draft.items.count() == 1
@@ -66,6 +72,7 @@ def test_qt_issue_draft_binds_exact_moved_roots_and_uses_shared_review(tmp_path,
     assert items[0]["reuse_from"] == {"issue_id": "issue-1", "page_id": "main", "prior_label": "Same"}
     assert items[1]["reuse_from"] == {"issue_id": "issue-2", "page_id": "main", "prior_label": "Same", "panel_id": "wide"}
     assert items[1]["policy"] == "exact"
+    assert [item["formats"] for item in items] == [["pdf", "source_data"], ["pdf", "source_data"], list(PAPER_PAGE_TRIO)]
     origins = request["reuse_issues"]
     receipts = []
     for item in items:

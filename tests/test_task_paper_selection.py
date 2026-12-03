@@ -286,8 +286,12 @@ def test_review_wire_selects_explicit_origins_and_exact_placed_occurrences(tmp_p
             normalize_archive_paper_request(wrong, base_dir=tmp_path)
         assert refusal.value.reason_code == "paper_prior_issue_scope"
 
-    wrong = deepcopy(req)
-    wrong["items"][0]["formats"] = ["pdf", "tiff_300"]
-    with pytest.raises(TaskControlError) as trio:
-        normalize_archive_paper_request(wrong, base_dir=tmp_path)
-    assert trio.value.reason_code == "paper_prior_issue_scope"
+    for formats in (["pdf"], ["pdf", "source_data"], ["pdf", "tiff_300"]):
+        subset = deepcopy(req)
+        subset["items"][0]["formats"] = formats
+        assert normalize_archive_paper_request(subset, base_dir=tmp_path)["items"][0]["formats"] == formats
+    missing_pdf = deepcopy(req)
+    missing_pdf["items"][0]["formats"] = ["source_data"]
+    with pytest.raises(TaskControlError) as disallowed:
+        normalize_archive_paper_request(missing_pdf, base_dir=tmp_path)
+    assert disallowed.value.reason_code == "invalid_paper_request"

@@ -1,4 +1,4 @@
-"""Carry a specifically selected, already-issued page trio into one paper review."""
+"""Carry exact selected artifacts from an already-issued page into one paper review."""
 
 from csv import DictReader
 from dataclasses import dataclass
@@ -51,30 +51,50 @@ def _item_receipt(prior: dict[str, Any], item: dict[str, Any], publication: dict
             or (key in prior and _input_identity(prior, key) != _input_identity(item, key))):
         raise _invalid("That prior artifact belongs to another exact layout, input, or figure revision. Select its exact occurrence or redraw.",
                        code="page_mismatch")
-    exports = prior["exports"]
-    if len(exports)!=len(PAPER_PAGE_TRIO) or {file["format"] for file in exports}!=set(PAPER_PAGE_TRIO):
-        raise _invalid("The selected prior page did not issue a complete PDF, TIFF and Source Data trio. Redraw it.",code="formats")
-    files = {file["format"]:file for file in exports}
-    for fmt,file in files.items():
-        name = archive_paper_artifact_name(prior["stem"],fmt)
-        if (file["relative_path"]!=name or file["path"]!=str(recorded_out/name)
-                or publication["files"].get(name)!=file["sha256"]):
+    formats = item["formats"]
+    files = _issued_files(prior)
+    if not set(formats) <= files.keys():
+        raise _invalid("Some requested formats were not issued for this exact occurrence. Choose an issued format or request a new native review.",
+                       code="formats")
+    selected = {fmt: files[fmt] for fmt in formats}
+    for fmt, file in selected.items():
+        name = archive_paper_artifact_name(prior["stem"], fmt)
+        if (file["relative_path"] != name or file["path"] != str(recorded_out / name)
+                or publication["files"].get(name) != file["sha256"]):
             raise _invalid("The selected prior artifact does not match its approved file inventory.")
+    proof = {"pdf_sha256": selected["pdf"]["sha256"]}
+    if "source_data" in selected:
+        proof["data_rows"] = prior["data_rows"]
+    if "tiff_300" in selected:
+        proof.update(tiff_source_pdf_sha256=prior["tiff_source_pdf_sha256"], dpi=prior["dpi"])
+    return PriorItem(origin, delivery, selected, proof, publication["directory_identity"])
+
+
+def _issued_files(item: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Recognize only sealed issued formats that independently bind the same PDF."""
+    exports = item["exports"]
+    files = {file["format"]: file for file in exports}
+    if (len(files) != len(exports) or files.keys() != set(item["formats"])
+            or not files.keys() <= set(PAPER_PAGE_TRIO) or "pdf" not in files):
+        return {}
     pdf = files["pdf"]["sha256"]
-    if (prior.get("pdf_sha256")!=pdf or prior.get("tiff_source_pdf_sha256")!=pdf or prior.get("dpi")!=300
-            or type(prior.get("data_rows")) is not int or prior["data_rows"]<1):
-        raise _invalid("The issued TIFF and Source Data lack their exact PDF-bound provenance. Redraw this page.",code="formats")
-    return PriorItem(origin, delivery, files, {key: prior[key] for key in ("pdf_sha256", "tiff_source_pdf_sha256", "dpi", "data_rows")},
-                     publication["directory_identity"])
+    if item.get("pdf_sha256") != pdf:
+        return {}
+    if (type(item.get("data_rows")) is not int or item["data_rows"] < 1):
+        files.pop("source_data", None)
+    if item.get("tiff_source_pdf_sha256") != pdf or item.get("dpi") != 300:
+        files.pop("tiff_300", None)
+    return files
 
 
 def _read_prior_issue(ref, project_id, scopes, *, strong):
-    from sciplot_core.task_paper_archive import ARCHIVE_PAPER, _directory_identity, _installed, _overlap, _require_review_id
+    from sciplot_core.task_paper_archive import ARCHIVE_PAPER, _directory_identity, _installed, _require_review_id
+    from sciplot_core.task_paper_archive_evidence import paths_overlap
     from sciplot_core.task_papers import _load
 
     try:
         checkpoint = Path(ref["paper_dir"])
-        if canonical_path(checkpoint) != checkpoint or any(_overlap(checkpoint, path) for path in scopes):
+        if canonical_path(checkpoint) != checkpoint or any(paths_overlap(checkpoint, path) for path in scopes):
             raise _invalid("Use a separate, physical checkpoint directory for the previous issue.", code="scope")
         prior = _load(checkpoint, issued=True)
         if prior.get("kind") != ARCHIVE_PAPER or prior.get("status") != "complete":
@@ -90,7 +110,7 @@ def _read_prior_issue(ref, project_id, scopes, *, strong):
         if result["path"] != str(recorded) or result["project_id"] != project_id:
             raise _invalid("The prior delivery does not belong to this exact manuscript project.")
         delivery = Path(ref["delivery_dir"]) if strong else recorded
-        if any(_overlap(delivery, path) for path in (*scopes, checkpoint)):
+        if any(paths_overlap(delivery, path) for path in (*scopes, checkpoint)):
             raise _invalid("Use separate locations for the already-issued files and this new handoff.", code="scope")
         if strong:
             if canonical_path(delivery) != delivery or _directory_identity(delivery) != publication["directory_identity"]:
@@ -106,10 +126,11 @@ def _read_prior_issue(ref, project_id, scopes, *, strong):
 
 
 def _eligible_choices(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    return [{key: item[key] for key in ("kind", "label", "expected_page", "panel_id", "history_role") if key in item}
+    return [{**{key: item[key] for key in ("kind", "label", "expected_page", "panel_id", "history_role") if key in item},
+             "formats": list(files)}
             for item in items if item["kind"] in ("page", "panel")
-            and set(item["formats"]) == set(PAPER_PAGE_TRIO)
-            and ("panel_occurrence" if item["kind"] == "panel" else "selected_page_inputs") in item]
+            and ("panel_occurrence" if item["kind"] == "panel" else "selected_page_inputs") in item
+            and (files := _issued_files(item))]
 
 
 def issued_inventory(checkpoint: Path, delivery: Path, project_id: str) -> dict[str, Any]:
@@ -170,7 +191,7 @@ def copy_prior_item(prior: PriorItem, item: dict[str, Any], stage: Path, out: Pa
         if _directory_identity(prior.issue_out) != prior.directory_identity:
             raise ValueError("The prior delivery directory changed during the selected copy.")
     except (OSError,ValueError) as exc:
-        raise _invalid("The selected issued trio changed or lost its PDF-bound evidence during the exact copy.",code="artifacts") from exc
+        raise _invalid("The selected issued artifacts changed or lost their PDF-bound evidence during the exact copy.",code="artifacts") from exc
     return {**item,**prior.publication,"exports":exports,"artifact_origin":prior.origin}
 
 

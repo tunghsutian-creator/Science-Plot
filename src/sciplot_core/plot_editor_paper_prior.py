@@ -8,7 +8,7 @@ from typing import Any
 from PyQt6 import QtCore, QtWidgets
 
 from sciplot_core.plot_editor_paper_portfolio import review_portfolio_request
-from sciplot_core.task_paper_contract import PAPER_PAGE_TRIO, review_paper_request_schema
+from sciplot_core.task_paper_contract import review_paper_request_schema
 
 Record = dict[str, Any]
 _ERRORS = (OSError, ValueError, RuntimeError, KeyError)
@@ -42,6 +42,10 @@ class PriorIssueDraft(QtWidgets.QDialog):
         self.exact = QtWidgets.QCheckBox("使用旧交付绑定的修订（不以当前版本替换）")
         self.exact.setChecked(True)
         self.exact.setEnabled(False)
+        self.reused_formats = {fmt: QtWidgets.QCheckBox(text) for fmt, text in
+                               (("tiff_300", "300 dpi TIFF"), ("source_data", "原始数据 CSV"))}
+        for control in self.reused_formats.values():
+            control.setEnabled(False)
         self.label = QtWidgets.QLineEdit()
         self.label.setPlaceholderText("例如 Figure-3；英文或数字开头，可用 - 和 _")
         self.items = QtWidgets.QListWidget()
@@ -63,6 +67,10 @@ class PriorIssueDraft(QtWidgets.QDialog):
         fields.addRow(self.add_origin)
         fields.addRow("交付来源", self.candidates)
         fields.addRow(self.exact)
+        optional = QtWidgets.QHBoxLayout()
+        for control in self.reused_formats.values():
+            optional.addWidget(control)
+        fields.addRow("沿用文件（PDF 必选）", optional)
         fields.addRow("本次交付项名", self.label)
         layout.addLayout(fields)
         actions = QtWidgets.QHBoxLayout()
@@ -88,6 +96,10 @@ class PriorIssueDraft(QtWidgets.QDialog):
         self.label.setText(item["label"] if item is not None else "")
         self.exact.setEnabled(bool(item and "reuse_from" in item and item.get("history_role") != "superseded"))
         self.exact.setChecked(True)
+        for fmt, control in self.reused_formats.items():
+            available = bool(item and "reuse_from" in item and fmt in item["formats"])
+            control.setEnabled(available)
+            control.setChecked(available)
         if item is not None and (source := item.get("reuse_from")):
             picked = self.origins[source["issue_id"]]
             self.status.setText(f"审核 {picked['review_id']}\n旧交付目录：{picked['delivery_dir']}")
@@ -117,7 +129,7 @@ class PriorIssueDraft(QtWidgets.QDialog):
                 uid["panel_id"] = prior["panel_id"]
             item = {key: prior[key] for key in ("kind", "label", "expected_page", "panel_id", "policy", "history_role")
                     if key in prior}
-            item.update(formats=list(PAPER_PAGE_TRIO), reuse_from=uid)
+            item.update(formats=prior["formats"], reuse_from=uid)
             caption = f"{origin} · {Path(inventory['paper_dir']).name} · {prior['label']} · {_pin_name(item)}"
             self.candidates.addItem(caption, item)
         self.status.setText(f"{origin} 已添加。只会验证和沿用明确选择的交付项。")
@@ -138,7 +150,9 @@ class PriorIssueDraft(QtWidgets.QDialog):
             return
         row = QtWidgets.QListWidgetItem(f"{label} · {self.candidates.currentText()}")
         policy = ("exact" if self.exact.isChecked() else "current") if "reuse_from" in item else item["policy"]
-        row.setData(role, {**item, "label": label, "policy": policy})
+        formats = ([fmt for fmt in item["formats"] if fmt == "pdf" or self.reused_formats[fmt].isChecked()]
+                   if "reuse_from" in item else item["formats"])
+        row.setData(role, {**item, "label": label, "policy": policy, "formats": formats})
         self.items.addItem(row)
         self.items.setCurrentItem(row)
 
