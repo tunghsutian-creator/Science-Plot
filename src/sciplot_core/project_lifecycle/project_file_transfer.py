@@ -212,7 +212,7 @@ def _prepare_reconciliation(session,snapshot,request,donors,stage):
 
 def _prepare_branch_return(session,snapshot,request,donors,stage):
     from .project_file_reconcile import lower_branch_return, return_report
-    from .project_file_reconcile_selection import resolve_handoff_return
+    from .project_file_handoff_return import resolve_handoff_return
 
     selection = resolve_handoff_return(session,request,donors)
     if selection.unresolved:
@@ -461,7 +461,7 @@ def _run(review_dir, *, operation, review_id=None, recipient=None):
                                     raise _blocked("selection_changed","The reviewed scientific reconciliation changed.")
                             if request["version"] == 4:
                                 from .project_file_reconcile import return_report
-                                from .project_file_reconcile_selection import resolve_handoff_return
+                                from .project_file_handoff_return import resolve_handoff_return
 
                                 selection = resolve_handoff_return(session,request,donors)
                                 if selection.unresolved or return_report(selection) != record["result"]["branch_return"]:
