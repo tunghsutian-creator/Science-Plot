@@ -23,7 +23,8 @@ def execute_patch(root: Path, request: RequestInput, backend: PlotBackend,
                   *, rollback_request: dict[str, Any] | None = None,
                   comparison: dict[str, Any] | None = None, defer_export: bool = False,
                   explicit_alias: bool = False, prepared_write: bool = False,
-                  read_window: Callable[[], AbstractContextManager[Any]] = nullcontext) -> dict[str, Any]:
+                  read_window: Callable[[], AbstractContextManager[Any]] = nullcontext,
+                  metadata_batch: bool = False) -> dict[str, Any]:
     patch = admit_patch(request)
     request = patch.to_payload()
     anchored = any(change["property"] == PEAK_EDIT for change in request["changes"])
@@ -94,4 +95,5 @@ def execute_patch(root: Path, request: RequestInput, backend: PlotBackend,
                        "evidence_inventories": cached.get("evidence_inventories", {}),
                        "artifact_build_key": cached["build_key"]})
             persist(root, tx)
-    return advance(root, tx, backend, prepared_write=prepared_write, read_window=read_window)
+    return advance(root, tx, backend, prepared_write=prepared_write, read_window=read_window,
+                   metadata_batch=metadata_batch)

@@ -398,7 +398,7 @@ def compose_archive(request: dict[str, Any]) -> dict[str, Any]:
             return publish_saved_page(session, page, request, render_native=_export)
     page_id = request.get("page_id", "default")
     logical = action in {"archive-list", "archive-inspect"}
-    with project_file_read_session(Path(request["project_file"]), logical=logical) as session:
+    with project_file_read_session(Path(request["project_file"]), logical=logical) as session, session.archive_read_scope():
         files, members = _archive_page_inventory(session, request.get("expected_project_id"))
         generation = session.opened_generation
         all_pages = action == "archive-list"

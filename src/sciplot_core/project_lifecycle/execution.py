@@ -120,7 +120,11 @@ def _require_managed_base(head: dict[str, Any], tx: dict[str, Any], backend: Plo
 
 
 def advance(root: Path, tx: dict[str, Any], backend: PlotBackend, *, prepared_write: bool = False,
-            read_window: Callable[[], AbstractContextManager[Any]] = nullcontext) -> dict[str, Any]:
+            read_window: Callable[[], AbstractContextManager[Any]] = nullcontext,
+            metadata_batch: bool = False) -> dict[str, Any]:
+    # Only the caller's already active disposable metadata overlay may keep
+    # its read proof over local records. Ordinary source publication must not.
+    overlay = read_window if metadata_batch else nullcontext
     stage = tx["phase"]
     try:
         if stage == "resolving":
@@ -162,9 +166,10 @@ def advance(root: Path, tx: dict[str, Any], backend: PlotBackend, *, prepared_wr
                     # These canonical writes exist only in an unpublished per-member
                     # overlay. External approval owns their eventual publication.
                     tx.update(recorded_decision_id=semantic_decision_id(tx), accepted=True, phase="prepared")
-            with read_window():
+            with overlay():
                 if not tx["diff"]:
-                    require_current(backend, tx["binding"], input_document=tx["document"])
+                    with read_window():
+                        require_current(backend, tx["binding"], input_document=tx["document"])
                     tx["phase"] = "committed"
                 tx.pop("error", None)
                 persist(root, tx)
@@ -180,14 +185,15 @@ def advance(root: Path, tx: dict[str, Any], backend: PlotBackend, *, prepared_wr
 
                 if compiler_identity() != tx["comparison_selection"]["compiler_identity"]:
                     raise EngineError("comparison_compiler_changed", "Restore the renderer that produced the selected review before committing.")
-            with read_window():
-                verify_document_content(root, tx["document"])
-                if tx["phase"] == "prepared":
-                    require_current(backend, tx["binding"], input_document=tx["document"])
-                    if tx["document"].get("plot_type") == "ManagedPlot":
-                        tx["managed_base_binding"] = deepcopy(tx["binding"])
-                elif tx["document"].get("plot_type") == "ManagedPlot":
-                    _require_managed_base(load_head(root), tx, backend)
+            with overlay():
+                with read_window():
+                    verify_document_content(root, tx["document"])
+                    if tx["phase"] == "prepared":
+                        require_current(backend, tx["binding"], input_document=tx["document"])
+                        if tx["document"].get("plot_type") == "ManagedPlot":
+                            tx["managed_base_binding"] = deepcopy(tx["binding"])
+                    elif tx["document"].get("plot_type") == "ManagedPlot":
+                        _require_managed_base(load_head(root), tx, backend)
                 tx["phase"] = "applying"
                 persist(root, tx)
             if tx.get("mode") == "reimport":
@@ -210,17 +216,18 @@ def advance(root: Path, tx: dict[str, Any], backend: PlotBackend, *, prepared_wr
         # Once it returns, all remaining writes in the caller's attached
         # archive batch are metadata overlays, not a fresh native invocation.
         if applied is not None or tx["phase"] in {"native_applied", "committed"}:
-            with read_window():
+            with overlay():
                 if applied is not None:
                     tx["phase"] = "native_applied"
                     persist(root, tx)
                 if tx["phase"] == "native_applied":
                     stage = "commit"
-                    require_current(backend, tx["binding"], input_document=tx["document"])
-                    head = load_head(root)
-                    _require_managed_base(head, tx, backend)
-                    if head["document"]["revision"] != tx["request"]["base_revision"] and head["transaction"] != tx["id"]:
-                        raise EngineError("document_revision_conflict", "Another revision was committed during recovery.")
+                    with read_window():
+                        require_current(backend, tx["binding"], input_document=tx["document"])
+                        head = load_head(root)
+                        _require_managed_base(head, tx, backend)
+                        if head["document"]["revision"] != tx["request"]["base_revision"] and head["transaction"] != tx["id"]:
+                            raise EngineError("document_revision_conflict", "Another revision was committed during recovery.")
                     commit(root, tx["document"], tx["binding"], tx["id"])
                     tx["phase"] = "committed"
                     persist(root, tx)

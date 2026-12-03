@@ -306,7 +306,8 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
                     work.enter_context(runtime_proof_scope())
                 result = service._apply_intent(root, request, defer_export=True,
                                                comparison=comparison, prepared=prepared,
-                                               read_window=session.store._validation_window)
+                                               read_window=session.store._validation_window,
+                                               metadata_batch=private is not None)
                 if result.get("status") != "complete":
                     error = result.get("error") or {}
                     if ticket is not None and error.get("reason_code") in {
