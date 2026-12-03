@@ -3,7 +3,7 @@ from typing import Any
 
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.mapping_contract.categorical_identity import freeze_categorical_styles
-from sciplot_core.plot_document.replicates import RULE, VALUES_RULE
+from sciplot_core.plot_document.replicates import RULE, VALUES_RULE, align_replicate_legend
 from sciplot_core.plot_grammar.current_view import resolve_current_view
 from sciplot_core.plot_grammar.domain_values import CURRENT_VIEW_V2
 from sciplot_core.plot_engine.categorical_replicates import resolve_replicates
@@ -110,15 +110,3 @@ def build_archive_request(state: dict[str, Any], *, missing_values: str,
             "template_definition":{"kind":"sciplot_figure_template","schema_version":2,"template_id":rule,"figure_spec":figure},
             "data_binding":{"kind":"sciplot_binding","schema_version":1,"template_id":rule,"data_sources":[source],
                             "slots":slots,"transforms":[],"guards":{},"provenance":{rule:ref}}}
-
-
-
-def align_replicate_legend(layers: list[dict[str, Any]], groups: list[dict[str, Any]], aliases: dict[str, str]) -> None:
-    """A condition shares a key only if its saved bars actually share one color."""
-    for condition in dict.fromkeys(group["condition"] for group in groups if group["condition"]):
-        indices = [i for i, group in enumerate(groups) if group["condition"] == condition]
-        colors = {layers[i]["marks"][0]["style"].get("fill_color", "").lower() for i in indices}
-        if len(colors) > 1:
-            for i in indices:
-                sample = groups[i]["sample"]
-                layers[i]["legend"] = {"visible": True, "label": f"{aliases.get(sample, sample)} || {condition}"}

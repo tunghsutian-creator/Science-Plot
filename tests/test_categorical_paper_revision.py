@@ -70,6 +70,7 @@ def test_categorical_handoff_current_and_exact_history(tmp_path, size):
     src.unlink()
     archive = archive.rename(tmp_path/"Offline.sciplot")
     old_rows, old_visual = publish("paper",0,"before")
+    _, si_visual = publish("si",0,"unselected-before")
     saved_si = cold("si0","compose","archive-inspect",archive,"--page","si")
     targets = []
     for n, previous in enumerate(prior[:2]):
@@ -87,7 +88,13 @@ def test_categorical_handoff_current_and_exact_history(tmp_path, size):
     plan = submit("review",req)
     assert {p["panel_id"] for p in plan["page_bindings"]} == {"panel0","panel1"}
     submit("apply",plan["apply_request"])
-    assert cold("si1","compose","archive-inspect",archive,"--page","si")["panels"] == saved_si["panels"]
+    current_si = cold("si1","compose","archive-inspect",archive,"--page","si")
+    assert (current_si["revision"], current_si["panels"]) == (saved_si["revision"], saved_si["panels"])
+    _, si_after = publish("si",0,"unselected-after")
+    assert si_visual == si_after
+    rejected = cold("stale refusal","compose","archive-export-source-data",archive,"--page","paper",
+                    "--expected-revision",0,"--project-id",pid,"--out",tmp_path/"stale","--formats","pdf,tiff_300,source_data",success=False)
+    assert rejected["reason_code"] == "assembly_archive_source_stale" and not (tmp_path/"stale").exists()
     historical_rows, historical_visual = publish("paper",0,"history",True)
     assert old_visual == historical_visual
     assert [{k:v for k,v in r.items() if k!="pdf_sha256"} for r in old_rows] == [

@@ -31,3 +31,16 @@ def categorical_outputs(binding: dict[str, Any]) -> set[str]:
         fail("categorical_source_mismatch", "Categorical values need the declared exact original selection.",
              "/data_sources", "source_binding")
     return {CATEGORICAL_OUTPUT_PREFIX[rule] + str(i) for i in range(len(binding["slots"]))}
+
+
+def align_replicate_legend(layers: list[dict[str, Any]], groups: list[dict[str, Any]], aliases: dict[str, str]) -> None:
+    """One key per condition, unless separate sample colors need separate keys."""
+    conditions: dict[str, list[tuple[dict[str, Any], str]]] = {}
+    for layer, group in zip(layers, groups, strict=True):
+        if condition := group["condition"]:
+            conditions.setdefault(condition, []).append((layer, group["sample"]))
+    for entries in conditions.values():
+        split = len({layer["marks"][0]["style"]["fill_color"].lower() for layer, _ in entries}) > 1
+        for i, (layer, sample) in enumerate(entries):
+            label = layer["label"]
+            layer["legend"] = {"visible": split or i == 0, "label": f"{aliases.get(sample, sample)} || {label}" if split else label}

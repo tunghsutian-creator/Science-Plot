@@ -11,14 +11,14 @@ from sciplot_core.foundation.json_hashing import canonical_json_sha256 as digest
 from sciplot_core.mapping_contract.table_metadata import metadata_confirmations_schema
 from sciplot_core.mapping_contract.table_selection import table_selection_schema
 from sciplot_core.plot_grammar import validate_figure_spec
-from sciplot_core.plot_document.replicates import RULE
+from sciplot_core.plot_document.replicates import RULE, align_replicate_legend
 from sciplot_core.plot_document.schema import closed, DIGEST
 from sciplot_core.plot_document.validation import validate_wire
 from sciplot_core.plot_engine.categorical_replicates import resolve_replicates
 from sciplot_core.plot_engine.content_store import resolve_provenance_value
 from sciplot_core.plot_ir.figure_document import figure_spec
 from sciplot_core.studio_render.categorical_bindings import categorical_table_facts
-from sciplot_core.task_categorical_archive import align_replicate_legend, build_archive_request
+from sciplot_core.task_categorical_archive import build_archive_request
 from sciplot_core.task_semantic_axes import ordinary_axis
 from .batch_publish import affected_pages, publish_batch
 from .context import repository_scope

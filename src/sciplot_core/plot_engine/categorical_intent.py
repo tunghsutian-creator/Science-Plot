@@ -2,7 +2,7 @@
 from copy import deepcopy
 from typing import Any
 
-from sciplot_core.plot_document.replicates import RULE, VALUES_RULE
+from sciplot_core.plot_document.replicates import RULE, VALUES_RULE, align_replicate_legend
 from sciplot_core.plot_document.schema import closed
 from sciplot_core.plot_document.validation import validate_wire
 from sciplot_core.plot_grammar.styles import style_schema
@@ -10,7 +10,6 @@ from sciplot_core.project_lifecycle.errors import EngineError
 from .legend_intent import legend_input_schemas
 
 CATEGORICAL_EDIT = "categorical.display"
-categorical_properties = (CATEGORICAL_EDIT,)
 
 
 def categorical_edit_schema() -> dict[str, Any]:
@@ -139,11 +138,9 @@ def categorical_change(document, spec, target, value, *, root=None):
                             point["marker_fill_color"] = "#ffffff"
                         else:
                             point.pop("marker_fill_color", None)
-        if not given and members[0][0]["condition"]:
-            split = len({l["marks"][0]["style"]["fill_color"].lower() for _, l in members}) > 1
-            for i, (item, layer) in enumerate(members):
-                label = layer["label"]
-                layer["legend"] = {"visible": split or i == 0, "label": f"{aliases[item['sample']]} || {label}" if split else label}
+    if not given:
+        cells = [pair for members in groups.values() for pair in members]
+        align_replicate_legend([layer for _, layer in cells], [item for item, _ in cells], aliases)
     labels = [style["label"] for style in after["series_styles"].values()]
     if any("label" in delta for delta in value.get("series_styles", {}).values()) and len(set(labels)) != len(labels):
         raise EngineError("plot_intent_invalid_value", "Keep distinct series labels for the figure key.")
