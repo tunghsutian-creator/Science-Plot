@@ -116,7 +116,7 @@ def _workbook_selection_witnesses(usage, replacement, before_sha256):
     """Reuse proven physical regions, never match a same-named column across sheets."""
     rule = usage["rule_id"]
     sheets = {region["table_selection"]["sheet"] for region in usage["regions"]}
-    snapshot = source_table_snapshot(replacement.literal, rule_id=rule,
+    snapshot = source_table_snapshot(replacement.literal,
                                      sheets=sorted(sheets), read_path=replacement.read_path,
                                      expected_sha256=replacement.sha256)
     if snapshot is None:
