@@ -137,8 +137,8 @@ def _project_file_handoff(service: "ManagedPlotApplication", path: Path, request
     formats = request["formats"]
     source_data_requested = "source_data" in formats
     include_plotted = "plotted_csv" in formats
-    if stage is not None and (expected_project_id is None or expected_revision is None or archived):
-        raise EngineError("figure_handoff_revision_conflict", "Paper staging requires this exact current saved figure.",
+    if stage is not None and (expected_project_id is None or expected_revision is None):
+        raise EngineError("figure_handoff_revision_conflict", "Paper staging requires an exact saved figure revision.",
                           action="project.open")
     if source_data_requested and (expected_project_id is None or expected_revision is None):
         raise EngineError("figure_handoff_source_data_selection_required",

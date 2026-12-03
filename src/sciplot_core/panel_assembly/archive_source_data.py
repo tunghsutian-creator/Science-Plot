@@ -284,17 +284,12 @@ def publication_result(result: dict[str, Any], formats: Sequence[str] | None, de
             **({"formats": list(formats)} if formats is not None else {}), **details}
 
 
-def publish_page(session: Any, document: dict[str, Any], page_id: str, selected: dict[str, Any], out: str,
-                 render: Callable[[str, dict[str, Any] | None], dict[str, Any]], *,
-                 formats: Sequence[str] | None = None, source_policy: str = "current") -> dict[str, Any]:
-    """Publish exactly the selected files, all derived from one audited page."""
-    strict = source_policy == EXACT_SAVED
+def _stage_page(session: Any, document: dict[str, Any], page_id: str, selected: dict[str, Any],
+                stage: Path, destination: Path, render: Callable[..., dict[str, Any]], *,
+                formats: Sequence[str] | None, source_policy: str) -> dict[str, Any]:
     chosen = ("pdf", "source_data") if formats is None else formats
-    destination = _new_page_output(out)
-    with TemporaryDirectory(dir=destination.parent, prefix=".sciplot-publication-") as scratch:
-        stage = Path(scratch) / "publication"
-        stage.mkdir()
-        pdf = (stage if "pdf" in chosen else stage.parent) / PAGE_ARTIFACTS["pdf"]
+    with TemporaryDirectory(dir=stage.parent, prefix=".sciplot-page-native-") as scratch:
+        pdf = (stage if "pdf" in chosen else Path(scratch)) / PAGE_ARTIFACTS["pdf"]
         display_curves: dict[str, Any] | None = {} if "source_data" in chosen else None
         result = render(str(pdf), display_curves)
         digest = file_sha256(pdf)
@@ -307,14 +302,40 @@ def publish_page(session: Any, document: dict[str, Any], page_id: str, selected:
             data = stage / PAGE_ARTIFACTS["source_data"]
             details.update(source_data=str(destination / data.name),
                            **stage_page_source_data(data, session, document, page_id, selected, digest, result,
-                                                    display_curves, strict=strict))
-        if not session.matches_path(session.path, exact=strict):
+                                                    display_curves, strict=source_policy == EXACT_SAVED))
+    return publication_result(result, formats, details)
+
+
+def prepare_saved_page(session: Any, page: SelectedPage, stage: Path, *, formats: Sequence[str]) -> dict[str, Any]:
+    """Materialize one exact validated page in the caller's private stage; never install it."""
+    from .archive import _export
+
+    def render(out: str, display_curves: dict[str, Any] | None) -> dict[str, Any]:
+        return _export(session, page.document, page.solved, page.selected, out, assets=page.assets,
+                       display_curves=display_curves, source_policy=page.source_policy)
+
+    staged = _stage_page(session, page.document, page.page_id, page.selected, stage, stage, render,
+                         formats=formats, source_policy=page.source_policy)
+    return {**staged, "page_id": page.page_id, "name": page.name, "source_policy": page.source_policy}
+
+
+def publish_page(session: Any, document: dict[str, Any], page_id: str, selected: dict[str, Any], out: str,
+                 render: Callable[[str, dict[str, Any] | None], dict[str, Any]], *,
+                 formats: Sequence[str] | None = None, source_policy: str = "current") -> dict[str, Any]:
+    """Publish exactly the selected files, all derived from one audited page."""
+    destination = _new_page_output(out)
+    with TemporaryDirectory(dir=destination.parent, prefix=".sciplot-publication-") as scratch:
+        stage = Path(scratch) / "publication"
+        stage.mkdir()
+        result = _stage_page(session, document, page_id, selected, stage, destination, render,
+                             formats=formats, source_policy=source_policy)
+        if not session.matches_path(session.path, exact=source_policy == EXACT_SAVED):
             raise AssemblyError("assembly_archive_changed", "The saved project changed while preparing the page export.")
         try:
             install_new_delivery(stage, destination)
         except FileExistsError as exc:
             raise AssemblyError("assembly_output_exists", "Choose a new folder for the selected page export.") from exc
-    return publication_result(result, formats, details)
+    return result
 
 
 def publish_saved_page(session: Any, page: SelectedPage, request: dict[str, Any], *,
