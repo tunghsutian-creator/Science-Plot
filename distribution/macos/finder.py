@@ -114,7 +114,10 @@ def migrate_saved_plot(
     selection = receipt.get("next_step", {}).get("arguments", {})
     plot_id = receipt.get("plot_id") or selection.get("figure_id")
     opened: dict[str, Any] = {"plot_id": plot_id} if plot_id else {}
-    open_document(Path(project), opened, "已确认单文件；原项目保留。")
+    warning = {"not_embedded_missing": "原始 VSZ 文件未找到，未装入单文件。",
+               "not_embedded_unverified": "原始 VSZ 无法按记录核验，未装入单文件。"}.get(
+        (receipt.get("original_vsz") or {}).get("custody"), "")
+    open_document(Path(project), opened, f"已确认单文件；原项目保留。{warning}")
 
 
 def main() -> int:

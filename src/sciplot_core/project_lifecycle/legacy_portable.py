@@ -153,6 +153,16 @@ def publish_legacy_portable(lineage: CompletedLegacyConversion, destination: Pat
         raise EngineError("legacy_portable_destination_overlap", "Keep the portable output outside the original conversion and native project.")
     if target.exists():
         raise _occupied()
+    original_path = Path(lineage.original_vsz["document"])
+    original_sha = lineage.original_vsz["sha256"]
+    original_state = "embedded_exact"
+    if original_bytes is None:
+        try:
+            original_bytes = _bytes(original_path, "Original saved VSZ", original_sha)
+        except FileNotFoundError:
+            original_state = "not_embedded_missing"
+        except (OSError, ValueError):
+            original_state = "not_embedded_unverified"
     captured, revisions = _history(lineage)
     source = lineage.initial["document"]["scientific"]["data_sources"][0]
     with TemporaryDirectory(prefix="sciplot-legacy-portable-") as stage:
@@ -187,7 +197,7 @@ def publish_legacy_portable(lineage: CompletedLegacyConversion, destination: Pat
         result = {**{key: current[key] for key in ("plot_id", "revision", "scientific_hash", "presentation_hash")},
                   "revision_token": current, "retained_revisions": [item.to_payload() for item in revisions],
                   "original_vsz": {"path": lineage.original_vsz["document"], "sha256": lineage.original_vsz["sha256"],
-                                   "embedded_member": artifact},
+                                   "embedded_member": artifact, "custody": original_state},
                   "coordinate_authority": "embedded_saved_vsz", "coordinate_sha256": lineage.coordinate_sha256}
         custody = PreparedSource(digest([initial["project_id"], "source", source["path"]])[:32], source["path"],
                                  lineage.coordinate_sha256, lineage.coordinate_bytes, (source["source_id"],))
@@ -208,7 +218,11 @@ def publish_legacy_portable(lineage: CompletedLegacyConversion, destination: Pat
 
         def still_current() -> None:
             if original_bytes is not None:
-                _bytes(Path(lineage.original_vsz["document"]), "Original saved VSZ", lineage.original_vsz["sha256"])
+                try:
+                    _bytes(original_path, "Original saved VSZ", original_sha)
+                except (OSError, ValueError) as exc:
+                    raise EngineError("legacy_portable_original_changed",
+                                      "The exact saved VSZ changed before installation; the original was not migrated.") from exc
             live = read_completed_legacy_conversion(lineage.directory, expected_request=lineage.request)
             if (live.checkpoint_sha256 != lineage.checkpoint_sha256 or live.coordinate_sha256 != lineage.coordinate_sha256
                     or live.head != lineage.head or any(

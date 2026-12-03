@@ -97,6 +97,20 @@ def test_existing_standalone_r1_preserves_old_and_current_native_delivery_after_
     assert newer["revision"]==1 and newer["scientific_hash"]==initial["scientific_hash"]
     before=_tree(standalone)
     assert _tree(old)==original
+    exact_path=tmp_path/"Retained with its original.sciplot"
+    exact=c("project","bundle-export",legacy["plot"],"--out",exact_path,"--single-file")
+    assert exact["original_vsz"]["custody"]=="embedded_exact"
+    from sciplot_core.project_lifecycle.project_file_summary import project_file_read_session
+    with project_file_read_session(exact_path,logical=True) as opened:
+        member=exact["original_vsz"]["embedded_member"]
+        assert opened.store.observe_members((member,),projection=False).members[member].data==native.read_bytes()
+    original_vsz=native.read_bytes()
+    native.write_bytes(original_vsz+b"\n# This is a different saved native document.\n")
+    changed=c("project","bundle-export",legacy["plot"],"--out",tmp_path/"Unverified original.sciplot","--single-file")
+    assert changed["original_vsz"]["custody"]=="not_embedded_unverified"
+    assert changed["original_vsz"]["embedded_member"] is None
+    assert changed["revision_token"]==exact["revision_token"]
+    native.write_bytes(original_vsz)
     old.rename(tmp_path/"Offline original VSZ")
     legacy_replayed=c("project","legacy-convert",native,"--out",standalone)
     assert legacy_replayed["status"]=="already_saved" and legacy_replayed["revision"]==1
@@ -104,6 +118,7 @@ def test_existing_standalone_r1_preserves_old_and_current_native_delivery_after_
     args=("project","bundle-export",legacy["plot"],"--out",output,"--single-file")
     pack=c(*args)
     assert pack["original_vsz"]["embedded_member"] is None
+    assert pack["original_vsz"]["custody"]=="not_embedded_missing"
     assert _tree(standalone)==before
     assert [x["revision"] for x in pack["retained_revisions"]]==[0,1]
     assert pack["plot_id"]==legacy["plot_id"]

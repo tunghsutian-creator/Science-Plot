@@ -906,3 +906,5 @@ the retained pair without a new review, `"cancel"` to discard an unsaved
 review, or `"lookup"` to recover a committed receipt without writing again.
 An expired or stale review requires a fresh plan before approval. The
 legacy original single-curve CLI flags and plan/apply requests still work.
+
+For an earlier verified conversion, the receipt's `original_vsz.custody` distinguishes an exact embedded VSZ from a missing or unverified original. The latter cases preserve the measured saved-coordinate and edit history only. Keep the old VSZ; the portable project has not replaced it.
