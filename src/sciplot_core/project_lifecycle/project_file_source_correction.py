@@ -1,6 +1,9 @@
 """One reviewed same-layout correction for every current use of an original."""
 from collections.abc import Callable
 from pathlib import Path
+from math import isfinite
+
+from openpyxl.utils.cell import coordinate_to_tuple
 from typing import Any
 
 from sciplot_core.data_mapping.original_tables import read_original_table, source_table_snapshot
@@ -12,6 +15,7 @@ from sciplot_core.plot_engine.content_store import resolve_document_content
 from sciplot_core.plot_engine.current_unit_admission import prepare_current_update
 from sciplot_core.plot_engine.managed_source_groups import source_groups
 from sciplot_core.plot_engine.managed_sources import load_source_facts
+from sciplot_core.plot_engine.managed_source_revision import workbook_revision_changes
 from sciplot_core.project_commands import PreparedMutation
 from sciplot_core.project_store.runtime import project_runtime
 
@@ -31,6 +35,7 @@ from .project_file_correction_review import (
 from .project_file_series_replacement import same_layout_source_change
 from .project_file_sources import archived_source
 from .project_file_source_usage import project_source_usage
+from .project_file_source_delta import workbook_delta
 from .project_file_summary import project_file_read_session
 from .repository_router import ComposedProjectRepository
 
@@ -99,11 +104,92 @@ def _physical_changes(literal: Path, old: Path, old_sha: str, incoming: Path, ne
     return result
 
 
+
+_WORKBOOK_RULES = {"ordinary_xy", "categorical_replicates", "dma_temperature_sweep", "ftir_spectrum"}
+
+
+def _workbook_patches(matched, pages, literal, old, replacement, key):
+    try:
+        delta = workbook_delta(old.read_bytes(), replacement.read_path.read_bytes())
+    except ValueError as exc:
+        raise EngineError("project_file_shared_source_relayout", str(exc)) from exc
+    patches = []
+    for owner, before, usage in matched:
+        if (usage["rule_id"] not in _WORKBOOK_RULES or usage.get("unproven_dataset_ids")
+                or not usage["curves"]):
+            raise EngineError("project_file_shared_source_unsupported",
+                              "A current workbook consumer does not have supported physical lineage.", use=usage)
+        columns = {}
+        seen = set()
+        for region in usage["regions"]:
+            select = region["table_selection"]
+            sheet = select["sheet"]
+            if sheet not in delta:
+                raise EngineError("project_file_shared_source_relayout", "The original worksheet is absent.", sheet=sheet)
+            physical = region.get("physical_ranges", ())
+            if not physical:
+                raise EngineError("project_file_shared_source_unsupported",
+                                  "The saved figure does not prove exact workbook inputs.", use=usage)
+            by_column: dict[int, list[dict[str, Any]]] = {}
+            for item in physical:
+                column = item["column_index"]
+                by_column.setdefault(column, []).append(item)
+                if item["role"] == "measurement":
+                    columns.setdefault((sheet, column), {"sheet": sheet, "column_index": column,
+                                                          "changed_cells": 0, "examples": []})
+            for address, (a, b) in delta[sheet].items():
+                row, column = (i - 1 for i in coordinate_to_tuple(address))
+                ranges = by_column.get(column)
+                if not ranges:
+                    continue
+                applicable = [item for item in ranges if item["row_start"] <= row < item["row_end"]]
+                if row in region.get("protected_rows", ()) or any(item["role"] == "identity" for item in applicable):
+                    raise EngineError("managed_source_reconfirmation_required",
+                                      "Workbook metadata, units, or sample identity changed.", sheet=sheet, cell=address)
+                if not applicable:
+                    continue
+                if not all(type(value) in {int, float} and isfinite(value) for value in (a, b)):
+                    raise EngineError("project_file_shared_source_relayout",
+                                      "A workbook correction cannot move missing measurements or introduce invalid values.",
+                                      sheet=sheet, cell=address)
+                entry = columns[(sheet, column)]
+                marker = (sheet, row, column)
+                if marker not in seen:
+                    seen.add(marker)
+                    entry["changed_cells"] += 1
+                    if len(entry["examples"]) < 4:
+                        entry["examples"].append({"row_index": row, "before": str(a), "after": str(b)})
+        if not any(entry["changed_cells"] for entry in columns.values()):
+            continue
+        root = owner.attachment.root
+        with owner.backend_scope(), repository_scope(owner):
+            document = resolve_document_content(root, before)
+            changes = workbook_revision_changes(document, root=root, literal=literal,
+                                                replacement_literal=replacement.literal,
+                                                replacement_sha256=replacement.sha256)
+        patch = {"plot_id": before["plot_id"], "base_revision": before["revision"],
+                 "idempotency_key": key, "intent_class": "scientific", "changes": changes}
+        patches.append((owner, before, patch, {**usage, "changed_columns": list(columns.values())}))
+    if not patches:
+        raise EngineError("project_file_shared_source_unchanged", "There are no changed values in the selected figures.")
+    changed = {patch["plot_id"] for _, _, patch, _ in patches}
+    return patches, [{**page, "impact": "changed" if page["binding"]["plot_id"] in changed else "unchanged"}
+                     for page in pages]
+
+
+
 def _patches(session: ProjectFileSession, literal: Path, old: Path, selected: dict[str, Any],
              replacement: ReplacementSource, key: str) -> tuple[
                  list[tuple[Any, dict[str, Any], dict[str, Any], dict[str, Any]]], list[dict[str, Any]]]:
     incoming, staged, sha256 = replacement.literal, replacement.read_path, replacement.sha256
     matched, pages = project_source_usage(session, literal, selected["sha256"])
+    if literal.suffix.casefold() != incoming.suffix.casefold():
+        raise EngineError("project_file_shared_source_relayout", "Keep the original table file type.")
+    if literal.suffix.casefold() in {".xlsx", ".xlsm"}:
+        if sum(len(usage["curves"]) for _, _, usage in matched) < 2:
+            raise EngineError("project_file_shared_source_not_shared", "Use the single-curve replacement for fewer than two current dependents.",
+                              uses=[usage for _, _, usage in matched])
+        return _workbook_patches(matched, pages, literal, old, replacement, key)
     bindings = [_bindings(usage) for _, _, usage in matched]
     if sum(len(usage["curves"]) for _, _, usage in matched) < 2:
         raise EngineError("project_file_shared_source_not_shared", "Use the single-curve replacement for fewer than two current dependents.",
@@ -207,6 +293,7 @@ def correct_shared_source(path: Path, request: dict[str, Any], *, repository: Pr
                         "apply_request": {**plan, "mode": "apply", "plan_id": plan_id, "replacement_sha256": sha256}}
             verify_replacement_source(session, request, sha256)
             result = {**common, "modified": modified,
-                      "page_bindings": [{**page, "status": "historical"} for page in pages]}
+                      "page_bindings": [{**page, "status": "historical" if page["binding"]["plot_id"] in
+                                         {token["plot_id"] for token in modified} else page["status"]} for page in pages]}
             return publish_correction(session, key, request, PreparedMutation.from_values({}, result),
                                       generation=session.store.snapshot()["generation"], reads={})
