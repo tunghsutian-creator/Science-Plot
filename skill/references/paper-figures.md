@@ -423,7 +423,10 @@ The separate `uri` remains the original vector PDF for standard
 `resources/read` or delivery, not the image inspection route. Two placements
 can share PDF bytes while retaining different review evidence.
 After restarting or eviction, inspect the same held review again to recover
-fresh connection-local links. If one result or several together exceed the
+fresh connection-local links. If the editable archive moved, pass its exact
+new location as `project_file` to `paper_inspect` (CLI `--project-file`). This
+checks the same selected revisions without approving, changing the archive,
+or rendering again. If one result or several together exceed the
 session limit, SciPlot shows the available links and reports which previews
 did not fit. Use the original PDF when offered, or review a smaller selection.
 An image read never approves or issues a draft.

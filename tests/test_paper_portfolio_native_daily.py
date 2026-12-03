@@ -4,6 +4,7 @@ import base64
 from contextlib import asynccontextmanager
 from hashlib import sha256
 import json
+from pathlib import Path
 import subprocess
 import sys
 from time import monotonic
@@ -38,7 +39,7 @@ def test_portfolio_qt_daily_restarted_cli_preserves_exact_archive(tmp_path, samp
     parent = QtWidgets.QWidget()
     paper = PaperPages(parent, archive, study["pid"])
     paper.show()
-    errors, native = [], {}
+    errors, native, sealed = [], {}, {}
 
     def handoff():
         dialog = app.activeModalWidget()
@@ -50,8 +51,11 @@ def test_portfolio_qt_daily_restarted_cli_preserves_exact_archive(tmp_path, samp
                 item = request["items"][i]
                 assert item["label"] in dialog.fact.text()
                 assert not dialog.image.pixmap().isNull()
-                native[i + 1] = next(record["sha256"] for record in dialog.ticket["items"][i]["exports"]
-                                     if record["format"] == "pdf")
+                for record in dialog.ticket["items"][i]["exports"]:
+                    path = Path(record["path"])
+                    sealed[path] = (path.stat().st_ino, path.stat().st_mtime_ns, record["sha256"])
+                    if record["format"] == "pdf":
+                        native[i + 1] = record["sha256"]
             assert dialog.release.isEnabled()
             assert not out.exists() and sha256(archive.read_bytes()).hexdigest() == source_before
             dialog.delegate.click()
@@ -76,6 +80,7 @@ def test_portfolio_qt_daily_restarted_cli_preserves_exact_archive(tmp_path, samp
         paper.deleteLater()
         QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
     native_confirmed = monotonic()
+    held_before = (review_dir / "paper.json").read_bytes()
     moved = archive.rename(tmp_path / "study-relocated.sciplot")
 
     @asynccontextmanager
@@ -88,7 +93,17 @@ def test_portfolio_qt_daily_restarted_cli_preserves_exact_archive(tmp_path, samp
 
     async def approve_from_restarted_daily():
         async with Client(transport(), read_timeout_seconds=100) as client:
-            result = await _call(client, "sciplot_paper_inspect", {"paper": approval["paper"]})
+            original = await _call(client, "sciplot_paper_inspect", {"paper": approval["paper"]})
+            assert original["status"] == "blocked" and not original.get("preview_resources")
+            wrong = await _call(client, "sciplot_paper_inspect", {"paper": approval["paper"],
+                                                               "project_file": str(tmp_path / "not-that-project.sciplot")})
+            assert wrong["status"] == "blocked" and not wrong.get("preview_resources")
+            result = await _call(client, "sciplot_paper_inspect", {"paper": approval["paper"],
+                                                                 "project_file": str(moved)})
+            assert result["source_versions_current"] is True
+            assert result["next_step"]["project_file"] == str(moved)
+            assert (review_dir / "paper.json").read_bytes() == held_before
+            assert not out.exists() and sha256(moved.read_bytes()).hexdigest() == source_before
             assert result["review_id"] == approval["review_id"]
             assert len(result["preview_resources"]) == len(native) == 5
             for evidence in result["preview_resources"]:
@@ -96,6 +111,12 @@ def test_portfolio_qt_daily_restarted_cli_preserves_exact_archive(tmp_path, samp
                 blob, = resource.contents
                 assert blob.mime_type == "application/pdf"
                 assert sha256(base64.b64decode(blob.blob)).hexdigest() == evidence["sha256"] == native[evidence["position"]]
+                visual = await client.call_tool("sciplot_read_result", {"uri": evidence["visual_uri"]})
+                assert not visual.is_error and any(part.type == "image" for part in visual.content)
+                assert visual.structured_content["pdf_sha256"] == evidence["sha256"]
+                assert visual.structured_content["occurrence"]["review_id"] == approval["review_id"]
+            assert {path: (path.stat().st_ino, path.stat().st_mtime_ns, sha256(path.read_bytes()).hexdigest())
+                    for path in sealed} == sealed
         # Restart the real tool before approving; media resources are session-local, the review must not be.
         async with Client(transport(), read_timeout_seconds=100) as client:
             await _call(client, "sciplot_paper_approve", {**approval, "project_file": str(moved)})
@@ -106,10 +127,11 @@ def test_portfolio_qt_daily_restarted_cli_preserves_exact_archive(tmp_path, samp
     inventory = {p.relative_to(out): sha256(p.read_bytes()).hexdigest() for p in out.rglob("*") if p.is_file()}
     assert len(inventory) == 15
     observed = subprocess.run([sys.executable, "-m", "sciplot_core.cli", "task", "paper", "inspect",
-                               approval["paper"], "--json"], check=True, capture_output=True, text=True)
+                               approval["paper"], "--project-file", str(moved), "--json"], check=True, capture_output=True, text=True)
     receipt = json.loads(observed.stdout)
     assert receipt["review_id"] == approval["review_id"]
     assert receipt["status"] in {"published", "complete"}
+    assert receipt["source_versions_current"] is True
     replayed = subprocess.run([sys.executable, "-m", "sciplot_core.cli", "task", "paper", "approve",
                                approval["paper"], "--review-id", approval["review_id"], "--project-file",
                                str(moved), "--json"], check=True, capture_output=True, text=True)

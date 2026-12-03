@@ -217,7 +217,8 @@ def inspect_portfolio(root, state, *, current=None, archive=None):
     elif status == "needs_review":
         result["items"] = [{**item, "exports": [{**file, "path": str(stage / file["relative_path"])}
                                                for file in item["exports"]]} for item in witness["result"]["items"]]
-        result["next_step"] = {"action": "approve_exact_paper_review", "paper_dir": str(root), "review_id": state["review_id"]}
+        result["next_step"] = {"action": "approve_exact_paper_review", "paper_dir": str(root), "review_id": state["review_id"],
+                               **({"project_file": str(archive)} if archive is not None else {})}
     if error:
         result["blocker"] = error
     return result

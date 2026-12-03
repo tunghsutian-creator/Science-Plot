@@ -21,7 +21,8 @@ from sciplot_core.studio_core.source_update_commit import file_inventory
 from sciplot_core.project_lifecycle.paths import is_standalone_project
 from sciplot_core.task_contract import TaskControlError
 from sciplot_core.task_paper_archive import (
-    ARCHIVE_PAPER, approve_portfolio, cancel_portfolio, execute_archive_paper, inspect_archive_paper, require_archive_paper_locations,
+    ARCHIVE_PAPER, approve_portfolio, cancel_portfolio, execute_archive_paper, inspect_archive_paper, inspect_portfolio,
+    require_archive_paper_locations,
 )
 from sciplot_core.task_paper_contract import (
     ARCHIVE_PAPER_FORMATS, normalize_archive_paper_request, normalize_paper_request, paper_stem, paper_request_schema,
@@ -360,10 +361,16 @@ def start_managed_group_paper(root: Path, *, out: Path, title: str, items: list[
 
 
 @managed_task_call
-def inspect_paper(paper: Path) -> dict[str, Any]:
+def inspect_paper(paper: Path, *, project_file: Path | None = None) -> dict[str, Any]:
     root = _path(paper)
     with external_project_session(root):
-        return _inspect(root, _load(root))
+        state = _load(root)
+        if project_file is not None:
+            if state["kind"] != ARCHIVE_PAPER or state["request"].get("mode") != "review":
+                raise TaskControlError("paper_relocation_unsupported",
+                                       "An explicit project_file applies only to a reviewed archive portfolio.")
+            return inspect_portfolio(root, state, archive=project_file)
+        return _inspect(root, state)
 
 
 

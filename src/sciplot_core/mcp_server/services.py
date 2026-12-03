@@ -154,7 +154,10 @@ def invoke_owner(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         if name == "sciplot_paper_start":
             return start_paper(arguments["request"], paper_dir=Path(arguments["paper_dir"]))
         paper = Path(arguments["paper"])
-        return inspect_paper(paper) if name == "sciplot_paper_inspect" else resume_paper(paper)
+        if name == "sciplot_paper_inspect":
+            source = arguments.get("project_file")
+            return inspect_paper(paper, project_file=Path(source) if source else None)
+        return resume_paper(paper)
     if name == "sciplot_task_table_region":
         from sciplot_core.task_table_region import inspect_table_region
 

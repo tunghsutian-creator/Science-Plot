@@ -33,8 +33,8 @@ def register_paper_commands(task_actions: Any) -> None:
             action.add_argument("target", type=Path)
             if name in {"approve", "cancel"}:
                 action.add_argument("--review-id", required=True, help="Exact review ID from task paper start.")
-            if name == "approve":
-                action.add_argument("--project-file", type=Path, help="Relocated copy of the same sealed .sciplot, if moved.")
+            if name in {"inspect", "approve"}:
+                action.add_argument("--project-file", type=Path, help="Explicit .sciplot location for checking the same held selection, if moved.")
 
 
 def dispatch_paper(args: Any) -> int:
@@ -56,7 +56,7 @@ def dispatch_paper(args: Any) -> int:
             request = args.request.expanduser().resolve()
             result = start_paper(json.loads(request.read_text(encoding="utf-8")), paper_dir=args.paper_dir, base_dir=request.parent)
     elif args.paper_action == "inspect":
-        result = inspect_paper(args.target)
+        result = inspect_paper(args.target, project_file=args.project_file)
     elif args.paper_action in {"approve", "cancel"}:
         from sciplot_core.task_papers import approve_paper, cancel_paper
 
