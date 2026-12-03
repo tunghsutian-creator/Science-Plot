@@ -1,5 +1,6 @@
 """Prepare a corrected donor science revision under its existing local plot identity."""
 
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 
@@ -75,6 +76,26 @@ def _compose(local: dict[str, Any], donor: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def continued_presentation(root, candidate: dict[str, Any]) -> dict[str, Any]:
+    """Reproject automatic axes; keep authored local appearance exactly."""
+    datasets = resolve_document_content(root, candidate)["scientific"]["provenance"]["datasets"]
+    spec = resolve_current_view(figure_spec(candidate), datasets)
+    return store_spec(candidate, spec)
+
+
+@contextmanager
+def prepare_existing_revision(owner: AttachedProjectRepository, snapshot: dict[str, Any], before: dict[str, Any], *,
+                              capabilities: dict[str, Any] | None):
+    """One managed batch for a new revision over an exact current local head."""
+    root = owner.attachment.root
+    with owner.prepare_existing_member(snapshot) as batch, owner.backend_scope(), repository_scope(
+            owner, capabilities=capabilities):
+        if RevisionToken.of(owner.load_head(root)["document"]) != RevisionToken.of(before):
+            raise EngineError("project_file_reconcile_stale", "The local figure changed after selection.")
+        _require_terminal_member(owner.active(root))
+        yield batch
+
+
 def prepare_advanced_member(store: FileProjectStore, snapshot: dict[str, Any], decision: Any, *,
                             capabilities: dict[str, Any] | None) -> AdvancedMember:
     """Prepare one existing revision without writing the archive or rendering a duplicate."""
@@ -101,17 +122,11 @@ def prepare_advanced_member(store: FileProjectStore, snapshot: dict[str, Any], d
                           "actual": physical[binding["locator"], binding["sha256"]]}
                          for binding in new_bindings for alias in binding["original_aliases"])
         owner = AttachedProjectRepository(attachment, new_sources=declared)
-        with owner.prepare_existing_member(snapshot) as batch, owner.backend_scope(), repository_scope(
-                owner, capabilities=capabilities):
-            if RevisionToken.of(owner.load_head(root)["document"]) != RevisionToken.of(before):
-                raise EngineError("project_file_reconcile_stale", "The local figure changed after selection.")
-            _require_terminal_member(owner.active(root))
+        with prepare_existing_revision(owner, snapshot, before, capabilities=capabilities) as batch:
             for name, content in captured.content.items():
                 publish_content(root / "content" / name, content, lambda: None)
             donor_science = data_science(resolve_document_content(root, captured.document))
-            # Retain manual design choices; numeric auto domains/ticks are not authored style.
-            spec = resolve_current_view(figure_spec(candidate), donor_science["provenance"]["datasets"])
-            continued = store_spec(candidate, spec)
+            continued = continued_presentation(root, candidate)
             after, prepared = bind_managed_member(root, continued, output)
             if (data_science(resolve_document_content(root, after)) != donor_science
                     or after["presentation"] != continued["presentation"]):
