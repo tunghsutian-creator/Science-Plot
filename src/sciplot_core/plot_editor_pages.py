@@ -96,7 +96,10 @@ class PaperPages(QtWidgets.QDialog):
         copy.addWidget(self.saved_actions.copy_project)
         self.review_portfolio = QtWidgets.QPushButton("核对并交付多个版本…")
         self.review_portfolio.clicked.connect(self._review_portfolio)
+        self.reuse_issue = QtWidgets.QPushButton("沿用已交付稿件…")
+        self.reuse_issue.clicked.connect(self._review_prior_issues)
         copy.addWidget(self.review_portfolio)
+        copy.addWidget(self.reuse_issue)
         self.transfer_in = QtWidgets.QPushButton("核对导入、更正或历史恢复…")
         self.transfer_in.clicked.connect(self._transfer_in)
         copy.addWidget(self.transfer_in)
@@ -404,6 +407,25 @@ class PaperPages(QtWidgets.QDialog):
                 self.status.setText(f"未保存：{exc}" + (f"\n{details}" if details else ""))
             except (OSError, ValueError, RuntimeError, SubprocessError) as exc:
                 self.status.setText(f"未保存：{exc}")
+
+    def _review_prior_issues(self) -> None:
+        from sciplot_core.plot_editor_paper_prior import review_from_prior
+        from sciplot_core.task_paper_contract import PAPER_PAGE_TRIO
+
+        if not self.can_review():
+            self.status.setText("请先处理当前图的草稿或待确认的保存。")
+            return
+        fresh = []
+        if self.page is not None and not self.page["source_issues"]:
+            choice = {"label": self.page["name"], "expected_page": self.page["page_token"],
+                      "kind": "page", "policy": "current", "formats": list(PAPER_PAGE_TRIO)}
+            fresh.append(choice)
+            if panel := self._selected()[0]:
+                fresh.append({**choice, "label": f"{choice['label']} {panel}", "kind": "panel", "panel_id": panel})
+        try:
+            self.status.setText(review_from_prior(self, self.path, self.project_id, fresh))
+        except (OSError, ValueError, RuntimeError, SubprocessError) as exc:
+            self.status.setText(f"未交付：{exc}")
 
     def _review_portfolio(self) -> None:
         from sciplot_core.plot_editor_paper_portfolio import review_portfolio
