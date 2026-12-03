@@ -72,6 +72,8 @@ def _build_parser() -> argparse.ArgumentParser:
         "--font-evidence", action="store_true",
         help="Include read-only requested-font and Qt screen-match preflight evidence.",
     )
+    inspect_state_parser.add_argument("--legacy-custody", action="store_true",
+                                      help="Require the saved legacy document's real linked originals.")
     legacy_xy_parser = subparsers.add_parser("inspect-legacy-xy", help="Read one convertible saved XY plot.")
     legacy_xy_parser.add_argument("document", type=Path)
     preview_parser = subparsers.add_parser(
@@ -201,8 +203,9 @@ def _execute(argv: list[str] | None = None) -> int:
             check_presentation=not args.allow_presentation_edits,
         )
     elif args.command == "inspect-document-state":
-        payload = (inspect_document_state(args.document, include_font_evidence=True)
-                   if args.font_evidence else inspect_document_state(args.document))
+        options = {key:True for key,value in (("include_font_evidence",args.font_evidence),
+                                              ("legacy_custody",args.legacy_custody)) if value}
+        payload = inspect_document_state(args.document,**options)
     elif args.command == "inspect-legacy-xy":
         from sciplot_core.veusz_worker.legacy_xy import inspect_legacy_xy
 

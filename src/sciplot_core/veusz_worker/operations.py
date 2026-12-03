@@ -95,7 +95,7 @@ def audit_documents(document_paths: list[Path]) -> dict[str, Any]:
 
 
 def inspect_document_state(
-    document_path: Path, *, include_font_evidence: bool = False
+    document_path: Path, *, include_font_evidence: bool = False, legacy_custody: bool = False,
 ) -> dict[str, Any]:
     """Reopen exact saved state and advertise the shared safe setting subset."""
     from sciplot_core.native_settings import editable_fields
@@ -103,7 +103,11 @@ def inspect_document_state(
 
     resolved_document = document_path.expanduser().resolve()
     before = file_sha256(resolved_document)
-    with loaded_native_document(resolved_document) as loaded_document:
+    with loaded_native_document(resolved_document,strict_legacy_imports=legacy_custody) as loaded_document:
+        if legacy_custody:
+            from .legacy_dependencies import legacy_dependencies
+
+            dependencies = legacy_dependencies(loaded_document)
         materialized_widgets: dict[str, dict[str, Any]] = {}
 
         def collect(path: str, node: Any) -> None:
@@ -134,6 +138,8 @@ def inspect_document_state(
     }
     if include_font_evidence:
         result["font_evidence"] = font_evidence
+    if legacy_custody:
+        result["legacy_dependencies"] = dependencies
     return result
 
 

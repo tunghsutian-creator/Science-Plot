@@ -36,7 +36,10 @@ def _distance(value: str, *, unit: str) -> float:
 
 def inspect_legacy_xy(document: Path) -> dict[str, Any]:
     digest = file_sha256(document)
-    with loaded_native_document(document) as loaded:
+    from .legacy_dependencies import legacy_dependencies
+
+    with loaded_native_document(document,strict_legacy_imports=True) as loaded:
+        legacy_dependencies(loaded)
         if any(getattr(loaded.evaluate, name) for name in ("def_imports", "def_definitions", "def_colors", "def_colormaps")):
             unsupported("The saved document uses custom definitions, colors, or imports.")
         root = loaded.basewidget

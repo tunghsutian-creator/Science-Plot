@@ -28,8 +28,8 @@ from sciplot_core.project_store.io import observe_existing_store
 from sciplot_core.project_store.source_resolver import query_sources
 
 
-def _inspect_document(document: Path) -> dict[str, Any]:
-    arguments = ["inspect-document-state", str(document)]
+def _inspect_document(document: Path, *, legacy_custody: bool = False) -> dict[str, Any]:
+    arguments = ["inspect-document-state",str(document),*(["--legacy-custody"] if legacy_custody else [])]
     with observed_native_document(arguments, document):
         completed = run_worker(
             [sys.executable, "-m", "sciplot_core.veusz_worker", *arguments],
@@ -39,6 +39,11 @@ def _inspect_document(document: Path) -> dict[str, Any]:
             timeout=120,
         )
     if completed.returncode:
+        if legacy_custody:
+            from sciplot_core.plot_backends.managed import _domain_failure
+
+            if error := _domain_failure(completed.stderr):
+                raise error
         raise RuntimeError(
             f"Cannot inspect the saved Veusz document: {completed.stderr.strip()}"
         )

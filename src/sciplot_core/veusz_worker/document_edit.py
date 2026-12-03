@@ -16,7 +16,8 @@ from sciplot_core.native_settings import curve_line_is_visible, editable_fields,
 
 
 @contextmanager
-def loaded_native_document(path: Path, *, exact_scalar_grid: bool = False) -> Iterator[Any]:
+def loaded_native_document(path: Path, *, exact_scalar_grid: bool = False,
+                           strict_legacy_imports: bool = False) -> Iterator[Any]:
     """Load an exact saved document with unsafe commands and imports disabled."""
     from sciplot_core.studio_core.runtime import ensure_veusz_runtime_path
     from sciplot_core.studio_core.qt_compat import ensure_veusz_loader_compat
@@ -32,8 +33,18 @@ def loaded_native_document(path: Path, *, exact_scalar_grid: bool = False) -> It
     try:
         loaded = document.Document()
         loaded._sciplot_exact_scalar_grid = exact_scalar_grid
-        loaded.load(str(path), callbackunsafe=lambda: False,
-                    callbackimporterror=lambda *_args: False)
+        unavailable = []
+
+        def missing_import(filename, _message):
+            if strict_legacy_imports:
+                unavailable.append({"role":"data","filename":Path(filename).name})
+            return False
+
+        loaded.load(str(path),callbackunsafe=lambda: False,callbackimporterror=missing_import)
+        if unavailable:
+            from .legacy_dependencies import dependency_error
+
+            raise dependency_error(unavailable)
         yield loaded
     finally:
         if existing_app is None:
