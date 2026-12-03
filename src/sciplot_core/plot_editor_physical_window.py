@@ -28,7 +28,7 @@ class PhysicalWindowAuthor(QtWidgets.QDialog):
         self.setWindowTitle("对齐多个原图的物理观察范围")
         self.resize(650, 630)
         layout = QtWidgets.QVBoxLayout(self)
-        help_text = QtWidgets.QLabel("选择同一物理量、同一方向的当前坐标轴。范围按所填单位解释；每张图保留原有单位和实测数据。")
+        help_text = QtWidgets.QLabel("选择同一物理量、同一轴向（X 或 Y）的当前坐标轴。范围按所填单位解释；每张图保留原有单位和实测数据。")
         help_text.setWordWrap(True)
         layout.addWidget(help_text)
         self.figures = QtWidgets.QListWidget()
@@ -88,7 +88,7 @@ class PhysicalWindowAuthor(QtWidgets.QDialog):
                 choice.setCheckState(QtCore.Qt.CheckState.Checked)
             self.panels.addItem(choice)
         self.review.setEnabled(well_formed)
-        self.feedback.setText("" if well_formed else "请选择至少两张图中物理量和方向一致的坐标轴，每张图只选一个。")
+        self.feedback.setText("" if well_formed else "请选择至少两张图中物理量和轴向一致的坐标轴，每张图只选一个。")
 
     def _accept_request(self) -> None:
         from sciplot_core.project_lifecycle.project_file_transfer_contract import parse_request
@@ -122,7 +122,7 @@ def _inventory(path: Path, project_id: str) -> dict[str, Any]:
     import re
 
     from sciplot_core.panel_assembly.document import archive_figure_binding
-    from sciplot_core.plot_engine.typed_intent import viewport_targets
+    from sciplot_core.plot_engine.physical_axis_window import physical_window_targets
     from sciplot_core.plot_ir.figure_document import figure_spec
     from sciplot_core.project_lifecycle.project_file_summary import (
         figure_choices, project_file_read_session, saved_project_file_entries, saved_project_file_figure,
@@ -144,11 +144,12 @@ def _inventory(path: Path, project_id: str) -> dict[str, Any]:
                                                     exact_plot_id=True, logical=True)
             title = figure["label"]
             label = f"{index}-" + (re.sub(r"[^A-Za-z0-9_.-]+", "-", title).strip("-.") or "Figure")[:70]
-            for scale_id, context in viewport_targets(figure_spec(document)).items():
+            targets = physical_window_targets(figure_spec(document))
+            for scale_id, context in targets.items():
                 if context["unit"]:
                     axes.append({**context, "scale_id": scale_id, "display_label": title, "label": label,
                                  "expected_revision": figure["revision_token"]})
-            if any(axis["expected_revision"]["plot_id"] == figure["plot_id"] for axis in axes):
+            if targets:
                 bindings[figure["plot_id"]] = archive_figure_binding(project_id, document)
         panels = [{**row, "recipient_plot_id": row["binding"]["plot_id"]}
                   for row in source_change_page_impact(session, bindings)]
@@ -157,6 +158,7 @@ def _inventory(path: Path, project_id: str) -> dict[str, Any]:
 
 def review_physical_window(parent: QtWidgets.QWidget, path: Path, project_id: str) -> str:
     from sciplot_core.plot_editor_transfer import review_transfer_request
+    from sciplot_core.project_lifecycle.errors import EngineError
 
     dialog = PhysicalWindowAuthor(parent, path, _inventory(path, project_id))
     try:
@@ -169,4 +171,13 @@ def review_physical_window(parent: QtWidgets.QWidget, path: Path, project_id: st
     if not name:
         return "已取消，项目未改动。"
     root = Path(name) / f"Physical window review-{request['transfer_key'][:12]}"
-    return review_transfer_request(parent, path, request, root)
+    try:
+        return review_transfer_request(parent, path, request, root)
+    except EngineError as exc:
+        plot_id = exc.repair.get("plot_id")
+        choice = next((axis for axis in dialog.inventory["axes"]
+                       if axis["expected_revision"]["plot_id"] == plot_id and axis["scale_id"] == exc.repair.get("scale_id")),
+                      None)
+        target = choice["display_label"] if choice else exc.repair.get("label", plot_id)
+        return f"未保存：{target} · {exc}" if target else f"未保存：{exc}"
+
