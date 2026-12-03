@@ -6,6 +6,8 @@ from tempfile import TemporaryDirectory
 from sciplot_core.panel_assembly.archive_selection import PageFigureReader
 from sciplot_core.plot_document import seal_document
 from sciplot_core.plot_document.measured_comparison import RULE
+from sciplot_core.plot_engine.content_store import intern_document
+from sciplot_core.plot_engine.managed_state import require_inputs
 from sciplot_core.project_commands import PreparedMutation
 
 from .attachment_sources import prepared_sources
@@ -118,7 +120,11 @@ def prepare_checkpoint_comparisons(session, initial, *, raw, created, writes, so
         root, output = owner.attachment.root, owner.attachment.output
         assert output is not None
         with prepare_existing_revision(owner,state,before,capabilities=capabilities) as batch:
-            after, prepared = bind_managed_member(root,revision,output)
+            # The native measured comparator supplies resolved scientific
+            # datasets, as in reviewed initial comparative intake.
+            require_inputs(revision)
+            revision = intern_document(root,revision)
+            after, prepared = bind_managed_member(root,revision,output,already_resolved=True)
             with TemporaryDirectory(dir=stage,prefix=".render-comparison-") as folder:
                 review = backend.preview_prepared(before,witness.envelope["binding"],prepared,Path(folder),compare=True)
                 images.append(native_image(len(images),after,prepared.binding,review,before))
