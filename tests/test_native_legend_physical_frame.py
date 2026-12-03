@@ -65,7 +65,7 @@ def test_full_eight_entry_legend_can_publish_without_shortening_and_remains_phys
     add("tight",110,48)
     draft, _, _ = stage("physical-overflow", [("Too-small",pin("tight"))], success=False)
     assert draft["status"] in ("blocked","failed") and not draft.get("apply_request")
-    enlarge = [{"op":"set_page","height_mm":64}]
+    enlarge = [{"op":"set_page","width_mm":110,"height_mm":64}]
     changed = _cli("compose","archive-apply",target,"--page","tight","--expected-revision",0,
                    "--operations","@"+str(wire(tmp_path,"enlarge",enlarge)))
     assert changed["revision"]==1
