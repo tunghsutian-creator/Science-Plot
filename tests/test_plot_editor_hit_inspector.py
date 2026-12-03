@@ -1,5 +1,7 @@
 """Offscreen native Qt gesture isolation and exact evidence selection."""
 
+import json
+
 from PyQt6 import QtCore, QtTest, QtWidgets
 
 from sciplot_core.plot_editor_hit_inspector import install_hit_inspector
@@ -11,7 +13,7 @@ def _curve(index):
 
 
 def _curve_receipt(hit):
-    return {"reference": hit, "revision_token": {"revision": 8}, "evidence": {
+    return {"reference": hit, "project_id": "study", "revision_token": {"revision": 8}, "evidence": {
         "sample": "A", "coordinates": {"x": {"original": {
             "file_name": "sealed.xlsx", "table_selection": {"sheet": "A"},
             "column_index": 1, "sha256": "77" * 32, "unit": "s"}, "mapped": {"unit": "s"}}},
@@ -58,13 +60,16 @@ def test_pointer_overlay_is_opt_in_and_never_forwards_gesture_to_native_plot(mon
     def exec_with_actions(dialog):
         def select_candidate():
             try:
-                assert not reads and dialog.choice.currentData() is None
+                assert not reads and dialog.choice.currentData() is None and not dialog.copy.isEnabled()
                 dialog.choice.setCurrentIndex(2)
                 assert reads == [_curve(4)]
                 assert "sealed.xlsx · A · SHA-256" in dialog.details.toPlainText()
                 assert "25 s，行 16 / 列 1" in dialog.details.toPlainText()
                 assert "映射坐标 50 s" in dialog.details.toPlainText()
                 assert dialog.add_peak.isVisible()
+                dialog.copy.click()
+                assert json.loads(app.clipboard().text()) == {"project_id": "study", "revision_token": {"revision": 8},
+                                                               "reference": _curve(4), "policy": "exact"}
                 dialog.add_peak.click()
             except BaseException as problem:
                 problems.append(problem)
@@ -74,6 +79,8 @@ def test_pointer_overlay_is_opt_in_and_never_forwards_gesture_to_native_plot(mon
 
     monkeypatch.setattr(QtWidgets.QDialog, "exec", exec_with_actions)
     QtTest.QTest.mouseClick(mouse_target, QtCore.Qt.MouseButton.RightButton, pos=center)
+    QtTest.QTest.mousePress(mouse_target, QtCore.Qt.MouseButton.LeftButton, pos=center)
+    QtTest.QTest.mouseRelease(mouse_target, QtCore.Qt.MouseButton.LeftButton, pos=center + QtCore.QPoint(40, 0))
     assert not hits
     QtTest.QTest.mouseClick(mouse_target, QtCore.Qt.MouseButton.LeftButton, pos=center)
     if problems:

@@ -1,6 +1,7 @@
 """Opt-in pointer inspection over the editor's noninteractive native view."""
 
 from collections.abc import Callable
+import json
 from typing import Any
 
 from PyQt6 import QtCore, QtGui, QtWidgets
@@ -89,6 +90,8 @@ class HitInspection(QtWidgets.QDialog):
             self.choice.addItem(_candidate_label(hit), hit)
         self.details = QtWidgets.QPlainTextEdit(readOnly=True)
         self.details.setAccessibleName("实测值、原始行列、出处与已显示坐标")
+        self.copy = QtWidgets.QPushButton("复制证据定位")
+        self.copy.clicked.connect(self._copy_locator)
         self.add_peak = QtWidgets.QPushButton("用此实测峰开始标注…")
         self.add_peak.clicked.connect(self._begin_annotation)
         close = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Close)
@@ -96,6 +99,7 @@ class HitInspection(QtWidgets.QDialog):
         layout = QtWidgets.QVBoxLayout(self)
         layout.addWidget(self.choice)
         layout.addWidget(self.details, 1)
+        layout.addWidget(self.copy)
         layout.addWidget(self.add_peak)
         layout.addWidget(close)
         self.choice.currentIndexChanged.connect(self._read)
@@ -103,6 +107,7 @@ class HitInspection(QtWidgets.QDialog):
 
     def _read(self) -> None:
         self._receipt = None
+        self.copy.setEnabled(False)
         self.add_peak.hide()
         hit = self.choice.currentData()
         if hit is None:
@@ -115,8 +120,15 @@ class HitInspection(QtWidgets.QDialog):
             self.details.setPlainText(f"未读取封存证据：{exc}")
             return
         self._receipt = receipt
+        self.copy.setEnabled(True)
         if self._annotate is not None and self._eligible is not None and hit["family"] == "curve":
             self.add_peak.setVisible(self._eligible(hit, receipt))
+
+    def _copy_locator(self) -> None:
+        if self._receipt is not None:
+            locator = {key: self._receipt[key] for key in ("project_id", "revision_token", "reference")}
+            locator["policy"] = "exact"
+            QtWidgets.QApplication.clipboard().setText(json.dumps(locator, ensure_ascii=False))
 
     def _begin_annotation(self) -> None:
         if self._receipt is not None and self.add_peak.isVisible() and self._annotate is not None:
@@ -134,6 +146,7 @@ class HitInspector(QtCore.QObject):
         self._parent, self._locate, self._observe = parent, locate, observe
         self._annotate, self._eligible = annotate, can_annotate
         self._enabled = False
+        self._press: QtCore.QPointF | None = None
         self.overlay = QtWidgets.QWidget(viewer.parentWidget())
         self.overlay.setAccessibleName("检查实测数据")
         self.overlay.setCursor(QtCore.Qt.CursorShape.CrossCursor)
@@ -146,6 +159,8 @@ class HitInspector(QtCore.QObject):
 
     def set_enabled(self, enabled: bool) -> None:
         self._enabled = enabled
+        if not enabled:
+            self._press = None
         self._align()
 
     def _align(self) -> None:
@@ -161,12 +176,18 @@ class HitInspector(QtCore.QObject):
     def eventFilter(self, obj: QtCore.QObject, event: QtCore.QEvent) -> bool:
         event_type = event.type()
         if obj is self.overlay:
+            if event_type == QtCore.QEvent.Type.MouseButtonPress:
+                self._press = event.position() if event.button() == QtCore.Qt.MouseButton.LeftButton else None
+                return True
             if event_type == QtCore.QEvent.Type.MouseButtonRelease:
-                if event.button() == QtCore.Qt.MouseButton.LeftButton:
+                origin, self._press = self._press, None
+                if (self._enabled and origin is not None and event.button() == QtCore.Qt.MouseButton.LeftButton
+                        and self.overlay.rect().contains(event.position().toPoint())
+                        and (event.position() - origin).manhattanLength() < QtWidgets.QApplication.startDragDistance()):
                     self._inspect(event.position())
                 return True
-            return event_type in (QtCore.QEvent.Type.MouseButtonPress, QtCore.QEvent.Type.MouseButtonDblClick,
-                                  QtCore.QEvent.Type.Wheel, QtCore.QEvent.Type.ContextMenu)
+            return event_type in (QtCore.QEvent.Type.MouseButtonDblClick, QtCore.QEvent.Type.Wheel,
+                                  QtCore.QEvent.Type.ContextMenu)
         if event_type in (QtCore.QEvent.Type.Resize, QtCore.QEvent.Type.Move, QtCore.QEvent.Type.Show,
                           QtCore.QEvent.Type.Hide):
             self._align()
