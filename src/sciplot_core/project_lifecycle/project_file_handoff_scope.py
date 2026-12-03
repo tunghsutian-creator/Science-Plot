@@ -79,7 +79,10 @@ def _child_base_proof(child, generation: str, handoff_id: str) -> str:
         raise EngineError("editable_handoff_child_base_unverified", "The original approved copy generation is not retained.") from exc
     # The portable reader verifies the physical closure; hash its exact saved
     # Store state, rather than the changed byte order or ZIP of a descendant.
-    return digest(["editable-handoff-child-base-v1", child.project_id, generation, state, issue])
+    # The public command also includes per-open materialization paths
+    # (staged_root, artifact_root); none is part of the issued identity.
+    return digest(["editable-handoff-child-base-v1", child.project_id, generation, state,
+                   {key: issue[key] for key in ("command_digest", "decision_id", "result")}])
 
 
 def verify_handoff_branch(child, receipt: dict[str, Any]) -> None:
