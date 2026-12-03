@@ -272,6 +272,9 @@ def reviewed_intake_overview(root: Path, state: dict[str, Any], *, recipient: Pa
                     "confirm_plan":True,
                     "choices":{decision["field"]:"CHOOSE AN ADVERTISED COLUMN ID"
                                for decision in question["plan"]["decisions"]}}}
+            if question["field"] == "stacked_ftir_blocks":
+                step = {"action":"confirm_exact_stacked_spectra","response_template":{
+                    "confirm_plan":True,"choices":{"blocks":[]}}}
             if template := step.get("response_template"):
                 template["expected_question_id"] = question["question_id"]
                 templates.append({"item_id":item["id"],"task_dir":item["task_dir"],"response":template})
