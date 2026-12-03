@@ -301,7 +301,7 @@ def test_recover_only_two_sealed_sciences_and_release_a_corrected_mixed_issue(tm
         _page_item(corrected_si,"Corrected_SI",policy="exact"),
         _figure_item(further,"Corrected_Donor_Curve"),
         _figure_item(new_b,"Corrected_Local_Workbook"),
-        _figure_item(f["styled_a"],"Superseded_Wrong_Donor_Curve",policy="exact",superseded=True)],
+        _figure_item(f["styled_a"],"Wrong_Donor_Curve",policy="exact",superseded=True)],
         recovery=request["transfer_key"])
     release_s=monotonic()-start
     def by_label(label,extension):
