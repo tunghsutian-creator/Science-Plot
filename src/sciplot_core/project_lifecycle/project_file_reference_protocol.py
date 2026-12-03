@@ -6,6 +6,7 @@ from typing import Any
 from sciplot_core.panel_assembly.archive_selection import PageFigureReader, PanelWitness
 from sciplot_core.project_lifecycle.contracts import RevisionToken
 from sciplot_core.project_lifecycle.errors import EngineError
+from sciplot_core.project_store.errors import ProjectStoreError
 from sciplot_core.project_lifecycle.project_file_managed_group import FILE_MANAGED_GROUP_ADAPTER
 
 _RECEIPT_PREFIX = "project-file-reviewed-intake:"
@@ -24,7 +25,10 @@ class ReferenceProtocol:
 
 
 def _receipt(session, generation: str) -> dict[str, Any]:
-    observed = session.store.observe_members(generation=generation, projection=False)
+    try:
+        observed = session.store.observe_members(generation=generation, projection=False)
+    except ProjectStoreError as exc:
+        raise _invalid("receipt_missing", "The selected approved reference generation is not retained in this archive.") from exc
     keys = [key for key, outcome in observed.selected["commands"].items()
             if key.startswith(_RECEIPT_PREFIX) and outcome.get("generation")==generation]
     if len(keys)!=1:
@@ -42,7 +46,8 @@ def _receipt(session, generation: str) -> dict[str, Any]:
 
 
 def _recipe(witness: PanelWitness) -> dict[str, Any]:
-    scientific = witness.envelope["document"]["scientific"]
+    document = witness.envelope["document"]
+    scientific = document["scientific"]
     provenance = scientific["provenance"]
     rule = provenance["managed"]["rule_id"]
     if rule not in _RULES:
@@ -67,9 +72,19 @@ def _recipe(witness: PanelWitness) -> dict[str, Any]:
                                 "missing_values":categorical["missing_values"]}
     if rule in {"dsc_curve","ordinary_xy","ftir_spectrum","dma_temperature_sweep"}:
         task = binding["semantic_task"]
-        result["curve_display"] = task.get("choices",{}).get("curve_display")
+        selected = task["resolution"]["bindings"]
+        result["recorded_conditions"] = [
+            condition for condition in {repr(row["condition"]):row["condition"] for row in selected if row["condition"]}.values()]
+        result["missing_values"] = "preserve observed gaps; no dropping or interpolation for comparison"
+    if rule=="ftir_spectrum":
+        style = document["presentation"]["layout"]["figure_spec"]
+        result["curve_display"] = ("stacked_offset" if any(view.get("display_stack") for view in style["views"])
+                                   else "raw_overlay")
     if rule=="bound_heatmap":
-        result["grid"] = "regular observed scalar grid; no interpolation or inherited extent"
+        layer = spec["views"][0]["layers"][0]
+        response = provenance["datasets"][layer["dataset_id"]]["columns"][layer["mappings"]["z"]]
+        result["grid"] = {"quantity":response["label"],"unit":response["unit"],
+                          "policy":"regular observed scalar grid; no interpolation or inherited extent"}
     return result
 
 
@@ -121,4 +136,7 @@ def bind_reference_request(request: dict[str, Any], recipe: dict[str, Any]) -> d
         defaults = {key:scale[source] for key,source in (("unit","unit"),("direction","direction"),("scale","transform"))
                     if scale.get(source)}
         updated[dimension] = {**defaults,**axis}
-    return {**request,"intent":updated}
+    bound = {**request,"intent":updated}
+    if rule=="ftir_spectrum":
+        bound.setdefault("curve_display",recipe["curve_display"])
+    return bound
