@@ -17,6 +17,7 @@ from sciplot_core.delivery.paper_stem import group_paper_stem
 from sciplot_core.task_contract import TaskControlError
 
 
+PAPER_PAGE_TRIO = ("pdf", "tiff_300", "source_data")
 ARCHIVE_PAPER_FORMATS = ("pdf", "tiff_300", "plotted_csv", "source_data", "editable_vsz")
 
 
@@ -33,7 +34,7 @@ def review_paper_request_schema() -> dict[str, Any]:
     text = {"type": "string", "minLength": 1}
     common = {"label": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"},
               "policy": {"enum": ["current", "exact"]}}
-    formats = {**_archive_formats(("pdf", "tiff_300", "source_data")), "contains": {"const": "pdf"}}
+    formats = {**_archive_formats(PAPER_PAGE_TRIO), "contains": {"const": "pdf"}}
     page_token = object_schema({
         "project_id": IDENTIFIER, "generation": text, "page_id": IDENTIFIER,
         "revision": {"type": "integer", "minimum": 0},
@@ -43,12 +44,16 @@ def review_paper_request_schema() -> dict[str, Any]:
     figure = object_schema({**common,**history, "kind": {"const": "figure"}, "plot_id": IDENTIFIER,
         "expected_revision": project_file_revision_schema(), "formats": formats},
         [*common, "kind", "plot_id", "expected_revision", "formats"])
-    page = object_schema({**common,**history, "kind": {"const": "page"}, "expected_page": page_token, "formats": formats},
+    reuse_from = object_schema({"page_id":IDENTIFIER,"prior_label":common["label"]},["page_id","prior_label"])
+    reuse_issue = object_schema({"paper_dir":text,"review_id":page_token["properties"]["member_sha256"]},
+                                ["paper_dir","review_id"])
+    page = object_schema({**common,**history, "kind": {"const": "page"}, "expected_page": page_token,
+                          "formats": formats,"reuse_from":reuse_from},
         [*common, "kind", "expected_page", "formats"])
     return object_schema({
         "version": {"type": "integer", "const": 1}, "mode": {"const": "review"},
         "title": {"type": "string", "minLength": 1, "maxLength": 200},
-        "project_file": text, "expected_project_id": IDENTIFIER, "out": text,
+        "project_file": text, "expected_project_id": IDENTIFIER, "out": text,"reuse_issue":reuse_issue,
         "recovery_key":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"},
         "items": {"type": "array", "minItems": 1, "maxItems": 32, "items": {"oneOf": [page, figure]}},
     }, ["version", "mode", "title", "project_file", "expected_project_id", "out", "items"])
@@ -78,6 +83,17 @@ def normalize_archive_paper_request(value: object, *, base_dir: Path | None = No
     for key in ("project_file", "out"):
         path = Path(request[key]).expanduser()
         request[key] = str(canonical_path(path if path.is_absolute() else base / path))
+    adoptions = [item for item in request["items"] if "reuse_from" in item]
+    if bool(adoptions)!=("reuse_issue" in request):
+        raise TaskControlError("paper_prior_issue_scope", "Select the exact prior issue together with its explicit carried-forward pages.")
+    if adoptions:
+        origin = request["reuse_issue"]
+        path = Path(origin["paper_dir"]).expanduser()
+        origin["paper_dir"] = str(canonical_path(path if path.is_absolute() else base / path))
+        for item in adoptions:
+            if (item["reuse_from"]["page_id"]!=item["expected_page"]["page_id"]
+                    or set(item["formats"])!=set(PAPER_PAGE_TRIO)):
+                raise TaskControlError("paper_prior_issue_scope", "Carry forward the same exact page ID and its complete PDF, TIFF, and Source Data.")
     if not is_standalone_project(Path(request["project_file"])):
         raise TaskControlError("invalid_paper_request", "Select a standalone .sciplot for archive paper delivery.")
     labels = [item["label"].casefold() for item in request["items"]]

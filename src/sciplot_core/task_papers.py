@@ -47,8 +47,15 @@ def _path(path: Path) -> Path:
     return value.parent if value.name == "paper.json" else value
 
 
-def _load(root: Path) -> dict[str, Any]:
-    state = json.loads((root / "paper.json").read_text(encoding="utf-8"))
+def _load(root: Path, *, issued: bool = False) -> dict[str, Any]:
+    path = root / "paper.json"
+    if issued:
+        from sciplot_core.panel_assembly.archive_review_storage import read_review_file
+
+        data = read_review_file(path,contents=True)
+    else:
+        data = path.read_text(encoding="utf-8")
+    state = json.loads(data)
     if (not isinstance(state, dict) or state.get("kind") not in {"sciplot_task_paper", _MANAGED_SELECTION, ARCHIVE_PAPER}
             or state.get("version") != 1 or state.get("paper_dir") != str(root)
             or state.get("state_sha256") != canonical_json_sha256({k: v for k, v in state.items() if k != "state_sha256"}, allow_nan=False)):
