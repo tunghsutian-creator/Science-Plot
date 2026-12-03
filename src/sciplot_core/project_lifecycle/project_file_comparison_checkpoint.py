@@ -16,7 +16,9 @@ from .contracts import RevisionToken
 from .errors import EngineError
 from .managed_creation import bind_managed_member
 from .project_file import ProjectFileSession
-from .project_file_comparison_dependencies import SIDES, comparison_dependency_impact, comparison_evidence
+from .project_file_comparison_dependencies import (
+    SIDES, comparison_dependency_impact, comparison_descriptor, comparison_evidence,
+)
 from .project_file_comparison_refresh import prepare_comparison_refresh
 from .project_file_group_review import _admit
 from .project_file_protocol_comparison import _union_sources
@@ -39,8 +41,8 @@ def _selected_comparisons(session, raw, updates):
         before = current.envelope["document"]
         if before["scientific"]["provenance"]["managed"]["rule_id"] != RULE:
             continue
-        evidence, _ = comparison_evidence(reader, current)
-        touches = any(evidence[side + "_revision"]["plot_id"] in raw for side in SIDES)
+        binding = comparison_descriptor(current)
+        touches = any(binding[side + "_revision"]["plot_id"] in raw for side in SIDES)
         choice = requested.pop(identity, None)
         if choice is None and not touches:
             continue
@@ -49,11 +51,13 @@ def _selected_comparisons(session, raw, updates):
                            plot_id=identity, expected_revision=RevisionToken.of(before).to_payload())
         if RevisionToken.of(before).to_payload() != choice["expected_revision"]:
             raise _blocked("stale", "Select the current comparison revision again.", plot_id=identity)
+        exact = comparison_evidence(reader, current, binding)
+        evidence, _ = exact
         for side in SIDES:
             operand = reader._head(evidence[side + "_revision"]["plot_id"])
             if operand is None or RevisionToken.of(operand.envelope["document"]).to_payload() != choice["operands"][side]:
                 raise _blocked("stale", "Select the exact current measured operands again.", plot_id=identity, role=side)
-        impact = comparison_dependency_impact(reader,current,replacements=raw)
+        impact = comparison_dependency_impact(reader,current,replacements=raw,witnessed=exact)
         if not impact:
             raise _blocked("unchanged", "No selected measured operand requires a refreshed comparison.", plot_id=identity)
         ready.append((choice,before,evidence,impact))

@@ -227,20 +227,17 @@ def observe_project_file_revision(
     return envelope
 
 
-def require_current_measurements(session, document):
+def require_current_measurements(session, owner, document):
     """Current selectors must not present an older measured comparison as freshly sourced."""
     from sciplot_core.plot_document.measured_comparison import RULE
 
     if document["scientific"]["provenance"]["managed"]["rule_id"] == RULE:
-        from sciplot_core.panel_assembly.archive_selection import PageFigureReader
+        from sciplot_core.panel_assembly.archive_selection import PageFigureReader, PanelWitness
         from .project_file_comparison_dependencies import MESSAGE, PENDING
 
         with session.store._validation_window():
             reader = PageFigureReader(session, authenticate_native=False)
-            head = reader._head(document["plot_id"])
-            if head is None or RevisionToken.of(head.envelope["document"]) != RevisionToken.of(document):
-                raise EngineError("project_file_revision_conflict", "Select the exact current comparison again.")
-            if impact := reader.comparison_impact(head):
+            if impact := reader.comparison_impact(PanelWitness(owner, {"document": document}, None, None)):
                 error = EngineError(PENDING, MESSAGE, plot_id=document["plot_id"], operands=impact)
                 error.issues = impact
                 raise error
@@ -281,7 +278,7 @@ def project_file_summary(path: Path, figure_id: str | None,
             owner, document = saved_project_file_figure(session, figure_id, entries=entries, exact_plot_id=report or pinned, logical=True)
             revision_observation, envelope = {}, None
             if not pinned:
-                require_current_measurements(session, document)
+                require_current_measurements(session, owner, document)
             if pinned and description is not None:
                 current = RevisionToken.of(document)
                 selected = RevisionToken.from_payload(description["expected_revision"])

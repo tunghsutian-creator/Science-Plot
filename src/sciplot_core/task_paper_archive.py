@@ -48,7 +48,7 @@ def _selection(session: ProjectFileSession, request: dict[str, Any], root: Path)
         owner, document = saved_project_file_figure(session, item["plot_id"], exact_plot_id=True, entries=entries)
         from sciplot_core.project_lifecycle.project_file_summary import require_current_measurements
 
-        require_current_measurements(session, document)
+        require_current_measurements(session, owner, document)
         token = RevisionToken.of(document).to_payload()
         if token != item["expected_revision"]:
             raise TaskControlError("paper_selection_changed", "A selected plot changed; use its exact current revision in a new selection.")

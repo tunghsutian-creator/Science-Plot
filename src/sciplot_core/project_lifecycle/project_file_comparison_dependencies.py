@@ -13,7 +13,14 @@ MESSAGE = "A measured operand has changed. Review the comparison again or select
 SIDES = ("reference", "observed")
 
 
-def comparison_evidence(reader, witness):
+def comparison_descriptor(witness):
+    """Read the exact compact dependency declaration without opening other studies."""
+    owner = witness.owner
+    with repository_scope(owner), owner.query_scope(owner.attachment.root):
+        return resolve_provenance_value(owner.attachment.root, witness.envelope["document"], "binding")[RULE]
+
+
+def comparison_evidence(reader, witness, binding=None):
     """Open both retained exact operands without treating an older one as current."""
     owner = witness.owner
     document = witness.envelope["document"]
@@ -22,7 +29,8 @@ def comparison_evidence(reader, witness):
     try:
         root = owner.attachment.root
         with reader.session.store._validation_window(), repository_scope(owner), owner.query_scope(root):
-            binding = resolve_provenance_value(root, document, "binding")[RULE]
+            if binding is None:
+                binding = resolve_provenance_value(root, document, "binding")[RULE]
             evidence = resolve_provenance_value(root, document, EVIDENCE)
         if descriptor(evidence) != binding or evidence["status"] != "comparable":
             raise ValueError("The sealed comparison descriptor and evidence differ.")
@@ -39,12 +47,13 @@ def _source_shape(doc: dict[str, Any]):
             for source in doc["scientific"]["data_sources"]]
 
 
-def comparison_dependency_impact(reader, witness, *, replacements: dict[str, dict[str, Any]] | None = None):
+def comparison_dependency_impact(reader, witness, *, replacements: dict[str, dict[str, Any]] | None = None,
+                                 witnessed=None):
     """Disclose each changed measured operand; native/presentation revision alone is not science."""
     document = witness.envelope["document"]
     if document["scientific"]["provenance"]["managed"]["rule_id"] != RULE:
         return []
-    evidence, operands = comparison_evidence(reader, witness)
+    evidence, operands = witnessed or comparison_evidence(reader, witness)
     result = []
     for side, saved in zip(SIDES, operands, strict=True):
         before = saved.envelope["document"]

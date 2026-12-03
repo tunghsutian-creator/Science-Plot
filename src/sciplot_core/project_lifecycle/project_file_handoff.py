@@ -235,7 +235,7 @@ def _project_file_handoff(service: "ManagedPlotApplication", path: Path, request
         if not archived:
             from .project_file_summary import require_current_measurements
 
-            require_current_measurements(session, document)
+            require_current_measurements(session, owner, document)
         if ("editable_vsz" in request["formats"]
                 and document["scientific"]["provenance"]["managed"].get("rule_id") == BOUND_HEATMAP_RULE):
             raise EngineError("figure_handoff_vsz_unverified",
