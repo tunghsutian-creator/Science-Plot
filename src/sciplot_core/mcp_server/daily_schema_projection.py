@@ -66,7 +66,7 @@ def _common_type(nodes: list[dict[str, Any]], root: dict[str, Any]) -> dict[str,
 
 def _choice_head(nodes: list[dict[str, Any]], root: dict[str, Any]) -> dict[str, Any]:
     """Flatten fixed object keys of alternate owner schemas, preserving closed keys."""
-    shapes = [_target(variant, root) for row in nodes for variant in (_variants(row, root) or [row])]
+    shapes = [shape for row in nodes for shape in _field_variants(row, root)]
     if not all(row.get("type") == "object" and row.get("additionalProperties") is False
                and "properties" in row for row in shapes):
         return _common_type(shapes, root)
@@ -75,8 +75,9 @@ def _choice_head(nodes: list[dict[str, Any]], root: dict[str, Any]) -> dict[str,
     props = {}
     for key, branches in known.items():
         values = [_target(value, root) for value in branches]
-        if key in _SELECTORS and all("const" in item for item in values):
-            literals = list(dict.fromkeys(item["const"] for item in values))
+        if key in _SELECTORS and all("const" in item or "enum" in item for item in values):
+            literals = list(dict.fromkeys(literal for item in values
+                                         for literal in (item["enum"] if "enum" in item else [item["const"]])))
             props[key] = {"const": literals[0]} if len(literals) == 1 else {"enum": literals}
         else:
             props[key] = _common_type(values, root)
@@ -86,7 +87,7 @@ def _choice_head(nodes: list[dict[str, Any]], root: dict[str, Any]) -> dict[str,
 
 def _spine(node: dict[str, Any], root: dict[str, Any], depth: int) -> dict[str, Any]:
     node = _target(node, root)
-    if variants := _variants(node, root):
+    if "properties" not in node and (variants := _variants(node, root)):
         if depth < 1:
             return _choice_head(variants, root)
         # Keep a closed discriminated oneOf when the retained selector
@@ -176,9 +177,12 @@ def named_tool_contract(name: str, *, expected_contract_sha256: str | None, full
     node = root["properties"][field]
     if tail:
         variants = _field_variants(node, root)
+        def matches(value):
+            guard = _target(value, root)
+            return any(str(literal) == tail[0] for literal in guard.get("enum", [guard.get("const", "")]))
+
         selected = [variant for variant in variants
-                    if any(str(_target(value, root).get("const", "")) == tail[0] for key,value in
-                           variant.get("properties", {}).items() if key in _SELECTORS)]
+                    if any(matches(value) for key, value in variant.get("properties", {}).items() if key in _SELECTORS)]
         nested = [variant["properties"][tail[0]] for variant in variants if tail[0] in variant.get("properties", {})]
         if not (selected := (selected or nested)):
             raise TaskControlError("unknown_capability_name", "No advertised action, scope, version or nested field has that exact selector.")

@@ -82,6 +82,22 @@ def test_named_correction_returns_canonical_operations_and_preserves_recovery():
     assert choose.is_valid([workbook,retest,addition])
     assert not choose.is_valid([{**retest,"guessed_layers":True}])
     validate = Draft202012Validator(complete)
+    lookup = _contract("project_file_replace_series_source.request.lookup")["schema"]
+    assert Draft202012Validator(lookup).is_valid({"mode":"lookup","expected_project_id":"a"*32,"review_id":"b"*64})
     assert validate.is_valid({"mode":"lookup","expected_project_id":"a"*32,"review_id":"b"*64})
     assert not validate.is_valid({"mode":"lookup","expected_project_id":"a"*32,"review_id":"b"*64,
                                   "guessed_source":"irrelevant"})
+
+
+def test_daily_transfer_and_add_series_do_not_degenerate_to_open_objects():
+    daily = Adapter("daily").tools
+    for name, discriminant, values in (
+        ("project_file_transfer_review", "version", [1,2,3,4,5,6]),
+        ("project_file_add_series", "mode", ["apply","approve","cancel","lookup","plan","review_preview"]),
+    ):
+        schema = daily["sciplot_" + name].input_schema["properties"]["request"]
+        assert schema["type"] == "object" and schema["additionalProperties"] is False
+        assert discriminant in schema["required"]
+        member = Draft202012Validator(schema["properties"][discriminant])
+        assert all(member.is_valid(value) for value in values)
+        assert not Draft202012Validator(schema).is_valid({discriminant: values[0], "guessed_destination":True})
