@@ -236,4 +236,23 @@ def transfer_request_schema():
         "decisions": {"type": "array", "minItems": 1, "maxItems": 128, "items": {"oneOf": actions}},
         "page_rebinds": {"type": "array", "maxItems": 16, "items": rebind},
     }, [*previous["required"], "decisions", "page_rebinds"])
-    return {"oneOf": [previous, next_version]}
+    history_figure = closed({"label": figure["properties"]["label"], "current": token, "restore": token,
+                             "appearance": {"enum": ["keep_current", "exact_old"]}},
+                            ["label", "current", "restore", "appearance"])
+    pin = closed({"panel_id": panel_id, "plot_id": panel_id}, ["panel_id", "plot_id"])
+    history_page = closed({"current": page_token, "restore": page_token,
+                           "rebinds": {"type": "array", "maxItems": 64, "items": pin}},
+                          ["current", "rebinds"])
+    history_page.update({"if": {"not": {"required": ["restore"]}},
+                         "then": {"properties": {"rebinds": {"minItems": 1}}}})
+    issue = closed({"paper_dir": {"type": "string", "pattern": "^/"},
+                    "review_id": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}, ["paper_dir", "review_id"])
+    retained = closed({
+        **{key: common[key] for key in ("recipient", "expected_project_id", "expected_generation", "transfer_key")},
+        "version": {"type": "integer", "const": 3},
+        "figures": {"type": "array", "maxItems": 16, "items": history_figure},
+        "pages": {"type": "array", "maxItems": 16, "items": history_page},
+        "trusted_issue": issue, "superseded_issue": issue,
+    }, ["version", "recipient", "expected_project_id", "expected_generation", "transfer_key", "figures", "pages"])
+    retained["anyOf"] = [{"properties": {key: {"minItems": 1}}} for key in ("figures", "pages")]
+    return {"oneOf": [previous, next_version, retained]}

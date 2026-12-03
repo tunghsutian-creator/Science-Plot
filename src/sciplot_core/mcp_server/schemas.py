@@ -63,7 +63,7 @@ _DAILY_CONTRACTS: dict[str, tuple[str, dict[str, Any], str]] = {
     ),
     "sciplot_paper_start": (
         "request", {"type": "object", "required": ["version", "title", "out", "items"]},
-        "Read paper_capabilities for the full closed request. From a .sciplot, copy the observed project and plot revision tokens and declare each item's label and formats in paper order. Use mode review for an ordered delivery of current and exact retained pages and figures. Inspect the selected native previews before approval.",
+        "Read paper_capabilities for the full closed request. From a .sciplot, copy the observed project and plot revision tokens and declare each item's label and formats in paper order. Use mode review for an ordered delivery of current and exact retained pages and figures. Use recovery_key for a separately approved corrected issue; intentionally included superseded evidence must use exact policy and history_role superseded. Inspect the native previews before publication.",
     ),
     "sciplot_project_file_replace_series_source": (
         "request", {"type": "object", "required": ["mode"]},
@@ -276,7 +276,7 @@ def tool_definitions(profile: ToolProfile = "expert") -> list[Tool]:
 
     from sciplot_core.project_lifecycle.project_file_transfer_contract import transfer_request_schema
 
-    add("project_file_transfer_review", "Preview exact editable current and retained donor figures and pages before importing into an existing project. Review complete originals and artwork (including data outside crops), local destinations and exact native previews. Version 2 can explicitly advance compatible donor science while preserving local presentation, keep a divergent local branch, import an independent figure, or rebind selected existing paper panels. Review exact base and current tokens and native before/after. Nothing is saved to the recipient or donors.",
+    add("project_file_transfer_review", "Preview exact editable current and retained donor figures and pages before importing into an existing project. Review complete originals and artwork (including data outside crops), local destinations and exact native previews. Version 2 can explicitly advance compatible donor science while preserving local presentation, keep a divergent local branch, import an independent figure, or rebind selected existing paper panels. Version 3 restores explicitly selected retained scientific evidence or layouts as new revisions. Review exact current and historical tokens, style choice, selected panel rebinds, trusted/superseded issue and native before/after. This never publishes paper files. Nothing is saved to the recipient or donors during review.",
         {"request": transfer_request_schema(), "review_dir": semantic_path}, ["request", "review_dir"], idempotent=True)
     add("project_file_transfer_inspect", "Read the same transfer review, or its exact durable imported receipt after reconnecting or moving the recipient. Do not start a second import after an uncertain response.",
         {"review_dir": semantic_path, "recipient": semantic_path}, ["review_dir"], read_only=True)
