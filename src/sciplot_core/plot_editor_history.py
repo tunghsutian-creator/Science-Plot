@@ -62,6 +62,9 @@ class ArchiveHistoryObservation(QtWidgets.QDialog):
         self.native.setAccessibleName("已保存历史图的实际原生 PDF")
         self.native.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.native, 1)
+        inspect = QtWidgets.QPushButton("在历史原生图中点选实测证据…")
+        inspect.clicked.connect(self._inspect_native)
+        layout.addWidget(inspect)
         buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Close)
         self.restore = QtWidgets.QPushButton("只恢复样式…")
         self.restore.setEnabled(row["restorable"])
@@ -87,6 +90,51 @@ class ArchiveHistoryObservation(QtWidgets.QDialog):
         except (OSError, ValueError, RuntimeError, KeyError, SubprocessError) as exc:
             self.native.setTextFormat(QtCore.Qt.TextFormat.PlainText)
             self.native.setText(f"未显示该历史原生图：{exc}")
+
+    def _inspect_native(self) -> None:
+        from sciplot_core.panel_assembly.archive_selection import PageFigureReader
+        from sciplot_core.plot_editor_hit_inspector import install_hit_inspector
+        from sciplot_core.plot_editor_native_hit import native_hits
+        from sciplot_core.plot_editor_native_view import open_plot_view
+        from sciplot_core.project_lifecycle.contracts import RevisionToken
+        from sciplot_core.project_lifecycle.project_file import open_project_file_observation
+        from sciplot_core.project_lifecycle.project_file_mark_evidence import mark_evidence
+
+        token = RevisionToken.from_payload(self._token)
+        try:
+            with open_project_file_observation(self._path) as session, session.store._validation_window():
+                if session.project_id != self._scope["expected_project_id"]:
+                    raise ValueError("此路径已不是选定的研究项目。")
+                reader = PageFigureReader(session)
+                witness = reader.selected_figure(token, "exact")
+                if witness.ir is None:
+                    witness = reader.retained_witness(witness.owner, witness.envelope, token)
+                ir = witness.ir
+                with TemporaryDirectory(prefix="sciplot-history-hit-") as scratch:
+                    compiled = self._service.backend.compile_ir(ir, Path(scratch), preview=False)
+                    if not session.matches_path(session.path, exact=True):
+                        raise ValueError("准备历史原生图时项目已更新，请重新选择。")
+                    viewer_window = QtWidgets.QMainWindow(self, QtCore.Qt.WindowType.Window)
+                    try:
+                        viewer_window.setWindowTitle(f"历史原生图 · r{token.revision} · 只读")
+                        viewer_window.resize(820, 620)
+                        viewer = open_plot_view(viewer_window, Path(compiled["document"]), compiled["document_sha256"],
+                                                exact_scalar_grid=bool(ir.get("scalar_grids")))
+                        viewer_window.setCentralWidget(viewer)
+                        inspector = install_hit_inspector(viewer, lambda widget, pos: native_hits(widget, ir, pos),
+                            lambda hit: mark_evidence(self._path, **self._scope, policy="exact", reference=hit),
+                            parent=viewer_window)
+                        # Show the read-only sibling overlay, never the native graph's editing tools.
+                        viewer_window.setWindowModality(QtCore.Qt.WindowModality.WindowModal)
+                        viewer_window.setAttribute(QtCore.Qt.WidgetAttribute.WA_DeleteOnClose)
+                        viewer_window._history_hit_inspector = inspector
+                        viewer_window.show()
+                        inspector.set_enabled(True)
+                    except Exception:
+                        viewer_window.deleteLater()
+                        raise
+        except (OSError, ValueError, RuntimeError, KeyError, SubprocessError) as exc:
+            self.rows.setPlainText(f"未打开历史原生图的点选检查：{exc}")
 
     def _read(self) -> None:
         selector = {"scope": "curve_trace", "target": self.curves.currentData(), **self._scope}
