@@ -81,3 +81,91 @@ def test_qt_issue_draft_binds_exact_moved_roots_and_uses_shared_review(tmp_path,
     with pytest.raises(ValueError, match="旧交付凭证"):
         _require_exact_portfolio(receipts, items, None, origins)
     draft.close()
+
+
+@pytest.mark.comprehensive
+@pytest.mark.parametrize("scale", [2, 8])
+def test_native_qt_selects_real_issued_origins_and_leaves_review_for_official_daily(tmp_path, monkeypatch, scale):
+    import json
+
+    from PyQt6 import QtCore, QtWidgets
+
+    from sciplot_core.foundation.file_hashing import file_sha256
+    from sciplot_core.plot_editor_pages import PaperPages
+    from sciplot_core.plot_editor_paper_portfolio import PortfolioReview
+    from test_paper_relocated_issue_workflow import build_cases
+
+    _, archive, request, expected, _ = build_cases(tmp_path, scale)
+    request["out"] = str(tmp_path / "Qt successor")
+    project_id = request["expected_project_id"]
+    signature = file_sha256(archive)
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    editor = PaperPages(None, archive, project_id)
+    fresh = next(item for item in request["items"] if "reuse_from" not in item)
+    editor.pages.setCurrentIndex(editor.pages.findData(fresh["expected_page"]["page_id"]))
+    panel = next(p for p in editor.page["panels"] if p["id"] == fresh["panel_id"])
+    editor.grid.setCurrentCell(panel["row"], panel["column"])
+    editor.show()
+    app.processEvents()
+    origins = request["reuse_issues"]
+    oldpaths = iter(path for issue in origins.values() for path in (issue["paper_dir"], issue["delivery_dir"]))
+    checkpoint = tmp_path / "Qt successor review"
+    targets = iter(((request["out"], ""), (str(checkpoint), "")))
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getExistingDirectory", lambda *_: next(oldpaths))
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", lambda *_: next(targets))
+
+    tickets, problems = [], []
+    native_exec = QtWidgets.QDialog.exec
+    def exec_with_native_controls(dialog):
+        def interact():
+            try:
+                if isinstance(dialog, PriorIssueDraft):
+                    for _ in origins:
+                        dialog.add_origin.click()
+                        assert "已添加" in dialog.status.text(), dialog.status.text()
+                    for planned in request["items"]:
+                        source = planned.get("reuse_from")
+                        desired = None if source is None else dict(source, issue_id=f"issue-{list(origins).index(source['issue_id'])+1}")
+                        choices = [i for i in range(1, dialog.candidates.count())
+                                   if (candidate := dialog.candidates.itemData(i))["kind"] == planned["kind"]
+                                   and candidate.get("reuse_from") == desired]
+                        [index] = choices
+                        dialog.candidates.setCurrentIndex(index)
+                        dialog.label.setText(planned["label"])
+                        if source is not None:
+                            dialog.exact.setChecked(planned["policy"] == "exact")
+                        dialog.add.click()
+                    dialog.review.click()
+                else:
+                    assert isinstance(dialog, PortfolioReview)
+                    for i, actual in enumerate(dialog.ticket["items"]):
+                        dialog.items.setCurrentIndex(i)
+                        assert not dialog.image.pixmap().isNull()
+                        if actual["label"] in expected:
+                            assert "沿用已发布文件" in dialog.fact.text() and "Filed delivery" in dialog.fact.text()
+                            assert [(f["format"], f["sha256"]) for f in actual["exports"]] == [
+                                (f["format"], f["sha256"]) for f in expected[actual["label"]]["exports"]]
+                        else:
+                            assert "本次原生绘制" in dialog.fact.text()
+                    assert dialog.release.isEnabled()
+                    tickets.append(dialog.ticket)
+                    dialog.delegate.click()
+            except BaseException as error:
+                problems.append(error)
+                dialog.reject()
+        QtCore.QTimer.singleShot(0, interact)
+        return native_exec(dialog)
+
+    monkeypatch.setattr(QtWidgets.QDialog, "exec", exec_with_native_controls)
+    editor.reuse_issue.click()
+    if problems:
+        raise problems[0]
+    assert "保留原审核" in editor.status.text(), editor.status.text()
+    [ticket] = tickets
+    assert not Path(request["out"]).exists()
+    assert file_sha256(archive) == signature
+    (tmp_path / "qt-daily-handoff.json").write_text(json.dumps({
+        "paper_dir": str(checkpoint), "review_id": ticket["review_id"], "project_file": str(archive),
+        "out": request["out"], "source_origins": origins, "scale": scale, "archive_sha256": signature,
+    }, ensure_ascii=False, indent=2))
+    editor.close()
