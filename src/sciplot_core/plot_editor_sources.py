@@ -10,7 +10,7 @@ from PyQt6 import QtCore, QtWidgets
 from sciplot_core.dma_temperature_contract import DMA_TEMPERATURE_RULE_ID
 from sciplot_core.plot_editor_source_cells import block_label, original_window_ranges, rebuild_original_axes, show_original_window
 from sciplot_core.plot_editor_source_review import (
-    SavePending, _FTIR_CHOICES, _RULES, append_original_figure, capture_originals, review_shared_source,
+    SavePending, _FTIR_CHOICES, _RULES, append_original_figure, capture_originals, review_shared_source, review_source_request,
 )
 from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.project_lifecycle.project_file_sources import inspect_project_file_sources
@@ -43,12 +43,14 @@ class SourceWorkbench(QtWidgets.QDialog):
     """Each scientific or physical selection is scoped to one verified version."""
 
     def __init__(self, parent: QtWidgets.QWidget, path: Path, project_id: str, pending: SavePending, service: PlotService,
-                 current_figure: dict[str, Any] | None = None) -> None:
+                 current_figure: dict[str, Any] | None = None,
+                 replace_layers: list[tuple[str, str]] | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("项目原始数据")
         self.resize(865, 765)
         self._path, self._project_id, self._pending = path, project_id, pending
         self._service, self._current_figure = service, current_figure
+        self._replace_layers = replace_layers or []
         self.receipt: dict[str, Any] | None = None
         self.capture_receipt: dict[str, Any] | None = None
         self.catalog: dict[str, Any] = {}
@@ -114,6 +116,9 @@ class SourceWorkbench(QtWidgets.QDialog):
         self.add_curves = _button("核对曲线并追加到当前图…", self._append_curves)
         self.add_curves.setVisible(current_figure is not None)
         footer.addWidget(self.add_curves)
+        self.correct_curve = _button("核对所选列并更正一条曲线…", self._correct_curve)
+        self.correct_curve.setVisible(bool(self._replace_layers))
+        footer.addWidget(self.correct_curve)
         footer.addWidget(self.add)
         layout.addLayout(footer)
         self.sources.currentIndexChanged.connect(self._source)
@@ -273,6 +278,9 @@ class SourceWorkbench(QtWidgets.QDialog):
     def _enable_selection(self) -> None:
         rule = self.rule.currentData()
         self.add_curves.setEnabled(self._current_figure is not None and len(self._selection_rows) <= 1)
+        self.correct_curve.setEnabled(bool(self._replace_layers and len(self._selection_rows) == 1
+            and (row := self._selection_rows[0])[1].currentData() is not None
+            and row[2].currentData() is not None and row[1].currentData() != row[2].currentData()))
         self.add_curves.setText("核对所选原件曲线并追加…" if self._selection_rows else "从本地原件追加曲线…")
         self.spectrum.setEnabled(rule in _FTIR_CHOICES)
         self.add.setEnabled(bool(self._selection_rows and rule
@@ -374,6 +382,36 @@ class SourceWorkbench(QtWidgets.QDialog):
             return
         self._finish_review(message)
 
+    def _correct_curve(self) -> None:
+        current, selected = self._current_figure, self._selection
+        if current is None or selected is None or len(self._selection_rows) != 1:
+            return
+        if self.catalog["generation"] != current["expected_generation"]:
+            self.feedback.setText("当前图已更新。请返回图编辑器读取最新版本，再选择原件。")
+            return
+        block, x, y = self._selection_rows[0]
+        columns = x.currentData(), y.currentData()
+        if None in columns or columns[0] == columns[1]:
+            return
+        options = {f"{label} · {identifier}": identifier for identifier, label in self._replace_layers}
+        picked, accepted = QtWidgets.QInputDialog.getItem(
+            self, "更正已有曲线", "选择这次要更正原件的曲线", list(options), editable=False)
+        if not accepted:
+            return
+        request = {"mode": "plan", "review_native": True, "plot_id": current["plot_id"],
+                   "base_revision": current["base_revision"], "expected_generation": current["expected_generation"],
+                   "archived_source": self._address(selected), "replace_layer": options[picked],
+                   "x_column": columns[0], "y_column": columns[1]}
+        if (sheet := block["table_selection"]["sheet"]) is not None:
+            request["sheet"] = sheet
+        try:
+            self.receipt, message = review_source_request(self, self._service, self._path, request, self._pending,
+                                                          title="核对原始选列与曲线更正")
+        except _ERRORS as error:
+            self.feedback.setText(f"未保存更正：{error}")
+            return
+        self._finish_review(message)
+
     def _append_curves(self) -> None:
         from sciplot_core.plot_editor_append_curves import review_appended_curves
         assert self._current_figure is not None
@@ -406,7 +444,16 @@ def source_workbench_button(parent: QtWidgets.QWidget, path: Path, status: QtWid
             status.setText("请先处理当前草稿或待确认的保存，再打开原始数据。")
             return
         from sciplot_core.plot_editor_append_curves import append_curve_address
-        dialog = SourceWorkbench(parent, path, project, pending, service, append_curve_address(current()))
+        summary = current()
+        address = append_curve_address(summary)
+        layers = []
+        if address is not None:
+            from sciplot_core.plot_ir.figure_document import figure_spec
+
+            spec = figure_spec(summary["native_export_view"].document)
+            layers = [(layer["id"], layer["label"]) for view in spec["views"] for layer in view["layers"]
+                      if layer["role"] == "measurement"]
+        dialog = SourceWorkbench(parent, path, project, pending, service, address, layers)
         try:
             dialog.exec()
             receipt = dialog.receipt or dialog.capture_receipt

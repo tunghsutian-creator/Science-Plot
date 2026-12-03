@@ -25,7 +25,7 @@ def register_plot_commands(subparsers: Any) -> None:
             origin.add_argument("--archived-source", nargs=2, metavar=("SOURCE_ID", "SHA256"),
                                 help="Exact original version from project sources; no live source file required.")
             origin.add_argument("--request", type=Path, metavar="JSON_FILE",
-                                help="Structured review or approval request; for workbook corrections, scoped retests and new runs together, use operations.")
+                                help="Exact correction, review or approval request. Inspect original physical columns and named page impacts; pass the returned approval unchanged. For combined workbook corrections, scoped retests and new runs use operations.")
             action.add_argument("--plot-id", help="Exact plot ID from plot open.")
             action.add_argument("--revision", type=int, help="Current plot revision from plot open.")
             action.add_argument("--expected-generation", help="Current generation from plot open.")
@@ -33,6 +33,8 @@ def register_plot_commands(subparsers: Any) -> None:
             action.add_argument("--x-column", type=int, help="Zero-based physical X column index.")
             action.add_argument("--y-column", type=int, help="Zero-based physical Y column index.")
             if name == "replace-series-source":
+                action.add_argument("--review-native", action="store_true",
+                                    help="Stage native before/after and exact named page impacts. Approve with the returned --request.")
                 action.add_argument("--layer-id", dest="replace_layer",
                                     help="Exact current curve ID from plot open edit_targets; not a display alias.")
             else:

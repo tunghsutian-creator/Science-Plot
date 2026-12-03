@@ -571,3 +571,39 @@ def test_shared_workbook_review_distinguishes_identical_cell_coordinates_on_diff
     assert "工作表 Runs · 物理列 2：改变 1 个值。\n  行 5：0 → 12" in detail
     assert "工作表 Aux · 物理列 2：改变 1 个值。\n  行 5：0 → -3" in detail
     assert "Main / a 保留 r4" in detail
+
+
+def test_native_correction_detail_displays_physical_alternative_and_server_owned_page_dispositions():
+    from sciplot_core.plot_editor_source_review import _correction_detail
+
+    def column(index, value):
+        return {"column_index": index, "header": "Mass", "observed_unit": "%", "sample": "A",
+                "measured_rows": [{"row": 5, "value": value}], "finite_rows": 6,
+                "non_numeric_rows": [6], "non_numeric_count": 1}
+
+    def token(plot_id, revision):
+        return {"plot_id": plot_id, "revision": revision}
+
+    ticket = {"selection_witnesses": [
+        {"plot_id": "balance", "source": {"path": "/source/physical.xlsx", "sha256": "exact-source"},
+         "region": {"sheet": "Runs", "header_rows": [0, 1, 2], "data_start_row": 3, "data_end_row": 10},
+         "roles": {"y": {**column(1, "87"), "unit_relation": {"factor": 0.01, "offset": 0}}},
+         "alternatives": {"y": [column(2, "890")]},
+         "condition": {"status": "match", "authority": {"gauge_mm": "observed"},
+                       "baseline": {"gauge_mm": 17}, "observed": {"gauge_mm": 17}, "declared": {}}}],
+        "page_impact": [
+            {"page_name": "Main", "panel_id": "a", "binding": token("balance", 0),
+             "current_binding": token("balance", 1), "prospective_binding": token("balance", 0),
+             "status": "historical", "action": "retain_historical_pin"},
+            {"page_name": "SI", "panel_id": "b", "binding": token("control", 0),
+             "current_binding": token("control", 0), "prospective_binding": token("control", 0),
+             "status": "unaffected", "action": "unchanged"},
+        ]}
+    detail = _correction_detail(ticket, {"plot_id": "balance", "revision_token": token("balance", 1),
+                                         "scientific_changed": True, "presentation_changed": False})
+    assert "原始行 [3, 10)" in detail and "物理列 1 · Mass" in detail and "物理列 2 · Mass" in detail
+    assert "行 5 = 87" in detail and "行 5 = 890" in detail and "同名候选（未选择）" in detail
+    assert "gauge_mm=17" in detail and "factor=0.01" in detail and "offset=0" in detail
+    assert "测量/科学：改变" in detail and "样式/呈现：未改变" in detail
+    assert "Main / a · 历史绑定：原绑定 r0，当前图 r1，审核后 r0；保留原绑定" in detail
+    assert "SI / b · 未受影响" in detail

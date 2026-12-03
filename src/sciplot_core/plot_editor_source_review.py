@@ -117,6 +117,12 @@ def review_shared_source(parent: QtWidgets.QWidget, service: PlotService, archiv
                "expected_generation": catalog["generation"], "idempotency_key": uuid4().hex,
                **({"shared_source": source} if source is not None else {}), **replacement}
 
+    return review_source_request(parent, service, archive, request, pending,
+                                 title="核对共享原件更正" if source is not None else "核对实验联合更新")
+
+
+def review_source_request(parent: QtWidgets.QWidget, service: PlotService, archive: Path, request: dict[str, Any],
+                          pending: SavePending, *, title: str) -> tuple[dict[str, Any] | None, str]:
     def perform(value: dict[str, Any]) -> dict[str, Any]:
         return service.add_series_project_file(archive, value, replace=True)
 
@@ -139,10 +145,12 @@ def review_shared_source(parent: QtWidgets.QWidget, service: PlotService, archiv
                   or row["rule_id"]) + f" · {row.get('figure_id', row['plot_id'])[:12]}" for row in rows}
         if not previews or len(ticket["images"]) != len(previews) or previews.keys() != labels.keys():
             raise ValueError("更正前后的原生预览不完整，未保存更正。")
-        dialog = NativePairReview(parent, "核对共享原件更正" if source is not None else "核对实验联合更新", rows, labels, previews,
+        dialog = NativePairReview(parent, title, rows, labels, previews,
                                   lambda row: _correction_detail(ticket, row),
                                   after_caption="提交后", detail_name="确切原件、改变的测量与版面影响",
-                                  ready="全部已核对。一次保存全部受影响图，旧原件与旧版面绑定不变。")
+                                  ready=("全部已核对。一次保存受影响图；只更新明确列出的版面重绑。"
+                                         if any(item.get("action") == "rebind" for item in ticket.get("page_impact", ()))
+                                         else "全部已核对。一次保存受影响图，原件历史与旧版面绑定不变。"))
         delegate = QtWidgets.QPushButton("保留审核供 AI 继续…")
         dialog.buttons.addButton(delegate, QtWidgets.QDialogButtonBox.ButtonRole.ActionRole)
         delegate.clicked.connect(lambda: dialog.done(handoff))
@@ -214,21 +222,101 @@ def _correction_detail(ticket: dict[str, Any], row: dict[str, Any]) -> str:
             if impact.get(key):
                 lines.append(f"{caption}：{json.dumps(impact[key], ensure_ascii=False)}")
     else:
-        lines = [f"{row['figure_id']} · 当前 r{row['revision_token']['revision']}",
-                 f"原件 SHA-256：{ticket['source']['sha256']}",
-                 f"更正原件 SHA-256：{ticket['replacement_sha256']}"]
-    if row["changed_columns"]:
+        token = row.get("revision_token") or ticket.get("before_revision")
+        label = row.get("figure_id", row["plot_id"])
+        lines = [f"{label} · 当前 r{token['revision']}" if token else label]
+        if old_source := ticket.get("source"):
+            lines.append(f"原件 SHA-256：{old_source['sha256']}")
+        if replacement := ticket.get("replacement_sha256"):
+            lines.append(f"更正原件 SHA-256：{replacement}")
+    if row.get("changed_columns"):
         lines.append("以下为从 0 开始的实际行、列坐标。")
-    for col in row["changed_columns"]:
+    for col in row.get("changed_columns", ()):
         count = col["changed_cells"]
         sheet = f"工作表 {col['sheet']} · " if col.get("sheet") else ""
         lines.append(f"{sheet}物理列 {col['column_index']}：改变 {count} 个值。")
         lines.extend(f"  行 {item['row_index']}：{item['before']} → {item['after']}" for item in col["examples"])
-    for page in ticket["page_bindings"]:
+    lines.extend(_selection_details(ticket, row))
+    if "page_impact" in ticket:
+        lines.extend(_page_impact_details(ticket["page_impact"], row["plot_id"]))
+        return "\n".join(lines)
+    for page in ticket.get("page_bindings", ()):
         if page["binding"]["plot_id"] == row["plot_id"]:
             pin = "（已绑定历史修订）" if page.get("status") == "historical" else ""
             lines.append(f"版面 {page['page_name']} / {page['panel_id']} 保留 r{page['binding']['revision']}{pin}，不会自动更新。")
     return "\n".join(lines)
+
+
+
+def _selection_details(ticket: dict[str, Any], row: dict[str, Any]) -> list[str]:
+    lines = []
+    for witness in row.get("selection_witnesses", ticket.get("selection_witnesses", ())):
+        if witness.get("plot_id", row["plot_id"]) != row["plot_id"]:
+            continue
+        source, region = witness["source"], witness["region"]
+        sheet = region["sheet"] or "原始文本表"
+        lines.extend((f"实际原件：{source['path']} · SHA-256：{source['sha256']}",
+                      f"{sheet} · 原始行 [{region['data_start_row']}, {region['data_end_row']})"
+                      f" · 表头行 {region['header_rows']}（坐标从 0 开始，结束行不包含）"))
+        condition = witness["condition"]
+        lines.append(f"测试条件：{condition['status']} · 依据 {_evidence_value(condition['authority'])}"
+                     f" · 实测 {_evidence_value(condition['observed'])}"
+                     f" · 声明 {_evidence_value(condition['declared'])}")
+        if condition.get("baseline"):
+            lines.append(f"原测试条件：{_evidence_value(condition['baseline'])}")
+        for role, column in witness["roles"].items():
+            lines.append(_column_details(f"{role.upper()} 已选", column))
+            for candidate in witness["alternatives"].get(role, ()):
+                lines.append(_column_details(f"{role.upper()} 同名候选（未选择）", candidate))
+        if "sample" in witness:
+            lines.append(f"科学样品：{_evidence_value(witness['sample'])}")
+    for field, caption in (("scientific_changed", "测量/科学"), ("presentation_changed", "样式/呈现")):
+        if field in row:
+            lines.append(f"{caption}：{'改变' if row[field] else '未改变'}")
+    return lines
+
+
+def _column_details(label: str, column: dict[str, Any]) -> str:
+    checks = "; ".join(f"行 {point['row']} = {point['value'] if point['value'] not in (None, '') else '空白'}"
+                       for point in column["measured_rows"])
+    line = f"{label}：物理列 {column['column_index']} · {column['header']} · {_evidence_value(column['observed_unit'])}"
+    if sample := column.get("sample"):
+        line += f" · 样品 {_evidence_value(sample)}"
+    if relation := column.get("unit_relation"):
+        line += " · 单位对应 " + _evidence_value(relation)
+    line += f" · 数值行数 {_evidence_value(column['finite_rows'])}"
+    if column["non_numeric_rows"]:
+        line += f" · 非数值/空白行 {_evidence_value(column['non_numeric_rows'])}"
+    return line + (f" · 原值示例 {checks}" if checks else "")
+
+
+def _evidence_value(value: Any) -> str:
+    if value in (None, "", [], {}):
+        return "未记录"
+    if isinstance(value, dict):
+        return "、".join(f"{key}={_evidence_value(item)}" for key, item in value.items())
+    if isinstance(value, list):
+        return "、".join(map(_evidence_value, value))
+    return str(value)
+
+
+def _page_impact_details(impact: list[dict[str, Any]], plot_id: str) -> list[str]:
+    lines = []
+    actions = {"retain_historical_pin": "保留原绑定，不自动更新", "rebind": "按审核请求重新绑定",
+               "unchanged": "不变"}
+    states = {"current": "当前绑定", "historical": "历史绑定", "unaffected": "未受影响"}
+
+    def revision(version: dict[str, Any] | None) -> str:
+        return "未绑定" if version is None else f"r{version['revision']}"
+
+    for page in impact:
+        tokens = (page.get("binding"), page.get("current_binding"), page.get("prospective_binding"))
+        if not any(token and token["plot_id"] == plot_id for token in tokens) and page["status"] != "unaffected":
+            continue
+        before, current, prospective = map(revision, tokens)
+        lines.append(f"版面 {page['page_name']} / {page['panel_id']} · {states[page['status']]}："
+                     f"原绑定 {before}，当前图 {current}，审核后 {prospective}；{actions[page['action']]}。")
+    return lines
 
 
 def _group_statistics(summary: dict[str, Any] | None) -> str:

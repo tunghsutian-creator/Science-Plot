@@ -48,7 +48,7 @@ def dispatch_plot(args: Any, argv: list[str] | None = None) -> int | None:
         if action == "append":
             params["expected_generation"] = args.expected_generation
         elif action in {"add-series", "replace-series-source"} and args.request is not None:
-            if args.apply or any(getattr(args, field, None) is not None for field in
+            if args.apply or getattr(args, "review_native", False) or any(getattr(args, field, None) is not None for field in
                                  ("plot_id", "revision", "expected_generation", "sheet", "x_column", "y_column",
                                   "sample", "label", "block_id", "replace_layer", "plan_id", "source_sha256")):
                 raise ValueError("Use either --request or individual curve flags.")
@@ -63,7 +63,11 @@ def dispatch_plot(args: Any, argv: list[str] | None = None) -> int | None:
                 source = {"source": str(args.source.expanduser().resolve())}
             else:
                 source = {"archived_source": dict(zip(("source_id", "sha256"), args.archived_source, strict=True))}
+            native = getattr(args, "review_native", False)
+            if native and args.apply:
+                raise ValueError("Approve a native comparison with its exact --request instead of --apply.")
             params["request"] = {"mode": "apply" if args.apply else "plan",
+                **({"review_native": True} if native else {}),
                 **source, "plot_id": args.plot_id,
                 "base_revision": args.revision, "expected_generation": args.expected_generation,
                 **{key: getattr(args, key) for key in ("sheet", "x_column", "y_column", "sample", "label",

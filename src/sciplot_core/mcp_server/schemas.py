@@ -67,7 +67,7 @@ _DAILY_CONTRACTS: dict[str, tuple[str, dict[str, Any], str]] = {
     ),
     "sciplot_project_file_replace_series_source": (
         "request", {"type": "object", "required": ["mode"]},
-        "For shared_source use review with a file or archived_source. Check changed measurements across worksheets, affected figure previews and pinned pages before one approval. Project ID and review ID select review_preview, approve, lookup or cancel. For an experiment checkpoint use operations with workbook_correction, scoped_retest and new_runs; review all changed and new images. For one curve use plan and its apply_request.",
+        "For shared_source use review with a file or archived_source. Check the reported physical selection (including same-label alternatives), specimen and measured condition, mapped units, and page_impact before one approval. Compare exact affected panels and retain old pins unless explicit rebinds were reviewed. Project ID and review ID select review_preview, approve, lookup or cancel. For an experiment checkpoint use operations with workbook_correction, scoped_retest and new_runs; review all changed and new images. For one curve use mode=plan with review_native=true and exact curve/physical columns for retained native before/after; use that apply_request or cancel/lookup without re-planning. Plain plan/apply remains available.",
     ),
     "sciplot_project_file_append": (
         "request",
@@ -127,7 +127,13 @@ def discovery_tool(tool: Tool) -> Tool:
         from sciplot_core.project_lifecycle.project_file_checkpoint_inputs import checkpoint_schema
 
         # Keep legacy requests compact; publish the canonical typed operation list for AI checkpoint discovery.
-        envelope = {**envelope, "properties": {"operations": checkpoint_schema()["properties"]["operations"]}}
+        from sciplot_core.project_lifecycle.project_file_series import project_file_series_schema
+
+        single = project_file_series_schema(replace=True)["oneOf"][0]["properties"]
+        envelope = {**envelope, "properties": {
+            "operations": checkpoint_schema()["properties"]["operations"],
+            **({"review_native": single["review_native"]} if "review_native" in single else {}),
+        }}
     schema = object_schema(
         {**tool.input_schema["properties"], field: {**envelope, "description": guide}},
         tool.input_schema["required"],
@@ -270,7 +276,7 @@ def tool_definitions(profile: ToolProfile = "expert") -> list[Tool]:
         {"target": semantic_path, "query": project_file_sources_schema()}, ["target", "query"], read_only=True)
     add("project_file_add_series", "Append original measured XY curves to the exact current saved figure. For reviewed multi-curve append use mode plan with full current revision/project/generation, one exact source, sheet/block and ordered physical X/Y/sample pairs; optional display line_only or marker_every. Inspect the native before/after, then send the exact approve request or cancel; lookup confirms the original receipt. Legacy single curve plan/apply and archived_source remain supported. Does not export.",
         {"target": semantic_path, "request": project_file_series_schema()}, ["target", "request"], idempotent=True, destructive=True)
-    add("project_file_replace_series_source", "Replace the original data file for one exact existing curve in a saved ordinary XY .sciplot. Use the curve's stable ID from project_open edit_targets as replace_layer, and the same physical sheet, column indices and row region. Use an absolute original source or an exact archived_source from project_file_sources. For all dependent figures across worksheets, request shared_source with mode=review and exact current project identity/generation. Inspect affected physical cells, per-figure native previews and pinned page revisions, then approve the returned apply_request once. For one experiment update use operations with each workbook_correction, scoped_retest or new_runs explicitly typed. Check native before/after for changed figures and after-only for new figures. No layout remaps or implicit page changes. Does not export.",
+    add("project_file_replace_series_source", "Replace the original data file for one exact existing curve in a saved ordinary XY .sciplot. Use the curve's stable ID from project_open edit_targets as replace_layer, and the same physical sheet, column indices and row region. Use an absolute original source or an exact archived_source from project_file_sources. For all dependent figures across worksheets, request shared_source with mode=review and exact current project identity/generation. Inspect the selected physical cells and competing columns, exact measured conditions and mapped units, per-figure native previews and the named page_impact before sending the exact returned apply_request once. For a reviewed one-curve correction, add review_native=true to the exact physical plan and approve only the returned review. For one experiment update use operations with each workbook_correction, scoped_retest or new_runs explicitly typed. Check native before/after for changed figures and after-only for new figures. No layout remaps or implicit page changes. Does not export.",
         {"target": semantic_path, "request": project_file_series_schema(replace=True)}, ["target", "request"], idempotent=True, destructive=True)
     from sciplot_core.project_lifecycle.project_file_save_as import file_fork_selection_schema
 
