@@ -67,3 +67,38 @@ def test_native_receipt_distinguishes_coincident_rows_and_unavoidable_physical_o
     [collision] = receipt["unavoidable_collisions"]
     assert {collision["left"]["index"], collision["right"]["index"]} == {0, 3}
     assert 0 < collision["distance_mm"] < collision["required_mm"]
+
+
+@pytest.mark.comprehensive
+def test_zero_survivor_layer_reopens_without_inventing_native_points(tmp_path):
+    from copy import deepcopy
+    from math import isnan
+
+    from sciplot_core.rendering_contract.registry import writer_binding
+    from sciplot_core.veusz_worker.document_edit import loaded_native_document
+
+    spec, raw = example()
+    spec["rendering_contract"] = writer_binding()
+    spec["layout"].update(width_mm=90, height_mm=62)
+    spec["guides"] = []
+    view, = spec["views"]
+    fixed, = view["layers"]
+    adaptive = deepcopy(fixed)
+    adaptive["id"] = "layer:adaptive"
+    adaptive["marks"][0]["id"] = "mark:adaptive-line"
+    adaptive["marks"][1]["id"] = "mark:adaptive-point"
+    adaptive["marks"][1]["style"].update(marker_density="physical", marker="star")
+    view["layers"].append(adaptive)
+    ir = resolve(spec, raw)
+    selection = physical_marker_occurrence(ir, ir["views"][0])
+    assert selection.indices("mark:adaptive-point") == ()
+    result = ManagedVeuszCompiler().compile_ir(ir, tmp_path / "native", preview=False)
+    proof = result["publication_qa"]["physical_markers"][view["id"]]
+    assert proof["status"] == "verified" and proof["adaptive_painted"] == 0
+    with loaded_native_document(Path(result["document"])) as native:
+        for channel in ("x", "y"):
+            sentinel, = native.data[display_dataset_name("mark:adaptive-point", channel)].data
+            assert isnan(sentinel)
+        line = native.resolveWidgetPath(None, mark_path(view["id"], adaptive["id"], "mark:adaptive-line"))
+        assert line.settings.xData == dataset_name("raw:A", "column:0")
+        assert native.data[line.settings.xData].data.tolist() == raw["raw:A"]["columns"]["column:0"]["values"]

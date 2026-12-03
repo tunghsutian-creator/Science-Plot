@@ -53,7 +53,12 @@ def native_datasets(ir: dict[str, Any]) -> dict[str, list[float]]:
                     indices = selection.indices(mark["id"])
                     data = data_coordinates(ir["datasets"], layer)
                     for channel in ("x", "y"):
-                        result[display_dataset_name(mark["id"], channel)] = [float(data[channel][i]) for i in indices]
+                        # Veusz drops truly empty arrays on VSZ reopen. Its native
+                        # missing value retains the display binding but cannot
+                        # paint or introduce an acquired (x, y) point.
+                        result[display_dataset_name(mark["id"], channel)] = (
+                            [float(data[channel][i]) for i in indices] if indices else [float("nan")]
+                        )
     return result
 
 
