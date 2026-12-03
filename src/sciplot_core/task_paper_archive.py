@@ -210,17 +210,20 @@ def _stage_portfolio(stage, selected, out, session):
                     native_snapshot.copy_sealed_file(Path(exported[key]), stage / name, expected)
                     files.append({"format": fmt, "path": str(out / name), "relative_path": name, "sha256": expected})
                 result.append({**item, "exports": files,
-                               **{k: exported[k] for k in ("pdf_sha256", "source_data_rows", "tiff_source_pdf_sha256")
+                               **{k: exported[k] for k in ("pdf_sha256", "data_rows", "tiff_source_pdf_sha256", "dpi")
                                   if k in exported}})
     return result
 
 
-def _publication(candidate, out, archive, project_id, items):
+def _publication(candidate, out, archive, project_id, items, *, observed=None):
     exports = [record for item in items for record in item["exports"]]
     files = {record["relative_path"]: record["sha256"] for record in exports}
     if len(files) != len(exports):
         raise TaskControlError("paper_export_incomplete", "Selected publication names collide.")
-    native_snapshot.require_inventory(candidate, files)
+    if observed is None:
+        native_snapshot.require_inventory(candidate, files)
+    elif files != observed:
+        raise TaskControlError("paper_export_incomplete", "The prepared delivery differs from the selected artifact list.")
     return {"path": str(candidate), "directory_identity": _directory_identity(candidate), "files": files,
             "result": {"path": str(out), "project_id": project_id, "project_file": str(archive), "items": items,
                        "plotted_csv_scope": "Scientific layer inputs; not original raw source files."}}
@@ -308,7 +311,8 @@ def _review_portfolio(root, state, checkpoint):
 
 
 def _require_review_id(state, review_id):
-    if state["request"].get("mode") != "review" or state.get("review_id") != review_id:
+    if (state["request"].get("mode") != "review" or state.get("review_id") != review_id
+            or canonical_json_sha256([state["request"], state.get("publication")]) != review_id):
         raise TaskControlError("paper_review_changed", "Use this paper checkpoint's exact review ID.")
 
 
@@ -378,16 +382,10 @@ def execute_archive_paper(root: Path, state: dict[str, Any], *, checkpoint: Call
             candidate = Path(temporary) / "figures"
             candidate.mkdir()
             items = _stage_figures(candidate, selected, out, session.project_id)
-            result = {"path": str(out), "project_id": session.project_id, "project_file": str(archive), "items": items,
-                      "plotted_csv_scope": "Scientific layer inputs; not original raw source files."}
-
             assembled = {record["relative_path"]: record["sha256"] for item in items for record in item["exports"]}
 
             def freeze(files: dict[str, str]) -> None:
-                if files != assembled or len(assembled) != sum(len(item["exports"]) for item in items):
-                    raise TaskControlError("paper_export_incomplete", "The prepared delivery differs from the selected artifact list.")
-                state["publication"] = {"path": str(candidate), "directory_identity": _directory_identity(candidate),
-                                        "files": files, "result": result}
+                state["publication"] = _publication(candidate, out, archive, session.project_id, items, observed=files)
                 checkpoint()
 
             def validate() -> None:
