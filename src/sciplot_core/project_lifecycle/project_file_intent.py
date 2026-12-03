@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
+from sciplot_core.native_process import runtime_proof_scope
 from sciplot_core.plot_document import DocumentError
 from sciplot_core.plot_document.ftir_stack import ftir_stack_layers
 from sciplot_core.plot_engine.categorical_intent import CATEGORICAL_EDIT, categorical_edit_targets
@@ -76,7 +77,8 @@ def _typed_native_preview(service: "ProjectApplication", owner: AttachedProjectR
         before_ir = compile_document(before, datasets, capabilities=service.capabilities) if legibility else None
     from sciplot_core.plot_backends.managed import ManagedVeuszCompiler
 
-    with stage_native_review() as stage, closing(ManagedVeuszCompiler()) as renderer:
+    with (stage_native_review() as stage, closing(ManagedVeuszCompiler()) as renderer,
+          renderer.native_scope(), runtime_proof_scope()):
         prior = review_native_candidate(before_ir, compiler=renderer) if before_ir is not None else None
         native = review_native_candidate(ir, compiler=renderer, directory=stage)
         if prior is not None and prior["review"]["compiler_identity"] != native["review"]["compiler_identity"]:
@@ -299,6 +301,9 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
                     work.enter_context(private.storage_batch(root))
                 if delivery is not None:
                     work.enter_context(getattr(service.backend, "edit_inspection_scope", nullcontext)())
+                if ticket is not None:
+                    work.enter_context(getattr(service.backend, "native_scope", nullcontext)())
+                    work.enter_context(runtime_proof_scope())
                 result = service._apply_intent(root, request, defer_export=True,
                                                comparison=comparison, prepared=prepared,
                                                read_window=session.store._validation_window)

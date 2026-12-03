@@ -303,13 +303,17 @@ class ManagedBackend:
 
     def preview_comparison(self, binding: dict[str, Any], document: dict[str, Any],
                            output: Path, selected: dict[str, Any]) -> dict[str, Any]:
+        from sciplot_core.project_store.runtime import project_read_window
         from .managed_comparison_assets import adopt
 
-        prepared = prepare_binding(Path(binding["root"]), document, output=Path(binding["output"]))
-        canonical = read_canonical(prepared.binding)
-        verify_document_content(Path(prepared.binding["root"]), canonical)
-        require_inputs(canonical)
-        review = _FreshNativeReview(adopt(prepared.binding, prepared.ir, output, selected))
+        # Binding preparation and exact staged-byte adoption are local to this
+        # disposable Store. Only the subsequent independent audit uses a worker.
+        with project_read_window():
+            prepared = prepare_binding(Path(binding["root"]), document, output=Path(binding["output"]))
+            canonical = read_canonical(prepared.binding)
+            verify_document_content(Path(prepared.binding["root"]), canonical)
+            require_inputs(canonical)
+            review = _FreshNativeReview(adopt(prepared.binding, prepared.ir, output, selected))
         review.selected_ir = prepared.ir
         return review
 
@@ -328,22 +332,25 @@ class ManagedBackend:
         elif "_selected_native_sha256" in review:
             # The winner has already compiled. Reopen and audit its exact
             # committed candidate bytes; never regenerate an altered/missing one.
-            native = Path(candidate["document"])
-            canonical = read_canonical(candidate)
-            require_inputs(canonical)
-            retained = review.selected_ir if isinstance(review, _FreshNativeReview) else None
-            if retained is None:
-                ir = resolved_ir(Path(candidate["root"]), canonical)
-            else:
-                # Only an in-process exact adoption can supply this witness.
-                # A restarted journal still reconstructs from canonical state.
-                ir = retained
-                verify_document_content(Path(candidate["root"]), canonical)
-                if read(Path(candidate["ir_path"])) != ir:
-                    raise EngineError("comparison_candidate_changed", "The adopted candidate PlotIR changed before its native reopen audit.")
-            if (existing_file_sha256(native) != review["_selected_native_sha256"]
-                    or compiler_identity() != review["compiler_identity"] or ir["ir_hash"] != candidate["ir_hash"]):
-                raise EngineError("comparison_candidate_changed", "The selected native artifact no longer matches its exact review.")
+            from sciplot_core.project_store.runtime import project_read_window
+
+            with project_read_window():
+                native = Path(candidate["document"])
+                canonical = read_canonical(candidate)
+                require_inputs(canonical)
+                retained = review.selected_ir if isinstance(review, _FreshNativeReview) else None
+                if retained is None:
+                    ir = resolved_ir(Path(candidate["root"]), canonical)
+                else:
+                    # Only an in-process exact adoption can supply this witness.
+                    # A restarted journal still reconstructs from canonical state.
+                    ir = retained
+                    verify_document_content(Path(candidate["root"]), canonical)
+                    if read(Path(candidate["ir_path"])) != ir:
+                        raise EngineError("comparison_candidate_changed", "The adopted candidate PlotIR changed before its native reopen audit.")
+                if (existing_file_sha256(native) != review["_selected_native_sha256"]
+                        or compiler_identity() != review["compiler_identity"] or ir["ir_hash"] != candidate["ir_hash"]):
+                    raise EngineError("comparison_candidate_changed", "The selected native artifact no longer matches its exact review.")
             observed = self.compiler.inspect_ir(ir, native)
             if (observed["status"] != "unchanged" or observed["scientific_audit"]["status"] != "passed"
                     or observed["document_sha256"] != review["_selected_native_sha256"]
