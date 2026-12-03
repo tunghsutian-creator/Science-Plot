@@ -81,10 +81,26 @@ def _recovery_text(request: dict[str, Any], result: dict[str, Any]) -> str:
     for figure in effects["figures"]:
         if figure["changes"]:
             lines.append(f"{figure['label']}：{'科研内容将改变' if figure['science_differs'] else '科研内容不变'}。")
+            if figure["axes_differ"] or figure["data_anchors_differ"]:
+                lines.append("  所选历史版与当前版的轴或测量标注不同，按本次指定的样式策略核对。")
             for title, key in (("当前原件", "current_sources"), ("恢复原件", "restored_sources")):
                 lines.extend(f"  {title} {source['file_name']} · SHA-256 {source['sha256']} · " +
                              json.dumps(source["table_selection"], ensure_ascii=False)
                              for source in figure[key])
+    for page in effects["pages"]:
+        now, selected = page["current_layout"], page["selected_layout"]
+        if now == selected:
+            continue
+        a, b = now["layout"], selected["layout"]
+        lines.append(f"{page['page_id']} 尺寸：{a['width_mm']} × {a['height_mm']} → "
+                     f"{b['width_mm']} × {b['height_mm']} mm。")
+        previous = {panel["panel_id"]: panel for panel in now["panels"]}
+        for panel in selected["panels"]:
+            before = previous.get(panel["panel_id"])
+            if before is None or (before["row"], before["column"], before["crop"]) != (
+                panel["row"], panel["column"], panel["crop"]
+            ):
+                lines.append(f"  {panel['panel_id']}：恢复行列 {panel['row']}/{panel['column']}，裁剪 {panel['crop']}。")
     choices = {"rebind": "采用恢复后的图", "restore_layout": "按旧布局所存绑定",
                "retain_historical_pin": "继续保留历史绑定"}
     for effect in effects["impact"]:
