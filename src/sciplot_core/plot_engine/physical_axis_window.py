@@ -140,12 +140,18 @@ def _crop_facts(spec, datasets, scale_id):
     return result
 
 
+def physical_window_targets(spec: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """A shifted stack's Y coordinates are display offsets, not a shared physical response."""
+    shifted = {layer["y_scale"] for view in spec["views"] if "display_stack" in view for layer in view["layers"]}
+    return {scale_id: facts for scale_id, facts in viewport_targets(spec).items() if scale_id not in shifted}
+
+
 def physical_axis_edits(owner: AttachedProjectRepository, document: dict[str, Any], scale_id: str,
                         window: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Prove the same inclusive physical interval and ticks on one exact saved figure."""
     _validate_window(window)
     spec = figure_spec(document)
-    context = viewport_targets(spec).get(scale_id)
+    context = physical_window_targets(spec).get(scale_id)
     if context is None:
         raise _refuse("scale_unsupported", "Choose an existing native linear measurement viewport.",scale_id=scale_id)
     scale = next(s for s in spec["scales"] if s["id"]==scale_id)

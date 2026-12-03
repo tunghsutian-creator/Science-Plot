@@ -21,6 +21,8 @@ from sciplot_core.plot_backends.managed import ManagedVeuszCompiler
 from sciplot_core.plot_backends.figure_marks import mark_path
 from sciplot_core.plot_backends.native_primitives import native_name
 from sciplot_core.plot_engine.service import PlotService
+from sciplot_core.plot_engine.typed_intent import viewport_targets
+from sciplot_core.plot_engine.physical_axis_window import physical_window_targets
 from sciplot_core.plot_ir.figure_document import figure_spec
 from sciplot_core.project_lifecycle.archive_native_review import discard_native_review, hold_native_review
 from sciplot_core.project_lifecycle.context import transaction_path
@@ -116,6 +118,12 @@ def test_reviewed_stack_line_color_width_and_inline_native_label(tmp_path, capfd
     station.rename(archive)
     before_archive = archive.read_bytes()
     before = cli("plot", "open", archive, "--direct")
+    with project_file_figure(archive, before["plot_id"]) as (_, _, doc):
+        spec = figure_spec(doc)
+        typed = viewport_targets(spec)
+        able = physical_window_targets(spec)
+        assert {item["dimension"] for item in typed.values()} == {"x", "y"}
+        assert {item["dimension"] for item in able.values()} == {"x"}
     edit_targets = {facts["label"]: (key, facts) for key, facts in before["edit_targets"].items() if facts["kind"] == "layer"}
     assert set(edit_targets) == {f"E{i}" for i in range(curves)}
     line_props = {"style.line.color", "style.line.width_pt"}
