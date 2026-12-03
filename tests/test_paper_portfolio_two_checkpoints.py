@@ -1,0 +1,104 @@
+"""Two experimental checkpoints and real saved layout turnover in one archive."""
+import json
+
+import pytest
+from PIL import Image
+from openpyxl import load_workbook
+
+from sciplot_core.foundation.file_hashing import file_sha256
+from test_archive_historical_page_publication import _triplet
+from test_experiment_checkpoint_paper import checkpoint_request, make_checkpoint_paper
+
+
+def prepare_portfolio_study(root, samples, capsys):
+    prepared = make_checkpoint_paper(root, samples, capsys)
+    archive, ids, cli, wire, _, fix, retest, fresh, new_frequency, *_ = prepared
+    request = checkpoint_request(prepared)
+    pid = request["expected_project_id"]
+
+    def compose(name, revision, operations):
+        return cli("compose","archive-apply",archive,"--page",name,"--expected-revision",revision,
+                   "--operations",json.dumps(operations))
+
+    def advance(request):
+        def submit(payload):
+            return cli("plot","replace-series-source",archive,"--request",wire(payload),"--direct")
+        before = file_sha256(archive)
+        reviewed = submit(request)
+        assert file_sha256(archive) == before
+        return submit(reviewed["apply_request"])
+
+    def capture_page(name, stem):
+        info = cli("compose","archive-inspect",archive,"--page",name)
+        dest = root/stem
+        receipt = cli("compose","archive-export-source-data",archive,"--page",name,"--expected-revision",info["revision"],
+                      "--out",dest,"--project-id",pid,"--formats","pdf,tiff_300,source_data")
+        return {"layout":info,"files":receipt,"observed":_triplet(receipt)}
+
+    a = advance(request)
+    assert len(a["modified"]) == 6 and len(a["created"]) == 2
+    img = root/"clipped-art.png"
+    image = Image.new("RGB",(48,36),(13,112,160))
+    image.paste((225,42,63),(12,8,39,26))
+    image.save(img)
+    art_sha = file_sha256(img)
+    a_main = compose("main",0,[
+        *[{"op":"rebind_figure","id":key,"expected_plot_revision":1} for key in ("RunsB","Repeat","Retest","DMA")],
+        {"op":"add_asset","id":"cropped-art","row":1,"column":1,
+         "source":{"kind":"archive_asset_import","binding":{"path":str(img),"expected_sha256":art_sha}}},
+        {"op":"set_crop","id":"cropped-art","crop":[.25,.125,.875,.75]}])
+    a_si = compose("si",0,[{"op":"rebind_figure","id":key,"expected_plot_revision":1} for key in ("RunsC","IR")])
+    assert a_main["revision"] == a_si["revision"] == 1
+    old_main = capture_page("main","actual-prior-main")
+    old_si = capture_page("si","actual-prior-si")
+    control = capture_page("control","unselected-control")
+    old_exhibit = cli("plot","open",archive,"--figure",ids["RunsB"],"--direct")["revision_token"]
+    a_version = cli("project","catalog",archive)["generation"]
+
+    second_book = root/"second-corrected.xlsx"
+    updated = load_workbook(fix)
+    updated["Runs"]["B3"] = 34
+    updated["Runs"]["C3"] = 47
+    updated.save(second_book)
+    updated.close()
+    second_retest = root/"strength-second-retake.csv"
+    second_retest.write_text("Sample,Strength (MPa)\n01,109\n1,20\n01,115\n1,\n1,24\n", encoding="utf-8")
+    source_catalog = cli("project","sources",archive)
+    own, = [entry for entry in source_catalog["sources"] if entry["sha256"]==file_sha256(fix)]
+    b = advance({**request,"expected_generation":source_catalog["generation"],"idempotency_key":"Second checkpoint",
+        "operations":[{"kind":"workbook_correction","shared_source":{k:own[k] for k in ("source_id","sha256")},
+                       "source":str(second_book)},
+                      {"kind":"scoped_retest","plot_id":ids["Retest"],"base_revision":1,
+                       "replace_samples":["01"],"source":str(second_retest)}]})
+    advanced = {item["plot_id"] for item in b["modified"]}
+    assert {ids[key] for key in ("RunsB","RunsC","Retest")} <= advanced
+    changed = {item["plot_id"]:item["revision"] for item in b["modified"]}
+    assert compose("main",1,[
+        {"op":"remove_panel","id":"cropped-art"},
+        {"op":"set_page","width_mm":260,"height_mm":170},
+        {"op":"add_figure","id":"new-strength","plot_id":a["created"][0]["plot_id"],"row":1,"column":1},
+        *[{"op":"rebind_figure","id":key,"expected_plot_revision":changed[ids[key]]}
+          for key in ("RunsB","Repeat","Retest","DMA") if ids[key] in changed]])["revision"] == 2
+    assert compose("si",1,[
+        {"op":"set_page","width_mm":241,"height_mm":175},
+        {"op":"add_figure","id":"new-frequency","plot_id":a["created"][1]["plot_id"],"row":1,"column":2},
+        *[{"op":"rebind_figure","id":key,"expected_plot_revision":changed[ids[key]]}
+          for key in ("RunsC","IR") if ids[key] in changed]])["revision"] == 2
+    newer_main = capture_page("main","actual-current-main")
+    newer_si = capture_page("si","actual-current-si")
+    new_exhibit = cli("plot","open",archive,"--figure",ids["RunsB"],"--direct")["revision_token"]
+    assert old_exhibit["plot_id"] == new_exhibit["plot_id"] and old_exhibit != new_exhibit
+    assert old_main["observed"][1][0] != newer_main["observed"][1][0]
+    assert old_main["observed"][1][3] and not newer_main["observed"][1][3]
+    assert art_sha in json.dumps(old_main["observed"][0]) and art_sha not in json.dumps(newer_main["observed"][0])
+    for branch in (fix,retest,fresh,new_frequency,img,second_book,second_retest):
+        branch.unlink()
+    archive = archive.rename(root/"submission-study-offline.sciplot")
+    return {"archive":archive,"cli":cli,"wire":wire,"pid":pid,"submission_generation":a_version,
+            "prior_main":old_main,"prior_si":old_si,"new_main":newer_main,"new_si":newer_si,"control":control,
+            "prior_exhibit":old_exhibit,"new_exhibit":new_exhibit,"old_art_sha256":art_sha}
+
+
+@pytest.mark.comprehensive
+def test_two_real_checkpoints_record_prior_and_current_submission(tmp_path, capsys):
+    prepare_portfolio_study(tmp_path,2,capsys)
