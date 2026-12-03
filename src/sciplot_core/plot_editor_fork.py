@@ -20,16 +20,20 @@ def save_selected_project(parent: QtWidgets.QWidget, source: Path, *, project_id
     target = _destination(parent, source, "将所选图另存为独立项目")
     if target is None:
         return None
+    options = _selected_options(source, project_id, generation, plot_ids)
+    saved = _confirm_selected(parent, source, target, options)
+    return {"path": saved["project_file"], "figures": len(saved["figures"])} if saved else None
+
+
+def _selected_options(source: Path, project_id: str, generation: str, plot_ids: list[str]) -> dict[str, Any]:
     with project_file_read_session(source) as observation:
         if (observation.project_id, observation.opened_generation) != (project_id, generation):
             raise EngineError("project_file_save_as_stale", "原项目已更新。请重新读取目录，再选择要复制的图。")
         entries = saved_project_file_entries(observation)
         tokens = [RevisionToken.of(saved_project_file_figure(observation, plot, exact_plot_id=True, entries=entries)[1])
                   for plot in plot_ids]
-    options = {"expected_project_id": project_id, "expected_generation": generation,
-               "selection": {"revisions": [token.to_payload() for token in tokens]}}
-    saved = _confirm_selected(parent, source, target, options)
-    return {"path": saved["project_file"], "figures": len(saved["figures"])} if saved else None
+    return {"expected_project_id": project_id, "expected_generation": generation,
+            "selection": {"revisions": [token.to_payload() for token in tokens]}}
 
 
 def save_selected_page_project(parent: QtWidgets.QWidget, source: Path, *, project_id: str, generation: str,
@@ -56,6 +60,14 @@ def _destination(parent: QtWidgets.QWidget, source: Path, title: str) -> Path | 
 def _confirm_selected(parent: QtWidgets.QWidget, source: Path, target: Path,
                       options: dict[str, Any]) -> dict[str, Any] | None:
     plan = save_project_file_as(source, target, **options)
+    message = _copy_disclosure(plan, target, returning=False)
+    if not confirm(parent, "确认复制完整原始文件和所选内容", message, scroll=True):
+        return None
+    approved = dict(plan["apply_request"])
+    return save_project_file_as(Path(approved.pop("target")), Path(approved.pop("output_file")), **approved)
+
+
+def _copy_disclosure(plan: dict[str, Any], target: Path, *, returning: bool) -> str:
     originals = "\n".join(f"• {row['file_name']} · {row['size_bytes']} 字节 · {row['sha256']}"
                           for row in plan["complete_originals"]) or "无"
     figures = "\n".join(f"• {row['name'] or row['figure_id']} · 修订 {row['revision_token']['revision']}"
@@ -70,10 +82,8 @@ def _confirm_selected(parent: QtWidgets.QWidget, source: Path, target: Path,
             f"{row['media_type']} · {row['size_bytes']} 字节 · {row['sha256']}"
             for row in plan["complete_assets"]) or "无"
         extra = f"\n\n以下嵌入素材也会完整复制；裁切只影响显示，不会删除画面外内容：\n{media}"
-    message = (f"{label}\n{figures}\n\n"
-               "以下原始文件会按原字节完整写入新项目，包括未选中的工作表（也包括隐藏工作表）、列和行，不做脱敏：\n"
-               f"{originals}{extra}\n\n不会复制其余图、页面及历史。原项目不改变。")
-    if not confirm(parent, "确认复制完整原始文件和所选内容", message, scroll=True):
-        return None
-    approved = dict(plan["apply_request"])
-    return save_project_file_as(Path(approved.pop("target")), Path(approved.pop("output_file")), **approved)
+    ending = ("原项目会保存一份授权回执。返还不是自动同步；只在原项目核对并明确批准后，所选更改才会写入。"
+              if returning else "原项目不改变。")
+    return (f"{label}\n{figures}\n\n"
+            "以下原始文件会按原字节完整写入新项目，包括未选中的工作表（也包括隐藏工作表）、列和行，不做脱敏：\n"
+            f"{originals}{extra}\n\n不会复制其余图、页面及历史。{ending}")

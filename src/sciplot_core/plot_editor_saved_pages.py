@@ -35,6 +35,8 @@ class SavedPageActions:
         self.preview.clicked.connect(self._show)
         self.fork = QtWidgets.QPushButton("复制为新稿件版面…")
         self.fork.clicked.connect(self._fork)
+        self.issue = QtWidgets.QPushButton("交付可返还的版面副本…")
+        self.issue.clicked.connect(self._issue)
         self.copy_project = QtWidgets.QPushButton("将此已存版面另存为项目…")
         self.copy_project.clicked.connect(self._copy_project)
         self.export = QtWidgets.QPushButton("导出版面…")
@@ -56,6 +58,7 @@ class SavedPageActions:
         self.preview.setEnabled(available)
         self.export.setEnabled(available)
         self.copy_project.setEnabled(available)
+        self.issue.setEnabled(populated and not issues and self.dialog.can_review())
         self.fork.setEnabled(populated and not issues and self.dialog.can_review())
 
     def _fields(self, page: dict[str, Any]) -> dict[str, Any]:
@@ -94,6 +97,22 @@ class SavedPageActions:
         self.view.setCurrentIndex(1)
         self.preview.setText("返回面板位置")
         self._message(page, "正在查看", "。未修改项目。")
+
+    def _issue(self) -> None:
+        from sciplot_core.plot_editor_editable_handoff import issue_editable_handoff
+
+        dialog, page = self.dialog, self.dialog.page
+        if page is None or not self.issue.isEnabled() or not dialog.can_review():
+            return
+        try:
+            notice = issue_editable_handoff(dialog, dialog.path, project_id=dialog.project_id,
+                generation=dialog._page_generation, page=page)
+        except (ValueError, OSError, RuntimeError) as exc:
+            dialog.status.setText(f"未确认授权副本：{exc}")
+            return
+        if notice is not None:
+            dialog.reload(selected=page["page_id"])
+            dialog.status.setText(notice)
 
     def _fork(self) -> None:
         dialog, page = self.dialog, self.dialog.page

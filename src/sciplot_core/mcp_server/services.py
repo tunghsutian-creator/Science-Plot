@@ -100,6 +100,10 @@ def invoke_owner(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         if name == "sciplot_project_file_transfer_approve":
             return project_file_transfer.approve(root, arguments["review_id"], recipient=recipient)
         return project_file_transfer.cancel(root, arguments["review_id"])
+    if name == "sciplot_project_file_editable_handoff":
+        from sciplot_core.project_lifecycle.project_file_handoff_scope import handoff_scope
+
+        return handoff_scope(Path(arguments["target"]), arguments["request"])
     if name == "sciplot_project_file_save_as":
         from sciplot_core.project_lifecycle.project_file_save_as import save_project_file_as
 

@@ -110,8 +110,6 @@ def _recovery_text(request: dict[str, Any], result: dict[str, Any]) -> str:
 
 
 def review_transfer(parent: QtWidgets.QWidget, recipient: Path, project_id: str, generation: str, draft_path: Path) -> str:
-    from sciplot_core.project_lifecycle import project_file_transfer
-
     draft = json.loads(draft_path.read_text(encoding="utf-8"))
     if not isinstance(draft, dict):
         raise ValueError("请选择一个审核清单。")
@@ -120,7 +118,8 @@ def review_transfer(parent: QtWidgets.QWidget, recipient: Path, project_id: str,
         raise ValueError("审核清单版本须为整数。")
     necessary = {1: {"include_whole_originals", "donors"},
                  2: {"include_whole_originals", "donors", "decisions", "page_rebinds"},
-                 3: {"figures", "pages"}}
+                 3: {"figures", "pages"},
+                 4: {"include_whole_originals", "donors", "returns", "page_rebinds", "resolutions"}}
     required = necessary.get(version, set()) | {"review_dir"}
     optional = {"transfer_key", "version"} | ({"trusted_issue", "superseded_issue"} if version == 3 else set())
     if version not in necessary or not required <= draft.keys() or draft.keys() - required - optional:
@@ -128,7 +127,27 @@ def review_transfer(parent: QtWidgets.QWidget, recipient: Path, project_id: str,
     root = draft_path.parent / Path(draft.pop("review_dir")).expanduser()
     request = {"version": version, "recipient": str(recipient), "expected_project_id": project_id,
                "expected_generation": generation, "transfer_key": uuid4().hex, **draft}
-    ticket = project_file_transfer.review(request, root)
+    return review_transfer_request(parent, recipient, request, root)
+
+
+def review_transfer_request(parent: QtWidgets.QWidget, recipient: Path, request: dict[str, Any], root: Path,
+                            *, ticket: dict[str, Any] | None = None) -> str:
+    """One native compare/approve/cancel window; any authoring UI is only a request source."""
+    from sciplot_core.project_lifecycle import project_file_transfer
+
+    version = request["version"]
+    if ticket is None:
+        ticket = project_file_transfer.review(request, root)
+    if version == 4 and ticket.get("status") == "resolve_conflicts":
+        from sciplot_core.plot_editor_return_review import choose_return_resolutions
+
+        choices = choose_return_resolutions(parent, ticket["result"]["comparisons"], request["resolutions"])
+        if choices is None:
+            return "已取消，原项目未改动。"
+        request = {**request, "resolutions": choices}
+        ticket = project_file_transfer.review(request, root)
+        if ticket.get("status") == "resolve_conflicts":
+            raise ValueError("返还冲突已改变；请重新选择准确修订。")
     if ticket.get("status") == "complete":
         return "已确认此前导入：\n" + json.dumps(ticket["result"], ensure_ascii=False)
     if ticket.get("status") in {"no_changes"}:
@@ -150,7 +169,11 @@ def review_transfer(parent: QtWidgets.QWidget, recipient: Path, project_id: str,
         labels = {row["plot_id"]: row["label"] for row in rows}
         unchanged = ticket["result"]
         disclosed = _recovery_text(request, unchanged) if version == 3 else _disclosure_text(ticket["disclosures"])
-        if version == 2:
+        if version == 4:
+            from sciplot_core.plot_editor_return_review import branch_return_text
+
+            disclosed += "\n" + branch_return_text(unchanged["branch_return"])
+        elif version == 2:
             disclosed += "\n" + _reconciliation_text(unchanged["reconciliation"])
             admitted = {(row["receiver_source_id"], row["sha256"], row["admission"]) for row in unchanged["originals"]}
             if admitted:
@@ -171,6 +194,9 @@ def review_transfer(parent: QtWidgets.QWidget, recipient: Path, project_id: str,
                                   detail_name="原件、素材和目标披露",
                                   ready=("全部核对。只保存此项目的新修订，不交付论文文件。" if recovery else
                                          "全部核对。确认后一次保存到当前项目，原供体不变。"))
+        if version == 4:
+            dialog.setWindowTitle("核对保存到原项目的返还提案")
+            dialog.save.setText("一次保存所选返还")
         if recovery:
             dialog.save.setText("保存恢复修订（不发布）")
         delegate = dialog.buttons.addButton("保留预审供 AI 接手…", QtWidgets.QDialogButtonBox.ButtonRole.ActionRole)
@@ -193,6 +219,8 @@ def review_transfer(parent: QtWidgets.QWidget, recipient: Path, project_id: str,
         if version == 3:
             return (f"已一次保存 {len(result['figures'])} 张图和 {len(result['pages'])} 个版面的恢复修订；未发布。\n"
                     + json.dumps(command, ensure_ascii=False))
+        if version == 4:
+            return "已一次保存选定的返还更改，未改动副本或已交付文件。\n" + json.dumps(command, ensure_ascii=False)
         if version == 2:
             return "已一次保存所选更正、独立新图和明确选定的版面更新。\n" + json.dumps(command, ensure_ascii=False)
         return (f"已导入 {len(result['figures'])} 张可编辑图和 {len(result['pages'])} 个版面。\n"

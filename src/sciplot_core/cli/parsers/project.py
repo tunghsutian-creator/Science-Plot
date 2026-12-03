@@ -120,9 +120,13 @@ def register_project_commands(subparsers: Any) -> None:
     whole.add_argument("--selection", type=Path, help="JSON with revisions (exact current tokens) or page {page_id,expected_revision,source_policy?}; plans a selected copy.")
     whole.add_argument("--approve-plan", help="Save the exact selected copy after reviewing the whole originals and embedded-media disclosure.")
     whole.add_argument("--json", action="store_true")
+    handoff = actions.add_parser("editable-handoff", help="Plan or approve a scoped editable handoff, or look up its original-owned receipt.")
+    handoff.add_argument("target", type=Path, help="The original standalone research project, not the editable copy.")
+    handoff.add_argument("--request", required=True, type=Path, help="JSON mode=plan, the exact approved apply, or lookup.")
+    handoff.add_argument("--json", action="store_true")
     for mode in ("review", "inspect", "approve", "cancel"):
         transfer = actions.add_parser(f"transfer-{mode}", help={
-            "review": "Render exact import, donor update, or retained-science recovery without changing the archive.",
+            "review": "Review exact import, donor update, recovery, or explicit editable handoff returns without saving.",
             "inspect": "Inspect the same private transfer review or look up its durable receipt.",
             "approve": "Save the exact reviewed change as one new recipient generation.",
             "cancel": "Cancel an unpublished project transfer without changing either archive.",

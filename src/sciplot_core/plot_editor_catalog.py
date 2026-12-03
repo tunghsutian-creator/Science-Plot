@@ -30,6 +30,8 @@ class CatalogDialog(QtWidgets.QDialog):
         layout.addWidget(self.figures)
         self.fork = QtWidgets.QPushButton("将所选图另存为项目…")
         self.fork.clicked.connect(self._fork_selected)
+        self.issue = QtWidgets.QPushButton("交付可返还的副本…")
+        self.issue.clicked.connect(self._issue_selected)
         self.feedback = QtWidgets.QLabel()
         self.feedback.setWordWrap(True)
         self.feedback.setTextFormat(QtCore.Qt.TextFormat.PlainText)
@@ -37,6 +39,7 @@ class CatalogDialog(QtWidgets.QDialog):
         self.publish.clicked.connect(self._publish_selected)
         export_actions = QtWidgets.QHBoxLayout()
         export_actions.addWidget(self.fork)
+        export_actions.addWidget(self.issue)
         export_actions.addWidget(self.publish)
         layout.addLayout(export_actions)
         for row in record["items"]:
@@ -156,6 +159,25 @@ class CatalogDialog(QtWidgets.QDialog):
         if result is not None:
             self.feedback.setText(f"已另存 {result['figures']} 张图：{result['path']}")
 
+    def _issue_selected(self) -> None:
+        from sciplot_core.plot_editor_editable_handoff import issue_editable_handoff
+
+        if not self._saveable_selection():
+            return
+        try:
+            notice = issue_editable_handoff(self, self.path, project_id=self.record["project_id"],
+                generation=self.record["generation"], plot_ids=self.selected_plot_ids())
+        except (ValueError, OSError, RuntimeError) as error:
+            self.feedback.setText(str(error))
+            return
+        if notice is not None:
+            try:
+                self.record = project_file_catalog(self.path)
+            except (ValueError, OSError, RuntimeError) as error:
+                notice += f"\n无法刷新图目录：{error}"
+                self.issue.setEnabled(False)
+            self.feedback.setText(notice)
+
     @staticmethod
     def _display(item: QtWidgets.QListWidgetItem, row: dict[str, Any]) -> None:
         item.setText(f'{row["name"] or row["label"]}   [{row["figure_id"]}]')
@@ -163,6 +185,7 @@ class CatalogDialog(QtWidgets.QDialog):
     def _selection_actions(self) -> None:
         allowed = self._saveable_selection()
         self.fork.setEnabled(allowed)
+        self.issue.setEnabled(allowed)
         self.publish.setEnabled(allowed)
         self._style_selection()
 

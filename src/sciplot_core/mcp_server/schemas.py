@@ -21,7 +21,7 @@ _DAILY_TOOLS = frozenset({
     "capabilities", "task_capabilities", "task_start", "task_continue",
     "task_edit", "task_inspect", "task_table_region", "task_find", "task_resume",
     "project_open", "project_legacy_redraw", "project_legacy_convert", "project_inspect",
-    "project_file_transfer_review", "project_file_transfer_inspect", "project_file_transfer_approve", "project_file_transfer_cancel",
+    "project_file_transfer_review", "project_file_transfer_inspect", "project_file_transfer_approve", "project_file_transfer_cancel", "project_file_editable_handoff",
     "project_bundle_export", "project_bundle_import", "project_save_as", "project_file_save_as", "project_file_sources", "project_file_append", "project_file_add_series", "project_file_replace_series_source", "plot_describe", "plot_patch", "plot_intent",
     "plot_decide", "plot_resume", "plot_export", "plot_deliver", "preview", "annotation_inspect", "export",
     "compose_capabilities", "compose", "paper_capabilities", "paper_start", "paper_inspect", "paper_resume", "paper_approve", "paper_cancel",
@@ -291,7 +291,7 @@ def tool_definitions(profile: ToolProfile = "expert") -> list[Tool]:
 
     from sciplot_core.project_lifecycle.project_file_transfer_contract import transfer_request_schema
 
-    add("project_file_transfer_review", "Preview exact editable current and retained donor figures and pages before importing into an existing project. Review complete originals and artwork (including data outside crops), local destinations and exact native previews. Version 2 can explicitly advance compatible donor science while preserving local presentation, keep a divergent local branch, import an independent figure, or rebind selected existing paper panels. Version 3 restores explicitly selected retained scientific evidence or layouts as new revisions. Review exact current and historical tokens, style choice, selected panel rebinds, trusted/superseded issue and native before/after. This never publishes paper files. Nothing is saved to the recipient or donors during review.",
+    add("project_file_transfer_review", "Preview exact editable current and retained donor figures and pages before importing into an existing project. Review complete originals and artwork (including data outside crops), local destinations and exact native previews. Version 2 can explicitly advance compatible donor science while preserving local presentation, keep a divergent local branch, import an independent figure, or rebind selected existing paper panels. Version 3 restores explicitly selected retained scientific evidence or layouts as new revisions. Review exact current and historical tokens, style choice, selected panel rebinds, trusted/superseded issue and native before/after. This never publishes paper files. Version 4 returns explicitly sanctioned edits from the exact issued forks after resolving any reported conflicts; resubmit the same draft with the selected resolutions. Nothing is saved to the recipient or donors during review.",
         {"request": transfer_request_schema(), "review_dir": semantic_path}, ["request", "review_dir"], idempotent=True)
     add("project_file_transfer_inspect", "Read the same transfer review, or its exact durable imported receipt after reconnecting or moving the recipient. Do not start a second import after an uncertain response.",
         {"review_dir": semantic_path, "recipient": semantic_path}, ["review_dir"], read_only=True)
@@ -299,6 +299,10 @@ def tool_definitions(profile: ToolProfile = "expert") -> list[Tool]:
         {"review_dir": semantic_path, "review_id": string, "recipient": semantic_path}, ["review_dir", "review_id"], idempotent=True, destructive=True)
     add("project_file_transfer_cancel", "Discard only the exact pending transfer review; does not alter an already imported recipient.",
         {"review_dir": semantic_path, "review_id": string}, ["review_dir", "review_id"], idempotent=True, destructive=True)
+    from sciplot_core.project_lifecycle.project_file_handoff_scope import handoff_scope_schema
+
+    add("project_file_editable_handoff", "Plan a local editable copy that can later propose only explicitly authorized scoped changes back to its original. Review exact current selection, complete originals and artwork, allowed edits, and the unused output path. Use the returned apply_request only after approval: this both creates the copy and commits a receipt in the original. Lookup that exact receipt after uncertainty; ordinary Save As never authorizes a return.",
+        {"target": semantic_path, "request": handoff_scope_schema()}, ["target", "request"], idempotent=True, destructive=True)
     add("project_file_save_as", "Copy to a new editable .sciplot with new project and plot IDs. Whole-project default requires current pages. "
         "Plan one selection: revisions of exact current figure tokens, or page {page_id,expected_revision,source_policy?} from archive-inspect. "
         "Explicit exact_saved_bindings copies retained page revisions rather than current heads. Review complete_originals and complete_assets: "

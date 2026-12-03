@@ -76,6 +76,12 @@ def dispatch_project_control(args: Any) -> int:
 
         _print_json(project_file_style_cohort(args.target, _object(args.request)))
         return 0
+    if action == "editable-handoff":
+        from sciplot_core.cli.dispatch.tasks import _object
+        from sciplot_core.project_lifecycle.project_file_handoff_scope import handoff_scope
+
+        _print_json(handoff_scope(args.target, _object(args.request)))
+        return 0
     if action == "save-as-file":
         from sciplot_core.cli.dispatch.tasks import _object
         from sciplot_core.project_lifecycle.project_file_save_as import save_project_file_as
