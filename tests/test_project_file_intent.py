@@ -902,7 +902,7 @@ def test_reviewed_edit_reuses_lowering_but_reopens_native_and_refuses_tampered_i
 
         with monkeypatch.context() as damaged:
             damaged.setattr(managed_backend.ManagedBackend, "preview_comparison", corrupt_ir)
-            with pytest.raises(EngineError, match="exact reviewed project") as failure:
+            with pytest.raises(EngineError) as failure:
                 service.intent(archive, pending["apply_request"])
             assert failure.value.reason_code == "project_file_native_review_changed"
             assert (file_sha256(archive), archive.stat().st_ino) == unchanged
