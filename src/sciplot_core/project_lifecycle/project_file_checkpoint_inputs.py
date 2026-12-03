@@ -1,0 +1,103 @@
+"""Exact intent and input observations for one experiment checkpoint."""
+
+from collections.abc import Iterator, Sequence
+from contextlib import ExitStack, contextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Any
+
+from sciplot_core.mapping_contract.table_metadata import metadata_confirmations_schema
+from sciplot_core.mapping_contract.table_selection import table_selection_schema
+from sciplot_core.plot_document.schema import IDENTIFIER, closed
+
+from .errors import EngineError
+from .project_file import ProjectFileSession
+from .project_file_correction_inputs import (
+    ReplacementSource, _capture_host, correction_replacement_schema, correction_source_selector,
+    normalized_correction_request, replacement_source, verify_replacement_source,
+)
+
+
+def checkpoint_schema() -> dict[str, Any]:
+    path = {"type": "string", "pattern": "^/"}
+    name = {"type": "string", "minLength": 1}
+    workbook = correction_replacement_schema(closed({
+        "kind": {"const": "workbook_correction"}, "shared_source": correction_source_selector(),
+        "source": path, "archived_source": correction_source_selector(),
+    }, ["kind", "shared_source"]))
+    batch = {"source": path, "plot_id": name, "base_revision": {"type": "integer", "minimum": 0},
+             "table_selection": table_selection_schema(), "metadata_confirmations": metadata_confirmations_schema()}
+    required = ["kind", "source", "plot_id", "base_revision"]
+    return closed({
+        "mode": {"const": "review"}, "expected_project_id": IDENTIFIER, "expected_generation": name,
+        "idempotency_key": {**name, "maxLength": 128},
+        "operations": {"type": "array", "minItems": 2, "maxItems": 32, "items": {"oneOf": [
+            workbook,
+            closed({**batch, "kind": {"const": "scoped_retest"},
+                    "replace_samples": {"type": "array", "items": name, "minItems": 1, "uniqueItems": True}},
+                   [*required, "replace_samples"]),
+            closed({**batch, "kind": {"const": "new_runs"}}, required),
+        ]}},
+    })
+
+
+def normalized_checkpoint_request(request: dict[str, Any]) -> dict[str, Any]:
+    operations = [normalized_correction_request(op) for op in request["operations"]]
+    old = set()
+    retests = set()
+    for op in operations:
+        kind = op["kind"]
+        key = op["shared_source"]["source_id"] if kind == "workbook_correction" else op["plot_id"]
+        targets = old if kind == "workbook_correction" else retests
+        if kind != "new_runs":
+            if key in targets:
+                raise EngineError("checkpoint_duplicate_target", "Choose one operation for each original or retest target.", target=key)
+            targets.add(key)
+    return {**request, "operations": operations}
+
+
+@contextmanager
+def checkpoint_sources(session: ProjectFileSession, operations: Sequence[dict[str, Any]]) -> Iterator[list[ReplacementSource]]:
+    """Capture each exact host locator once while keeping independent identities distinct."""
+    with ExitStack() as stack:
+        host: dict[Path, ReplacementSource] = {}
+        archived: dict[tuple[str, str], ReplacementSource] = {}
+        directory = Path(stack.enter_context(TemporaryDirectory(prefix="sciplot-checkpoint-")))
+        result = []
+        for op in operations:
+            if "archived_source" in op:
+                select = op["archived_source"]
+                key = (select["source_id"], select["sha256"])
+                if key not in archived:
+                    archived[key] = stack.enter_context(replacement_source(session, op))
+                observed = archived[key]
+            else:
+                literal = Path(op["source"])
+                if literal not in host:
+                    data, digest = _capture_host(literal)
+                    parent = directory / str(len(host))
+                    parent.mkdir()
+                    snapshot = parent / literal.name
+                    snapshot.write_bytes(data)
+                    snapshot.chmod(0o400)
+                    host[literal] = ReplacementSource(literal, snapshot, digest, False)
+                observed = host[literal]
+            if op["kind"] == "workbook_correction" and observed.sha256 == op["shared_source"]["sha256"]:
+                raise EngineError("project_file_shared_source_changed", "Use changed original workbook bytes.",
+                                  source=str(observed.literal))
+            result.append(observed)
+        yield result
+
+
+def verify_checkpoint_sources(session: ProjectFileSession, operations: Sequence[dict[str, Any]],
+                              expected_sha256s: Sequence[str]) -> None:
+    """Bind approval to reviewed bytes at the recorded locator, not its basename."""
+    verified: set[tuple[Path, str]] = set()
+    for op, expected in zip(operations, expected_sha256s, strict=True):
+        if "archived_source" in op:
+            verify_replacement_source(session, op, expected)
+            continue
+        key = (Path(op["source"]), expected)
+        if key not in verified and _capture_host(key[0])[1] != expected:
+            raise EngineError("checkpoint_source_changed", "Review the changed input again.", source=str(key[0]))
+        verified.add(key)
