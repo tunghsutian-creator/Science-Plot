@@ -102,6 +102,12 @@ def test_receipt_refuses_old_unqualified_outside_or_changed_native_witness(tmp_p
     outside["first_figure"]["publication"]["current"]["files"]["pdf"] = str(tmp_path / "unrelated.pdf")
     with pytest.raises(ValueError, match="exact retained"):
         read_transport_receipt(outside, tmp_path, command)
+    duplicate = deepcopy(mcp)
+    issued = duplicate["first_figure"]["publication"]["current"]
+    issued["files"]["tiff_300"] = issued["files"]["pdf"]
+    issued["hashes"]["tiff_300"] = issued["hashes"]["pdf"]
+    with pytest.raises(ValueError, match="six distinct artifact paths"):
+        read_transport_receipt(duplicate, tmp_path, command)
     tampered = Path(mcp["first_figure"]["publication"]["historical"]["files"]["pdf"])
     tampered.write_bytes(b"tampered")
     with pytest.raises(RuntimeError, match="file seals"):

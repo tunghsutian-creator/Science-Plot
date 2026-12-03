@@ -56,6 +56,8 @@ def read_transport_receipt(mcp: dict, evidence: Path, command: Path) -> Transpor
                 path = Path(value)
                 if path.parent != root / folder:
                     raise ValueError("Use the exact retained native first-figure evidence")
+                if path in published:
+                    raise ValueError("The qualified native publication trios must contain six distinct artifact paths")
                 published[path] = version["hashes"][name]
         result = TransportReceipt(project, request, saved, first["recovery"]["revision_token"], published,
                                   mcp["tool_count"], mcp["tool_contract_sha256"], mcp["task_contract_sha256"])
