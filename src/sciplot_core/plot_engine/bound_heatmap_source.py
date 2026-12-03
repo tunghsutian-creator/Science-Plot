@@ -91,10 +91,11 @@ def _finite(value: int | float) -> bool:
         return False
 
 
-def resolve_bound_heatmap_source(source: dict[str, Any], indices: dict[str, int]) -> dict[str, Any]:
+def resolve_bound_heatmap_source(source: dict[str, Any], indices: dict[str, int], *,
+                                 read_path: Path | None = None) -> dict[str, Any]:
     """Present H1's XYZ input as the existing physically-addressed source dataset."""
     dataset = load_heatmap_source(source["path"], source_id=source["source_id"], sha256=source["sha256"],
-                                  table_selection=source["table_selection"], column_indices=indices)
+                                  table_selection=source["table_selection"], column_indices=indices, read_path=read_path)
     physical = heatmap_column_ids(indices)
     dataset["columns"] = {physical[role]: column for role, column in dataset["columns"].items()}
     dataset["provenance"]["sources"][0]["column_indices"] = {physical[role]: indices[role] for role in XYZ}

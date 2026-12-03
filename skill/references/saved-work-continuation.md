@@ -771,6 +771,18 @@ verifiable. This does not follow a copy, link, or cloud rematerialization.
 For a held ordinary display edit at a new path, use `plot.intent` with
 `mode: "recover"` and the same review ID. Approve only the returned unchanged
 request, after approval from the user. A changed project needs its own review.
+To review a corrected workbook and new independent DMA temperature sweep or
+measured XYZ workbooks together, choose the same experiment checkpoint and add
+one `new_acquisition` per distinct source. Bind explicit physical inputs using
+the existing DMA selection or heatmap grammar. One `new_comparisons` entry
+pairs each new figure with the exact current compatible reference, specimen
+matches and measured conditions; for DMA include the recorded independent
+acquisition columns. Select the new `comparison_page` and affected old panels
+explicitly. Get exact fields from
+`task_capabilities(section="request", name="tool.project_file_replace_series_source.request")`.
+Inspect the corrected measured cells, grouped before/after values and new
+native comparisons before the one scientific save. Publishing is separate.
+
 For an XLSX workbook, ordinary XY, grouped replicate
 bars, DMA temperature sweeps, and stacked FTIR can share one review across
 different worksheets. The correction keeps the archived row/column layout,

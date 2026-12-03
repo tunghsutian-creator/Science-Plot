@@ -22,6 +22,8 @@ from .project_file_correction_inputs import (
 
 def checkpoint_schema() -> dict[str, Any]:
     from .mechanical_batch import role_columns_schema
+    from .project_file_checkpoint_acquisition import acquisition_operation_schema
+    from sciplot_core.task_group_contract import reference_protocol_schema
     path = {"type": "string", "pattern": "^/"}
     name = {"type": "string", "minLength": 1}
     workbook = correction_replacement_schema(closed({
@@ -41,12 +43,20 @@ def checkpoint_schema() -> dict[str, Any]:
                          "acquisition": acquisition_schema()}, ["expected_revision", "action", "operands"])
     comparison["allOf"] = [{"if": {"properties": {"action": {"const": "keep_historical"}}},
                             "then": {"not": {"required": ["acquisition"]}}}]
+    protocol = reference_protocol_schema()["properties"]
+    item = protocol["items"]["additionalProperties"]["properties"]
+    pair = closed({"figure_id": IDENTIFIER, "reference_revision": revision, "observed_figure_id": IDENTIFIER,
+                   **{key: item[key] for key in ("condition", "specimens", "acquisition")}},
+                  ["figure_id", "reference_revision", "observed_figure_id", "condition"])
     schema = closed({
         "mode": {"const": "review"}, "expected_project_id": IDENTIFIER, "expected_generation": name,
         "idempotency_key": {**name, "maxLength": 128}, "page_rebinds": page_rebinds_schema(),
+        "new_comparisons": {"type": "array", "minItems": 1, "maxItems": 12, "items": pair},
+        "comparison_page": protocol["comparison_page"],
         "comparison_updates": {"type": "array", "minItems": 1, "maxItems": 12, "items": comparison},
         "operations": {"type": "array", "minItems": 0, "maxItems": 32, "items": {"oneOf": [
             workbook,
+            acquisition_operation_schema(),
             closed({**batch, **categorical, "kind": {"const": "scoped_retest"}, "replace_samples": choices},
                    [*required, "replace_samples"]),
             closed({**batch, "kind": {"const": "scoped_retest"}, "layers": choices},
@@ -61,15 +71,25 @@ def checkpoint_schema() -> dict[str, Any]:
     }, ["mode", "expected_project_id", "expected_generation", "idempotency_key", "operations"])
     schema["allOf"] = [{"if": {"not": {"required": ["comparison_updates"]}},
                         "then": {"properties": {"operations": {"minItems": 2}}}}]
+    schema["dependentRequired"] = {"new_comparisons": ["comparison_page"], "comparison_page": ["new_comparisons"]}
     return schema
 
 
 def normalized_checkpoint_request(request: dict[str, Any]) -> dict[str, Any]:
     operations = [normalized_correction_request(op) for op in request["operations"]]
+    acquisitions = {op["figure_id"] for op in operations if op["kind"] == "new_acquisition"}
+    paired = request.get("new_comparisons", ())
+    if (acquisitions != {row["observed_figure_id"] for row in paired}
+            or len(acquisitions) != len(paired) or len({row["figure_id"] for row in paired}) != len(paired)):
+        raise EngineError("checkpoint_new_comparison_scope", "Select one fresh comparison of each new independent acquisition.")
+    if acquisitions and not any(op["kind"] == "workbook_correction" for op in operations):
+        raise EngineError("checkpoint_new_comparison_scope", "Use ordinary reviewed intake unless also correcting a retained original.")
     old = set()
     retests = set()
     for op in operations:
         kind = op["kind"]
+        if kind == "new_acquisition":
+            continue
         key = op["shared_source"]["source_id"] if kind == "workbook_correction" else op["plot_id"]
         targets = old if kind == "workbook_correction" else retests
         if kind != "new_runs":

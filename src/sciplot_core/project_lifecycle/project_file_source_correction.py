@@ -317,7 +317,8 @@ def _checkpoint(session: ProjectFileSession, request: dict[str, Any], repository
     changes, pages, uses, source_changes = [], {}, [], []
     independent: dict[str, list[Any]] = {}
     physical_runs = []
-    members = CheckpointMembers(comparison_updates=request.get("comparison_updates", []))
+    members = CheckpointMembers(comparison_updates=request.get("comparison_updates", []),
+                                new_comparisons=request.get("new_comparisons", []))
     modified_heads = {}
     key = "archive-checkpoint:" + digest(request)
     snapshot = session.store.snapshot()
@@ -347,6 +348,22 @@ def _checkpoint(session: ProjectFileSession, request: dict[str, Any], repository
                 summary.update(prior_sha256s=[old["sha256"]], **impact)
                 for page in bindings:
                     pages[page["page_id"], page["panel_id"]] = page
+            elif kind == "new_acquisition":
+                from .project_file_checkpoint_acquisition import prepare_checkpoint_acquisition
+
+                figure_id = op["figure_id"]
+                if figure_id in occupied or figure_id in members.additions:
+                    raise EngineError("project_file_group_figure_conflict", "Choose an unused ID for this new acquisition.",
+                                      figure_id=figure_id)
+                if (any(source.sha256 in versions for versions in snapshot["sources"].values())
+                        or sum(candidate.sha256 == source.sha256 for candidate in captured) != 1):
+                    raise EngineError("checkpoint_new_source_already_saved",
+                                      "Supply a distinct, uncaptured measured original for each new acquisition.", figure_id=figure_id)
+                intake = prepare_checkpoint_acquisition(op, source, key=key)
+                members.additions[figure_id] = intake.request
+                members.addition_uses[figure_id] = {"action": kind, "rule_id": intake.request["rule_id"],
+                                                     "figure_id": figure_id, "impact": intake.evidence}
+                summary["figure_id"] = figure_id
             else:
                 owner, before = saved_project_file_figure(session, op["plot_id"], exact_plot_id=True)
                 new_run = kind == "new_runs"

@@ -1,6 +1,5 @@
 """Review one first drawing or append, then adopt the exact prepared project."""
 from contextlib import contextmanager
-from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import json
@@ -9,10 +8,8 @@ from uuid import uuid4
 
 from sciplot_core.foundation.project_session_lease import external_project_session
 from sciplot_core.foundation.research_destination import require_data_destination
-from sciplot_core.panel_assembly.archive import _PANEL_DEFAULTS, _new_layout
-from sciplot_core.panel_assembly.archive_pages import encode_page, page_member, page_members
+from sciplot_core.panel_assembly.archive_pages import page_members
 from sciplot_core.panel_assembly.archive_review_storage import read_review_file, review_digest
-from sciplot_core.panel_assembly.document import archive_figure_binding, validate_and_resolve
 from sciplot_core.project_commands import PreparedMutation
 from sciplot_core.project_store.errors import ProjectConflict, ProjectStoreError
 from sciplot_core.project_store.repository import FileProjectStore
@@ -31,6 +28,7 @@ from .project_file_metadata import _FileIdentity, _FileVersion, _identity
 from .project_file_reconcile import native_claims
 from .project_file_summary import project_file_read_session
 from .project_file_transfer import _native_previews
+from .project_file_page_pins import prepare_new_pages
 
 RECORD = "review.json"
 CANDIDATE = "prepared.sciplot"
@@ -53,27 +51,6 @@ def _working(archive, target, folder):
             raise _blocked("destination_exists", "Choose an unused project file name.")
         folder.mkdir(mode=0o700)
         yield FileProjectStore(folder), None
-
-
-def _pages(project, existing, rows, figures):
-    by_item = {row["figure_id"]: row for row in figures}
-    writes, result = {}, []
-    for row in rows:
-        page_id = row["id"]
-        if page_id in existing or page_member(page_id) in writes:
-            raise _blocked("page_exists", "Give each new paper layout its own unused page ID.")
-        document = _new_layout(row)
-        document["panels"] = [{**_PANEL_DEFAULTS, "id": panel.get("id", panel["item_id"]),
-            **{field: panel[field] for field in ("row", "column", "row_span", "column_span", "label")
-               if field in panel}, "source": {"kind": "archive_figure",
-            "binding": archive_figure_binding(project, by_item[panel["item_id"]])}}
-            for panel in row["panels"]]
-        document, _ = validate_and_resolve(document, archive=True)
-        raw = encode_page(page_id, row["name"], document)
-        writes[page_member(page_id)] = raw
-        result.append({"page_id": page_id, "name": row["name"], "revision": document["revision"],
-                       "project_id": project, "member_sha256": sha256(raw).hexdigest()})
-    return writes, result
 
 
 def _build(store, archive, key, requests, candidate_id, catalog_names, *, new):
@@ -110,7 +87,7 @@ def _build(store, archive, key, requests, candidate_id, catalog_names, *, new):
         if layout is not None:
             layouts.append(layout)
         result_scope = report
-    written_pages, pages = _pages(snapshot["project_id"], page_members(snapshot["files"]),
+    written_pages, pages = prepare_new_pages(snapshot["project_id"], page_members(snapshot["files"]),
                                  layouts, mutation.result["figures"])
     originals = [{"path": source.locator, "sha256": source.version, "bytes": len(source.data)}
                  for source in sources]

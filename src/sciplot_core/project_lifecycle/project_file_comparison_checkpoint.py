@@ -1,5 +1,6 @@
 """Prepare selected measured comparison revisions inside the correction's private Store."""
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from copy import deepcopy
 from tempfile import TemporaryDirectory
@@ -7,6 +8,7 @@ from tempfile import TemporaryDirectory
 from sciplot_core.panel_assembly.archive_selection import PageFigureReader
 from sciplot_core.plot_document import seal_document
 from sciplot_core.plot_document.measured_comparison import RULE
+from sciplot_core.plot_document.replicates import RULE as REPLICATES
 from sciplot_core.plot_engine.content_store import intern_document
 from sciplot_core.plot_engine.managed_state import require_inputs
 from sciplot_core.plot_ir.figure_document import figure_spec, store_spec
@@ -23,7 +25,9 @@ from .project_file_comparison_dependencies import (
 )
 from .project_file_comparison_refresh import prepare_comparison_refresh
 from .project_file_group_admission import admit_reviewed_group
+from .project_file_measured_comparison import MEASURED_KEYS, MEASURED_VALUES, read_group_measurements
 from .project_file_protocol_comparison_figure import comparison_document
+from .project_file_protocol_comparison import comparison_outcome, prepare_comparison_members
 from .project_file_existing_revision import continued_presentation, prepare_existing_revision
 from .project_file_summary import saved_project_file_entries
 
@@ -81,6 +85,67 @@ def _current_observation(session, initial, raw, created, writes, sources, key):
     return ProjectFileSession(session.path,session.store,manifest,session._version),observed
 
 
+def _new_pair_references(session, pairs):
+    reader = PageFigureReader(session, authenticate_native=False)
+    for pair in pairs:
+        receipt = RevisionToken.from_payload(pair["reference_revision"])
+        reader.selected_figure(receipt, "current")
+
+
+def _new_checkpoint_pairs(session, state, pairs, ids, key, *, hashes, capabilities, native_new):
+    reader = PageFigureReader(session, authenticate_native=False)
+    reports, factories, names = [], {}, {}
+    for pair in pairs:
+        figure_id = pair["figure_id"]
+        reference = reader._head(pair["reference_revision"]["plot_id"])
+        token = RevisionToken.from_payload(ids[pair["observed_figure_id"]])
+        observed = reader.selected_figure(token, "current")
+        evidence = comparison_outcome(figure_id, pair, reference, observed, session, prepared_scalar_irs=hashes)
+        if evidence["status"] != "comparable" or (evidence["kind"] == "dma" and "acquisition_independence" not in evidence):
+            raise _blocked("new_acquisition_unconfirmed", "Supply the exact compatible, independently recorded new measurement.",
+                           figure_id=figure_id)
+        report = {name: evidence[name] for name in (
+            "kind", "status", "axes", "condition", "counts", "reference_revision", "observed_revision",
+            "acquisition_independence", "measurement_scope") if name in evidence}
+        kind = evidence["kind"]
+        ordinate = MEASURED_VALUES[kind][0]
+        reports.append({**report, "figure_id": figure_id, "reference_before": pair["reference_revision"],
+                        "examples": [{**{name: row[name] for name in MEASURED_KEYS[kind]},
+                                      "reference": row["reference"][ordinate], "observed": row["observed"][ordinate],
+                                      "delta": row["delta"]} for row in evidence["pairs"][:3]]})
+        factories[figure_id] = partial(comparison_document, evidence=evidence,
+                                       reference_document=reference.envelope["document"],
+                                       observed_document=observed.envelope["document"])
+        names[figure_id] = f"Comparison | {figure_id}"
+    mutation = prepare_comparison_members(session.store, state, key, factories, names,
+                                          capabilities=capabilities, review_member=native_new)
+    return mutation, reports
+
+
+def _grouped_measurements(session, raw):
+    reader = PageFigureReader(session, authenticate_native=False)
+    return {plot_id: read_group_measurements(session, reader._head(plot_id))
+            for plot_id, document in raw.items()
+            if document["scientific"]["provenance"]["managed"]["rule_id"] == REPLICATES}
+
+
+def _grouped_changes(originals, revised):
+    result = []
+    for plot_id, original in originals.items():
+        current = revised[plot_id]
+        by_group = {(row["sample"], row["condition"]): row for row in current.rows}
+        changed = []
+        for old in original.rows:
+            key = old["sample"], old["condition"]
+            new = by_group[key]
+            before, after = ({name: row[name] for name in MEASURED_VALUES["grouped"]} for row in (old, new))
+            if before != after:
+                changed.append({"sample": key[0], "condition": key[1], "before": before, "after": after,
+                                "mean_change": after["mean"] - before["mean"]})
+        result.append({"plot_id": plot_id, "axes": original.axes, "changed_groups": len(changed), "examples": changed[:4]})
+    return result
+
+
 def _generated_scalar_range(revision, calculated):
     """Carry visual choices but never render a new measured difference on the prior generated range."""
     continued = deepcopy(figure_spec(revision))
@@ -101,10 +166,15 @@ def _generated_scalar_range(revision, calculated):
 
 
 def prepare_checkpoint_comparisons(session, initial, *, raw, created, writes, sources, updates, key,
-                                   stage, backend, capabilities, native_image, prepared_scalar_irs):
+                                   stage, backend, capabilities, native_image, prepared_scalar_irs,
+                                   new_pairs=(), addition_ids=None, native_new=None):
     with session.store._validation_window():
         selected = _selected_comparisons(session,raw,updates)
-    if not any(item[0]["action"] == "refresh" for item in selected):
+        before_groups = {}
+        if new_pairs:
+            _new_pair_references(session,new_pairs)
+            before_groups = _grouped_measurements(session,raw)
+    if not new_pairs and not any(item[0]["action"] == "refresh" for item in selected):
         prospective, state = session,initial
     else:
         prospective,state = _current_observation(session,initial,raw,created,writes,sources,key)
@@ -158,4 +228,10 @@ def prepare_checkpoint_comparisons(session, initial, *, raw, created, writes, so
             owner.commit(root,after,prepared.binding,"archive-checkpoint-measured-comparison")
         deltas.append(batch)
         report.update(status="refreshed",before=result["before"],after=result["after"],revision_token=RevisionToken.of(after).to_payload())
-    return reports,images,deltas,union_comparison_sources(sources,*comparison_sources)
+    new_group, new_reports = (None, [])
+    if new_pairs:
+        new_group, new_reports = _new_checkpoint_pairs(prospective, state, new_pairs, addition_ids, key,
+            hashes=prepared_scalar_irs, capabilities=capabilities, native_new=partial(native_new, offset=len(images)))
+        comparison_sources.append(new_group.prepared_sources)
+    corrected_groups = _grouped_changes(before_groups, _grouped_measurements(prospective,raw)) if before_groups else []
+    return reports,images,deltas,union_comparison_sources(sources,*comparison_sources),new_group,new_reports,corrected_groups

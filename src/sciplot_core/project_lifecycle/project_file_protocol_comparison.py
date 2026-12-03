@@ -13,9 +13,10 @@ from sciplot_core.project_commands import PreparedMutation
 from .attachment_index import INDEX, read_index
 from .attachment_sources import prepared_sources, union_comparison_sources
 from .contracts import RevisionToken
+from .context import digest
 from .errors import EngineError
 from .project_file import ProjectFileSession
-from .project_file_managed_group import _prepare_group
+from .project_file_managed_group import _member_key, _prepare_group
 from .project_file_measured_comparison import compare_measured
 from .project_file_reference_protocol import resolve_reference_protocol
 from .project_file_summary import project_file_read_session
@@ -62,9 +63,9 @@ def _token(figure):
     return RevisionToken.from_payload({"authority":"managed",**{k:v for k,v in figure.items() if k!="figure_id"}})
 
 
-def _outcome(item, policy, before, after, session):
+def comparison_outcome(item, policy, before, after, session, *, prepared_scalar_irs=None):
     options = {key: policy[key] for key in ("specimens","condition","comparison","acquisition") if key in policy}
-    evidence = compare_measured(session,before,after,**options)
+    evidence = compare_measured(session,before,after,prepared_scalar_irs=prepared_scalar_irs,**options)
     if (evidence["kind"] is None and policy.get("comparison") == "match"
             and ("acquisition" not in policy and evidence["reason"] == "unsupported_or_different_measurement_family")):
         # The other reviewed families independently repeat the same scientific
@@ -76,6 +77,19 @@ def _outcome(item, policy, before, after, session):
                           f"'{item}' is not an exact measured comparison. Confirm equivalent observations or explicitly keep it separate.",
                           item_id=item, comparison_reason=evidence["reason"], cases=evidence.get("ambiguous_keys",())[:10])
     return evidence
+
+
+def prepare_comparison_members(store, snapshot, key, factories, labels, *, capabilities, review_member):
+    """Use one paired native producer for established protocol and checkpoint comparisons."""
+    existing = {entry["figure_id"] for entry in read_index(store, snapshot)["attachments"].values()}
+    if existing & factories.keys():
+        raise EngineError("project_file_protocol_comparison_exists", "Choose unused measured comparison figure IDs.")
+    exact = {identifier: factory("plot:" + digest([snapshot["project_id"], _member_key(key, identifier)])[:24])
+             for identifier, factory in factories.items()}
+    attached = _comparison_sources(store, exact, snapshot)
+    return _prepare_group(store, snapshot, key, tuple(factories), {}, attached,
+                          capabilities=capabilities, catalog_names=labels, review_member=review_member,
+                          measured_members={name: (lambda _identity, doc=doc: doc) for name, doc in exact.items()})
 
 
 def prepare_protocol_comparison(target: Path, prepared_store, baseline, key, original, protocol, *, capabilities):
@@ -94,12 +108,12 @@ def prepare_protocol_comparison(target: Path, prepared_store, baseline, key, ori
         admit_reviewed_group(work.store,initial,key+":observed-proof",original,candidate_id="prospective")
         future = work.store.snapshot()
         observed_session,reader = _observed_view(work,future,prepared_store,original.result["figures"],protocol["items"])
-        formats, summaries, labels, plan_by_name = {}, [], {}, {}
+        formats, summaries, labels = {}, [], {}
         for figure in original.result["figures"]:
             item = figure["figure_id"]
             before = reference.witnesses[item]
             after = reader.selected_figure(_token(figure),"current")
-            evidence = _outcome(item,protocol["items"][item],before,after,observed_session)
+            evidence = comparison_outcome(item,protocol["items"][item],before,after,observed_session)
             summary = {"item_id":item,**{name:evidence[name] for name in (
                 "kind","status","condition","axes","counts","reference_revision","observed_revision","reason",
                 "acquisition_independence")
@@ -115,26 +129,14 @@ def prepare_protocol_comparison(target: Path, prepared_store, baseline, key, ori
         report = {"reference_protocol":reference.disclosure,"comparisons":summaries}
         if not formats:
             return original,report,None
-        if {entry["figure_id"] for entry in read_index(work.store,future)["attachments"].values()} & formats.keys():
-            raise EngineError("project_file_protocol_comparison_exists", "Use separate cohort figure IDs; do not replace a previous comparison.")
-        # Build the exact plot identities once; the existing group attachment
-        # owner supports a detached factory only for these internal results.
-        from .project_file_managed_group import _member_key
-        from .context import digest
-
-        for identifier,factory in formats.items():
-            plot_id = "plot:"+digest([future["project_id"],_member_key(key,identifier)])[:24]
-            plan_by_name[identifier] = factory(plot_id)
-        attached_sources = _comparison_sources(work.store,plan_by_name,future)
         def preserve_native(owner,_document,prepared):
             owner_path = Path(prepared.binding["ir_path"])
             source_path = owner.attachment.cache / "state" / owner_path.relative_to(owner.attachment.root)
             relative = source_path.relative_to(work.store.root / STORE)
             _copy_ir(work.store,prepared_store,relative)
 
-        detached = _prepare_group(work.store,future,key,tuple(formats),{},attached_sources,
-            capabilities=capabilities,catalog_names=labels,review_member=preserve_native,
-            measured_members={name:(lambda _identity, doc=doc:doc) for name,doc in plan_by_name.items()})
+        detached = prepare_comparison_members(work.store, future, key, formats, labels,
+                                              capabilities=capabilities, review_member=preserve_native)
         if ((set(detached.writes) & set(original.writes)) - {INDEX}):
             raise EngineError("project_file_protocol_comparison_collision", "A comparison cannot overwrite an independently observed plot.")
         combined = PreparedMutation.from_values({**original.writes,**detached.writes},

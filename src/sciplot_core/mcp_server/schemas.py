@@ -67,7 +67,7 @@ _DAILY_CONTRACTS: dict[str, tuple[str, dict[str, Any], str]] = {
     ),
     "sciplot_project_file_replace_series_source": (
         "request", {"type": "object", "required": ["mode"]},
-        "For shared_source use review with a file or archived_source. Check the reported physical selection (including same-label alternatives), specimen and measured condition, mapped units, and page_impact before one approval. Compare exact affected panels and retain old pins unless explicit rebinds were reviewed. Project ID and review ID select review_preview, approve, lookup or cancel. For an experiment checkpoint use operations with workbook_correction, scoped_retest and new_runs. Exact XLSX scalar corrections change finite Z only; review comparison_updates for affected measured scalar, grouped or DMA results before approving. Inspect all changed and new images. For one curve use mode=plan with review_native=true and exact curve/physical columns for retained native before/after; use that apply_request or cancel/lookup without re-planning. Plain plan/apply remains available.",
+        "For shared_source use review with a file or archived_source. Check the reported physical selection (including same-label alternatives), specimen and measured condition, mapped units, and page_impact before one approval. Compare exact affected panels and retain old pins unless explicit rebinds were reviewed. Project ID and review ID select review_preview, approve, lookup or cancel. For an experiment checkpoint use operations with workbook_correction, scoped_retest and new_runs. To file a correction and separate new DMA or measured XYZ originals together, use new_acquisition, one new_comparisons entry per new original with the exact reference token and matched conditions, and comparison_page. Get exact nested fields via task_capabilities(section=\"request\", name=\"tool.project_file_replace_series_source.request\") and inspect original physical tables first. Exact XLSX scalar corrections change finite Z only; review comparison_updates for affected measured scalar, grouped or DMA results before approving. Inspect all changed and new images. For one curve use mode=plan with review_native=true and exact curve/physical columns for retained native before/after; use that apply_request or cancel/lookup without re-planning. Plain plan/apply remains available.",
     ),
     "sciplot_project_file_append": (
         "request",
@@ -120,8 +120,10 @@ def discovery_tool(tool: Tool) -> Tool:
         from sciplot_core.project_lifecycle.project_file_series import project_file_series_schema
 
         single = project_file_series_schema(replace=True)["oneOf"][0]["properties"]
+        checkpoint = checkpoint_schema()["properties"]
         envelope = {**envelope, "properties": {
-            "operations": checkpoint_schema()["properties"]["operations"],
+            **{name: checkpoint[name] for name in
+               ("operations", "new_comparisons", "comparison_page")},
             **{key: single[key] for key in ("review_native", "conditions", "page_rebinds") if key in single},
         }}
     schema = object_schema(
@@ -131,7 +133,7 @@ def discovery_tool(tool: Tool) -> Tool:
     day_labels = {
         "sciplot_task_start": "Start one authorized plot task. Exact original source/semantic binding; save and export are separate.",
         "sciplot_task_resume": "Use the saved task's exact pending response. Do not re-select sources or confirm unreviewed work.",
-        "sciplot_project_file_replace_series_source": "Review a single curve correction, shared original, or joint checkpoint before one atomic save.",
+        "sciplot_project_file_replace_series_source": "Review a curve, shared original, or a joint correction and matched new acquisitions in one archive. Exact schema: task_capabilities(section=request, name=tool.project_file_replace_series_source.request).",
         "sciplot_paper_start": "Prepare the exact ordered paper selection, issue reuse or physical quality review. Inspect before approval.",
         "sciplot_project_file_append": "Append from explicitly bound original measurements to the exact current editable archive.",
     }

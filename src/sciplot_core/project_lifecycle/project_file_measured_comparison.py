@@ -69,7 +69,7 @@ def _dma(session, witness):
     return Measurements(axes, rows, {"interpolation": "none"})
 
 
-def _groups(session, witness):
+def read_group_measurements(session, witness):
     owner, document = witness.owner, witness.envelope["document"]
     evidence = read_replicate_evidence(session, owner, document)
     source = evidence.source
@@ -113,7 +113,7 @@ def _scalar(session, witness, *, prepared_ir_hash: str | None = None):
                                      "interpolation": "none"})
 
 
-_READ = {"dma": _dma, "grouped": _groups}
+_READ = {"dma": _dma, "grouped": read_group_measurements}
 
 
 def _bucket(kind, measurements, specimens):

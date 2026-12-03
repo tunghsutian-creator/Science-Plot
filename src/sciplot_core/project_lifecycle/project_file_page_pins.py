@@ -3,6 +3,8 @@
 from copy import deepcopy
 from hashlib import sha256
 
+from sciplot_core.panel_assembly.archive import _PANEL_DEFAULTS, _new_layout
+from sciplot_core.panel_assembly.document import archive_figure_binding, validate_and_resolve
 from sciplot_core.panel_assembly.archive_pages import decode_page, encode_page, page_member
 from sciplot_core.panel_assembly.schema import saved_page_token_schema
 from sciplot_core.plot_document.schema import IDENTIFIER, closed
@@ -64,3 +66,24 @@ def prepare_page_rebind(session, row, targets, *, current_token=False):
     decode_page(encoded, page_id)
     token = {key: value for key, value in old.items() if key != "generation"}
     return member, encoded, name, {**token, "revision": layout["revision"], "member_sha256": sha256(encoded).hexdigest()}
+
+
+def prepare_new_pages(project, existing, rows, figures):
+    by_item = {row["figure_id"]: row for row in figures}
+    writes, result = {}, []
+    for row in rows:
+        page_id = row["id"]
+        if page_id in existing or page_member(page_id) in writes:
+            raise EngineError("project_file_group_review_page_exists", "Give each new paper layout its own unused page ID.")
+        document = _new_layout(row)
+        document["panels"] = [{**_PANEL_DEFAULTS, "id": panel.get("id", panel["item_id"]),
+            **{field: panel[field] for field in ("row", "column", "row_span", "column_span", "label")
+               if field in panel}, "source": {"kind": "archive_figure",
+            "binding": archive_figure_binding(project, by_item[panel["item_id"]])}}
+            for panel in row["panels"]]
+        document, _ = validate_and_resolve(document, archive=True)
+        raw = encode_page(page_id, row["name"], document)
+        writes[page_member(page_id)] = raw
+        result.append({"page_id": page_id, "name": row["name"], "revision": document["revision"],
+                       "project_id": project, "member_sha256": sha256(raw).hexdigest()})
+    return writes, result

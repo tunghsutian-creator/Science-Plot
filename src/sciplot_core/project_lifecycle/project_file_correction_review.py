@@ -120,6 +120,7 @@ class CheckpointMembers:
     additions: dict[str, dict[str, Any]] = field(default_factory=dict)
     addition_uses: dict[str, dict[str, Any]] = field(default_factory=dict)
     comparison_updates: list[dict[str, Any]] = field(default_factory=list)
+    new_comparisons: list[dict[str, Any]] = field(default_factory=list)
 
 
 def checkpoint_slot(request: dict[str, Any]) -> str:
@@ -186,6 +187,7 @@ def _collect(session: ProjectFileSession, stage: Path, patches: list[Any], repla
     reads: dict[str, str | None] = {}
     prefixes: set[str] = set()
     images, modified, created, comparison_report = [], [], [], []
+    new_comparisons, new_figures, corrected_groups = [], [], []
     raw_heads = {}
     scalar_irs = []
     selection = {}
@@ -264,36 +266,51 @@ def _collect(session: ProjectFileSession, stage: Path, patches: list[Any], repla
         if checkpoint is not None and checkpoint.additions:
             assert group_key is not None
 
-            def native_new(_owner, document, prepared):
+            def native_new(new_owner, document, prepared, *, offset=0):
                 with TemporaryDirectory(dir=stage, prefix=".render-") as folder:
                     review = backend.preview_prepared(document, prepared.binding, prepared, Path(folder), compare=False)
-                    image = _native_image(stage, len(images) + 1, document, prepared.binding, review)
+                    image = _native_image(stage, len(images) + offset + 1, document, prepared.binding, review)
                 images.append(image)
                 created.append(image["after_revision"])
+                from sciplot_core.plot_document.bound_heatmap import BOUND_HEATMAP_RULE
+                if document["scientific"]["provenance"]["managed"]["rule_id"] == BOUND_HEATMAP_RULE:
+                    scalar_irs.append(_stage_scalar_ir(stage, new_owner, document, prepared.binding))
 
             prepared_group = _prepare_group(store, snapshot, group_key, tuple(checkpoint.additions),
                                            checkpoint.additions, sources, capabilities=capabilities,
                                            review_member=native_new)
             merge(prepared_group.writes, {name: snapshot["files"].get(name, {}).get("sha256")
                                          for name in prepared_group.writes})
-        if checkpoint is not None and checkpoint.comparison_updates:
+        if checkpoint is not None and (checkpoint.comparison_updates or checkpoint.new_comparisons):
             from .project_file_comparison_checkpoint import prepare_checkpoint_comparisons
 
             def comparison_image(index, after, binding, review, before):
                 return _native_image(stage, len(images) + index + 1, after, binding, review, before)
 
-            comparison_report, reviewed, batches, sources = prepare_checkpoint_comparisons(session, snapshot, raw=raw_heads,
+            initial_count = len(created)
+            ids = dict(zip(checkpoint.additions, created, strict=True))
+            comparison_report, reviewed, batches, sources, new_group, new_comparisons, corrected_groups = prepare_checkpoint_comparisons(session, snapshot, raw=raw_heads,
                 created=created,writes=writes,sources=sources,updates=checkpoint.comparison_updates,key=group_key,
                 stage=stage,backend=backend,capabilities=capabilities,native_image=comparison_image,
-                prepared_scalar_irs={row["plot_id"]: row["ir_hash"] for row in images if row["plot_id"] in raw_heads})
+                prepared_scalar_irs={row["plot_id"]: row["ir_hash"] for row in scalar_irs},
+                new_pairs=checkpoint.new_comparisons, addition_ids=ids,
+                native_new=native_new if checkpoint.new_comparisons else None)
             images.extend(reviewed)
             modified.extend(item["after_revision"] for item in reviewed)
             for batch in batches:
                 merge(batch.writes,batch.reads,batch.directories)
+            if new_group is not None:
+                paired = dict(new_group.writes)
+                writes[INDEX] = paired.pop(INDEX)
+                merge(paired, {name: snapshot["files"].get(name, {}).get("sha256") for name in paired})
+                new_figures = new_group.result["figures"]
+                assert len(created) == initial_count + len(new_figures)
         memberships = [MembershipRead.capture(snapshot["files"], prefix).to_payload() for prefix in sorted(prefixes)]
     return {"writes": {name: None if data is None else _put(stage, data) for name, data in writes.items()},
             "reads": reads, "memberships": memberships, "images": images, "modified": modified,
             **({"created": created} if checkpoint is not None else {}),
+            **({"new_comparisons": new_comparisons, "new_comparison_figures": new_figures} if new_comparisons else {}),
+            **({"grouped_corrections": corrected_groups} if corrected_groups else {}),
             **({"scalar_irs": scalar_irs} if scalar_irs else {}),
             **({"comparison_impact": comparison_report} if comparison_report else {}),
             **({"selection": selection} if append else {}),
@@ -364,8 +381,24 @@ def stage_correction_review(session: ProjectFileSession, request: dict[str, Any]
             if rebound:
                 common["rebound_pages"] = list(rebound.values())
         if checkpoint is not None:
+            if grouped := prepared.pop("grouped_corrections", None):
+                common["grouped_corrections"] = grouped
+            if paired := prepared.pop("new_comparisons", None):
+                from sciplot_core.panel_assembly.archive_pages import page_members
+                from .project_file_page_pins import prepare_new_pages
+
+                new_figures = prepared.pop("new_comparison_figures")
+                layout = {**request["comparison_page"], "rows": len(new_figures), "columns": 1,
+                          "panels": [{"item_id": row["figure_id"], "row": i, "column": 0}
+                                     for i, row in enumerate(new_figures)]}
+                before_members = session.store.observe_members(generation=session.opened_generation, projection=False).selected["files"]
+                held_pages, tokens = prepare_new_pages(session.project_id, page_members(before_members), [layout], new_figures)
+                for member, encoded in held_pages.items():
+                    prepared["writes"][member] = _put(stage, encoded)
+                    prepared["reads"][member] = None
+                common.update(new_comparisons=paired, added_pages=tokens)
             new_ids = {}
-            for spec, token in zip(checkpoint.addition_uses.values(), prepared["created"], strict=True):
+            for spec, token in zip(checkpoint.addition_uses.values(), prepared["created"][:len(checkpoint.addition_uses)], strict=True):
                 new_ids[spec["figure_id"]] = token["plot_id"]
                 common["uses"].append({**spec, **token})
             for source in common["source_changes"]:
@@ -443,29 +476,33 @@ def _publish(session: ProjectFileSession, stage: Path, record: dict[str, Any], r
         rebound = {(row["page_id"], row["panel_id"]) for row in result["page_impact"] if row["action"] == "rebind"}
         result["page_bindings"] = [{**page, "status": "current"} if (page["page_id"], page["panel_id"]) in rebound else page
                                    for page in result["page_bindings"]]
-    for proof in record.get("scalar_irs", ()):
-        owner, _ = saved_project_file_figure(session, proof["plot_id"], exact_plot_id=True)
-        # This is the existing disposable cache in the approval's temporary
-        # Store. Its reviewed content is packed by the normal archive CAS.
-        ir = owner.attachment.cache / "state" / "ir" / (proof["ir_hash"] + ".json")
-        ir.parent.mkdir(parents=True, exist_ok=True)
-        data = _payload(stage, proof["file"])
-        try:
-            with ir.open("xb") as file:
-                file.write(data)
-        except FileExistsError:
-            read_review_file(ir, expected=proof["file"])
+    def restore_reviewed() -> None:
+        for proof in record.get("scalar_irs", ()):
+            owner, _ = saved_project_file_figure(session, proof["plot_id"], exact_plot_id=True)
+            # This is the existing disposable cache in the approval's temporary
+            # Store. Its reviewed content is packed by the normal archive CAS.
+            ir = owner.attachment.cache / "state" / "ir" / (proof["ir_hash"] + ".json")
+            ir.parent.mkdir(parents=True, exist_ok=True)
+            data = _payload(stage, proof["file"])
+            try:
+                with ir.open("xb") as file:
+                    file.write(data)
+            except FileExistsError:
+                read_review_file(ir, expected=proof["file"])
+
     mutation = PreparedMutation.from_values(writes, result, prepared_sources=sources)
     saved = publish_correction(session, (_APPEND_PREFIX if append else _PREFIX) + stage.name, request, mutation,
                                generation=session.opened_generation, reads=record["reads"], append=append,
-                               memberships=tuple(MembershipRead(**value) for value in record["memberships"]))
+                               memberships=tuple(MembershipRead(**value) for value in record["memberships"]),
+                               restore_reviewed=restore_reviewed)
     shutil.rmtree(stage, ignore_errors=True)
     return {**saved, "saved": True}
 
 
 def publish_correction(session: ProjectFileSession, key: str, request: dict[str, Any], mutation: PreparedMutation, *,
                        generation: str, reads: dict[str, str | None],
-                       memberships: tuple[MembershipRead, ...] = (), append: bool = False) -> dict[str, Any]:
+                       memberships: tuple[MembershipRead, ...] = (), append: bool = False,
+                       restore_reviewed: Callable[[], None] | None = None) -> dict[str, Any]:
     command = ProjectCommand.create("semantic_record", key, project_id=session.project_id,
         expected_generation=generation, read_set=reads, write_set=sorted(mutation.writes),
         request={"adapter": _APPEND_ADAPTER if append else _ADAPTER, "prepared_digest": mutation.prepared_digest, "request_sha256": digest(request)},
@@ -474,6 +511,8 @@ def publish_correction(session: ProjectFileSession, key: str, request: dict[str,
         receipt = ProjectCommands(session.store).publish_prepared(command, mutation)
         if receipt["phase"] != "complete":
             raise EngineError("project_file_save_unconfirmed", "The private correction did not publish its exact receipt.")
+        if restore_reviewed is not None:
+            restore_reviewed()
         session.save(expected_generation=receipt["generation"])
     except ProjectFileSaveUnconfirmed as exc:
         repair = {"action": "lookup", "review_id": request["review_id"]} if "review_id" in request else {}

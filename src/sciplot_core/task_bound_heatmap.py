@@ -54,6 +54,12 @@ def validate_heatmap_request(request: dict[str, Any]) -> dict[str, Any]:
 
 
 def build_archive_request(state: dict[str, Any]) -> dict[str, Any]:
+    request, _ = prepare_bound_heatmap(state)
+    return request
+
+
+def prepare_bound_heatmap(state: dict[str, Any], *, read_path: Path | None = None
+                          ) -> tuple[dict[str, Any], dict[str, Any]]:
     from sciplot_core.plot_engine.bound_heatmap_source import resolve_bound_heatmap_source
     from sciplot_core.plot_grammar.domain_values import CURRENT_VIEW_V2
     from sciplot_core.plot_grammar.scalar_grids import scalar_grid_edges
@@ -68,7 +74,7 @@ def build_archive_request(state: dict[str, Any]) -> dict[str, Any]:
     indices = heatmap["column_indices"]
     physical = heatmap_column_ids(indices)
     try:
-        dataset = resolve_bound_heatmap_source(source, indices)
+        dataset = resolve_bound_heatmap_source(source, indices, read_path=read_path)
         columns = {role: dataset["columns"][physical[role]] for role in XYZ}
         grid = project_heatmap_grid(heatmap["grid"]["x_values"], heatmap["grid"]["y_values"],
                                     {role: columns[role]["values"] for role in XYZ},
@@ -114,10 +120,19 @@ def build_archive_request(state: dict[str, Any]) -> dict[str, Any]:
     for role in ("x", "y"):
         slot[role] = {"source_id": source["source_id"], "column": columns[role]["label"], "column_index": indices[role]}
         slot[role + "_unit"] = columns[role]["unit"]
-    return {"idempotency_key": "task:" + canonical_json_sha256([state["task_dir"], request]),
+    managed = {"idempotency_key": "task:" + canonical_json_sha256([state["task_dir"], request]),
             "rule_id": BOUND_HEATMAP_RULE, "storage": "project_store_v2",
             "template_definition": {"kind": "sciplot_figure_template", "schema_version": 2,
                                     "template_id": BOUND_HEATMAP_RULE, "figure_spec": figure},
             "data_binding": {"kind": "sciplot_binding", "schema_version": 1, "template_id": BOUND_HEATMAP_RULE,
                              "data_sources": [source], "slots": {layer_id: slot}, "transforms": [], "guards": {},
                              "provenance": {BOUND_HEATMAP_RULE: {"column_indices": indices}}}}
+    occupied = sum(row is not None for line in grid["source_rows"] for row in line)
+    null_count = sum(value is None for value in columns["z"]["values"])
+    evidence = {"source_sha256": source["sha256"], "table_selection": source["table_selection"],
+                "coordinates": {role: {"column_index": indices[role], **{
+                    key: columns[role][key] for key in ("label", "unit")}} for role in XYZ},
+                "grid_shape": grid["grid_shape"], "finite_z": occupied - null_count,
+                "observed_null_z": null_count,
+                "grid_missing_rows": len(grid["x_values"]) * len(grid["y_values"]) - occupied}
+    return managed, evidence
