@@ -85,7 +85,7 @@ def replicate_source_targets(document: dict[str, Any], spec: dict[str, Any] | No
 
 
 def _source(evidence: dict[str, Any], declaration: dict[str, Any], binding: dict[str, Any],
-            registered: dict[str, Any]) -> tuple[ReplicateSource, int]:
+            registered: dict[str, Any], *, attachment: dict[str, Any]) -> tuple[ReplicateSource, int]:
     identity, sha = declaration["source_id"], declaration["sha256"]
     selection, path = declaration["table_selection"], declaration["path"]
     categorical = binding["categorical"]
@@ -93,8 +93,15 @@ def _source(evidence: dict[str, Any], declaration: dict[str, Any], binding: dict
             or Path(path).name != evidence["file_name"] or binding["missing_values"] != evidence["missing_values"]
             or selection != categorical["table_selection"] or sha != categorical["source_sha256"]):
         _unready()
-    if sum((version := versions.get(sha)) is not None and version["locator"] == path
-           and identity in (member, *version.get("aliases", ())) for member, versions in registered.items()) != 1:
+    from .project_file_fork_members import source_custody_identity
+
+    scoped = source_custody_identity(attachment, path, sha, identity)
+    if scoped is None:
+        matches = sum((version := versions.get(sha)) is not None and version["locator"] == path
+                      and identity in (member, *version.get("aliases", ())) for member, versions in registered.items())
+        if matches != 1:
+            _unready()
+    elif registered.get(scoped, {}).get(sha, {}).get("locator") != path:
         _unready()
     value, = categorical["value_columns"]
     return ReplicateSource(source_id=identity, sha256=sha, file_name=evidence["file_name"], sheet=evidence["sheet"],
@@ -169,7 +176,7 @@ def read_replicate_evidence(session: ProjectFileSession, owner: AttachedProjectR
             sources = session.store.observe_members(generation=session.opened_generation, projection=False).selected["sources"]
         science = document["scientific"]
         declaration, = science["data_sources"]
-        source, column = _source(evidence, declaration, binding, sources)
+        source, column = _source(evidence, declaration, binding, sources, attachment=owner.attachment.entry)
         indexed = {group["dataset_id"]: group for group in evidence["groups"]}
         if len(indexed) != len(evidence["groups"]):
             _unready()
