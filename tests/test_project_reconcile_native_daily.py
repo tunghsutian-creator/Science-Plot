@@ -22,7 +22,7 @@ def test_qt_reconcile_native_pairs_and_restarted_daily(tmp_path, capfd, monkeypa
 
     from sciplot_core.plot_editor_dialogs import NativePairReview
     from sciplot_core.plot_editor_pages import PaperPages
-    from sciplot_core.project_lifecycle.project_file_transfer_contract import transfer_request_schema
+    from sciplot_core.mcp_server.schemas import tool_definitions
     from test_mcp_stdio import _call, _parameters
     from test_project_transfer_reconcile_native import prepare_reconciliation, _make_v2
 
@@ -31,8 +31,9 @@ def test_qt_reconcile_native_pairs_and_restarted_daily(tmp_path, capfd, monkeypa
     built = monotonic()
     recipient, donor_a, donor_b = (fixture[name] for name in ("recv", "a", "b"))
     request = _make_v2(fixture)
-    Draft202012Validator(transfer_request_schema()).validate(request)
     review_dir = tmp_path / "joined transfer"
+    review_tool, = [tool for tool in tool_definitions("daily") if tool.name == "sciplot_project_file_transfer_review"]
+    Draft202012Validator(review_tool.input_schema).validate({"request": request, "review_dir": str(review_dir)})
     draft = tmp_path / "intake selections.json"
     draft.write_text(json.dumps({**{k: request[k] for k in ("version", "transfer_key", "include_whole_originals", "donors", "decisions", "page_rebinds")},
                                 "review_dir": str(review_dir)}))
