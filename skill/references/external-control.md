@@ -13,11 +13,12 @@ with values read from the current command results, not literal arguments.
 
 Use the local executable as the command and `["mcp", "--profile", "daily"]` as
 its separate arguments. The daily catalog uses the same task, edit, recovery,
-export and panel assembly owners as the complete catalog. Verified source-only
-inputs enter Managed creation by capability, not MCP profile. Read the
-returned authority before editing. Read just the needed
-`task_capabilities` section: for example section="request", name="create" when
-you need fields beyond the source-only request. For a pending task, reuse the
+export and panel assembly owners as the complete catalog. Daily creation needs
+explicit `project_file`, `append_to` or authorized `out`. Never drop a named
+project or switch to directory delivery when repairing the rule or measured
+columns. `task_dir` and requested formats select no deliverable by themselves.
+Read just the needed `task_capabilities` section, for example section="request",
+name="create". Read the returned figure authority before editing. For a pending task, reuse the
 owner's response template and guard fields; if needed ask for the named
 "response" variant. All requests are still validated against the full contract.
 

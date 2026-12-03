@@ -29,7 +29,9 @@ not sent to the native route. Supported defaults include:
   named paired FTIR CSV/TSV with explicit units, use
   `task create SOURCE --rule ftir_spectrum --choose-columns --curve-display raw_overlay`
   when the user wants an unshifted overlay but has not yet named its samples.
-  The daily MCP `task_start` accepts the same source-only fields. Ask which
+  With an explicitly authorized delivery directory, Daily MCP `task_start`
+  uses the same fields plus `out`. For a requested editable archive, keep
+  its `project_file` and the supported archive-bound source selection. Ask which
   samples match the returned original blocks, then resume the same task using
   its `expected_question_id`, `confirm_plan:true`, and `choices.blocks`
   (an array of the selected exact `source_id`/`table_id`/`block_id` records).
@@ -491,7 +493,10 @@ if the workbook changed, review the new original instead.
 ## Instrument frequency sweeps
 
 For a supported standard original-data mean workflow with no explicit metric
-or replicate override, start with `task create /absolute/original --json`.
+or replicate override, the CLI compatibility route is
+`task create /absolute/original --json`. In Daily MCP, use the named .sciplot
+route below unless the user explicitly requests a directory delivery. Never
+drop the project destination to repair a missing rule or coordinates.
 Inspect the complete returned FigurePlan and delivery. A standard default
 group contains storage modulus, loss modulus, loss factor and complex-viscosity
 magnitude. Use the returned figure ID or exact document handle to inspect or

@@ -39,7 +39,7 @@ _DAILY_CONTRACTS: dict[str, tuple[str, dict[str, Any], str]] = {
     "sciplot_task_start": (
         "request",
         {"type": "object", "required": ["version", "action"]},
-        'For a new editable XY, DSC or FTIR curve, use sources (original tables), intent (confirmed x/y quantities) and an explicit project_file (new .sciplot). For a regular scalar heatmap or measured stress relaxation, use source with the exact heatmap or relaxation binding. Save does not export. To add a figure use append_to with expected_generation from project_open. source-only experiment recognition and explicit out/formats remain separate preparation/delivery workflows. Get exact fields with task_capabilities(section="request", name=ACTION).',
+        'For a new editable XY, DSC or FTIR curve, use sources (original tables), intent (confirmed x/y quantities) and an explicit project_file (new .sciplot). For a regular scalar heatmap or measured stress relaxation, use source with the exact heatmap or relaxation binding. Save does not export. To add a figure use append_to with expected_generation from project_open. Keep the named destination on every retry. Daily create requires project_file, append_to, or a separately authorized out for directory delivery; source, task_dir, rule_id or formats alone never deliver. For a confirmed standard rheology frequency sweep, keep source and project_file and specify rule_id="rheology_frequency_sweep". Get exact fields with task_capabilities(section="request", name=ACTION).',
     ),
     "sciplot_task_resume": (
         "response", {"type": "object", "minProperties": 1},
@@ -107,7 +107,7 @@ def discovery_tool(tool: Tool) -> Tool:
         actions = list(dict.fromkeys(item["properties"]["action"]["const"] for item in variants))
         envelope = {**envelope, "properties": {
             "version": variants[0]["properties"]["version"], "action": {"enum": actions},
-            "source": {"type": "string", "minLength": 1},
+            **{key: {"type": "string", "minLength": 1} for key in ("source", "project_file", "append_to", "out")},
         }}
     if tool.name == "sciplot_paper_start":
         from sciplot_core.task_paper_contract import review_paper_request_schema

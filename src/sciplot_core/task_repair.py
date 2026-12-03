@@ -7,7 +7,7 @@ from jsonschema import Draft202012Validator
 from jsonschema.exceptions import ValidationError
 
 from sciplot_core.foundation.canonical_paths import canonical_path
-from sciplot_core.task_contract import TaskControlError, task_request_schema, task_response_schema
+from sciplot_core.task_contract import STANDARD_ARCHIVE_RULES, TaskControlError, task_request_schema, task_response_schema
 from sciplot_core.task_storage import load_task, task_path, task_summary
 
 
@@ -121,9 +121,10 @@ def request_repair(request: Any, exc: Exception) -> dict[str, Any]:
         return {
             "action": "select_xy_coordinates",
             "reason_code": "project_file_coordinates_required",
-            "message": "Choose the scientific X and Y quantities from the original table, then submit the ordinary XY "
-                       "request below. No experiment or columns were assumed and nothing was saved. "
-                       "In task create, use --x and --y (or --intent).",
+            "message": ("Nothing was saved. Keep this exact source and project_file. If the experiment is a standard "
+                        "rheology frequency sweep or flexural suite, supply its confirmed rule_id in the original request. "
+                        "Otherwise specify the measured X and Y quantities and units from the original table, not guesses."),
+            "standard_archive": {"request": request, "missing": "rule_id", "allowed_rules": list(STANDARD_ARCHIVE_RULES)},
             "issues": [{"path": f"/intent/{axis}/quantity", "constraint": "confirm_source_quantity"} for axis in ("x", "y")],
             "request_template": {"version": 1, "action": "create", "sources": [request["source"]],
                                  "intent": {"x": {}, "y": {}}, "project_file": request["project_file"]},

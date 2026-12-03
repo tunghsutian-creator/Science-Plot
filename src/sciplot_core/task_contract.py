@@ -24,10 +24,13 @@ _REQUIRED = {
 }
 
 
+STANDARD_ARCHIVE_RULES = ("rheology_frequency_sweep", "flexural_curve")
+
+
 def _measured_suite_schema() -> dict[str, Any]:
     location = {"type": "string", "minLength": 1}
     return closed({"version": {"type": "integer", "const": 1}, "action": {"const": "create"},
-                   "rule_id": {"enum": ["rheology_frequency_sweep", "flexural_curve"]}, "source": location, "project_file": location,
+                   "rule_id": {"enum": list(STANDARD_ARCHIVE_RULES)}, "source": location, "project_file": location,
                    "task_dir": location}, ["version", "action", "rule_id", "source", "project_file"])
 
 
@@ -157,7 +160,7 @@ def validate_task_request(value: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise TaskControlError("invalid_task_request", "任务请求必须是 JSON 对象。")
     action = value.get("action")
-    if action == "create" and value.get("rule_id") in ("rheology_frequency_sweep", "flexural_curve") and "project_file" in value and "source" in value:
+    if action == "create" and value.get("rule_id") in STANDARD_ARCHIVE_RULES and "project_file" in value and "source" in value:
         from jsonschema import Draft202012Validator
 
         if not Draft202012Validator(_measured_suite_schema()).is_valid(value) or any(

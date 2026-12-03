@@ -31,7 +31,7 @@ from sciplot_core.task_editing import begin_preview_revision, validate_preview_r
 from sciplot_core.task_repair import normalize_task_location, request_repair, response_repair
 from sciplot_core.task_recovery_policy import recovery_action
 from sciplot_core.task_result_projection import current_task_result
-from sciplot_core.task_output_choice import accept_output_response, creation_output
+from sciplot_core.task_output_choice import accept_output_response, creation_output, require_explicit_resume_destination
 from sciplot_core.task_request_paths import bind_archive_creation_sources, normalize_task_paths
 from sciplot_core.task_storage import (
     load_task, save_task, task_location, task_path, task_summary,
@@ -361,7 +361,8 @@ def _resume(root: Path, state: dict[str, Any], response: dict[str, Any], *, _pub
 @with_table_reads
 @timed_task_call
 @managed_task_call
-def resume_task(task: Path, response: dict[str, Any], *, _public_mutation: bool = False) -> dict[str, Any]:
+def resume_task(task: Path, response: dict[str, Any], *, _public_mutation: bool = False,
+                _explicit_create_scope: bool = False) -> dict[str, Any]:
     if not isinstance(response, dict):
         raise TaskControlError("invalid_task_response", "任务答复必须是 JSON 对象。")
     root = task_path(task)
@@ -377,6 +378,8 @@ def resume_task(task: Path, response: dict[str, Any], *, _public_mutation: bool 
         semantic_continuation = ("intent" in state["request"] and (response == {"retry": True} or "revise_intent" in response))
         if state["status"] in {"complete", "cancelled"} and "revise_operations" not in response and not semantic_continuation:
             return _current_result(state) if state["status"] == "complete" else task_summary(state)
+        if _explicit_create_scope:
+            require_explicit_resume_destination(state, response)
         original_revision = state["state_sha256"]
         try:
             _resume(root, state, response, _public_mutation=_public_mutation)

@@ -8,11 +8,45 @@ from sciplot_core.output_contract import resolve_user_output_layout
 from sciplot_core.foundation.canonical_paths import canonical_path
 from sciplot_core.task_contract import TaskControlError
 from sciplot_core.task_storage import task_location
+from sciplot_core.task_semantic_contract import archive_task_target
 
 
 def creation_output(state: dict[str, Any]) -> str | None:
     value = (state.get("output_selection") or {}).get("out", state["request"].get("out"))
     return str(value) if value is not None else None
+
+
+def require_explicit_creation_destination(
+    request: dict[str, Any], *, chosen_out: str | None = None,
+) -> None:
+    """Daily cannot acquire implicit directory authority from a source or retry."""
+    if request.get("action") != "create":
+        return
+    if any(isinstance(value, str) and value.strip()
+           for value in (archive_task_target(request), chosen_out, request.get("out"))):
+        return
+    failure = TaskControlError(
+        "daily_create_destination_required",
+        "Nothing was created. Keep the named project_file (or append_to). Use out only for a separately requested directory delivery.",
+    )
+    failure.repair = {
+        "action": "choose_creation_destination",
+        "reason_code": failure.reason_code,
+        "message": ("Resume with the same original source and authorized destination. If the scope or scientific "
+                    "coordinates are unresolved, ask; a task_dir, format list, or recognized rule is not delivery authority."),
+        "request_template": request,
+        "destination_fields": ["project_file", "append_to", "out"],
+    }
+    raise failure
+
+
+def require_explicit_resume_destination(state: dict[str, Any], response: dict[str, Any]) -> None:
+    # Keep the existing exact-question authorization; accept_output_response
+    # checks its token and availability before recording a choice.
+    selected = response.get("out") if (
+        state.get("phase") == "output_choice" and set(response) == {"expected_question_id", "out"}
+    ) else None
+    require_explicit_creation_destination(state["request"], chosen_out=creation_output(state) or selected)
 
 
 def require_available_output(state: dict[str, Any]) -> bool:

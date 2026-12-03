@@ -77,7 +77,8 @@ INSTRUCTIONS = (
 
 DAILY_INSTRUCTIONS = (
     "SciPlot plots locally without calling a model. For new source data use "
-    "task_start; retrieve only the needed contract section from task_capabilities. "
+    "task_start with the authorized project_file, append_to or explicitly requested out. Never drop it to retry. "
+    "A source alone never starts a directory delivery. Retrieve only the needed contract section from task_capabilities. "
     "Answer only current scientific questions with task_resume and returned guard IDs. "
     "For an existing figure use project_open first if its authority is unknown. "
     "A sciplot_project_file_summary identifies the saved figure in a .sciplot file. "
@@ -191,7 +192,9 @@ class Adapter:
         # Native workers capture their own protocol output. Incidental prints
         # from domain owners must never corrupt the outer MCP stdio stream.
         with redirect_stdout(sys.stderr):
-            payload = invoke_owner(name, arguments)
+            payload = (invoke_owner(name, arguments, daily=True)
+                       if self.profile == "daily" and name in {"sciplot_task_start", "sciplot_task_resume"}
+                       else invoke_owner(name, arguments))
         links: list[ResourceSnapshot] = []
         warnings: list[str] = []
         figure_previews: tuple[tuple[str, str], ...] = ()
