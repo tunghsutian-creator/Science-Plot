@@ -104,6 +104,9 @@ class PaperPages(QtWidgets.QDialog):
         self.transfer_in = QtWidgets.QPushButton("核对布点、导入、更正、返还或恢复…")
         self.transfer_in.clicked.connect(self._transfer_in)
         copy.addWidget(self.transfer_in)
+        self.physical_window = QtWidgets.QPushButton("对齐物理观察范围…")
+        self.physical_window.clicked.connect(self._physical_window)
+        copy.addWidget(self.physical_window)
         copy.addWidget(self.inspect_panel)
         layout.addLayout(copy)
         self.refresh.clicked.connect(self.reload)
@@ -385,6 +388,19 @@ class PaperPages(QtWidgets.QDialog):
         if self._entry_form(f"核对来源修订 · {page['name']}", [("选择本次更新的面板", choices)]):
             self._apply_bindings(page, [issue for idx, issue in enumerate(issues)
                                         if choices.item(idx).checkState() == QtCore.Qt.CheckState.Checked])
+
+    def _physical_window(self) -> None:
+        from sciplot_core.plot_editor_physical_window import review_physical_window
+
+        if not self.can_review():
+            self.status.setText("请先处理当前图的草稿或待确认的保存。")
+            return
+        try:
+            message = review_physical_window(self, self.path, self.project_id)
+            self.reload()
+            self.status.setText(message)
+        except (OSError, ValueError, RuntimeError, SubprocessError) as exc:
+            self.status.setText(f"未保存：{exc}")
 
     def _transfer_in(self) -> None:
         from sciplot_core.plot_editor_transfer import review_transfer

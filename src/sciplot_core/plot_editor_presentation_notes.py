@@ -83,3 +83,28 @@ def marker_preview_notes(preview: dict[str, Any]) -> str:
             refs = "；".join(identity(pair["left"]) + " ↔ " + identity(pair["right"]) for pair in collisions[:3])
             lines.append(f"{occurrence}：{len(collisions)} 对必须保留的实测标记无法达到间距。{refs}")
     return "\n".join(lines)
+
+
+def physical_window_review_notes(report: dict[str, Any]) -> str:
+    window = report["window"]
+    lines = [f"{window['quantity']} / {window['dimension'].upper()} · "
+             f"输入范围 {window['domain']} {window['unit']} · 刻度 {window['ticks']}",
+             "允许裁剪所列几何；原始数据和坐标单位不变。" if window["out_of_range"] == "crop"
+             else "不允许裁剪已显示的实测几何；原始数据和坐标单位不变。"]
+    for edit in report["edits"]:
+        lines.append(f"{edit['label']} / {edit['scale_id']} · {edit['direction']} · {edit['transform']}")
+        lines.append(f"范围 {edit['old_domain']} → {edit['new_domain']} {edit['unit']}")
+        for axis in edit["axes"]:
+            before = axis["old_ticks"] if axis["old_ticks_mode"] != "automatic" else "自动"
+            lines.append(f"  {axis['view_id']} / {axis['axis_id']} · 刻度 {before} → {axis['new_ticks']}")
+        for source in edit["orig_sources"]:
+            lines.append(f"  {source['layer_id']} · {source['source_id']} · SHA-256 {source['sha256']} · "
+                         f"表 {source['sheet']} 列 {source['column']} 行 {source['row_start']}–{source['row_end']} "
+                         f"· 原单位 {source['raw_unit']}")
+        for layer in edit["crop"]:
+            lines.append(f"  {layer['layer_id']} · 部分裁剪 {layer['partial']}；范围外 {layer['outside']}")
+    for panel in report["impact"]:
+        action = {"rebind": "更新到所审阅的修订", "retain_historical_pin": "保持原有绑定",
+                  "unchanged": "保持不变"}[panel["action"]]
+        lines.append(f"版面 {panel['page_id']} / {panel['panel_id']}：{action}。")
+    return "\n".join(lines)

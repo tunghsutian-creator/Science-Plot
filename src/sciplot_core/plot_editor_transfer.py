@@ -120,7 +120,8 @@ def review_transfer(parent: QtWidgets.QWidget, recipient: Path, project_id: str,
                  2: {"include_whole_originals", "donors", "decisions", "page_rebinds"},
                  3: {"figures", "pages"},
                  4: {"include_whole_originals", "donors", "returns", "page_rebinds", "resolutions"},
-                 5: {"figures", "page_rebinds"}}
+                 5: {"figures", "page_rebinds"},
+                 6: {"figures", "page_rebinds", "window"}}
     required = necessary.get(version, set()) | {"review_dir"}
     optional = {"transfer_key", "version"} | ({"trusted_issue", "superseded_issue"} if version == 3 else set())
     if version not in necessary or not required <= draft.keys() or draft.keys() - required - optional:
@@ -174,6 +175,10 @@ def review_transfer_request(parent: QtWidgets.QWidget, recipient: Path, request:
             from sciplot_core.plot_editor_presentation_notes import marker_preview_notes, marker_review_notes
 
             disclosed = marker_review_notes(unchanged["marker_review"])
+        elif version == 6:
+            from sciplot_core.plot_editor_presentation_notes import physical_window_review_notes
+
+            disclosed = physical_window_review_notes(unchanged["physical_window"])
         elif version == 4:
             from sciplot_core.plot_editor_return_review import branch_return_text
 
@@ -203,6 +208,9 @@ def review_transfer_request(parent: QtWidgets.QWidget, recipient: Path, request:
         if version == 5:
             dialog.setWindowTitle("核对实测标记与所选面板")
             dialog.save.setText("一次保存布点和选中面板")
+        elif version == 6:
+            dialog.setWindowTitle("核对统一物理观察范围与所选面板")
+            dialog.save.setText("一次保存范围和所选版面")
         elif version == 4:
             dialog.setWindowTitle("核对保存到原项目的返还提案")
             dialog.save.setText("一次保存所选返还")
@@ -230,6 +238,8 @@ def review_transfer_request(parent: QtWidgets.QWidget, recipient: Path, request:
                     + json.dumps(command, ensure_ascii=False))
         if version == 5:
             return "已一次保存布点和明确选中的版面绑定，未发布稿件。\n" + json.dumps(command, ensure_ascii=False)
+        if version == 6:
+            return "已一次保存观察范围及明确选中的版面绑定，未发布稿件。\n" + json.dumps(command, ensure_ascii=False)
         if version == 4:
             return "已一次保存选定的返还更改，未改动副本或已交付文件。\n" + json.dumps(command, ensure_ascii=False)
         if version == 2:
