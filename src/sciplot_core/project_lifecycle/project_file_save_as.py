@@ -211,7 +211,7 @@ def _originals_for_members(old: dict[str, Any], members: list[tuple[dict[str, An
 
 
 def _publish_fork(source: ProjectFileSession, path: Path, *, revisions: list[RevisionToken] | None = None,
-                  approve_plan: str | None = None) -> dict[str, Any]:
+                  approve_plan: str | None = None, handoff_id: str | None = None) -> dict[str, Any]:
     old = source.store.snapshot()
     selected_sources, originals = None, None
     if revisions is None:
@@ -249,12 +249,12 @@ def _publish_fork(source: ProjectFileSession, path: Path, *, revisions: list[Rev
             raise EngineError("project_file_save_as_approval_changed",
                               "Review a new disclosure for this exact source generation, selection and destination.")
     return _install_fork(source, path, old, layouts, assets, members,
-                         selected_sources=selected_sources, originals=originals)
+                         selected_sources=selected_sources, originals=originals, handoff_id=handoff_id)
 
 
 def save_project_file_as(source: Path, destination: Path, *, expected_project_id: str,
                          expected_generation: str, selection: dict[str, Any] | None = None,
-                         approve_plan: str | None = None) -> dict[str, Any]:
+                         approve_plan: str | None = None, handoff_id: str | None = None) -> dict[str, Any]:
     """Plan or save admitted figures and sealed originals with distinct ownership."""
     revisions = None
     if selection is not None:
@@ -269,18 +269,18 @@ def save_project_file_as(source: Path, destination: Path, *, expected_project_id
             raise EngineError("project_file_save_as_selection_invalid", "A disclosure approval requires its exact selection.")
     path = _path(destination)
     require_data_destination(path)
-    if path.exists() or path.is_symlink():
+    if path.is_symlink() or (path.exists() and not (handoff_id is not None and approve_plan is None)):
         raise EngineError("project_file_destination_exists", "Save As never replaces an existing destination.")
     if selection is not None and "page" in selection:
-        return _selected_page_copy(source, path, expected_project_id, expected_generation, selection, approve_plan)
+        return _selected_page_copy(source, path, expected_project_id, expected_generation, selection, approve_plan, handoff_id=handoff_id)
     with project_file_read_session(source) as opened:
         if (opened.project_id, opened.opened_generation) != (expected_project_id, expected_generation):
             raise EngineError("project_file_save_as_stale", "Open the original and use its current project ID and generation.")
-        return _publish_fork(opened, path, revisions=revisions, approve_plan=approve_plan)
+        return _publish_fork(opened, path, revisions=revisions, approve_plan=approve_plan, handoff_id=handoff_id)
 
 
 def _selected_page_copy(source: Path, path: Path, project_id: str, generation: str, selection: dict[str, Any],
-                        approve_plan: str | None) -> dict[str, Any]:
+                        approve_plan: str | None, *, handoff_id: str | None = None) -> dict[str, Any]:
     from .project_file_fork_members import capture_page_fork_members
 
     request = {"project_file": str(source), "expected_project_id": project_id,
@@ -301,4 +301,4 @@ def _selected_page_copy(source: Path, path: Path, project_id: str, generation: s
             raise EngineError("project_file_save_as_approval_changed",
                               "Review the complete originals and media for this exact page, source and destination.")
         return _install_fork(session, path, old, {}, {}, members, selected_sources=selected_sources,
-                             originals=originals, selected_page=page, copied_assets=plan["complete_assets"])
+                             originals=originals, selected_page=page, copied_assets=plan["complete_assets"], handoff_id=handoff_id)

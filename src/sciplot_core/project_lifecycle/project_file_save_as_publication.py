@@ -48,7 +48,7 @@ def _install_fork(source: ProjectFileSession, path: Path, old: dict[str, Any],
                   members: list[tuple[dict[str, Any], _Captured]], *,
                   selected_sources: dict[tuple[str, str], set[str]] | None,
                   originals: list[dict[str, Any]] | None = None, selected_page: SelectedPage | None = None,
-                  copied_assets: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+                  copied_assets: list[dict[str, Any]] | None = None, handoff_id: str | None = None) -> dict[str, Any]:
     with TemporaryDirectory(prefix="sciplot-file-save-as-") as staging:
         store = FileProjectStore(Path(staging).resolve())
         fresh = store.snapshot(import_legacy=True)
@@ -126,7 +126,8 @@ def _install_fork(source: ProjectFileSession, path: Path, old: dict[str, Any],
         command = ProjectCommand.create("semantic_record", "project-file-save-as", project_id=fresh["project_id"],
             expected_generation=fresh["generation"], read_set=dict.fromkeys(writes), write_set=sorted(writes),
             request={"adapter": FILE_SAVE_AS_ADAPTER, "prepared_digest": mutation.prepared_digest,
-                     "save_as": {"destination": str(store.root)}})
+                     "save_as": {"destination": str(store.root)},
+                     **({"editable_handoff_id": handoff_id} if handoff_id is not None else {})})
         app = ProjectCommands(store)
         draft = app.stage_prepared(command, mutation)
         bind_staged_source_copies(store, command)
