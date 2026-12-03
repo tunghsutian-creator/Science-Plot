@@ -183,6 +183,35 @@ A visual crop is not redaction, and the Source Data still represents the
 selected plot's bound measurements. Prior approved whole-page artifacts
 cannot be reused as exact panel artifacts.
 
+## Reuse selected previously approved artifacts in a new issue
+
+Use `mode: review` and the same paper workflow. Add a `reuse_issues`
+object that names each origin you actually select. For example, use
+`"submission-a": {"paper_dir": "old-review-a", "review_id": "<approved review ID>", "delivery_dir": "moved-delivery-a"}`.
+The review checkpoint identifies the approval; `delivery_dir` identifies
+where its files are now. It does not replace the directory recorded in the
+earlier receipt. Choose explicit paths rather than asking the app to search.
+
+For each previously issued page or measured panel you want to carry forward,
+copy its exact saved page token into the new item and set
+`reuse_from: {"issue_id":"submission-a","page_id":"main","prior_label":"Main"}`.
+For an already-issued measured panel include its same `panel_id` both in
+the item and in `reuse_from`. Keep the PDF, 300-dpi TIFF and physical Source
+Data trio. An earlier whole-page artifact cannot stand in for a selected
+panel, and newly drawn artwork is not a prior measured trio. Set the new
+item's label independently of `prior_label`; identical labels in two old
+issues do not select the same receipt. Include fresh current or exact saved
+items in the same ordered draft without `reuse_from`.
+
+Check `artifact_origin` and the exact selected previews before approving.
+Missing or modified selected files block adoption; a missing file in another
+old item does not make the selected files invalid or certify the rest of
+the old issue. Once the new review has sealed the preview and selected bytes,
+the prior delivery folders can go offline. Approve the same new receipt
+without finding or reopening them, and inspect that receipt after interruption.
+The former single-issue `reuse_issue` remains supported for its unchanged
+same-root whole-page workflow. Do not combine both forms.
+
 ## Development verification
 
 The registered local-task owner includes the paper modules and public adapter,

@@ -20,7 +20,7 @@ def register_paper_commands(task_actions: Any) -> None:
         elif name == "start":
             selection = action.add_mutually_exclusive_group(required=True)
             selection.add_argument("--request", type=Path,
-                                   help="Exact ordered review JSON. For a placed panel use kind=panel, expected_page and its saved panel_id. To retain unchanged approved page artifacts, give reuse_issue and explicit per-page reuse_from.")
+                                   help="Exact ordered review JSON. For a placed panel use kind=panel, expected_page and its saved panel_id. To retain unchanged released page or measured panel artifacts from named or moved issues, give reuse_issues and explicit per-item reuse_from.")
             selection.add_argument("--group", type=Path, help="Freeze the current ordered group figures locally.")
             action.add_argument("--paper-dir", type=Path, required=True)
             action.add_argument("--out", type=Path, help="New output directory; required with --group.")

@@ -44,22 +44,32 @@ def review_paper_request_schema() -> dict[str, Any]:
     figure = object_schema({**common,**history, "kind": {"const": "figure"}, "plot_id": IDENTIFIER,
         "expected_revision": project_file_revision_schema(), "formats": formats},
         [*common, "kind", "plot_id", "expected_revision", "formats"])
-    reuse_from = object_schema({"page_id":IDENTIFIER,"prior_label":common["label"]},["page_id","prior_label"])
-    reuse_issue = object_schema({"paper_dir":text,"review_id":page_token["properties"]["member_sha256"]},
-                                ["paper_dir","review_id"])
+    prior_item = {"page_id": IDENTIFIER, "prior_label": common["label"]}
+    named_item = {"issue_id": common["label"], **prior_item}
+    reuse_from = {"oneOf": [object_schema(prior_item, list(prior_item)),
+                            object_schema(named_item, list(named_item))]}
+    issue = {"paper_dir": text, "review_id": page_token["properties"]["member_sha256"]}
+    reuse_issue = object_schema(issue, list(issue))
+    relocated_issue = {**issue, "delivery_dir": text}
+    reuse_issues = {"type": "object", "propertyNames": common["label"], "minProperties": 1, "maxProperties": 32,
+                    "additionalProperties": object_schema(relocated_issue, list(relocated_issue))}
     page = object_schema({**common,**history, "kind": {"const": "page"}, "expected_page": page_token,
                           "formats": formats,"reuse_from":reuse_from},
         [*common, "kind", "expected_page", "formats"])
+    placed_item = {**named_item, "panel_id": IDENTIFIER}
     panel = object_schema({**common, **history, "kind": {"const": "panel"}, "expected_page": page_token,
-                           "panel_id": IDENTIFIER, "formats": formats},
+                           "panel_id": IDENTIFIER, "formats": formats,
+                           "reuse_from": object_schema(placed_item, list(placed_item))},
                           [*common, "kind", "expected_page", "panel_id", "formats"])
-    return object_schema({
+    request = object_schema({
         "version": {"type": "integer", "const": 1}, "mode": {"const": "review"},
         "title": {"type": "string", "minLength": 1, "maxLength": 200},
-        "project_file": text, "expected_project_id": IDENTIFIER, "out": text,"reuse_issue":reuse_issue,
+        "project_file": text, "expected_project_id": IDENTIFIER, "out": text,
+        "reuse_issue": reuse_issue, "reuse_issues": reuse_issues,
         "recovery_key":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"},
         "items": {"type": "array", "minItems": 1, "maxItems": 32, "items": {"oneOf": [page, figure, panel]}},
     }, ["version", "mode", "title", "project_file", "expected_project_id", "out", "items"])
+    return {**request, "not": {"required": ["reuse_issue", "reuse_issues"]}}
 
 
 def archive_paper_request_schema() -> dict[str, Any]:
@@ -80,23 +90,45 @@ def _legacy_archive_paper_schema() -> dict[str, Any]:
     }, ["version", "title", "project_file", "expected_project_id", "out", "items"])
 
 
+def _normalize_prior_issue_scope(request: dict[str, Any], base: Path) -> None:
+    adoptions = [item for item in request["items"] if "reuse_from" in item]
+    named = request.get("reuse_issues")
+    legacy = request.get("reuse_issue")
+    if bool(adoptions) != bool(named or legacy):
+        raise TaskControlError("paper_prior_issue_scope", "Select the exact prior issue together with its explicit carried-forward items.")
+    if not adoptions:
+        return
+    if named is None:
+        if any("issue_id" in item["reuse_from"] for item in adoptions):
+            raise TaskControlError("paper_prior_issue_scope", "Use reuse_issues for selected named issue IDs.")
+        locations = [legacy]
+    else:
+        requested = {item["reuse_from"].get("issue_id") for item in adoptions}
+        if requested != set(named):
+            raise TaskControlError("paper_prior_issue_scope", "Declare exactly the prior issue IDs selected by the ordered items.")
+        request["reuse_issues"] = {key: named[key] for key in sorted(named)}
+        locations = list(request["reuse_issues"].values())
+    for item in adoptions:
+        chosen = item["reuse_from"]
+        if (chosen["page_id"] != item["expected_page"]["page_id"]
+                or chosen.get("panel_id") != item.get("panel_id")
+                or set(item["formats"]) != set(PAPER_PAGE_TRIO)):
+            raise TaskControlError("paper_prior_issue_scope",
+                                   "Carry forward the same exact page or panel ID with its PDF, TIFF, and Source Data trio.")
+    for location in locations:
+        for key in ("paper_dir", "delivery_dir"):
+            if key in location:
+                path = Path(location[key]).expanduser()
+                location[key] = str(canonical_path(path if path.is_absolute() else base / path))
+
+
 def normalize_archive_paper_request(value: object, *, base_dir: Path | None = None) -> dict[str, Any]:
     request = _validated_request(value, archive_paper_request_schema())
     base = base_dir or Path.cwd()
     for key in ("project_file", "out"):
         path = Path(request[key]).expanduser()
         request[key] = str(canonical_path(path if path.is_absolute() else base / path))
-    adoptions = [item for item in request["items"] if "reuse_from" in item]
-    if bool(adoptions)!=("reuse_issue" in request):
-        raise TaskControlError("paper_prior_issue_scope", "Select the exact prior issue together with its explicit carried-forward pages.")
-    if adoptions:
-        origin = request["reuse_issue"]
-        path = Path(origin["paper_dir"]).expanduser()
-        origin["paper_dir"] = str(canonical_path(path if path.is_absolute() else base / path))
-        for item in adoptions:
-            if (item["reuse_from"]["page_id"]!=item["expected_page"]["page_id"]
-                    or set(item["formats"])!=set(PAPER_PAGE_TRIO)):
-                raise TaskControlError("paper_prior_issue_scope", "Carry forward the same exact page ID and its complete PDF, TIFF, and Source Data.")
+    _normalize_prior_issue_scope(request, base)
     if not is_standalone_project(Path(request["project_file"])):
         raise TaskControlError("invalid_paper_request", "Select a standalone .sciplot for archive paper delivery.")
     labels = [item["label"].casefold() for item in request["items"]]

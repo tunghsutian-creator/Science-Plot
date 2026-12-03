@@ -236,3 +236,58 @@ def test_managed_path_alias_cannot_duplicate_saved_figure(group, tmp_path, monke
         selection.start_group_paper(root, out=out, paper_dir=paper)
     assert broken.value.reason_code == "managed_delivery_duplicate_plot"
     assert not saved and not paper.exists() and not out.exists()
+
+
+def test_review_wire_selects_explicit_origins_and_exact_placed_occurrences(tmp_path):
+    from copy import deepcopy
+    from sciplot_core.mcp_server.schemas import discovery_tool, tool_definitions
+    from sciplot_core.task_paper_contract import normalize_archive_paper_request
+
+    page = {"project_id": "one", "page_id": "main", "generation": "saved", "revision": 0,
+            "member_sha256": "a" * 64}
+    formats = ["pdf", "tiff_300", "source_data"]
+    chooser = {"prior_label": "Same_Old_Name", "page_id": "main"}
+    req = {"version": 1, "mode": "review", "title": "Revised issue", "project_file": "study.sciplot",
+           "expected_project_id": "one", "out": "new-delivery",
+           "reuse_issues": {"z": {"paper_dir": "review-z", "review_id": "b" * 64, "delivery_dir": "moved/z"},
+                            "a": {"paper_dir": "review-a", "review_id": "c" * 64, "delivery_dir": "moved/a"}},
+           "items": [{"kind": "panel", "panel_id": "data", "policy": "exact", "expected_page": page,
+                      "label": "Placed", "formats": formats,
+                      "reuse_from": {**chooser, "issue_id": "z", "panel_id": "data"}},
+                     {"kind": "page", "policy": "current", "expected_page": page,
+                      "label": "Complete", "formats": formats, "reuse_from": {**chooser, "issue_id": "a"}}]}
+    result = normalize_archive_paper_request(req, base_dir=tmp_path)
+    assert result["items"] == req["items"]
+    assert list(result["reuse_issues"]) == ["a", "z"]
+    assert result["reuse_issues"]["a"]["delivery_dir"] == str(tmp_path / "moved/a")
+    assert result["reuse_issues"]["z"]["paper_dir"] == str(tmp_path / "review-z")
+    [entry] = [discovery_tool(tool) for tool in tool_definitions("daily") if tool.name == "sciplot_paper_start"]
+    wire = entry.input_schema["properties"]["request"]
+    assert set(wire["properties"]) >= {"reuse_issue", "reuse_issues"}
+    assert set(wire["properties"]["reuse_issues"]["additionalProperties"]["required"]) == {
+        "paper_dir", "review_id", "delivery_dir"}
+
+    mixed = {**req, "reuse_issue": {"paper_dir": "original", "review_id": "d" * 64}}
+    with pytest.raises(TaskControlError) as mode:
+        normalize_archive_paper_request(mixed, base_dir=tmp_path)
+    assert mode.value.reason_code == "invalid_paper_request"
+
+    legacy = mixed.copy()
+    legacy.pop("reuse_issues")
+    legacy["items"] = [{**req["items"][1], "reuse_from": chooser}]
+    legacy = normalize_archive_paper_request(legacy, base_dir=tmp_path)
+    assert legacy["reuse_issue"]["paper_dir"] == str(tmp_path / "original")
+    assert "reuse_issues" not in legacy
+
+    for field, value in (("issue_id", "unknown"), ("panel_id", "neighbour"), ("page_id", "elsewhere")):
+        wrong = deepcopy(req)
+        wrong["items"][0]["reuse_from"][field] = value
+        with pytest.raises(TaskControlError) as refusal:
+            normalize_archive_paper_request(wrong, base_dir=tmp_path)
+        assert refusal.value.reason_code == "paper_prior_issue_scope"
+
+    wrong = deepcopy(req)
+    wrong["items"][0]["formats"] = ["pdf", "tiff_300"]
+    with pytest.raises(TaskControlError) as trio:
+        normalize_archive_paper_request(wrong, base_dir=tmp_path)
+    assert trio.value.reason_code == "paper_prior_issue_scope"
