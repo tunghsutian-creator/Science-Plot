@@ -23,7 +23,7 @@ from .attachment_index import INDEX, OWNER, encode, owner_marker, read_index, re
 from .contracts import RevisionToken
 from .errors import EngineError
 from .project_file import ProjectFileSaveUnconfirmed
-from .project_file_fork_members import prepare_donor_fork_members
+from .project_file_fork_members import _read_original, prepare_donor_fork_members
 from .project_file_save_as_publication import _selected_page_member
 from .project_file_summary import project_file_read_session, observe_project_file_revision, saved_project_file_figure
 from .project_file_transfer_contract import archive_path, parse_request, request_digest
@@ -94,6 +94,30 @@ def _stage_native(donors, stage):
     return previews
 
 
+def admissible_originals(session, snapshot, candidates):
+    """Reuse an exact qualified resident original; don't reserve/readmit its host locator."""
+    admitted, scanned = [], {}
+    for value in candidates:
+        key = value.source_id,value.version
+        previous = scanned.get(key)
+        if previous is not None:
+            if previous != value:
+                raise _blocked("source_conflict", "Two qualified originals disagree for the same sealed version.")
+            continue
+        scanned[key] = value
+        known = snapshot["sources"].get(value.source_id)
+        if known is None:
+            admitted.append(value)
+            continue
+        candidate = known.get(value.version)
+        if (not candidate or candidate["locator"] != value.locator or candidate["mode"] != value.mode
+                or candidate.get("produced_resource") is not None
+                or not set(value.aliases).issubset(candidate.get("aliases", ()))
+                or _read_original(session,value.source_id,value.version) != value.data):
+            raise _blocked("source_conflict", "An existing original does not match the exact donor custody. No source was replaced.")
+    return admitted
+
+
 def _prepare(session, snapshot, request, donors, stage):
     index = read_index(session.store, snapshot)
     unchanged_figures = [entry["plot_id"] for entry in index["attachments"].values()]
@@ -134,8 +158,7 @@ def _prepare(session, snapshot, request, donors, stage):
                 if not past:
                     writes[path] = asset
     writes[INDEX] = encode(index)
-    if len({(v.source_id, v.version) for v in sources}) != len(sources):
-        raise _blocked("collision", "Two admitted originals would share one source identity and version.")
+    sources = admissible_originals(session, snapshot, sources)
     result = {"transfer_key": request["transfer_key"], "recipient_project_id": session.project_id,
               "figures": figures, "pages": pages, "originals": originals,
               "unchanged_pages": sorted(page_members(snapshot["files"])),
@@ -208,7 +231,8 @@ def _approve(session, stage, record, donors):
     app = ProjectCommands(session.store)
     try:
         draft = app.stage_prepared(command, mutation)
-        bind_staged_source_copies(session.store, command)
+        if sources:
+            bind_staged_source_copies(session.store, command)
         adopted = app.decide(command, decision_id=draft["decision_id"], accept=True)
         if adopted["phase"] != "complete":
             raise _blocked("unconfirmed", "The prepared recipient generation did not complete.")

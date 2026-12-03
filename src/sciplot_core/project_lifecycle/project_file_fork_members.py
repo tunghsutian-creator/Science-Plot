@@ -125,7 +125,8 @@ def _read_original(session: ProjectFileSession, identity: str, version: str) -> 
 
 
 def _copy_sources(session: ProjectFileSession, snapshot: dict[str, Any], project_id: str,
-                  *, selected: dict[tuple[str, str], set[str]] | None = None, donor_id: str | None = None
+                  *, selected: dict[tuple[str, str], set[str]] | None = None, donor_id: str | None = None,
+                  recipient_sources: dict | None = None
                   ) -> tuple[tuple[PreparedSource, ...], dict[tuple[str, str, str, str], PreparedSource]]:
     sources: list[PreparedSource] = []
     use: dict[tuple[str, str, str, str], PreparedSource] = {}
@@ -143,7 +144,12 @@ def _copy_sources(session: ProjectFileSession, snapshot: dict[str, Any], project
             sealed = _read_original(session, identity, version)
             registered_aliases = aliases if donor_id is None else tuple(sorted(
                 digest([project_id, "received-alias", donor_id, identity, locator, version, alias])[:32] for alias in aliases))
-            source = PreparedSource(source_id, locator, version, sealed, registered_aliases, entry["mode"])
+            target = source_id
+            if donor_id is not None and recipient_sources is not None:
+                prior = recipient_sources.get(source_id, {})
+                if prior and version not in prior:
+                    target = digest([source_id, "received-version", locator, version])[:32]
+            source = PreparedSource(target, locator, version, sealed, registered_aliases, entry["mode"])
             sources.append(source)
             for alias in aliases:
                 key = (locator, version, alias, identity)
@@ -159,7 +165,7 @@ def prepare_donor_fork_members(store: FileProjectStore, snapshot: dict[str, Any]
     """Lower one exact donor closure; the recipient transaction owns adoption."""
     origin = donor.session.project_id
     sources, by_alias = _copy_sources(donor.session, donor.snapshot, snapshot["project_id"],
-                                      selected=donor.selected_sources, donor_id=origin)
+                                      selected=donor.selected_sources, donor_id=origin, recipient_sources=snapshot["sources"])
     members = []
     for entry, captured in donor.members:
         admitted, bindings = member_sources(captured, by_alias, entry=entry)
