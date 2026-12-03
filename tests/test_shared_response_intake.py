@@ -65,24 +65,40 @@ def test_shared_response_intake_one_offline_archive_and_exact_selected_rows(tmp_
     labels, values = _original(raw, count, gap=gap)
     original_sha = file_sha256(raw)
     path = tmp_path / "current.sciplot"
-    options = ["--source-block", "source:0/table:0/block:0"] if extension == "xlsx" else []
-    created = run("task", "create", raw, "--rule", "ordinary_xy", "--x", "temperature", "--x-unit", "°C",
-                  "--y", "crystallinity", "--y-unit", "%", *options, "--project-file", path,
-                  "--task-dir", tmp_path / "intake")["result"]
-    assert created["status"] == "saved" and file_sha256(raw) == original_sha
+    intent = {"rule_id": "ordinary_xy", "x": {"quantity": "temperature", "unit": "°C"},
+              "y": {"quantity": "crystallinity", "unit": "%"}}
+    if extension == "xlsx":
+        intent["selection"] = {"worksheets": [{"source_id": "source:0", "sheet": "Measured"}]}
+    group, request, approval = (tmp_path / name for name in ("intake", "request.json", "approve.json"))
+    request.write_text(json.dumps({"version": 1, "title": "Measured source review",
+        "archive_review": {"project_file": str(path), "pages": [{"id": "main", "name": "Main", "rows": 1,
+            "columns": 1, "width_mm": 240, "height_mm": 115, "panels": [{"item_id": "curve", "row": 0, "column": 0}]}]},
+        "items": [{"id": "curve", "label": "Measured", "request": {
+            "version": 1, "action": "create", "sources": [str(raw)], "intent": intent}}]}))
+    preview = run("task", "group", "start", "--request", request, "--group-dir", group)
+    assert preview["status"] == "needs_review" and not path.exists()
+    inspected = run("task", "group", "inspect", group)
+    assert inspected["review_id"] == preview["review_id"] and file_sha256(raw) == original_sha
+    approval.write_text(json.dumps({"review_id": preview["review_id"], "action": "approve"}))
+    saved = run("task", "group", "resume", group, "--review", approval)
+    [created] = saved["result"]["figures"]
+    project_id = saved["result"]["project_id"]
+    assert saved["status"] == "complete" and file_sha256(raw) == original_sha
     with project_file_figure(path, created["plot_id"], logical=True) as (_, _, envelope):
         document = envelope["document"] if "document" in envelope else envelope
         science = document["scientific"]
         assert len(science["data_sources"]) == 1
         assert {mapping["sample"] for mapping in science["mappings"].values()} == set(labels)
         assert "Run" not in {mapping["sample"] for mapping in science["mappings"].values()}
-    moved = path.rename(tmp_path / "moved.sciplot")
+    frozen = file_sha256(path)
     raw.unlink()
-    frozen = file_sha256(moved)
+    replay = run("task", "group", "resume", group, "--review", approval)
+    assert replay["result"] == saved["result"] and file_sha256(path) == frozen
+    moved = path.rename(tmp_path / "moved.sciplot")
     token = tmp_path / "expected.json"
     token.write_text(json.dumps(created["revision_token"]))
     export = run("plot", "export", moved, "--direct", "--plot-id", created["plot_id"], "--project-id",
-                 created["project_id"], "--revision", created["revision"], "--revision-token", token,
+                 project_id, "--revision", created["revision"], "--revision-token", token,
                  "--source-data", "--output-dir", tmp_path / "only selected")
     files = {record["format"]: Path(record["path"]) for record in export["exports"]}
     with open(files["source_data"], newline="") as stream:

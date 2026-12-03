@@ -68,7 +68,7 @@ def _stage_bytes(stage, data):
 
 
 def _native_previews(session, items, stage):
-    from sciplot_core.task_paper_archive import _stage_fresh_portfolio
+    from sciplot_core.task_paper_archive_evidence import stage_figure, stage_fresh_portfolio
 
     if not items:
         return []
@@ -77,7 +77,7 @@ def _native_previews(session, items, stage):
     with TemporaryDirectory(prefix="sciplot-transfer-preview-") as native:
         folder = Path(native).resolve()
         previews = []
-        for item in _stage_fresh_portfolio(folder, selected, folder / "reviewed", session):
+        for item in stage_fresh_portfolio(folder, selected, folder / "reviewed", session, stage_figure=stage_figure):
             artifact, = item["exports"]
             data = read_review_file(folder / artifact["relative_path"], expected=artifact["sha256"], contents=True)
             previews.append({"label": item["label"], "kind":item["kind"], "file": _stage_bytes(stage, data),
