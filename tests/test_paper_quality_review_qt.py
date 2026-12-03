@@ -4,7 +4,7 @@ import json
 
 from PyQt6 import QtWidgets
 
-from sciplot_core.plot_editor_paper_portfolio import PortfolioQualityRepair
+from sciplot_core.plot_editor_paper_portfolio import PortfolioQualityRepair, _quality_details
 
 
 def test_native_blocker_shows_exact_layout_and_density_without_approval(tmp_path):
@@ -35,6 +35,14 @@ def test_native_blocker_shows_exact_layout_and_density_without_approval(tmp_path
         key: ticket[key] for key in ("paper_dir", "quality_id")}}
     assert {button.text() for button in native.findChildren(QtWidgets.QPushButton)} == {"Close", "复制修复后重审的凭证"}
     native.close()
+
+
+def test_native_reports_solver_space_without_inventing_measured_bounds():
+    text = _quality_details({"label": "SI", "name": "Supplement", "panel_id": "curve",
+        "reason_code": "figure_layout_legend_no_space", "frame_mm": [105.8, 37.7],
+        "native_issues": [{"guide_id": "guide:legend", "path": "/guides", "constraint": "legend_space"}]})
+    assert "guide:legend" in text and "画框空间不足" in text and "[105.8, 37.7] mm" in text
+    assert "未绘制字形" in text and "实测边界" not in text
 
 
 def test_existing_daily_paper_tool_advertises_exact_quality_repair_without_new_tool():

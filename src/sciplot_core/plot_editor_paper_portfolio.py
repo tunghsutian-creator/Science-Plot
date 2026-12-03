@@ -154,9 +154,15 @@ def _quality_details(issue: dict[str, Any]) -> str:
                       "文件的 DPI 标签和导出 TIFF 的 DPI 都不能提高实际图像分辨率。"))
     elif native := issue.get("native_issues"):
         for finding in native:
+            identity = finding.get("semantic_id") or finding.get("guide_id") or finding.get("code", code)
             actual, allowed = finding.get("bounds_mm"), finding.get("allowed_bounds_mm")
-            lines.append(f"{finding.get('semantic_id') or finding['code']} · {finding.get('role', '')} · "
-                         f"实测边界 {actual} mm；允许边界 {allowed} mm。")
+            if actual is not None and allowed is not None:
+                lines.append(f"{identity} · {finding.get('role', '')} · "
+                             f"实测边界 {actual} mm；允许边界 {allowed} mm。")
+            else:
+                lines.append(f"{identity} · 画框空间不足（{finding.get('constraint', code)}）。未绘制字形。")
+        if frame := issue.get("frame_mm"):
+            lines.append(f"所选面板的实际画框：{frame} mm。")
         lines.append("只修改列出的原图/面板。图例边界不合格时，可调整图例位置、列数或画框布局；不要删去系列。")
     lines.append("修改必须另行核对并保存。本窗口不改图、不改版面，也不发布。")
     return "\n".join(lines)
