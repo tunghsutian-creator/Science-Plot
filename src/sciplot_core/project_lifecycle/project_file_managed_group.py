@@ -160,6 +160,21 @@ def _prepare_group(
     return PreparedMutation.from_values(writes, {"figures": figures}, prepared_sources=sources)
 
 
+def prepare_comparison_members(store, snapshot, key, factories, labels, *, capabilities, review_member):
+    """Use one paired native producer for established protocol and checkpoint comparisons."""
+    existing = {entry["figure_id"] for entry in read_index(store, snapshot)["attachments"].values()}
+    if existing & factories.keys():
+        raise EngineError("project_file_protocol_comparison_exists", "Choose unused measured comparison figure IDs.")
+    exact = {identifier: factory("plot:" + digest([snapshot["project_id"], _member_key(key, identifier)])[:24])
+             for identifier, factory in factories.items()}
+    declarations = [source for document in exact.values() for source in document["scientific"]["data_sources"]]
+    pins = frozenset((source["path"], source["sha256"]) for source in declarations)
+    attached = prepared_sources(store, declarations, force=pins, snapshot=snapshot)
+    return _prepare_group(store, snapshot, key, tuple(factories), {}, attached,
+                          capabilities=capabilities, catalog_names=labels, review_member=review_member,
+                          measured_members={name: (lambda _identity, doc=doc: doc) for name, doc in exact.items()})
+
+
 def project_file_create_managed_group(
     path: Path, *, idempotency_key: str, request_identity: dict[str, Any], figure_ids: tuple[str, ...],
     prepare: Callable[[], tuple[dict[str, dict[str, Any]], tuple[PreparedSource, ...]] | dict[str, dict[str, Any]]],

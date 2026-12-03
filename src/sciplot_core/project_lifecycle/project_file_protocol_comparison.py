@@ -10,25 +10,15 @@ from sciplot_core.plot_document.bound_heatmap import BOUND_HEATMAP_RULE
 from sciplot_core.project_store.io import STORE
 from sciplot_core.project_commands import PreparedMutation
 
-from .attachment_index import INDEX, read_index
-from .attachment_sources import prepared_sources, union_comparison_sources
+from .attachment_index import INDEX
+from .attachment_sources import union_comparison_sources
 from .contracts import RevisionToken
-from .context import digest
 from .errors import EngineError
 from .project_file import ProjectFileSession
-from .project_file_managed_group import _member_key, _prepare_group
+from .project_file_managed_group import prepare_comparison_members
 from .project_file_measured_comparison import compare_measured
 from .project_file_reference_protocol import resolve_reference_protocol
 from .project_file_summary import project_file_read_session
-
-
-def _comparison_sources(store, factories, snapshot):
-    # Inspect only the declaration of the exact verified detached figures. The
-    # native compiler later uses the same immutable paired model, no pairing rerun.
-    declarations = [source for document in factories.values()
-                    for source in document["scientific"]["data_sources"]]
-    pins = frozenset((source["path"], source["sha256"]) for source in declarations)
-    return prepared_sources(store, declarations, force=pins, snapshot=snapshot)
 
 
 def _copy_ir(origin, destination, relative):
@@ -63,9 +53,9 @@ def _token(figure):
     return RevisionToken.from_payload({"authority":"managed",**{k:v for k,v in figure.items() if k!="figure_id"}})
 
 
-def comparison_outcome(item, policy, before, after, session, *, prepared_scalar_irs=None):
+def _outcome(item, policy, before, after, session):
     options = {key: policy[key] for key in ("specimens","condition","comparison","acquisition") if key in policy}
-    evidence = compare_measured(session,before,after,prepared_scalar_irs=prepared_scalar_irs,**options)
+    evidence = compare_measured(session,before,after,**options)
     if (evidence["kind"] is None and policy.get("comparison") == "match"
             and ("acquisition" not in policy and evidence["reason"] == "unsupported_or_different_measurement_family")):
         # The other reviewed families independently repeat the same scientific
@@ -77,19 +67,6 @@ def comparison_outcome(item, policy, before, after, session, *, prepared_scalar_
                           f"'{item}' is not an exact measured comparison. Confirm equivalent observations or explicitly keep it separate.",
                           item_id=item, comparison_reason=evidence["reason"], cases=evidence.get("ambiguous_keys",())[:10])
     return evidence
-
-
-def prepare_comparison_members(store, snapshot, key, factories, labels, *, capabilities, review_member):
-    """Use one paired native producer for established protocol and checkpoint comparisons."""
-    existing = {entry["figure_id"] for entry in read_index(store, snapshot)["attachments"].values()}
-    if existing & factories.keys():
-        raise EngineError("project_file_protocol_comparison_exists", "Choose unused measured comparison figure IDs.")
-    exact = {identifier: factory("plot:" + digest([snapshot["project_id"], _member_key(key, identifier)])[:24])
-             for identifier, factory in factories.items()}
-    attached = _comparison_sources(store, exact, snapshot)
-    return _prepare_group(store, snapshot, key, tuple(factories), {}, attached,
-                          capabilities=capabilities, catalog_names=labels, review_member=review_member,
-                          measured_members={name: (lambda _identity, doc=doc: doc) for name, doc in exact.items()})
 
 
 def prepare_protocol_comparison(target: Path, prepared_store, baseline, key, original, protocol, *, capabilities):
@@ -113,7 +90,7 @@ def prepare_protocol_comparison(target: Path, prepared_store, baseline, key, ori
             item = figure["figure_id"]
             before = reference.witnesses[item]
             after = reader.selected_figure(_token(figure),"current")
-            evidence = comparison_outcome(item,protocol["items"][item],before,after,observed_session)
+            evidence = _outcome(item,protocol["items"][item],before,after,observed_session)
             summary = {"item_id":item,**{name:evidence[name] for name in (
                 "kind","status","condition","axes","counts","reference_revision","observed_revision","reason",
                 "acquisition_independence")

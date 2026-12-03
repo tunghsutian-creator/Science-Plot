@@ -24,10 +24,10 @@ from sciplot_core.project_store.errors import ProjectConflict, ProjectStoreError
 from .archive_assets import asset_issues, prepare_assets, stored_asset_names
 from .archive_render import render_archive_page as _export
 from .archive_selection import CURRENT, EXACT_SAVED, PageFigureReader, SelectedPage, SelectedPanel, stale_figure_issue
-from .document import archive_figure_binding, new_document, validate_and_resolve
+from .document import archive_figure_binding, validate_and_resolve
 from .errors import AssemblyError
-from .archive_pages import decode_page, encode_page, page_member, page_members
-from .operations import apply_batch, update_grid
+from .archive_pages import PANEL_DEFAULTS, decode_page, encode_page, new_archive_layout, page_member, page_members
+from .operations import apply_batch
 
 
 def _selections(session: ProjectFileSession, panels: list[dict[str, Any]], *,
@@ -134,16 +134,6 @@ def _summary(session: ProjectFileSession, document: dict[str, Any], solved: dict
             "source_issues": mismatches}
 
 
-_PANEL_DEFAULTS = {"row_span": 1, "column_span": 1, "label": None, "crop": None}
-
-
-def _new_layout(grid: dict[str, Any], *, current: dict[str, Any] | None = None) -> dict[str, Any]:
-    document = new_document(**{key: grid[key] for key in ("rows", "columns", "width_mm", "height_mm")})
-    document["layout"].update({key: grid[key] for key in ("gap_x_mm", "gap_y_mm") if key in grid})
-    update_grid(document["layout"], grid, previous=current)
-    return document
-
-
 def _apply_layout(session: ProjectFileSession, before: dict[str, Any] | None, name: str,
                   operations: list[dict[str, Any]], entries: list[dict[str, Any]],
                   selected: dict[str, tuple[AttachedProjectRepository, dict[str, Any]]]) -> tuple[str, dict[str, Any]]:
@@ -154,7 +144,7 @@ def _apply_layout(session: ProjectFileSession, before: dict[str, Any] | None, na
         name = create["name"].strip()
         if not name:
             raise AssemblyError("assembly_request_invalid", "A page needs a visible name.")
-        document = _new_layout({key: value for key, value in create.items() if key not in {"op", "name"}})
+        document = new_archive_layout({key: value for key, value in create.items() if key not in {"op", "name"}})
         operations = operations[1:]
     else:
         document = deepcopy(before)
@@ -192,7 +182,7 @@ def _apply_layout(session: ProjectFileSession, before: dict[str, Any] | None, na
         if op == "rebind_figure":
             apply_batch(document, [{"op": "replace_panel", "id": operation["id"], "source": source}])
         else:
-            apply_batch(document, [{"op": "add_panel", "panel": {**_PANEL_DEFAULTS, **fields, "source": source}}])
+            apply_batch(document, [{"op": "add_panel", "panel": {**PANEL_DEFAULTS, **fields, "source": source}}])
     return name, document
 
 
@@ -412,9 +402,9 @@ def prepare_archive_page(session: ProjectFileSession, request: dict[str, Any], f
             raise AssemblyError("assembly_fork_review_required", "Review the exact duplicate page, then approve it to save.")
         name, document, forked_from = _fork_saved_page(session, page_id, request["operations"][0], files, members)
     elif full:
-        document = _new_layout(request["grid"], current=before["layout"] if before is not None else None)
+        document = new_archive_layout(request["grid"], current=before["layout"] if before is not None else None)
         document["revision"] = 0 if revision is None else revision + 1
-        document["panels"] = [{**_PANEL_DEFAULTS, **panel} for panel in request["panels"]]
+        document["panels"] = [{**PANEL_DEFAULTS, **panel} for panel in request["panels"]]
     else:
         if page_id == "default" and before is None:
             raise AssemblyError("assembly_request_invalid", "Use a distinct page ID or archive-save for the default page.")

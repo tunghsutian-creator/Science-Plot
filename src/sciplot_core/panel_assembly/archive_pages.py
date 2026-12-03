@@ -6,7 +6,8 @@ from typing import Any
 
 from sciplot_core.project_lifecycle.attachment_index import encode
 
-from .document import validate_and_resolve
+from .document import new_document, validate_and_resolve
+from .operations import update_grid
 from .errors import AssemblyError
 from .schema import ARCHIVE_LAYOUT_MEMBER, ARCHIVE_PAGE_PREFIX, PAGE_ID, PAGE_NAME
 
@@ -46,3 +47,13 @@ def decode_page(raw: bytes, page_id: str) -> tuple[str, dict[str, Any], dict[str
 
 def encode_page(page_id: str, name: str, document: dict[str, Any]) -> bytes:
     return encode(document if page_id == "default" else {"name": name, "document": document})
+
+
+PANEL_DEFAULTS = {"row_span": 1, "column_span": 1, "label": None, "crop": None}
+
+
+def new_archive_layout(grid: dict[str, Any], *, current: dict[str, Any] | None = None) -> dict[str, Any]:
+    document = new_document(**{key: grid[key] for key in ("rows", "columns", "width_mm", "height_mm")})
+    document["layout"].update({key: grid[key] for key in ("gap_x_mm", "gap_y_mm") if key in grid})
+    update_grid(document["layout"], grid, previous=current)
+    return document

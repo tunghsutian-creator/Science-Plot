@@ -142,7 +142,7 @@ def advertised_spine(tool):
     metadata: dict[str, Any] = {"input_schema": compact_schema(schema)}
     guides = {
         "compose": "Review saved pages before approval. Schema: compose_capabilities; retained pins: exact_saved_bindings.",
-        "group_start": "Review 1–32 stable-ID items in one save. Repeat runs need separate acquisitions. Page panels are {item_id,row,column}. Read items.evidence; use group_inspect for held reviews. Exact schema: tool.group_start.request.archive_review.",
+        "group_start": "Review 1–32 new stable-ID experimental items; never correct an existing figure or rebind its page. To correct a retained original AND compare new acquisitions in one review, use project_file_replace_series_source (experiment checkpoint). Read items.evidence and group_inspect. Schema: tool.group_start.request.archive_review.",
         "group_resume": "Use returned answers or native review_id, never both. revise_layout requires expected_layout_id.",
         "project_file_transfer_review": "Review before any recipient save. Request versions 1 copy, 2 reconcile, 3 restore, 4 branch return, 5 marker density, 6 physical axis window. Use named exact version schema and selected page pins.",
         "plot_intent": "Plan from edit_targets with project ID and revision token; leave out generation and review fields. Apply only the returned request unchanged. Lost save: plot_resume. Held review after another edit: mode=recover, review_id from native review; review new proof before applying. annotation.peak uses a measured observation ID.",

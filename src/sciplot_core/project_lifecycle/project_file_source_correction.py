@@ -349,7 +349,7 @@ def _checkpoint(session: ProjectFileSession, request: dict[str, Any], repository
                 for page in bindings:
                     pages[page["page_id"], page["panel_id"]] = page
             elif kind == "new_acquisition":
-                from .project_file_checkpoint_acquisition import prepare_checkpoint_acquisition
+                from .project_file_checkpoint_inputs import prepare_checkpoint_acquisition
 
                 figure_id = op["figure_id"]
                 if figure_id in occupied or figure_id in members.additions:

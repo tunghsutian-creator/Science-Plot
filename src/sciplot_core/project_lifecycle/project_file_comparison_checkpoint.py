@@ -25,9 +25,9 @@ from .project_file_comparison_dependencies import (
 )
 from .project_file_comparison_refresh import prepare_comparison_refresh
 from .project_file_group_admission import admit_reviewed_group
-from .project_file_measured_comparison import MEASURED_KEYS, MEASURED_VALUES, read_group_measurements
+from .project_file_measured_comparison import MEASURED_KEYS, MEASURED_VALUES, compare_measured, read_group_measurements
 from .project_file_protocol_comparison_figure import comparison_document
-from .project_file_protocol_comparison import comparison_outcome, prepare_comparison_members
+from .project_file_managed_group import prepare_comparison_members
 from .project_file_existing_revision import continued_presentation, prepare_existing_revision
 from .project_file_summary import saved_project_file_entries
 
@@ -92,6 +92,19 @@ def _new_pair_references(session, pairs):
         reader.selected_figure(receipt, "current")
 
 
+def _same_unrecorded_scalar(evidence):
+    if evidence["kind"] != "scalar" or "acquisition_independence" in evidence:
+        return False
+    left, right = (evidence["measurement_scope"][side] for side in SIDES)
+    if left != right or any(pair["delta"] != 0 for pair in evidence["pairs"]):
+        return False
+    unmatched = evidence["unmatched"]
+    if any(row["reason"] != "blank_z" for rows in unmatched.values() for row in rows):
+        return False
+    blank_coordinates = [{(row["x"], row["y"]) for row in unmatched[side]} for side in SIDES]
+    return blank_coordinates[0] == blank_coordinates[1]
+
+
 def _new_checkpoint_pairs(session, state, pairs, ids, key, *, hashes, capabilities, native_new):
     reader = PageFigureReader(session, authenticate_native=False)
     reports, factories, names = [], {}, {}
@@ -100,9 +113,16 @@ def _new_checkpoint_pairs(session, state, pairs, ids, key, *, hashes, capabiliti
         reference = reader._head(pair["reference_revision"]["plot_id"])
         token = RevisionToken.from_payload(ids[pair["observed_figure_id"]])
         observed = reader.selected_figure(token, "current")
-        evidence = comparison_outcome(figure_id, pair, reference, observed, session, prepared_scalar_irs=hashes)
+        options = {name: pair[name] for name in ("condition", "specimens", "acquisition") if name in pair}
+        evidence = compare_measured(session, reference, observed, prepared_scalar_irs=hashes, **options)
+        if evidence["status"] == "incompatible":
+            raise _blocked("new_acquisition_incompatible", "Choose exact independently acquired compatible measurements.",
+                           figure_id=figure_id, comparison_reason=evidence["reason"])
         if evidence["status"] != "comparable" or (evidence["kind"] == "dma" and "acquisition_independence" not in evidence):
             raise _blocked("new_acquisition_unconfirmed", "Supply the exact compatible, independently recorded new measurement.",
+                           figure_id=figure_id)
+        if _same_unrecorded_scalar(evidence):
+            raise _blocked("same_scalar_acquisition", "The selected scalar observations are indistinguishable from the retained reference. Use a genuinely new acquisition or verify its distinct recorded run.",
                            figure_id=figure_id)
         report = {name: evidence[name] for name in (
             "kind", "status", "axes", "condition", "counts", "reference_revision", "observed_revision",

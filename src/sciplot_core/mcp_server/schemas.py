@@ -133,7 +133,7 @@ def discovery_tool(tool: Tool) -> Tool:
     day_labels = {
         "sciplot_task_start": "Start one authorized plot task. Exact original source/semantic binding; save and export are separate.",
         "sciplot_task_resume": "Use the saved task's exact pending response. Do not re-select sources or confirm unreviewed work.",
-        "sciplot_project_file_replace_series_source": "Review a curve, shared original, or a joint correction and matched new acquisitions in one archive. Exact schema: task_capabilities(section=request, name=tool.project_file_replace_series_source.request).",
+        "sciplot_project_file_replace_series_source": "Experiment checkpoint: correct existing original AND add matched independent DMA/XYZ acquisitions in one review. Exact schema: task_capabilities(section=request, name=tool.project_file_replace_series_source.request).",
         "sciplot_paper_start": "Prepare the exact ordered paper selection, issue reuse or physical quality review. Inspect before approval.",
         "sciplot_project_file_append": "Append from explicitly bound original measurements to the exact current editable archive.",
     }

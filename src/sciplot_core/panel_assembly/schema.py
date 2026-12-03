@@ -185,3 +185,9 @@ def archive_operations_schema() -> dict[str, Any]:
     schema["allOf"] = [{"if": {"contains": {"properties": {"op": {"const": "duplicate_page"}}}},
                         "then": {"maxItems": 1}}]
     return schema
+
+
+def measured_comparison_page_schema():
+    size = {"type": "number", "exclusiveMinimum": 0, "maximum": 1000}
+    fields = {"id": PAGE_ID, "name": PAGE_NAME, "width_mm": size, "height_mm": size}
+    return {"type": "object", "additionalProperties": False, "properties": fields, "required": list(fields)}

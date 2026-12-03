@@ -15,24 +15,18 @@ from sciplot_core.task_contract import TaskControlError, task_request_schema, ta
 
 
 def reference_protocol_schema() -> dict[str, Any]:
-    from sciplot_core.panel_assembly.schema import PAGE_ID, PAGE_NAME
+    from sciplot_core.panel_assembly.schema import measured_comparison_page_schema
     from sciplot_core.plot_document.schema import project_file_revision_schema
-    from sciplot_core.source_inspection.acquisition_independence import acquisition_schema
+    from sciplot_core.source_inspection.acquisition_independence import measured_pair_fields
 
     text = {"type":"string","minLength":1,"maxLength":128}
-    condition = object_schema({"reference":text,"observed":text},["reference","observed"])
     item = object_schema({
         "figure_id":text,"expected_revision":project_file_revision_schema(),
-        "specimens":{"type":"array","minItems":1,"maxItems":64,"items":condition},
-        "condition":condition,
         "comparison":{"enum":["match","separate"]},
-        "acquisition":acquisition_schema(),
+        **measured_pair_fields(),
     },["figure_id","expected_revision","comparison"])
-    size = {"type":"number","exclusiveMinimum":0,"maximum":1000}
-    page = object_schema({"id":PAGE_ID,"name":PAGE_NAME,"width_mm":size,"height_mm":size},
-                         ["id","name","width_mm","height_mm"])
     return object_schema({
-        "comparison_page":page,
+        "comparison_page":measured_comparison_page_schema(),
         "generation":{"type":"string","pattern":"^[a-f0-9]{32}$"},
         "items":{"type":"object","minProperties":1,"maxProperties":32,"additionalProperties":item},
     },["generation","items","comparison_page"])
@@ -58,6 +52,10 @@ def archive_review_schema() -> dict[str, Any]:
                             "reference_protocol": reference_protocol_schema(),
                             "pages": {"type":"array","minItems":1,"maxItems":16,"items":page}},
                            ["project_file","pages"])
+    schema["description"] = (
+        "Group archive review admits new figures/pages only. When correcting a retained original and pairing "
+        "new acquisitions in the same review, use the project_file_replace_series_source experiment checkpoint instead."
+    )
     schema["dependentRequired"] = {"expected_project_id":["expected_generation"],
                                     "expected_generation":["expected_project_id"],
                                     "reference_protocol":["expected_project_id","expected_generation"]}

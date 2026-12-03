@@ -3,9 +3,8 @@
 from copy import deepcopy
 from hashlib import sha256
 
-from sciplot_core.panel_assembly.archive import _PANEL_DEFAULTS, _new_layout
 from sciplot_core.panel_assembly.document import archive_figure_binding, validate_and_resolve
-from sciplot_core.panel_assembly.archive_pages import decode_page, encode_page, page_member
+from sciplot_core.panel_assembly.archive_pages import PANEL_DEFAULTS, decode_page, encode_page, new_archive_layout, page_member
 from sciplot_core.panel_assembly.schema import saved_page_token_schema
 from sciplot_core.plot_document.schema import IDENTIFIER, closed
 from sciplot_core.project_store.errors import ProjectStoreError
@@ -75,8 +74,8 @@ def prepare_new_pages(project, existing, rows, figures):
         page_id = row["id"]
         if page_id in existing or page_member(page_id) in writes:
             raise EngineError("project_file_group_review_page_exists", "Give each new paper layout its own unused page ID.")
-        document = _new_layout(row)
-        document["panels"] = [{**_PANEL_DEFAULTS, "id": panel.get("id", panel["item_id"]),
+        document = new_archive_layout(row)
+        document["panels"] = [{**PANEL_DEFAULTS, "id": panel.get("id", panel["item_id"]),
             **{field: panel[field] for field in ("row", "column", "row_span", "column_span", "label")
                if field in panel}, "source": {"kind": "archive_figure",
             "binding": archive_figure_binding(project, by_item[panel["item_id"]])}}

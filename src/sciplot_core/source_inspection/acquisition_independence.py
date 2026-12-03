@@ -172,3 +172,13 @@ def prove_acquisition_independence(reference_rows, observed_rows, acquisition, *
     if l["run_id"].casefold() == r["run_id"].casefold() or same_record:
         _reject("not_independent", "Separate acquisition requires distinct recorded run IDs and acquisition records.")
     return {"authority": "original_recorded_disjoint_measured_cells", "index_basis": "zero_based_end_exclusive", **proof}
+
+
+def measured_pair_fields():
+    from sciplot_core.plot_document.schema import closed
+
+    text = {"type": "string", "minLength": 1, "maxLength": 128}
+    relation = closed({"reference": text, "observed": text})
+    return {"condition": relation,
+            "specimens": {"type": "array", "minItems": 1, "maxItems": 64, "items": relation},
+            "acquisition": acquisition_schema()}
