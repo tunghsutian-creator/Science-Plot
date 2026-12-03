@@ -74,7 +74,7 @@ def _exact_member(path: Path) -> AttachedProjectRepository | None:
 
 
 def export_project_bundle(project: Path, destination: Path, *, single_file: bool = False,
-                          expected_generation: str | None = None) -> dict[str, Any]:
+                          expected_generation: str | None = None, moved_output: Path | None = None) -> dict[str, Any]:
     """Bundle the whole Store at its exact admitted generation, without initializing it."""
     try:
         target = canonical_path(project)
@@ -89,6 +89,23 @@ def export_project_bundle(project: Path, destination: Path, *, single_file: bool
             "the new location; do not export another bundle. For an independent copy, use project save-as-file.",
             action="project.open", arguments=_open_arguments(target),
         )
+    if single_file:
+        from .legacy_conversion_lineage import is_legacy_conversion_candidate, read_completed_legacy_conversion
+        from .legacy_portable import legacy_portable_intent, publish_legacy_portable, replay_legacy_portable
+
+        claimed = is_legacy_conversion_candidate(target)
+        if claimed or moved_output is not None or not target.exists() and destination.is_file():
+            if expected_generation is not None:
+                raise EngineError("legacy_portable_generation_invalid",
+                                  "A standalone conversion has exact revisions, not a Store generation.")
+            intent = legacy_portable_intent("bundle_legacy_conversion", target, destination)
+            if saved := replay_legacy_portable(intent, moved_output=moved_output):
+                return saved
+            if claimed:
+                lineage = read_completed_legacy_conversion(target)
+                return publish_legacy_portable(lineage, destination, intent)
+    elif moved_output is not None:
+        raise EngineError("project_bundle_replay_unsupported", "An explicit moved output requires the exact legacy single-file request.")
     member = None
     if not canonical_path(target / STORE / "head.json").is_file():
         member = _exact_member(target) if single_file else None

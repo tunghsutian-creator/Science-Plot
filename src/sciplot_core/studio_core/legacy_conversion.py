@@ -105,6 +105,45 @@ def _preflight_layout(request: dict[str, Any], saved: dict[str, Any], units: dic
 
 
 def convert_legacy_plot(target: Path, *, output: Path, figure_id: str | None = None,
+                        x_unit: str | None = None, y_unit: str | None = None,
+                        moved_output: Path | None = None) -> dict[str, Any]:
+    """Keep the existing directory path; create or recover an exact portable copy when requested."""
+    destination = canonical_path(output)
+    if destination.suffix != ".sciplot":
+        if moved_output is not None:
+            raise DocumentError("legacy_portable_destination_required", "Moved receipt recovery requires the original .sciplot output request.")
+        return _convert_legacy_directory(target, output=destination, figure_id=figure_id, x_unit=x_unit, y_unit=y_unit)
+
+    from tempfile import TemporaryDirectory
+    from sciplot_core.project_lifecycle.legacy_conversion_lineage import read_completed_legacy_conversion
+    from sciplot_core.project_lifecycle.legacy_portable import (
+        legacy_portable_intent, publish_legacy_portable, replay_legacy_portable,
+    )
+    from sciplot_core.source_coverage.file_snapshots import _physical_file_snapshot
+
+    intent = legacy_portable_intent("convert_native_vsz", target, destination,
+                                   figure_id=figure_id, x_unit=x_unit, y_unit=y_unit)
+    if saved := replay_legacy_portable(intent, moved_output=moved_output):
+        return saved
+    root, document = resolve_legacy_plot(target, figure_id)
+    if destination.is_relative_to(root) or destination.is_relative_to(canonical_path(target)):
+        raise DocumentError("legacy_portable_destination_overlap", "The portable copy belongs outside the original native project.")
+    require_data_destination(destination)
+    if not destination.parent.is_dir():
+        raise DocumentError("legacy_portable_destination_required", "Choose a filename in an existing research folder.")
+    with TemporaryDirectory(prefix="sciplot-legacy-admission-") as temporary:
+        staged = Path(temporary).resolve() / "converted"
+        converted = _convert_legacy_directory(document, output=staged, x_unit=x_unit, y_unit=y_unit)
+        if not converted.get("ready_to_use"):
+            return {**converted, "conversion_retry": {"action": "retry_legacy_conversion", "target": str(target),
+                    "output": str(destination), "units": {"x": x_unit, "y": y_unit}}}
+        lineage = read_completed_legacy_conversion(staged)
+        original = _physical_file_snapshot(document, literal=document, label="Original saved VSZ",
+                                           expected_sha256=lineage.original_vsz["sha256"])["bytes"]
+        return publish_legacy_portable(lineage, destination, intent, original_bytes=original)
+
+
+def _convert_legacy_directory(target: Path, *, output: Path, figure_id: str | None = None,
                         x_unit: str | None = None, y_unit: str | None = None) -> dict[str, Any]:
     from sciplot_core.plot_engine.service import PlotService
 
@@ -120,7 +159,7 @@ def convert_legacy_plot(target: Path, *, output: Path, figure_id: str | None = N
         if not checkpoint.is_file():
             raise FileExistsError("Select a new directory; it has no matching legacy conversion.")
         prior = json.loads(checkpoint.read_text(encoding="utf-8"))
-        if not isinstance(prior, dict) or prior.get("state") != "pending":
+        if not isinstance(prior, dict) or prior.get("state") not in {"pending", "complete"}:
             raise FileExistsError("Select a new directory; this conversion is not pending.")
     saved = _inspect(document)
     units = {axis: _axis_unit(saved["axes"][axis]["label"], value)
@@ -136,6 +175,16 @@ def convert_legacy_plot(target: Path, *, output: Path, figure_id: str | None = N
     if file_sha256(document) != saved["document_sha256"]:
         raise ValueError("The original saved VSZ changed before conversion.")
     pending = {"kind": "sciplot_legacy_conversion_checkpoint", "version": 1, "state": "pending", "request": request}
+    if prior is not None and prior.get("state") == "complete":
+        from sciplot_core.project_lifecycle.legacy_conversion_lineage import read_completed_legacy_conversion
+
+        recovered = read_completed_legacy_conversion(destination, expected_request=request)
+        current = recovered.head["document"]
+        return {"kind": "sciplot_legacy_conversion", "status": "already_saved", "ready_to_use": True,
+                "plot": str(recovered.root), "plot_type": "ManagedPlot",
+                **{key: current[key] for key in ("plot_id", "revision", "scientific_hash", "presentation_hash")},
+                "original_vsz": {"path": str(document), "sha256": saved["document_sha256"]},
+                "converted_source": str(source), "units": units}
     if prior is None:
         destination.mkdir()
         with checkpoint.open("x", encoding="utf-8") as stream:
