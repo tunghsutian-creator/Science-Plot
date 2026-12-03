@@ -1,10 +1,13 @@
 """One native scientific receipt carries observed physical data into selected paper bindings."""
 
+import csv
+
 import pytest
 
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.project_lifecycle.project_file import ProjectFileSession
-from test_archive_historical_page_publication import _triplet
+from r10_native_cold_pair import _artifact_proof
+from test_project_history_recovery_native import _page_item
 from test_experiment_checkpoint_paper import checkpoint_request, make_checkpoint_paper
 
 
@@ -69,17 +72,24 @@ def test_checkpoint_proves_physical_regions_and_updates_only_selected_paper_pins
         raw.unlink()
     archive = archive.rename(tmp_path / "reviewed-offline.sciplot")
 
-    def native(page, revision, folder, *, history=False):
-        token = original[page]["page_token"] if history else current["page_token"]
-        return _triplet(cli(
-            "compose", "archive-export-source-data", archive, "--page", page, "--expected-revision", revision,
-            "--project-id", token["project_id"], "--expected-generation", token["generation"],
-            "--out", tmp_path / folder, "--formats", "pdf,tiff_300,source_data",
-            *(("--source-policy", "exact_saved_bindings") if history else ())))
-
     start = monotonic()
-    now, _ = native("main", 1, "selected-now")
-    historic, _ = native("main", 0, "selected-then", history=True)
+    output = tmp_path / "selected-paper"
+    paper = tmp_path / "paper-review"
+    release = {"version": 1, "mode": "review", "title": "Same named page current and retained",
+               "project_file": str(archive), "expected_project_id": request["expected_project_id"], "out": str(output),
+               "items": [_page_item(current["page_token"], "Selected_now"),
+                         _page_item(original["main"]["page_token"], "Selected_then", policy="exact")]}
+    pending = cli("task", "paper", "start", "--request", wire(release), "--paper-dir", paper)
+    assert pending["status"] == "needs_review" and not output.exists()
+    assert cli("task", "paper", "approve", paper, "--review-id", pending["review_id"])["status"] == "complete"
+    assert len(_artifact_proof(output)) == 2
+
+    def rows(label):
+        data, = [item for item in output.glob("*.csv") if label in item.name.casefold()]
+        with data.open(newline="") as stream:
+            return list(csv.DictReader(stream))
+
+    now, historic = rows("now"), rows("then")
     assert {row["source_sha256"] for row in now if row["source_sha256"]} == selected_sha
     assert {row["source_sha256"] for row in historic if row["source_sha256"]} == {old_source, old_strength}
     assert {(row["panel_id"], row["plot_revision"]) for row in now} == {(panel, "1") for panel in selects}
