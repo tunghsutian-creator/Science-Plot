@@ -9,6 +9,7 @@ from uuid import uuid4
 
 from PyQt6 import QtCore, QtGui, QtWidgets
 
+from sciplot_core.plot_editor_categorical import PROPERTY, CategoricalControls
 from sciplot_core.plot_editor_dialogs import NativePairReview, archive_review_image
 from sciplot_core.plot_editor_presentation import EDIT_LABELS, edit_value_text, native_review_problem
 from sciplot_core.project_lifecycle.contracts import RevisionToken
@@ -135,3 +136,47 @@ def review_catalogue_changes(parent, path, record, build_request, pending):
             return True, f"已一次保存 {sum(bool(row['changes']) for row in plan['targets'])} 张图的样式。"
     pending(approval)
     return True, ""
+
+
+def edit_catalogue_categories(parent, path, record, plots, pending):
+    from sciplot_core.project_lifecycle.project_file_summary import (
+        _summarize, project_file_read_session, saved_project_file_entries, saved_project_file_figure,
+    )
+
+    dialog = QtWidgets.QDialog(parent)
+    dialog.setWindowTitle("分别编辑所选分类图")
+    dialog.resize(560, 480)
+    layout = QtWidgets.QVBoxLayout(dialog)
+    tabs = QtWidgets.QTabWidget()
+    layout.addWidget(tabs)
+    labels = {row["plot_id"]: row["name"] or row["label"] for row in record["items"]}
+    drafts = []
+    with project_file_read_session(path, logical=True) as session, session.store._validation_window():
+        if (session.project_id, session.opened_generation) != (record["project_id"], record["generation"]):
+            raise ValueError("项目已更新。请重新打开图目录。")
+        entries = saved_project_file_entries(session, logical=True)
+        for plot in plots:
+            owner, document = saved_project_file_figure(session, plot, entries=entries, exact_plot_id=True, logical=True)
+            summary = _summarize(session, document, owner=owner)
+            target = next(((key, info["categorical_display"]) for key, info in summary["edit_targets"].items()
+                           if PROPERTY in info["properties"]), None)
+            if target is None:
+                raise ValueError(f"所选图「{labels[plot]}」不是可编辑的分类图。")
+            controls = CategoricalControls()
+            controls.configure(target[1])
+            tabs.addTab(controls, labels[plot])
+            drafts.append((summary["revision_token"], target[0], controls))
+    buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Ok
+                                         | QtWidgets.QDialogButtonBox.StandardButton.Cancel)
+    buttons.button(QtWidgets.QDialogButtonBox.StandardButton.Ok).setText("核对全部修改…")
+    buttons.accepted.connect(dialog.accept)
+    buttons.rejected.connect(dialog.reject)
+    layout.addWidget(buttons)
+    if dialog.exec() != QtWidgets.QDialog.DialogCode.Accepted:
+        return False, "已取消草稿，未更改任何图。"
+    targets = [{"revision_token": token,
+                "edits": [{"target_id": target, "property": PROPERTY, "value": controls.value()}]}
+               for token, target, controls in drafts]
+    return review_catalogue_changes(parent, path, record, lambda session: {
+        "mode": "plan", "expected_project_id": record["project_id"], "expected_generation": record["generation"],
+        "idempotency_key": uuid4().hex, "targets": targets}, pending)

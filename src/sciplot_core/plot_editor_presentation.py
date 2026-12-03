@@ -160,7 +160,10 @@ class ArchivePresentationDraft(QtWidgets.QDialog):
         target, prop = self.target.currentData(), self.prop.currentData()
         if prop == CATEGORICAL_DISPLAY:
             self._value_editor.setCurrentWidget(self.categorical)
-            self.categorical.configure(self._targets[target]["categorical_display"])
+            staged = next((edit["value"] for i in range(self.pending.count())
+                           if (edit := self.pending.item(i).data(QtCore.Qt.ItemDataRole.UserRole))["target_id"] == target
+                           and edit["property"] == prop), None)
+            self.categorical.configure(self._targets[target]["categorical_display"], staged)
             self.viewport.hide()
             return
         if prop in LEGIBILITY_LABELS:

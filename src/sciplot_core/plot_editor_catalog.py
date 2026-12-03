@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from PyQt6 import QtCore, QtWidgets
 
-from sciplot_core.plot_editor_style_cohort import SavePending, apply_catalogue_styles
+from sciplot_core.plot_editor_style_cohort import SavePending, apply_catalogue_styles, edit_catalogue_categories
 from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.project_lifecycle.project_file_catalog import project_file_catalog
 
@@ -94,8 +94,6 @@ class CatalogDialog(QtWidgets.QDialog):
         self.style_review.setEnabled(bool(donor) and self._saveable_selection() and donor not in self.selected_plot_ids())
 
     def _categorical(self):
-        from sciplot_core.plot_editor_categorical import edit_catalogue_categories
-
         try:
             finished, self.outcome = edit_catalogue_categories(
                 self, self.path, self.record, self.selected_plot_ids(), self._pending)

@@ -5,7 +5,7 @@ import pytest
 
 @pytest.mark.comprehensive
 def test_native_qt_catalogue_categorical_two_figure_cancel_review_save(tmp_path, monkeypatch):
-    from PyQt6 import QtWidgets
+    from PyQt6 import QtCore, QtWidgets
     from openpyxl import Workbook
     from sciplot_core.foundation.file_hashing import file_sha256
     from sciplot_core.plot_editor_catalog import CatalogDialog
@@ -45,7 +45,7 @@ def test_native_qt_catalogue_categorical_two_figure_cancel_review_save(tmp_path,
     record = project_file_catalog(path)
     original = path.read_bytes()
     state = {"approve": False, "reviews": 0}
-    def handle_modal(dialog):
+    def drive_modal(dialog):
         if isinstance(dialog, NativePairReview):
             assert not dialog.save.isEnabled()
             for j in range(2):
@@ -54,7 +54,9 @@ def test_native_qt_catalogue_categorical_two_figure_cancel_review_save(tmp_path,
                 assert "Fresh" in dialog.detail.toPlainText()
             assert dialog.save.isEnabled()
             state["reviews"] += 1
-            return QtWidgets.QDialog.DialogCode.Accepted if state["approve"] else QtWidgets.QDialog.DialogCode.Rejected
+            action = QtWidgets.QDialogButtonBox.StandardButton.Save if state["approve"] else QtWidgets.QDialogButtonBox.StandardButton.Cancel
+            dialog.buttons.button(action).click()
+            return
         tabs = dialog.findChild(QtWidgets.QTabWidget)
         assert tabs.count() == 2
         for j in range(2):
@@ -66,7 +68,22 @@ def test_native_qt_catalogue_categorical_two_figure_cancel_review_save(tmp_path,
             if "wet · 标记" in combos:
                 combos["wet · 标记"].setCurrentText("diamond")
                 combos["wet · 填充"].setCurrentText("open")
-        return QtWidgets.QDialog.DialogCode.Accepted
+        dialog.findChild(QtWidgets.QDialogButtonBox).button(QtWidgets.QDialogButtonBox.StandardButton.Ok).click()
+
+    native_exec = QtWidgets.QDialog.exec
+    def handle_modal(dialog):
+        errors = []
+        def on_open():
+            try:
+                drive_modal(dialog)
+            except Exception as error:
+                errors.append(error)
+                dialog.reject()
+        QtCore.QTimer.singleShot(0, on_open)
+        result = native_exec(dialog)
+        if errors:
+            raise errors[0]
+        return result
 
     monkeypatch.setattr(QtWidgets.QDialog, "exec", handle_modal)
     for confirmed in (False, True):
