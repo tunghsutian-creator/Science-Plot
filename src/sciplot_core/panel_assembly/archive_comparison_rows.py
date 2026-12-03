@@ -4,7 +4,7 @@ import json
 from collections.abc import Iterator
 from typing import Any
 
-from sciplot_core.plot_document.measured_comparison import RULE
+from sciplot_core.plot_document.measured_comparison import EVIDENCE, RULE, descriptor
 from sciplot_core.plot_engine.content_store import resolve_provenance_value
 from sciplot_core.project_lifecycle.context import repository_scope
 from sciplot_core.project_lifecycle.contracts import RevisionToken
@@ -22,7 +22,10 @@ def _read_exact(session: Any, owner: Any, document: dict[str, Any]) -> dict[str,
     root = owner.attachment.root
     try:
         with session.store._validation_window(), repository_scope(owner), owner.query_scope(root):
-            evidence = resolve_provenance_value(root, document, "binding")[RULE]
+            reference = resolve_provenance_value(root, document, "binding")[RULE]
+            evidence = resolve_provenance_value(root, document, EVIDENCE)
+            if descriptor(evidence) != reference:
+                raise ValueError("The retained comparison digest or native outputs do not match.")
             reader = PageFigureReader(session, authenticate_native=False)
             pins = [reader.selected_figure(RevisionToken.from_payload(evidence[key + "_revision"]), "exact")
                     for key in ("reference", "observed")]

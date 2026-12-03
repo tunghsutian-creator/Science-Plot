@@ -3,7 +3,7 @@ from collections import defaultdict
 from copy import deepcopy
 
 from sciplot_core.plot_document import seal_document
-from sciplot_core.plot_document.measured_comparison import RULE
+from sciplot_core.plot_document.measured_comparison import EVIDENCE, RULE, descriptor
 from sciplot_core.plot_grammar.scalar_grids import scalar_grid_edges
 from sciplot_core.plot_ir.figure_document import create_figure_document, figure_spec
 from sciplot_core.plot_ir.managed import validate_managed
@@ -120,9 +120,10 @@ def comparison_document(plot_id, evidence, reference_document, observed_document
         view["axes"].append(axis)
     template={"kind":"sciplot_figure_template","schema_version":2,"template_id":RULE,"figure_spec":spec}
     binding={"kind":"sciplot_binding","schema_version":1,"template_id":RULE,"data_sources":list(declarations.values()),
-             "slots":slots,"transforms":[],"guards":{},"provenance":{RULE:evidence}}
+             "slots":slots,"transforms":[],"guards":{},"provenance":{RULE:descriptor(evidence)}}
     doc=create_figure_document(template,binding,plot_id=plot_id)
     prov=doc["scientific"]["provenance"]
     prov["managed"]["rule_id"]=RULE
+    prov[EVIDENCE]=deepcopy(evidence)
     prov["datasets"]=datasets
     return validate_managed(seal_document(doc))
