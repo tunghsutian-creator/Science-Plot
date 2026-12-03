@@ -215,11 +215,11 @@ def test_exact_saved_page_publication_scopes_two_families_and_distinct_revisions
         assert (result.rect, result.get_text(), result.get_drawings(), len(result.get_images())) == old_pdf
 
     old_rows_fn = archive_source_data._figure_rows
-    def partial(session, owner, figure, curves):
+    def partial(session, owner, figure, curves, **options):
         if figure["plot_id"] == stack["plot_id"]:
             yield {"record": "missing_source_data"}
         else:
-            yield from old_rows_fn(session, owner, figure, curves)
+            yield from old_rows_fn(session, owner, figure, curves, **options)
     monkeypatch.setattr(archive_source_data, "_figure_rows", partial)
     failed = release("paper", 0, "No incomplete evidence", gen=gen, historic=True, code=1)
     assert failed["reason_code"] == "assembly_archive_source_data_unavailable"
