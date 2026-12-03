@@ -123,9 +123,9 @@ def _receipt(session: ProjectFileSession, source: Path, figures: list[_MatchedFi
 
 def _observe(path: Path, source: Path, sha256: str | None, *, max_manifest_bytes: int,
              offline: bool, summarize: bool, figure_id: str | None = None,
-             saved_witness: dict[str, Any] | None = None
+             saved_witness: dict[str, Any] | None = None, sealed_only: bool = False
              ) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
-    if (offline and (sha256 is not None or not _missing(source))) or (not offline and sha256 is None):
+    if not sealed_only and ((offline and (sha256 is not None or not _missing(source))) or (not offline and sha256 is None)):
         return None, None
     if not project_file_has_member_hash(path, sha256, max_manifest_bytes=max_manifest_bytes):
         return None, None
@@ -147,7 +147,7 @@ def _observe(path: Path, source: Path, sha256: str | None, *, max_manifest_bytes
                                    current_revision=selected.row["current_revision_token"])
         if not session.matches_path(session.path, exact=True):
             raise EngineError("project_file_open_conflict", "The matched .sciplot changed while reading it. Find it again.")
-        if offline and not _missing(source):
+        if offline and not sealed_only and not _missing(source):
             raise EngineError("source_changed_during_continuation", "The recorded original became available while reading it. Find saved work again.")
         return _receipt(session, source, figures, offline), current
 
@@ -164,3 +164,11 @@ def project_file_continuation_evidence(path: Path, source: Path, sha256: str | N
     """Resolve existing checked summary inside the very same exact archive session."""
     return _observe(path, source, sha256, max_manifest_bytes=max_manifest_bytes, offline=offline,
                     summarize=True, figure_id=figure_id, saved_witness=saved_witness)
+
+
+def sealed_continuation_witness(path: Path, source: Path, witness: dict[str, Any], *,
+                                max_manifest_bytes: int) -> bool:
+    """Authenticate the source locator in the archive before touching the original."""
+    match, _ = _observe(path, source, None, max_manifest_bytes=max_manifest_bytes, summarize=False,
+                        offline=True, saved_witness=witness, sealed_only=True)
+    return match is not None and match["project_id"] == witness["project_id"]

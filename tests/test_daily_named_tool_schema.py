@@ -101,3 +101,18 @@ def test_daily_transfer_and_add_series_do_not_degenerate_to_open_objects():
         member = Draft202012Validator(schema["properties"][discriminant])
         assert all(member.is_valid(value) for value in values)
         assert not Draft202012Validator(schema).is_valid({discriminant: values[0], "guessed_destination":True})
+
+
+def test_daily_continue_advertises_closed_old_source_or_scoped_exact_saved_witness():
+    from sciplot_core.mcp_server.schemas import tool_definitions
+
+    tools = {tool.name: tool for tool in tool_definitions("daily")}
+    validator = Draft202012Validator(tools["sciplot_task_continue"].input_schema)
+    witness = {"project_id": "saved-project", "revision_token": {"plot_id": "plot:test", "authority": "managed",
+               "revision": 0, "scientific_hash": "a"*64, "presentation_hash": "b"*64},
+               "original": {"source_id": "source:0", "recorded_source": "/authorized/data.csv", "sha256": "c"*64}}
+    assert validator.is_valid({"source": "/authorized/data.csv"})
+    assert validator.is_valid({"saved_witness": witness, "search_roots": ["/authorized"]})
+    assert not validator.is_valid({"saved_witness": witness})
+    assert not validator.is_valid({"search_roots": ["/authorized"]})
+    assert not validator.is_valid({"saved_witness": {**witness, "extra": True}, "search_roots": ["/authorized"]})

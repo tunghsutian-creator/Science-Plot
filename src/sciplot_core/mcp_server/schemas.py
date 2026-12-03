@@ -6,7 +6,7 @@ from typing import Any, Literal
 
 from mcp.types import Tool, ToolAnnotations
 
-from sciplot_core.plot_document.schema import PROJECT_FILE_RULES
+from sciplot_core.plot_document.schema import IDENTIFIER, PROJECT_FILE_RULES, project_file_revision_schema
 from sciplot_core.project_lifecycle.project_file_archived_append import archived_append_schema, legacy_archived_append_schema
 from sciplot_core.studio_core.annotation_schema import annotation_operation_capabilities
 from sciplot_core.task_schema_compaction import compact_schema
@@ -347,11 +347,16 @@ def tool_definitions(profile: ToolProfile = "expert") -> list[Tool]:
     add("task_start", "Start one authorized local create/edit/export/update_source task. For a new editable ordinary XY project, pass sources, intent with confirmed X/Y, and an explicit new .sciplot project_file. Use an explicit categorical binding with project_file for original categories; given_values draws original values without error bars or aggregation. For a regular scalar heatmap, use source and heatmap with explicit original CSV/TSV XYZ columns, units row and grid centers. For an existing project, use append_to and expected_generation from project_open. Neither exports. Source-only experiment recognition and explicit out/formats retain their directory delivery contracts. Answer source-bound column questions; inspect all returned source-update or edit candidate PNGs before resuming.",
         {"request": task_request_schema(), "task_dir": string, "full": full}, ["request"])
     common_schema = common_edit_schema()
-    add("task_edit", "Execute exact common palette, typography or supported legend clauses through the existing plot transaction. Preserve data/scientific state. For portable .sciplot legend columns, rename, hide or show, review the returned plot_intent approval and apply it unchanged. For recovery after a lost first reply, choose a stable task_dir before the first call and reuse it with identical intent. Existing pending/review/export continuations remain authoritative; unavailable properties are rejected.",
+    add("task_edit", "Execute exact common palette, typography or supported legend clauses through the existing plot transaction. Preserve data/scientific state. For returned task_edit_arguments retain expected_saved_figure; plan the exact portable legend edit and apply its reviewed plot_intent request unchanged. For recovery after a lost first reply, choose a stable task_dir before the first call and reuse it with identical intent. Existing pending/review/export continuations remain authoritative; unavailable properties are rejected.",
         common_schema["properties"], common_schema["required"], destructive=True)
-    add("task_continue", "Find saved work from original data in bounded search_roots. An exact .sciplot target in scope can be checked directly. A recorded offline original may still match. Use returned exact open_arguments; historical matches are read-only, never the current head. No edit, rebind or redraw.",
+    saved_witness = object_schema({"project_id": IDENTIFIER, "revision_token": project_file_revision_schema(),
+        "original": object_schema({"source_id": IDENTIFIER, "recorded_source": semantic_path, "sha256": sha},
+                                  ["source_id", "recorded_source", "sha256"])},
+        ["project_id", "revision_token", "original"])
+    add("task_continue", "For the last figure, pass its saved_witness and authorized search_roots, without asking for the source path. Use task_edit_arguments for exact common edits or open_arguments otherwise. The archived original can be verified when its path is offline; receipt tree hashes are not file SHA-256. Competing editable copies require selection; history is read-only.",
         {"source": string, "search_roots": {"type": "array", "minItems": 1, "maxItems": 20, "items": string},
-         "tasks_root": string, "target": string, "figure_id": string}, ["source"], read_only=True)
+         "saved_witness": saved_witness, "tasks_root": string, "target": string, "figure_id": string}, [], read_only=True)
+    definitions[-1].input_schema["anyOf"] = [{"required": ["source"]}, {"required": ["saved_witness", "search_roots"]}]
     add("paper_capabilities", "Read the closed paper-selection schema; with exact .sciplot and plot ID, obtain the project ID and current revision token; with a directory project, obtain the saved native version guards. No exports or source changes.",
         {"project": string, "figure_id": string}, [], read_only=True)
     add("paper_start", "Deliver ordered exact pages, selected placed panels, and figures from one .sciplot: opt in to PDF, TIFF, editable VSZ, or plotted CSV per item. Eligible selected original rows require PDF. VSZ embeds its figure data, not the archive; plotted CSV is scientific layer data. For a reviewed reissue, use explicit reuse_issues and per-item reuse_from to retain each selected exact page or measured panel's previously approved PDF/TIFF/Source Data; receipt shows artifact_origin. Legacy reuse_issue still accepts one unchanged issue at its original location. Existing directory-project packages still deliver independent VSZ, exports and source evidence. Never changes originals or replaces an unrelated destination. Reuse paper_dir with the identical request after an uncertain reply.",

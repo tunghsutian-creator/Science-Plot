@@ -132,11 +132,11 @@ def invoke_owner(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     if name == "sciplot_task_continue":
         from sciplot_core.task_saved_work import continue_saved_work
 
-        roots = arguments.get("search_roots")
+        roots, source = arguments.get("search_roots"), arguments.get("source")
         task_root, target = arguments.get("tasks_root"), arguments.get("target")
-        return continue_saved_work(Path(arguments["source"]), search_roots=[Path(item) for item in roots] if roots else None,
+        return continue_saved_work(Path(source) if source else None, search_roots=[Path(item) for item in roots] if roots else None,
                                    tasks_root=Path(task_root) if task_root else None, target=Path(target) if target else None,
-                                   figure_id=arguments.get("figure_id"))
+                                   figure_id=arguments.get("figure_id"), saved_witness=arguments.get("saved_witness"))
     if name in {"sciplot_paper_approve", "sciplot_paper_cancel"}:
         from sciplot_core.task_papers import approve_paper, cancel_paper
 

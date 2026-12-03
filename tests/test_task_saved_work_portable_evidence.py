@@ -143,7 +143,7 @@ def test_portable_continuation_refuses_a_change_after_selecting_exact_summary(tm
 
 
 @pytest.mark.comprehensive
-def test_restart_witness_can_resume_moved_offline_figure_but_not_a_competing_copy(tmp_path, capsys):
+def test_restart_witness_can_resume_moved_offline_figure_but_not_a_competing_copy(tmp_path, capsys, monkeypatch):
     from sciplot_core.task_saved_work import continue_saved_work, find_saved_work
 
     archive, original, raw, (created, _) = _create(tmp_path, capsys)
@@ -168,12 +168,24 @@ def test_restart_witness_can_resume_moved_offline_figure_but_not_a_competing_cop
     assert continued["status"] == "current" and continued["query_source_identity"]["state"] == "offline"
     assert continued["current"]["revision_token"] == created["revision_token"]
     assert continued["current"]["edit_targets"]
+    from sciplot_core import task_saved_work_portable_continuation as continuation
+
+    def unexpected_read(_):
+        pytest.fail("An unauthenticated witness cannot observe source bytes.")
+
     forged = witness | {"revision_token": witness["revision_token"] | {"presentation_hash": "0" * 64}}
-    assert continue_saved_work(saved_witness=forged, search_roots=roots)["reason_code"] == "saved_witness_not_current"
+    with monkeypatch.context() as no_read:
+        no_read.setattr(continuation, "observe_search_source", unexpected_read)
+        assert continue_saved_work(saved_witness=forged, search_roots=roots)["reason_code"] == "saved_witness_not_current"
+        unrelated = witness | {"original": witness["original"] | {"recorded_source": str(tmp_path / "unrelated.csv")}}
+        assert continue_saved_work(saved_witness=unrelated, search_roots=roots)["reason_code"] == "saved_witness_not_current"
+        outside = witness | {"original": witness["original"] | {"recorded_source": str(tmp_path.parent / "other-scope.csv")}}
+        assert continue_saved_work(saved_witness=outside, search_roots=roots)["reason_code"] == "saved_witness_source_scope_required"
     clone = archive.with_name("Competitor.sciplot")
     clone.write_bytes(signature[0])
     assert continue_saved_work(saved_witness=witness, search_roots=roots)["status"] == "needs_selection"
     assert continue_saved_work(original, search_roots=roots)["status"] == "needs_selection"
+    clone.unlink()
     original.write_bytes(raw + b"4,123\n")
     assert continue_saved_work(saved_witness=witness, search_roots=roots)["reason_code"] == "saved_witness_source_changed"
     assert (archive.read_bytes(), archive.stat().st_ino) == signature

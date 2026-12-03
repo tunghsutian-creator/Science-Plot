@@ -3,7 +3,6 @@
 No index, relocation rewrite, project creation, or task replay is performed here.
 """
 
-import re
 from pathlib import Path
 from typing import Any
 
@@ -12,13 +11,12 @@ from sciplot_core.delivery_identity import read_delivery_binding, delivery_ident
 from sciplot_core.output_contract import resolve_user_output_layout
 from sciplot_core.foundation.canonical_paths import canonical_path
 from sciplot_core.project_lifecycle.figure_observation import bound_delivery_project
-from sciplot_core.project_lifecycle.contracts import RevisionToken
 from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.project_lifecycle.head_observation import require_matching_figure
 from sciplot_core.task_contract import TaskControlError
 from sciplot_core.task_saved_work_scan import _small_file, scan_candidates
 from sciplot_core.task_saved_work_portable_continuation import (
-    continue_portable, observe_search_source, portable_source, require_same_source, search_source_identity,
+    continue_portable, continue_witness, observe_search_source, portable_source, require_same_source, search_source_identity,
 )
 from sciplot_core.task_saved_work_evidence import (
     document_evidence, managed_evidence, project_evidence, project_file_evidence, record_path,
@@ -216,55 +214,6 @@ def _require_same_search_source(found: dict[str, Any]) -> None:
     require_same_source(Path(found["source"]), found["source_sha256"])
 
 
-def _continue_saved_witness(source: Path | None, witness: dict[str, Any], *,
-                            search_roots: list[Path] | None, tasks_root: Path | None,
-                            target: Path | None, figure_id: str | None) -> dict[str, Any]:
-    try:
-        if set(witness) != {"project_id", "revision_token", "original"}:
-            raise ValueError()
-        token = RevisionToken.from_payload(witness["revision_token"])
-        original = witness["original"]
-        if (set(original) != {"source_id", "recorded_source", "sha256"}
-                or not isinstance(original["source_id"], str) or not original["source_id"]
-                or not Path(original["recorded_source"]).is_absolute()
-                or re.fullmatch(r"[a-f0-9]{64}", original["sha256"]) is None
-                or not isinstance(witness["project_id"], str) or not witness["project_id"]):
-            raise ValueError()
-    except (AttributeError, KeyError, TypeError, ValueError) as exc:
-        raise TaskControlError("invalid_saved_witness", "Use an exact saved witness returned by SciPlot.") from exc
-    if source is None and search_roots is None:
-        raise TaskControlError("invalid_search_roots", "Choose the existing project search folders to resume without a source path.")
-    chosen_source = canonical_path(source if source is not None else Path(original["recorded_source"]))
-    base: dict[str, Any] = {"kind": "sciplot_saved_work_continuation", "version": 1,
-                            "source": str(chosen_source), "ready_to_use": None, "readiness_evaluated": False}
-    observed = portable_source(chosen_source, observe_search_source(chosen_source))
-    base["query_source_identity"] = search_source_identity(observed)
-    blocked = {**base, "status": "blocked", "reason_code": "saved_witness_not_current",
-               "message": "The exact current saved figure and original could not be authenticated. No edit was started.",
-               "next_step": {"action": "find_saved_work_again"}}
-    if (not observed.offline and observed.raw_sha != original["sha256"]
-            or observed.offline and str(chosen_source) != original["recorded_source"]):
-        return {**blocked, "reason_code": "saved_witness_source_changed"}
-    roots = _roots(chosen_source, search_roots, tasks_root)
-    if target is not None:
-        return continue_portable(base, canonical_path(target), roots, figure_id=figure_id or token.plot_id,
-                                 max_depth=MAX_SCAN_DEPTH, max_manifest_bytes=MAX_RECORD_BYTES,
-                                 default_siblings=search_roots is None, saved_witness=witness)
-    found = find_saved_work(chosen_source, search_roots=search_roots, tasks_root=tasks_root, limit=100)
-    candidates = [item for item in found["matches"] if item["kind"] == "project_file"
-                  and any(witness in row["saved_witnesses"] and figure_id in (None, row["plot_id"], row["figure_id"])
-                          for row in item["figures"])]
-    if not found["scan_complete"] or found["has_more_matches"] or len(candidates) > 1:
-        return {**blocked, "status": "needs_selection", "reason_code": "saved_work_selection_required",
-                "search": found, "next_step": {"action": "select_saved_target",
-                                               "targets": [item["target"] for item in candidates]}}
-    if not candidates:
-        return {**blocked, "search": found}
-    return continue_portable(base, Path(candidates[0]["target"]), roots, figure_id=figure_id or token.plot_id,
-                             max_depth=MAX_SCAN_DEPTH, max_manifest_bytes=MAX_RECORD_BYTES,
-                             default_siblings=search_roots is None, saved_witness=witness)
-
-
 def continue_saved_work(source: Path | None = None, *, search_roots: list[Path] | None = None,
                         tasks_root: Path | None = None, target: Path | None = None,
                         figure_id: str | None = None, saved_witness: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -273,8 +222,12 @@ def continue_saved_work(source: Path | None = None, *, search_roots: list[Path] 
     No edit, export, source rebinding, historical-task replay or import occurs.
     """
     if saved_witness is not None:
-        return _continue_saved_witness(source, saved_witness, search_roots=search_roots, tasks_root=tasks_root,
-                                       target=target, figure_id=figure_id)
+        if source is None and search_roots is None:
+            raise TaskControlError("invalid_search_roots", "Choose the existing authorized project folders.")
+        return continue_witness(source, saved_witness, target=target, figure_id=figure_id,
+                                resolve_roots=lambda literal: _roots(literal, search_roots, tasks_root),
+                                max_depth=MAX_SCAN_DEPTH, max_entries=MAX_SCAN_ENTRIES,
+                                max_manifest_bytes=MAX_RECORD_BYTES)
     if source is None:
         raise TaskControlError("missing_saved_work_source", "Provide a source or an exact prior saved witness.")
     source = canonical_path(source)
