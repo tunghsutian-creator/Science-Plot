@@ -179,7 +179,7 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
         reviewed = viewport or peak or stack_style or scalar_color or legibility
         intent_options = {"reviewed_ftir_stack": True} if stack_style else {"reviewed_scalar_color": True} if scalar_color else {}
         if categorical:
-            intent_options["reviewed_categorical"] = True
+            intent_options.update(reviewed_categorical=True, categorical_root=owner.attachment.root)
             reviewed = True
         if legibility:
             intent_options["reviewed_ordinary_appearance"] = True
