@@ -240,13 +240,15 @@ def _reflow_managed_head(root: Path, head: dict[str, Any], output: Path,
     from sciplot_core.plot_backends.managed import ManagedVeuszCompiler
     from sciplot_core.plot_document import seal_document
     from sciplot_core.plot_engine.content_store import resolve_document_content
-    from sciplot_core.plot_engine.managed_state import resolved_ir
+    from sciplot_core.project_lifecycle.context import capability_profile
     from sciplot_core.plot_ir import compile_document
     from sciplot_core.plot_ir.display_projection import capture_display_curves
     from sciplot_core.plot_ir.figure_document import figure_spec, is_figure, store_spec
 
     document = head["document"]
-    original_ir = frozen_ir if frozen_ir is not None else resolved_ir(root, document)
+    datasets = resolve_document_content(root, document)["scientific"]["provenance"]["datasets"]
+    original_ir = (frozen_ir if frozen_ir is not None else
+                   compile_document(document, datasets, capabilities=capability_profile()))
     candidate = deepcopy(document)
     if is_figure(document):
         spec = figure_spec(document)
@@ -259,7 +261,6 @@ def _reflow_managed_head(root: Path, head: dict[str, Any], output: Path,
         candidate = seal_document(candidate)
     if candidate["scientific_hash"] != document["scientific_hash"]:
         raise ValueError("Assembly reflow changed the canonical scientific projection.")
-    datasets = resolve_document_content(root, document)["scientific"]["provenance"]["datasets"]
     reflowed_ir = compile_document(candidate, datasets)
     if original_ir["datasets"] != reflowed_ir["datasets"]:
         raise ValueError("Assembly reflow changed canonical datasets.")
