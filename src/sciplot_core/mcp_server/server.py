@@ -220,12 +220,13 @@ class Adapter:
         source_revision = payload.get("kind") == "sciplot_task" and isinstance(payload.get("previews"), list)
         if grouped or source_revision:
             artifacts = payload["previews"]
-        correction = (payload.get("kind") in {"sciplot_project_file_shared_source_correction", "sciplot_project_file_add_series"}
+        correction = (payload.get("kind") in {"sciplot_project_file_shared_source_correction", "sciplot_project_file_add_series",
+                                                          "sciplot_project_file_experiment_checkpoint"}
                       and payload.get("status") == "needs_review")
         if correction:
             artifacts = [{"preview": image[side], "plot_id": image["plot_id"], "scope": scope}
                          for image in payload["images"]
-                         for side, scope in (("before_preview", "before"), ("preview", "after"))]
+                         for side, scope in (("before_preview", "before"), ("preview", "after")) if side in image]
         group_resources = []
         for artifact in artifacts:
             try:

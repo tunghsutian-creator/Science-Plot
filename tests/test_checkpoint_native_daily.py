@@ -54,6 +54,7 @@ def test_native_checkpoint_handoff_to_daily(tmp_path, capsys, monkeypatch, sampl
     def review(dialog, *, handoff):
         assert isinstance(dialog, NativePairReview)
         assert dialog.choices.count() == 8
+        evidence.clear()
         for i in range(dialog.choices.count()):
             dialog.choices.setCurrentIndex(i)
             row = dialog.choices.currentData()
@@ -104,6 +105,10 @@ def test_native_checkpoint_handoff_to_daily(tmp_path, capsys, monkeypatch, sampl
             assert observed["review_id"] == args["request"]["review_id"]
             assert {row["plot_id"] for row in observed["images"]} == evidence.keys()
             assert len(observed["source_changes"]) == 4
+            native = observed["preview_resources"]
+            assert {(entry["plot_id"], entry["scope"]) for entry in native} == (
+                {(plot_id, "after") for plot_id in evidence} | {(plot_id, "before") for plot_id in expected})
+            assert not observed.get("resource_warnings")
             assert {row["page_name"] for row in observed["page_bindings"]} == {"main", "si"}
             assert archive.read_bytes() == before
             receipt = await _call(client, name, {**args, "request": {**args["request"], "mode": "approve"}})
