@@ -164,9 +164,9 @@ def page_pin_fact(binding: dict[str, Any], current: dict[str, Any] | None,
                   prospective: dict[str, Any] | None = None) -> dict[str, Any]:
     """Share exact observed pin facts without deciding correction/rebind/restore policy."""
     status = "unaffected" if current is None else "current" if binding == current else "historical"
-    comparable = current is not None and prospective is not None
+    left, right = (current, prospective) if prospective is not None else (binding, current)
     return {"binding": binding, "current_binding": current, "prospective_binding": prospective, "status": status,
-            "changed": {key: None if not comparable else current[field] != prospective[field]
+            "changed": {key: None if left is None or right is None else left[field] != right[field]
                         for key, field in (("scientific", "scientific_hash"), ("presentation", "presentation_hash"))}}
 
 
