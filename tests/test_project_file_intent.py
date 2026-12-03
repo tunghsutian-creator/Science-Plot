@@ -213,11 +213,11 @@ def test_relocated_project_file_axis_edit_is_saved_once_through_cli_and_daily_mc
     next_intent = {**intent, "base_revision": 1, "idempotency_key": "second-axis", "value": "Frequency / Hz"}
     true_publish = project_file._publish
 
-    def refuse_replace(*args):
+    def refuse_replace(*args, **kwargs):
         raise OSError("publication stopped before replace")
 
-    def lose_ack(path, stage, candidate, baseline):
-        true_publish(path, stage, candidate, baseline)
+    def lose_ack(path, stage, candidate, baseline, **kwargs):
+        true_publish(path, stage, candidate, baseline, **kwargs)
         raise ProjectFileSaveUnconfirmed(candidate.receipt)
 
     with closing(PlotService()) as service, monkeypatch.context() as fault:

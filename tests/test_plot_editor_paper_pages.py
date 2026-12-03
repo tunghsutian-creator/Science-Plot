@@ -511,8 +511,8 @@ def test_editor_reviews_two_panel_bindings_in_one_archived_page_revision(tmp_pat
     seen_states, failures, published = [], [], []
     real_publish = project_file._publish
 
-    def record_publish(path, staged, candidate, baseline):
-        result = real_publish(path, staged, candidate, baseline)
+    def record_publish(path, staged, candidate, baseline, **kwargs):
+        result = real_publish(path, staged, candidate, baseline, **kwargs)
         if path == archive:
             published.append(candidate.receipt.generation)
         return result

@@ -75,8 +75,8 @@ def test_qt_reviews_one_mixed_paper_page_and_publishes_approved_bytes(tmp_path, 
     real_publish = project_file._publish
     real_native = ManagedVeuszCompiler.render_panel_pdf
 
-    def record_publish(path, staged, candidate, baseline):
-        result = real_publish(path, staged, candidate, baseline)
+    def record_publish(path, staged, candidate, baseline, **kwargs):
+        result = real_publish(path, staged, candidate, baseline, **kwargs)
         if path == archive:
             recorded.append(candidate.receipt.generation)
         return result
