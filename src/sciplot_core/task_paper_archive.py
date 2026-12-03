@@ -161,8 +161,8 @@ def _check_source_overlap(document, root, out):
 
 
 def _portfolio_selection(session, request, root, *, native_evidence=False):
-    from sciplot_core.panel_assembly.archive import hold_selected_page
-    from sciplot_core.panel_assembly.archive_selection import PageFigureReader, selected_page_inputs
+    from sciplot_core.panel_assembly.archive import hold_selected_page, hold_selected_panel
+    from sciplot_core.panel_assembly.archive_selection import PageFigureReader, selected_page_inputs, selected_panel_inputs
 
     if session.project_id != request["expected_project_id"]:
         raise TaskControlError("paper_selection_changed", "This file does not contain the selected paper project.")
@@ -172,17 +172,27 @@ def _portfolio_selection(session, request, root, *, native_evidence=False):
     result = []
     for index, item in enumerate(request["items"], 1):
         common = {**item, "order": index, "stem": paper_stem(index, item)}
-        if item["kind"] == "page":
-            page = hold_selected_page(session,item["expected_page"],policy=item["policy"],
-                                      reader=observed_reader if "reuse_from" in item else reader)
+        if item["kind"] in {"page", "panel"}:
+            if item["kind"] == "panel":
+                proof = hold_selected_panel(session, item["expected_page"], panel_id=item["panel_id"],
+                                            policy=item["policy"], reader=reader)
+                page, declared = proof.page, (proof.panel,)
+                if not page.selected and "source_data" in item["formats"]:
+                    raise TaskControlError("paper_panel_source_data_not_available",
+                                           "A selected artwork panel has no bound original scientific measurements.")
+                inputs = {"panel_occurrence": selected_panel_inputs(proof)}
+            else:
+                page = proof = hold_selected_page(session,item["expected_page"],policy=item["policy"],
+                                                  reader=observed_reader if "reuse_from" in item else reader)
+                declared = page.document["panels"]
+                inputs = {"selected_page_inputs": selected_page_inputs(page,item["expected_page"])}
             panels = [{"panel_id": panel_id, "revision_token": RevisionToken.of(witness.envelope["document"]).to_payload(),
                        "source_versions": _check_source_overlap(witness.envelope["document"], root, out)}
                       for panel_id, witness in page.selected.items()]
             art = [{"panel_id": panel["id"], "asset": panel["source"],
                     "source_data": "External artwork; no original measurements."}
-                   for panel in page.document["panels"] if panel["source"]["kind"] != "archive_figure"]
-            result.append((page,None,{**common,"name":page.name,"panels":panels,"artwork":art,
-                                      "selected_page_inputs":selected_page_inputs(page,item["expected_page"])}))
+                   for panel in declared if panel["source"]["kind"] != "archive_figure"]
+            result.append((proof,None,{**common,"name":page.name,"panels":panels,"artwork":art,**inputs}))
         else:
             token = RevisionToken.from_payload(item["expected_revision"])
             observed = reader.selected_figure(token, policy=item["policy"])
@@ -218,7 +228,7 @@ def _stage_portfolio(stage, selected, out, session, adoptions):
 
 def _stage_fresh_portfolio(stage, selected, out, session):
     from sciplot_core.panel_assembly.archive_render import archive_native_scope
-    from sciplot_core.panel_assembly.archive_source_data import prepare_saved_page
+    from sciplot_core.panel_assembly.archive_source_data import prepare_saved_page, prepare_saved_panel
 
     result = []
     with closing(managed_task_application()) as service, (getattr(service.backend,"native_scope",nullcontext)()), archive_native_scope():
@@ -227,7 +237,8 @@ def _stage_fresh_portfolio(stage, selected, out, session):
                 result.append(_stage_figure(service, proof, item, out, session.project_id, stage, historical=historical))
                 continue
             with TemporaryDirectory(prefix=".page-", dir=stage.parent) as folder:
-                exported = prepare_saved_page(session, proof, Path(folder), formats=item["formats"])
+                prepare = prepare_saved_panel if item["kind"] == "panel" else prepare_saved_page
+                exported = prepare(session, proof, Path(folder), formats=item["formats"])
                 names = {"pdf": "pdf", "tiff_300": "tiff", "source_data": "source_data"}
                 files = []
                 for fmt in item["formats"]:
