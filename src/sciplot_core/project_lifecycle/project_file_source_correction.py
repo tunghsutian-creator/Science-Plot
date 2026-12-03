@@ -15,7 +15,7 @@ from sciplot_core.plot_engine.content_store import resolve_document_content
 from sciplot_core.plot_engine.current_unit_admission import prepare_current_update
 from sciplot_core.plot_engine.managed_source_groups import source_groups
 from sciplot_core.plot_engine.managed_sources import load_source_facts
-from sciplot_core.plot_engine.managed_source_revision import workbook_revision_changes
+from sciplot_core.plot_engine.managed_source_revision import WORKBOOK_SOURCE_REVISION_RULES, workbook_revision_changes
 from sciplot_core.project_commands import PreparedMutation
 from sciplot_core.project_store.runtime import project_runtime
 
@@ -105,9 +105,6 @@ def _physical_changes(literal: Path, old: Path, old_sha: str, incoming: Path, ne
 
 
 
-_WORKBOOK_RULES = {"ordinary_xy", "categorical_replicates", "dma_temperature_sweep", "ftir_spectrum"}
-
-
 def _workbook_patches(matched, pages, literal, old, replacement, key):
     try:
         delta = workbook_delta(old.read_bytes(), replacement.read_path.read_bytes())
@@ -117,7 +114,7 @@ def _workbook_patches(matched, pages, literal, old, replacement, key):
     retained = []
     used = set()
     for owner, before, usage in matched:
-        if (usage["rule_id"] not in _WORKBOOK_RULES or usage.get("unproven_dataset_ids")
+        if (usage["rule_id"] not in WORKBOOK_SOURCE_REVISION_RULES or usage.get("unproven_dataset_ids")
                 or not usage["curves"]):
             raise EngineError("project_file_shared_source_unsupported",
                               "A current workbook consumer does not have supported physical lineage.", use=usage)
