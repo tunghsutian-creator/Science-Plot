@@ -18,7 +18,7 @@ def test_qt_return_selection_requires_every_conflict_and_cannot_override_changed
     from sciplot_core.plot_editor_return_review import ReturnConflictChoices, branch_return_text
 
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-    rows = [_comparison("a", "conflict", reason="overlapping_field"),
+    rows = [{**_comparison("a", "conflict", reason="overlapping_field"), "can_take_return": True},
             _comparison("b", "unsupported", reason="measurement_changed_outside_granted_curve", prop="source_measurements"),
             _comparison("c", "ready")]
     dialog = ReturnConflictChoices(None, rows, [])
@@ -40,6 +40,33 @@ def test_qt_return_selection_requires_every_conflict_and_cannot_override_changed
     details = branch_return_text({"comparisons": [*rows, measured], "impact": []})
     assert "原项目当前值" in details and "55.0 → 57.0 %" in details and "原始列 1" in details
     dialog.close()
+
+
+
+def test_qt_competing_returns_offer_one_supported_winner_and_exact_native_page_pin():
+    from PyQt6 import QtWidgets
+    from sciplot_core.plot_editor_return_review import ReturnConflictChoices, branch_return_text
+
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    competing = [{**_comparison(c, "conflict", reason="competing_branch_field"), "can_take_return": True}
+                 for c in ("a", "b")]
+    dialog = ReturnConflictChoices(None, competing, [])
+    first, second = dialog.choices.values()
+    first.setCurrentIndex(first.findData("take_return"))
+    assert not dialog.continue_review.isEnabled()
+    second.setCurrentIndex(second.findData("take_return"))
+    assert not dialog.continue_review.isEnabled() and "只能采用一份" in dialog.choice_status.text()
+    first.setCurrentIndex(first.findData("set_aside"))
+    assert dialog.continue_review.isEnabled()
+    assert dialog.resolutions() == [{"conflict_id": "a" * 64, "choice": "set_aside"},
+                                    {"conflict_id": "b" * 64, "choice": "take_return"}]
+    second.setCurrentIndex(second.findData("set_aside"))
+    assert dialog.continue_review.isEnabled() and {r["choice"] for r in dialog.resolutions()} == {"set_aside"}
+    impact = {"page_id": "Main", "panel_id": "strength", "action": "rebind"}
+    reviewed = {**impact, "prospective_binding": {"plot_id": "plot:parent", "revision": 3}}
+    facts = branch_return_text({"comparisons": competing, "impact": [impact]}, [reviewed])
+    assert facts.count("版面 Main / strength") == 1 and "plot:parent r3" in facts
+    assert app is not None
 
 
 @pytest.mark.comprehensive

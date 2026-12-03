@@ -172,7 +172,7 @@ def review_transfer_request(parent: QtWidgets.QWidget, recipient: Path, request:
         if version == 4:
             from sciplot_core.plot_editor_return_review import branch_return_text
 
-            disclosed += "\n" + branch_return_text(unchanged["branch_return"])
+            disclosed += "\n" + branch_return_text(unchanged["branch_return"], unchanged.get("reviewed_page_impact", ()))
         elif version == 2:
             disclosed += "\n" + _reconciliation_text(unchanged["reconciliation"])
             admitted = {(row["receiver_source_id"], row["sha256"], row["admission"]) for row in unchanged["originals"]}
