@@ -157,3 +157,73 @@ def test_selected_frequency_native_delivery_keeps_exact_originals_after_relocati
     assert refused["reason_code"] == "figure_handoff_source_data_selection_required" and not expected.exists()
     assert not list(tmp_path.glob(".sciplot-figure-*"))
     assert (file_sha256(archive), archive.stat().st_ino) == baseline
+
+
+@pytest.mark.comprehensive
+def test_selected_frequency_page_and_panel_share_literal_contributor_rows(tmp_path, capsys):
+    raw = tmp_path / "instrument originals"
+    sources = frequency_contributor_originals(raw)
+    originals = {file_sha256(path): path.read_text(encoding="utf-16").splitlines() for path in sources}
+    archive = tmp_path / "selected.sciplot"
+    suite = _cli(capsys, "task", "create", raw, "--rule", "rheology_frequency_sweep", "--project-file",
+                 archive, "--task-dir", tmp_path / "workflow", "--full")["result"]
+    ids = {item["figure_id"]: item["plot_id"] for item in suite["figures"]}
+    others = {ids["loss_factor_vs_frequency"], ids["complex_viscosity_vs_frequency"]}
+    with closing(PlotService()) as service:
+        targets = {name: service.open(archive, ids[f"{quantity}_vs_frequency"])
+                   for name, quantity in (("main", "storage_modulus"), ("si", "loss_modulus"))}
+    requests = []
+    for page, figure in targets.items():
+        operations = [
+            {"op": "create_page", "name": page.upper(), "rows": 1, "columns": 1, "width_mm": 220, "height_mm": 156},
+            {"op": "add_figure", "id": "bound", "plot_id": figure["plot_id"], "row": 0, "column": 0},
+        ]
+        _cli(capsys, "compose", "archive-apply", archive, "--page", page, "--operations", json.dumps(operations))
+        saved = _cli(capsys, "compose", "archive-inspect", archive, "--page", page)
+        item = {"kind": "page"} if page == "main" else {"kind": "panel", "panel_id": "bound"}
+        requests.append({**item, "policy": "current", "label": page, "expected_page": saved["page_token"],
+                         "formats": ["pdf", "source_data"]})
+    raw.rename(tmp_path / "offline originals")
+    archive = archive.rename(tmp_path / "moved.sciplot")
+    before = file_sha256(archive)
+    output = tmp_path / "paper"
+    task = tmp_path / "paper-task"
+    request = tmp_path / "paper.json"
+    request.write_text(json.dumps({"version": 1, "mode": "review", "title": "Selected measured responses",
+                                   "project_file": str(archive), "expected_project_id": suite["project_id"],
+                                   "out": str(output), "items": requests}))
+    held = _cli(capsys, "task", "paper", "start", "--request", request, "--paper-dir", task)
+    assert held["status"] == "needs_review" and not output.exists()
+    issued = _cli(capsys, "task", "paper", "approve", task, "--review-id", held["review_id"])
+    assert issued["status"] == "complete"
+    pdfs = {file_sha256(path) for path in output.glob("*.pdf")}
+    evidence = {}
+    for path in output.glob("*Source Data.csv"):
+        with path.open(newline="") as stream:
+            reader = csv.DictReader(stream)
+            assert len(set(reader.fieldnames)) == len(reader.fieldnames)
+            rows = list(reader)
+        digests = {r["pdf_sha256"] for r in rows}
+        assert len(digests) == 1 and digests <= pdfs
+        page, = {r["page_id"] for r in rows}
+        evidence[page] = rows
+    assert set(evidence) == set(targets) and len(list(output.iterdir())) == 4
+    for page, figure in targets.items():
+        quantity = "storage_modulus" if page == "main" else "loss_modulus"
+        rows = evidence[page]
+        assert len(rows) == (290 if page == "main" else 287)
+        pdf_digest, = {r["pdf_sha256"] for r in rows}
+        assert {(r["page_id"], r["page_revision"], r["panel_id"], r["plot_id"], r["plot_revision"],
+                 r["scientific_hash"], r["presentation_hash"], r["pdf_sha256"]) for r in rows} == {
+            (page, "0", "bound", figure["plot_id"], str(figure["revision"]), figure["scientific_hash"],
+             figure["presentation_hash"], pdf_digest)}
+        assert {r["plot_id"] for r in rows}.isdisjoint(others)
+        assert {r["record"] for r in rows} == {"frequency_plotted", "frequency_contribution", "frequency_original_input"}
+        for r in rows:
+            if r["record"] == "frequency_original_input":
+                assert r["quantity"] in {"angular_frequency", quantity}
+                literal = originals[r["source_sha256"]][int(r["row_0"])].split("\t")[int(r["column_0"])]
+                assert float(r["raw_value"]) == float(literal)
+                assert r["source_id"] and r["table_id"] and r["block_id"] and r["raw_unit"]
+        assert not any(r["record"] == "missing_source_data" for r in rows)
+    assert file_sha256(archive) == before

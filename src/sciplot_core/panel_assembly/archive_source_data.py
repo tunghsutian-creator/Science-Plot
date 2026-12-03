@@ -19,17 +19,18 @@ from sciplot_core.plot_ir.figure_document import figure_spec
 from sciplot_core.project_lifecycle.context import repository_scope
 from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.project_lifecycle.project_file_curve_trace import read_curve_trace
-from sciplot_core.project_lifecycle.project_file_frequency_trace import frequency_proof_check
+from sciplot_core.project_lifecycle.project_file_frequency_trace import frequency_trace_targets
 
 from .errors import AssemblyError
 from .archive_selection import EXACT_SAVED, PanelWitness, SelectedPage
 from .archive_comparison_rows import is_measured_comparison, measured_comparison_rows
 from .archive_curve_rows import _curve_rows, _interpolated_rows
+from .archive_frequency_rows import FREQUENCY_FIELDS, figure_frequency_rows, frequency_source_metric
 from .archive_replicate_rows import _replicate_rows as _replicate_rows, figure_replicate_rows
 from .archive_scalar_rows import SCALAR_FIELDS, figure_scalar_rows, scalar_figure
 from .archive_selected_rows import (
     annotate_saved_coordinate, saved_coordinate_note,
-    figure_ftir_rows, flexural_source_role, frequency_source_metric, replicate_source_targets, selected_figure_evidence,
+    figure_ftir_rows, flexural_source_role, replicate_source_targets, selected_figure_evidence,
     supports_ordinary_xy_source_data,
 )
 from sciplot_core.plot_document.replicates import RULE as REPLICATES, VALUES_RULE
@@ -93,7 +94,7 @@ def _figure_rows(session: Any, owner: Any, document: dict[str, Any], display_cur
     if document["scientific"]["provenance"]["managed"].get("rule_id") == REPLICATES:
         yield from figure_replicate_rows(session, owner, document, spec, layers)
         return
-    frequency_proof = frequency_proof_check(owner, document, spec)
+    frequency_targets = frequency_trace_targets(document, spec)
     reconstructed = saved_coordinate_note(owner,document)
     for layer in layers:
         target = layer["id"]
@@ -102,17 +103,15 @@ def _figure_rows(session: Any, owner: Any, document: dict[str, Any], display_cur
         interpolations = [curve for curve in curves if curve["interpolation"] is not None]
         context = {"layer_id": target, "series_label": layer["label"]}
         try:
-            frequency_verified = frequency_proof(target)
-            trace = None if frequency_verified else read_curve_trace(session, owner, document, {"target": target}, all_points=True)
+            trace = None if target in frequency_targets else read_curve_trace(session, owner, document, {"target": target}, all_points=True)
         except EngineError as exc:
             if exc.reason_code not in {"project_file_curve_trace_unsupported", "project_file_frequency_trace_unavailable"}:
                 raise
-            trace, frequency_verified = None, False
+            trace = None
         if trace is None:
             yield {**context, "record": "missing_source_data",
                    "display_policy": stack["stack"] if stack is not None else "pchip" if interpolations else None,
-                   "notes": ("Use the selected standalone frequency figure delivery for exact contributors." if frequency_verified
-                             else "No exact stored constituent-observation trace for this layer.")}
+                   "notes": "No exact stored constituent-observation trace for this layer."}
         else:
             for row in _curve_rows(trace, stack, bool(interpolations)):
                 yield {**context, **annotate_saved_coordinate(row,trace,reconstructed)}
@@ -134,7 +133,8 @@ def _write_evidence(path: Path, fields: Sequence[str], rows: Iterable[dict[str, 
 
 
 def _page_rows(session: Any, document: dict[str, Any], page_id: str, selected: dict[str, Any], digest: str,
-               panel_labels: dict[str, str], display_curves: dict[str, Any], strict: bool) -> Iterator[dict[str, Any]]:
+               panel_labels: dict[str, str], display_curves: dict[str, Any], strict: bool,
+               frequency: dict[str, tuple[list[dict[str, Any]], str]]) -> Iterator[dict[str, Any]]:
     for panel in document["panels"]:
         source = panel["source"]
         binding = source["binding"]
@@ -160,8 +160,13 @@ def _page_rows(session: Any, document: dict[str, Any], page_id: str, selected: d
                 owner, figure = selected[binding["plot_id"]]
             else:
                 raise AssemblyError("assembly_archive_source_data_unavailable", "A saved panel lacks its exact observation witness.")
-            rows = _figure_rows(session, owner, figure, display_curves.get(panel["id"], {}),
-                                envelope=witness.envelope if isinstance(witness, PanelWitness) else None)
+            if panel["id"] in frequency:
+                layers, metric = frequency[panel["id"]]
+                base["presentation_hash"] = figure["presentation_hash"]
+                rows = figure_frequency_rows(session, owner, figure, layers, metric)
+            else:
+                rows = _figure_rows(session, owner, figure, display_curves.get(panel["id"], {}),
+                                    envelope=witness.envelope if isinstance(witness, PanelWitness) else None)
         if not strict or source["kind"] == "archive_asset":
             yield from ({**base, **row} for row in rows)
             continue
@@ -183,14 +188,28 @@ def _page_rows(session: Any, document: dict[str, Any], page_id: str, selected: d
 
 def _write_csv(path: Path, session: Any, document: dict[str, Any], page_id: str, selected: dict[str, Any], digest: str,
                panel_labels: dict[str, str], display_curves: dict[str, Any], strict: bool) -> int:
-    scalar = any(scalar_figure(item.envelope["document"] if isinstance(item, PanelWitness) else item[1])
-                 for item in selected.values())
-    fields = (*FIELDS, *SCALAR_FIELDS) if scalar else FIELDS
+    frequency = {}
+    scalar = False
+    for panel in document["panels"]:
+        source = panel["source"]
+        if source["kind"] != "archive_figure":
+            continue
+        item = selected.get(panel["id"]) if strict else selected.get(panel["id"], selected.get(source["binding"]["plot_id"]))
+        if item is None:
+            continue  # The row writer reports the missing exact witness with its panel identity.
+        figure = item.envelope["document"] if isinstance(item, PanelWitness) else item[1]
+        spec = figure_spec(figure)
+        scalar |= scalar_figure(figure, spec)
+        layers = _visible_layers(spec["views"])
+        if (metric := frequency_source_metric(figure, spec, layers)) is not None:
+            frequency[panel["id"]] = (layers, metric)
+    supplied = (SCALAR_FIELDS if scalar else ()) + (FREQUENCY_FIELDS if frequency else ())
+    fields = (*FIELDS, *dict.fromkeys(supplied))
     # Bind all selected rows of this staged paper page to one checked Store
     # ingress. This is pure evidence writing, never around a native worker.
     with session.store._validation_window() if strict else nullcontext():
         return _write_evidence(path, fields, _page_rows(
-            session, document, page_id, selected, digest, panel_labels, display_curves, strict))
+            session, document, page_id, selected, digest, panel_labels, display_curves, strict, frequency))
 
 
 def _visible_layers(views: list[dict[str, Any]]) -> list[dict[str, Any]]:

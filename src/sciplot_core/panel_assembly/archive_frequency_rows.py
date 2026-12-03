@@ -14,8 +14,14 @@ def frequency_source_metric(document: dict[str, Any], spec: dict[str, Any], laye
         return None
     from sciplot_core.project_lifecycle.project_file_frequency_trace import frequency_trace_targets
 
+    views = spec["views"]
+    if (len(views) != 1 or "display_stack" in views[0] or not layers
+            or any(layer["role"] != "measurement" or not layer["marks"]
+                   or any(mark["type"] not in {"line", "point"} or "interpolation" in mark
+                          for mark in layer["marks"]) for layer in layers)):
+        return None
     targets = frequency_trace_targets(document, spec)
-    if not layers or any(layer["id"] not in targets for layer in layers):
+    if any(layer["id"] not in targets for layer in layers):
         return None
     metrics = {targets[layer["id"]]["metric"] for layer in layers}
     return next(iter(metrics)) if len(metrics) == 1 else None
