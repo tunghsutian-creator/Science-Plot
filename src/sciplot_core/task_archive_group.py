@@ -252,10 +252,12 @@ def _review_intake(root: Path, state: dict[str, Any]) -> None:
     save_group(root,state)
 
 
-def reviewed_intake_overview(root: Path, state: dict[str, Any], *, recipient: Path | None = None) -> dict[str, Any]:
+def reviewed_intake_overview(root: Path, state: dict[str, Any], *, recipient: Path | None = None,
+                             checked_origins: bool = False) -> dict[str, Any]:
     from sciplot_core.task_next_step import task_next_step
 
-    changed = state.get("changed_origins", {})
+    changed = (state.get("changed_origins", {}) if checked_origins or state.get("archive_review_started")
+               else _changed_origins(state))
     rows, templates = [], []
     for item in state["intake_items"]:
         row = {key:item[key] for key in ("id","label","task_dir")}
@@ -345,4 +347,4 @@ def resume_reviewed_intake(root: Path, state: dict[str, Any], responses: list[di
     else:
         _prepare_intake(root,state,responses)
         _review_intake(root,state)
-    return reviewed_intake_overview(root,state)
+    return reviewed_intake_overview(root,state,checked_origins=True)
