@@ -1,6 +1,6 @@
 """Deliver an explicit ordered set from one already-sealed standalone archive."""
 from collections.abc import Callable
-from contextlib import closing
+from contextlib import closing, suppress
 from functools import partial
 from pathlib import Path
 import shutil
@@ -321,6 +321,15 @@ def _require_review_id(state, review_id):
         raise TaskControlError("paper_review_changed", "Use this paper checkpoint's exact review ID.")
 
 
+def _discard_empty_review_workspace(candidate: Path) -> None:
+    # Some native emitters keep an empty logs folder next to their sealed stage.
+    # Cleanup cannot turn a completed atomic install into an apparent failure.
+    with suppress(OSError):
+        (candidate.parent / "logs").rmdir()
+    with suppress(OSError):
+        candidate.parent.rmdir()
+
+
 def approve_portfolio(root, state, review_id, *, archive, checkpoint):
     _require_review_id(state, review_id)
     out, witness = Path(state["request"]["out"]), state["publication"]
@@ -350,7 +359,7 @@ def approve_portfolio(root, state, review_id, *, archive, checkpoint):
         if _installed(out, witness):
             raise TaskControlError("paper_delivery_unconfirmed", "Inspect the same review to recover the exact installed delivery.") from exc
         raise TaskControlError("paper_install_failed", "The approved export could not be installed. No destination was replaced.") from exc
-    candidate.parent.rmdir()
+    _discard_empty_review_workspace(candidate)
     state["status"] = "complete"
     checkpoint()
     return inspect_portfolio(root, state, archive=archive)
@@ -364,7 +373,7 @@ def cancel_portfolio(root, state, review_id, *, checkpoint):
     if state["status"] == "needs_review":
         candidate = _sealed_candidate(state, verify=False)
         shutil.rmtree(candidate)
-        candidate.parent.rmdir()
+        _discard_empty_review_workspace(candidate)
         state["status"] = "cancelled"
         checkpoint()
     return inspect_portfolio(root, state)
