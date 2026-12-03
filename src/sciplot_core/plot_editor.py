@@ -9,13 +9,16 @@ from typing import Any
 
 from PyQt6 import QtCore, QtGui, QtWidgets
 
-from sciplot_core.archive_plot_view import archive_plot_view, editor_target_path
+from sciplot_core.archive_plot_view import ArchiveNativeView, archive_plot_view, editor_target_path
+from sciplot_core.panel_assembly.archive_selection import PageFigureReader
 from sciplot_core.plot_editor_catalog import catalog_button
 from sciplot_core.plot_editor_dialogs import (
     approve_edit, archive_export_actions, build_plot_editor_controls,
     editor_tick_text, editor_ticks_value, review_native_decision, update_archive_figure_choices,
 )
 from sciplot_core.plot_editor_history import archive_history_action
+from sciplot_core.plot_editor_hit_inspector import HitInspector, install_hit_inspector
+from sciplot_core.plot_editor_native_hit import native_hits
 from sciplot_core.plot_editor_native_view import open_plot_view
 from sciplot_core.plot_editor_pages import paper_pages_button
 from sciplot_core.plot_editor_peaks import archive_peak_action
@@ -28,7 +31,9 @@ from sciplot_core.plot_editor_sources import source_workbench_button
 from sciplot_core.plot_engine.service import public_plot_service
 from sciplot_core.plot_protocol.client import call
 from sciplot_core.plot_protocol.paths import TransportError
+from sciplot_core.project_lifecycle.contracts import RevisionToken
 from sciplot_core.project_lifecycle.errors import EngineError
+from sciplot_core.project_lifecycle.project_file_mark_evidence import read_mark_evidence
 from sciplot_core.project_lifecycle.paths import is_standalone_project
 from sciplot_core.project_lifecycle.project_file import ProjectFileSession
 from sciplot_core.project_lifecycle.project_file_summary import project_file_read_session
@@ -50,6 +55,7 @@ class PlotEditor(QtWidgets.QMainWindow):
         self.socket_path, self.timeout = socket_path, timeout
         self.summary: dict[str, Any] = {}
         self.viewer: Any = None
+        self._hit_inspector: HitInspector | None = None
         self.unconfirmed: tuple[int, str] | None = None
         (self.body_layout, self.status, self.figures, self.axes, self.edit_property,
          self.label, self.review, self.refresh, self.retry, self.leave_pending, self.presentation) = build_plot_editor_controls(
@@ -71,9 +77,14 @@ class PlotEditor(QtWidgets.QMainWindow):
                 archive_export_actions(self, plot, self.status, lambda: self.summary, service=service)
                 if service is not None else (None, None, None, None))
             if service is not None:
-                for register in (archive_history_action, archive_peak_action):
-                    register(self, plot, self.status, lambda: self.summary if not self._has_archive_draft() else {},
-                             service=service, save=self._save_archive)
+                current = lambda: self.summary if not self._has_archive_draft() else {}
+                archive_history_action(self, plot, self.status, current, service=service, save=self._save_archive)
+                self._mark_annotate = archive_peak_action(
+                    self, plot, self.status, current, service=service, save=self._save_archive)
+                self.inspect_marks = self.menuBar().addMenu("观测").addAction("点击检查实测数据")
+                self.inspect_marks.setCheckable(True)
+                self.inspect_marks.setEnabled(False)
+                self.inspect_marks.toggled.connect(self._toggle_inspection)
                 self.destroyed.connect(service.close)
                 self.pages_button = paper_pages_button(self, plot, lambda: self.archive_project_id,
                     self.refresh_on_reopen, lambda: self._source_project() is not None)
@@ -264,7 +275,50 @@ class PlotEditor(QtWidgets.QMainWindow):
         if native is not None:
             assert seal is not None
             self._view(native, seal, exact_scalar_grid=summary.get("exact_scalar_grid", False))
+            self._inspect_native_view(summary["native_export_view"], summary["revision_token"])
         return summary, native is not None
+
+    def _toggle_inspection(self, enabled: bool) -> None:
+        if self._hit_inspector is not None:
+            self._hit_inspector.set_enabled(enabled)
+
+    def _inspect_native_view(self, view: ArchiveNativeView, token: RevisionToken) -> None:
+        session = view.session
+        reader = PageFigureReader(session)
+        witness = None
+
+        def check() -> None:
+            view.require_current_observation(self.plot, session.project_id, token)
+
+        def locate(viewer, position):
+            nonlocal witness
+            check()
+            if witness is None:
+                with session.archive_read_scope():
+                    head = reader.selected_figure(token, "current")
+                    witness = reader.retained_witness(head.owner, head.envelope, token)
+            return native_hits(viewer, witness.ir, position)
+
+        def observe(reference: dict[str, Any]) -> dict[str, Any]:
+            check()
+            assert witness is not None
+            with session.archive_read_scope():
+                result = read_mark_evidence(session, witness, reference)
+            check()
+            return result
+
+        def can_annotate(reference: dict[str, Any], receipt: dict[str, Any]) -> bool:
+            from sciplot_core.plot_ir.figure_document import figure_spec
+            from sciplot_core.project_lifecycle.project_file_observed_peaks import observed_peak_targets
+
+            return (not self._has_archive_draft() and reference["family"] == "curve"
+                    and reference["layer_id"] in observed_peak_targets(view.document, figure_spec(view.document)))
+
+        self._hit_inspector = install_hit_inspector(
+            self.viewer, locate, observe, parent=self, annotate=self._mark_annotate,
+            can_annotate=can_annotate)
+        self.inspect_marks.setEnabled(True)
+        self._toggle_inspection(self.inspect_marks.isChecked())
 
     def _view(self, path: Path, expected_sha: str, *, exact_scalar_grid: bool = False) -> None:
         viewer = open_plot_view(self, path, expected_sha, exact_scalar_grid=exact_scalar_grid)
@@ -274,6 +328,9 @@ class PlotEditor(QtWidgets.QMainWindow):
         viewer.actionForceUpdate()
 
     def _close_viewer(self) -> None:
+        self._hit_inspector = None
+        if getattr(self, "inspect_marks", None) is not None:
+            self.inspect_marks.setEnabled(False)
         if self.viewer is not None:
             self.removeToolBar(self.viewer.viewtoolbar)
             self.viewer.viewtoolbar.deleteLater()

@@ -1,7 +1,7 @@
 """Observe original measured peaks and review native edits of the selected archive figure."""
 
 from collections.abc import Callable
-from math import isfinite
+from math import inf, isfinite, nextafter
 from pathlib import Path
 from subprocess import SubprocessError
 from typing import Any
@@ -78,6 +78,28 @@ class ArchivePeakEditor(QtWidgets.QDialog):
             endpoint.textChanged.connect(self._clear_candidates)
         self._configure_window()
         self._configure_operation()
+
+    def select_inspected_point(self, reference: dict[str, Any], receipt: dict[str, Any]) -> bool:
+        if (receipt["revision_token"] != self._scope["expected_revision"]
+                or receipt["project_id"] != self._scope["expected_project_id"]):
+            return False
+        for index in range(self.curve.count()):
+            if self.curve.itemData(index)[0] == reference["layer_id"]:
+                self.curve.setCurrentIndex(index)
+                break
+        else:
+            return False
+        x = receipt["evidence"]["point"]["mapped"]["x"]
+        self.minimum.setText(str(nextafter(x, -inf)))
+        self.maximum.setText(str(nextafter(x, inf)))
+        for polarity in range(self.polarity.count()):
+            self.polarity.setCurrentIndex(polarity)
+            self._observe()
+            for position in range(self.candidate.count()):
+                if self.candidate.itemData(position)["point_index"] == reference["index"]:
+                    self.candidate.setCurrentIndex(position)
+                    return True
+        return False
 
     def _configure_window(self) -> None:
         selection = self.curve.currentData()
@@ -232,8 +254,8 @@ def _candidate_evidence(observed: dict[str, Any], candidate: dict[str, Any]) -> 
 
 def archive_peak_action(window: QtWidgets.QMainWindow, path: Path, status: QtWidgets.QLabel,
                         current: Callable[[], dict[str, Any]], *, service: PlotService,
-                        save: Callable[[dict[str, Any]], bool]) -> None:
-    def open_peaks() -> None:
+                        save: Callable[[dict[str, Any]], bool]) -> Callable[..., None]:
+    def open_peaks(reference=None, receipt=None) -> None:
         selected = current()
         if "revision_token" not in selected:
             status.setText("请先处理当前草稿或待确认的保存，再选择当前可编辑的图。")
@@ -249,10 +271,14 @@ def archive_peak_action(window: QtWidgets.QMainWindow, path: Path, status: QtWid
                 return
             dialog = ArchivePeakEditor(window, path, scope, summary, service, save, status)
             try:
+                if reference is not None and not dialog.select_inspected_point(reference, receipt):
+                    status.setText("该实测点不是可标注的局部极值；未修改项目。")
+                    return
                 dialog.exec()
             finally:
                 dialog.deleteLater()
         except _ERRORS as exc:
             status.setText(f"未打开实测峰标注：{exc}")
 
-    window.menuBar().addMenu("实测峰").addAction("观察与编辑标注…").triggered.connect(open_peaks)
+    window.menuBar().addMenu("实测峰").addAction("观察与编辑标注…").triggered.connect(lambda: open_peaks())
+    return open_peaks
