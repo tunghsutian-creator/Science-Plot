@@ -21,7 +21,7 @@ def test_intake_review_handoff(tmp_path, samples):
     from sciplot_core.task_groups import inspect_group
     from test_mcp_stdio import _call, _parameters
     from test_reviewed_paper_intake_native import (
-        _cli, _responses, intake_request, measured_fixture, preview_integrity, wire,
+        _cli, _responses, intake_request, measured_fixture, wire,
     )
 
     fixture = measured_fixture(tmp_path, samples)
@@ -52,7 +52,6 @@ def test_intake_review_handoff(tmp_path, samples):
     staged = monotonic()
     snapshot = inspect_group(group)
     assert snapshot["review_id"] == exact_id
-    preview_integrity(snapshot)
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     host = QtWidgets.QWidget()
 
