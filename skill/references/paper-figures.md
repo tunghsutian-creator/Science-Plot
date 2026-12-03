@@ -248,3 +248,37 @@ start` with `recovery_key`. Use exact saved tokens and
 `history_role: superseded` for any explicitly included former evidence.
 Current slots must select current corrected evidence. The next publication
 always goes to a new directory with its own review and approval.
+
+### Start a reviewed paper project from original instrument files
+
+For an original-source batch that should become one editable project, use
+the existing Daily group tools, not six separate project saves. In
+`sciplot_group_start`, submit explicit items and `archive_review` with the
+one destination project, the named page layouts, and the exact catalog fence
+when appending to an existing project. The group retains the whole original
+files, not just the selected measurements illustrated by the charts. Use the
+advertised request schema for the supported item and layout fields.
+
+When the result is `needs_input`, answer its exact
+`next_step.responses_template` through `sciplot_group_resume`. A source
+selection is not approval to save. When the result becomes `needs_review`,
+inspect the physical source disclosure and the native PDF proofs for each
+figure and named page. You can view the same proofs in the Qt pane:
+
+```sh
+sciplot task group inspect "/workspace/intake-receipt" --review-ui
+```
+
+Choose “保存整个绘图项目（不发布）” in the pane, or hand off the exact
+review to AI. In Daily, send `{ "group": "...", "review": {
+"action": "approve", "review_id": "<exact ID>" } }` to
+`sciplot_group_resume`; `cancel` rejects the same review. From the CLI put
+the `review` object alone in a JSON file and use
+`sciplot task group resume "/workspace/intake-receipt" --review review.json`.
+After an uncertain approval, inspect the original receipt. If the already
+saved project moved, use `--recipient "/workspace/moved.sciplot"` on
+`task group inspect`, or `recipient` in the Daily inspect request. A move
+cannot be used to redirect an unapproved save.
+
+Approval saves the editable project only. To deliver selected PDF, TIFF,
+or physical Source Data, start a separate `task paper` review.
