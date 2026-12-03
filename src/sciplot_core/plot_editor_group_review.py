@@ -73,7 +73,7 @@ def _repeat_facts(protocol: dict[str, Any], comparisons: dict[str, Any],
             summary += (f"；范围外（参照／本次）：{counts['reference_not_selected']}／"
                         f"{counts['observed_not_selected']}")
         sections.append(summary)
-    return "\n\n".join(sections) + "\n配对双原件证据保存在审核后的原图中，可随所选论文图交付 Source Data。\n"
+    return "\n\n".join(sections) + "\n通过核对的配对证据随审核图保存，可随所选论文图交付 Source Data。\n"
 
 
 def run_group_review(group: Path, ticket: dict[str, Any], parent: QtWidgets.QWidget | None = None) -> dict[str, Any]:
@@ -94,7 +94,7 @@ def run_group_review(group: Path, ticket: dict[str, Any], parent: QtWidgets.QWid
     pages = sum(row["kind"] == "page" for row in rows)
     originals = ticket["disclosures"]["complete_originals"]
     destination = ticket["project_file"]
-    ready = ("全部核对。独立复测与配对图一起保存；参照不变，不发布论文文件。" if protocol else
+    ready = ("全部核对。本次测量和通过核对的配对图一起保存；参照不变，不发布论文文件。" if protocol else
              "全部核对。只保存一个可编辑的项目版本；不发布论文文件。")
     previews = {row["plot_id"]: (None, _pdf_picture(row["path"], row["sha256"])) for row in rows}
     labels = {row["plot_id"]: row["label"] for row in rows}
@@ -105,7 +105,7 @@ def run_group_review(group: Path, ticket: dict[str, Any], parent: QtWidgets.QWid
     )
 
     def detail(row: dict[str, Any]) -> str:
-        item = {"cohort": "独立复测图", "comparison": "成对对照图", "comparison_page": "成对对照版面"}.get(
+        item = {"cohort": "本次测量图", "comparison": "成对对照图", "comparison_page": "成对对照版面"}.get(
             row.get("role"), "图" if row["kind"] == "figure" else "版面")
         scientific_scope = _repeat_facts(protocol, comparisons, item_labels, row.get("item_id")) if protocol else ""
         return (f"{item} {row['label']} · 审核 PDF SHA-256：{row['sha256']}\n"
