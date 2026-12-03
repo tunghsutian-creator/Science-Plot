@@ -129,8 +129,10 @@ def portfolio_request(study, output):
 
 @pytest.mark.comprehensive
 @pytest.mark.parametrize("samples",[2,8])
-def test_review_once_publish_retained_and_current_layouts(tmp_path, samples, capsys):
+def test_review_once_publish_retained_and_current_layouts(tmp_path, samples, capsys, monkeypatch):
     from time import monotonic
+    from sciplot_core import task_paper_archive
+    from sciplot_core.project_lifecycle.project_file import ProjectFileSession
 
     study = prepare_portfolio_study(tmp_path,samples,capsys)
     archive, cli, wire = (study[key] for key in ("archive","cli","wire"))
@@ -138,11 +140,31 @@ def test_review_once_publish_retained_and_current_layouts(tmp_path, samples, cap
     output = tmp_path/"Final response"
     request = portfolio_request(study,output)
     before = file_sha256(archive)
+    renders, saves = [], []
+    native_page, native_figure = task_paper_archive.prepare_saved_page, task_paper_archive._stage_figure
+    archive_save = ProjectFileSession.save
+
+    def page(*args, **kwargs):
+        renders.append("page")
+        return native_page(*args, **kwargs)
+
+    def figure(*args, **kwargs):
+        renders.append("figure")
+        return native_figure(*args, **kwargs)
+
+    def save(session, **kwargs):
+        saves.append(session.path)
+        return archive_save(session, **kwargs)
+
+    monkeypatch.setattr(task_paper_archive, "prepare_saved_page", page)
+    monkeypatch.setattr(task_paper_archive, "_stage_figure", figure)
+    monkeypatch.setattr(ProjectFileSession, "save", save)
     started = monotonic()
     reviewed = cli("task","paper","start","--request",wire(request),"--paper-dir",state)
     review_s = monotonic()-started
     assert reviewed["status"] == "needs_review" and len(reviewed["items"]) == 5
     assert not output.exists() and file_sha256(archive) == before
+    assert renders == ["page","page","page","figure","figure"] and not saves
     started = monotonic()
     approved = cli("task","paper","approve","--review-id",reviewed["review_id"],"--paper-dir",state)
     approval_s = monotonic()-started
@@ -206,6 +228,7 @@ def test_review_once_publish_retained_and_current_layouts(tmp_path, samples, cap
     lookup_s = monotonic()-started
     assert replay["review_id"] == reviewed["review_id"] and digest == {
         p.relative_to(output):file_sha256(p) for p in output.rglob("*") if p.is_file()}
-    assert file_sha256(archive) == before
+    assert file_sha256(archive) == before and not saves
+    assert renders == ["page","page","page","figure","figure"]
     with capsys.disabled():
         print(f"R04 cohort {samples}: native review {review_s:.3f}s, adoption {approval_s:.3f}s, lookup {lookup_s:.3f}s")
