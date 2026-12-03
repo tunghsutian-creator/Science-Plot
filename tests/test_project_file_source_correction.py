@@ -348,7 +348,7 @@ def test_shared_correction_reuses_exact_sealed_workbook_without_host_copy(tmp_pa
     applied = correction(sealed["apply_request"])
     assert applied["status"] == "saved" and writes == [archive]
     assert opened == {versions[current]: 1, versions[original]: 1}
-    assert parsed == {(versions[current], "Runs"): 1, (versions[original], "Runs"): 1}
+    assert parsed == {(versions[original], "Runs"): 1}
     edition = archive.read_bytes()
     assert edition != start and correction(sealed["apply_request"])["status"] == "already_saved"
     assert writes == [archive] and archive.read_bytes() == edition
