@@ -5,7 +5,8 @@ from typing import Any
 import numpy as np
 from PyQt6.QtCore import QPointF
 
-from sciplot_core.plot_backends.figure_marks import coordinates, graph_path, mark_nodes, physical_marker_occurrence, scale_name
+from sciplot_core.plot_backends.figure_marks import coordinates, graph_path, mark_nodes, scale_name
+from sciplot_core.plot_backends.physical_markers import physical_marker_occurrence
 from sciplot_core.plot_backends.scalar_grid import grid_dataset_name
 from sciplot_core.plot_grammar.mark_geometry import mark_data_geometry, visible_mark
 from sciplot_core.plot_grammar.marker_selection import paired_marker_centers
