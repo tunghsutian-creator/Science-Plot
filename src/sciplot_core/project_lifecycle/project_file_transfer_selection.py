@@ -50,7 +50,10 @@ def _select(session: ProjectFileSession, request: dict[str, Any], *, seal_only: 
             if saved_native_xy and allow_saved_native and witness.owner.attachment.entry.get("legacy_coordinate_authority"):
                 native[revision] = saved_native_coordinates(session, witness)
             members[revision] = capture_fork_member(session, witness, native=native.get(revision))
-        elif revision in native and not allow_saved_native:
+        elif revision in native:
+            if allow_saved_native:
+                raise EngineError("transfer_saved_native_selection_repeated",
+                                  "Select each exact converted native figure once per transfer. Remove the duplicate selection.")
             raise EngineError("transfer_saved_native_page_unsupported",
                               "Select an exact converted native figure directly before placing it in a new layout.")
         return revision.to_payload()
