@@ -275,6 +275,12 @@ class FileProjectStore:
             record = state.command(io, command_id, checked=checked)
             return commands.public(io, record, projection_pending=projection.pending(io, current), checked=checked) if record else None
 
+    def observe_command(self, command_id: str) -> dict[str, Any] | None:
+        """Read only the verified command receipt, without working views or repairs."""
+        with self._checked_locked() as (io, current, checked):
+            record = state.command(io, command_id, checked=checked)
+            return commands.public(io, record, checked=checked) if record and command_id in current["commands"] else None
+
     def claim_native_workspace(self, command_id: str, command_digest: str, adapter: str) -> Path:
         with self._checked_locked(allow_pending=True, writer=True) as (io, _current, checked):
             record = state.command(io, command_id, command_digest, checked=checked)

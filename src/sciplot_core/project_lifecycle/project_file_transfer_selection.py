@@ -111,7 +111,7 @@ def select_donors(request: dict[str, Any], *, seal_only: bool = False, verify_or
     with ExitStack() as reads:
         selections = []
         for donor in request["donors"]:
-            session = reads.enter_context(project_file_read_session(Path(donor["project_file"]),logical=True))
+            session = reads.enter_context(project_file_read_session(Path(donor["project_file"]),logical=seal_only))
             if session.project_id != donor["expected_project_id"]:
                 raise EngineError("transfer_donor_identity_conflict", "This file no longer contains the selected donor project.")
             selected = _select(session,donor,seal_only=seal_only)

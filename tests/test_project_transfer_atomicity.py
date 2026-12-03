@@ -1,0 +1,113 @@
+"""An editable transfer approves one exact closed stage or saves nothing."""
+from copy import deepcopy
+from hashlib import sha256
+import json
+from pathlib import Path
+
+import pytest
+
+from sciplot_core.cli import main
+from sciplot_core.panel_assembly.archive_review_storage import review_root
+from sciplot_core.project_lifecycle import project_file_transfer as transfer
+from sciplot_core.project_lifecycle.project_file import ProjectFileSession
+from sciplot_core.project_lifecycle.errors import EngineError
+
+
+@pytest.mark.comprehensive
+def test_selected_transfer_disclosure_stale_failure_cancel_and_lost_reply(tmp_path, capsys, monkeypatch):
+    def cli(*args):
+        code = main([*map(str,args), "--json"])
+        console = capsys.readouterr()
+        assert code == 0, (args, console.out, console.err)
+        return json.loads(console.out)
+
+    def project(folder, points):
+        folder.mkdir()
+        raw = folder / "original.csv"
+        raw.write_text(f"Time,Mass\ns,%\nRun,Run\n1,{points}\n3,{points+3}\n5,{points+8}\n")
+        archive = folder / "study.sciplot"
+        created = cli("task","create",raw,"--x","time","--y","mass","--project-file",archive,"--task-dir",folder/"task","--full")
+        raw.unlink()
+        assert created["result"]["plot_id"]
+        return archive, created["result"]["project_id"], cli("plot","open",archive,"--figure",created["result"]["plot_id"],
+                                                            "--direct")["revision_token"]
+
+    def layout(archive, page):
+        return cli("compose","archive-apply",archive,"--page",page,"--operations",json.dumps(
+            [{"op":"create_page","name":page,"rows":1,"columns":1,"width_mm":115,"height_mm":70}]))
+
+    def fingerprint(path):
+        return sha256(path.read_bytes()).hexdigest(),path.stat().st_ino
+
+    recv, pid, main_plot = project(tmp_path/"receiving",35)
+    a, aid, a0 = project(tmp_path/"a",10)
+    b, bid, b0 = project(tmp_path/"b",20)
+    generation = cli("project","catalog",recv)["generation"]
+    request = {"version":1,"recipient":str(recv),"expected_project_id":pid,"expected_generation":generation,
+        "transfer_key":"independent-origins","include_whole_originals":True,"donors":[
+        {"project_file":str(path),"expected_project_id":identity,"items":[
+            {"kind":"figure","policy":"current","plot_id":token["plot_id"],"expected_revision":token,"label":label}]}
+        for path,identity,token,label in ((a,aid,a0,"Lab_A"),(b,bid,b0,"Lab_B"))]}
+    suppressed = deepcopy(request); suppressed["include_whole_originals"] = False
+    original = {p:fingerprint(p) for p in (recv,a,b)}
+    with pytest.raises(EngineError,match="permission to copy whole"):
+        transfer.review(suppressed,tmp_path/"suppressed")
+    with monkeypatch.context() as hook:
+        def native_failure(*args):
+            raise EngineError("transfer_native_failure","Synthetic final native preview failure.")
+        hook.setattr(transfer,"_stage_native", native_failure)
+        with pytest.raises(EngineError,match="Synthetic final"):
+            transfer.review(request,tmp_path/"failed")
+    assert {p:fingerprint(p) for p in original} == original
+    assert not (tmp_path/"failed").exists()
+    inactive = tmp_path/"cancel"
+    first = transfer.review(request,inactive)
+    assert len(first["previews"]) == 2
+    assert transfer.cancel(inactive,first["review_id"])["status"] == "cancelled"
+    assert {p:fingerprint(p) for p in original} == original
+
+    checkpoint = tmp_path/"review"
+    ticket = transfer.review(request,checkpoint)
+    identifier = ticket["review_id"]
+    stage = review_root(family=transfer._FAMILY) / identifier
+    extra = stage / "unapproved.txt"; extra.write_text("unapproved")
+    with pytest.raises(EngineError,match="inventory changed"):
+        transfer.approve(checkpoint,identifier)
+    extra.unlink()
+    assert {p:fingerprint(p) for p in original} == original
+    copy = b.rename(b.with_suffix(".offline"))
+    with pytest.raises(EngineError,match="not found"):
+        transfer.approve(checkpoint,identifier)
+    copy.rename(b)
+    assert {p:fingerprint(p) for p in original} == original
+    # An independent layout addition to a donor does not change its selected pin.
+    layout(a,"unrelated")
+    later_a = fingerprint(a)
+    real_save = ProjectFileSession.save
+    with monkeypatch.context() as hook:
+        def pre_save_failure(*_args, **_kwargs):
+            raise OSError("Synthetic failure before recipient rename.")
+        hook.setattr(ProjectFileSession,"save",pre_save_failure)
+        with pytest.raises(OSError,match="before recipient rename"):
+            transfer.approve(checkpoint,identifier)
+    assert fingerprint(a)==later_a and fingerprint(b)==original[b] and fingerprint(recv)==original[recv]
+
+    from sciplot_core.project_lifecycle import project_file
+    mover = project_file._publish
+
+    def lost_receipt(path, stage, candidate, baseline):
+        mover(path,stage,candidate,baseline)
+        raise project_file.ProjectFileSaveUnconfirmed(candidate.receipt)
+    with monkeypatch.context() as hook:
+        hook.setattr(project_file,"_publish",lost_receipt)
+        with pytest.raises(EngineError,match="Look up this exact"):
+            transfer.approve(checkpoint,identifier)
+    installed = fingerprint(recv)
+    assert installed!=original[recv] and fingerprint(a)==later_a and fingerprint(b)==original[b]
+    a.rename(a.with_suffix(".offline")); b.rename(b.with_suffix(".offline"))
+    moved = recv.rename(tmp_path/"moved.sciplot")
+    recovered = transfer.approve(checkpoint,identifier,recipient=moved)
+    assert recovered["status"] == "complete"
+    assert transfer.inspect(checkpoint,recipient=moved)["result"] == recovered["result"]
+    assert fingerprint(moved)==installed and len(recovered["result"]["figures"])==2
+    assert cli("plot","open",moved,"--figure",main_plot["plot_id"],"--direct")["revision_token"]==main_plot

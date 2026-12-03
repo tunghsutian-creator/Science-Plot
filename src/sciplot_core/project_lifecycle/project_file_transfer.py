@@ -85,10 +85,10 @@ def _stage_native(donors, stage):
                 items.append(((donor.session, head.owner, head.envelope["document"]), exact,
                               {**common, "label": label, "revision_token": token.to_payload()}))
         with TemporaryDirectory(prefix="sciplot-transfer-preview-") as native:
-            folder = Path(native)
-            for item in _stage_portfolio(folder, items, folder, donor.session):
+            folder = Path(native).resolve()
+            for item in _stage_portfolio(folder, items, folder / "reviewed", donor.session):
                 artifact, = item["exports"]
-                data = read_review_file(Path(artifact["path"]), expected=artifact["sha256"], contents=True)
+                data = read_review_file(folder / artifact["relative_path"], expected=artifact["sha256"], contents=True)
                 previews.append({"label": item["label"], "file": _stage_bytes(stage, data),
                                  "sha256": artifact["sha256"], "mime_type": "application/pdf"})
     return previews
@@ -160,7 +160,7 @@ def _view(stage, record):
 
 def _receipt(session, request, review_id):
     with session.store._validation_window():
-        saved = ProjectCommands(session.store).query(_key(request))
+        saved = session.store.observe_command(_key(request))
         if saved is None:
             return None
         if (saved["metadata"]["request"].get("adapter") != FILE_TRANSFER_ADAPTER
