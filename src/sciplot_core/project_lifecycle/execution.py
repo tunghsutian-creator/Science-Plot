@@ -192,7 +192,10 @@ def advance(root: Path, tx: dict[str, Any], backend: PlotBackend, *, prepared_wr
                 require_current(backend, tx["binding"], input_document=tx["document"])
                 applied = {"status": "adopted", **tx["native_adoption"]}
             else:
-                applied = backend.apply(tx["binding"], tx["review"] if prepared_write else dict(tx["review"]))
+                review = tx["review"]
+                # Same-invocation native comparison proof carries its verified
+                # local PlotIR as an attribute, never as durable journal data.
+                applied = backend.apply(tx["binding"], review if prepared_write or "_selected_native_sha256" in review else dict(review))
                 tx["binding"] = backend.refresh_binding(tx["binding"], applied)
                 if tx["document"].get("plot_type") != "ManagedPlot" and "document" in tx["binding"]:
                     from sciplot_core.plot_engine.external_mutation import capture_baseline
