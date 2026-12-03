@@ -6,6 +6,7 @@ from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Any
 
+from sciplot_core.plot_engine.categorical_intent import CATEGORICAL_EDIT, categorical_edit_targets
 from sciplot_core.dma_temperature_contract import dma_temperature_curve_targets
 from sciplot_core.materials_rules.unit_formatting import format_unit_label
 from sciplot_core.plot_document.prepared_tts import PREPARED_TTS_RULE
@@ -23,6 +24,7 @@ from sciplot_core.plot_engine.typed_intent import (
 from sciplot_core.plot_ir.figure_document import figure_spec, is_figure
 from sciplot_core.project_store.errors import ProjectConflict
 
+from .context import repository_scope
 from .attached_repository import AttachedProjectRepository
 from .attachment_index import Attachment, catalog_entries, read_index
 from .contracts import RevisionToken
@@ -33,7 +35,7 @@ from .project_file_prepared_handoff import prepared_archive_handoff
 
 
 PROJECT_FILE_AXIS_PROPERTIES = {"axis.label", "axis.ticks"}
-PROJECT_FILE_EDIT_PROPERTIES = PROJECT_FILE_AXIS_PROPERTIES | {"annotation.text", SCALE_DOMAIN, DISPLAY_LABEL, SCALAR_COLOR_RANGE, SERIES_VISIBLE, *LEGEND_PROPERTIES, *LINE_STYLE_PROPERTIES, *POINT_STYLE_PROPERTIES}
+PROJECT_FILE_EDIT_PROPERTIES = PROJECT_FILE_AXIS_PROPERTIES | {CATEGORICAL_EDIT, "annotation.text", SCALE_DOMAIN, DISPLAY_LABEL, SCALAR_COLOR_RANGE, SERIES_VISIBLE, *LEGEND_PROPERTIES, *LINE_STYLE_PROPERTIES, *POINT_STYLE_PROPERTIES}
 
 
 @contextmanager
@@ -362,6 +364,10 @@ def _summarize(session: ProjectFileSession, document: dict[str, Any], *, owner: 
     for target in visibility:
         targets[target].append(SERIES_VISIBLE)
     edits = {**axis_edit_targets(document, spec), **edit_target_summary(objects, targets, {})}
+    with repository_scope(owner) if owner else ExitStack():
+        categorical = categorical_edit_targets(document, spec)
+    for target, context in categorical.items():
+        edits[target] = {"kind": "figure", "label": "Categorical display", "properties": [CATEGORICAL_EDIT], "categorical_display": context}
     for target, context in visibility.items():
         edits[target]["series_visibility"] = context
     for target, context in legends.items():

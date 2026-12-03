@@ -154,7 +154,8 @@ def read_replicate_evidence(session: ProjectFileSession, owner: AttachedProjectR
     if (not _registered(document) or owner.attachment.store is not session.store
             or owner.attachment.entry["plot_id"] != document["plot_id"]):
         _unready()
-    visible = {layer["id"]: layer for layer in _visible(figure_spec(document) if spec is None else spec)}
+    spec = figure_spec(document) if spec is None else spec
+    visible = {layer["id"]: layer for layer in _visible(spec)}
     choices = tuple(visible if layer_ids is None else layer_ids)
     if not choices or len(set(choices)) != len(choices) or any(key not in visible for key in choices):
         _unready()
@@ -172,7 +173,9 @@ def read_replicate_evidence(session: ProjectFileSession, owner: AttachedProjectR
         indexed = {group["dataset_id"]: group for group in evidence["groups"]}
         if len(indexed) != len(evidence["groups"]):
             _unready()
-        category_aliases = binding["categorical"].get("category_aliases", {})
+        sample_order = dict.fromkeys(group["sample"] for group in evidence["groups"])
+        axis, = (axis for axis in spec["views"][0]["axes"] if axis["id"] == "axis:x")
+        category_aliases = dict(zip(sample_order, axis["tick_labels"], strict=True))
         groups = []
         seen = set()
         for key in choices:

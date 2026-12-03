@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.plot_document import DocumentError
 from sciplot_core.plot_document.ftir_stack import ftir_stack_layers
+from sciplot_core.plot_engine.categorical_intent import CATEGORICAL_EDIT, categorical_edit_targets
 from sciplot_core.plot_engine.legend_intent import line_appearance, ordinary_line_review
 from sciplot_core.plot_engine.peak_intent import PEAK_EDIT
 from sciplot_core.plot_engine.scalar_color import SCALAR_COLOR_RANGE
@@ -83,8 +84,12 @@ def _typed_native_preview(service: "ProjectApplication", owner: AttachedProjectR
     details: dict[str, Any] = ({"clipped_geometry": [warning for warning in ir["layout_qa"]["soft"]
                                     if warning["code"] == "geometry_outside_current_domain"]} if (viewport or legibility) else {})
     if prior is not None:
-        details.update(before_preview=prior["preview"], appearance={"before": line_appearance(before),
-                                                                   "after": line_appearance(candidate)})
+        def appearance(doc: dict[str, Any]) -> dict[str, Any]:
+            if any(edit["property"] == CATEGORICAL_EDIT for edit in intent_edits(apply)):
+                return categorical_edit_targets(doc, figure_spec(doc))
+            return line_appearance(doc)
+        details.update(before_preview=prior["preview"], appearance={"before": appearance(before),
+                                                                   "after": appearance(candidate)})
     if apply.get("property") == SCALAR_COLOR_RANGE:
         grid = ir["scalar_grids"][apply["target_id"]]
         details["colorbar"] = {"label": grid["z_label"], "unit": grid["z_unit"], "range": grid["color_range"]}
@@ -142,6 +147,9 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
     addressed_request = request.copy()
     delivery = request.get("delivery")
     expected_project_id, expected_revision = _edit_guards(request)
+    categorical = any(edit["property"] == CATEGORICAL_EDIT for edit in intent_edits(request))
+    if categorical and (expected_project_id is None or expected_revision is None):
+        raise EngineError("plot_intent_categorical_project_required", "Choose the current project and figure revision before editing its categorical display.")
     if scalar_color and (expected_project_id is None or expected_revision is None):
         raise EngineError("plot_intent_scalar_color_project_required", "Choose the exact current project and full figure revision token.")
     if peak and (expected_project_id is None or expected_revision is None):
@@ -164,13 +172,18 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
     with selected as session, ExitStack() as approved:
         _require_project(session, expected_project_id)
         owner, before = saved_project_file_figure(session, request["plot_id"], exact_plot_id=True, logical=logical)
+        if categorical:
+            approved.enter_context(repository_scope(owner, capabilities=service.capabilities))
         stack_style = possible_stack_style and bool(ftir_stack_layers(before, figure_spec(before)))
         legibility = ordinary_line_review(before, (edit["property"] for edit in intent_edits(request)))
         reviewed = viewport or peak or stack_style or scalar_color or legibility
         intent_options = {"reviewed_ftir_stack": True} if stack_style else {"reviewed_scalar_color": True} if scalar_color else {}
+        if categorical:
+            intent_options["reviewed_categorical"] = True
+            reviewed = True
         if legibility:
             intent_options["reviewed_ordinary_appearance"] = True
-        if not legibility:
+        if not (legibility or categorical):
             _require_review_request(addressed_request, peak=peak, reviewed=reviewed)
         locator = {"project_file": str(session.path), "project_id": session.project_id,
                    "plot_id": before["plot_id"], "idempotency_key": request["idempotency_key"]}
@@ -190,7 +203,7 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
                 return _receipt("already_saved", locator, published["document"], current_revision=before["revision"],
                                 saved=True, **inspect_intent_delivery(session, published))
 
-        if legibility:
+        if legibility or categorical:
             _require_review_request(addressed_request, peak=peak, reviewed=reviewed)
 
         current_revision = RevisionToken.of(before)
@@ -222,7 +235,7 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
                 apply["expected_generation"] = session.opened_generation
                 review = (peak_preview(service, session, owner, before, request, patch)
                           if peak else _typed_native_preview(service, owner, session, before, patch,
-                                                             viewport=viewport, legibility=legibility, apply=apply))
+                                                             viewport=viewport, legibility=legibility or categorical, apply=apply))
                 if peak and not session.matches_path(path):
                     raise EngineError("project_file_save_conflict", "The project changed during native review. Reopen the current figure.")
                 plan.update(review)
