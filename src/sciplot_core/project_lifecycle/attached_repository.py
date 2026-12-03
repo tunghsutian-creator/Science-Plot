@@ -71,12 +71,13 @@ class AttachedProjectRepository(FileProjectRepository):
     def backend_scope(self, generation: str | None = None) -> Iterator[None]:
         current = self._source.get()
         if current is not None and (generation is None or generation == current.generation):
-            yield
+            with self.invocation_scope():
+                yield
             return
         resolver = AttachmentSourceResolver(self.attachment.store, self._new_sources, generation=generation)
         token = self._source.set(resolver)
         try:
-            with source_location_scope(resolver):
+            with source_location_scope(resolver), self.invocation_scope():
                 yield
         finally:
             self._source.reset(token)
@@ -160,8 +161,10 @@ class AttachedProjectRepository(FileProjectRepository):
                 batch = (_Batch(prepared[0], prepared=prepared[1]) if prepared is not None
                          else _Batch(self.attachment.store.snapshot()))
                 token = self._batch.set(batch)
-                yield
-            self._flush(batch)
+                with self.invocation_scope():
+                    yield
+            with self.invocation_scope():
+                self._flush(batch)
         finally:
             if token is not None:
                 self._batch.reset(token)
