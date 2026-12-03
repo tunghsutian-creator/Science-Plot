@@ -182,8 +182,13 @@ def _legacy(c,input_):
     c("legacy_native_export","plot","export",target,"--plot-id",item["plot_id"],"--revision",figure["revision"],
       "--project-id",cat["project_id"],"--revision-token",wire(c.folder,"legacy-revision",figure["revision_token"]),
       "--output-dir",output,"--direct","--tiff","--source-data","--saved-revision")
+    editable=c.folder/"Legacy independently editable VSZ"
+    c("legacy_editable_vsz","plot","export",target,"--plot-id",item["plot_id"],"--revision",figure["revision"],
+      "--project-id",cat["project_id"],"--revision-token",wire(c.folder,"legacy-vsz-revision",figure["revision_token"]),
+      "--output-dir",editable,"--direct","--editable-vsz","--saved-revision")
     end=perf_counter()
-    return end,_artifact_proof(output)
+    vsz,=editable.glob("*.vsz")
+    return end,{"paper":_artifact_proof(output),"editable_vsz_sha256":file_sha256(vsz)}
 
 
 def _trial(runtime,folder,mode,input_):
