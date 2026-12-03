@@ -145,7 +145,8 @@ def _accepted_private_document(owner: AttachedProjectRepository, before: dict[st
 
 
 def project_file_intent(service: "ProjectApplication", path: Path, request: dict[str, Any], *,
-                        preview_session: ProjectFileSession | None = None) -> dict[str, Any]:
+                        preview_session: ProjectFileSession | None = None,
+                        force_native_review: bool = False) -> dict[str, Any]:
     """Only the archive owner may acknowledge a saved edit, not its disposable Store."""
     request = validate_intent(request, standalone=True)
     if request["mode"] == "recover":
@@ -194,7 +195,8 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
             approved.enter_context(repository_scope(owner, capabilities=service.capabilities))
         stack_style = possible_stack_style and bool(ftir_stack_layers(before, figure_spec(before)))
         legibility = ordinary_line_review(before, (edit["property"] for edit in intent_edits(request)))
-        reviewed = viewport or peak or stack_style or scalar_color or legibility or request.get("native_review", False)
+        recovery_review = force_native_review or request.get("native_review", False)
+        reviewed = viewport or peak or stack_style or scalar_color or legibility or recovery_review
         intent_options = {"reviewed_ftir_stack": True} if stack_style else {"reviewed_scalar_color": True} if scalar_color else {}
         if categorical:
             intent_options.update(reviewed_categorical=True, categorical_root=owner.attachment.root)
@@ -250,11 +252,13 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
                     return {**plan, **locator, "saved": False}
                 apply.update(delivery=delivery, expected_generation=session.opened_generation)
             if reviewed:
+                if force_native_review:
+                    apply["native_review"] = True
                 apply["expected_generation"] = session.opened_generation
                 review = (peak_preview(service, session, owner, before, request, patch)
                           if peak else _typed_native_preview(service, owner, session, observed, patch,
                                                              viewport=viewport, legibility=legibility or categorical,
-                                                             compare_before=legibility or categorical or bool(request.get("native_review")),
+                                                             compare_before=legibility or categorical or recovery_review,
                                                              apply=apply))
                 if peak and not session.matches_path(path):
                     raise EngineError("project_file_save_conflict", "The project changed during native review. Reopen the current figure.")

@@ -107,6 +107,7 @@ def _remaining(before: Any, current: Any, proposed: Any) -> tuple[str, Any]:
 def prepare_draft_recovery(
     path: Path, *, baseline_session: ProjectFileSession | None, baseline_token: RevisionToken | dict[str, Any],
     edits: list[dict[str, Any]], current_session: ProjectFileSession | None = None,
+    reviewed_baseline: tuple[str, str] | None = None,
 ) -> dict[str, Any]:
     """Prepare a fresh typed plan, never an approval or a retry of a sent edit.
 
@@ -121,7 +122,7 @@ def prepare_draft_recovery(
     properties = {edit["property"] for edit in edits}
     if not edits or not properties <= PROJECT_FILE_EDIT_PROPERTIES:
         raise EngineError("project_file_draft_invalid", "Choose represented draft edits from this figure.")
-    old_request = _request(baseline, key, edits)
+    old_request = _request(baseline, reviewed_baseline[0] if reviewed_baseline else key, edits)
     with (nullcontext(current_session) if current_session is not None else project_file_read_session(path)) as fresh:
         result: dict[str, Any] = {"baseline_revision": baseline.to_payload(), "current_revision": None,
                                   "expected_project_id": fresh.project_id, "expected_generation": fresh.opened_generation,
@@ -151,7 +152,10 @@ def prepare_draft_recovery(
         except EngineError as error:
             return conflict(error.reason_code)
 
-        old_plans = _compile(old_owner, old, old_request, properties)
+        old_patch, prior_plan = compile_recovery_intent(old_owner, old, old_request, properties)
+        if reviewed_baseline and old_patch.digest != reviewed_baseline[1]:
+            return conflict("held_request_changed")
+        old_plans = prior_plan["edits"] if "edits" in prior_plan else [prior_plan]
         try:
             new_plans = _compile(owner, current, _request(token, key, edits), properties)
         except (EngineError, DocumentError) as error:
@@ -200,7 +204,9 @@ def recover_native_intent(service: "ProjectApplication", path: Path, review_id: 
         command, scope = record.get("request"), record["scope"]
         if (not isinstance(command, dict) or scope["operation"] != "typed-intent"
                 or canonical_json_sha256(command, allow_nan=False) != scope["command_sha256"]
-                or command.get("mode") != "apply" or "delivery" in command):
+                or command.get("mode") != "apply" or "delivery" in command
+                or command.get("expected_project_id") != scope["project"]
+                or command.get("expected_generation") != scope["generation"]):
             raise EngineError("project_file_draft_unrecoverable",
                               "This held review has no recoverable standalone display request. Reopen and plan again.",
                               action="inspect_project_file")
@@ -225,9 +231,10 @@ def recover_native_intent(service: "ProjectApplication", path: Path, review_id: 
                                       "This draft has no stable target identity. Reopen and plan again.")
                 edits.append({key: edit[key] for key in ("property", "target_id", "value")})
             comparison = prepare_draft_recovery(path, baseline_session=None, baseline_token=baseline,
-                                                edits=edits, current_session=fresh)
+                                                edits=edits, current_session=fresh,
+                                                reviewed_baseline=(original["idempotency_key"], record["patch_digest"]))
             plan = comparison.pop("plan_request", None)
             if plan is None:
                 return {**comparison, "saved": False, "review_id": review_id}
-            preview = project_file_intent(service, path, {**plan, "native_review": True}, preview_session=fresh)
+            preview = project_file_intent(service, path, plan, preview_session=fresh, force_native_review=True)
             return {**preview, "recovered_review_id": review_id, "recovery": comparison}

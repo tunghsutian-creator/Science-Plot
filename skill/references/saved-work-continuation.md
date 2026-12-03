@@ -963,6 +963,4 @@ For an earlier verified conversion, the receipt's `original_vsz.custody` disting
 A verified detached delivery remains in search as a read-only reference. It does
 not compete with a unique editable original. A bound delivery with independent
 visible edits still requires explicit recovery; incomplete search and two
-genuinely editable matches require a decision. A creation receipt's tree
-digest is distinct from its archived original's SHA-256. With that exact
-witness, a moved project can continue even when the original is offline.
+genuinely editable matches require a decision.

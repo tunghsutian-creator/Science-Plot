@@ -7,6 +7,7 @@ import pytest
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.project_lifecycle.errors import EngineError
+from sciplot_core.project_lifecycle.project_file_intent import project_file_intent
 from sciplot_core.project_lifecycle.project_file import create_project_file
 from sciplot_core.project_lifecycle.project_file_summary import project_file_summary
 from sciplot_core.project_store.repository import FileProjectStore
@@ -38,7 +39,8 @@ def test_recover_held_intent_without_repeating_an_approval(tmp_path, monkeypatch
                     if key != "axis:xb" and "axis.label" in row["properties"])
         y = {"property": "axis.label", "target_id": y_id, "value": "Measured signal"}
         name = {"property": "series.display_label", "target_id": series, "value": "Original sample"}
-        held = first.intent(archive, {**base, "idempotency_key": "held", "native_review": True, "edits": [y, name]})
+        held = project_file_intent(first, archive, {**base, "idempotency_key": "held", "edits": [y, name]},
+                                   force_native_review=True)
         assert held["status"] == "needs_review"
     with closing(PlotService()) as external:
         other = (

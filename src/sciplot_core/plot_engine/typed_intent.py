@@ -125,7 +125,8 @@ def intent_schema(*, standalone: bool = True) -> dict[str, Any]:
         request["allOf"] = [*field_values, {"oneOf": [
             {"required": ["property", "value"], "not": {"required": ["edits"]}},
             {"required": ["edits"], "not": {"anyOf": [{"required": [key]} for key in fields]}},
-        ]}, {"if": {"required": ["plan_id"]}, "then": {"properties": {"mode": {"const": "apply"}}}},
+        ]}, {"if": {"anyOf": [{"required": [key]} for key in ("plan_id", "native_review")]},
+             "then": {"properties": {"mode": {"const": "apply"}}}},
             {"if": {"required": ["delivery"]}, "then": {
                 "required": ["property", "target_id", "expected_project_id", "expected_revision"],
                 "properties": {"property": {"const": "axis.label"}},
