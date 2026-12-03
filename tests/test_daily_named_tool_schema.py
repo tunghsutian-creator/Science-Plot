@@ -66,3 +66,22 @@ def test_daily_guarded_edit_exposes_exact_continuation_witness_from_the_same_own
     assert witness["additionalProperties"] is False
     assert daily.input_schema == expert.tools[name].input_schema
     assert "Preserve expected_saved_figure" in daily.description
+
+
+def test_named_correction_returns_canonical_operations_and_preserves_recovery():
+    complete = _contract("project_file_replace_series_source.request")["schema"]
+    operations = _contract("project_file_replace_series_source.request.operations")["schema"]
+    Draft202012Validator.check_schema(operations)
+    choose = Draft202012Validator(operations)
+    raw = {"source":"/data/measurement.xlsx", "plot_id":"plot:current", "base_revision":2}
+    workbook = {"kind":"workbook_correction", "source":raw["source"],
+                "shared_source":{"source_id":"c"*32,"sha256":"d"*64}}
+    retest = {"kind":"scoped_retest", **raw, "layers":["layer:curve"]}
+    addition = {"kind":"new_runs", **raw, "figure_id":"new-observation",
+                "mapping":{"A":{"sample":"A","result":"Strength"}}}
+    assert choose.is_valid([workbook,retest,addition])
+    assert not choose.is_valid([{**retest,"guessed_layers":True}])
+    validate = Draft202012Validator(complete)
+    assert validate.is_valid({"mode":"lookup","expected_project_id":"a"*32,"review_id":"b"*64})
+    assert not validate.is_valid({"mode":"lookup","expected_project_id":"a"*32,"review_id":"b"*64,
+                                  "guessed_source":"irrelevant"})

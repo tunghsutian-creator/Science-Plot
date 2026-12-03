@@ -37,6 +37,12 @@ def _variants(node: dict[str, Any], root: dict[str, Any]) -> list[dict[str, Any]
     return [_target(row, root) for key in _VARIANTS for row in node.get(key, [])]
 
 
+def _field_variants(node: dict[str, Any], root: dict[str, Any]) -> list[dict[str, Any]]:
+    node = _target(node, root)
+    branches = _variants(node, root) if "properties" not in node else []
+    return [leaf for child in branches for leaf in _field_variants(child, root)] if branches else [node]
+
+
 def _common_type(nodes: list[dict[str, Any]], root: dict[str, Any]) -> dict[str, Any]:
     kinds = set()
     for original in nodes:
@@ -153,7 +159,7 @@ def _canonical_tools():
     from sciplot_core.mcp_server.schemas import tool_definitions
 
     return {tool.name.removeprefix("sciplot_"):tool.input_schema for tool in tool_definitions("expert")
-            if tool.name.removeprefix("sciplot_") in DAILY_SPINES}
+            if tool.name.removeprefix("sciplot_") in _DETAIL_FIELDS}
 
 
 def named_tool_contract(name: str, *, expected_contract_sha256: str | None, full: bool) -> dict[str, Any]:
@@ -169,7 +175,7 @@ def named_tool_contract(name: str, *, expected_contract_sha256: str | None, full
     root = _canonical_tools()[tool]
     node = root["properties"][field]
     if tail:
-        variants = _variants(node, root) or [_target(node,root)]
+        variants = _field_variants(node, root)
         selected = [variant for variant in variants
                     if any(str(_target(value, root).get("const", "")) == tail[0] for key,value in
                            variant.get("properties", {}).items() if key in _SELECTORS)]
