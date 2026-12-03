@@ -196,7 +196,15 @@ def publish_legacy_portable(lineage: CompletedLegacyConversion, destination: Pat
         if published["phase"] != "complete":
             raise EngineError("legacy_portable_unconfirmed", "The selected conversion did not complete its private Store receipt.")
 
+        from .attached_repository import AttachedProjectRepository
+
+        admitted = AttachedProjectRepository(attachment)
+        if RevisionToken.of(admitted.load_head(attachment.root)["document"]) != revisions[-1]:
+            raise EngineError("legacy_portable_history_unverified", "The private portable Store did not preserve the converted head.")
+
         def still_current() -> None:
+            if original_bytes is not None:
+                _bytes(Path(lineage.original_vsz["document"]), "Original saved VSZ", lineage.original_vsz["sha256"])
             live = read_completed_legacy_conversion(lineage.directory, expected_request=lineage.request)
             if (live.checkpoint_sha256 != lineage.checkpoint_sha256 or live.coordinate_sha256 != lineage.coordinate_sha256
                     or live.head != lineage.head or any(

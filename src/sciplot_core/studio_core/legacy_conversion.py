@@ -147,11 +147,10 @@ def _convert_legacy_directory(target: Path, *, output: Path, figure_id: str | No
                         x_unit: str | None = None, y_unit: str | None = None) -> dict[str, Any]:
     from sciplot_core.plot_engine.service import PlotService
 
-    root, document = resolve_legacy_plot(target, figure_id)
-    destination = canonical_path(output)
-    if destination.is_relative_to(root) or destination.is_relative_to(canonical_path(target)):
-        raise ValueError("The converted copy must be outside the original project directory.")
+    destination, requested = canonical_path(output), canonical_path(target)
     require_data_destination(destination)
+    if destination.is_relative_to(requested):
+        raise ValueError("The converted copy must be outside the original project directory.")
     checkpoint = canonical_path(destination / "legacy-conversion.json")
     source = canonical_path(destination / "saved-coordinates.csv")
     prior = None
@@ -161,6 +160,28 @@ def _convert_legacy_directory(target: Path, *, output: Path, figure_id: str | No
         prior = json.loads(checkpoint.read_text(encoding="utf-8"))
         if not isinstance(prior, dict) or prior.get("state") not in {"pending", "complete"}:
             raise FileExistsError("Select a new directory; this conversion is not pending.")
+        if prior["state"] == "complete":
+            from sciplot_core.project_lifecycle.legacy_conversion_lineage import read_completed_legacy_conversion
+
+            recovered = read_completed_legacy_conversion(destination)
+            document = Path(recovered.original_vsz["document"])
+            if requested != document:
+                _root, observed = resolve_legacy_plot(target, figure_id)
+                if observed != document:
+                    raise DocumentError("legacy_conversion_retry_conflict", "The completed conversion belongs to another exact saved VSZ.")
+            binding = recovered.request["data_binding"]["slots"]["layer:curve"]
+            units = {axis: binding[axis + "_unit"] for axis in ("x", "y")}
+            if any(value is not None and value.strip() != units[axis] for axis, value in (("x", x_unit), ("y", y_unit))):
+                raise DocumentError("legacy_conversion_retry_conflict", "The completed conversion uses different exact observed units.")
+            current = recovered.head["document"]
+            return {"kind": "sciplot_legacy_conversion", "status": "already_saved", "ready_to_use": True,
+                    "plot": str(recovered.root), "plot_type": "ManagedPlot",
+                    **{key: current[key] for key in ("plot_id", "revision", "scientific_hash", "presentation_hash")},
+                    "original_vsz": {"path": str(document), "sha256": recovered.original_vsz["sha256"]},
+                    "converted_source": str(source), "units": units}
+    root, document = resolve_legacy_plot(target, figure_id)
+    if destination.is_relative_to(root):
+        raise ValueError("The converted copy must be outside the original project directory.")
     saved = _inspect(document)
     units = {axis: _axis_unit(saved["axes"][axis]["label"], value)
              for axis, value in (("x", x_unit), ("y", y_unit))}
@@ -175,16 +196,6 @@ def _convert_legacy_directory(target: Path, *, output: Path, figure_id: str | No
     if file_sha256(document) != saved["document_sha256"]:
         raise ValueError("The original saved VSZ changed before conversion.")
     pending = {"kind": "sciplot_legacy_conversion_checkpoint", "version": 1, "state": "pending", "request": request}
-    if prior is not None and prior.get("state") == "complete":
-        from sciplot_core.project_lifecycle.legacy_conversion_lineage import read_completed_legacy_conversion
-
-        recovered = read_completed_legacy_conversion(destination, expected_request=request)
-        current = recovered.head["document"]
-        return {"kind": "sciplot_legacy_conversion", "status": "already_saved", "ready_to_use": True,
-                "plot": str(recovered.root), "plot_type": "ManagedPlot",
-                **{key: current[key] for key in ("plot_id", "revision", "scientific_hash", "presentation_hash")},
-                "original_vsz": {"path": str(document), "sha256": saved["document_sha256"]},
-                "converted_source": str(source), "units": units}
     if prior is None:
         destination.mkdir()
         with checkpoint.open("x", encoding="utf-8") as stream:
