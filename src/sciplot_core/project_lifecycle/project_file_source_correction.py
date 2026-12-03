@@ -281,6 +281,13 @@ def correct_shared_source(path: Path, request: dict[str, Any], *, repository: Pr
             if reviewing:
                 return stage_correction_review(session, request, common, patches, replacement, repository, capabilities,
                                                backend=backend, decide=decide, apply_private=apply_private)
+            if impact and (len({str(region["table_selection"]) for usage in cohort for region in usage["regions"]}) > 1
+                           or any(usage["rule_id"] != "ordinary_xy" for usage in cohort)):
+                if applying:
+                    raise EngineError("project_file_correction_review_required",
+                                      "Review all native before-and-after figures before approving a mixed workbook correction.")
+                return {**common, "status": "review_required", "generation": session.opened_generation,
+                        "review_request": {**plan, "mode": "review"}}
             if applying and request["plan_id"] != plan_id:
                 raise EngineError("project_file_shared_source_changed", "Review the exact current cohort and corrected table again.")
             sealed = {(str(replacement.literal), sha256): replacement.read_path}
