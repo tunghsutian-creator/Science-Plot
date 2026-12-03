@@ -66,11 +66,63 @@ def _reconciliation(request):
             _matches(panel["recipient_plot_id"],r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
 
 
+def _recovery(request):
+    common = "version recipient expected_project_id expected_generation transfer_key figures pages"
+    keys = set(common.split()) | (request.keys() & {"trusted_issue","superseded_issue"})
+    _fields(request," ".join(keys))
+    figures,pages=request["figures"],request["pages"]
+    if (not isinstance(figures,list) or not isinstance(pages,list) or not figures and not pages
+            or len(figures)>16 or len(pages)>16):
+        raise ValueError("Select one or more exact historical figure or page restorations.")
+    labels = set()
+    for item in figures:
+        _fields(item,"label current restore appearance")
+        label = item["label"]
+        _matches(label,r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}")
+        if label.casefold() in labels:
+            raise ValueError("Name each compensation figure proof distinctly.")
+        labels.add(label.casefold())
+        current,restore=(RevisionToken.from_payload(item[k]) for k in ("current","restore"))
+        if (current.plot_id!=restore.plot_id or current.authority!=restore.authority
+                or current.revision<=restore.revision or item["appearance"] not in ("keep_current","exact_old")):
+            raise ValueError("Choose a strictly earlier exact figure from the same lineage and an explicit appearance policy.")
+    for item in pages:
+        _fields(item,"current rebinds restore" if "restore" in item else "current rebinds")
+        _page_token(item["current"],request["expected_project_id"])
+        if "restore" in item:
+            _page_token(item["restore"],request["expected_project_id"])
+            if (item["restore"]["page_id"]!=item["current"]["page_id"]
+                    or item["restore"]["revision"]>=item["current"]["revision"]):
+                raise ValueError("Restore an earlier exact layout of the same named page.")
+        rebinds=item["rebinds"]
+        if not isinstance(rebinds,list) or len(rebinds)>64 or not rebinds and "restore" not in item:
+            raise ValueError("Select an old layout or explicit stable panel rebinds.")
+        for target in rebinds:
+            _fields(target,"panel_id plot_id")
+            _matches(target["panel_id"],r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
+            _matches(target["plot_id"],r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
+    for name in ("trusted_issue","superseded_issue"):
+        if name in request:
+            value=request[name]
+            _fields(value,"paper_dir review_id")
+            if not isinstance(value["paper_dir"],str) or not Path(value["paper_dir"]).is_absolute():
+                raise ValueError("Select an explicit completed paper review folder.")
+            _matches(value["review_id"],r"[a-f0-9]{64}")
+
+
+
 def parse_request(request):
     try:
         version = request.get("version")
-        if type(version) is not int or version not in (1,2):
-            raise ValueError("Expected transfer request version 1 (copy) or 2 (reconcile).")
+        if type(version) is not int or version not in (1,2,3):
+            raise ValueError("Expected transfer request 1 (copy), 2 (reconcile) or 3 (compensate).")
+        if version == 3:
+            archive_path(request["recipient"])
+            _matches(request["expected_project_id"], r"[a-f0-9]{32}")
+            _matches(request["expected_generation"], r"[A-Za-z0-9_.:-]{1,128}")
+            _matches(request["transfer_key"], r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
+            _recovery(request)
+            return request
         common = "version recipient expected_project_id expected_generation transfer_key include_whole_originals donors"
         _fields(request,common if version == 1 else common + " decisions page_rebinds")
         if request["include_whole_originals"] is not True:
