@@ -197,15 +197,15 @@ def test_physical_window_native_mixed_science_exact_paper_and_single_project_sav
         invalid = deepcopy(request)
         invalid["figures"].append({"expected_revision": before[-1]["revision_token"], "label": "Time", "scale_id": "scale:x"})
         ptr, denied = review("wrong-quantity", invalid, code=1)
-        assert denied["status"] == "failed" and signature() == base and not ptr.exists()
+        assert denied["reason_code"] == "physical_axis_window_quantity_conflict" and signature() == base and not ptr.exists()
         denied_crop = deepcopy(request)
         denied_crop["window"]["out_of_range"] = "refuse"
         ptr, denied = review("implicit-crop", denied_crop, code=1)
-        assert denied["status"] == "failed" and signature() == base and not ptr.exists()
+        assert denied["reason_code"] == "physical_axis_window_crop_required" and signature() == base and not ptr.exists()
         empty = deepcopy(request)
         empty["window"].update(domain=[-55,-15], ticks=[-55,-35,-15])
         ptr, denied = review("empty-crop", empty, code=1)
-        assert denied["status"] == "failed" and signature() == base and not ptr.exists()
+        assert denied["reason_code"] == "figure_empty_visible_layer" and signature() == base and not ptr.exists()
         cancelled, cancelled_receipt = review("cancelled", {**request, "transfer_key": "no-save-cancel"})
         assert call("cancel", "project", "transfer-cancel", cancelled, "--review-id",
                     cancelled_receipt["review_id"])["status"] == "cancelled"
@@ -253,10 +253,21 @@ def test_physical_window_native_mixed_science_exact_paper_and_single_project_sav
     if size == 2:
         loser = call("stale-adoption", "project", "transfer-approve", stale_stage, "--review-id",
                      stale_receipt["review_id"], code=1)
-        assert loser["status"] == "failed" and signature() == after
+        assert loser["reason_code"] == "project_file_transfer_stale" and signature() == after
         stale, refused = review("stale-selector", {**request, "expected_generation": new["main"]["generation"],
                                                    "transfer_key": "cannot-reuse-old-pins"}, code=1)
-        assert refused["status"] == "failed" and signature() == after and not stale.exists()
+        assert refused["reason_code"] == "project_file_physical_window_stale_figure"
+        assert signature() == after and not stale.exists()
+        current_tokens = {figure["revision_token"]["plot_id"]:figure["revision_token"]
+                          for figure in approved["result"]["figures"]}
+        selected = [{**f, "expected_revision": current_tokens[f["expected_revision"]["plot_id"]]}
+                    for f in request["figures"]]
+        pin = {"expected_page": new["held"]["page_token"],
+               "panels": [{"panel_id": "m0", "recipient_plot_id": plots[0]}]}
+        stale_page, refused = review("stale-page-pin", {**request, "expected_generation": new["main"]["generation"],
+            "figures": selected, "page_rebinds": [pin], "transfer_key": "retained-pin-is-not-current"}, code=1)
+        assert refused["reason_code"] == "project_file_physical_window_stale_page_pin"
+        assert signature() == after and not stale_page.exists()
 
     k_index = 0
     other_index = 1 if size==2 else 2
@@ -273,8 +284,10 @@ def test_physical_window_native_mixed_science_exact_paper_and_single_project_sav
     assert signature() == after
     pdf = {p.stem.split("_",1)[1]:p for p in output.glob("*.pdf")}
     assert len(pdf)==8
-    assert _physical(pdf["Main-history"]) == _physical(pdf["Main-current"]) == _physical(pdf["SI-current"])
-    assert {row[1] for row in _physical(pdf["Main-current"])} == set(digests.values())-{digests[size]}
+    same = _physical(pdf["Main-current"])
+    assert len(same) == size * 7 * 2
+    assert _physical(pdf["Main-history"]) == same == _physical(pdf["SI-current"])
+    assert {row[1] for row in same} == set(digests.values())-{digests[size]}
     for suffix, ticks in (("K", [x+273.15 for x in _TICKS]), ("C", _TICKS)):
         narrow = _external_ruler(pdf[f"Narrow-{suffix}"], ticks)
         wide = _external_ruler(pdf[f"Wide-{suffix}"], ticks)
