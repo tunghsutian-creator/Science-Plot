@@ -112,6 +112,12 @@ def invoke_owner(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
                                     expected_generation=arguments["expected_generation"],
                                     selection=arguments.get("selection"), approve_plan=arguments.get("approve_plan"))
     if name == "sciplot_task_capabilities":
+        capability_name = arguments.get("name")
+        if arguments.get("section") == "request" and capability_name and capability_name.startswith("tool."):
+            from sciplot_core.mcp_server.daily_schema_projection import named_tool_contract
+
+            return named_tool_contract(capability_name, expected_contract_sha256=arguments.get("expected_contract_sha256"),
+                                       full=arguments.get("full", False))
         from sciplot_core.task_capabilities import task_capabilities
 
         return task_capabilities(**arguments)

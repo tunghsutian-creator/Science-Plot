@@ -85,27 +85,13 @@ _DAILY_CONTRACTS: dict[str, tuple[str, dict[str, Any], str]] = {
 
 
 def discovery_tool(tool: Tool) -> Tool:
-    if tool.name == "sciplot_compose":
-        from sciplot_core.panel_assembly.service import composition_request_schema
+    from sciplot_core.mcp_server.daily_schema_projection import advertised_spine
 
-        outer = tool.input_schema
-        request = composition_request_schema()
-        nested = {"archive-review": ("edit", "object"), "apply": ("operations", "array"),
-                  "archive-apply": ("operations", "array")}
-        for variant in request["oneOf"]:
-            properties = variant["properties"]
-            if detail := nested.get(properties["action"]["const"]):
-                key, kind = detail
-                properties[key] = {"type": kind, "description": "See compose_capabilities for exact fields."}
-        return tool.model_copy(update={
-            "input_schema": compact_schema({**outer, "properties": {
-                **outer["properties"], "request": request,
-            }, "$defs": {}}),
-            "description": ("Arrange or export panels in a layout or .sciplot. Use compose_capabilities for exact source bindings. "
-                            "archive-preview shows a saved page without editing. Use source_policy exact_saved_bindings explicitly "
-                            "to reproduce retained original revisions. Use archive-review to duplicate_page as a named draft, "
-                            "then archive-confirm to save or deliver that reviewed page."),
-        })
+    if projected := advertised_spine(tool):
+        return projected
+    if tool.name == "sciplot_task_edit":
+        return tool.model_copy(update={"description": tool.description +
+                                       " Preserve expected_saved_figure when supplied by exact continuation."})
     if tool.name == "sciplot_plot_export":
         return tool.model_copy(update={
             "description": ("Export the selected figure without changing its project. For .sciplot use project_open's "
@@ -131,8 +117,6 @@ def discovery_tool(tool: Tool) -> Tool:
                     "not": paper["not"]}
     if tool.name == "sciplot_project_file_replace_series_source":
         from sciplot_core.project_lifecycle.project_file_checkpoint_inputs import checkpoint_schema
-
-        # Keep legacy requests compact; publish the canonical typed operation list for AI checkpoint discovery.
         from sciplot_core.project_lifecycle.project_file_series import project_file_series_schema
 
         single = project_file_series_schema(replace=True)["oneOf"][0]["properties"]
