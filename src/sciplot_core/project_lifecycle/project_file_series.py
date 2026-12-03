@@ -144,7 +144,7 @@ def _patch(request: dict[str, Any], document: dict[str, Any], root: Path,
         raise EngineError("project_file_series_unsupported", "Choose an ordinary XY figure with one unambiguous original-value view.")
     sheet = request.get("sheet")
     snapshot = source_table_snapshot(path, rule_id="ordinary_xy", sheets=[sheet] if sheet is not None else None,
-                                     expected_sha256=request["archived_source"]["sha256"] if sealed is not None else None,
+                                     expected_sha256=request.get("archived_source", {}).get("sha256") if sealed is not None else None,
                                      read_path=sealed)
     if snapshot is None:
         raise EngineError("managed_append_source_unsupported", "Choose an original CSV, TSV or Excel table.")
@@ -287,20 +287,26 @@ def add_project_file_series(path: Path, request: dict[str, Any], *, repository: 
             if not isinstance(repository, ComposedProjectRepository):
                 raise EngineError("project_file_series_unsupported", "Adding a series requires the composed Managed runtime.")
             owner = repository.select(opened_owner.attachment)
+            if replace and request.get("review_native"):
+                from .project_file_correction_inputs import replacement_source
+                from .project_file_correction_review import stage_correction_review
+
+                with replacement_source(session, request, expected_sha256=request.get("source_sha256")) as source:
+                    with owner.backend_scope(), owner.lease(root):
+                        patch, _, sha, selection, witness = _patch(
+                            request, before, root, session.project_id, source.literal, source.read_path)
+                    return stage_correction_review(session, request,
+                        _result("needs_review", session, before, session.opened_generation, replace=True, saved=False,
+                                replacement_sha256=sha, page_bindings=[], selection=selection,
+                                uses=[{"plot_id": before["plot_id"], "rule_id": "ordinary_xy",
+                                       "revision_token": RevisionToken.of(before).to_payload()}],
+                                selection_witnesses=[witness]),
+                        [(opened_owner, before, patch, None)], source, repository, capabilities,
+                        backend=backend, decide=decide, apply_private=apply_private_source_patch)
             with owner.backend_scope():
                 with _series_source(session, owner, request) as (literal, sealed):
                     with owner.lease(root):
                         patch, plan_id, sha, selection, witness = _patch(request, before, root, session.project_id, literal, sealed)
-                    if replace and request.get("review_native"):
-                        from .project_file_correction_inputs import ReplacementSource
-                        from .project_file_correction_review import stage_correction_review
-
-                        return stage_correction_review(session, request,
-                            _result("needs_review", session, before, session.opened_generation, replace=True,
-                                    saved=False, replacement_sha256=sha, page_bindings=[], selection=selection,
-                                    selection_witnesses=[witness]),
-                            [(opened_owner, before, patch, None)], ReplacementSource(literal, sealed or literal, sha, sealed is not None),
-                            repository, capabilities, backend=backend, decide=decide, apply_private=apply_private_source_patch)
                 if not grouped:
                     originals = {(str(literal), sha): sealed} if sealed is not None else None
                     if not apply:
