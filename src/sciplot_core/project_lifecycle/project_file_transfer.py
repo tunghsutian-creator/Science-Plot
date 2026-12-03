@@ -1,5 +1,6 @@
 """One reviewed transfer of exact editable donor branches into a receiving project."""
 from collections.abc import Callable
+from contextlib import ExitStack
 from hashlib import sha256
 from pathlib import Path
 import shutil
@@ -190,24 +191,38 @@ def _record(request,donors,stage,result,disclosures,writes,reads,memberships,sou
 
 
 def _prepare_reconciliation(session,snapshot,request,donors,stage):
-    from .project_file_reconcile import lower_reconciliation, native_claims
+    from .project_file_reconcile import lower_reconciliation
     from .project_file_reconcile_selection import resolve_reconciliation
 
-    selection = resolve_reconciliation(session,request,donors)
-    result,disclosures,writes,reads,prefixes,sources = lower_reconciliation(session,snapshot,request,selection)
-    if not writes:
-        return {"status":"no_changes","previews":[],"disclosures":disclosures,"result":result}
-    memberships = tuple(MembershipRead.capture(snapshot["files"],prefix) for prefix in sorted(prefixes))
-    before = {(item["kind"],item["label"]):item for item in
-              _native_previews(session,native_claims(session,result),stage)}
-    # This is the already disposable receiver Store opened from its committed
-    # archive. Materialize the candidate solely to reuse its native selectors.
-    # No archive save, temporary archive copy or alternate writer is needed.
+    selected = resolve_reconciliation(session,request,donors)
+    result,disclosures,writes,reads,prefixes,sources = lower_reconciliation(session,snapshot,request,selected)
     admitted = admissible_originals(session,snapshot,sources)
     added = {(member.source_id,member.version) for member in admitted}
     for row in result["originals"]:
         identity = row["receiver_source_id"],row["sha256"]
         row["admission"] = "new" if identity in added else "reused"
+    return _paired_review(session,snapshot,request,donors,stage,result,disclosures,writes,reads,prefixes,admitted)
+
+
+def _prepare_recovery(session,snapshot,request,stage):
+    from .project_file_recovery import lower_recovery
+    from .project_file_recovery_selection import resolve_recovery
+
+    selected = resolve_recovery(session,request)
+    result,writes,reads,prefixes = lower_recovery(session,snapshot,request,selected)
+    return _paired_review(session,snapshot,request,(),stage,result,[],writes,reads,prefixes,())
+
+
+def _paired_review(session,snapshot,request,donors,stage,result,disclosures,writes,reads,prefixes,admitted):
+    from .project_file_reconcile import native_claims
+
+    if not writes:
+        return {"status":"no_changes","previews":[],"disclosures":disclosures,"result":result}
+    memberships = tuple(MembershipRead.capture(snapshot["files"],prefix) for prefix in sorted(prefixes))
+    before = {(item["kind"],item["label"]):item for item in
+              _native_previews(session,native_claims(session,result),stage)}
+    # Preview the exact repaired state inside the existing disposable receiver
+    # Store. Only later approval can save the archive, once.
     mutation = PreparedMutation.from_values(writes,result,prepared_sources=admitted)
     generation = _publish_prepared_store(session,request,mutation,reads,memberships)
     after = _native_previews(session,native_claims(session,result,generation=generation,prior=before),stage)
@@ -218,6 +233,7 @@ def _prepare_reconciliation(session,snapshot,request,donors,stage):
     if before:
         raise _blocked("review_changed","Native preview did not produce an exact after view for each changed receiver.")
     return _record(request,donors,stage,result,disclosures,writes,reads,memberships,admitted,after)
+
 
 
 def _view(stage, record):
@@ -322,7 +338,7 @@ def review(request, review_dir):
     # The directory is a durable handle, not a second project/archive.
     if pointer.exists() or pointer.is_symlink():
         raise _blocked("review_exists", "Choose a new review folder, or inspect the existing review.")
-    paths = [archive_path(request["recipient"]), *(archive_path(item["project_file"]) for item in request["donors"])]
+    paths = [archive_path(request["recipient"]), *(archive_path(item["project_file"]) for item in request.get("donors",()))]
     if any(pointer.is_relative_to(path.resolve()) or path.resolve().is_relative_to(pointer) for path in paths):
         raise _blocked("path_overlap", "Choose a transfer review folder separate from the donor and receiving archives.")
     root = review_root(create=True, family=_FAMILY)
@@ -337,12 +353,15 @@ def review(request, review_dir):
                 return {**prior, "review_dir": str(pointer)}
             _check_receiver(session, request, before_save=True)
             snapshot = session.store.observe_members(generation=session.opened_generation, projection=False).selected
-            _new_pages(snapshot, request)
-            with select_donors(request) as donors:
-                prepare = _prepare_reconciliation if request["version"] == 2 else _prepare
-                record = prepare(session,snapshot,request,donors,stage)
-                if record.get("status") == "no_changes":
-                    return {**record,"review_dir":str(pointer)}
+            if request["version"] == 3:
+                record = _prepare_recovery(session,snapshot,request,stage)
+            else:
+                _new_pages(snapshot,request)
+                with select_donors(request) as donors:
+                    prepare = _prepare_reconciliation if request["version"] == 2 else _prepare
+                    record = prepare(session,snapshot,request,donors,stage)
+            if record.get("status") == "no_changes":
+                return {**record,"review_dir":str(pointer)}
         identifier = review_digest(record)
         atomic_write_json(stage / "review.json", record)
         final = root / identifier
@@ -395,16 +414,26 @@ def _run(review_dir, *, operation, review_id=None, recipient=None):
                     if path.resolve() != archive_path(request["recipient"]).resolve():
                         raise _blocked("identity_conflict", "Only the reviewed path can adopt this transfer. A moved completed receipt may be inspected.")
                     _check_receiver(session, request, before_save=True)
-                    with select_donors(request, seal_only=True) as donors:
-                        if [donor.seal for donor in donors] != record["seals"]:
-                            raise _blocked("donor_changed", "A selected donor changed. Review the exact sources again.")
-                        if request["version"] == 2:
-                            from .project_file_reconcile_selection import resolve_reconciliation
+                    with ExitStack() as inputs:
+                        donors = ()
+                        if request["version"] == 3:
+                            from .project_file_recovery import recovery_report
+                            from .project_file_recovery_selection import resolve_recovery
 
-                            selection = resolve_reconciliation(session,request,donors)
-                            if {"decisions":selection.reports,"impact":selection.impact} != record["result"]["reconciliation"]:
-                                raise _blocked("selection_changed","The reviewed scientific reconciliation changed.")
-                        result = _approve(session, stage, record, donors)
+                            selection = resolve_recovery(session,request,seal_only=True)
+                            if recovery_report(selection)!=record["result"]["recovery"]:
+                                raise _blocked("selection_changed","The reviewed compensation evidence changed.")
+                        else:
+                            donors = inputs.enter_context(select_donors(request,seal_only=True))
+                            if [donor.seal for donor in donors]!=record["seals"]:
+                                raise _blocked("donor_changed","A selected donor changed. Review the exact sources again.")
+                            if request["version"] == 2:
+                                from .project_file_reconcile_selection import resolve_reconciliation
+
+                                selection = resolve_reconciliation(session,request,donors)
+                                if {"decisions":selection.reports,"impact":selection.impact} != record["result"]["reconciliation"]:
+                                    raise _blocked("selection_changed","The reviewed scientific reconciliation changed.")
+                        result = _approve(session,stage,record,donors)
                     shutil.rmtree(stage)
                     return result
     except (AssemblyError, FileNotFoundError, WriterLeaseBusy, WriterLeaseChanged) as exc:
