@@ -331,6 +331,9 @@ def reviewed_intake_overview(root: Path, state: dict[str, Any], *, recipient: Pa
                        task={"status":"needs_input","question":question,"next_step":step})
         else:
             row.update(status="resolved",evidence=item.get("ready"))
+            # This reviewed member is held by the group, not by a child task
+            # file that the client can inspect or replay on its own.
+            row.pop("task_dir")
         rows.append(row)
     questions = [{"item_id":row["id"],"task_dir":row["task_dir"],"question":row["question"]}
                  for row in rows if row["status"]=="needs_input"]

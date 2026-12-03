@@ -77,8 +77,18 @@ def test_shared_response_intake_one_offline_archive_and_exact_selected_rows(tmp_
             "version": 1, "action": "create", "sources": [str(raw)], "intent": intent}}]}))
     preview = run("task", "group", "start", "--request", request, "--group-dir", group)
     assert preview["status"] == "needs_review" and not path.exists()
+    [held] = preview["items"]
+    assert "task_dir" not in held
+    observed = held["evidence"]["selected_physical_curves"]
+    assert [item["sample"] for item in observed] == labels
+    assert all(item["source_sha256"] == original_sha and item["x"]["column_index"] == 0
+               and item["x"]["source_unit"] == "C" and item["x"]["finite_observation_count"] == 6
+               and item["table_selection"]["data_start_row"] == 3 for item in observed)
+    assert [item["y"]["column_index"] for item in observed] == list(range(1, count + 1))
+    assert [item["y"]["finite_observation_count"] for item in observed] == [6]*(count - 1) + [5 if gap else 6]
     inspected = run("task", "group", "inspect", group)
     assert inspected["review_id"] == preview["review_id"] and file_sha256(raw) == original_sha
+    assert inspected["items"] == preview["items"]
     approval.write_text(json.dumps({"review_id": preview["review_id"], "action": "approve"}))
     saved = run("task", "group", "resume", group, "--review", approval)
     [created] = saved["result"]["figures"]

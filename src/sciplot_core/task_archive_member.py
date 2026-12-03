@@ -28,6 +28,32 @@ def _rule(request: dict[str, Any]) -> str | None:
     return request["intent"].get("rule_id", "ordinary_xy") if "intent" in request else None
 
 
+def _shared_physical_curves(plan: dict[str, Any]) -> list[dict[str, Any]]:
+    """Expose only the confirmed source selections used by the prepared child."""
+    candidates = {(source["path"], source["sha256"], table["candidate_id"]): table
+                  for source in plan.get("sources", []) for table in source["candidates"]
+                  if "shared_response_stripe" in table}
+    result = []
+    for binding in plan.get("resolved_bindings", []):
+        table = candidates.get((binding["source_path"], binding["source_sha256"], binding["table_id"]))
+        if table is None:
+            continue
+        stripe = table["shared_response_stripe"]
+        columns = {column["column_id"]: column for column in table["columns"]}
+        x, y = (binding["coordinates"][role] for role in ("x", "y"))
+        if x["column_id"] != stripe["x_column_id"] or y["column_id"] not in stripe["labels"]:
+            continue
+
+        def fact(physical):
+            number = columns[physical["column_id"]]["numeric"]
+            return {key: physical[key] for key in ("column_index", "header", "source_unit")} | {
+                "finite_observation_count": number["point_count"]}
+
+        result.append({"sample": stripe["labels"][y["column_id"]], "source_sha256": binding["source_sha256"],
+                       "table_selection": binding["table_selection"], "x": fact(x), "y": fact(y)})
+    return result
+
+
 def _admit_ready(state: dict[str, Any], request: dict[str, Any]) -> dict[str, Any]:
     rule = _rule(state["request"])
     if request["rule_id"] != rule:
@@ -38,6 +64,8 @@ def _admit_ready(state: dict[str, Any], request: dict[str, Any]) -> dict[str, An
                for source in typed["data_binding"]["data_sources"]]
     evidence: dict[str, Any] = {"rule_id": rule, "sources": sources,
                                 "presentation": state.get("scientific_presentation")}
+    if curves := _shared_physical_curves(state.get("semantic_plan") or {}):
+        evidence["selected_physical_curves"] = curves
     if kind := review_kind(state["request"]):
         evidence["source_review"], _ = review_evidence(state, kind)
     return {"status": "ready", "request": typed, "evidence": evidence}
