@@ -194,7 +194,7 @@ class Adapter:
         with redirect_stdout(sys.stderr):
             payload = (invoke_owner(name, arguments, daily=True)
                        if self.profile == "daily" and name in {"sciplot_task_start", "sciplot_task_resume",
-                                                              "sciplot_group_start", "sciplot_group_resume"}
+                                                              "sciplot_group_start", "sciplot_group_resume", "sciplot_paper_start"}
                        else invoke_owner(name, arguments))
         links: list[ResourceSnapshot] = []
         warnings: list[str] = []

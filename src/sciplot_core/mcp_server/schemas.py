@@ -134,7 +134,9 @@ def discovery_tool(tool: Tool) -> Tool:
         "sciplot_task_start": "Start one authorized plot task. Exact original source/semantic binding; save and export are separate.",
         "sciplot_task_resume": "Use the saved task's exact pending response. Do not re-select sources or confirm unreviewed work.",
         "sciplot_project_file_replace_series_source": "Review a corrected original across its saved frequency or workbook figures, or run an experiment checkpoint with new matched DMA/XYZ acquisitions. Exact schema: task_capabilities(section=request, name=tool.project_file_replace_series_source.request).",
-        "sciplot_paper_start": "Prepare the exact ordered paper selection, issue reuse or physical quality review. Inspect before approval.",
+        "sciplot_paper_start": ("Prepare an exact ordered paper review. For a portable .sciplot request with mode=review, "
+                                "omit paper_dir to keep the receipt in private app state. Identical retries find the "
+                                "same receipt; inspect or approve using the returned paper_dir and exact review ID."),
         "sciplot_project_file_append": "Append from explicitly bound original measurements to the exact current editable archive.",
     }
     return tool.model_copy(update={"input_schema": schema, "description": day_labels.get(tool.name, tool.description)})
@@ -362,7 +364,8 @@ def tool_definitions(profile: ToolProfile = "expert") -> list[Tool]:
     add("paper_capabilities", "Read the closed paper-selection schema; with exact .sciplot and plot ID, obtain the project ID and current revision token; with a directory project, obtain the saved native version guards. No exports or source changes.",
         {"project": string, "figure_id": string}, [], read_only=True)
     add("paper_start", "Deliver ordered exact pages, selected placed panels, and figures from one .sciplot: opt in to PDF, TIFF, editable VSZ, or plotted CSV per item. Eligible selected original rows require PDF. VSZ embeds its figure data, not the archive; plotted CSV is scientific layer data. For a reviewed reissue, use explicit reuse_issues and per-item reuse_from to retain each selected exact page or measured panel's approved PDF and any requested, already-issued TIFF or Source Data; request no TIFF when only PDF and Source Data are wanted. The receipt shows artifact_origin. Legacy reuse_issue still accepts one unchanged issue at its original location. Existing directory-project packages still deliver independent VSZ, exports and source evidence. Never changes originals or replaces an unrelated destination. Reuse paper_dir with the identical request after an uncertain reply.",
-        {"request": paper_request_schema(), "paper_dir": string}, ["request", "paper_dir"], idempotent=True, destructive=True)
+        {"request": paper_request_schema(), "paper_dir": {**string, "pattern": r"\S"} if profile == "daily" else string},
+        ["request"] if profile == "daily" else ["request", "paper_dir"], idempotent=True, destructive=True)
     add("paper_inspect", "Inspect the original paper execution and current selected-source/delivery evidence. If a reviewed archive moved, supply its explicit project_file to check the exact held selection. Historical completion is separate from currentness; quality_blocked exposes the exact repair facts without an approval. For visual inspection call read_result with the matching item’s visual_uri. No export or retry occurs.",
         {"paper": string, "project_file": string}, ["paper"], read_only=True)
     add("paper_resume", "Resume only unfinished exact selected-figure exports or publication in the original paper_dir. Sealed items are rechecked and reused; changed sources or destination contents are blocked. Does not select new versions or overwrite an existing unrelated package.",

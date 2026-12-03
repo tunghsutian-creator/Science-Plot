@@ -152,7 +152,8 @@ def invoke_owner(name: str, arguments: dict[str, Any], *, daily: bool = False) -
             project = arguments.get("project")
             return paper_capabilities(project=Path(project) if project else None, figure_id=arguments.get("figure_id"))
         if name == "sciplot_paper_start":
-            return start_paper(arguments["request"], paper_dir=Path(arguments["paper_dir"]))
+            directory = None if daily and "paper_dir" not in arguments else Path(arguments["paper_dir"])
+            return start_paper(arguments["request"], paper_dir=directory)
         paper = Path(arguments["paper"])
         if name == "sciplot_paper_inspect":
             source = arguments.get("project_file")

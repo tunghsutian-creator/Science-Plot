@@ -32,7 +32,7 @@ from sciplot_core.task_paper_sources import capture_selection, assert_selection_
 from sciplot_core.task_paper_publication import capture_publication, assert_publication_current
 from sciplot_core.task_paper_status import _verify_delivery, _summary, _current_summary
 from sciplot_core.task_semantic_owner import managed_task_call
-from sciplot_core.task_storage import task_location
+from sciplot_core.task_storage import archive_paper_checkpoint, task_location
 
 
 _MANAGED_SELECTION = "sciplot_task_paper_managed_selection"
@@ -217,11 +217,19 @@ def _run(root: Path, state: dict[str, Any]) -> None:
         _save(root, state)
 
 
-def start_paper(request: object, *, paper_dir: Path, base_dir: Path | None = None,
+def start_paper(request: object, *, paper_dir: Path | None, base_dir: Path | None = None,
                 selection_origin: dict[str, Any] | None = None,
                 group_snapshot: dict[str, Any] | None = None) -> dict[str, Any]:
     if group_snapshot is None and isinstance(request, dict) and "project_file" in request:
-        return _start_archive_paper(_path(paper_dir), normalize_archive_paper_request(request, base_dir=base_dir))
+        normalized = normalize_archive_paper_request(request, base_dir=base_dir)
+        if paper_dir is None and normalized.get("mode") == "review":
+            if not request["out"].strip():
+                raise TaskControlError("invalid_paper_request", "Name the intended paper delivery location explicitly.")
+            paper_dir = archive_paper_checkpoint(normalized)
+        if paper_dir is not None:
+            return _start_archive_paper(_path(paper_dir), normalized)
+    if paper_dir is None:
+        raise TaskControlError("paper_directory_required", "Only an explicit standalone archive review may omit its checkpoint directory.")
     normalized = normalize_paper_request(request, base_dir=base_dir, current_group=group_snapshot is not None)
     root = _path(paper_dir)
     _validate_locations(root, normalized)

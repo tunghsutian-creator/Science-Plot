@@ -1,5 +1,13 @@
 # Selected figures for paper delivery
 
+
+For an explicitly selected portable archive delivery with `mode: "review"` in
+Daily, leave out `paper_dir` unless the user chooses a receipt location. SciPlot
+holds the review privately. An identical retry finds the same receipt; use its
+returned `paper_dir` and exact `review_id` to inspect, cancel, or separately
+approve it. The named output is not published by preparing the review. A
+cancelled receipt stays cancelled; don't retry it to manufacture a new review.
+
 ## One standalone .sciplot
 
 For separate exports from one editable project file, use

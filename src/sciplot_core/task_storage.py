@@ -76,10 +76,13 @@ def task_location(request: dict[str, Any], supplied: Path | None) -> Path:
 
 
 def archive_paper_checkpoint(request: dict[str, Any]) -> Path:
-    """Where the desktop keeps the same public paper receipt, outside the output."""
+    """Private stable location for an exact normalized archive paper receipt."""
     from platformdirs import user_state_path
 
-    return canonical_path(user_state_path("SciPlot") / "tasks" / ("paper-" + canonical_json_sha256(request)))
+    state = user_state_path("SciPlot")
+    if not state.is_absolute():
+        raise TaskControlError("paper_state_unavailable", "SciPlot has no absolute app state location for this paper receipt.")
+    return canonical_path(state / "tasks" / ("paper-" + canonical_json_sha256(request)))
 
 
 def save_task(root: Path, state: dict[str, Any]) -> None:
