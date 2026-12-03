@@ -25,18 +25,27 @@ def checkpoint_schema() -> dict[str, Any]:
         "kind": {"const": "workbook_correction"}, "shared_source": correction_source_selector(),
         "source": path, "archived_source": correction_source_selector(),
     }, ["kind", "shared_source"]))
-    batch = {"source": path, "plot_id": name, "base_revision": {"type": "integer", "minimum": 0},
-             "table_selection": table_selection_schema(), "metadata_confirmations": metadata_confirmations_schema()}
+    batch = {"source": path, "plot_id": name, "base_revision": {"type": "integer", "minimum": 0}}
+    categorical = {"table_selection": table_selection_schema(), "metadata_confirmations": metadata_confirmations_schema()}
+    choices = {"type": "array", "items": name, "minItems": 1, "uniqueItems": True}
+    frequency_mapping = {"type": "object", "minProperties": 1, "propertyNames": name,
+                         "additionalProperties": closed({"sample": name, "result": name})}
     required = ["kind", "source", "plot_id", "base_revision"]
     return closed({
         "mode": {"const": "review"}, "expected_project_id": IDENTIFIER, "expected_generation": name,
         "idempotency_key": {**name, "maxLength": 128},
         "operations": {"type": "array", "minItems": 2, "maxItems": 32, "items": {"oneOf": [
             workbook,
-            closed({**batch, "kind": {"const": "scoped_retest"},
-                    "replace_samples": {"type": "array", "items": name, "minItems": 1, "uniqueItems": True}},
+            closed({**batch, **categorical, "kind": {"const": "scoped_retest"}, "replace_samples": choices},
                    [*required, "replace_samples"]),
-            closed({**batch, "kind": {"const": "new_runs"}}, required),
+            closed({**batch, "kind": {"const": "scoped_retest"}, "layers": choices},
+                   [*required, "layers"]),
+            {"oneOf": [
+                closed({**batch, **categorical, "kind": {"const": "new_runs"}, "figure_id": IDENTIFIER},
+                       [*required, "figure_id"]),
+                closed({**batch, "kind": {"const": "new_runs"}, "figure_id": IDENTIFIER,
+                        "mapping": frequency_mapping}, [*required, "figure_id", "mapping"]),
+            ]},
         ]}},
     })
 
