@@ -248,6 +248,13 @@ class ManagedBackend:
     def preview(self, document: dict[str, Any], binding: dict[str, Any], new_document: dict[str, Any],
                 diff: list[dict[str, Any]], output: Path) -> dict[str, Any]:
         prepared = prepare_binding(Path(binding["root"]), new_document, output=Path(binding["output"]))
+        append = any(item["property"] == "source.append" for item in diff)
+        replacement = any(item["property"] == "source.sha256" and "replacement_path" in item["after"] for item in diff)
+        return self.preview_prepared(document, binding, prepared, output, compare=append or replacement, append=append)
+
+    def preview_prepared(self, document: dict[str, Any], binding: dict[str, Any], prepared: Any,
+                         output: Path, *, compare: bool, append: bool = False) -> dict[str, Any]:
+        """Audit and render an already bound canonical candidate, without publishing."""
         candidate = prepared.binding
         # Persistence is a fresh observation boundary even within this call.
         # Verify its canonical/CAS bytes without decoding and compiling them a
@@ -272,9 +279,7 @@ class ManagedBackend:
                   "_managed_binding": candidate,
                   **{key: preview[key] for key in ("native_state_hash", "compiler_identity") if key in preview}})
         review.document_sha256 = built["document_sha256"] if built is not None else None
-        append = any(item["property"] == "source.append" for item in diff)
-        replacement = any(item["property"] == "source.sha256" and "replacement_path" in item["after"] for item in diff)
-        if append or replacement:
+        if compare:
             # The before-image belongs to the original canonical artifact;
             # the transaction guard observes the admitted candidate sources.
             baseline = scientific_binding(binding, document)

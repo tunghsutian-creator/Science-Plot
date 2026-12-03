@@ -138,7 +138,7 @@ def _prepare_group(
                     owner, capabilities=capabilities):
                 document, prepared = bind_managed_member(attachment.root, document, output)
                 if review_member is not None:
-                    review_member(owner, document, prepared.binding)
+                    review_member(owner, document, prepared)
                 owner.commit(attachment.root, document, prepared.binding, FILE_MANAGED_GROUP_ADAPTER)
             markers = attachment.logical(attachment.root / OWNER)
             if set(members).intersection(writes) or markers in writes:
