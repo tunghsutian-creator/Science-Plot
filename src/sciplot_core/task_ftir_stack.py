@@ -125,11 +125,23 @@ def prepare_ftir_stack_plan(path: Path, intent: dict[str, Any] | None = None, *,
     path = path.expanduser().resolve()
     actual = read_path if read_path is not None else resolve_source_path(path)
     require_source_file(actual)
-    if path.suffix.casefold() not in {".csv", ".tsv"}:
-        raise _reject("The verified FTIR stack accepts one paired original CSV or TSV.")
+    suffix = path.suffix.casefold()
+    references = ((intent or {}).get("selection") or {}).get("blocks")
+    table_id, sheet = "table:0", None
+    if suffix == ".xlsx" and references:
+        from sciplot_core.data_mapping.original_tables import source_table_catalog
+
+        requested = {reference["table_id"] for reference in references}
+        catalog = source_table_catalog(path, read_path=actual)
+        matches = [item for item in catalog["tables"] if item["table_id"] in requested]
+        if len(requested) != 1 or len(matches) != 1:
+            raise _reject("The verified FTIR stack needs one explicitly selected original worksheet.")
+        table_id, sheet = matches[0]["table_id"], matches[0]["sheet"]
+    elif suffix not in {".csv", ".tsv"}:
+        raise _reject("The verified FTIR stack accepts paired CSV/TSV or one explicitly selected XLSX worksheet.")
     digest = file_sha256(actual)
     try:
-        frame = read_original_table(path, None, digest, read_path=actual)
+        frame = read_original_table(path, sheet, digest, read_path=actual)
         transform = observed if observed is not None else resolve_ftir_table_transform(path, frame)
     except ValueError as exc:
         if file_sha256(actual) != digest:
@@ -143,13 +155,12 @@ def prepare_ftir_stack_plan(path: Path, intent: dict[str, Any] | None = None, *,
     _validate_intent(intent, mode, unit)
     evidence_pairs = [{"x": group["x"]["column_index_zero_based"], "y": group["response"]["column_index_zero_based"]}
                       for group in groups]
-    references = intent.get("selection", {}).get("blocks")
     pairs: list[dict[str, int]] | dict[tuple[str, str], dict[str, int]] = evidence_pairs
     if references is not None:
         # Original table ordinals do not change when earlier spectra are explicitly omitted.
         wanted = {(item["table_id"], item["block_id"]) for item in references}
-        pairs = {("table:0", f"block:{i}"): pair for i, pair in enumerate(evidence_pairs)
-                 if ("table:0", f"block:{i}") in wanted}
+        pairs = {(table_id, f"block:{i}"): pair for i, pair in enumerate(evidence_pairs)
+                 if (table_id, f"block:{i}") in wanted}
     plan = prepare_verified_curve_plan(path, intent, pairs=pairs, read_path=actual)
     if len(plan["sources"]) != 1 or plan["sources"][0]["sha256"] != digest or file_sha256(actual) != digest:
         raise TaskControlError("source_changed", "The FTIR original changed during planning.")
