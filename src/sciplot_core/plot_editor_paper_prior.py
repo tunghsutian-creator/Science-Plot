@@ -2,21 +2,28 @@
 
 from collections.abc import Callable
 from pathlib import Path
+import re
 from typing import Any
 
 from PyQt6 import QtCore, QtWidgets
 
 from sciplot_core.plot_editor_paper_portfolio import review_portfolio_request
-from sciplot_core.task_paper_contract import PAPER_PAGE_TRIO
+from sciplot_core.task_paper_contract import PAPER_PAGE_TRIO, review_paper_request_schema
 
 Record = dict[str, Any]
 _ERRORS = (OSError, ValueError, RuntimeError, KeyError)
+_LABEL = re.compile(review_paper_request_schema()["properties"]["items"]["items"]["oneOf"][0]["properties"]["label"]["pattern"])
 
 
 def _pin_name(item: Record) -> str:
     page = item["expected_page"]
     panel = f" / 面板 {item['panel_id']}" if item["kind"] == "panel" else ""
     return f"{page['page_id']}{panel} · 版面 r{page['revision']}"
+
+
+def fresh_item_label(page_id: str, panel_id: str | None = None) -> str:
+    """Use durable IDs for filenames and keep the user's page title as display text."""
+    return re.sub(r"[^A-Za-z0-9_-]", "_", "_".join(("Fresh", page_id, *([panel_id] if panel_id else []))))[:64]
 
 
 class PriorIssueDraft(QtWidgets.QDialog):
@@ -36,7 +43,7 @@ class PriorIssueDraft(QtWidgets.QDialog):
         self.exact.setChecked(True)
         self.exact.setEnabled(False)
         self.label = QtWidgets.QLineEdit()
-        self.label.setPlaceholderText("填写本次交付项名称")
+        self.label.setPlaceholderText("例如 Figure-3；英文或数字开头，可用 - 和 _")
         self.items = QtWidgets.QListWidget()
         self.items.setAccessibleName("本次有序交付项")
         self.status = QtWidgets.QLabel("先选择旧审核凭证及它现在的交付目录。")
@@ -71,7 +78,9 @@ class PriorIssueDraft(QtWidgets.QDialog):
         self.draft: tuple[Record, Path] | None = None
         self.candidates.addItem("明确选择一个交付项", None)
         for item in fresh:
-            self.candidates.addItem(f"本次原生绘制 · {_pin_name(item)}", item)
+            human = item.get("display_name", item["expected_page"]["page_id"])
+            candidate = {key: value for key, value in item.items() if key != "display_name"}
+            self.candidates.addItem(f"本次原生绘制 · {human} · {_pin_name(candidate)}", candidate)
         self.candidates.currentIndexChanged.connect(self._selected)
 
     def _selected(self) -> None:
@@ -118,6 +127,9 @@ class PriorIssueDraft(QtWidgets.QDialog):
         label = self.label.text().strip()
         if item is None or not label:
             self.status.setText("请选择准确的交付项及它在新稿件中的名称。")
+            return
+        if _LABEL.fullmatch(label) is None:
+            self.status.setText("交付项名须由英文、数字、短横线或下划线组成，以英文或数字开头，最多 64 字符。")
             return
         role = QtCore.Qt.ItemDataRole.UserRole
         if any(self.items.item(i).data(role)["label"].casefold() == label.casefold()

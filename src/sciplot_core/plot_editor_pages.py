@@ -409,7 +409,7 @@ class PaperPages(QtWidgets.QDialog):
                 self.status.setText(f"未保存：{exc}")
 
     def _review_prior_issues(self) -> None:
-        from sciplot_core.plot_editor_paper_prior import review_from_prior
+        from sciplot_core.plot_editor_paper_prior import fresh_item_label, review_from_prior
         from sciplot_core.task_paper_contract import PAPER_PAGE_TRIO
 
         if not self.can_review():
@@ -417,11 +417,12 @@ class PaperPages(QtWidgets.QDialog):
             return
         fresh = []
         if self.page is not None and not self.page["source_issues"]:
-            choice = {"label": self.page["name"], "expected_page": self.page["page_token"],
+            name, pid = self.page["name"], self.page["page_token"]["page_id"]
+            choice = {"label": fresh_item_label(pid), "display_name": name, "expected_page": self.page["page_token"],
                       "kind": "page", "policy": "current", "formats": list(PAPER_PAGE_TRIO)}
             fresh.append(choice)
             if panel := self._selected()[0]:
-                fresh.append({**choice, "label": f"{choice['label']} {panel}", "kind": "panel", "panel_id": panel})
+                fresh.append({**choice, "label": fresh_item_label(pid, panel), "kind": "panel", "panel_id": panel})
         try:
             self.status.setText(review_from_prior(self, self.path, self.project_id, fresh))
         except (OSError, ValueError, RuntimeError, SubprocessError) as exc:

@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from sciplot_core.plot_editor_paper_portfolio import _origin_text, _require_exact_portfolio
-from sciplot_core.plot_editor_paper_prior import PriorIssueDraft
+from sciplot_core.plot_editor_paper_prior import PriorIssueDraft, fresh_item_label
 from sciplot_core.task_paper_contract import PAPER_PAGE_TRIO
 
 
@@ -54,11 +54,14 @@ def test_qt_issue_draft_binds_exact_moved_roots_and_uses_shared_review(tmp_path,
     assert draft.items.count() == 1
     draft.label.setText("Prior wide panel")
     draft.add.click()
+    assert draft.items.count() == 1 and "最多 64" in draft.status.text()
+    draft.label.setText("Prior_wide_panel")
+    draft.add.click()
     draft.candidates.setCurrentIndex(1)
     draft.add.click()
     request = draft.request(tmp_path / "new issue")
     items = request["items"]
-    assert [item["label"] for item in items] == ["Same", "Prior wide panel", "Appendix"]
+    assert [item["label"] for item in items] == ["Same", "Prior_wide_panel", "Appendix"]
     assert "reuse_from" not in items[2] and items[2]["policy"] == "current"
     assert items[0]["reuse_from"] == {"issue_id": "issue-1", "page_id": "main", "prior_label": "Same"}
     assert items[1]["reuse_from"] == {"issue_id": "issue-2", "page_id": "main", "prior_label": "Same", "panel_id": "wide"}
@@ -80,6 +83,8 @@ def test_qt_issue_draft_binds_exact_moved_roots_and_uses_shared_review(tmp_path,
     receipts[1]["artifact_origin"]["review_id"] = origins["issue-1"]["review_id"]
     with pytest.raises(ValueError, match="旧交付凭证"):
         _require_exact_portfolio(receipts, items, None, origins)
+    assert fresh_item_label("main:v2", "placed.figure-12") == "Fresh_main_v2_placed_figure-12"
+    assert len(fresh_item_label("m" * 100)) == 64
     draft.close()
 
 
