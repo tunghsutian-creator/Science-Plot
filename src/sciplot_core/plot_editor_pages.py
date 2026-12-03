@@ -61,6 +61,7 @@ class PaperPages(QtWidgets.QDialog):
         self.status = QtWidgets.QLabel()
         self.status.setTextFormat(QtCore.Qt.TextFormat.PlainText)
         self.status.setWordWrap(True)
+        self.status.setTextInteractionFlags(QtCore.Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(self.status)
         buttons = QtWidgets.QHBoxLayout()
         layout.addLayout(buttons)
@@ -368,6 +369,7 @@ class PaperPages(QtWidgets.QDialog):
 
     def _transfer_in(self) -> None:
         from sciplot_core.plot_editor_transfer import review_transfer
+        from sciplot_core.project_lifecycle.errors import EngineError
 
         if not self.can_review() or self._page_generation is None:
             self.status.setText("请先处理草稿或待确认的保存，再导入其他项目。")
@@ -379,6 +381,12 @@ class PaperPages(QtWidgets.QDialog):
                 message = review_transfer(self, self.path, self.project_id, self._page_generation, Path(name))
                 self.reload()
                 self.status.setText(message)
+            except EngineError as exc:
+                details = "、".join(f"{label}：{exc.repair[key]}" for key, label in (
+                    ("recipient_plot_id", "本地原图"), ("base_transfer_key", "初始转移记录"),
+                    ("page_id", "版面"), ("panel_id", "面板"),
+                ) if key in exc.repair)
+                self.status.setText(f"未保存：{exc}" + (f"\n{details}" if details else ""))
             except (OSError, ValueError, RuntimeError, SubprocessError) as exc:
                 self.status.setText(f"未导入：{exc}")
 
