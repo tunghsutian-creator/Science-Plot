@@ -38,6 +38,14 @@ def archive_review_schema() -> dict[str, Any]:
     return schema
 
 
+def group_layout_revision_schema() -> dict[str, Any]:
+    return object_schema({
+        "action":{"const":"revise_layout"},
+        "expected_layout_id":{"type":"string","pattern":"^[a-f0-9]{64}$"},
+        "pages":archive_review_schema()["properties"]["pages"],
+    }, ["action","expected_layout_id","pages"])
+
+
 def reviewed_child_request(task: dict[str, Any], archive: dict[str, Any]) -> dict[str, Any]:
     if task.get("action") != "create" or {"append_to","project_file","out","expected_generation","expected_project_id","task_dir"} & task.keys():
         raise TaskControlError("group_archive_child_scope",
@@ -125,6 +133,25 @@ def validate_shape(value: Any, schema: dict[str, Any]) -> None:
         raise TaskControlError("invalid_task_group", str(exc)) from exc
 
 
+def validate_reviewed_pages(pages: list[dict[str, Any]], ids: list[str]) -> None:
+    page_ids = [row["id"].casefold() for row in pages]
+    if "default" in page_ids or len(page_ids)!=len(set(page_ids)):
+        raise TaskControlError("group_archive_page_identity", "Use distinct explicit non-default names for all new archive pages.")
+    for page in pages:
+        labels = set()
+        occupied = set()
+        for panel in page["panels"]:
+            key,row,column = (panel[field] for field in ("item_id","row","column"))
+            if key not in ids or key in labels:
+                raise TaskControlError("group_archive_panel_identity", "Select an admitted item once per named layout panel.")
+            labels.add(key)
+            cells = {(i,j) for i in range(row,row+panel.get("row_span",1))
+                               for j in range(column,column+panel.get("column_span",1))}
+            if any(i>=page["rows"] or j>=page["columns"] for i,j in cells) or cells & occupied:
+                raise TaskControlError("group_archive_layout_invalid", "Panel positions must fit the declared grid without overlap.")
+            occupied.update(cells)
+
+
 def normalize_group_request(value: dict[str, Any], *, base_dir: Path | None = None) -> dict[str, Any]:
     validate_shape(value, group_request_schema())
     request = json.loads(json.dumps(value, ensure_ascii=False))
@@ -144,22 +171,7 @@ def normalize_group_request(value: dict[str, Any], *, base_dir: Path | None = No
             raise TaskControlError("group_archive_target_invalid", "Use one standalone .sciplot target.")
         if request.get("sample_style_preset") or any("presentation" in item for item in request["items"]):
             raise TaskControlError("group_archive_presentation_scope", "Reviewed archive groups use each existing scientific intent and the named shared layouts.")
-        pages = [row["id"].casefold() for row in archive["pages"]]
-        if "default" in pages or len(pages)!=len(set(pages)):
-            raise TaskControlError("group_archive_page_identity", "Use distinct explicit non-default names for all new archive pages.")
-        for page in archive["pages"]:
-            labels = set()
-            occupied = set()
-            for panel in page["panels"]:
-                key,row,column = (panel[field] for field in ("item_id","row","column"))
-                if key not in ids or key in labels:
-                    raise TaskControlError("group_archive_panel_identity", "Select an admitted item once per named layout panel.")
-                labels.add(key)
-                cells = {(i,j) for i in range(row,row+panel.get("row_span",1))
-                                   for j in range(column,column+panel.get("column_span",1))}
-                if any(i>=page["rows"] or j>=page["columns"] for i,j in cells) or cells & occupied:
-                    raise TaskControlError("group_archive_layout_invalid", "Panel positions must fit the declared grid without overlap.")
-                occupied.update(cells)
+        validate_reviewed_pages(archive["pages"], ids)
     for item in request["items"]:
         if archive is not None:
             reviewed_child_request(item["request"],archive)

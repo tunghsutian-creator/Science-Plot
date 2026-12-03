@@ -230,18 +230,58 @@ def _prepare_intake(root: Path, state: dict[str, Any], responses: list[dict[str,
     save_group(root,state)
 
 
+_LAYOUT_REFUSAL = "figure_display_stack_label_layout"
+
+
+def _review_archive(state: dict[str, Any]) -> dict[str, Any]:
+    archive = state["request"]["archive_review"]
+    return {**archive,"pages":state.get("revised_pages",archive["pages"])}
+
+
+def revise_reviewed_intake_layout(root: Path, state: dict[str, Any], decision: dict[str, Any]) -> dict[str, Any]:
+    """Recover a real pre-review layout refusal without revisiting scientific answers."""
+    from sciplot_core.task_group_contract import group_layout_revision_schema, validate_reviewed_pages, validate_shape
+
+    validate_shape(decision,group_layout_revision_schema())
+    archive = _review_archive(state)
+    blocker = state.get("archive_review_blocker",{})
+    if (state.get("archive_review_started") or _review_control(root).exists()
+            or blocker.get("reason_code")!=_LAYOUT_REFUSAL
+            or decision["expected_layout_id"]!=canonical_json_sha256(archive["pages"])):
+        raise TaskControlError("group_archive_layout_stale", "Revise the currently blocked native layout, before any archive approval.")
+    pages = decision["pages"]
+    validate_reviewed_pages(pages,[item["id"] for item in state["intake_items"]])
+
+    def panels(rows: list[dict[str, Any]]) -> dict[str, tuple[str, set[str]]]:
+        return {page["id"]:(page["name"],{panel["item_id"] for panel in page["panels"]}) for page in rows}
+
+    if panels(pages)!=panels(archive["pages"]):
+        raise TaskControlError("group_archive_layout_scope", "Adjust panel placement or page dimensions without changing pages or their scientific figures.")
+    if _changed_origins(state):
+        raise TaskControlError("group_archive_source_changed", "A linked original has changed. This layout-only retry cannot change the science.")
+    state["revised_pages"] = pages
+    state.pop("archive_review_blocker")
+    _review_intake(root,state)  # Native review rechecks the unchanged recipient and started stage.
+    return reviewed_intake_overview(root,state,checked_origins=True)
+
+
 def _review_intake(root: Path, state: dict[str, Any]) -> None:
-    if (state.get("archive_review_started") or state["changed_origins"]
+    if (state.get("archive_review_started") or state.get("archive_review_blocker",{}).get("reason_code")==_LAYOUT_REFUSAL
+            or state["changed_origins"]
             or not all("ready" in item for item in state["intake_items"])):
         return
+    from sciplot_core.panel_assembly.errors import AssemblyError
     from sciplot_core.project_lifecycle import project_file_group_review
 
     # Freeze the exact ordered requests and catalogue labels; the native owner
     # stages candidate bytes and never saves here.
     try:
-        result = project_file_group_review.review(state["request"]["archive_review"],str(root),
+        result = project_file_group_review.review(_review_archive(state),str(root),
              {item["id"]:item["state"]["managed_request"] for item in state["intake_items"]},
              _review_control(root),catalog_names={item["id"]:item["label"] for item in state["intake_items"]})
+    except AssemblyError as exc:
+        state["archive_review_blocker"] = {"reason_code":exc.code,"message":str(exc),"issues":[
+            {key:issue[key] for key in ("code","panel_id","plot_id") if key in issue} for issue in exc.issues]}
     except (OSError,ValueError,RuntimeError) as exc:
         state["archive_review_blocker"] = {"reason_code":getattr(exc,"reason_code","group_archive_review_failed"),
                                           "message":str(exc)}
@@ -294,7 +334,7 @@ def reviewed_intake_overview(root: Path, state: dict[str, Any], *, recipient: Pa
               "title":state["request"]["title"],"items":rows,"questions":questions,
               "next_step":{"action":"review_group_items_then_resume","responses_template":templates}
                           if templates else {"action":"inspect_exact_archive_intake"},
-              "archive_review":state["request"]["archive_review"],
+              "archive_review":_review_archive(state),
               "complete_originals":[{k:v for k,v in source.items() if k!="tree_sha256"} for source in state["originals"].values()],
               "disclosure":"The editable archive keeps each listed original byte-for-byte, including hidden and unselected worksheets. "
                            "A separately approved paper export contains only the selected physical evidence."}
@@ -307,6 +347,10 @@ def reviewed_intake_overview(root: Path, state: dict[str, Any], *, recipient: Pa
         result.update({key:native[key] for key in ("review_id","previews","result","receipt","blocker") if key in native})
     elif "archive_review_blocker" in state:
         result.update(status="blocked",blocker=state["archive_review_blocker"])
+        if not changed and result["blocker"]["reason_code"]==_LAYOUT_REFUSAL:
+            pages = result["archive_review"]["pages"]
+            result["next_step"] = {"action":"revise_layout","review_template":{
+                "action":"revise_layout","expected_layout_id":canonical_json_sha256(pages),"pages":pages}}
     return result
 
 
