@@ -335,7 +335,12 @@ def handoff_figure(root: Path, request: dict[str, Any], backend: PlotBackend, *,
                         "figure_handoff_cache_missing", "figure_handoff_format_missing", "figure_handoff_publication_unready"}
                         and rebuild_missing(exc.reason_code)):
                     raise
-                evidence = selected()
+                # The initial selection has already checked this exact saved
+                # head and its input closure. The final selection below repeats
+                # the fence after copying. Only verify the newly produced bytes
+                # here; a third full head/source scan would prove nothing new.
+                evidence = (selected() if generated is None else _SelectedPublication(generated.token,
+                            generated.verified(generated.token,historical.head["binding"],set(request["formats"]))))
             token, plotted = evidence.token, evidence.plotted
             result = {"kind": "sciplot_figure_handoff", "version": 1, "status": "exported", "ready_to_use": True,
                       "plot": str(root), "plot_id": token.plot_id, "revision": token.revision, "output_dir": str(out)}
