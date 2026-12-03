@@ -8,6 +8,7 @@ from typing import Any
 
 from sciplot_core.plot_backends.figure_marks import graph_path, line_settings, scale_name
 from sciplot_core.plot_backends.native_primitives import _text, native_name, number_unit
+from sciplot_core.plot_layout.decorations import guide_metrics
 
 
 def _axis_label_run(run: dict[str, Any]) -> str:
@@ -134,8 +135,18 @@ def legend_nodes(guide: dict[str, Any], ir: dict[str, Any]) -> list[dict[str, An
     }
     if "position_fraction" in guide:
         horizontal, vertical = guide["position_fraction"]
-        settings.update(horzPosn="manual", vertPosn="manual",
-                        horzManual=horizontal, vertManual=vertical)
+        manual = True
+        if "rendering:inside_best_binding" in ir.get("style_provenance", {}):
+            # This position is a score-derived hint, not an authored corner.
+            # Check the native key's authored packing in this actual frame,
+            # not the scorer's hypothetical row count and plot size. Keep the
+            # same scored corner when the manual anchor cannot contain it.
+            _, _, width, height = panel["plot_mm"]
+            body_width, body_height, _ = guide_metrics(guide)
+            manual = body_width <= (1 - horizontal) * width and body_height <= (1 - vertical) * height
+        if manual:
+            settings.update(horzPosn="manual", vertPosn="manual",
+                            horzManual=horizontal, vertManual=vertical)
     key = {"type": "key", "path": f"{parent}/{native_name('legend', guide['id'])}",
            "settings": settings, "semantic_id": guide["id"], "role": "legend", "view_id": view_id,
            "allowed_bounds_mm": panel["plot_mm"]}
