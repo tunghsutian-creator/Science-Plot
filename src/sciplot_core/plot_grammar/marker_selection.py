@@ -85,7 +85,7 @@ def _candidates(ir: dict[str, Any], view: dict[str, Any], plot_mm: Sequence[floa
                 footprint: Callable[[dict[str, Any]], float]) -> Iterator[_Candidate]:
     scales = {scale["id"]: scale for scale in ir["scales"]}
     for layer in view["layers"]:
-        if not layer.get("visible", True):
+        if not layer.get("visible", True) or layer["role"] != "measurement":
             continue
         for mark in layer["marks"]:
             if mark["type"] != "point" or not visible_mark("point", {"marker_opacity": 1, **mark["style"]}):
