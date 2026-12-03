@@ -8,6 +8,9 @@ from typing import Any
 
 from sciplot_core.data_mapping.original_tables import read_original_table, source_table_snapshot
 from sciplot_core.data_mapping.raw_tables import _normalize_missing
+from sciplot_core.data_mapping.table_choice import select_table
+from sciplot_core.foundation.file_hashing import file_sha256
+from sciplot_core.source_inspection.physical_selection import selection_witness
 from sciplot_core.plot_document.schema import DIGEST, IDENTIFIER, closed
 from sciplot_core.plot_engine.append_source_regions import append_source_candidates
 from sciplot_core.plot_engine.backend import PlotBackend
@@ -109,6 +112,27 @@ def _physical_changes(literal: Path, old: Path, old_sha: str, incoming: Path, ne
 
 
 
+def _workbook_selection_witnesses(usage, replacement, before_sha256):
+    """Reuse proven physical regions, never match a same-named column across sheets."""
+    rule = usage["rule_id"]
+    sheets = {region["table_selection"]["sheet"] for region in usage["regions"]}
+    snapshot = source_table_snapshot(replacement.literal, rule_id=rule,
+                                     sheets=sorted(sheets), read_path=replacement.read_path,
+                                     expected_sha256=replacement.sha256)
+    if snapshot is None:
+        raise EngineError("project_file_shared_source_relayout", "The revised original has no exact selected table.")
+    result = []
+    for region in usage["regions"]:
+        select = region["table_selection"]
+        selected = select_table(snapshot, select, read_path=replacement.read_path)
+        roles = {f'{row["role"]}:{row["column_index"]}': row["column_index"] for row in region["physical_ranges"]}
+        witness = selection_witness(selected, roles=roles)
+        result.append({**witness, "figure_id": usage["plot_id"], "rule_id": rule,
+                       "before_source": {"source_id": region["source_id"], "sha256": before_sha256},
+                       "physical_ranges": region["physical_ranges"], "protected_rows": region["protected_rows"]})
+    return result
+
+
 def _workbook_patches(matched, pages, literal, old, replacement, key):
     sheets = {region["table_selection"]["sheet"] for _, _, usage in matched for region in usage["regions"]}
     try:
@@ -116,6 +140,7 @@ def _workbook_patches(matched, pages, literal, old, replacement, key):
     except ValueError as exc:
         raise EngineError("project_file_shared_source_relayout", str(exc)) from exc
     patches = []
+    before_sha256 = file_sha256(old)
     retained = []
     used = set()
     for owner, before, usage in matched:
@@ -175,7 +200,9 @@ def _workbook_patches(matched, pages, literal, old, replacement, key):
                                                 replacement_sha256=replacement.sha256)
         patch = {"plot_id": before["plot_id"], "base_revision": before["revision"],
                  "idempotency_key": key, "intent_class": "scientific", "changes": changes}
-        patches.append((owner, before, patch, {**usage, "changed_columns": list(columns.values())}))
+        patches.append((owner, before, patch, {**usage, "changed_columns": list(columns.values()),
+                                             "selection_witnesses": _workbook_selection_witnesses(
+                                                 usage, replacement, before_sha256)}))
     if not patches:
         raise EngineError("project_file_shared_source_unchanged", "There are no changed values in the selected figures.")
     changed = {patch["plot_id"] for _, _, patch, _ in patches}
@@ -326,7 +353,8 @@ def _checkpoint(session: ProjectFileSession, request: dict[str, Any], repository
             pages[page["page_id"], page["panel_id"]] = {**page, "impact": "changed"}
         common = {"kind": "sciplot_project_file_experiment_checkpoint", "version": 1,
                   "project_id": session.project_id, "project_file": str(session.path), "uses": uses,
-                  "source_changes": source_changes, "page_bindings": list(pages.values())}
+                  "source_changes": source_changes, "page_bindings": list(pages.values()),
+                  "selection_witnesses": [witness for item in uses for witness in item.pop("selection_witnesses", [])]}
         return stage_correction_review(session, request, common, changes, tuple(captured), repository, capabilities,
                                        checkpoint=members, **execute)
 
@@ -369,7 +397,8 @@ def correct_shared_source(path: Path, request: dict[str, Any], *, repository: Pr
             plan_id = digest([plan, sha256, cohort, pages, [patch for _, _, patch, _ in patches]])
             common = {"kind": "sciplot_project_file_shared_source_correction", "version": 1,
                       "project_id": session.project_id, "project_file": str(session.path),
-                      "source": selected, "replacement_sha256": sha256, "uses": cohort, "page_bindings": pages, **impact}
+                      "source": selected, "replacement_sha256": sha256, "uses": cohort, "page_bindings": pages, **impact,
+                      "selection_witnesses": [witness for item in cohort for witness in item.pop("selection_witnesses", [])]}
             if reviewing:
                 return stage_correction_review(session, request, common, patches, replacement, repository, capabilities,
                                                backend=backend, decide=decide, apply_private=apply_private)
