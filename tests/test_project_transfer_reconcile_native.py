@@ -210,9 +210,9 @@ def test_real_reconciliation_advances_two_editable_branches_without_stealing_his
     followup=_apply_intent(f,recv,latest_a,"post-reconciliation manuscript edit","axis.label","Post-review elapsed time (s)")
     edit_s=monotonic()-start
     assert followup["revision"]==latest_a["revision"]+1 and followup["scientific_hash"]==latest_a["scientific_hash"]
-    after_main=f["compose"](recv,"main",[{"op":"rebind_figure","id":"from-a",
+    f["compose"](recv,"main",[{"op":"rebind_figure","id":"from-a",
           "expected_plot_revision":followup["revision"]}],rev=main["revision"])
-    current_main=after_main["page_token"]
+    current_main=f["page"](recv,"main")
     formats=["pdf","tiff_300","source_data"]
     pages=[("current",current_main,"Current_Main"),("current",si,"Current_SI"),("exact",f["prior_main"],"Historical_Main")]
     items=[{"kind":"page","policy":policy,"expected_page":token,"label":label,"formats":formats}
