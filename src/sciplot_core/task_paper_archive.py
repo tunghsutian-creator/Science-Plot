@@ -186,7 +186,10 @@ def _portfolio_selection(session, request, root, *, native_evidence=False):
             assert head is not None
             # Waiting for a legacy document export isn't part of a portfolio review.
             # Select the saved figure's exact retained IR even when it is currently the head.
-            historical = reader.selected_figure(token, policy="exact") if native_evidence else None
+            historical = None
+            if native_evidence:
+                historical = (reader.retained_witness(head.owner, head.envelope, token)
+                              if observed is head else observed)
             sources = _check_source_overlap(observed.envelope["document"], root, out)
             result.append(((session, head.owner, head.envelope["document"]), historical,
                            {**common, "revision_token": token.to_payload(), "source_versions": sources}))
