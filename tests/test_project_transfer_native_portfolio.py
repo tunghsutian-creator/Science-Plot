@@ -10,6 +10,7 @@ import pymupdf
 import pytest
 
 from sciplot_core._paths import REPO_ROOT
+from sciplot_core.cli import main
 from sciplot_core.foundation.file_hashing import file_sha256
 from test_archive_historical_page_publication import _triplet
 
@@ -46,7 +47,13 @@ def _bar_source(path, samples):
 
 
 def transfer_fixture(root, samples, capfd):
+    warm_fixture = True
     def cli(*args):
+        if warm_fixture:
+            status = main([*map(str, args), "--json"])
+            data = json.loads(capfd.readouterr().out)
+            assert status == 0, json.dumps(data)
+            return data
         result = subprocess.run([str(REPO_ROOT/"skill/scripts/sciplot"), *map(str, args), "--json"],
                                 capture_output=True, text=True, timeout=240, check=False)
         data = json.loads(result.stdout)
@@ -175,6 +182,7 @@ def transfer_fixture(root, samples, capfd):
     sa, sb, receiver_correction_sha = file_sha256(original_first), file_sha256(original_second),file_sha256(correction)
     for original in (original_receiver,original_first,original_second,shared,excluded,correction,art,corrected_a):
         original.unlink()
+    warm_fixture = False
     return locals()
 
 
