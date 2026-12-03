@@ -170,6 +170,32 @@ def test_review_once_publish_retained_and_current_layouts(tmp_path, samples, cap
         assert draw == baseline_draw and normalize(rows) == normalize(baseline_rows)
         with Image.open(by_type[".tiff"]) as actual, Image.open(base["tiff"]) as original:
             assert actual.tobytes() == original.tobytes()
+    import csv
+    import pymupdf
+
+    def pdf_scene(path):
+        with pymupdf.open(path) as document:
+            page, = document
+            return page.rect, page.get_drawings(), page.get_text()
+
+    def source_rows(path):
+        with path.open(newline="", encoding="utf-8") as stream:
+            return [{k:v for k,v in row.items() if k!="pdf_sha256"} for row in csv.DictReader(stream)]
+
+    for label, previous in (("Exhibit submitted","actual-prior-figure"),
+                            ("Exhibit revised","actual-current-figure")):
+        refs = [p for p in files if norm(label) in norm(str(p.relative_to(output)))]
+        assert len(refs) == 3
+        for artifact in refs:
+            baseline, = (tmp_path/previous).glob("*"+artifact.suffix)
+            if artifact.suffix == ".csv":
+                assert source_rows(artifact) == source_rows(baseline)
+            elif artifact.suffix == ".pdf":
+                assert pdf_scene(artifact) == pdf_scene(baseline)
+            else:
+                with Image.open(artifact) as actual, Image.open(baseline) as original:
+                    assert actual.info["dpi"] == original.info["dpi"] == (300.,300.)
+                    assert (actual.size, actual.tobytes()) == (original.size, original.tobytes())
     digest = {p.relative_to(output):file_sha256(p) for p in files}
     archive = archive.rename(tmp_path/"relocated-after-publication.sciplot")
     started = monotonic()
