@@ -52,13 +52,13 @@ def _single_series_schema(*, replace: bool) -> dict[str, Any]:
                                    "sha256": proof}),
         "mode": {"enum": ["plan", "apply"]},
         "sheet": string, "x_column": index, "y_column": index,
-        **({"replace_layer": string} if replace else {"sample": string, "label": string, "block_id": string}),
+        **({"replace_layer": string, "review_native": {"const": True}} if replace else {"sample": string, "label": string, "block_id": string}),
         "plan_id": proof, "source_sha256": proof,
     }, ["plot_id", "base_revision", "expected_generation", "mode",
         "x_column", "y_column", "replace_layer" if replace else "sample"])
     schema["oneOf"] = [{"required": ["source"]}, {"required": ["archived_source"]}]
     schema["allOf"] = [{"if": {"properties": {"mode": {"const": "apply"}}},
-                        "then": {"required": ["plan_id", "source_sha256"]}}]
+                        "then": {"required": ["plan_id", "source_sha256"], "not": {"required": ["review_native"]}}}]
     return schema
 
 
@@ -289,6 +289,15 @@ def add_project_file_series(path: Path, request: dict[str, Any], *, repository: 
             with owner.backend_scope():
                 with owner.lease(root), _series_source(session, owner, request) as (literal, sealed):
                     patch, plan_id, sha, selection = _patch(request, before, root, session.project_id, literal, sealed)
+                    if replace and request.get("review_native"):
+                        from .project_file_correction_inputs import ReplacementSource
+                        from .project_file_correction_review import stage_correction_review
+
+                        return stage_correction_review(session, request,
+                            _result("needs_review", session, before, session.opened_generation, replace=True,
+                                    saved=False, replacement_sha256=sha, page_bindings=[], selection=selection),
+                            [(opened_owner, before, patch, None)], ReplacementSource(literal, sealed or literal, sha, sealed is not None),
+                            repository, capabilities, backend=backend, decide=decide, apply_private=apply_private_source_patch)
                 if not grouped:
                     originals = {(str(literal), sha): sealed} if sealed is not None else None
                     if not apply:

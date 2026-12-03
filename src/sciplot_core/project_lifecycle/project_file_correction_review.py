@@ -33,6 +33,7 @@ from .errors import EngineError
 from .project_file import ProjectFileSaveUnconfirmed, ProjectFileSession
 from .project_file_correction_inputs import ReplacementSource, verify_replacement_source
 from .project_file_summary import project_file_read_session, saved_project_file_entries, saved_project_file_figure
+from .project_file_source_usage import source_change_page_impact
 
 _FAMILY = "correction-reviews"
 _KIND = "sciplot_private_source_correction_review"
@@ -264,6 +265,16 @@ def stage_correction_review(session: ProjectFileSession, request: dict[str, Any]
         runtime = verified_runtime_identity()
         prepared = _collect(session, stage, patches, replacement, repository, capabilities, append=append,
                             checkpoint=checkpoint, group_key=digest(request) if checkpoint is not None else None, **execute)
+        if checkpoint is not None or request.get("review_native"):
+            from sciplot_core.panel_assembly.document import archive_figure_binding
+
+            old = {document["plot_id"]: archive_figure_binding(session.project_id, document)
+                   for _, document, _, _ in patches}
+            if checkpoint is not None:
+                old.update({document["plot_id"]: archive_figure_binding(session.project_id, document)
+                            for _, document, _ in checkpoint.retests})
+            new = {token["plot_id"]: archive_figure_binding(session.project_id, token) for token in prepared["modified"]}
+            common["page_impact"] = source_change_page_impact(session, old, new, include_unaffected=True)
         if checkpoint is not None:
             new_ids = {}
             for spec, token in zip(checkpoint.addition_uses.values(), prepared["created"], strict=True):
@@ -329,7 +340,15 @@ def _publish(session: ProjectFileSession, stage: Path, record: dict[str, Any], r
             record["reads"][key_slot] = None
             writes[key_slot] = json.dumps({"review_id": stage.name, "request_sha256": digest(original_request)}).encode()
         else:
-            verify_source(session, record["request"], record["common"]["replacement_sha256"])
+            if record["request"].get("review_native"):
+                from .project_file_series import verify_series_source
+
+                verify_series_source(session, record["request"], record["common"]["replacement_sha256"])
+                token, = record["modified"]
+                result.update({key: token[key] for key in ("plot_id", "revision", "scientific_hash", "presentation_hash")})
+                result["revision_token"] = token
+            else:
+                verify_source(session, record["request"], record["common"]["replacement_sha256"])
     mutation = PreparedMutation.from_values(writes, result, prepared_sources=sources)
     saved = publish_correction(session, (_APPEND_PREFIX if append else _PREFIX) + stage.name, request, mutation,
                                generation=session.opened_generation, reads=record["reads"], append=append,
