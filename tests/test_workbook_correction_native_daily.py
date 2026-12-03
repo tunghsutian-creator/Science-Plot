@@ -13,6 +13,7 @@ import pytest
 def test_native_workbook_review_is_same_five_head_daily_transaction(tmp_path, capsys, monkeypatch):
     import anyio
     from mcp import Client
+    from mcp.client.stdio import stdio_client
     from PyQt6 import QtCore, QtWidgets
 
     from sciplot_core.plot_editor import PlotEditor
@@ -81,7 +82,15 @@ def test_native_workbook_review_is_same_five_head_daily_transaction(tmp_path, ca
     async def approve_through_daily():
         params = _parameters()
         params.args[:] = ["-m", "sciplot_core.cli", "mcp", "--profile", "daily"]
-        async with Client(params, read_timeout_seconds=100) as client:
+        from contextlib import asynccontextmanager
+
+        @asynccontextmanager
+        async def transport():
+            with (tmp_path / "daily-stderr.log").open("w") as stderr:
+                async with stdio_client(params, errlog=stderr) as streams:
+                    yield streams
+
+        async with Client(transport(), read_timeout_seconds=100) as client:
             [args] = handoffs
             name = "sciplot_project_file_replace_series_source"
             observed = await _call(client, name, args)
@@ -106,8 +115,7 @@ def test_native_workbook_review_is_same_five_head_daily_transaction(tmp_path, ca
             socket = Path(directory) / "e.sock"
             monkeypatch.setenv("SCIPLOT_ENGINE_SOCKET", str(socket))
             try:
-                with capsys.disabled():
-                    receipt = anyio.run(approve_through_daily)
+                receipt = anyio.run(approve_through_daily)
             finally:
                 with suppress(OSError, TypeError, KeyError):
                     os.kill(read_owner(socket)["pid"], signal.SIGTERM)
