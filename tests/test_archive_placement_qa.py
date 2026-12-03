@@ -34,7 +34,8 @@ def test_opt_in_archive_qa_retains_actual_cropped_placement_and_passed_native_bo
          "source":{"kind":"archive_asset_import","binding":{"path":str(source),"expected_sha256":digest}}},
         {"op":"set_crop","id":"photo","crop":[1/6,1/6,5/6,5/6]},
     ]
-    page=compose({"action":"archive-apply","project_file":str(archive),"page_id":"main","operations":operations})
+    page=compose({"action":"archive-apply","project_file":str(archive),"expected_project_id":created["project_id"],
+                  "page_id":"main","expected_revision":None,"operations":operations})
     source.unlink(); raw.unlink()
     before=archive.stat().st_ino,file_sha256(archive)
     with project_file_read_session(archive,logical=True) as session:
