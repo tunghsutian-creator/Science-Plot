@@ -25,6 +25,12 @@ def return_comparisons_text(rows: list[dict[str, Any]]) -> str:
             label += f" · {_CHOICES[choice]}"
         if row.get("reason"):
             label += f"\n  {row['reason']}"
+        for axis, change in row.get("physical_changes", {}).items():
+            if first := change["first"]:
+                region = row["proposed"][axis]["region"]
+                label += (f"\n  {axis.upper()} 原始列 {region['column_index']}：{change['count']} 行改变；"
+                          f"首个改动在行 {first['row_index']}（从 0 开始），"
+                          f"{first['before']} → {first['after']} {region['unit']}")
         for key, caption in (("before", "原授权值"), ("current", "原项目当前值"), ("proposed", "提案值")):
             if key in row:
                 label += f"\n  {caption}：{json.dumps(row[key], ensure_ascii=False)}"

@@ -34,7 +34,11 @@ def test_qt_return_selection_requires_every_conflict_and_cannot_override_changed
     assert dialog.resolutions() == [{"conflict_id": "a" * 64, "choice": "keep_parent"},
                                     {"conflict_id": "b" * 64, "choice": "set_aside"}]
     assert "可合并" in dialog.facts.toPlainText()
-    assert "原项目当前值" in branch_return_text({"comparisons": rows, "impact": []})
+    measured = {**_comparison("d", "ready", prop="source_measurements"),
+                "proposed": {"y": {"region": {"unit": "%", "column_index": 1}}},
+                "physical_changes": {"y": {"count": 2, "first": {"row_index": 3, "before": 55.0, "after": 57.0}}}}
+    details = branch_return_text({"comparisons": [*rows, measured], "impact": []})
+    assert "原项目当前值" in details and "55.0 → 57.0 %" in details and "原始列 1" in details
     dialog.close()
 
 
