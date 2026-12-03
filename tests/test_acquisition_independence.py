@@ -4,10 +4,9 @@ from copy import deepcopy
 from collections import Counter
 
 import pytest
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 from jsonschema import Draft202012Validator
 
-from sciplot_core.data_mapping.original_tables import read_original_table
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.source_inspection.acquisition_independence import (
     AcquisitionIndependenceError, acquisition_schema, prove_acquisition_independence,
@@ -44,9 +43,18 @@ def _fixture(tmp_path, *, scale=2, same_sheet=False, record_kind="timestamp", re
     sha = file_sha256(path)
     calls = Counter()
 
-    def read(source_sha, sheet):
+    def read(source_sha, sheet, *, coordinates):
         calls[source_sha, sheet] += 1
-        return read_original_table(path, sheet, source_sha)
+        assert len(coordinates) == (2*scale*5+2 if same_sheet else scale*5+1)*3
+        assert {col for _, col in coordinates} <= {2, 3, 4, 5}
+        assert file_sha256(path) == source_sha
+        opened = load_workbook(path, data_only=False, keep_links=False)
+        try:
+            return {(row, col): cell.value if cell.data_type == "s" else None
+                    for row, col in coordinates
+                    for cell in (opened[sheet].cell(row+1, col+1),)}
+        finally:
+            opened.close()
 
     locators = {}
     measurements = {}
@@ -92,6 +100,7 @@ def test_overlap_is_rejected_before_looking_for_metadata_even_when_mislabeled(tm
     (("RUN-2", "2026-12-03T09:00:00Z", "sop 0007 revision A"), "acquisition_protocol_mismatch"),
     (("RUN-2", "2026-12-03 09:00", "SOP 0007 revision A"), "acquisition_timestamp_invalid"),
     (("RUN-2", "2026-12-03T09:00:00Z", None), "acquisition_metadata_missing"),
+    (('=CONCAT("R","UN-2")', "2026-12-03T09:00:00Z", "SOP 0007 revision A"), "acquisition_metadata_missing"),
 ])
 def test_distinct_coordinates_alone_never_certify_independence(tmp_path, changed, expected):
     selectors, rows, _, read = _fixture(tmp_path, repeat=changed)

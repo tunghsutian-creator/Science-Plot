@@ -59,6 +59,8 @@ def _physical(cells: Iterable[Mapping]) -> dict[tuple[str, str | None], set[tupl
 
 
 def _locators(options, scope):
+    if not isinstance(options, list) or not 1 <= len(options) <= 32:
+        _reject("proof_missing", "Select the physical metadata locations for every covered source worksheet.")
     found = {}
     for option in options:
         if (not isinstance(option, Mapping) or set(option) != _FIELDS
@@ -108,8 +110,8 @@ def prove_acquisition_independence(reference_rows, observed_rows, acquisition, *
 
     Each input is a flat sequence of existing physical cell facts with sha256,
     sheet, row_0 and column_0, including excluded/nonfinite acquired cells.
-    read_original(sha256, sheet) must return the verified original cell frame,
-    never a substituted live source or user-authored table.
+    read_original(sha256, sheet, coordinates) must return the requested literal
+    cells from the verified original only, never formula results or a live alias.
     """
     scopes = {"reference": _physical(reference_rows), "observed": _physical(observed_rows)}
     left, right = scopes["reference"], scopes["observed"]
@@ -117,12 +119,11 @@ def prove_acquisition_independence(reference_rows, observed_rows, acquisition, *
         _reject("measured_cells_overlap", "The two acquisitions select overlapping original measured cells.")
     if not isinstance(acquisition, Mapping) or set(acquisition) != scopes.keys():
         _reject("proof_missing", "Select physically recorded acquisition and protocol metadata for both measurements.")
-    frame_cache = {}
-    proof = {}
+    planned = {}
+    coordinates = defaultdict(set)
     for side, scope in scopes.items():
         locators = _locators(acquisition[side], scope)
-        observations = []
-        regions = []
+        planned[side] = {}
         for key, cells in scope.items():
             locator = locators[key]
             cols = [locator[f"{role}_column"] for role in ("run", "record", "protocol")]
@@ -133,17 +134,23 @@ def prove_acquisition_independence(reference_rows, observed_rows, acquisition, *
             header = locator["header_row"]
             if header >= rows[0]:
                 _reject("locator_invalid", "Use a physical acquisition metadata header above every selected data row.")
-            if key not in frame_cache:
-                frame_cache[key] = read_original(*key)
-            frame = frame_cache[key]
-            if rows[-1] >= frame.shape[0] or max(cols) >= frame.shape[1]:
-                _reject("locator_invalid", "The selected physical metadata coordinates lie outside the exact original table.")
+            planned[side][key] = (locator, cols, rows, cells)
+            coordinates[key].update((row, col) for row in (header, *rows) for col in cols)
+
+    raw = {key: read_original(*key, coordinates=positions) for key, positions in coordinates.items()}
+    proof = {}
+    for side, plan in planned.items():
+        observations = []
+        regions = []
+        for key, (locator, cols, rows, cells) in plan.items():
+            header = locator["header_row"]
             record_kind = locator["record_kind"]
+            originals = raw[key]
             for role, col in zip(("run", record_kind, "protocol"), cols, strict=True):
-                if _header(frame.iat[header, col]) not in _HEADER[role]:
+                if _header(originals.get((header, col))) not in _HEADER[role]:
                     _reject("role_unproven", "The selected header does not identify that raw acquisition metadata role.")
             for row in rows:
-                run, record, protocol = (_literal(frame.iat[row, col]) for col in cols)
+                run, record, protocol = (_literal(originals.get((row, col))) for col in cols)
                 record_key = _timestamp(record) if record_kind == "timestamp" else record
                 observations.append((run, record_kind, record_key, protocol, record))
             regions.append({**locator, "measured_cell_count": len(cells),
