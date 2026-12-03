@@ -94,8 +94,7 @@ def request_digest(request):
 
 def transfer_request_schema():
     """Describe the closed transfer form; parse_request also binds identities across fields."""
-    from sciplot_core.plot_document.schema import closed
-    from sciplot_core.task_paper_contract import project_file_revision_schema
+    from sciplot_core.plot_document.schema import closed, project_file_revision_schema
 
     path = {"type": "string", "pattern": r"^/.*\.sciplot$"}
     project_id = {"type": "string", "pattern": "^[a-f0-9]{32}$"}
