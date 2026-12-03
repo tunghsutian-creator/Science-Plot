@@ -1,7 +1,7 @@
 """Save one original XY change in an exact existing project-file figure."""
 from pathlib import Path
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from typing import Any
 
 from sciplot_core.data_mapping.original_tables import source_table_snapshot
@@ -218,9 +218,15 @@ def apply_private_source_patch(owner: Any, before: dict[str, Any], patch: dict[s
                                prepared_write: bool = False) -> dict[str, Any]:
     """Run the existing scientific native owner, without writing a portable file."""
     root = owner.attachment.root
+    read_window = owner.attachment.store._validation_window
     with scientific_sources(owner, patch, sealed=sealed):
-        with owner.lease(root), admitted(root, "patch", patch):
-            prepared = execute_patch(root, patch, backend, defer_export=True, prepared_write=prepared_write)
+        with owner.lease(root), ExitStack() as admission:
+            # The exact private attachment is fixed during each metadata
+            # observation; native attempts and writes stay between read windows.
+            with read_window():
+                admission.enter_context(admitted(root, "patch", patch))
+            prepared = execute_patch(root, patch, backend, defer_export=True, prepared_write=prepared_write,
+                                     read_window=read_window)
         edited = (decide(root, {"decision_id": prepared["decision_id"], "base_revision": before["revision"],
                                 "accept": True}) if prepared.get("status") == "needs_review" else prepared)
     if edited.get("status") != "complete":
