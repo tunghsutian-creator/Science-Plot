@@ -919,9 +919,12 @@ def test_multi_figure_editor_opens_only_the_explicitly_selected_saved_plot(tmp_p
         assert not direct.export_pdf.isEnabled() and not direct.export_tiff.isEnabled()
         assert file_sha256(moved) == latest and set(delivery.iterdir()) == {moved, target, tiff}
 
-        edit_current(direct, [(selected_curve, "style.line.color", "#ab147c")], expect_review=False)
-        assert "未保存" in direct.status.text() and not direct.presentation.isEnabled()
-        assert file_sha256(moved) == latest
+        heading, before_save, recovery = edit_current(direct, [(selected_curve, "style.line.color", "#ab147c")],
+            QtWidgets.QDialogButtonBox.StandardButton.Cancel)[0]
+        assert heading == "核对当前图的修改" and before_save == latest
+        assert any("草稿基于修订 1" in text and "磁盘已保存修订 2" in text and "#ab147c" in text
+                   for text in recovery)
+        assert direct.summary["revision"] == 1 and file_sha256(moved) == latest
 
         click(direct.refresh)
         assert direct.summary["plot_id"] == plots["B"] and direct.summary["revision"] == 2
