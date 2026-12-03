@@ -9,10 +9,16 @@ def _page_token(value):
     return value["page_id"],value["revision"],value["member_sha256"]
 
 
+def _science(value):
+    token = RevisionToken.from_payload(value)
+    return token.plot_id,token.scientific_hash
+
+
 def _proof(session, key=None):
     prefix = RECOVERY_PREFIX
     result = None
-    bad_figures, bad_pages = set(), set()
+    bad_figures,bad_pages = set(),set()
+    corrected_figures,corrected_pages = set(),set()
     snapshot = session.store.observe_members(projection=False).head
     for name in snapshot["commands"]:
         if not name.startswith(prefix):
@@ -28,15 +34,17 @@ def _proof(session, key=None):
         for row in receipt["figures"]:
             before,after=(RevisionToken.from_payload(row[k]) for k in ("before_revision","revision_token"))
             if before.scientific_hash!=after.scientific_hash:
-                bad_figures.add(before)
+                bad_figures.add((before.plot_id,before.scientific_hash))
         bad_pages.update(_page_token(row["origin_page"]) for row in receipt["pages"])
         if receipt["transfer_key"]==key:
+            corrected_figures = {_science(row["revision_token"]) for row in receipt["figures"]}
+            corrected_pages = {_page_token(row["page_token"]) for row in receipt["pages"]}
             result = {"recovery_key":key,"review_id":receipt["review_id"],"generation":completed["generation"],
                       "trusted_issue":receipt["recovery"].get("issue"),
                       "superseded_issue":receipt["recovery"].get("superseded_issue")}
     if key is not None and result is None:
         raise TaskControlError("paper_recovery_invalid", "Select a completed recovery receipt from this exact paper project.")
-    return bad_figures,bad_pages,result
+    return bad_figures,bad_pages,corrected_figures,corrected_pages,result
 
 
 def paper_recovery_selection(session,request,selected):
@@ -44,13 +52,16 @@ def paper_recovery_selection(session,request,selected):
     if key is None and not any(item.get("policy")=="exact" for _,_,item in selected):
         return None
     with session.store._validation_window():
-        bad_figures,bad_pages,reference = _proof(session,key)
+        bad_figures,bad_pages,corrected_figures,corrected_pages,reference = _proof(session,key)
+    linked = False
     for _,_,item in selected:
         if item["kind"]=="figure":
-            replaced = RevisionToken.from_payload(item["revision_token"]) in bad_figures
+            evidence = {_science(item["revision_token"])}
+            layout = None
         else:
-            replaced = (_page_token(item["expected_page"]) in bad_pages or any(
-                RevisionToken.from_payload(panel["revision_token"]) in bad_figures for panel in item["panels"]))
+            layout = _page_token(item["expected_page"])
+            evidence = {_science(panel["revision_token"]) for panel in item["panels"]}
+        replaced = layout in bad_pages or bool(evidence & bad_figures)
         marked = item.get("history_role")=="superseded"
         if replaced and (item["policy"]!="exact" or not marked):
             raise TaskControlError("paper_superseded_label_required",
@@ -58,4 +69,9 @@ def paper_recovery_selection(session,request,selected):
         if marked and not replaced:
             raise TaskControlError("paper_superseded_label_invalid",
                 f"'{item['label']}' is not a recorded superseded exhibit. Use its ordinary exact history label.")
+        if not marked and (layout in corrected_pages or evidence & corrected_figures):
+            linked = True
+    if reference is not None and not linked:
+        raise TaskControlError("paper_recovery_no_corrected_evidence",
+            "Include a corrected figure or page from this recovery to issue a linked correction.")
     return reference
