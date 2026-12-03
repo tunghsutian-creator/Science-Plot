@@ -183,4 +183,3 @@ def review_physical_window(parent: QtWidgets.QWidget, path: Path, project_id: st
                       None)
         target = choice["display_label"] if choice else exc.repair.get("label", plot_id)
         return f"未保存：{target} · {exc}" if target else f"未保存：{exc}"
-
