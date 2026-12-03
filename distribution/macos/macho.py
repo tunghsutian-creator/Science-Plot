@@ -56,6 +56,7 @@ class Relocator:
         self.extra = resources / "runtime" / "native"
         self.extra.mkdir()
         self.records: list[dict[str, str | int]] = []
+        self.generated_links: dict[str, str] = {}
 
     def copy_native_licenses(self, source: Path) -> None:
         for parent in source.parents:
@@ -151,6 +152,7 @@ class Relocator:
                     alias = binary.parent / (".sl_" + token)
                     if not alias.exists():
                         alias.symlink_to(os.path.relpath(target, binary.parent))
+                    self.generated_links[alias.relative_to(self.resources).as_posix()] = os.readlink(alias)
                     reference = "@loader_path/" + alias.name
                 arguments.extend(["-change", name, reference])
             if identity:

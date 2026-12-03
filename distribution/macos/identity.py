@@ -5,8 +5,13 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from itertools import chain
 import plistlib
 from pathlib import Path
+
+from distribution.macos.source_payload import (
+    GENERATED_SKILL_WRAPPER, LEGACY_WELCOME, WELCOME, FINDER, active_payload_path, source_members,
+)
 
 
 def file_hash(path: Path) -> str:
@@ -18,29 +23,20 @@ def file_hash(path: Path) -> str:
 
 
 def source_snapshot(repo: Path) -> dict[str, str]:
-    """Cover copied application code, routing instructions and build tooling."""
-    roots = ("src", "skill", "distribution", "third_party/veusz")
-    files = [repo / name for name in ("pyproject.toml", "README.md", "LICENSE", "docs/THIRD_PARTY_NOTICES.md", "docs/PUBLIC_BETA.md")]
-    for name in roots:
-        files.extend((repo / name).rglob("*"))
-    return {
-        str(path.relative_to(repo)): file_hash(path)
-        for path in sorted(files)
-        if path.is_file() and not set(path.parts) & {"__pycache__", ".git", "build"}
-        and not any(part.endswith(".egg-info") for part in path.parts)
-        and path.suffix != ".pyc" and path.name != ".DS_Store"
-    }
+    """Cover the same repository-relative source members as the bundle producer."""
+    return {relative: file_hash(repo / relative) for relative in source_members(repo)}
 
 
 def content_digest(value: object) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
-def bundle_snapshot(app: Path) -> dict[str, dict]:
+def bundle_snapshot(app: Path, *, subtrees: tuple[str, ...] = ()) -> dict[str, dict]:
     """Include permissions and internal links; reject links outside the app."""
     root = app.resolve(strict=True)
     records = {}
-    for path in sorted(root.rglob("*")):
+    paths = chain.from_iterable((root / subtree).rglob("*") for subtree in subtrees) if subtrees else root.rglob("*")
+    for path in sorted(paths):
         relative = str(path.relative_to(root))
         if path.is_symlink():
             target = path.resolve(strict=True)
@@ -58,18 +54,25 @@ _ENTRYPOINTS = (
     "Contents/Info.plist",
     "Contents/MacOS/SciPlotLauncher",
     "Contents/MacOS/sciplot",
-    "Contents/Resources/distribution-source/finder.py",
-    "Contents/Resources/welcome.py",
-    "Contents/Resources/app/skill/scripts/sciplot",
+    "Contents/Resources/" + FINDER,
+    "Contents/Resources/" + GENERATED_SKILL_WRAPPER,
 )
-_EXECUTABLE_ENTRYPOINTS = frozenset((_ENTRYPOINTS[1], _ENTRYPOINTS[2], _ENTRYPOINTS[5]))
+_EXECUTABLE_ENTRYPOINTS = frozenset((_ENTRYPOINTS[1], _ENTRYPOINTS[2], _ENTRYPOINTS[4]))
 
 
-def packaged_entrypoint_hashes(app: Path) -> dict[str, str]:
+def application_payload(snapshot: dict[str, dict]) -> dict[str, dict]:
+    """Project an already observed bundle inventory without rewalking or hashing it."""
+    prefix = "Contents/Resources/"
+    return {path[len(prefix):]: facts for path, facts in snapshot.items()
+            if path.startswith(prefix) and active_payload_path(path[len(prefix):])}
+
+
+def packaged_entrypoint_hashes(app: Path, *, legacy_flat_welcome: bool = False) -> dict[str, str]:
     """Validate and describe the small concrete desktop/CLI entry closure."""
     root = app.resolve(strict=True)
     hashes = {}
-    for relative in _ENTRYPOINTS:
+    welcome = LEGACY_WELCOME if legacy_flat_welcome else WELCOME
+    for relative in (*_ENTRYPOINTS, "Contents/Resources/" + welcome):
         path = root / relative
         if path.resolve() != path or not path.is_file():
             raise ValueError(f"Missing or unconfined packaged entrypoint: {relative}")

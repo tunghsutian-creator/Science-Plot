@@ -191,7 +191,7 @@ def main() -> int:
     operation.add_argument("--check-connection", type=Path, metavar="DIR")
     parser.add_argument("--no-open", action="store_true")
     args = parser.parse_args()
-    resources = Path(__file__).resolve().parent
+    resources = Path(__file__).resolve().parents[1]
     command = resources.parent / "MacOS" / "sciplot"
     if args.check_connection is not None:
         result = connection_diagnostic(args.check_connection, command)

@@ -1,5 +1,22 @@
 # macOS 本地分发构建
 
+## What installed verification covers
+
+New builds record the checkout-relative copy policy for active application
+sources, including the shipped SciPlot skill, its generated dispatch and the
+canonical Welcome script in `Contents/Resources/distribution-source`. A
+local verification fails before launch if a selected source is missing,
+changed, or an unplanned member appears in the active payload. Native
+relocation, launcher modes and runtime execution are checked separately.
+Older manifests can still report a working launcher/runtime but their source
+payload is marked `partial`.
+
+The installed manifest checks consistency with the original build; it does not
+authenticate an arbitrary bundle. The release's independently held whole-bundle
+digest verifies transport, and the public release's normal signature and
+notarization rules still apply.
+
+
 此目录构建带 Python、Qt、Veusz 和 Python 运行依赖的 `SciPlot.app`。
 双击应用即可选择「打开项目」或「连接 AI」；连接和使用说明从「连接 AI」进入，科研任务继续由外部 AI 驱动现有公开接口。
 应用将 `.sciplot` 声明为可编辑的文档类型。关联到本应用的文件走 Qt 文件打开事件。

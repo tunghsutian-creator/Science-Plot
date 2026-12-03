@@ -15,9 +15,13 @@ from packaging.version import Version
 
 from distribution.macos.entrypoints import compile_finder_launcher, write_entrypoints
 from distribution.macos.macho import Relocator, audit_runtime
-from distribution.macos.identity import content_digest, file_hash, packaged_entrypoint_hashes, source_snapshot
+from distribution.macos.identity import bundle_snapshot, content_digest, file_hash, packaged_entrypoint_hashes, source_snapshot
 from distribution.macos.verification import verify_app
-from distribution.macos.runtime_files import CHECKOUT_ONLY_SOURCE, QT_MODULES, copy_runtime
+from distribution.macos.runtime_files import QT_MODULES, copy_runtime
+from distribution.macos.source_payload import (
+    SCOPES, active_payload_path, check_exact_payload, copy_payload, expected_payload, source_members,
+)
+
 
 
 def build_app(repo: Path, output: Path) -> Path:
@@ -45,51 +49,46 @@ def build_app(repo: Path, output: Path) -> Path:
             f"Installed {project['name']} metadata is {installed.version}, "
             f"but the build source is {project['version']}. Use a matching build environment."
         )
+    members = source_members(repo, require_complete=True)
+    before = {relative: file_hash(repo / relative) for relative in members}
     resources = output / "Contents/Resources"
     resources.mkdir(parents=True)
-    before = source_snapshot(repo)
+    copy_payload(repo, resources, members)
     print("Copying the interpreter, application and installed runtime dependencies…", flush=True)
     roots, inventory = copy_runtime(repo, resources, installed=installed)
-    shutil.copytree(repo / "distribution/macos", resources / "distribution-source", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
-    shutil.copy2(repo / "distribution/macos/welcome.py", resources / "welcome.py")
     if source_snapshot(repo) != before:
         raise RuntimeError("Application source changed while copying; build again from stable source")
-    for relative, expected in before.items():
-        copied = resources / "app" / relative
-        if relative in CHECKOUT_ONLY_SOURCE:
-            if copied.exists():
-                raise RuntimeError(f"Checkout-only source was packaged: {relative}")
-            continue
-        elif relative.startswith("distribution/macos/"):
-            copied = resources / "distribution-source" / Path(relative).relative_to("distribution/macos")
-        elif relative.startswith("distribution/"):
-            continue
-        elif relative.startswith("third_party/veusz/") and not copied.is_file():
-            # Upstream development files are intentionally outside the runtime.
-            continue
-        if not copied.is_file():
-            raise RuntimeError(f"Copied source is missing: {relative}")
-        if file_hash(copied) != expected:
-            raise RuntimeError(f"Copied source does not match the build snapshot: {relative}")
+    copied = {target: before[name] for name, (target, role) in members.items() if role == "copied"}
+    native_inputs = {target: before[name] for name, (target, role) in members.items() if role == "relocated"}
+    check_exact_payload({path: {"sha256": digest} for path, digest in (copied | native_inputs).items()},
+                        bundle_snapshot(resources, subtrees=SCOPES))
     version = f"{sys.version_info.major}.{sys.version_info.minor}"
     write_entrypoints(output, version, app_version=project["version"])
-    compile_finder_launcher(output)
+    compile_finder_launcher(output, source=resources / "distribution-source/launcher.c")
     print("Closing and relocating native dependencies…", flush=True)
-    binaries = Relocator(resources, roots).run()
+    relocator = Relocator(resources, roots)
+    binaries = relocator.run()
+    native = {binary["path"]: binary for binary in binaries}
+    for path, digest in native_inputs.items():
+        if native.get(path, {}).get("source_sha256") != digest:
+            raise ValueError(f"Relocated application source did not match the copy plan: {path}")
+    entrypoints = packaged_entrypoint_hashes(output)
+    aliases = {path: target for path, target in relocator.generated_links.items() if active_payload_path(path)}
+    expected = expected_payload(copied, native_inputs, native, entrypoints, aliases)
+    check_exact_payload(expected, bundle_snapshot(resources, subtrees=SCOPES))
     manifest = {
         "kind": "sciplot_macos_distribution",
-        "version": 3,
-        "entrypoint_file_hashes": packaged_entrypoint_hashes(output),
+        "version": 4,
+        "entrypoint_file_hashes": entrypoints,
         "app_version": project["version"],
         "source_snapshot_sha256": content_digest(before),
         "python": sys.version,
         "architecture": platform.machine(),
         "build_macos": platform.mac_ver()[0],
         "source_pyproject_sha256": file_hash(repo / "pyproject.toml"),
-        "source_file_hashes": {
-            str(path.relative_to(resources / "app")): file_hash(path)
-            for path in sorted((resources / "app" / "src").rglob("*")) if path.is_file()
-        },
+        "source_file_hashes": copied,
+        "relocated_source_paths": sorted(native_inputs),
+        "generated_source_links": aliases,
         "dependencies": inventory,
         "qt_module_scope": sorted(QT_MODULES),
         "native_binaries": binaries,

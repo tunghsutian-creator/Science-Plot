@@ -9,6 +9,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from distribution.macos.source_payload import FINDER, WELCOME
+
 
 def write_executable(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -43,14 +45,14 @@ export PATH="$(dirname -- "$0"):/usr/bin:/bin:/usr/sbin:/sbin"
 unset PYTHONSTARTUP PYTHONUSERBASE QT_QPA_PLATFORM_PLUGIN_PATH QML2_IMPORT_PATH || true
 if [[ "${1:-}" == "--finder" ]]; then
   shift
-  exec "$SCIPLOT_PYTHON" "$BUNDLE_RESOURCES/distribution-source/finder.py" "$@"
+  exec "$SCIPLOT_PYTHON" "$BUNDLE_RESOURCES/FINDER_ROLE" "$@"
 fi
 if [[ "${1:-}" == "--welcome" ]]; then
   shift
-  exec "$SCIPLOT_PYTHON" "$BUNDLE_RESOURCES/welcome.py" "$@"
+  exec "$SCIPLOT_PYTHON" "$BUNDLE_RESOURCES/WELCOME_ROLE" "$@"
 fi
 exec "$SCIPLOT_PYTHON" -m sciplot_core.cli "$@"
-'''.replace("pythonVERSION", "python" + version)
+'''.replace("pythonVERSION", "python" + version).replace("FINDER_ROLE", FINDER).replace("WELCOME_ROLE", WELCOME)
     write_executable(contents / "MacOS" / "sciplot", script)
     # Doctor and generated delivery launchers retain the public wrapper contract.
     write_executable(resources / "app" / "skill" / "scripts" / "sciplot", '''#!/bin/bash
@@ -85,7 +87,7 @@ exec "$APP_ROOT/../../MacOS/sciplot" "$@"
         }, stream)
 
 
-def compile_finder_launcher(app: Path) -> None:
+def compile_finder_launcher(app: Path, *, source: Path | None = None) -> None:
     launcher = app / "Contents/MacOS/SciPlotLauncher"
     # Sign the isolated executable; signing it at CFBundleExecutable's path
     # would implicitly attempt to sign the entire (not notarized) app bundle.
@@ -93,7 +95,7 @@ def compile_finder_launcher(app: Path) -> None:
         candidate = Path(temporary) / "SciPlotLauncher"
         subprocess.run([
             "/usr/bin/xcrun", "clang", "-Os", "-Wall", "-Wextra", "-Werror",
-            str(Path(__file__).with_name("launcher.c")), "-o", str(candidate),
+            str(source if source is not None else Path(__file__).with_name("launcher.c")), "-o", str(candidate),
         ], check=True, capture_output=True)
         subprocess.run(["/usr/bin/codesign", "--force", "--sign", "-", str(candidate)], check=True, capture_output=True)
         shutil.copy2(candidate, launcher)

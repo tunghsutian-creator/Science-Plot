@@ -9,9 +9,10 @@ import platform
 import subprocess
 from pathlib import Path
 
-from distribution.macos.identity import bundle_snapshot, content_digest, file_hash, packaged_entrypoint_hashes
+from distribution.macos.identity import application_payload, bundle_snapshot, content_digest, file_hash, packaged_entrypoint_hashes
 from distribution.macos.macho import audit_runtime
 from distribution.macos.mcp_probe import verify_mcp
+from distribution.macos.source_payload import FINDER, check_exact_payload, expected_payload
 
 
 def isolated_environment() -> dict[str, str]:
@@ -52,7 +53,7 @@ def _verify_finder_launch(app: Path, evidence: Path) -> dict:
     resources = app / "Contents/Resources"
     runtime = resources / "runtime"
     if (not isinstance(payload, dict) or payload.get("kind") != "sciplot_bundled_finder_entrypoint"
-            or Path(payload.get("finder", "")) != resources / "distribution-source/finder.py"
+            or Path(payload.get("finder", "")) != resources / FINDER
             or Path(payload.get("python", "")) != (runtime / "bin/python3").resolve()):
         raise ValueError("Finder launcher did not execute this bundle's own Python and Finder entrypoint")
     qt_core = Path(payload.get("qt_core", ""))
@@ -99,14 +100,26 @@ def verify_app(app: Path, evidence: Path, *, smoke: bool = False, candidate: boo
         sources = manifest.get("source_file_hashes")
         if not isinstance(sources, dict) or not sources:
             raise ValueError("Missing build source identities")
-        source_root = app / "Contents/Resources/app"
-        for relative, expected in sources.items():
-            path = (source_root / relative).resolve()
-            if not path.is_relative_to(source_root) or not path.is_file() or file_hash(path) != expected:
-                raise ValueError(f"Packaged source differs from build manifest: {relative}")
-        entrypoints = packaged_entrypoint_hashes(app)
+        complete = manifest.get("version") == 4
         claimed = manifest.get("entrypoint_file_hashes")
-        if manifest.get("version") == 3 or claimed is not None:
+        if complete:
+            natives = {record["path"]: record for record in manifest["native_binaries"]}
+            expected = expected_payload(sources, manifest["relocated_source_paths"], natives,
+                                        claimed, manifest["generated_source_links"])
+            check_exact_payload(expected, application_payload(before))
+            report["source_payload"] = {"status": "passed", "scope": "complete_packaged_application_sources",
+                                        "members": len(expected)}
+        else:
+            prefix = "Contents/Resources/app/"
+            for relative, expected in sources.items():
+                path = Path(relative)
+                if (path.is_absolute() or ".." in path.parts
+                        or before.get(prefix + relative, {}).get("sha256") != expected):
+                    raise ValueError(f"Packaged source differs from build manifest: {relative}")
+            report["source_payload"] = {"status": "partial", "scope": "legacy_recorded_sources_only",
+                                        "members": len(sources)}
+        entrypoints = packaged_entrypoint_hashes(app, legacy_flat_welcome=not complete)
+        if manifest.get("version") in (3, 4) or claimed is not None:
             if claimed != entrypoints:
                 raise ValueError("Packaged entrypoint differs from the build manifest")
         elif candidate:
