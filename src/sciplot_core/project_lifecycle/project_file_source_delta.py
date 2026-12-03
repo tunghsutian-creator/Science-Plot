@@ -12,13 +12,13 @@ def workbook_delta(original: bytes, replacement: bytes) -> dict[str, dict[str, t
         for data in (original, replacement):
             books.append(load_workbook(BytesIO(data), read_only=True, data_only=False))
         before, after = books
-        if before.sheetnames != after.sheetnames:
-            raise ValueError("Workbook sheet names or order changed; rebind explicitly.")
         result = {}
-        for name in before.sheetnames:
+        # Existing exact bindings determine whether a missing tab is a blocker.
+        # A newly captured, unplotted tab is allowed, but nothing exposes its values.
+        for name in after.sheetnames:
             changes = {}
-            sheets = before[name], after[name]
-            for row, pair in enumerate(zip_longest(*(s.iter_rows() for s in sheets), fillvalue=()), 1):
+            before_rows = before[name].iter_rows() if name in before.sheetnames else ()
+            for row, pair in enumerate(zip_longest(before_rows, after[name].iter_rows(), fillvalue=()), 1):
                 for col, (a, b) in enumerate(zip_longest(*pair), 1):
                     av, bv = getattr(a, "value", None), getattr(b, "value", None)
                     if av != bv or (av is not None and bv is not None and a.data_type != b.data_type):

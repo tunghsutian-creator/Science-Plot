@@ -1,7 +1,6 @@
 from io import BytesIO
 
 from openpyxl import Workbook
-import pytest
 
 from sciplot_core.project_lifecycle.project_file_source_delta import workbook_delta
 
@@ -26,6 +25,7 @@ def test_changed_cells_keep_exact_physical_sheet_addresses_and_input_types():
     assert workbook_delta(before, before) == {"Data": {}, "Capture": {}}
 
 
-def test_worksheet_renamed_requires_rebinding():
-    with pytest.raises(ValueError, match="rebind"):
-        workbook_delta(_book([[1]]), _book([[1]], "Other"))
+def test_unplotted_sheet_changes_do_not_rewrite_existing_sheet_coordinates():
+    changed = workbook_delta(_book([[1]]), _book([[1]], "Other"))
+    assert "Data" not in changed  # coordinator rejects if a plotted input needs it
+    assert changed == {"Other": {"A1": (None, 1)}, "Capture": {}}
