@@ -204,6 +204,10 @@ def _prepare_reconciliation(session,snapshot,request,donors,stage):
     # archive. Materialize the candidate solely to reuse its native selectors.
     # No archive save, temporary archive copy or alternate writer is needed.
     admitted = admissible_originals(session,snapshot,sources)
+    added = {(member.source_id,member.version) for member in admitted}
+    for row in result["originals"]:
+        identity = row["receiver_source_id"],row["sha256"]
+        row["admission"] = "new" if identity in added else "reused"
     mutation = PreparedMutation.from_values(writes,result,prepared_sources=admitted)
     generation = _publish_prepared_store(session,request,mutation,reads,memberships)
     after = _native_previews(session,native_claims(session,result,generation=generation,prior=before),stage)
