@@ -30,7 +30,7 @@ _HEADER = {
 def acquisition_schema() -> dict[str, Any]:
     index = {"type": "integer", "minimum": 0}
     properties = {"source_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
-                  "sheet": {"oneOf": [{"type": "null"}, {"type": "string", "minLength": 1}]},
+                  "sheet": {"type": "string", "minLength": 1},
                   "header_row": index, "run_column": index, "record_column": index, "protocol_column": index,
                   "record_kind": {"enum": ["timestamp", "batch"]}}
     locator = {"type": "object", "additionalProperties": False, "properties": properties,
@@ -68,7 +68,7 @@ def _locators(options, scope):
                 or any(type(option[key]) is not int or option[key] < 0 for key in (
                     "header_row", "run_column", "record_column", "protocol_column"))
                 or not isinstance(option["source_sha256"], str)
-                or (option["sheet"] is not None and not isinstance(option["sheet"], str))):
+                or not isinstance(option["sheet"], str) or not option["sheet"]):
             _reject("locator_invalid", "Choose exact original metadata columns and a preceding header row.")
         key = option["source_sha256"], option["sheet"]
         if key in found or key not in scope:
