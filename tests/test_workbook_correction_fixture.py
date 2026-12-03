@@ -138,6 +138,7 @@ def test_atomic_corrected_workbook_selected_publication(tmp_path, samples, capsy
         return _triplet(result) if code==0 else result
 
     old_rows, old_draw = publish("main",0,"before")
+    old_si, old_si_draw = publish("si",0,"before-si")
     assert old_sha in json.dumps(old_rows)
     ctrl_rows, ctrl_draw = publish("control",0,"before-control")
     original.unlink()
@@ -151,10 +152,15 @@ def test_atomic_corrected_workbook_selected_publication(tmp_path, samples, capsy
 
     review_request = {"mode":"review","shared_source":selection,"source":str(fixed),
         "expected_project_id":pid,"expected_generation":catalog["generation"],"idempotency_key":"Workbook cohort"}
+    review_started = monotonic()
     review = correct(review_request)
+    review_seconds = monotonic() - review_started
+    assert review["unplotted_changed_cells"] == 1
     assert {u["plot_id"] for u in review["uses"]} == {value for key,value in ids.items() if key!="Control"}
     assert file_sha256(archive) == pristine
+    approve_started = monotonic()
     approved = correct(review["apply_request"])
+    approval_seconds = monotonic() - approve_started
     assert {t["plot_id"] for t in approved["modified"]} == {value for key,value in ids.items() if key!="Control"}
     fixed.unlink()
     updated = file_sha256(archive)
@@ -167,11 +173,15 @@ def test_atomic_corrected_workbook_selected_publication(tmp_path, samples, capsy
     def stable(rows):
         return [{k:v for k,v in r.items() if k!="pdf_sha256"} for r in rows]
     assert stable(history) == stable(old_rows)
+    si_history, si_history_draw = publish("si",0,"historic-si",historic=True)
+    assert stable(si_history) == stable(old_si) and si_history_draw == old_si_draw
     ctl, current_ctrl = publish("control",0,"after-control")
     assert current_ctrl == ctrl_draw and stable(ctl) == stable(ctrl_rows)
     cli("compose","archive-apply",archive,"--page","main","--expected-revision",0,"--operations",json.dumps(
        [{"op":"rebind_figure","id":key,"expected_plot_revision":1} for key in ("RunsB","Repeat","DMA","IR")]))
+    current_started = monotonic()
     current, new_draw = publish("main",1,"updated")
+    current_seconds = monotonic() - current_started
     assert old_sha not in json.dumps(current) and new_sha in json.dumps(current)
     for rows, corrected in ((history, False), (current, True)):
         runs = [r for r in rows if r["panel_id"] == "RunsB" and r["quantity"] == "y"]
@@ -195,4 +205,5 @@ def test_atomic_corrected_workbook_selected_publication(tmp_path, samples, capsy
     assert new_draw != old_draw
     assert {row["plot_revision"] for row in current} == {"1"}
     assert cli("compose","archive-inspect",archive,"--page","si")["revision"] == 0
-    print(f"R02 cohort {samples}: {monotonic()-started:.3f}s incl. native creation and publications")
+    print(f"R02 cohort {samples}: review {review_seconds:.3f}s; approval {approval_seconds:.3f}s; "
+          f"current publication {current_seconds:.3f}s; total {monotonic()-started:.3f}s")
