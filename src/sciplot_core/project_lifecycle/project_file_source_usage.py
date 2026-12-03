@@ -173,16 +173,21 @@ def page_pin_fact(binding: dict[str, Any], current: dict[str, Any] | None,
 def source_change_page_impact(session: ProjectFileSession, before: dict[str, dict[str, Any]],
                               after: dict[str, dict[str, Any]] | None = None,
                               *, include_unaffected: bool = False) -> list[dict[str, Any]]:
-    """Project named view pins from one held archive generation."""
+    """Project named view pins and an actionable page identity from one held generation."""
+    from sciplot_core.panel_assembly.archive import _page_token
+
     found = []
-    for page_id, name, panel_id, binding in _page_figure_bindings(session):
-        identity = binding["plot_id"]
-        if not include_unaffected and identity not in before:
-            continue
-        current = before.get(identity)
-        fact = page_pin_fact(binding, current, (after or {}).get(identity))
-        found.append({"page_id": page_id, "page_name": name, "panel_id": panel_id, **fact,
-                      "action": "unchanged" if current is None else "retain_historical_pin"})
+    for page_id, name, layout, member_sha256 in _stored_named_layouts(session):
+        page_token = _page_token(session, page_id, layout, member_sha256)
+        for panel_id, binding in _layout_project_pins(layout, session.project_id):
+            identity = binding["plot_id"]
+            if not include_unaffected and identity not in before:
+                continue
+            current = before.get(identity)
+            fact = page_pin_fact(binding, current, (after or {}).get(identity))
+            found.append({"page_id": page_id, "page_name": name, "panel_id": panel_id, **fact,
+                          "expected_page": page_token,
+                          "action": "unchanged" if current is None else "retain_historical_pin"})
     return sorted(found, key=lambda item: (item["page_id"], item["panel_id"]))
 
 
@@ -193,7 +198,7 @@ class _PageFigureBinding(NamedTuple):
     binding: dict[str, Any]
 
 
-def _page_figure_bindings(session: ProjectFileSession) -> Iterator[_PageFigureBinding]:
+def _stored_named_layouts(session: ProjectFileSession) -> Iterator[tuple[str, str, dict[str, Any], str]]:
     from sciplot_core.panel_assembly.archive_pages import decode_page, page_members
 
     generation = session.opened_generation
@@ -207,10 +212,20 @@ def _page_figure_bindings(session: ProjectFileSession) -> Iterator[_PageFigureBi
         if member_data is None:
             raise EngineError("assembly_archive_layout_invalid", "A saved page has no readable layout.")
         name, layout, _ = decode_page(member_data, page_id)
-        for panel in layout["panels"]:
-            source = panel["source"]
-            if source["kind"] == "archive_figure" and source["binding"]["project_id"] == session.project_id:
-                yield _PageFigureBinding(page_id, name, panel["id"], source["binding"])
+        yield page_id, name, layout, snapshot["files"][member]["sha256"]
+
+
+def _layout_project_pins(layout: dict[str, Any], project_id: str):
+    for panel in layout["panels"]:
+        source = panel["source"]
+        if source["kind"] == "archive_figure" and source["binding"]["project_id"] == project_id:
+            yield panel["id"], source["binding"]
+
+
+def _page_figure_bindings(session: ProjectFileSession) -> Iterator[_PageFigureBinding]:
+    for page_id, name, layout, _ in _stored_named_layouts(session):
+        for panel_id, binding in _layout_project_pins(layout, session.project_id):
+            yield _PageFigureBinding(page_id, name, panel_id, binding)
 
 
 def read_portable_history_bindings(session: ProjectFileSession) -> dict[str, tuple[dict[str, Any], ...]]:
