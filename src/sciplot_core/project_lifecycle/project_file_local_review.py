@@ -5,6 +5,7 @@ from sciplot_core.panel_assembly.archive_selection import PageFigureReader
 from sciplot_core.panel_assembly.document import archive_figure_binding
 from sciplot_core.panel_assembly.errors import AssemblyError
 from sciplot_core.plot_backends.figure_plan import capability_profile
+from sciplot_core.plot_document.errors import DocumentError
 from sciplot_core.plot_engine.measured_curve_style import POINT_MARKER_DENSITY, measured_curve_styles
 
 from .attachment_index import read_index
@@ -64,7 +65,11 @@ def _select_local_review(session, request):
         else:
             from sciplot_core.plot_engine.physical_axis_window import physical_axis_edits
 
-            changed, fact = physical_axis_edits(witness.owner, document, figure["scale_id"], window)
+            try:
+                changed, fact = physical_axis_edits(witness.owner, document, figure["scale_id"], window)
+            except (EngineError, DocumentError) as exc:
+                exc.repair.update(plot_id=plot_id, label=figure["label"])
+                raise
             facts = [fact]
         edit_report.extend({"plot_id": plot_id, "label": figure["label"], "before_revision": expected.to_payload(), **fact}
                            for fact in facts)

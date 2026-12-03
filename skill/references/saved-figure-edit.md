@@ -444,7 +444,7 @@ The existing review requires `recipient`, `expected_project_id`,
 - `window`: for example
   `{"quantity":"temperature","dimension":"x","unit":"°C","domain":[15,65],"ticks":[15,27,45,65],"out_of_range":"refuse"}`.
   Format targets require a supported linear measured axis. Keep `refuse` to
-  stop if any new clipping would occur. Use `crop` only when the user wants
+  stop if the requested window clips any visible geometry. Use `crop` only when the user wants
   to cut the visible window; review all affected geometry and the selected
   placements. Observations outside the view remain in Source Data.
 - `page_rebinds`: for each selected current layout, provide `expected_page`
