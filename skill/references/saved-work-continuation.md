@@ -685,10 +685,17 @@ before/after image. MCP supplies image resources; reopen them with
 Send only the returned `apply_request` to approve. Use the same IDs with
 `mode: "cancel"` to discard the private review, or `mode: "lookup"` to check for
 a saved result without repeating a write. The older `plan` only checks structure
-and is not a visual review. At least two direct ordinary XY measured curves must
-share the same sheet and physical region; changed units, moved gaps and unsupported
-lineage require individual scientific review, not a partial correction. The saved
-archive retains both raw byte versions and all historical figure revisions.
+and is not a visual review. For an XLSX workbook, ordinary XY, grouped replicate
+bars, DMA temperature sweeps, and stacked FTIR can share one review across
+different worksheets. The correction keeps the archived row/column layout,
+sample identities, units, and existing missing positions. Edit values in a
+separate copy of the workbook; the command never writes to that workbook.
+Corrections to metadata or unsupported inputs require an explicit rebind rather
+than a partial update. The receipt identifies revised figures and retained
+unchanged figures, and counts edits to cells outside the plotted inputs.
+The archive keeps both raw versions and all historical figure revisions.
+For CSV and TSV, the shared correction still requires at least two direct ordinary
+XY curves with the same physical table region.
 A source-usage row can list `peak_anchors` with annotations tied to that
 exact original version. Remove a still-current measured anchor before replacing
 its source; after replacement, observe and approve a new peak if needed. An
