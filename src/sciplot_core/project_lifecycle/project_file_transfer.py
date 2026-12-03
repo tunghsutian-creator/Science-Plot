@@ -15,7 +15,7 @@ from sciplot_core.panel_assembly.archive_review_storage import (
 from sciplot_core.panel_assembly.document import archive_figure_binding
 from sciplot_core.panel_assembly.errors import AssemblyError
 from sciplot_core.plot_backends.figure_plan import capability_profile
-from sciplot_core.project_commands import PreparedMutation, PreparedSource, ProjectCommand, ProjectCommands
+from sciplot_core.project_commands import MembershipRead, PreparedMutation, PreparedSource, ProjectCommand, ProjectCommands
 from sciplot_core.project_store.errors import ProjectConflict
 from sciplot_core.project_store.save_as_sources import FILE_TRANSFER_ADAPTER, bind_staged_source_copies
 
@@ -65,46 +65,58 @@ def _stage_bytes(stage, data):
     return digest
 
 
-def _stage_native(donors, stage):
+def _native_previews(session, items, stage):
     from sciplot_core.task_paper_archive import _stage_portfolio
 
+    if not items:
+        return []
+    selected = [(proof,historical,{**item,"stem":f"review-{number}","formats":["pdf"]})
+                for number,(proof,historical,item) in enumerate(items)]
+    with TemporaryDirectory(prefix="sciplot-transfer-preview-") as native:
+        folder = Path(native).resolve()
+        previews = []
+        for item in _stage_portfolio(folder, selected, folder / "reviewed", session):
+            artifact, = item["exports"]
+            data = read_review_file(folder / artifact["relative_path"], expected=artifact["sha256"], contents=True)
+            previews.append({"label": item["label"], "kind":item["kind"], "file": _stage_bytes(stage, data),
+                             "sha256": artifact["sha256"], "mime_type": "application/pdf"})
+        return previews
+
+
+def _stage_native(donors, stage):
     previews = []
     for donor in donors:
         pages = {pid: page for pid, _, page in donor.pages}
         items = []
-        for number, item in enumerate(donor.disclosure["items"], len(previews)):
+        for item in donor.disclosure["items"]:
             label = item.get("destination_page_id", item.get("label"))
-            common = {"kind": item["kind"], "stem": f"review-{number}", "formats": ["pdf"]}
+            common = {"kind": item["kind"], "label":label}
             if item["kind"] == "page":
-                items.append((pages[label], None, {**common, "label": label}))
+                items.append((pages[label],None,common))
             else:
                 token = RevisionToken.from_payload(item["revision_token"])
-                head = donor.reader.selected_figure(token, item["policy"])
-                # Historical selection already supplies the exact audited native input.
-                exact = (head if head.ir_sha256 else donor.reader.retained_witness(head.owner, head.envelope, token))
-                items.append(((donor.session, head.owner, head.envelope["document"]), exact,
-                              {**common, "label": label, "revision_token": token.to_payload()}))
-        with TemporaryDirectory(prefix="sciplot-transfer-preview-") as native:
-            folder = Path(native).resolve()
-            for item in _stage_portfolio(folder, items, folder / "reviewed", donor.session):
-                artifact, = item["exports"]
-                data = read_review_file(folder / artifact["relative_path"], expected=artifact["sha256"], contents=True)
-                previews.append({"label": item["label"], "file": _stage_bytes(stage, data),
-                                 "sha256": artifact["sha256"], "mime_type": "application/pdf"})
+                head = donor.reader.selected_figure(token,item["policy"])
+                exact = head if head.ir_sha256 else donor.reader.retained_witness(head.owner,head.envelope,token)
+                items.append(((donor.session,head.owner,head.envelope["document"]),exact,
+                              {**common,"revision_token":token.to_payload()}))
+        previews.extend(_native_previews(donor.session,items,stage))
     return previews
 
 
 def admissible_originals(session, snapshot, candidates):
     """Reuse an exact qualified resident original; don't reserve/readmit its host locator."""
+    from dataclasses import replace
+
     admitted, scanned = [], {}
     for value in candidates:
         key = value.source_id,value.version
         previous = scanned.get(key)
         if previous is not None:
-            if previous != value:
+            if replace(previous,aliases=()) != replace(value,aliases=()):
                 raise _blocked("source_conflict", "Two qualified originals disagree for the same sealed version.")
-            continue
+            value = replace(value,aliases=tuple(sorted(set(previous.aliases) | set(value.aliases))))
         scanned[key] = value
+    for value in scanned.values():
         known = snapshot["sources"].get(value.source_id)
         if known is None:
             admitted.append(value)
@@ -158,17 +170,50 @@ def _prepare(session, snapshot, request, donors, stage):
                 if not past:
                     writes[path] = asset
     writes[INDEX] = encode(index)
-    sources = admissible_originals(session, snapshot, sources)
     result = {"transfer_key": request["transfer_key"], "recipient_project_id": session.project_id,
               "figures": figures, "pages": pages, "originals": originals,
               "unchanged_pages": sorted(page_members(snapshot["files"])),
               "unchanged_figures": unchanged_figures}
-    source_members = [{"source_id": v.source_id, "locator": v.locator, "version": v.version, "file": _stage_bytes(stage, v.data),
-                       "aliases": list(v.aliases), "mode": v.mode} for v in sources]
-    return {"kind": _KIND, "request": request, "seals": [donor.seal for donor in donors], "result": result,
-            "disclosures": [donor.disclosure for donor in donors], "previews": _stage_native(donors, stage),
-            "sources": source_members, "writes": {name: _stage_bytes(stage, value) for name, value in writes.items()},
-            "reads": {name: snapshot["files"].get(name, {}).get("sha256") for name in writes}}
+    admitted = admissible_originals(session,snapshot,sources)
+    return _record(request,donors,stage,result,[donor.disclosure for donor in donors],
+                   writes,{name:snapshot["files"].get(name,{}).get("sha256") for name in writes},(),admitted,
+                   _stage_native(donors,stage))
+
+
+def _record(request,donors,stage,result,disclosures,writes,reads,memberships,sources,previews):
+    return {"kind":_KIND,"request":request,"seals":[donor.seal for donor in donors],"result":result,
+            "disclosures":disclosures,"previews":previews,"reads":reads,
+            "memberships":[item.to_payload() for item in memberships],
+            "sources":[{"source_id":v.source_id,"locator":v.locator,"version":v.version,"file":_stage_bytes(stage,v.data),
+                        "aliases":list(v.aliases),"mode":v.mode} for v in sources],
+            "writes":{name:_stage_bytes(stage,data) if data is not None else None for name,data in writes.items()}}
+
+
+def _prepare_reconciliation(session,snapshot,request,donors,stage):
+    from .project_file_reconcile import lower_reconciliation, native_claims
+    from .project_file_reconcile_selection import resolve_reconciliation
+
+    selection = resolve_reconciliation(session,request,donors)
+    result,disclosures,writes,reads,prefixes,sources = lower_reconciliation(session,snapshot,request,selection)
+    if not writes:
+        return {"status":"no_changes","previews":[],"disclosures":disclosures,"result":result}
+    memberships = tuple(MembershipRead.capture(snapshot["files"],prefix) for prefix in sorted(prefixes))
+    before = {(item["kind"],item["label"]):item for item in
+              _native_previews(session,native_claims(session,result),stage)}
+    # This is the already disposable receiver Store opened from its committed
+    # archive. Materialize the candidate solely to reuse its native selectors.
+    # No archive save, temporary archive copy or alternate writer is needed.
+    admitted = admissible_originals(session,snapshot,sources)
+    mutation = PreparedMutation.from_values(writes,result,prepared_sources=admitted)
+    generation = _publish_prepared_store(session,request,mutation,reads,memberships)
+    after = _native_previews(session,native_claims(session,result,generation=generation,prior=before),stage)
+    for item in after:
+        match = before.pop((item["kind"],item["label"]),None)
+        if match:
+            item.update(before_file=match["file"],before_sha256=match["sha256"])
+    if before:
+        raise _blocked("review_changed","Native preview did not produce an exact after view for each changed receiver.")
+    return _record(request,donors,stage,result,disclosures,writes,reads,memberships,admitted,after)
 
 
 def _view(stage, record):
@@ -176,7 +221,13 @@ def _view(stage, record):
     for entry in record["previews"]:
         path = stage / entry["file"]
         read_review_file(path, expected=entry["sha256"])
-        previews.append({"label": entry["label"], "path": str(path), "sha256": entry["sha256"], "mime_type": entry["mime_type"]})
+        preview = {"label":entry["label"],"kind":entry.get("kind","figure"),"path":str(path),
+                   "sha256":entry["sha256"],"mime_type":entry["mime_type"]}
+        if "before_file" in entry:
+            old = stage / entry["before_file"]
+            read_review_file(old,expected=entry["before_sha256"])
+            preview.update(before_path=str(old),before_sha256=entry["before_sha256"])
+        previews.append(preview)
     return {"status": "needs_review", "review_id": stage.name, "previews": previews,
             "disclosures": record["disclosures"], "result": record["result"]}
 
@@ -211,34 +262,42 @@ def _receipt(session, request, review_id):
             "result": {**result, "recipient_generation": generation}}
 
 
+def _publish_prepared_store(session,request,mutation,reads,memberships):
+    command = ProjectCommand.create("semantic_record", _key(request), project_id=session.project_id,
+        expected_generation=session.opened_generation, read_set=reads, write_set=sorted(mutation.writes),
+        read_memberships=memberships,
+        request={"adapter": FILE_TRANSFER_ADAPTER, "prepared_digest": mutation.prepared_digest,
+                 "request_sha256": request_digest(request), "transfer": {"destination": str(session.store.root)}})
+    app = ProjectCommands(session.store)
+    draft = app.stage_prepared(command, mutation)
+    if mutation.prepared_sources:
+        bind_staged_source_copies(session.store, command)
+    adopted = app.decide(command, decision_id=draft["decision_id"], accept=True)
+    if adopted["phase"] != "complete":
+        raise _blocked("unconfirmed", "The prepared recipient generation did not complete.")
+    return adopted["generation"]
+
+
 def _approve(session, stage, record, donors):
     _view(stage, record)
-    expected_files = {"review.json", *(item["file"] for item in record["previews"]),
-                      *(item["file"] for item in record["sources"]), *record["writes"].values()}
+    expected_files = {"review.json",*(item["file"] for item in record["previews"]),
+                      *(item["before_file"] for item in record["previews"] if "before_file" in item),
+                      *(item["file"] for item in record["sources"]),*(v for v in record["writes"].values() if v is not None)}
     if {path.name for path in stage.iterdir()} != expected_files:
         raise _blocked("review_changed", "The prepared transfer inventory changed. Review it again.")
     read: Callable = lambda digest: read_review_file(stage / digest, expected=digest, contents=True)
     sources = tuple(PreparedSource(item["source_id"], item["locator"], item["version"], read(item["file"]),
                                    tuple(item["aliases"]), item["mode"]) for item in record["sources"])
     request = record["request"]
-    mutation = PreparedMutation.from_values({key: read(value) for key, value in record["writes"].items()},
+    mutation = PreparedMutation.from_values({key:read(value) if value is not None else None for key,value in record["writes"].items()},
         {**record["result"], "review_id": stage.name, "disclosures": record["disclosures"]},
         prepared_sources=sources)
-    command = ProjectCommand.create("semantic_record", _key(request), project_id=session.project_id,
-        expected_generation=session.opened_generation, read_set=record["reads"], write_set=sorted(mutation.writes),
-        request={"adapter": FILE_TRANSFER_ADAPTER, "prepared_digest": mutation.prepared_digest,
-                 "request_sha256": request_digest(request), "transfer": {"destination": str(session.store.root)}})
-    app = ProjectCommands(session.store)
     try:
-        draft = app.stage_prepared(command, mutation)
-        if sources:
-            bind_staged_source_copies(session.store, command)
-        adopted = app.decide(command, decision_id=draft["decision_id"], accept=True)
-        if adopted["phase"] != "complete":
-            raise _blocked("unconfirmed", "The prepared recipient generation did not complete.")
+        generation = _publish_prepared_store(session,request,mutation,record["reads"],
+            tuple(MembershipRead(**item) for item in record.get("memberships",())))
         if not all(donor.session.matches_path(donor.session.path, exact=True) for donor in donors):
             raise _blocked("donor_changed", "A selected donor changed before adoption. No recipient was written.")
-        session.save(expected_generation=adopted["generation"])
+        session.save(expected_generation=generation)
     except ProjectFileSaveUnconfirmed as exc:
         raise _blocked("unconfirmed", "Look up this exact review in the saved recipient before retrying.") from exc
     except (ProjectConflict, WriterLeaseBusy, WriterLeaseChanged) as exc:
@@ -276,7 +335,10 @@ def review(request, review_dir):
             snapshot = session.store.observe_members(generation=session.opened_generation, projection=False).selected
             _new_pages(snapshot, request)
             with select_donors(request) as donors:
-                record = _prepare(session, snapshot, request, donors, stage)
+                prepare = _prepare_reconciliation if request["version"] == 2 else _prepare
+                record = prepare(session,snapshot,request,donors,stage)
+                if record.get("status") == "no_changes":
+                    return {**record,"review_dir":str(pointer)}
         identifier = review_digest(record)
         atomic_write_json(stage / "review.json", record)
         final = root / identifier
@@ -332,6 +394,12 @@ def _run(review_dir, *, operation, review_id=None, recipient=None):
                     with select_donors(request, seal_only=True) as donors:
                         if [donor.seal for donor in donors] != record["seals"]:
                             raise _blocked("donor_changed", "A selected donor changed. Review the exact sources again.")
+                        if request["version"] == 2:
+                            from .project_file_reconcile_selection import resolve_reconciliation
+
+                            selection = resolve_reconciliation(session,request,donors)
+                            if {"decisions":selection.reports,"impact":selection.impact} != record["result"]["reconciliation"]:
+                                raise _blocked("selection_changed","The reviewed scientific reconciliation changed.")
                         result = _approve(session, stage, record, donors)
                     shutil.rmtree(stage)
                     return result
