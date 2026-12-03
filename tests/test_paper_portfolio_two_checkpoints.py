@@ -55,11 +55,9 @@ def prepare_portfolio_study(root, samples, capsys, *, exhibit_baselines=False):
     old_exhibit = cli("plot","open",archive,"--figure",ids["RunsB"],"--direct")["revision_token"]
     a_version = cli("project","catalog",archive)["generation"]
     def capture_exhibit(token, name):
-        return cli("task","paper","start","--request",wire({
-            "version":1,"title":name,"project_file":str(archive),"expected_project_id":pid,
-            "out":str(root/name),"items":[{"plot_id":token["plot_id"],"expected_revision":token,
-            "label":"RunsB","formats":["pdf","tiff_300","source_data"]}]}),
-            "--paper-dir",root/(name+"-state"))
+        return cli("plot","export",archive,"--plot-id",token["plot_id"],"--revision",token["revision"],
+                   "--project-id",pid,"--revision-token",wire(token),"--output-dir",root/name,
+                   "--direct","--tiff","--source-data","--saved-revision")
 
     old_exhibit_files = capture_exhibit(old_exhibit,"actual-prior-figure") if exhibit_baselines else None
 
