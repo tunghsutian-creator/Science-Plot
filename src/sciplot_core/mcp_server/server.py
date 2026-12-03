@@ -92,9 +92,9 @@ DAILY_INSTRUCTIONS = (
     "for an edit, use sciplot_project_legacy_convert to create a separate .sciplot for supported XY first. "
     "For an editable figure use task_edit for common changes, or plot_describe for exact "
     "capabilities. Use summary/edit scopes only when advertised. "
-    "Review preview resources before accepting; follow returned recovery and export "
-    "receipts without reapplying an edit. After reconnecting, reopen the same figure to read "
-    "its pending preview in this connection. plot_deliver makes paper snapshots; "
+    "To approve a held native preview after reconnecting, apply the original apply_request or use plot_intent mode=recover "
+    "with the same review_id; never start a new plan to approve an old preview. Use plot_resume only after submitting a save. "
+    "Review preview resources before accepting. plot_deliver makes paper snapshots; "
     "Move an existing .sciplot file as-is and open it at the new path. "
     "For a directory Store, project_bundle_export with single_file true packs the whole project into one .sciplot, "
     "or use project_bundle_export then project_bundle_import for a directory bundle. "
@@ -193,7 +193,8 @@ class Adapter:
         # from domain owners must never corrupt the outer MCP stdio stream.
         with redirect_stdout(sys.stderr):
             payload = (invoke_owner(name, arguments, daily=True)
-                       if self.profile == "daily" and name in {"sciplot_task_start", "sciplot_task_resume"}
+                       if self.profile == "daily" and name in {"sciplot_task_start", "sciplot_task_resume",
+                                                              "sciplot_group_start", "sciplot_group_resume"}
                        else invoke_owner(name, arguments))
         links: list[ResourceSnapshot] = []
         warnings: list[str] = []

@@ -41,12 +41,10 @@ def require_explicit_creation_destination(
 
 
 def require_explicit_resume_destination(state: dict[str, Any], response: dict[str, Any]) -> None:
-    # Keep the existing exact-question authorization; accept_output_response
-    # checks its token and availability before recording a choice.
-    selected = response.get("out") if (
-        state.get("phase") == "output_choice" and set(response) == {"expected_question_id", "out"}
-    ) else None
-    require_explicit_creation_destination(state["request"], chosen_out=creation_output(state) or selected)
+    chosen = creation_output(state)
+    if state["request"]["action"] == "create" and "out" in response:
+        chosen = validated_output_response(state, response)
+    require_explicit_creation_destination(state["request"], chosen_out=chosen)
 
 
 def require_available_output(state: dict[str, Any]) -> bool:
@@ -63,7 +61,7 @@ def require_available_output(state: dict[str, Any]) -> bool:
     return False
 
 
-def accept_output_response(state: dict[str, Any], response: dict[str, Any]) -> None:
+def validated_output_response(state: dict[str, Any], response: dict[str, Any]) -> str:
     if (state["request"]["action"] != "create" or state["status"] != "needs_input"
             or state["phase"] != "output_choice" or state.get("project")
             or set(response) != {"expected_question_id", "out"}
@@ -77,6 +75,11 @@ def accept_output_response(state: dict[str, Any], response: dict[str, Any]) -> N
         task_location({**state["request"], "out": out}, Path(state["task_dir"]))
     except TaskControlError as exc:
         raise TaskControlError("invalid_task_response", str(exc)) from exc
+    return out
+
+
+def accept_output_response(state: dict[str, Any], response: dict[str, Any]) -> None:
+    out = validated_output_response(state, response)
     state.setdefault("output_choice_history", []).append({"question": state["question"], "response": response})
     state["output_selection"] = {"out": out}
     state.pop("question", None)

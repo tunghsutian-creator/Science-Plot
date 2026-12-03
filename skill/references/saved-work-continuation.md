@@ -583,11 +583,14 @@ locator and selected layer ID stay the same.
 For an exact archived viewport or FTIR stack line edit, or a presentation
 restore from history, review the native candidate returned by the existing
 plan. Submit its `apply_request` unchanged. The reviewed candidate is what
-gets saved; no new preview is generated on approval. If the archive changed
-or the review evidence expired, reopen and start a new review before applying.
-For a lost reply, first look up the original operation with `plot resume`
-(MCP `sciplot_plot_resume`). An already saved receipt does not require the
-temporary review to remain available.
+gets saved; no new preview is generated on approval. If reconnecting while
+the original review is still held, reuse its `apply_request` or recover that
+same `review_id` through `plot intent` / `sciplot_plot_intent` with
+`mode: "recover"`. Do not create a new plan just to approve a preview the user
+already reviewed. If the old proof cannot be recovered or the project changed,
+show the new proof and get a new approval. Use `plot resume` only to check an
+already submitted save; an already saved receipt does not require the temporary
+review to remain available.
 
 ### Change the existing marks of a measured point-line figure
 

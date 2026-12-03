@@ -15,6 +15,7 @@ from sciplot_core.task_control import resume_task, start_native_compatibility_cr
 from sciplot_core.task_group_contract import group_responses_schema, normalize_group_request, validate_shape
 from sciplot_core.task_group_storage import active_step, original_source_current, group_path, load_group, save_group, step_state, validate_group_location
 from sciplot_core.task_group_review import group_overview
+from sciplot_core.task_output_choice import require_explicit_creation_destination, require_explicit_resume_destination
 
 
 def group_review_schema() -> dict[str, Any]:
@@ -191,10 +192,14 @@ def _publish_batch(root: Path, state: dict[str, Any]) -> None:
 
 
 @managed_task_call
-def start_group(request: dict[str, Any], *, group_dir: Path, base_dir: Path | None = None) -> dict[str, Any]:
+def start_group(request: dict[str, Any], *, group_dir: Path, base_dir: Path | None = None,
+                _explicit_create_scope: bool = False) -> dict[str, Any]:
     request = normalize_group_request(request, base_dir=base_dir)
     root = group_path(group_dir)
     reviewed = "archive_review" in request
+    if _explicit_create_scope and not reviewed and not root.exists():
+        for item in request["items"]:
+            require_explicit_creation_destination(item["request"])
     archive = None if reviewed else batch_target(request)
     if not reviewed:
         validate_group_location(root, request, archive_batch=archive is not None)
@@ -244,7 +249,7 @@ def inspect_group(group: Path, *, recipient: Path | None = None) -> dict[str, An
 
 @managed_task_call
 def resume_group(group: Path, responses: list[dict[str, Any]] | None = None, *,
-                 review: dict[str, Any] | None = None) -> dict[str, Any]:
+                 review: dict[str, Any] | None = None, _explicit_create_scope: bool = False) -> dict[str, Any]:
     if review is not None:
         if responses is not None:
             raise TaskControlError("invalid_group_response", "Answer data questions or decide the native review, not both.")
@@ -288,6 +293,21 @@ def resume_group(group: Path, responses: list[dict[str, Any]] | None = None, *,
                 from sciplot_core.task_group_managed_preset import require_preset_answer
 
                 require_preset_answer(step, answer)
+        if _explicit_create_scope:
+            if not responses and all(item.get("finished") for item in entries.values()):
+                return group_overview(root, state)
+            answers = {entry["item_id"]: entry for entry in responses}
+            for identifier, item in entries.items():
+                if item.get("finished") and identifier not in answers:
+                    continue
+                initial = item["steps"][0]
+                child = step_state(initial)
+                if child is None:
+                    require_explicit_creation_destination(initial["request"])
+                    continue
+                answer = answers.get(identifier)
+                current_answer = answer["response"] if answer and answer["task_dir"] == initial["task_dir"] else {}
+                require_explicit_resume_destination(child, current_answer)
         for response in responses:
             item = entries[response["item_id"]]
             step, child = active_step(item)

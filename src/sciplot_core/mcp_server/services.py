@@ -180,12 +180,12 @@ def invoke_owner(name: str, arguments: dict[str, Any], *, daily: bool = False) -
         from sciplot_core.task_groups import inspect_group, resume_group, start_group
 
         if name == "sciplot_group_start":
-            return start_group(arguments["request"], group_dir=Path(arguments["group_dir"]))
+            return start_group(arguments["request"], group_dir=Path(arguments["group_dir"]), _explicit_create_scope=daily)
         group = Path(arguments["group"])
         if name == "sciplot_group_inspect":
             recipient = Path(arguments["recipient"]) if "recipient" in arguments else None
             return inspect_group(group, recipient=recipient)
-        return resume_group(group, arguments.get("responses"), review=arguments.get("review"))
+        return resume_group(group, arguments.get("responses"), review=arguments.get("review"), _explicit_create_scope=daily)
     if name == "sciplot_capabilities":
         from sciplot_core.studio_core.annotation_schema import (
             annotation_operation_capabilities,

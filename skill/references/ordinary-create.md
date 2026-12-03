@@ -497,6 +497,9 @@ or replicate override, the CLI compatibility route is
 `task create /absolute/original --json`. In Daily MCP, use the named .sciplot
 route below unless the user explicitly requests a directory delivery. Never
 drop the project destination to repair a missing rule or coordinates.
+For a deliberate Daily experiment group, name its shared archive review or
+each creation's authorized archive or `out`. The group journal is not a
+delivery destination.
 Inspect the complete returned FigurePlan and delivery. A standard default
 group contains storage modulus, loss modulus, loss factor and complex-viscosity
 magnitude. Use the returned figure ID or exact document handle to inspect or
