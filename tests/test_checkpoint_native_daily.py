@@ -10,7 +10,8 @@ import pytest
 
 
 @pytest.mark.comprehensive
-def test_native_checkpoint_handoff_to_daily(tmp_path, capsys, monkeypatch):
+@pytest.mark.parametrize("samples", [2, 8])
+def test_native_checkpoint_handoff_to_daily(tmp_path, capsys, monkeypatch, samples):
     import anyio
     from mcp import Client
     from mcp.client.stdio import stdio_client
@@ -24,7 +25,7 @@ def test_native_checkpoint_handoff_to_daily(tmp_path, capsys, monkeypatch):
     from test_mcp_stdio import _call, _parameters
     from test_experiment_checkpoint_paper import make_checkpoint_paper, checkpoint_request
 
-    prepared = make_checkpoint_paper(tmp_path, 2, capsys)
+    prepared = make_checkpoint_paper(tmp_path, samples, capsys)
     archive, ids, cli, wire, *_ = prepared
     expected = {ids[k] for k in ("RunsB", "RunsC", "Repeat", "DMA", "IR", "Retest")}
     draft = wire({"operations": checkpoint_request(prepared)["operations"]})
