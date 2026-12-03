@@ -480,3 +480,47 @@ def test_publication_failure_before_and_after_replace(tmp_path, monkeypatch):
 
 if __name__ == "__main__":
     _check_relocated(Path(sys.argv[1]), Path(sys.argv[2]), json.loads(sys.argv[3]))
+
+
+def test_archive_read_scope_borrows_only_live_checked_ingress(tmp_path, monkeypatch):
+    from sciplot_core.project_store import state
+    from sciplot_core.project_store.io import STORE
+    from test_project_prepared_inputs import preview_inputs
+
+    store, _raw, _prepared, _review, _inputs = preview_inputs(tmp_path, directory=True)
+    archive = tmp_path / "observation.sciplot"
+    create_project_file(archive, store, expected_generation=store.snapshot()["generation"])
+    calls = 0
+    original = state._read_checked_head
+
+    def count(io):
+        nonlocal calls
+        calls += 1
+        return original(io)
+
+    with open_project_file_observation(archive) as session:
+        monkeypatch.setattr(state, "_read_checked_head", count)
+        with session.archive_read_scope():
+            one = session.store.observe_members(("studio/document.vsz",), projection=False)
+            two = session.store.observe_members(("studio/document.vsz",), projection=False)
+            assert one.members == two.members
+            assert one.members["studio/document.vsz"].data == b"native old"
+            assert calls == 1
+            with pytest.raises(ProjectStoreError, match="no working projection"):
+                session.store.recover()
+            # The caller's archive identity check remains independent of the
+            # private Store witness, even between logical observations.
+            archive.rename(tmp_path / "renamed.sciplot")
+            assert not session.matches_path(archive, exact=True)
+            assert session.store.observe_members(("studio/document.vsz",), projection=False).members == one.members
+            assert calls == 1
+
+            sha = one.selected["files"]["studio/document.vsz"]["sha256"]
+            obj = session.store.root / STORE / "objects" / sha[:2] / sha
+            obj.chmod(0o600)
+            obj.write_bytes(b"tampered explicitly consumed member")
+            with pytest.raises(ProjectConflict, match="no longer matches"):
+                session.store.observe_members(("studio/document.vsz",), projection=False)
+        # A new held scope cannot borrow the now-invalidated proof.
+        with pytest.raises(ProjectConflict, match="no longer matches"), session.archive_read_scope():
+            pytest.fail("corrupt Store proof crossed scope boundary")
