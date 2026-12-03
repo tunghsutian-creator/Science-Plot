@@ -124,8 +124,8 @@ def _result(kind: str, status: str, path: Path, project_id: str, generation: str
             result["stress_relaxation"] = resolve_provenance_value(root, document, EVIDENCE)["analysis"]
     target = str(path)
     token = RevisionToken.of(document).to_payload()
-    if status == "saved":
-        # The just-committed manifest already owns these identities. The
+    if status in {"saved", "already_saved"}:
+        # The exact current manifest already owns these preserved originals. The
         # witness is a locator, not a substitute for fresh resume validation.
         manifest = store.observe_members((), generation=generation, projection=False).selected
         witnesses = []
