@@ -64,18 +64,8 @@ class PlotService(ProjectApplication):
         description = require_selector(description, allow_curve_trace=True)
         target = target.expanduser()
         if description is not None and description["scope"] == MARK_EVIDENCE_SCOPE:
-            from sciplot_core.project_lifecycle.project_file_mark_evidence import mark_evidence
-
-            if not is_standalone_project(target):
-                raise EngineError("project_file_mark_evidence_unsupported",
-                                  "Saved mark evidence requires the source .sciplot project.")
-            if figure_id is not None:
-                raise EngineError("project_file_mark_evidence_use_locator",
-                                  "Use only the saved figure identity inside the mark locator, not a separate figure ID.")
-            locator = description["mark_locator"]
-            return mark_evidence(target, expected_project_id=locator["project_id"],
-                                 expected_revision=locator["revision_token"],
-                                 policy=locator["policy"], reference=locator["reference"], panel=locator.get("panel"))
+            raise EngineError("project_file_mark_evidence_use_locator",
+                              "Pass the native mark locator through project.open.")
         if is_standalone_project(target):
             from sciplot_core.project_lifecycle.project_file_summary import project_file_summary
 

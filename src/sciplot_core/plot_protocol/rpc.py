@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from typing import Any, Protocol
 
-from sciplot_core.plot_engine.description_scope import selector_issues
+from sciplot_core.plot_engine.description_scope import MARK_EVIDENCE_SCOPE, selector_issues
 from sciplot_core.task_error_feedback import exception_feedback
 
 MAX_REQUEST_BYTES = 1024 * 1024
@@ -144,6 +144,22 @@ def _invoke_validated(service: Service, method: str, params: dict[str, Any]) -> 
     """Dispatch an admitted call synchronously within the owning RPC boundary."""
     if method == "project.open":
         target = _project_target(Path(params["target"]).expanduser())
+        description = params.get("description")
+        if description is not None and description["scope"] == MARK_EVIDENCE_SCOPE:
+            from sciplot_core.project_lifecycle.errors import EngineError
+            from sciplot_core.project_lifecycle.paths import is_standalone_project
+            from sciplot_core.project_lifecycle.project_file_mark_evidence import mark_evidence
+
+            if not is_standalone_project(target):
+                raise EngineError("project_file_mark_evidence_unsupported",
+                                  "Saved mark evidence requires the source .sciplot project.")
+            if "figure_id" in params:
+                raise EngineError("project_file_mark_evidence_use_locator",
+                                  "Use only the saved figure identity inside the mark locator, not a separate figure ID.")
+            locator = description["mark_locator"]
+            return mark_evidence(target, expected_project_id=locator["project_id"],
+                                 expected_revision=locator["revision_token"], policy=locator["policy"],
+                                 reference=locator["reference"], panel=locator.get("panel"))
         if "description" in params:
             return service.open(target, figure_id=params.get("figure_id"), description=params["description"])
         return service.open(target, figure_id=params.get("figure_id"))

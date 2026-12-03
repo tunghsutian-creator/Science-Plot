@@ -138,6 +138,8 @@ def test_batch_and_notification_are_explicitly_rejected() -> None:
 def test_cli_and_socket_use_identical_service_call(monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
                                                   capsys: pytest.CaptureFixture[str]) -> None:
     from sciplot_core import cli
+    from sciplot_core.project_lifecycle import project_file_mark_evidence as marks
+    from sciplot_core.project_lifecycle.errors import EngineError
 
     service = FakeService()
     monkeypatch.setattr(server, "make_service", lambda: service)
@@ -162,18 +164,34 @@ def test_cli_and_socket_use_identical_service_call(monkeypatch: pytest.MonkeyPat
     description = {"scope": "mark_evidence", "mark_locator": locator}
     command = ["plot", "open", str(project), "--scope", "mark_evidence",
                "--mark-locator", str(locator_path), "--json", "--direct"]
+    mark_calls = []
+
+    def read_exact_mark(path: Path, **fields: Any) -> dict[str, Any]:
+        mark_calls.append((path, fields))
+        return {"read_only": True}
+
+    monkeypatch.setattr(marks, "mark_evidence", read_exact_mark)
     assert cli.main(command) == 0
-    assert json.loads(capsys.readouterr().out)["request"] == description
-    assert service.calls[-1] == ("open", project, description)
+    assert json.loads(capsys.readouterr().out)["read_only"] is True
+    expected_fields = {"expected_project_id": locator["project_id"], "expected_revision": locator["revision_token"],
+                       "policy": locator["policy"], "reference": locator["reference"], "panel": None}
+    assert mark_calls == [(project, expected_fields)]
 
     params = {"target": str(project), "description": description}
-    assert rpc.invoke(service, "project.open", params)["request"] == description
+    assert rpc.invoke(service, "project.open", params)["read_only"] is True
+    assert mark_calls[-1] == (project, expected_fields)
     page = {"project_id": locator["project_id"], "generation": "kept", "page_id": "main",
             "revision": 1, "member_sha256": "c" * 64}
     placed = {**locator, "panel": {"expected_page": page, "panel_id": "a"}}
     placed_description = {**description, "mark_locator": placed}
-    assert rpc.invoke(service, "project.open", {**params, "description": placed_description})["request"] == placed_description
-    expect = service.calls.copy()
+    assert rpc.invoke(service, "project.open", {**params, "description": placed_description})["read_only"] is True
+    assert mark_calls[-1] == (project, {**expected_fields, "panel": placed["panel"]})
+    expect = mark_calls.copy()
+    for extra, code in (({"figure_id": "plot:other"}, "project_file_mark_evidence_use_locator"),
+                        ({"target": str(tmp_path / "directory")}, "project_file_mark_evidence_unsupported")):
+        with pytest.raises(EngineError) as error:
+            rpc.invoke(service, "project.open", {**params, **extra})
+        assert error.value.reason_code == code
     for invalid in ({"scope": "mark_evidence"},
                     {**description, "target": "curve:0"},
                     {**description, "mark_locator": {**locator, "pixel_x": 99}},
@@ -182,7 +200,8 @@ def test_cli_and_socket_use_identical_service_call(monkeypatch: pytest.MonkeyPat
                     }}):
         with pytest.raises(rpc.ProtocolError):
             rpc.invoke(service, "project.open", {**params, "description": invalid})
-    assert service.calls == expect
+    assert mark_calls == expect
+    assert service.calls == [("patch", Path("/tmp/semantic").resolve(), request)]
 
 
 def test_uncertain_disconnect_is_not_automatically_replayed() -> None:
