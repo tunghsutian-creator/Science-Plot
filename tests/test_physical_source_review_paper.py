@@ -1,0 +1,91 @@
+"""One native scientific receipt carries observed physical data into selected paper bindings."""
+
+import pytest
+
+from sciplot_core.foundation.file_hashing import file_sha256
+from sciplot_core.project_lifecycle.project_file import ProjectFileSession
+from test_archive_historical_page_publication import _triplet
+from test_experiment_checkpoint_paper import checkpoint_request, make_checkpoint_paper
+
+
+@pytest.mark.comprehensive
+@pytest.mark.parametrize("samples", [2, 8])
+def test_checkpoint_proves_physical_regions_and_updates_only_selected_paper_pins(tmp_path, capsys, monkeypatch, samples):
+    from time import monotonic
+
+    fixture = make_checkpoint_paper(tmp_path, samples, capsys)
+    archive, ids, cli, wire, _, fix, retest, fresh, frequency, old_source, old_strength = fixture
+    request = checkpoint_request(fixture)
+
+    def view(page):
+        return cli("compose", "archive-inspect", archive, "--page", page)
+
+    def correct(req):
+        return cli("plot", "replace-series-source", archive, "--request", wire(req), "--direct")
+
+    original = {page: view(page) for page in ("main", "si", "control")}
+    selects = ("RunsB", "Repeat", "Retest", "DMA")
+    request["page_rebinds"] = [{"expected_page": original["main"]["page_token"],
+                              "panels": [{"panel_id": panel, "recipient_plot_id": ids[panel]} for panel in selects]}]
+    before = file_sha256(archive)
+    calls = []
+    save = ProjectFileSession.save
+
+    def counted(session, **options):
+        calls.append(session.path)
+        return save(session, **options)
+
+    monkeypatch.setattr(ProjectFileSession, "save", counted)
+    start = monotonic()
+    review = correct(request)
+    t_review = monotonic() - start
+    assert not calls and file_sha256(archive) == before
+    assert len([row for row in review["images"] if "before_preview" in row]) == 6
+    witness = review["selection_witnesses"]
+    covered_plots = {item["figure_id"] for item in witness}
+    assert {ids[key] for key in ("RunsB", "RunsC", "Repeat", "DMA", "IR", "Retest")} <= covered_plots
+    assert all(item["index_basis"] == "zero_based_end_exclusive" for item in witness)
+    assert any(row["figure_id"] == ids["Retest"] and row["roles"]["sample"]["column_index"] == 0 for row in witness)
+    by_panel = {(row["page_id"], row["panel_id"]): row for row in review["page_impact"]}
+    assert {panel for (page, panel), row in by_panel.items() if page == "main" and row["action"] == "rebind"} == set(selects)
+    assert by_panel["si", "IR"]["action"] == "retain_historical_pin"
+    assert by_panel["control", "Control"]["action"] == "unchanged"
+    assert all(by_panel["main", panel]["changed"]["scientific"] for panel in selects)
+    assert all(by_panel["main", panel]["prospective_binding"]["revision"] == 1 for panel in selects)
+
+    start = monotonic()
+    approved = correct(review["apply_request"])
+    t_save = monotonic() - start
+    assert approved["saved"] and calls == [archive]
+    assert correct({**review["apply_request"], "mode": "lookup"})["rebound_pages"] == approved["rebound_pages"]
+    assert calls == [archive]
+    current = view("main")
+    assert current["revision"] == 1 and not current["source_issues"]
+    for page in ("si", "control"):
+        assert view(page)["page_token"]["member_sha256"] == original[page]["page_token"]["member_sha256"]
+
+    selected_sha = {file_sha256(fix), file_sha256(retest)}
+    for raw in (fix, retest, fresh, frequency):
+        raw.unlink()
+    archive = archive.rename(tmp_path / "reviewed-offline.sciplot")
+
+    def native(page, revision, folder, *, history=False):
+        token = original[page]["page_token"] if history else current["page_token"]
+        return _triplet(cli(
+            "compose", "archive-export-source-data", archive, "--page", page, "--expected-revision", revision,
+            "--project-id", token["project_id"], "--expected-generation", token["generation"],
+            "--out", tmp_path / folder, "--formats", "pdf,tiff_300,source_data",
+            *(("--source-policy", "exact_saved_bindings") if history else ())))
+
+    start = monotonic()
+    now, _ = native("main", 1, "selected-now")
+    historic, _ = native("main", 0, "selected-then", history=True)
+    assert {row["source_sha256"] for row in now if row["source_sha256"]} == selected_sha
+    assert {row["source_sha256"] for row in historic if row["source_sha256"]} == {old_source, old_strength}
+    assert {(row["panel_id"], row["plot_revision"]) for row in now} == {(panel, "1") for panel in selects}
+    assert {(row["panel_id"], row["plot_revision"]) for row in historic} == {(panel, "0") for panel in selects}
+    values = {row["record"]: float(row["statistic_value"]) for row in now
+              if row["panel_id"] == "Retest" and row["sample"] == "01" and row["record"] in {"mean", "sample_sd", "n"}}
+    assert values == pytest.approx({"mean": 102, "sample_sd": 8**.5, "n": 2})
+    with capsys.disabled():
+        print(f"R12 physical+paper {samples}: native review {t_review:.3f}s; atomic save {t_save:.3f}s; current+old {monotonic() - start:.3f}s; rows {len(now)}/{len(historic)}")
