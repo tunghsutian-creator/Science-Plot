@@ -122,6 +122,11 @@ def discovery_tool(tool: Tool) -> Tool:
             "version": variants[0]["properties"]["version"], "action": {"enum": actions},
             "source": {"type": "string", "minLength": 1},
         }}
+    if tool.name == "sciplot_project_file_replace_series_source":
+        from sciplot_core.project_lifecycle.project_file_checkpoint_inputs import checkpoint_schema
+
+        # Keep legacy requests compact; publish the canonical typed operation list for AI checkpoint discovery.
+        envelope = {**envelope, "properties": {"operations": checkpoint_schema()["properties"]["operations"]}}
     schema = object_schema(
         {**tool.input_schema["properties"], field: {**envelope, "description": guide}},
         tool.input_schema["required"],
