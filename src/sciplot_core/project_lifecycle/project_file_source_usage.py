@@ -130,8 +130,8 @@ def project_source_usage(session: ProjectFileSession, locator: Path, sha256: str
     matched = []
     for entry in entries:
         owner, document = saved_project_file_figure(session, entry["plot_id"], exact_plot_id=True, entries=entries, logical=logical)
-        observed[entry["plot_id"]] = (owner, document)
         usage = figure_source_usage(document, locator, sha256, owner=owner)
+        observed[entry["plot_id"]] = (owner, archive_figure_binding(session.project_id, document), usage is not None)
         if usage is not None:
             matched.append((owner, document, {**usage, "figure_id": entry["figure_id"]}))
     historical = {}
@@ -140,15 +140,20 @@ def project_source_usage(session: ProjectFileSession, locator: Path, sha256: str
         pair = observed.get(binding["plot_id"])
         if pair is None:
             continue
-        owner, head = pair
-        current = archive_figure_binding(session.project_id, head) == binding
-        key = (binding["plot_id"], binding["revision"])
-        if not current and key not in historical:
-            with owner.query_scope(owner.attachment.root):
-                historical[key] = owner.load_revision(owner.attachment.root, binding["revision"])["document"]
-        document = head if current else historical[key]
-        if (archive_figure_binding(session.project_id, document) == binding
-                and figure_source_usage(document, locator, sha256, owner=owner) is not None):
+        owner, head_binding, head_uses_source = pair
+        current = head_binding == binding
+        if current:
+            uses_source = head_uses_source
+        else:
+            key = (binding["plot_id"], binding["revision"])
+            if key not in historical:
+                with owner.query_scope(owner.attachment.root):
+                    document = owner.load_revision(owner.attachment.root, binding["revision"])["document"]
+                historical[key] = (archive_figure_binding(session.project_id, document),
+                                   figure_source_usage(document, locator, sha256, owner=owner) is not None)
+            exact_binding, historical_uses_source = historical[key]
+            uses_source = exact_binding == binding and historical_uses_source
+        if uses_source:
             bindings.append({"page_id": page_id, "page_name": name,
                              "panel_id": panel_id, "binding": binding,
                              "status": "current" if current else "historical"})
