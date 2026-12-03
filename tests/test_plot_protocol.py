@@ -36,8 +36,10 @@ class FakeService:
         finally:
             self.active -= 1
 
-    def open(self, target: Path, figure_id: str | None = None) -> dict[str, Any]:
-        return self._call("open", target, {"figure_id": figure_id})
+    def open(self, target: Path, figure_id: str | None = None, *,
+             description: dict[str, Any] | None = None) -> dict[str, Any]:
+        request = {"figure_id": figure_id} if description is None else description
+        return self._call("open", target, request)
 
     def create(self, request: dict[str, Any]) -> dict[str, Any]:
         return self._call("create", request=request)
@@ -146,6 +148,33 @@ def test_cli_and_socket_use_identical_service_call(monkeypatch: pytest.MonkeyPat
     assert result == 0
     assert json.loads(capsys.readouterr().out)["request"] == request
     assert service.calls == [("patch", Path("/tmp/semantic").resolve(), request)]
+
+
+    locator = {"project_id": "project-1", "revision_token": {
+        "plot_id": "plot:one", "revision": 0, "authority": "managed",
+        "scientific_hash": "a" * 64, "presentation_hash": "b" * 64,
+    }, "policy": "exact", "reference": {
+        "family": "curve", "view_id": "figure:main", "layer_id": "curve:0", "mark_id": "line:0", "index": 1,
+    }}
+    locator_path = tmp_path / "mark-locator.json"
+    locator_path.write_text(json.dumps(locator))
+    project = tmp_path / "read-only.sciplot"
+    description = {"scope": "mark_evidence", "mark_locator": locator}
+    command = ["plot", "open", str(project), "--scope", "mark_evidence",
+               "--mark-locator", str(locator_path), "--json", "--direct"]
+    assert cli.main(command) == 0
+    assert json.loads(capsys.readouterr().out)["request"] == description
+    assert service.calls[-1] == ("open", project, description)
+
+    params = {"target": str(project), "description": description}
+    assert rpc.invoke(service, "project.open", params)["request"] == description
+    expect = service.calls.copy()
+    for invalid in ({"scope": "mark_evidence"},
+                    {**description, "target": "curve:0"},
+                    {**description, "mark_locator": {**locator, "pixel_x": 99}}):
+        with pytest.raises(rpc.ProtocolError):
+            rpc.invoke(service, "project.open", {**params, "description": invalid})
+    assert service.calls == expect
 
 
 def test_uncertain_disconnect_is_not_automatically_replayed() -> None:
