@@ -281,6 +281,22 @@ class ProjectFileSession:
         self._pending: _Candidate | None = None
         self._closed = False
 
+    @contextmanager
+    def archive_read_scope(self) -> Iterator[None]:
+        """Share checked Store ingress within one finite immutable archive read.
+
+        The portable file's final currentness/byte fence remains the caller's.
+        Historical selection and every explicitly consumed member still use
+        their normal exact authority and bytes checks inside this window.
+        """
+        if self._closed:
+            raise ProjectStoreError("This .sciplot session is closed.")
+        if not self.store.observation_only:
+            yield
+            return
+        with self.store._validation_window():
+            yield
+
     def opened_member_hashes(self) -> dict[str, str]:
         """Verified portable Store inventory from the opening snapshot."""
         return {name.removeprefix("store/"): info[0] for name, info in self._manifest.members.items()}
