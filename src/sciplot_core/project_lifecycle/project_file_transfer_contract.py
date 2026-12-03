@@ -25,11 +25,54 @@ def archive_path(value):
     return Path(value)
 
 
+def _page_token(token, identity):
+    _fields(token, "project_id generation page_id revision member_sha256")
+    if token["project_id"] != identity or type(token["revision"]) is not int or token["revision"] < 0:
+        raise ValueError("The page token does not identify the selected project.")
+    _matches(token["generation"], r"[A-Za-z0-9_.:-]{1,128}")
+    _matches(token["page_id"], PAGE_ID["pattern"])
+    _matches(token["member_sha256"], r"[a-f0-9]{64}")
+
+
+def _reconciliation(request):
+    decisions, pages = request["decisions"], request["page_rebinds"]
+    if not isinstance(decisions, list) or not decisions or len(decisions) > 128:
+        raise ValueError("Select each explicit incoming decision.")
+    for value in decisions:
+        action = value.get("action")
+        fields = "action donor_project_id donor_revision"
+        if action in ("advance", "keep"):
+            fields += " base_transfer_key recipient_revision"
+        if action == "advance":
+            fields += " preserve_local_presentation"
+        _fields(value, fields)
+        _matches(value["donor_project_id"], r"[a-f0-9]{32}")
+        RevisionToken.from_payload(value["donor_revision"])
+        if action in ("advance","keep"):
+            _matches(value["base_transfer_key"],r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
+            RevisionToken.from_payload(value["recipient_revision"])
+        if action not in ("advance","keep","import") or action == "advance" and value["preserve_local_presentation"] is not True:
+            raise ValueError("Choose keep, independent import, or advance with exact local presentation kept.")
+    if not isinstance(pages,list) or len(pages) > 16:
+        raise ValueError("Select up to sixteen exact local pages.")
+    for page in pages:
+        _fields(page,"expected_page panels")
+        _page_token(page["expected_page"],request["expected_project_id"])
+        if not isinstance(page["panels"],list) or not 1 <= len(page["panels"]) <= 64:
+            raise ValueError("Select the exact local panel IDs to rebind.")
+        for panel in page["panels"]:
+            _fields(panel,"panel_id recipient_plot_id")
+            _matches(panel["panel_id"],r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
+            _matches(panel["recipient_plot_id"],r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
+
+
 def parse_request(request):
     try:
-        _fields(request, "version recipient expected_project_id expected_generation transfer_key include_whole_originals donors")
-        if type(request["version"]) is not int or request["version"] != 1:
-            raise ValueError("Expected transfer request version 1.")
+        version = request.get("version")
+        if type(version) is not int or version not in (1,2):
+            raise ValueError("Expected transfer request version 1 (copy) or 2 (reconcile).")
+        common = "version recipient expected_project_id expected_generation transfer_key include_whole_originals donors"
+        _fields(request,common if version == 1 else common + " decisions page_rebinds")
         if request["include_whole_originals"] is not True:
             raise ValueError("An editable transfer needs explicit permission to copy whole selected originals and cropped assets.")
         archive_path(request["recipient"])
@@ -37,8 +80,8 @@ def parse_request(request):
         _matches(request["expected_generation"], r"[A-Za-z0-9_.:-]{1,128}")
         _matches(request["transfer_key"], r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
         donors = request["donors"]
-        if not isinstance(donors, list) or not 2 <= len(donors) <= 8:
-            raise ValueError("Select two to eight donor projects for this joined transfer.")
+        if not isinstance(donors, list) or not (2 if version == 1 else 1) <= len(donors) <= 8:
+            raise ValueError("Copy requires two to eight donors; reconcile allows one to eight.")
         identities = {request["expected_project_id"]}
         labels = set()
         for donor in donors:
@@ -55,7 +98,7 @@ def parse_request(request):
             for item in items:
                 if not isinstance(item, dict) or item.get("policy") not in ("current", "exact"):
                     raise ValueError("Select current or exact saved donor evidence.")
-                if item.get("kind") == "page":
+                if item.get("kind") == "page" and version == 1:
                     _fields(item, "kind policy expected_page destination_page_id destination_name")
                     label = item["destination_page_id"]
                     _matches(label, PAGE_ID["pattern"])
@@ -65,13 +108,7 @@ def parse_request(request):
                     _matches(name, PAGE_NAME["pattern"])
                     if not name.strip() or len(name) > PAGE_NAME["maxLength"]:
                         raise ValueError("Give the recipient page a nonempty name.")
-                    token = item["expected_page"]
-                    _fields(token, "project_id generation page_id revision member_sha256")
-                    if token["project_id"] != identity or type(token["revision"]) is not int or token["revision"] < 0:
-                        raise ValueError("The page token does not identify this donor.")
-                    _matches(token["generation"], r"[A-Za-z0-9_.:-]{1,128}")
-                    _matches(token["page_id"], PAGE_ID["pattern"])
-                    _matches(token["member_sha256"], r"[a-f0-9]{64}")
+                    _page_token(item["expected_page"],identity)
                 elif item.get("kind") == "figure":
                     _fields(item, "kind policy plot_id expected_revision label")
                     label = item["label"]
@@ -83,6 +120,8 @@ def parse_request(request):
                 if label.casefold() in labels:
                     raise ValueError("Imported views need distinct labels.")
                 labels.add(label.casefold())
+        if version == 2:
+            _reconciliation(request)
         return request
     except (AttributeError, KeyError, TypeError, ValueError) as exc:
         raise EngineError("project_file_transfer_invalid", str(exc)) from exc
