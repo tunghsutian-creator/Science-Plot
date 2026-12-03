@@ -9,7 +9,7 @@ from sciplot_core.panel_assembly.archive_pages import page_member
 from sciplot_core.panel_assembly.archive_selection import PageFigureReader, PanelWitness, SelectedPage
 from sciplot_core.panel_assembly.document import archive_figure_binding
 from sciplot_core.project_store import locators, state
-from sciplot_core.task_control import TaskControlError
+from sciplot_core.task_errors import TaskControlError
 
 from .contracts import RevisionToken
 from .errors import EngineError
@@ -46,6 +46,7 @@ class RecoverySelection:
     pages: tuple[PageRecovery, ...]
     impact: list[dict[str, Any]]
     issue: dict[str, Any] | None
+    superseded_issue: dict[str, Any] | None = None
 
     @property
     def reports(self):
@@ -232,4 +233,12 @@ def resolve_recovery(session: ProjectFileSession, request: dict[str, Any], *, se
         figures = _figure_recoveries(session,request,reader,issue,issue_figures)
         pages = _page_recoveries(session,request,reader,{item.current_token.plot_id:item for item in figures},issue,issue_pages)
         impact = _impact(session,figures,pages)
-    return RecoverySelection(reader,figures,pages,impact,issue)
+    superseded, affected_figures, affected_pages = _issue_receipt(session,request.get("superseded_issue"))
+    if superseded is not None:
+        if not (any(item.current_token in affected_figures and item.report["changes"] for item in figures)
+                or any(item.current_token in affected_pages and item.report["changes"] for item in pages)):
+            raise _blocked("issue_selection_mismatch", "The superseded issue does not contain a selected affected current revision.")
+        superseded = {**superseded, "restores_must_match_issue": False, "role": "superseded_issue"}
+        if issue and superseded["review_id"] == issue["review_id"]:
+            raise _blocked("issue_selection_mismatch", "Select different trusted and superseded issue receipts.")
+    return RecoverySelection(reader,figures,pages,impact,issue,superseded)
