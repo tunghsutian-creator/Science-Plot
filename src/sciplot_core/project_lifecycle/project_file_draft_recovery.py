@@ -10,6 +10,7 @@ from sciplot_core.plot_document import DocumentError
 from sciplot_core.plot_document.ftir_stack import ftir_stack_layers
 from sciplot_core.plot_engine.categorical_intent import CATEGORICAL_EDIT
 from sciplot_core.plot_engine.legend_intent import LEGEND_PROPERTIES, ordinary_line_review
+from sciplot_core.plot_engine.measured_curve_style import specialized_style_review
 from sciplot_core.plot_engine.scalar_color import SCALAR_COLOR_RANGE
 from sciplot_core.plot_engine.typed_intent import LINE_STYLE_PROPERTIES, compile_intent, intent_edits, validate_intent
 from sciplot_core.plot_ir.figure_document import figure_spec
@@ -45,6 +46,7 @@ def compile_recovery_intent(owner: AttachedProjectRepository, document: dict[str
              request: dict[str, Any], properties: set[str]):
     options: dict[str, Any] = {
         "reviewed_ordinary_appearance": ordinary_line_review(document, properties),
+        "reviewed_specialized_style": specialized_style_review(document, properties),
         "reviewed_ftir_stack": bool(properties.intersection(LINE_STYLE_PROPERTIES)
                                     and ftir_stack_layers(document, figure_spec(document))),
         "reviewed_scalar_color": SCALAR_COLOR_RANGE in properties,
