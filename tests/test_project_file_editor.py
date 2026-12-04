@@ -268,7 +268,12 @@ def test_project_file_editor_and_daily_mcp_share_one_archive(tmp_path, monkeypat
             anyio.run(mcp_edit, 1, "MCP second")
             after_mcp = file_sha256(moved)
             edit(stale, "Stale must not save", expect_prompt=False)
-            assert "未保存" in stale.status.text() and not stale.review.isEnabled()
+            conflict = stale.status.text()
+            assert "未保存" in conflict and stale.refresh.text() in conflict
+            assert "草稿起点：Frequency (Hz)" in conflict and "磁盘版本：MCP second" in conflict
+            assert "草稿要求：Stale must not save" in conflict
+            assert stale.review.isEnabled() and stale.label.text() == "Stale must not save"
+            assert stale.archive_request is None and stale.summary["revision"] == 0
             assert file_sha256(moved) == after_mcp
             click(stale.refresh)
             assert stale.summary["revision"] == 2 and stale.summary["edit_targets"]["axis:xb"]["label"] == "MCP second"
@@ -577,8 +582,15 @@ def test_standalone_editor_and_cli_save_major_ticks_in_the_same_relocated_archiv
 
         choose_ticks()
         window.label.setText("4, 8")
+        after_cli = file_sha256(moved)
         click(window.review)
-        assert "未保存" in window.status.text() and not window.review.isEnabled()
+        conflict = window.status.text()
+        assert "未保存" in conflict and window.refresh.text() in conflict
+        assert "草稿起点：2.0, 6.0, 9.0" in conflict and "磁盘版本：1, 3, 7" in conflict
+        assert "草稿要求：4.0, 8.0" in conflict
+        assert window.review.isEnabled() and window.label.text() == "4, 8"
+        assert window.archive_request is None and window.summary["revision"] == 1
+        assert file_sha256(moved) == after_cli
         click(window.refresh)
         choose_ticks()
         assert [float(number) for number in window.label.text().split(",")] == [1, 3, 7]

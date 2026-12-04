@@ -436,8 +436,10 @@ class PlotEditor(QtWidgets.QMainWindow):
                     edits=[{key: edit[key] for key in ("property", "target_id", "value")}
                            for edit in intent_edits(request)], current_session=latest)
                 if recovery["status"] == "conflict":
-                    self.status.setText("这组草稿未保存。可移除冲突项后重新核对，或取消草稿后再读取新版。\n"
-                                        + "\n".join(draft_recovery_notes(recovery)))
+                    guidance = ("可移除冲突项后重新核对，或取消草稿后再读取新版。"
+                                if self._presentation_draft is not None else
+                                f"已保留输入。要放弃这次输入，请选择“{self.refresh.text()}”。")
+                    self.status.setText(f"这组草稿未保存。{guidance}\n" + "\n".join(draft_recovery_notes(recovery)))
                     return False
                 if recovery["status"] == "no_change":
                     self.status.setText("磁盘上的版本已包含这些值，没有再次保存。")
