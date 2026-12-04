@@ -32,7 +32,8 @@ from mcp.types import (
 
 from sciplot_core.mcp_server.errors import AdapterError, error_payload
 from sciplot_core.mcp_server.resources import REVIEW_VISUAL, ResourceSnapshot, ResourceStore
-from sciplot_core.mcp_server.schemas import ToolProfile, discovery_tool, tool_definitions
+from sciplot_core.mcp_server.daily_schema_projection import discovery_tool
+from sciplot_core.mcp_server.schemas import ToolProfile, tool_definitions
 from sciplot_core.mcp_server.services import invoke_owner
 from sciplot_core.studio_core.control_results import compact_result
 

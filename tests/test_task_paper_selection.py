@@ -240,7 +240,8 @@ def test_managed_path_alias_cannot_duplicate_saved_figure(group, tmp_path, monke
 
 def test_review_wire_selects_explicit_origins_and_exact_placed_occurrences(tmp_path):
     from copy import deepcopy
-    from sciplot_core.mcp_server.schemas import discovery_tool, tool_definitions
+    from sciplot_core.mcp_server.daily_schema_projection import discovery_tool
+    from sciplot_core.mcp_server.schemas import tool_definitions
     from sciplot_core.task_paper_contract import normalize_archive_paper_request
 
     page = {"project_id": "one", "page_id": "main", "generation": "saved", "revision": 0,

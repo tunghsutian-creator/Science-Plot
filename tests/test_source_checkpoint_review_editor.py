@@ -29,7 +29,8 @@ def test_native_review_switches_existing_pair_to_new_after_only():
 
 
 def test_daily_advertises_the_canonical_checkpoint_operations_without_requiring_them_for_replay():
-    from sciplot_core.mcp_server.schemas import discovery_tool, tool_definitions
+    from sciplot_core.mcp_server.daily_schema_projection import discovery_tool
+    from sciplot_core.mcp_server.schemas import tool_definitions
     from sciplot_core.project_lifecycle.project_file_checkpoint_inputs import checkpoint_schema
 
     tool, = [tool for tool in tool_definitions("daily")

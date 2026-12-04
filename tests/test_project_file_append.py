@@ -696,7 +696,8 @@ def test_public_append_from_unused_archived_worksheet_after_move(tmp_path, monke
 
     from sciplot_core.cli import main
     from sciplot_core.foundation.file_hashing import file_sha256
-    from sciplot_core.mcp_server.schemas import discovery_tool, tool_definitions
+    from sciplot_core.mcp_server.daily_schema_projection import discovery_tool
+    from sciplot_core.mcp_server.schemas import tool_definitions
     from sciplot_core.mcp_server.services import invoke_owner
     from sciplot_core.plot_protocol import client, rpc
 
@@ -1155,7 +1156,8 @@ def test_sealed_named_dsc_and_ftir_keep_exact_rows_and_native_delivery(tmp_path,
 
 def test_sealed_named_append_expert_wire_remains_closed_and_compact_daily_guides():
     from jsonschema import Draft202012Validator
-    from sciplot_core.mcp_server.schemas import discovery_tool, tool_definitions
+    from sciplot_core.mcp_server.daily_schema_projection import discovery_tool
+    from sciplot_core.mcp_server.schemas import tool_definitions
 
     expert = next(tool for tool in tool_definitions("expert") if tool.name == "sciplot_project_file_append")
     daily = discovery_tool(expert)

@@ -6,8 +6,8 @@ from typing import Any, Literal
 
 from mcp.types import Tool, ToolAnnotations
 
-from sciplot_core.plot_document.schema import IDENTIFIER, PROJECT_FILE_RULES, project_file_revision_schema
-from sciplot_core.project_lifecycle.project_file_archived_append import archived_append_schema, legacy_archived_append_schema
+from sciplot_core.plot_document.schema import IDENTIFIER, project_file_revision_schema
+from sciplot_core.project_lifecycle.project_file_archived_append import archived_append_schema
 from sciplot_core.studio_core.annotation_schema import annotation_operation_capabilities
 from sciplot_core.task_schema_compaction import compact_schema
 
@@ -28,119 +28,6 @@ _DAILY_TOOLS = frozenset({
     "pdf_review_create", "pdf_review_read", "read_result", "project_file_catalog", "sample_style_capture", "project_file_style_cohort",
     "project_file_source_capture", "group_start", "group_inspect", "group_resume",
 })
-
-# Exact nested variants are available on demand or in owner-returned templates.
-# These are discovery schemas only; the server always validates the full input.
-_DAILY_CONTRACTS: dict[str, tuple[str, dict[str, Any], str]] = {
-    "sciplot_sample_style_capture": (
-        "archive", {"type": "object", "required": ["expected_project_id", "expected_revision"]},
-        "Use project_open's project_id and exact revision_token.",
-    ),
-    "sciplot_task_start": (
-        "request",
-        {"type": "object", "required": ["version", "action"]},
-        'For a new editable XY, DSC or FTIR curve, use sources (original tables), intent (confirmed x/y quantities) and an explicit project_file (new .sciplot). For a regular scalar heatmap or measured stress relaxation, use source with the exact heatmap or relaxation binding. Save does not export. To add a figure use append_to with expected_generation from project_open. Keep the named destination on every retry. Daily create requires project_file, append_to, or a separately authorized out for directory delivery; source, task_dir, rule_id or formats alone never deliver. For a confirmed standard rheology frequency sweep, keep source and project_file and specify rule_id="rheology_frequency_sweep". Get exact fields with task_capabilities(section="request", name=ACTION).',
-    ),
-    "sciplot_task_resume": (
-        "response", {"type": "object", "minProperties": 1},
-        'Use the saved task’s current response_template unchanged except for the requested answer. If needed, use task_capabilities(section="response", name=ANSWER_FIELD) for that exact variant.',
-    ),
-    "sciplot_plot_decide": (
-        "request", {"type": "object", "minProperties": 1},
-        "Use the current decision or recovery request returned by the plot owner, with its exact guard fields. Do not invent a decision or accept an unreviewed preview.",
-    ),
-    "sciplot_project_file_catalog": (
-        "request", {"type": "object"},
-        "Read without request. To save names/order, use observed project/generation, a unique key and every plot ID once.",
-    ),
-    "sciplot_project_file_source_capture": (
-        "request", {"type": "object", "required": ["mode"]},
-        "Plan with existing project ID/generation, idempotency key and explicit absolute paths. Discloses whole originals including hidden sheets. Apply the exact returned request after approval; lookup uses that approval and never writes.",
-    ),
-    "sciplot_project_file_style_cohort": (
-        "request", {"type": "object", "required": ["mode"]},
-        "Plan with exact project generation and target revision tokens. Supply either one donor recipe with unmatched reject/skip, or one categorical.display edit per target using its saved figure:main targets. Preview reads the retained pair for one plot. Use the exact apply_request for apply, cancel or read-only lookup. If evidence expired, start a new plan.",
-    ),
-    "sciplot_paper_start": (
-        "request", {"type": "object", "required": ["version", "title", "out", "items"]},
-        "Read paper_capabilities for the full closed request. From a .sciplot, copy the observed project and plot revision tokens and declare each item's label and formats in paper order. Use mode review for an ordered delivery of current and exact retained pages, placed panels, and figures. A panel uses expected_page and its saved panel_id; this is not redaction. For a revised issue, use reuse_issues to name each approved receipt and its explicit delivery_dir, then select an unchanged exact page or measured panel through reuse_from.issue_id, page_id, prior_label, and panel_id where applicable. Request its issued PDF and only the already issued optional formats you need (300-dpi TIFF or Source Data). An exact PDF and Source Data handoff does not require TIFF. An explicit reuse mismatch will refuse rather than redraw. Legacy reuse_issue still selects unchanged whole pages from one issue at its original location. Inspect artifact_origin to distinguish adopted and newly drawn items. Use recovery_key for a separately approved corrected issue; intentionally included superseded evidence must use exact policy and history_role superseded. Use quality_review=true for physical layout qualification and optional minimum_raster_ppi for real placement density. A quality_blocked result is not approvable. Repair the stated selections explicitly, then start a new checkpoint using quality_resume={paper_dir,quality_id} with the same output and updated exact pins. Inspect the native previews before publication.",
-    ),
-    "sciplot_project_file_replace_series_source": (
-        "request", {"type": "object", "required": ["mode"]},
-        "For one corrected retained original across a saved frequency campaign use shared_source and review (not new task or one curve), with a file or archived_source. Review changed input columns versus retained measured figures; include explicit page_rebinds with current page tokens only when requested. Check the reported physical selection (including same-label alternatives), specimen and measured condition, mapped units, and page_impact before one approval. Compare exact affected panels and retain old pins unless explicit rebinds were reviewed. Project ID and review ID select review_preview, approve, lookup or cancel. For an experiment checkpoint use operations with workbook_correction, scoped_retest and new_runs. To file a correction and separate new DMA or measured XYZ originals together, use new_acquisition, one new_comparisons entry per new original with the exact reference token and matched conditions, and comparison_page. Get exact nested fields via task_capabilities(section=\"request\", name=\"tool.project_file_replace_series_source.request\") and inspect original physical tables first. Exact XLSX scalar corrections change finite Z only; review comparison_updates for affected measured scalar, grouped or DMA results before approving. Inspect all changed and new images. For one curve use mode=plan with review_native=true and exact curve/physical columns for retained native before/after; use that apply_request or cancel/lookup without re-planning. Plain plan/apply remains available.",
-    ),
-    "sciplot_project_file_append": (
-        "request",
-        {"oneOf": [
-            {"type": "object", "required": ["idempotency_key", "template_definition", "data_binding", "rule_id", "storage"],
-             "not": {"required": ["archived_source"]},
-             "properties": {"rule_id": {"enum": list(PROJECT_FILE_RULES)}, "storage": {"const": "project_store_v2"}}},
-            legacy_archived_append_schema(),
-            {"type": "object", "required": ["mode", "expected_project_id", "idempotency_key", "archived_source", "blocks", "rule_id", "x", "y"],
-             "properties": {"rule_id": {"enum": ["dsc_curve", "ftir_spectrum", "dma_temperature_sweep"]}, "mode": {"enum": ["plan", "apply", "lookup"]}}},
-        ]},
-        "For named DSC, FTIR or measured DMA E′ vs temperature use mode plan, archived_source {source_id,sha256}, blocks [{table_id,block_id,x_column_index,y_column_index}], x/y {quantity}; use temperature/storage_modulus for DMA and descending x.direction for FTIR. Specify curve_display stacked_offset for FTIR stack; omission keeps raw overlay. Apply the returned request unchanged after review. Lookup replaces only mode and never writes. Legacy ordinary XY uses one sealed block.",
-    ),
-}
-
-
-def discovery_tool(tool: Tool) -> Tool:
-    from sciplot_core.mcp_server.daily_schema_projection import advertised_spine
-
-    if projected := advertised_spine(tool):
-        return projected
-    if tool.name == "sciplot_task_edit":
-        return tool.model_copy(update={"description": tool.description +
-                                       " Preserve expected_saved_figure when supplied by exact continuation."})
-    if tool.name == "sciplot_plot_export":
-        return tool.model_copy(update={
-            "description": ("Export the selected figure without changing its project. For .sciplot use project_open's "
-                            "exact revision token; for saved history use plot_resume's receipt. Eligible archived curves, including FTIR stacks, can "
-                            "deliver PDF, optional 300 dpi TIFF and only the rows it uses. Directory paper bundles use plot_deliver."),
-        })
-    contract = _DAILY_CONTRACTS.get(tool.name)
-    if contract is None:
-        return tool
-    field, envelope, guide = contract
-    if tool.name == "sciplot_task_start":
-        variants = tool.input_schema["properties"][field]["oneOf"]
-        actions = list(dict.fromkeys(item["properties"]["action"]["const"] for item in variants))
-        envelope = {**envelope, "properties": {
-            "version": variants[0]["properties"]["version"], "action": {"enum": actions},
-            **{key: {"type": "string", "minLength": 1} for key in ("source", "project_file", "append_to", "out")},
-        }}
-    if tool.name == "sciplot_paper_start":
-        from sciplot_core.task_paper_contract import review_paper_request_schema
-
-        paper = review_paper_request_schema()
-        envelope = {**envelope, "properties": {key: paper["properties"][key] for key in ("reuse_issue", "reuse_issues", "quality_review", "minimum_raster_ppi", "quality_resume")},
-                    "not": paper["not"]}
-    if tool.name == "sciplot_project_file_replace_series_source":
-        from sciplot_core.project_lifecycle.project_file_checkpoint_inputs import checkpoint_schema
-        from sciplot_core.project_lifecycle.project_file_series import project_file_series_schema
-
-        single = project_file_series_schema(replace=True)["oneOf"][0]["properties"]
-        checkpoint = checkpoint_schema()["properties"]
-        envelope = {**envelope, "properties": {
-            **{name: checkpoint[name] for name in
-               ("operations", "new_comparisons", "comparison_page")},
-            **{key: single[key] for key in ("review_native", "conditions", "page_rebinds") if key in single},
-        }}
-    schema = object_schema(
-        {**tool.input_schema["properties"], field: {**envelope, "description": guide}},
-        tool.input_schema["required"],
-    )
-    day_labels = {
-        "sciplot_task_start": "Start one authorized plot task. Exact original source/semantic binding; save and export are separate.",
-        "sciplot_task_resume": "Use the saved task's exact pending response. Do not re-select sources or confirm unreviewed work.",
-        "sciplot_project_file_replace_series_source": "Review a corrected original across its saved frequency or workbook figures, or run an experiment checkpoint with new matched DMA/XYZ acquisitions. Exact schema: task_capabilities(section=request, name=tool.project_file_replace_series_source.request).",
-        "sciplot_paper_start": ("Prepare an exact ordered paper review. For a portable .sciplot request with mode=review, "
-                                "omit paper_dir to keep the receipt in private app state. Identical retries find the "
-                                "same receipt; inspect or approve using the returned paper_dir and exact review ID."),
-        "sciplot_project_file_append": "Append from explicitly bound original measurements to the exact current editable archive.",
-    }
-    return tool.model_copy(update={"input_schema": schema, "description": day_labels.get(tool.name, tool.description)})
-
 
 def object_schema(properties: dict[str, Any], required: list[str]) -> dict[str, Any]:
     return {"type": "object", "properties": properties, "required": required,
