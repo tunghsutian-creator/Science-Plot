@@ -596,8 +596,9 @@ def test_page_fork_captures_distinct_sealed_revisions_and_reuses_exact_duplicate
     from sciplot_core.panel_assembly.archive import read_selected_page
     from sciplot_core.panel_assembly.service import compose
     from sciplot_core.plot_engine.service import PlotService
-    from sciplot_core.project_lifecycle.project_file_fork_members import capture_page_fork_members, _copy_sources
-    from sciplot_core.project_lifecycle.save_as import prepare_forked_member
+    from sciplot_core.project_lifecycle.project_file_fork_members import (
+        _copy_sources, capture_page_fork_members, prepare_forked_member,
+    )
     from sciplot_core.project_store.repository import FileProjectStore
     from test_archive_saved_page_selection import _page, _read
 

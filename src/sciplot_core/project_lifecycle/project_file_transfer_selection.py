@@ -15,11 +15,10 @@ from .contracts import RevisionToken
 from .errors import EngineError
 from .legacy_transfer_coordinates import SavedNativeCoordinates, saved_native_coordinates
 from .project_file import ProjectFileSession
-from .project_file_fork_members import _read_original, capture_fork_member
+from .project_file_fork_members import CapturedForkMember, _read_original, capture_fork_member
 from .project_file_page_fork import page_asset_disclosure
 from .project_file_save_as import _originals_for_members
 from .project_file_summary import project_file_read_session
-from .save_as import _Captured
 
 
 @dataclass(frozen=True)
@@ -27,7 +26,7 @@ class SelectedDonor:
     session: ProjectFileSession
     reader: PageFigureReader
     snapshot: dict[str, Any]
-    members: tuple[tuple[dict[str, Any], _Captured], ...]
+    members: tuple[tuple[dict[str, Any], CapturedForkMember], ...]
     pages: tuple[tuple[str, str, SelectedPage], ...]
     selected_sources: dict[tuple[str, str], set[str]]
     originals: list[dict[str, Any]]
@@ -38,7 +37,7 @@ class SelectedDonor:
 
 def _select(session: ProjectFileSession, request: dict[str, Any], *, seal_only: bool, saved_native_xy: bool) -> SelectedDonor:
     reader = PageFigureReader(session, authenticate_native=not seal_only)
-    members: dict[RevisionToken, tuple[dict[str, Any], _Captured]] = {}
+    members: dict[RevisionToken, tuple[dict[str, Any], CapturedForkMember]] = {}
     pages: list[tuple[str, str, SelectedPage]] = []
     effects: list[dict[str, Any]] = []
     assets: dict[str, dict[str, Any]] = {}

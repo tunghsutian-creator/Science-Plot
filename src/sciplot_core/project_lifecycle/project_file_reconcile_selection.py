@@ -13,11 +13,10 @@ from .contracts import RevisionToken
 from .errors import EngineError
 from .project_file_transfer_contract import transfer_command_key
 from .project_file import ProjectFileSession
-from .project_file_fork_members import source_custody_identity
+from .project_file_fork_members import CapturedForkMember, source_custody_identity
 from .project_file_reconcile_members import data_science
 from .project_file_source_usage import _page_figure_bindings, page_pin_fact
 from .project_file_transfer_selection import SelectedDonor
-from .save_as import _Captured
 
 
 @dataclass(frozen=True)
@@ -25,7 +24,7 @@ class ReconcileDecision:
     action: str
     donor: SelectedDonor
     donor_entry: dict[str, Any]
-    proposed: _Captured
+    proposed: CapturedForkMember
     recipient_witness: PanelWitness | None
     original_revision: RevisionToken | None
     imported_revision: RevisionToken | None

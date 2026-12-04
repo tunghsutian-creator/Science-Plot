@@ -12,7 +12,7 @@ from .context import digest
 from .project_file import ProjectFileSession
 
 if TYPE_CHECKING:
-    from .save_as import _Captured
+    from .project_file_fork_members import CapturedForkMember
 
 
 def page_fork_selection_schema() -> dict[str, Any]:
@@ -40,7 +40,7 @@ def page_asset_disclosure(page: SelectedPage) -> list[dict[str, Any]]:
 
 
 def page_fork_disclosure(source: ProjectFileSession, destination: Path, selection: dict[str, Any],
-                         page: SelectedPage, members: list[tuple[dict[str, Any], "_Captured"]],
+                         page: SelectedPage, members: list[tuple[dict[str, Any], "CapturedForkMember"]],
                          originals: list[dict[str, Any]]) -> dict[str, Any]:
     panels = page.document["panels"]
     plate = {"page_id": page.page_id, "name": page.name, "revision": page.document["revision"],

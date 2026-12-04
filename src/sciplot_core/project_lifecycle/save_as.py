@@ -1,13 +1,11 @@
 """Fork one exact current Managed member into an independent writable Store."""
 
-from dataclasses import dataclass
 import hashlib
 from pathlib import Path
 import re
 from typing import TYPE_CHECKING, Any
 
 from sciplot_core.foundation.source_locations import selected_source_resolver
-from sciplot_core.plot_document import seal_document
 from sciplot_core.plot_engine.content_store import capture_document_content
 from sciplot_core.plot_engine.current import require_current
 from sciplot_core.plot_engine.managed_state import source_input_path
@@ -16,38 +14,18 @@ from sciplot_core.project_store.io import STORE
 from sciplot_core.project_store.repository import FileProjectStore
 from sciplot_core.project_store.save_as_sources import SAVE_AS_ADAPTER, bind_staged_source_copies
 
-from .attachment_import import entry_for
-from .attachment_index import Attachment, INDEX, OWNER, attachment_id, encode, owner_marker, read_index, register_entry
-from .attachment_sources import capture_source, prepared_source_views
-from .attached_repository import AttachedProjectRepository
-from .context import active, commit, load_head, project_query, publish_content, repository_scope
+from . import project_file_fork_members as fork_members
+from .attachment_index import INDEX, OWNER, encode, owner_marker, read_index, register_entry
+from .attachment_sources import capture_source
+from .context import active, load_head, project_query, repository_scope
 from .contracts import RevisionToken
 from .errors import EngineError
-from .managed_creation import bind_managed_member
 from .managed_store_target import MANAGED_STORE_CLAIM, open_claimed_store
 from sciplot_core.foundation.canonical_paths import canonical_path
 from .repository import digest
 
 if TYPE_CHECKING:
     from .application import ProjectApplication
-
-
-@dataclass(frozen=True)
-class _RawCopy:
-    literal: str
-    sha256: str
-    aliases: tuple[str, ...]
-    data: bytes
-
-
-@dataclass(frozen=True)
-class _Captured:
-    revision: RevisionToken
-    document: dict[str, Any]
-    ir_hash: str
-    project_id: str | None
-    content: dict[str, bytes]
-    raw: tuple[_RawCopy, ...]
 
 
 def _head(owner: "ProjectApplication", plot: Path, plot_id: str, revision: int) -> dict[str, Any]:
@@ -71,7 +49,7 @@ def _head(owner: "ProjectApplication", plot: Path, plot_id: str, revision: int) 
     return head
 
 
-def _capture(owner: "ProjectApplication", plot: Path, destination: Path, plot_id: str, revision: int) -> _Captured:
+def _capture(owner: "ProjectApplication", plot: Path, destination: Path, plot_id: str, revision: int) -> fork_members.CapturedForkMember:
     with repository_scope(owner.repository, capabilities=owner.capabilities):
         with project_query(plot):
             head = _head(owner, plot, plot_id, revision)
@@ -105,7 +83,7 @@ def _capture(owner: "ProjectApplication", plot: Path, destination: Path, plot_id
                 if hashlib.sha256(data).hexdigest() != version:
                     raise EngineError("save_as_source_changed", "The selected original source changed during its sealed copy.",
                                       source=literal)
-                raw.append(_RawCopy(literal, version, tuple(sorted(aliases)), data))
+                raw.append(fork_members.ForkSourceCopy(literal, version, tuple(sorted(aliases)), data))
             content = capture_document_content(plot, document)
         # Do not hold or mutate an original writer lock. A fresh observation
         # linearizes the exact copy before it becomes independent of the origin.
@@ -113,67 +91,18 @@ def _capture(owner: "ProjectApplication", plot: Path, destination: Path, plot_id
             current = _head(owner, plot, plot_id, revision)
             if RevisionToken.of(current["document"]) != token or current["binding"]["ir_hash"] != binding["ir_hash"]:
                 raise EngineError("save_as_stale_revision", "The original changed during Save As; no new version was selected.")
-        return _Captured(token, document, binding["ir_hash"], project_id, content, tuple(raw))
-
-
-def _attachment(store: FileProjectStore, project_id: str, key: str, figure_id: str | None) -> Attachment:
-    identity = attachment_id(project_id, key)
-    root = store.root / ".sciplot_semantic" / identity
-    output = store.root / STORE / "semantic-derived" / identity / "output"
-    plot_id = "plot:" + digest([project_id, key])[:24]
-    return Attachment(store, entry_for(store, key=key, figure_id=figure_id or plot_id, origin=root,
-                                       plot_id=plot_id, managed_output=str(output)))
-
-
-def prepare_forked_member(
-    store: FileProjectStore, snapshot: dict[str, Any], key: str,
-    captured: _Captured, sources: tuple[PreparedSource, ...], *, capabilities: dict[str, Any] | None,
-    figure_id: str | None = None, source_bindings: list[dict[str, Any]] | None = None,
-) -> tuple[Attachment, dict[str, Any], dict[str, bytes | None]]:
-    """Build one independent current revision, without publishing it."""
-    attachment = _attachment(store, snapshot["project_id"], key, figure_id)
-    if snapshot["project_id"] == captured.project_id or attachment.entry["plot_id"] == captured.revision.plot_id:
-        raise EngineError("save_as_identity_conflict", "The new file must receive a different project and plot identity.")
-    if source_bindings is not None:
-        attachment.entry["original_source_bindings"] = source_bindings
-    document = seal_document({**captured.document, "plot_id": attachment.entry["plot_id"], "revision": 0})
-    if any(document[name] != captured.document[name] for name in ("scientific", "presentation", "scientific_hash", "presentation_hash")):
-        raise EngineError("save_as_science_changed", "Save As cannot reinterpret the saved scientific or presentation domains.")
-
-    # These private source views are only for the first binding admission.
-    # Normal later operations resolve the new Store's own sealed source versions.
-    with prepared_source_views(store, sources) as pending:
-        if source_bindings is not None:
-            actual = {(item["path"], item["sha256"]): item["actual"] for item in pending}
-            pending = tuple({"path": binding["locator"], "sha256": binding["sha256"], "source_id": alias,
-                             "actual": actual[binding["locator"], binding["sha256"]]}
-                            for binding in source_bindings for alias in binding["original_aliases"])
-        repository = AttachedProjectRepository(attachment, new_sources=pending)
-        output = attachment.output
-        assert output is not None
-        with repository.backend_scope(), repository.prepare_new_member(snapshot) as writes, repository_scope(
-                repository, capabilities=capabilities):
-            for name, data in captured.content.items():
-                path = attachment.root / "content" / name
-                publish_content(path, data, lambda: None)  # Fresh, validated CAS bytes; never recanonicalize.
-            same_science, prepared = bind_managed_member(attachment.root, document, output, already_resolved=True)
-            if same_science != document or prepared.binding["ir_hash"] != captured.ir_hash:
-                raise EngineError("save_as_render_identity_changed",
-                                  "The current runtime does not reproduce the exact saved PlotIR; no replacement figure was committed.")
-            commit(attachment.root, document, prepared.binding, SAVE_AS_ADAPTER)
-
-    return attachment, document, writes
+        return fork_members.CapturedForkMember(token, document, binding["ir_hash"], project_id, content, tuple(raw))
 
 
 def _prepare(store: FileProjectStore, owner: "ProjectApplication", snapshot: dict[str, Any], key: str,
-             captured: _Captured) -> PreparedMutation:
+             captured: fork_members.CapturedForkMember) -> PreparedMutation:
     if (set(snapshot["files"]) != {MANAGED_STORE_CLAIM} or snapshot["sources"] or snapshot["commands"]
             or any(path.name not in {MANAGED_STORE_CLAIM, STORE} for path in store.root.iterdir())):
         raise EngineError("save_as_destination_claimed", "Save As cannot add or replace members in an existing project.")
     sources = tuple(PreparedSource(digest([snapshot["project_id"], "source", item.literal])[:32],
                                    item.literal, item.sha256, item.data, item.aliases, 0o600)
                     for item in captured.raw)
-    attachment, document, writes = prepare_forked_member(
+    attachment, document, writes = fork_members.prepare_forked_member(
         store, snapshot, key, captured, sources, capabilities=owner.capabilities)
     index = read_index(store, snapshot)
     register_entry(index, attachment)

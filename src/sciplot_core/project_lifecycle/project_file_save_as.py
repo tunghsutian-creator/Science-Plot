@@ -26,10 +26,10 @@ from .project_file_page_fork import page_fork_disclosure, page_fork_selection_sc
 from .project_file_save_as_publication import _install_fork
 from .project_file_summary import project_file_read_session
 from .project_file_fork_members import (
+    CapturedForkMember,
     _require_forkable_document, _require_forkable_entry, _require_terminal_member, _unsupported,
 )
 from .project_file_edit_evidence import _RecordedEdit, _recorded_before_edit, _recorded_edit, archive_inventory_recognized
-from .save_as import _Captured
 
 _TERMINAL = {"complete", "rejected"}
 _BUILTIN_CACHE = re.compile(r"transform-cache/([a-f0-9]{64})\.(result|started)\.json")
@@ -86,7 +86,7 @@ def _require_known_members(session: ProjectFileSession, entry: dict[str, Any], m
 
 
 def _capture_member(session: ProjectFileSession, entry: dict[str, Any], names: list[str],
-                    recorded_edits: list[_RecordedEdit], *, expected: RevisionToken | None = None) -> _Captured:
+                    recorded_edits: list[_RecordedEdit], *, expected: RevisionToken | None = None) -> CapturedForkMember:
     _require_forkable_entry(entry)
     owner = AttachedProjectRepository(Attachment(session.store, entry))
     root = owner.attachment.root
@@ -102,13 +102,13 @@ def _capture_member(session: ProjectFileSession, entry: dict[str, Any], names: l
         pending = owner.active(root)
     _require_terminal_member(pending)
     _require_known_members(session, entry, names, content, document, recorded_edits, owner)
-    return _Captured(RevisionToken.of(document), document, head["binding"]["ir_hash"],
+    return CapturedForkMember(RevisionToken.of(document), document, head["binding"]["ir_hash"],
                      session.project_id, content, ())
 
 
 def _read_members(session: ProjectFileSession, snapshot: dict[str, Any], index: dict[str, Any],
                   recorded_edits: list[_RecordedEdit], assets: dict[str, bytes], layout_members: set[str],
-                  commands: tuple[dict[str, Any], ...]) -> list[tuple[dict[str, Any], _Captured]]:
+                  commands: tuple[dict[str, Any], ...]) -> list[tuple[dict[str, Any], CapturedForkMember]]:
     if (not index["attachments"] or session.store.locations or set(snapshot["locators"]) != {""}
             or any(snapshot.get(key) for key in ("history_resources", "input_resources", "retired_namespace_prefixes"))
             or any(record["phase"] not in _TERMINAL or record.get("artifact_paths") or record.get("native_workspace")
@@ -155,7 +155,7 @@ def _read_layouts(source: ProjectFileSession, snapshot: dict[str, Any]
 
 def _selected_closure(session: ProjectFileSession, old: dict[str, Any], index: dict[str, Any],
                       revisions: list[RevisionToken]) -> tuple[
-                          list[tuple[dict[str, Any], _Captured]], dict[tuple[str, str], set[str]], list[dict[str, Any]]]:
+                          list[tuple[dict[str, Any], CapturedForkMember]], dict[tuple[str, str], set[str]], list[dict[str, Any]]]:
     entries = {entry["plot_id"]: entry for entry in index["attachments"].values()}
     if len(entries) != len(index["attachments"]):
         raise _unsupported("The archive does not give each figure an unambiguous identity.")
@@ -172,7 +172,7 @@ def _selected_closure(session: ProjectFileSession, old: dict[str, Any], index: d
     return members, selected, originals
 
 
-def _originals_for_members(old: dict[str, Any], members: list[tuple[dict[str, Any], _Captured]], *,
+def _originals_for_members(old: dict[str, Any], members: list[tuple[dict[str, Any], CapturedForkMember]], *,
                           exact_revisions: bool = False) -> tuple[dict[tuple[str, str], set[str]], list[dict[str, Any]]]:
     """Resolve physical originals by exact admitted locator/alias/SHA, never labels."""
     from .project_file_fork_members import source_custody_identity
