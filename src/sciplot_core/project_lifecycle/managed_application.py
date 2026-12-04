@@ -21,7 +21,8 @@ from .recovery import project_recovery
 from .targets import ManagedCreationLocation
 
 if TYPE_CHECKING:
-    from .figure_handoff import FigureInstall, HistoricalFigure
+    from sciplot_core.delivery.file_set_validation import FigureInstall
+    from .figure_handoff import HistoricalFigure
     from sciplot_core.plot_engine.managed_delivery_data import PlotData
 
 

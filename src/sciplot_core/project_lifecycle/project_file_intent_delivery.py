@@ -1,10 +1,12 @@
 """Keep the prepared local output separate from its one portable edit save."""
 from contextlib import ExitStack
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from sciplot_core.delivery.install import install_new_delivery
+from sciplot_core.delivery.file_set_validation import (
+    FigureInstall, figure_export_hashes, figure_install_receipt, installed_figure_matches,
+)
+from sciplot_core.delivery.install import figure_stage, install_new_delivery
 from sciplot_core.delivery.native_snapshot import require_inventory
 from sciplot_core.native_process import NativeRuntimeChanged
 from sciplot_core.plot_engine.legend_intent import ordinary_line_view
@@ -15,7 +17,7 @@ from .contracts import RevisionToken
 from .errors import EngineError
 from sciplot_core.foundation.canonical_paths import directory_identity
 
-from .figure_handoff import FigureInstall, _handoff_location, _installed_matches
+from .figure_handoff import _handoff_location
 from .project_file import ProjectFileSession
 from .project_file_handoff import prepare_project_file_handoff
 
@@ -52,17 +54,13 @@ def stage_intent_delivery(service: "ManagedPlotApplication", session: ProjectFil
                           selection: dict[str, Any], stack: ExitStack) -> StagedIntentDelivery:
     token = RevisionToken.of(document)
     try:
-        workspace = Path(stack.enter_context(TemporaryDirectory(
-            prefix=".sciplot-edit-delivery-", dir=Path(selection["output_dir"]).parent)))
-        stage = workspace / "figure"
-        stage.mkdir()
+        stage = stack.enter_context(figure_stage(Path(selection["output_dir"]), prefix=".sciplot-edit-delivery-"))
         result = prepare_project_file_handoff(service, (session, owner, document), {
             **selection, "plot_id": token.plot_id, "revision": token.revision,
             "expected_project_id": session.project_id, "expected_revision": token.to_payload(),
         }, stage, pending_edit=True)
-        require_inventory(stage, {Path(record["path"]).name: record["sha256"] for record in result["exports"]})
-        return StagedIntentDelivery(stage, {"directory_identity": directory_identity(stage, error="The selected output is no longer a real directory."),
-                                           "revision_token": token.to_payload(), "result": result})
+        require_inventory(stage, figure_export_hashes(result["exports"]))
+        return StagedIntentDelivery(stage, figure_install_receipt(stage, token.to_payload(), result))
     except (OSError, ValueError, RuntimeError) as exc:
         reason = getattr(exc, "reason_code", "figure_handoff_publication_unready")
         if isinstance(exc, NativeRuntimeChanged):
@@ -81,7 +79,7 @@ def _delivery_outcome(token: RevisionToken, selection: dict[str, Any],
             and (result["plot_id"], result["revision"]) == (token.plot_id, token.revision)
             and {record["format"] for record in result["exports"]} == set(selection["formats"])
             and all(Path(record["path"]).parent == out for record in result["exports"])
-            and _installed_matches(out, token, result, expected)):
+            and installed_figure_matches(out, token.to_payload(), result, expected)):
         return {**result, "project_file": str(path), "plot": str(path)}
     if failed == "figure_handoff_destination_exists":
         status = "not_delivered"
@@ -121,7 +119,7 @@ def publish_intent_delivery(session: ProjectFileSession, staged: StagedIntentDel
         if not session.matches_path(session.path, exact=True):
             failed = "figure_handoff_archive_changed"
         else:
-            require_inventory(staged.stage, {Path(record["path"]).name: record["sha256"] for record in result["exports"]})
+            require_inventory(staged.stage, figure_export_hashes(result["exports"]))
             if directory_identity(staged.stage, error="The selected output is no longer a real directory.") != staged.expected["directory_identity"]:
                 failed = "figure_handoff_publication_changed"
             else:

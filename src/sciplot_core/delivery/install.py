@@ -2,12 +2,24 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 import ctypes
 import os
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from sciplot_core.studio_core.source_update_files import reject_symlink_path
+
+
+@contextmanager
+def figure_stage(output: Path, *, prefix: str) -> Iterator[Path]:
+    """Keep the private figure on the destination filesystem until its owner finishes."""
+    with TemporaryDirectory(prefix=prefix, dir=output.parent) as workspace:
+        stage = Path(workspace) / "figure"
+        stage.mkdir()
+        yield stage
 
 
 def install_new_delivery(candidate: Path, delivery: Path) -> None:

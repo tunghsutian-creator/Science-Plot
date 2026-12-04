@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, ParamSpec, Protocol, TypeVar
 
 if TYPE_CHECKING:
-    from sciplot_core.project_lifecycle.figure_handoff import FigureInstall
+    from sciplot_core.delivery.file_set_validation import FigureInstall
     from sciplot_core.project_lifecycle.managed_application import ManagedPlotApplication
 
 _ManagedRequest = Callable[[dict[str, Any]], dict[str, Any]]

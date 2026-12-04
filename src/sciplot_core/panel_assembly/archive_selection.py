@@ -220,7 +220,8 @@ class PageFigureReader:
         return selected, mismatches
 
 
-def require_current_measurements(session, owner, document):
+def require_current_measurements(session: ProjectFileSession, owner: AttachedProjectRepository,
+                                 document: dict[str, Any]) -> None:
     """Current selectors must not present an older measured comparison as freshly sourced."""
     from sciplot_core.plot_document.measured_comparison import RULE
 

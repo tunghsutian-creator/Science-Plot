@@ -3,7 +3,7 @@
 from copy import deepcopy
 from hashlib import sha256
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict
 from uuid import uuid4
 
 from sciplot_core.foundation.file_hashing import existing_file_sha256, file_sha256
@@ -15,7 +15,7 @@ from sciplot_core.plot_document import validate_document
 from sciplot_core.project_lifecycle.errors import EngineError
 from .content_store import verify_document_content
 from .builtin_history import fingerprint_for_read
-from .managed_state import declared_host_files, declared_input_files, prepare_binding, read_canonical, require_inputs, resolved_ir, scientific_binding, seal_export_ir, source_input_path
+from .managed_state import ManagedPreparation, declared_host_files, declared_input_files, prepare_binding, read_canonical, require_inputs, resolved_ir, scientific_binding, seal_export_ir, source_input_path
 from .managed_source_groups import physical_path, source_groups
 from .storage import read, write
 from sciplot_core.project_lifecycle.context import exists
@@ -73,6 +73,11 @@ def native_build_record(ir_hash: str, evidence: dict[str, Any], compile_id: str)
     return {"ir_hash": ir_hash, "document_sha256": evidence["document_sha256"],
             "native_state_hash": evidence["native_state_hash"],
             "compiler_identity": evidence.get("compiler_identity") or compiler_identity(), "compile_id": compile_id}
+
+
+class _DisplayOptions(TypedDict, total=False):
+    tiff_300: Path
+    retained: tuple[Path, str]
 
 
 class _FreshNativeReview(dict[str, Any]):
@@ -236,15 +241,21 @@ class ManagedBackend:
         require_inputs(canonical)
         return native, built
 
-    @staticmethod
-    def _copy_compiled_preview(native: Path, built: dict[str, Any], destination: Path) -> dict[str, Any]:
-        """Copy only the exact preview just compiled from these audited native bytes."""
+    def _native_preview(self, ir: dict[str, Any], native: Path, built: dict[str, Any] | None,
+                        destination: Path) -> dict[str, Any]:
+        """Render a saved document or reuse the exact PNG and audit from this compile."""
+        if built is None:
+            return self.compiler.render_ir(ir, native, destination)
         image = built["preview"]
         pixels = Path(image["path"]).read_bytes()
         if sha256(pixels).hexdigest() != image["sha256"] or file_sha256(native) != built["document_sha256"]:
             raise EngineError("managed_external_mutation", "The audited managed native document or preview changed before reuse.")
         destination.write_bytes(pixels)
-        return {**image, "path": str(destination)}
+        return {"kind": "sciplot_document_preview", "version": 1, "status": "passed",
+                "document": {"path": str(native.resolve()), "sha256": built["document_sha256"]},
+                "preview": {**image, "path": str(destination)},
+                **{key: built[key] for key in ("scientific_audit", "native_state_hash", "compiler_identity", "publication_qa")
+                   if key in built}}
 
     def preview(self, document: dict[str, Any], binding: dict[str, Any], new_document: dict[str, Any],
                 diff: list[dict[str, Any]], output: Path) -> dict[str, Any]:
@@ -253,7 +264,7 @@ class ManagedBackend:
         replacement = any(item["property"] == "source.sha256" and "replacement_path" in item["after"] for item in diff)
         return self.preview_prepared(document, binding, prepared, output, compare=append or replacement, append=append)
 
-    def preview_prepared(self, document: dict[str, Any], binding: dict[str, Any], prepared: Any,
+    def preview_prepared(self, document: dict[str, Any], binding: dict[str, Any], prepared: ManagedPreparation,
                          output: Path, *, compare: bool, append: bool = False) -> dict[str, Any]:
         """Audit and render an already bound canonical candidate, without publishing."""
         candidate = prepared.binding
@@ -270,15 +281,10 @@ class ManagedBackend:
         ir = prepared.ir
         native, built = self._materialize_native(candidate, canonical, ir, verify_existing=False)
         output.mkdir(parents=True, exist_ok=True)
-        if built is None:
-            preview = self.compiler.render_ir(ir, native, output / "preview.png")
-        else:
-            # The compiler rendered these exact audited bytes in this invocation.
-            # Keep the review image in its transaction directory as before.
-            preview = {**built, "preview": self._copy_compiled_preview(native, built, output / "preview.png")}
-        review = _FreshNativeReview({"scientific_audit": preview["scientific_audit"], "preview": preview.get("preview", preview),
-                  "_managed_binding": candidate,
-                  **{key: preview[key] for key in ("native_state_hash", "compiler_identity") if key in preview}})
+        preview = self._native_preview(ir, native, built, output / "preview.png")
+        review = _FreshNativeReview(scientific_audit=preview["scientific_audit"], preview=preview.get("preview", preview),
+                                  _managed_binding=candidate)
+        review.update((key, preview[key]) for key in ("native_state_hash", "compiler_identity") if key in preview)
         review.document_sha256 = built["document_sha256"] if built is not None else None
         if compare:
             # The before-image belongs to the original canonical artifact;
@@ -286,10 +292,7 @@ class ManagedBackend:
             baseline = scientific_binding(binding, document)
             before_model, before_ir = self._bound_ir(baseline)
             before_native, baseline_built = self._materialize_native(baseline, before_model, before_ir, verify_existing=False)
-            if baseline_built is None:
-                before = self.compiler.render_ir(before_ir, before_native, output / "before.png")
-            else:
-                before = {**baseline_built, "preview": self._copy_compiled_preview(before_native, baseline_built, output / "before.png")}
+            before = self._native_preview(before_ir, before_native, baseline_built, output / "before.png")
             review["before_preview"] = before["preview"]
             review["clipped_geometry"] = [warning for warning in ir.get("layout_qa", {}).get("soft", [])
                                            if warning["code"] == "geometry_outside_current_domain"]
@@ -386,8 +389,9 @@ class ManagedBackend:
         with self.native_scope(), runtime_proof_scope():
             renderer = compiler_identity()
             pdf = output / ("document" + export_suffix("pdf")[0])
-            tiff_path = output / ("document" + export_suffix("tiff_300")[0]) if tiff else None
-            options = {"tiff_300": tiff_path} if tiff else {}
+            options: _DisplayOptions = {}
+            if tiff:
+                options["tiff_300"] = output / ("document" + export_suffix("tiff_300")[0])
             if retained is not None:
                 options["retained"] = retained
             proof = self.compiler.render_panel_pdf(ir, pdf, **options)
@@ -430,14 +434,5 @@ class ManagedBackend:
         canonical, ir = self._bound_ir(binding)
         native, built = self._materialize_native(binding, canonical, ir, verify_existing=False)
         output.mkdir(parents=True, exist_ok=True)
-        if built is None:
-            return self.compiler.render_ir(ir, native, output / "preview.png")
-
-        # The worker just audited the saved VSZ and ran the same PNG painter as
-        # render_ir. Preserve its public receipt and output directory, without
-        # commissioning a second inspection and painting of the same bytes.
-        return {"kind": "sciplot_document_preview", "version": 1, "status": "passed",
-                "document": {"path": str(native.resolve()), "sha256": built["document_sha256"]},
-                "preview": self._copy_compiled_preview(native, built, output.resolve() / "preview.png"),
-                **{key: built[key] for key in ("scientific_audit", "native_state_hash", "compiler_identity", "publication_qa")
-                   if key in built}}
+        destination = (output.resolve() if built is not None else output) / "preview.png"
+        return self._native_preview(ir, native, built, destination)

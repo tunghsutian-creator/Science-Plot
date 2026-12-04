@@ -166,8 +166,9 @@ def test_failed_exact_science_or_publication_audit_never_renders(tmp_path, monke
     monkeypatch.setattr(managed, "fresh_document", lambda _: nullcontext(object()))
 
     @contextmanager
-    def reopen(path):
+    def reopen(path, *, exact_scalar_grid):
         assert path == document
+        assert exact_scalar_grid is True
         observed["opens"] += 1
         yield object()
 

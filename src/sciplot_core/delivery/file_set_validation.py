@@ -2,13 +2,48 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
-from typing import Any
+from stat import S_ISREG
+from typing import Any, TypedDict
 from sciplot_core.foundation.canonical_paths import directory_identity
-from sciplot_core.studio_core.source_update_files import file_inventory
-from sciplot_core.foundation.file_hashing import existing_file_sha256
+from sciplot_core.studio_core.source_update_files import file_inventory, reject_symlink_path
+from sciplot_core.foundation.file_hashing import existing_file_sha256, file_sha256
 from sciplot_core.project_store.runtime import projected_runtime_artifact
+
+
+class FigureInstall(TypedDict):
+    """Persisted witness for one selected revision and the directory that was staged."""
+    directory_identity: list[int]
+    revision_token: dict[str, Any]
+    result: dict[str, Any]
+
+
+def figure_install_receipt(stage: Path, token: dict[str, Any], result: dict[str, Any]) -> FigureInstall:
+    return {"directory_identity": directory_identity(stage, error="The selected output is no longer a real directory."),
+            "revision_token": token, "result": result}
+
+
+def figure_export_hashes(exports: Iterable[Mapping[str, str]]) -> dict[str, str]:
+    return {Path(item["path"]).name: item["sha256"] for item in exports}
+
+
+def installed_figure_matches(out: Path, token: dict[str, Any], result: dict[str, Any], receipt: FigureInstall) -> bool:
+    from sciplot_core.delivery.filesystem_metadata import is_delivery_finder_metadata
+
+    if receipt["revision_token"] != token or receipt["result"] != result:
+        return False
+    try:
+        reject_symlink_path(out)
+        if directory_identity(out) != receipt["directory_identity"]:
+            return False
+        expected = figure_export_hashes(result["exports"])
+        actual = {path.name: path for path in out.iterdir() if not is_delivery_finder_metadata(path)}
+        return (actual.keys() == expected.keys()
+                and all(S_ISREG(path.lstat().st_mode) and file_sha256(path) == expected[name]
+                        for name, path in actual.items()))
+    except (OSError, ValueError):
+        return False
 
 
 def _recorded_file_set(

@@ -54,7 +54,7 @@ class RecoverySelection:
                 "impact": self.impact, "issue": self.issue, "superseded_issue": self.superseded_issue}
 
 
-def _blocked(code, text, **facts):
+def _blocked(code: str, text: str, **facts: str) -> EngineError:
     return EngineError("project_file_recovery_" + code,text,**facts)
 
 

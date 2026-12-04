@@ -43,7 +43,7 @@ class ReconcileSelection:
         return {"decisions": [decision.report for decision in self.decisions], "impact": self.impact}
 
 
-def _blocked(code, text, **facts):
+def _blocked(code: str, text: str, **facts: str) -> EngineError:
     return EngineError("transfer_reconcile_" + code, text, **facts)
 
 

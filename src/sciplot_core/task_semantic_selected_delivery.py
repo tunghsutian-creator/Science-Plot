@@ -11,7 +11,7 @@ from sciplot_core.task_semantic_owner import handoff_managed
 from sciplot_core.task_storage import save_task
 
 if TYPE_CHECKING:
-    from sciplot_core.project_lifecycle.figure_handoff import FigureInstall
+    from sciplot_core.delivery.file_set_validation import FigureInstall
 
 IDENTITY_FIELDS = ("plot_id", "revision", "scientific_hash", "presentation_hash")
 

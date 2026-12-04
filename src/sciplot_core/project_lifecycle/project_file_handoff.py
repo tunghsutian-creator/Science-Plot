@@ -28,6 +28,7 @@ from .project_file_summary import project_file_figure
 
 if TYPE_CHECKING:
     from sciplot_core.panel_assembly.archive_selection import PanelWitness
+    from sciplot_core.plot_engine.managed_delivery_data import PlotData
     from .managed_application import ManagedPlotApplication
 
 
@@ -146,12 +147,15 @@ def _project_file_handoff(service: "ManagedPlotApplication", path: Path, request
                           "Use the exact project ID and figure revision token for the PDF and Source Data delivery.",
                           action="project.open")
     request["formats"] = [fmt for fmt in formats if fmt not in {"source_data", "plotted_csv"}] or ["plotted_csv"]
-    if archived and (expected_project_id is None or expected_revision is None):
-        raise EngineError("figure_handoff_saved_receipt_required",
-                          "Use the exact project ID and revision token from the saved revision or edit receipt.", action="project.open")
-    if archived and not set(request["formats"]) <= {"pdf", "tiff_300"}:
-        raise EngineError("figure_handoff_saved_format_unsupported",
-                          "Saved-revision export supports PDF and 300 dpi TIFF, with optional traced Source Data for PDF.")
+    saved_pin = None
+    if archived:
+        if expected_project_id is None or expected_revision is None:
+            raise EngineError("figure_handoff_saved_receipt_required",
+                              "Use the exact project ID and revision token from the saved revision or edit receipt.", action="project.open")
+        saved_pin = expected_project_id, expected_revision
+        if not set(request["formats"]) <= {"pdf", "tiff_300"}:
+            raise EngineError("figure_handoff_saved_format_unsupported",
+                              "Saved-revision export supports PDF and 300 dpi TIFF, with optional traced Source Data for PDF.")
     if type(request["revision"]) is not int:
         raise EngineError("figure_handoff_invalid_request", "Use the integer revision from project.open.")
     target = (project_file_figure(path, request["plot_id"], exact_plot_id=True) if selection is None
@@ -165,18 +169,19 @@ def _project_file_handoff(service: "ManagedPlotApplication", path: Path, request
         document = observed
         current_revision = observed["revision"]
         historical = None
-        if archived:
-            if (request["plot_id"], request["revision"]) != (expected_revision.plot_id, expected_revision.revision):
+        if saved_pin is not None:
+            saved_project_id, saved_revision = saved_pin
+            if (request["plot_id"], request["revision"]) != (saved_revision.plot_id, saved_revision.revision):
                 raise EngineError("figure_handoff_revision_conflict", "The request does not match the saved revision token.",
                                   action="project.open", **locator)
             try:
                 if selected_witness is None:
-                    head = observe_project_file_revision(session, owner, observed, expected_project_id=expected_project_id,
-                                                         expected_revision=expected_revision)
+                    head = observe_project_file_revision(session, owner, observed, expected_project_id=saved_project_id,
+                                                         expected_revision=saved_revision)
                 else:
                     if (selected_witness.owner.attachment.store is not session.store
                             or selected_witness.owner.attachment.root != root
-                            or RevisionToken.of(selected_witness.envelope["document"]) != expected_revision):
+                            or RevisionToken.of(selected_witness.envelope["document"]) != saved_revision):
                         raise EngineError("project_file_revision_conflict", "The held witness must identify this exact selected revision.")
                     head = selected_witness.envelope
             except EngineError as exc:
@@ -231,7 +236,7 @@ def _project_file_handoff(service: "ManagedPlotApplication", path: Path, request
                     return write_figure_source_data(csv, pdf_sha256, session=session, owner=owner,
                         document=document, envelope=historical.head if historical is not None else None)
 
-        def read_plotted_data():
+        def read_plotted_data() -> "PlotData | None":
             if request["formats"] != ["plotted_csv"]:
                 return None  # The same audited physical publication already seals the plotted IR.
             from sciplot_core.plot_engine.managed_delivery_data import capture_archived_plot_data

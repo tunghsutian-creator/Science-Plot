@@ -1,7 +1,7 @@
 """The minimal backend contract; no protocol or persistence dependencies."""
 
 from pathlib import Path
-from typing import Any, Protocol, runtime_checkable
+from typing import Any, Protocol, TypeGuard, runtime_checkable
 from sciplot_core.plot_document.requests import RequestInput
 
 
@@ -40,6 +40,16 @@ class PlotBackend(Protocol):
 
     def render(self, binding: dict[str, Any], output: Path) -> dict[str, Any]: ...
 
+
+
+class RetainedDisplayBackend(Protocol):
+    def render_retained_display(self, ir: dict[str, Any], output: Path, *, tiff: bool,
+                                retained: tuple[Path, str] | None = None) -> dict[str, Any]: ...
+
+
+def supports_retained_display(backend: PlotBackend) -> TypeGuard[RetainedDisplayBackend]:
+    # Routed backends may expose optional operations through dynamic attribute lookup.
+    return getattr(backend, "render_retained_display", None) is not None
 
 
 @runtime_checkable
