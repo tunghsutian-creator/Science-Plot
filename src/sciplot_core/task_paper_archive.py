@@ -37,13 +37,13 @@ def require_archive_paper_locations(root: Path, request: dict[str, Any]) -> None
         require_data_destination(path)
 
 
-def _selection(session: ProjectFileSession, request: dict[str, Any], root: Path) -> list[_SelectedFigure]:
+def _selection(session: ProjectFileSession, request: dict[str, Any], root: Path, *, logical: bool) -> list[_SelectedFigure]:
     if session.project_id != request["expected_project_id"]:
         raise TaskControlError("paper_selection_changed", "This path no longer identifies the selected .sciplot project.")
-    entries = saved_project_file_entries(session)
+    entries = saved_project_file_entries(session, logical=logical)
     selected = []
     for order, item in enumerate(request["items"], 1):
-        owner, document = saved_project_file_figure(session, item["plot_id"], exact_plot_id=True, entries=entries)
+        owner, document = saved_project_file_figure(session, item["plot_id"], exact_plot_id=True, entries=entries, logical=logical)
         from sciplot_core.panel_assembly.archive_selection import require_current_measurements
 
         require_current_measurements(session, owner, document)
@@ -67,7 +67,7 @@ def _current(request: dict[str, Any], root: Path, archive: Path | None = None) -
         if request.get("mode") == "review":
             portfolio_selection(session, request, root)
         else:
-            _selection(session, request, root)
+            _selection(session, request, root, logical=True)
 
 
 def _directory_identity(path: Path) -> list[int]:
@@ -371,7 +371,7 @@ def execute_archive_paper(root: Path, state: dict[str, Any], *, checkpoint: Call
             status["recorded_status"] = "complete"
         return status
     with project_file_read_session(archive) as session:
-        selected = _selection(session, request, root)
+        selected = _selection(session, request, root, logical=False)
         state["status"] = "pending"
         state.pop("blocker", None)
         checkpoint()
