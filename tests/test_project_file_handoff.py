@@ -28,6 +28,7 @@ from sciplot_core.veusz_runtime import veusz_worker_environment
 def test_relocated_project_file_selected_handoff_through_cli_and_daily_mcp(tmp_path, monkeypatch, isolated_qt_runtime):
     import anyio
     from mcp import Client
+    from mcp.client.stdio import stdio_client
     from PIL import Image
     from socket_fixture_helpers import socket_directory
     from test_figure_document import request_for_figure
@@ -171,7 +172,7 @@ def test_relocated_project_file_selected_handoff_through_cli_and_daily_mcp(tmp_p
         parameters.env = {**(parameters.env or {}), **env, "SCIPLOT_ENGINE_SOCKET": str(socket)}
 
         async def mcp_export():
-            async with Client(parameters, read_timeout_seconds=90) as mcp:
+            async with Client(stdio_client(parameters, errlog=sys.__stderr__), read_timeout_seconds=90) as mcp:
                 async def selected(output, formats):
                     fields = {"output_dir": str(output), "plot_id": plot_id, "revision": revision,
                               "expected_revision": selected_revision, "formats": formats}
@@ -431,6 +432,7 @@ def test_saved_receipt_delivers_previous_revision_without_replaying_edit(tmp_pat
     if find_spec("mcp") is not None:
         import anyio
         from socket_fixture_helpers import socket_directory
+        from mcp.client.stdio import stdio_client
         from test_mcp_stdio import Client, _call, _parameters
 
         with socket_directory(prefix="sp-saved-receipt-", dir="/tmp") as directory:
@@ -440,7 +442,7 @@ def test_saved_receipt_delivers_previous_revision_without_replaying_edit(tmp_pat
 
             async def via_mcp():
                 destination = tmp_path / "mcp-delivered"
-                async with Client(params, read_timeout_seconds=60) as client:
+                async with Client(stdio_client(params, errlog=sys.__stderr__), read_timeout_seconds=60) as client:
                     result = await _call(client, "sciplot_plot_export", {"plot": str(archive), "handoff": {
                         "saved_revision": True, "expected_project_id": project_id, "expected_revision": receipt["revision_token"],
                         "plot_id": plot_id, "revision": 1, "formats": ["pdf"], "output_dir": str(destination)}})
