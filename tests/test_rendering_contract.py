@@ -136,7 +136,7 @@ def test_pdf_baseline_follows_only_the_closed_current_native_owner(tmp_path: Pat
     if change == "wrong_target":
         adapter.write_text(adapter.read_text().replace('kwargs["pdfdpi"] = 72', 'unused["pdfdpi"] = 72'))
     elif change == "multiple_assignments":
-        adapter.write_text(adapter.read_text().replace('kwargs["pdfdpi"] = 72', 'kwargs["pdfdpi"] = 72\n                        kwargs["pdfdpi"] = 72'))
+        adapter.write_text(adapter.read_text().replace('kwargs["pdfdpi"] = 72', 'kwargs["pdfdpi"] = 72\n        kwargs["pdfdpi"] = 72'))
     else:
         original = facade.read_text()
         if change == "missing_delegate":
@@ -159,8 +159,13 @@ def test_pdf_baseline_rejects_changed_observed_export_edge(tmp_path: Path) -> No
     copy_contract_sources(tmp_path)
     adapter = tmp_path / "src/sciplot_core/studio_core/native_export_adapter.py"
     original = adapter.read_text()
-    delegate = "return _export_studio_document(document_path, formats=formats, output_dir=output_dir, audit_spec_path=audit_spec_path)"
+    delegate = ("return _export_studio_document(document_path, formats=formats, output_dir=output_dir,\n"
+                "                                       audit_spec_path=audit_spec_path, exact_scalar_grid=exact_scalar_grid)")
     changes = {
+        "wrong_painter": original.replace("paint_native_format(interface, fmt, temporary_path)", "paint_other(interface, fmt, temporary_path)"),
+        "wrong_format": original.replace('if fmt == "pdf":', 'if fmt == "png":'),
+        "unused_export_arguments": original.replace("interface.Export(str(destination), **kwargs)", "interface.Export(str(destination))"),
+        "wrong_grid_forward": original.replace("exact_scalar_grid=exact_scalar_grid)", "exact_scalar_grid=False)"),
         "wrong_callee": original.replace(delegate, delegate.replace("_export_studio_document", "_other_export")),
         "duplicate_call": original.replace(delegate, delegate.removeprefix("return ") + "\n        " + delegate),
         "dynamic_callee": original.replace(delegate, delegate.replace("_export_studio_document", 'globals()["_export_studio_document"]')),
