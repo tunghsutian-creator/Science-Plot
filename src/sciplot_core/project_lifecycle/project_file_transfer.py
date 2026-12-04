@@ -26,22 +26,16 @@ from .project_file import ProjectFileSaveUnconfirmed
 from .project_file_fork_members import _read_original, prepare_donor_fork_members
 from .project_file_save_as_publication import _selected_page_member
 from .project_file_summary import project_file_read_session, observe_project_file_revision, saved_project_file_figure
-from .project_file_transfer_contract import archive_path, parse_request, request_digest
+from .project_file_transfer_contract import archive_path, parse_request, request_digest, transfer_command_key
 from .project_file_transfer_selection import select_donors
 
 _FAMILY = "archive-transfer-reviews"
 _KIND = "sciplot_private_archive_transfer"
 _POINTER = "transfer.json"
-RECOVERY_PREFIX = "archive-selected-recovery:"
 
 
 def _blocked(code, message):
     return EngineError("project_file_transfer_" + code, message)
-
-
-def _key(request):
-    prefix = RECOVERY_PREFIX if request["version"] == 3 else "archive-selected-transfer:"
-    return prefix + request["transfer_key"]
 
 
 def _check_receiver(session, request, *, before_save=False):
@@ -297,7 +291,7 @@ def _receipt(session, request, review_id):
     from .legacy_transfer_coordinates import verify_received_coordinates
 
     with session.store._validation_window():
-        saved = session.store.observe_command(_key(request))
+        saved = session.store.observe_command(transfer_command_key(request["transfer_key"], version=request["version"]))
         if saved is None:
             return None
         if (saved["metadata"]["request"].get("adapter") != FILE_TRANSFER_ADAPTER
@@ -329,7 +323,7 @@ def _receipt(session, request, review_id):
 
 
 def _publish_prepared_store(session,request,mutation,reads,memberships):
-    command = ProjectCommand.create("semantic_record", _key(request), project_id=session.project_id,
+    command = ProjectCommand.create("semantic_record", transfer_command_key(request["transfer_key"], version=request["version"]), project_id=session.project_id,
         expected_generation=session.opened_generation, read_set=reads, write_set=sorted(mutation.writes),
         read_memberships=memberships,
         request={"adapter": FILE_TRANSFER_ADAPTER, "prepared_digest": mutation.prepared_digest,

@@ -60,15 +60,15 @@ def _blocked(code, text, **facts):
 def _issue_receipt(session, requested):
     if requested is None:
         return None, (), ()
-    from sciplot_core.task_paper_archive import ARCHIVE_PAPER, _require_review_id
-    from sciplot_core.task_papers import _load, _path
+    from sciplot_core.task_paper_contract import ARCHIVE_PAPER, require_paper_review_id
+    from sciplot_core.task_storage import load_paper_checkpoint, paper_checkpoint_path
 
     try:
-        root = _path(Path(requested["paper_dir"]))
+        root = paper_checkpoint_path(Path(requested["paper_dir"]))
         if not Path(requested["paper_dir"]).is_absolute() or root == session.path or session.path.is_relative_to(root):
             raise ValueError("Issue checkpoint overlaps the recovery project.")
-        issue = _load(root)
-        _require_review_id(issue,requested["review_id"])
+        issue = load_paper_checkpoint(root)
+        require_paper_review_id(issue,requested["review_id"])
         record = issue["publication"]["result"]
         if issue["kind"] != ARCHIVE_PAPER or issue["status"] != "complete":
             raise ValueError("This approval is not a completed issue.")

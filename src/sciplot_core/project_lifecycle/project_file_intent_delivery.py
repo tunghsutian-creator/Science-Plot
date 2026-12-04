@@ -13,7 +13,9 @@ from sciplot_core.plot_ir.figure_document import figure_spec
 from .attached_repository import AttachedProjectRepository
 from .contracts import RevisionToken
 from .errors import EngineError
-from .figure_handoff import FigureInstall, _directory_identity, _handoff_location, _installed_matches
+from sciplot_core.foundation.canonical_paths import directory_identity
+
+from .figure_handoff import FigureInstall, _handoff_location, _installed_matches
 from .project_file import ProjectFileSession
 from .project_file_handoff import prepare_project_file_handoff
 
@@ -59,7 +61,7 @@ def stage_intent_delivery(service: "ManagedPlotApplication", session: ProjectFil
             "expected_project_id": session.project_id, "expected_revision": token.to_payload(),
         }, stage, pending_edit=True)
         require_inventory(stage, {Path(record["path"]).name: record["sha256"] for record in result["exports"]})
-        return StagedIntentDelivery(stage, {"directory_identity": _directory_identity(stage),
+        return StagedIntentDelivery(stage, {"directory_identity": directory_identity(stage, error="The selected output is no longer a real directory."),
                                            "revision_token": token.to_payload(), "result": result})
     except (OSError, ValueError, RuntimeError) as exc:
         reason = getattr(exc, "reason_code", "figure_handoff_publication_unready")
@@ -120,7 +122,7 @@ def publish_intent_delivery(session: ProjectFileSession, staged: StagedIntentDel
             failed = "figure_handoff_archive_changed"
         else:
             require_inventory(staged.stage, {Path(record["path"]).name: record["sha256"] for record in result["exports"]})
-            if _directory_identity(staged.stage) != staged.expected["directory_identity"]:
+            if directory_identity(staged.stage, error="The selected output is no longer a real directory.") != staged.expected["directory_identity"]:
                 failed = "figure_handoff_publication_changed"
             else:
                 install_new_delivery(staged.stage, out)

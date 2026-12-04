@@ -4,16 +4,13 @@ from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from sciplot_core.foundation.canonical_paths import paths_overlap
 from sciplot_core.delivery import native_snapshot
 from sciplot_core.project_lifecycle.contracts import RevisionToken
 from sciplot_core.project_lifecycle.managed_application import managed_task_application
 from sciplot_core.project_lifecycle.project_file_handoff import prepare_project_file_handoff
 from sciplot_core.task_contract import TaskControlError
 from sciplot_core.task_paper_contract import archive_paper_artifact_name, paper_stem
-
-
-def paths_overlap(left: Path, right: Path) -> bool:
-    return left.is_relative_to(right) or right.is_relative_to(left)
 
 
 def stage_figure(service, selection, item, out, project_id, stage, *, historical=None):

@@ -11,6 +11,7 @@ from sciplot_core.project_store.save_as_sources import FILE_TRANSFER_ADAPTER
 
 from .contracts import RevisionToken
 from .errors import EngineError
+from .project_file_transfer_contract import transfer_command_key
 from .project_file import ProjectFileSession
 from .project_file_fork_members import source_custody_identity
 from .project_file_reconcile_members import data_science
@@ -47,12 +48,8 @@ def _blocked(code, text, **facts):
     return EngineError("transfer_reconcile_" + code, text, **facts)
 
 
-def _key(transfer):
-    return "archive-selected-transfer:" + transfer
-
-
 def _committed_result(session, key):
-    receipt = session.store.observe_command(_key(key))
+    receipt = session.store.observe_command(transfer_command_key(key))
     if (receipt is None or receipt["phase"] != "complete"
             or receipt["metadata"]["request"].get("adapter") != FILE_TRANSFER_ADAPTER):
         raise _blocked("base_missing", "Select a completed transfer receipt from this recipient.", base_transfer_key=key)

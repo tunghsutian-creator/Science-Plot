@@ -12,6 +12,7 @@ from sciplot_core.studio_core.source_update_commit import file_inventory
 from sciplot_core.task_contract import TaskControlError
 from sciplot_core.task_paper_contract import normalize_paper_request
 from sciplot_core.task_paper_sources import capture_selection
+from sciplot_core import task_storage
 from sciplot_core import task_papers as paper
 
 
@@ -46,7 +47,7 @@ def case(tmp_path, monkeypatch):
         (attempt / "artifact").write_bytes(b"frozen native output")
         item.update(status="sealed", attempt=str(attempt), files=file_inventory(attempt),
                     scientific_sha256="a" * 64, prepared_source_sha256="b" * 64, portable_native={})
-        paper._save(root, state)
+        task_storage.save_paper_checkpoint(root, state)
 
     def publish(state, *, checkpoint):
         out = Path(state["request"]["out"])
@@ -148,7 +149,7 @@ def test_retry_never_reuses_changed_source_or_native_or_stage(case, monkeypatch,
 
     monkeypatch.setattr(paper, "_seal", fail_second)
     paper.start_paper(request, paper_dir=tmp / "task")
-    state = paper._load(tmp / "task")
+    state = task_storage.load_paper_checkpoint(tmp / "task")
     paths = {"raw": tmp / "raw0.csv", "native": projects[0] / "studio/document.vsz",
              "spec": projects[0] / "studio/spec.json", "stage": Path(state["items"][0]["attempt"]) / "artifact",
              "unknown_stage_file": Path(state["items"][0]["attempt"]) / "foreign.txt"}

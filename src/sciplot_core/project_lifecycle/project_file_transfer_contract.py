@@ -11,6 +11,14 @@ from .contracts import RevisionToken
 from .errors import EngineError
 
 
+RECOVERY_COMMAND_PREFIX = "archive-selected-recovery:"
+
+
+def transfer_command_key(key: str, *, version: int = 1) -> str:
+    """Version 3 compensations have a distinct namespace; other versions share transfer history."""
+    return (RECOVERY_COMMAND_PREFIX if version == 3 else "archive-selected-transfer:") + key
+
+
 def _fields(value, keys):
     if not isinstance(value, dict) or set(value) != set(keys.split()):
         raise ValueError("Unexpected or missing transfer fields.")

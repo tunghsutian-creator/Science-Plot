@@ -4,7 +4,7 @@ from collections.abc import Callable
 from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
-from stat import S_ISDIR, S_ISREG
+from stat import S_ISREG
 from tempfile import TemporaryDirectory
 from typing import Any, TypedDict
 
@@ -29,7 +29,7 @@ from sciplot_core.studio_core.source_update_files import reject_symlink_path
 from .context import active, exists, has_head, load_head, project_query
 from .contracts import RevisionToken
 from .errors import EngineError
-from sciplot_core.foundation.canonical_paths import canonical_path
+from sciplot_core.foundation.canonical_paths import canonical_path, directory_identity
 
 
 class FigureInstall(TypedDict):
@@ -99,19 +99,12 @@ class _SelectedPublication:
     physical_markers: dict[str, Any] | None = None
 
 
-def _directory_identity(path: Path) -> list[int]:
-    status = path.lstat()
-    if not S_ISDIR(status.st_mode):
-        raise ValueError("The selected output is no longer a real directory.")
-    return [status.st_dev, status.st_ino]
-
-
 def _installed_matches(out: Path, token: RevisionToken, result: dict[str, Any], receipt: FigureInstall) -> bool:
     if receipt["revision_token"] != token.to_payload() or receipt["result"] != result:
         return False
     try:
         reject_symlink_path(out)
-        if _directory_identity(out) != receipt["directory_identity"]:
+        if directory_identity(out, error="The selected output is no longer a real directory.") != receipt["directory_identity"]:
             return False
         expected = {Path(item["path"]).name: item["sha256"] for item in result["exports"]}
         actual = {path.name: path for path in out.iterdir() if not is_delivery_finder_metadata(path)}
@@ -407,7 +400,7 @@ def handoff_figure(root: Path, request: dict[str, Any], backend: PlotBackend, *,
                                           "sha256": file_sha256(companion)})
                 result.update(data_rows=rows, pdf_sha256=pdf["sha256"])
             if before_install is not None:
-                before_install({"directory_identity": _directory_identity(stage),
+                before_install({"directory_identity": directory_identity(stage, error="The selected output is no longer a real directory."),
                                 "revision_token": token.to_payload(), "result": result})
             if not data_only and selected() != evidence:
                 raise EngineError("figure_handoff_publication_changed", "The selected publication changed during handoff.")

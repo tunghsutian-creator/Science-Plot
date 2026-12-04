@@ -6,9 +6,10 @@ from pathlib import Path
 from typing import Any
 
 from sciplot_core.delivery import native_snapshot
-from sciplot_core.foundation.canonical_paths import canonical_path
+from sciplot_core.foundation.canonical_paths import canonical_path, directory_identity, paths_overlap
 from sciplot_core.task_contract import TaskControlError
-from sciplot_core.task_paper_contract import PAPER_PAGE_TRIO, archive_paper_artifact_name
+from sciplot_core.delivery.file_set_validation import installed_paper_matches
+from sciplot_core.task_paper_contract import ARCHIVE_PAPER, require_paper_review_id, PAPER_PAGE_TRIO, archive_paper_artifact_name
 
 
 @dataclass(frozen=True)
@@ -88,20 +89,18 @@ def _issued_files(item: dict[str, Any]) -> dict[str, dict[str, Any]]:
 
 
 def _read_prior_issue(ref, project_id, scopes, *, strong):
-    from sciplot_core.task_paper_archive import ARCHIVE_PAPER, _directory_identity, _installed, _require_review_id
-    from sciplot_core.task_paper_archive_evidence import paths_overlap
-    from sciplot_core.task_papers import _load
+    from sciplot_core.task_storage import load_paper_checkpoint
 
     try:
         checkpoint = Path(ref["paper_dir"])
         if canonical_path(checkpoint) != checkpoint or any(paths_overlap(checkpoint, path) for path in scopes):
             raise _invalid("Use a separate, physical checkpoint directory for the previous issue.", code="scope")
-        prior = _load(checkpoint, issued=True)
+        prior = load_paper_checkpoint(checkpoint, issued=True)
         if prior.get("kind") != ARCHIVE_PAPER or prior.get("status") != "complete":
             raise _invalid("The selected prior issue was not confirmed complete.")
         review_id = ref.get("review_id", prior.get("review_id"))
         try:
-            _require_review_id(prior, review_id)
+            require_paper_review_id(prior, review_id)
         except TaskControlError as exc:
             raise _invalid("The selected prior issue does not match its exact approved receipt.") from exc
         publication = prior["publication"]
@@ -113,9 +112,9 @@ def _read_prior_issue(ref, project_id, scopes, *, strong):
         if any(paths_overlap(delivery, path) for path in (*scopes, checkpoint)):
             raise _invalid("Use separate locations for the already-issued files and this new handoff.", code="scope")
         if strong:
-            if canonical_path(delivery) != delivery or _directory_identity(delivery) != publication["directory_identity"]:
+            if canonical_path(delivery) != delivery or directory_identity(delivery) != publication["directory_identity"]:
                 raise _invalid("Choose the exact previously issued directory, even if its name has changed.", code="artifacts")
-        elif canonical_path(recorded) != recorded or not _installed(delivery, publication, flat=True):
+        elif canonical_path(recorded) != recorded or not installed_paper_matches(delivery, publication, flat=True):
             raise _invalid("The previously issued file inventory is missing or altered. Restore the exact files or redraw.", code="artifacts")
     except TaskControlError:
         raise
@@ -174,11 +173,10 @@ def select_prior_items(request: dict[str, Any], selected: list[tuple], root: Pat
 
 def copy_prior_item(prior: PriorItem, item: dict[str, Any], stage: Path, out: Path) -> dict[str, Any]:
     """Own independent staged bytes after adoption, not links to the prior folder."""
-    from sciplot_core.task_paper_archive import _directory_identity
 
     exports = []
     try:
-        if _directory_identity(prior.issue_out) != prior.directory_identity:
+        if directory_identity(prior.issue_out) != prior.directory_identity:
             raise ValueError("The prior delivery directory changed before the selected copy.")
         for fmt in item["formats"]:
             previous = prior.files[fmt]
@@ -188,7 +186,7 @@ def copy_prior_item(prior: PriorItem, item: dict[str, Any], stage: Path, out: Pa
             exports.append({"format":fmt,"path":str(out/name),"relative_path":name,"sha256":previous["sha256"]})
             if fmt=="source_data":
                 _require_pdf_bound_rows(target,item["expected_page"],prior.publication,panel_id=item.get("panel_id"))
-        if _directory_identity(prior.issue_out) != prior.directory_identity:
+        if directory_identity(prior.issue_out) != prior.directory_identity:
             raise ValueError("The prior delivery directory changed during the selected copy.")
     except (OSError,ValueError) as exc:
         raise _invalid("The selected issued artifacts changed or lost their PDF-bound evidence during the exact copy.",code="artifacts") from exc

@@ -13,10 +13,13 @@ from sciplot_core.plot_document.schema import IDENTIFIER, project_file_revision_
 from sciplot_core.project_lifecycle.contracts import RevisionToken
 from sciplot_core.project_lifecycle.paths import is_standalone_project
 from sciplot_core.foundation.canonical_paths import canonical_path
+from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.delivery.paper_stem import group_paper_stem
 from sciplot_core.task_contract import TaskControlError
 
 
+ARCHIVE_PAPER = "sciplot_task_paper_archive_selection"
+MANAGED_PAPER_SELECTION = "sciplot_task_paper_managed_selection"
 PAPER_PAGE_TRIO = ("pdf", "tiff_300", "source_data")
 ARCHIVE_PAPER_FORMATS = ("pdf", "tiff_300", "plotted_csv", "source_data", "editable_vsz")
 
@@ -230,3 +233,9 @@ def archive_paper_artifact_name(stem: str, format: str, original_name: str = "")
     if format == "plotted_csv" and original_name:
         return f"{stem}_data_{original_name}"
     return stem + {"pdf": ".pdf", "tiff_300": "_300dpi.tiff", "source_data": "_Source Data.csv", "editable_vsz": ".vsz"}[format]
+
+
+def require_paper_review_id(state: dict[str, Any], review_id: str) -> None:
+    if (state["request"].get("mode") != "review" or state.get("review_id") != review_id
+            or canonical_json_sha256([state["request"], state.get("publication")]) != review_id):
+        raise TaskControlError("paper_review_changed", "Use this paper checkpoint's exact review ID.")

@@ -9,7 +9,7 @@ import pytest
 
 from sciplot_core.panel_assembly import native
 from sciplot_core.task_paper_prior_issue import _require_pdf_bound_rows
-from sciplot_core.task_papers import _load, _save
+from sciplot_core.task_storage import load_paper_checkpoint, save_paper_checkpoint
 from test_paper_portfolio_atomicity import tiny_paper
 
 
@@ -64,9 +64,9 @@ def test_issue_carries_only_complete_exact_pages_and_owns_sealed_restart_bytes(t
 
     prior_json = original_state/"paper.json"
     seal_bytes = prior_json.read_bytes()
-    altered = _load(original_state)
+    altered = load_paper_checkpoint(original_state)
     altered["publication"]["result"]["items"][1]["panels"][0]["revision_token"]["revision"] += 1
-    _save(original_state,altered)  # A valid state hash is not the previous approved review ID.
+    save_paper_checkpoint(original_state,altered)  # A valid state hash is not the previous approved review ID.
     assert start(request,state,code=1)["reason_code"]=="paper_prior_issue_invalid"
     prior_json.write_bytes(seal_bytes)
     specimen = Path(original["result"]["items"][1]["exports"][0]["path"])

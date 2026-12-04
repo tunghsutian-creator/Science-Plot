@@ -3,13 +3,12 @@ from collections.abc import Callable
 from contextlib import closing, suppress
 from pathlib import Path
 import shutil
-from stat import S_ISDIR
 from tempfile import TemporaryDirectory, mkdtemp
 from typing import Any
 
 from sciplot_core.delivery import native_snapshot
 from sciplot_core.foundation.research_destination import require_data_destination
-from sciplot_core.foundation.canonical_paths import canonical_path
+from sciplot_core.foundation.canonical_paths import canonical_path, directory_identity, paths_overlap
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.project_lifecycle.attached_repository import AttachedProjectRepository
 from sciplot_core.project_lifecycle.contracts import RevisionToken
@@ -19,13 +18,13 @@ from sciplot_core.project_lifecycle.project_file_summary import (
     project_file_read_session, saved_project_file_entries, saved_project_file_figure,
 )
 from sciplot_core.task_contract import TaskControlError
-from sciplot_core.task_paper_contract import paper_stem
+from sciplot_core.delivery.file_set_validation import installed_paper_matches
+from sciplot_core.task_paper_contract import ARCHIVE_PAPER, paper_stem, require_paper_review_id
 from sciplot_core.task_paper_archive_evidence import (
-    paths_overlap, plot_inputs, portfolio_selection, stage_fresh_portfolio, stage_portfolio,
+    plot_inputs, portfolio_selection, stage_fresh_portfolio, stage_portfolio,
     stage_figure as _stage_figure,
 )
 
-ARCHIVE_PAPER = "sciplot_task_paper_archive_selection"
 _SelectedFigure = tuple[tuple[ProjectFileSession, AttachedProjectRepository, dict[str, Any]], dict[str, Any]]
 
 
@@ -70,29 +69,12 @@ def _current(request: dict[str, Any], root: Path, archive: Path | None = None) -
             _selection(session, request, root, logical=True)
 
 
-def _directory_identity(path: Path) -> list[int]:
-    info = path.lstat()
-    if not S_ISDIR(info.st_mode):
-        raise ValueError("The selected output is not its original directory.")
-    return [info.st_dev, info.st_ino]
-
-
-def _installed(out: Path, witness: dict[str, Any] | None, *, flat=False) -> bool:
-    try:
-        return bool(witness and _directory_identity(out) == witness["directory_identity"]
-                    and (not flat or {entry.name for entry in out.iterdir()} == set(witness["files"]))
-                    and native_snapshot.installed_snapshot_matches(out, witness["files"],
-                                                                    pending_candidate=Path(witness["path"])))
-    except (OSError, ValueError):
-        return False
-
-
 def inspect_archive_paper(root: Path, state: dict[str, Any], *, current: bool | None = None) -> dict[str, Any]:
     request, witness = state["request"], state.get("publication")
     if request.get("mode") == "review":
         return inspect_portfolio(root, state, current=current)
     out = Path(request["out"])
-    delivery = _installed(out, witness)
+    delivery = installed_paper_matches(out, witness)
     error = state.get("blocker")
     if current is None:
         try:
@@ -116,7 +98,6 @@ def inspect_archive_paper(root: Path, state: dict[str, Any], *, current: bool | 
             "model_calls_by_sciplot": 0, "journal_acceptance_evaluated": False}
 
 
-
 def _stage_figures(stage: Path, selected: list[_SelectedFigure], out: Path,
                    project_id: str) -> list[dict[str, Any]]:
     with closing(managed_task_application()) as service:
@@ -132,7 +113,7 @@ def _publication(candidate, out, archive, project_id, items, *, observed=None):
         native_snapshot.require_inventory(candidate, files)
     elif files != observed:
         raise TaskControlError("paper_export_incomplete", "The prepared delivery differs from the selected artifact list.")
-    return {"path": str(candidate), "directory_identity": _directory_identity(candidate), "files": files,
+    return {"path": str(candidate), "directory_identity": directory_identity(candidate), "files": files,
             "result": {"path": str(out), "project_id": project_id, "project_file": str(archive), "items": items,
                        "plotted_csv_scope": "Scientific layer inputs; not original raw source files."}}
 
@@ -143,7 +124,7 @@ def _sealed_candidate(state, *, verify=True):
     if (candidate.name != "delivery" or candidate.parent.parent != out.parent
             or not candidate.parent.name.startswith(".sciplot-paper-review-")
             or canonical_path(candidate) != candidate
-            or _directory_identity(candidate) != witness["directory_identity"]):
+            or directory_identity(candidate) != witness["directory_identity"]):
         raise TaskControlError("paper_review_changed", "The private reviewed directory changed; nothing was published.")
     if verify:
         try:
@@ -169,7 +150,7 @@ def _selection_error(exc):
 def inspect_portfolio(root, state, *, current=None, archive=None):
     request, witness = state["request"], state.get("publication")
     out = Path(request["out"])
-    delivered = _installed(out, witness, flat=True)
+    delivered = installed_paper_matches(out, witness, flat=True)
     status, error = state["status"], state.get("blocker")
     if current is None:
         try:
@@ -271,12 +252,6 @@ def _review_portfolio(root, state, checkpoint):
     return inspect_portfolio(root, state, current=True)
 
 
-def _require_review_id(state, review_id):
-    if (state["request"].get("mode") != "review" or state.get("review_id") != review_id
-            or canonical_json_sha256([state["request"], state.get("publication")]) != review_id):
-        raise TaskControlError("paper_review_changed", "Use this paper checkpoint's exact review ID.")
-
-
 def _discard_empty_review_workspace(candidate: Path) -> None:
     # Some native emitters keep an empty logs folder next to their sealed stage.
     # Cleanup cannot turn a completed atomic install into an apparent failure.
@@ -287,9 +262,9 @@ def _discard_empty_review_workspace(candidate: Path) -> None:
 
 
 def approve_portfolio(root, state, review_id, *, archive, checkpoint):
-    _require_review_id(state, review_id)
+    require_paper_review_id(state, review_id)
     out, witness = Path(state["request"]["out"]), state["publication"]
-    if _installed(out, witness, flat=True):
+    if installed_paper_matches(out, witness, flat=True):
         existing = inspect_portfolio(root, state, archive=archive)
         if state["status"] != "complete":
             _discard_empty_review_workspace(Path(witness["path"]))
@@ -324,7 +299,7 @@ def approve_portfolio(root, state, review_id, *, archive, checkpoint):
     except FileExistsError as exc:
         raise TaskControlError("paper_output_exists", "The requested destination became occupied; nothing was replaced.") from exc
     except OSError as exc:
-        if _installed(out, witness, flat=True):
+        if installed_paper_matches(out, witness, flat=True):
             raise TaskControlError("paper_delivery_unconfirmed", "Inspect the same review to recover the exact installed delivery.") from exc
         raise TaskControlError("paper_install_failed", "The approved export could not be installed. No destination was replaced.") from exc
     _discard_empty_review_workspace(candidate)
@@ -344,9 +319,9 @@ def cancel_portfolio(root, state, review_id, *, checkpoint):
         state["status"] = "cancelled"
         checkpoint()
         return inspect_portfolio(root, state)
-    _require_review_id(state, review_id)
+    require_paper_review_id(state, review_id)
     out = Path(state["request"]["out"])
-    if _installed(out, state["publication"], flat=True):
+    if installed_paper_matches(out, state["publication"], flat=True):
         return inspect_portfolio(root, state)
     if state["status"] == "needs_review":
         candidate = _sealed_candidate(state, verify=False)

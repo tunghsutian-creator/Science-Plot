@@ -61,13 +61,6 @@ def review_digest(record: dict[str, Any]) -> str:
     return canonical_json_sha256(record, allow_nan=False)
 
 
-def directory_identity(path: Path) -> list[int]:
-    info = path.lstat()
-    if not S_ISDIR(info.st_mode):
-        raise ValueError("Not the original review or delivery directory.")
-    return [info.st_dev, info.st_ino]
-
-
 def read_review_file(path: Path, *, expected: str | None = None, contents: bool = False) -> bytes | None:
     try:
         before = path.lstat()

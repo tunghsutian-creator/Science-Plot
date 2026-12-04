@@ -190,13 +190,3 @@ def publish_snapshot(
     validate()
     require_inventory(destination, files)
     return files
-
-
-def installed_snapshot_matches(
-    destination: Path, files: Mapping[str, str], *, pending_candidate: Path | None,
-    inventory: Callable[[Path], dict[str, str]] = file_inventory,
-) -> bool:
-    """A pending candidate can only recover an install that consumed its stage."""
-    if pending_candidate is not None and (pending_candidate.exists() or pending_candidate.is_symlink()):
-        return False
-    return bool(files) and inventory(destination) == files

@@ -9,10 +9,10 @@ from tempfile import TemporaryDirectory
 from typing import Any
 from uuid import uuid4
 
-from sciplot_core.delivery import native_snapshot
+from sciplot_core.delivery.file_set_validation import installed_snapshot_matches
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.foundation.json_io import atomic_write_json
-from sciplot_core.foundation.canonical_paths import canonical_path
+from sciplot_core.foundation.canonical_paths import canonical_path, directory_identity
 from sciplot_core.native_process import verified_runtime_identity, runtime_proof_scope
 from sciplot_core.project_commands import ProjectCommands
 from sciplot_core.project_lifecycle.project_file_summary import project_file_read_session
@@ -21,7 +21,7 @@ from . import archive
 from .archive_assets import ASSET_PREFIX, asset_issues
 from .archive_pages import encode_page, page_member
 from .archive_review_storage import (
-    directory_identity, expire_reviews, held_review, read_record, read_review_file, review_digest, review_root,
+    expire_reviews, held_review, read_record, read_review_file, review_digest, review_root,
 )
 from .archive_source_data import PAGE_ARTIFACTS, publish_reviewed_page, stage_page_source_data
 from .errors import AssemblyError
@@ -171,7 +171,7 @@ def _prior_delivery(stage: Path, record: dict[str, Any]) -> tuple[dict[str, Any]
         raise AssemblyError("assembly_review_changed", "The recorded delivery no longer matches this review.")
     output = Path(witness["out"])
     try:
-        current = (directory_identity(output) == witness["identity"] and native_snapshot.installed_snapshot_matches(
+        current = (directory_identity(output, error="Not the original review or delivery directory.") == witness["identity"] and installed_snapshot_matches(
             output, witness["files"], pending_candidate=Path(witness["candidate"])))
     except (OSError, ValueError):
         current = False
@@ -193,7 +193,7 @@ def _deliver(session: Any, stage: Path, record: dict[str, Any], saved: dict[str,
 
     def freeze(candidate: Path, destination: Path, members: dict[str, str], result: dict[str, Any]) -> None:
         atomic_write_json(stage / "publication.json", {"review_id": stage.name, "candidate": str(candidate), "out": str(destination),
-                          "identity": directory_identity(candidate), "files": members, "result": result})
+                          "identity": directory_identity(candidate, error="Not the original review or delivery directory."), "files": members, "result": result})
 
     def validate() -> None:
         _archive_unchanged(session)
