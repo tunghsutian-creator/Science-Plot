@@ -56,7 +56,7 @@ def _recorded_edit(entry: dict[str, Any], name: str, record: dict[str, Any]) -> 
     if record.get("export_deferred") is not True:
         changes = command.business_payload.get("changes")
         if (command.kind != "patch" or command.business_payload.get("intent_class") != "scientific"
-                or not changes or any(change.get("property") != "transform.parameters" for change in changes)):
+                or not isinstance(changes, list) or not changes or any(change.get("property") != "transform.parameters" for change in changes)):
             return None
     elif command.kind == "intent":
         request = command.original_payload
@@ -129,13 +129,14 @@ def _recorded_publication(owner: AttachedProjectRepository, entry: dict[str, Any
         return None
     prefix = f"semantic-derived/{entry['id']}/output/artifacts/{ir}"
     native = Path(binding["document"])
-    preview = proof.get("compiled_preview_sha256") or (edit.preview_sha256 if edit else None)
+    preview = proof.get("compiled_preview_sha256", edit.preview_sha256 if edit else None)
     if (not isinstance(preview, str) or re.fullmatch(r"[a-f0-9]{64}", preview) is None
             or native != Path(binding["output"]) / "artifacts" / ir / "document.vsz"):
         return None
     files = record["artifact_files"]
     seals = {"document.vsz": proof.get("document_sha256")}
-    if files.get(str(native)) != seals["document.vsz"] or not proof.get("ir_sha256") or files.get(binding["ir_path"]) != proof["ir_sha256"]:
+    if (files.get(str(native)) != seals["document.vsz"] or not proof.get("ir_sha256")
+            or files.get(binding["ir_path"]) != proof["ir_sha256"]):
         return None
     formats = {"pdf": "exports/document.pdf", "tiff_300": "exports/document_300dpi.tiff"}
     for row in exported["exports"]:

@@ -228,7 +228,24 @@ def _check_fork_after_transform_edit(folder):
         with project_file_figure(out, copied["figures"][0]["plot_id"]) as (_, owner, doc):
             assert doc["revision"] == 0 and doc["scientific_hash"] == revised["scientific_hash"]
             assert _coordinates(owner, doc)["y"] == [2., 10., 30.]
-        assert archive.read_bytes() == before
+        whole = folder / "whole.sciplot"
+        result = save_project_file_as(archive, whole, **_save_as_target(archive))
+        with project_file_figure(whole, result["figures"][0]["plot_id"]) as (_, owner, doc):
+            assert doc["scientific_hash"] == revised["scientific_hash"]
+            assert _coordinates(owner, doc)["y"] == [2., 10., 30.]
+        altered = folder / "changed old preview.sciplot"
+        altered.write_bytes(before)
+        with project_file_figure(altered, plot_id) as (session, owner, _):
+            old_ir = owner.load_revision(owner.attachment.root, 0)["binding"]["ir_hash"]
+            member, = [name for name in session.opened_member_hashes() if name.endswith(f"/artifacts/{old_ir}/preview.png")]
+            (session.store.root / ".sciplot_store" / member).write_bytes(b"changed preview")
+            session.save(expected_generation=session.opened_generation)
+        unchanged = altered.read_bytes()
+        refused = folder / "refused.sciplot"
+        with pytest.raises(EngineError) as rejected:
+            save_project_file_as(altered, refused, **_save_as_target(altered))
+        assert rejected.value.reason_code == "project_file_save_as_unsupported"
+        assert not refused.exists() and altered.read_bytes() == unchanged and archive.read_bytes() == before
 
 
 def test_save_as_reports_unconfirmed_directory_sync_without_republishing(tmp_path, monkeypatch, capsys):

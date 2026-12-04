@@ -65,7 +65,7 @@ def _recognize_revision_cache(root: Path, document: dict[str, Any],
 
 def _require_known_members(session: ProjectFileSession, entry: dict[str, Any], members: list[str],
                            content: dict[str, bytes], document: dict[str, Any],
-                           recorded_edits: list[_RecordedEdit] | None, owner: AttachedProjectRepository) -> None:
+                           recorded_edits: list[_RecordedEdit], owner: AttachedProjectRepository, *, whole: bool) -> None:
     prefix = entry["namespace"] + "/"
     cache: dict[str, dict[str, Any]] = defaultdict(dict)
     other_content: set[str] = set()
@@ -92,15 +92,17 @@ def _require_known_members(session: ProjectFileSession, entry: dict[str, Any], m
         if name.startswith("transactions/"):
             if record.get("phase") not in _TERMINAL:
                 raise _unsupported("Finish or reject the figure's pending change before copying.")
-            if recorded_edits is None:
-                continue
-            if edit := _recorded_edit(entry, name, record):
-                recorded_edits.append(edit)
-                if record["normalized_command"]["kind"] == "patch":
-                    if before := _recorded_before_edit(owner, entry, record, edit):
-                        recorded_edits.append(before)
-            if publication := _recorded_publication(owner, entry, name, record, edit):
-                recorded_edits.append(publication)
+            deferred = record.get("export_deferred") is True
+            if whole or deferred:
+                edit = _recorded_edit(entry, name, record)
+                publication = _recorded_publication(owner, entry, name, record, edit) if whole else None
+                if publication:
+                    recorded_edits.append(publication)
+                if edit and (deferred or publication):
+                    recorded_edits.append(edit)
+                    if record["normalized_command"]["kind"] == "patch":
+                        if before := _recorded_before_edit(owner, entry, record, edit):
+                            recorded_edits.append(before)
 
     # Only the chosen document is copied. Discard old cache members only once
     # an authenticated revision independently accounts for their exact seals.
@@ -123,7 +125,7 @@ def _require_known_members(session: ProjectFileSession, entry: dict[str, Any], m
 
 
 def _capture_member(session: ProjectFileSession, entry: dict[str, Any], names: list[str],
-                    recorded_edits: list[_RecordedEdit] | None, *, expected: RevisionToken | None = None) -> CapturedForkMember:
+                    recorded_edits: list[_RecordedEdit], *, expected: RevisionToken | None = None) -> CapturedForkMember:
     _require_forkable_entry(entry)
     owner = AttachedProjectRepository(Attachment(session.store, entry))
     root = owner.attachment.root
@@ -138,7 +140,7 @@ def _capture_member(session: ProjectFileSession, entry: dict[str, Any], names: l
         content = capture_document_content(root, document)
         pending = owner.active(root)
     _require_terminal_member(pending)
-    _require_known_members(session, entry, names, content, document, recorded_edits, owner)
+    _require_known_members(session, entry, names, content, document, recorded_edits, owner, whole=expected is None)
     return CapturedForkMember(RevisionToken.of(document), document, head["binding"]["ir_hash"],
                      session.project_id, content, ())
 
@@ -203,7 +205,7 @@ def _selected_closure(session: ProjectFileSession, old: dict[str, Any], index: d
             raise EngineError("project_file_save_as_stale", "The selected plot is not a member of this archive.")
         prefix = entry["namespace"] + "/"
         names = [name.removeprefix(prefix) for name in old["files"] if name.startswith(prefix)]
-        members.append((entry, _capture_member(session, entry, names, None, expected=token)))
+        members.append((entry, _capture_member(session, entry, names, [], expected=token)))
 
     selected, originals = _originals_for_members(old, members)
     return members, selected, originals
