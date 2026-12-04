@@ -56,7 +56,7 @@ def test_original_scope_observes_real_typed_values_without_return_side_effects(t
     req = {"version": 4, "transfer_key": "review-return-scope", "recipient": str(archive), "expected_project_id":parent,"expected_generation":generation,
            "include_whole_originals":True,"donors":[{"project_file":str(child),"expected_project_id":sender,
               "items":[{"kind":"figure","policy":"current","plot_id":incoming["plot_id"],
-                        "expected_revision":incoming,"label":"Edited publication curve"}]}],
+                        "expected_revision":incoming,"label":"Edited-publication-curve"}]}],
            "returns":returns,"resolutions":[],"page_rebinds":[]}
 
     def assess(req):
