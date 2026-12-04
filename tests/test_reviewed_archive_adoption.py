@@ -1,4 +1,5 @@
 """Reviewed group adoption fences the source, native evidence and the real target."""
+import os
 from pathlib import Path
 from unittest.mock import patch
 
@@ -27,6 +28,18 @@ def test_first_drawing_adopts_exact_native_candidate_once_and_recovers(tmp_path)
         "project_file": str(target), "intent": {"x": {"quantity": "time"}, "y": {"quantity": "mass"}}})
     member = prepare_group_item({"request": request, "task_dir": str(root/"source")})["request"]
     wire = {"project_file": str(target), "pages": _paper("main", "data")}
+    sync = os.fsync
+
+    def fail_receipt_sync(fd):
+        info = os.fstat(fd)
+        for receipt in root.glob(".sciplot-intake-*/pending/review.json"):
+            if os.path.samestat(info, receipt.stat()):
+                raise OSError("intake receipt sync failed")
+        sync(fd)
+
+    with patch.object(os, "fsync", fail_receipt_sync), pytest.raises(OSError, match="intake receipt sync failed"):
+        core.review(wire, "proof", {"data": member}, stage)
+    assert not stage.exists() and not target.exists()
     staged = core.review(wire,"proof", {"data": member}, stage)
     review_id, checkpoint = staged["review_id"], staged["result"]
     assert not target.exists() and len(staged["previews"])==2

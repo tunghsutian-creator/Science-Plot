@@ -6,6 +6,7 @@ import json
 import os
 from uuid import uuid4
 
+from sciplot_core.foundation.json_io import write_json_object
 from sciplot_core.foundation.project_session_lease import external_project_session
 from sciplot_core.foundation.research_destination import require_data_destination
 from sciplot_core.panel_assembly.archive_pages import page_members
@@ -115,11 +116,6 @@ def _result(path, saved):
             **{key:result[key] for key in ("reference_protocol", "comparisons") if key in result}}
 
 
-def _put_record(stage, record):
-    path = stage / RECORD
-    path.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
-
-
 def _record(stage):
     return json.loads(read_review_file(stage / RECORD, contents=True))
 
@@ -186,7 +182,8 @@ def review(archive_review, group_key, requests, stage, *, catalog_names=None):
                       "portable_sha256":portable_sha256,
                       "baseline": None if baseline is None else {"identity":list(baseline.identity),"sha256":baseline.sha256},
                       "result":result, "previews":previews}
-            _put_record(pending, record)
+            with (pending / RECORD).open("x", encoding="utf-8") as stream:
+                write_json_object(stream, record)
             os.rename(pending, stage)
     return _public(stage, record)
 
