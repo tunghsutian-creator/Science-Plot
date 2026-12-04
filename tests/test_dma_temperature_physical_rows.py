@@ -1,6 +1,5 @@
 """A DMA temperature is an observed quantity, not any K-labelled series."""
 
-from pathlib import Path
 
 import pytest
 

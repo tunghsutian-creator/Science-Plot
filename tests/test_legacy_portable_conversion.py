@@ -73,7 +73,8 @@ def test_fresh_old_native_conversion_recovers_exact_unconfirmed_portable_without
     moved=output.rename(tmp_path/"Moved project.sciplot")
     report=c(*args,"--moved-output",moved)
     assert report["revision_token"]==saved["revision_token"] and report["sha256"]==pristine[0] and not output.exists()
-    foreign=tmp_path/"foreign.sciplot"; foreign.write_bytes(b"not the native archive")
+    foreign=tmp_path/"foreign.sciplot"
+    foreign.write_bytes(b"not the native archive")
     assert c(*args,"--moved-output",foreign,code=1)["reason_code"]=="legacy_portable_destination_conflict"
     current=_open(c,moved)
     advanced=_edit(c,moved,current,tmp_path/"intent.json","Refined time (s)")
@@ -146,6 +147,6 @@ def test_existing_standalone_r1_preserves_old_and_current_native_delivery_after_
             rows=list(csv.DictReader(stream))
         assert {row["source_sha256"] for row in rows}=={pack["coordinate_sha256"]}
         physical[file.name.split("_")[1]]={(int(row["row_0"]),int(row["column_0"]),float(row["raw_value"]),row["raw_unit"]) for row in rows}
-    exact={(row,0,x,"s") for row,x in zip(range(2,5),(0.,1.,2.))}
-    exact|={(row,1,y,"V") for row,y in zip(range(2,5),(1.,3.,2.))}
+    exact={(row,0,x,"s") for row,x in zip(range(2,5),(0.,1.,2.), strict=True)}
+    exact|={(row,1,y,"V") for row,y in zip(range(2,5),(1.,3.,2.), strict=True)}
     assert all(value==exact for value in physical.values())

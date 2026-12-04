@@ -53,13 +53,17 @@ def test_issue_carries_only_complete_exact_pages_and_owns_sealed_restart_bytes(t
         events.append(head["document"]["plot_id"])
         return actual(root,head,dest,*args,**kwargs)
     monkeypatch.setattr(native,"_reflow_managed_head",tally)
-    wrong = deepcopy(request);wrong["reuse_issue"]["review_id"] = "0"*64
+    wrong = deepcopy(request)
+    wrong["reuse_issue"]["review_id"] = "0"*64
     assert start(wrong,state,code=1)["reason_code"]=="paper_prior_issue_invalid"
-    wrong = deepcopy(request);wrong["items"][1]["reuse_from"]["prior_label"] = "First_Main"
+    wrong = deepcopy(request)
+    wrong["items"][1]["reuse_from"]["prior_label"] = "First_Main"
     assert start(wrong,state,code=1)["reason_code"]=="paper_prior_issue_page_mismatch"
-    wrong = deepcopy(request);wrong["items"][0]["reuse_from"] = {"page_id":"main","prior_label":"First_Main"}
+    wrong = deepcopy(request)
+    wrong["items"][0]["reuse_from"] = {"page_id":"main","prior_label":"First_Main"}
     assert start(wrong,state,code=1)["reason_code"]=="paper_prior_issue_page_mismatch"
-    wrong = deepcopy(request);wrong["items"][1]["formats"]=["pdf"]
+    wrong = deepcopy(request)
+    wrong["items"][1]["formats"]=["pdf"]
     assert start(wrong,state,code=1)["reason_code"]=="paper_prior_issue_scope"
 
     prior_json = original_state/"paper.json"
@@ -74,7 +78,8 @@ def test_issue_carries_only_complete_exact_pages_and_owns_sealed_restart_bytes(t
     specimen.write_bytes(saved+b"bad")
     assert start(request,state,code=1)["reason_code"]=="paper_prior_issue_artifacts"
     specimen.unlink()
-    target = tmp_path/"Bytes outside issue.pdf";target.write_bytes(saved)
+    target = tmp_path/"Bytes outside issue.pdf"
+    target.write_bytes(saved)
     specimen.symlink_to(target)
     assert start(request,state,code=1)["reason_code"]=="paper_prior_issue_artifacts"
     specimen.unlink()

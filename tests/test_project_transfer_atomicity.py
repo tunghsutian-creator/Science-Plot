@@ -3,7 +3,6 @@ from contextlib import contextmanager
 from copy import deepcopy
 from hashlib import sha256
 import json
-from pathlib import Path
 
 import pytest
 
@@ -50,7 +49,8 @@ def test_selected_transfer_disclosure_stale_failure_cancel_and_lost_reply(tmp_pa
         {"project_file":str(path),"expected_project_id":identity,"items":[
             {"kind":"figure","policy":"current","plot_id":token["plot_id"],"expected_revision":token,"label":label}]}
         for path,identity,token,label in ((a,aid,a0,"Lab_A"),(b,bid,b0,"Lab_B"))]}
-    suppressed = deepcopy(request); suppressed["include_whole_originals"] = False
+    suppressed = deepcopy(request)
+    suppressed["include_whole_originals"] = False
     original = {p:fingerprint(p) for p in (recv,a,b)}
     wrong = deepcopy(request)
     wrong["donors"][0]["expected_project_id"] = "a"*32
@@ -98,7 +98,8 @@ def test_selected_transfer_disclosure_stale_failure_cancel_and_lost_reply(tmp_pa
     assert donor_opens==[(a,False),(b,False)] and emitted==[(a,"figure"),(b,"figure")]
     identifier = ticket["review_id"]
     stage = review_root(family=transfer._FAMILY) / identifier
-    extra = stage / "unapproved.txt"; extra.write_text("unapproved")
+    extra = stage / "unapproved.txt"
+    extra.write_text("unapproved")
     with pytest.raises(EngineError,match="inventory changed"):
         transfer.approve(checkpoint,identifier)
     extra.unlink()
@@ -115,7 +116,8 @@ def test_selected_transfer_disclosure_stale_failure_cancel_and_lost_reply(tmp_pa
     with pytest.raises(EngineError,match="receiving project changed"):
         transfer.approve(checkpoint,identifier)
     assert fingerprint(recv)==competing
-    recv.unlink(); parked.rename(recv)
+    recv.unlink()
+    parked.rename(recv)
     assert fingerprint(recv)==original[recv]
     copy = b.rename(b.with_suffix(".offline"))
     with pytest.raises(EngineError,match="not found"):
@@ -125,7 +127,6 @@ def test_selected_transfer_disclosure_stale_failure_cancel_and_lost_reply(tmp_pa
     # An independent layout addition to a donor does not change its selected pin.
     layout(a,"unrelated")
     later_a = fingerprint(a)
-    real_save = ProjectFileSession.save
     with monkeypatch.context() as hook:
         def pre_save_failure(*_args, **_kwargs):
             raise OSError("Synthetic failure before recipient rename.")
@@ -150,7 +151,8 @@ def test_selected_transfer_disclosure_stale_failure_cancel_and_lost_reply(tmp_pa
     assert donor_opens==[(a,True),(b,True)] and not emitted
     donor_opens.clear()
     assert installed!=original[recv] and fingerprint(a)==later_a and fingerprint(b)==original[b]
-    a.rename(a.with_suffix(".offline")); b.rename(b.with_suffix(".offline"))
+    a.rename(a.with_suffix(".offline"))
+    b.rename(b.with_suffix(".offline"))
     moved = recv.rename(tmp_path/"moved.sciplot")
     recovered = transfer.approve(checkpoint,identifier,recipient=moved)
     assert recovered["status"] == "complete"

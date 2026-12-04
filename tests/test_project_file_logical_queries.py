@@ -2,7 +2,6 @@
 from contextlib import contextmanager
 import csv
 import json
-from pathlib import Path
 import shutil
 
 import pytest

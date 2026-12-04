@@ -212,7 +212,8 @@ def test_native_transfer_continues_and_delivers_offline_portfolio(tmp_path,capfd
     old,current,group = [local[json.dumps(f[key],sort_keys=True)] for key in ("a0","a1","b0")]
     assert all(i["revision"]==0 for i in (old,current,group))
     assert len({old["plot_id"],current["plot_id"],group["plot_id"],f["r"]})==4
-    a.rename(a.with_suffix(".offline")); b.rename(b.with_suffix(".offline"))
+    a.rename(a.with_suffix(".offline"))
+    b.rename(b.with_suffix(".offline"))
     recv = recv.rename(tmp_path/"Offline recipient only.sciplot")
     replay = cli("project","transfer-inspect",review_dir,"--recipient",recv)
     assert replay["result"] == result and Path(replay["recipient"]) == recv

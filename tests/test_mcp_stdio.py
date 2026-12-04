@@ -151,7 +151,10 @@ def test_official_stdio_client_discovery_and_error_recovery():
             assert "compose_capabilities" in compose.description
             assert compose.description != expert_compose.description
             authoritative = await _call(client, "sciplot_compose_capabilities", {})
-            variants = lambda schema: {row["properties"]["action"]["const"]: row for row in schema["oneOf"]}
+
+            def variants(schema):
+                return {row["properties"]["action"]["const"]: row for row in schema["oneOf"]}
+
             daily_compose = variants(compose.input_schema["properties"]["request"])
             full_compose = variants(authoritative["request_schema"])
             assert daily_compose.keys() == full_compose.keys()

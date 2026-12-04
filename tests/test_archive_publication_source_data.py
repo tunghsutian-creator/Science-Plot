@@ -13,7 +13,9 @@ from PIL import Image
 from sciplot_core.cli import main
 from sciplot_core.panel_assembly.archive_source_data import _replicate_rows
 from sciplot_core.plot_engine.service import PlotService
-from test_project_file_append import ordinary_archive
+import test_project_file_append
+
+ordinary_archive = test_project_file_append.ordinary_archive
 
 
 def _sha(path):

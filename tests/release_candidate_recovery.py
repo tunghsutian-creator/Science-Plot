@@ -3,13 +3,19 @@
 Run from the development runtime; the resolved package launcher uses its own runtime.
 The optional explicit prefix is for a source baseline, not package evidence.
 """
-import argparse,csv,json,os,subprocess,sys
-import atexit,signal
+import argparse
+import csv
+import json
+import os
+import subprocess
+import atexit
+import signal
 from tempfile import TemporaryDirectory
 from pathlib import Path
 from time import monotonic
 from hashlib import sha256
-import fitz,anyio
+import fitz
+import anyio
 from PIL import Image
 from mcp import Client,StdioServerParameters
 
@@ -52,10 +58,13 @@ def wire(data):
 def call(label,*argv,reason=None):
     started=monotonic()
     cp=subprocess.run([str(launcher),*args,*map(str,argv),"--json"],cwd=root,env=env,capture_output=True,text=True,timeout=120)
-    try: j=json.loads(cp.stdout)
-    except ValueError: raise RuntimeError((argv,cp.stdout,cp.stderr))
+    try:
+        j=json.loads(cp.stdout)
+    except ValueError as exc:
+        raise RuntimeError((argv,cp.stdout,cp.stderr)) from exc
     assert cp.returncode==int(reason is not None),(argv,cp.stdout,cp.stderr)
-    if reason: assert j["reason_code"]==reason,j
+    if reason:
+        assert j["reason_code"]==reason,j
     records[label]={"seconds":monotonic()-started,"result":j}
     return j
 def need(result):
@@ -183,9 +192,10 @@ latest,later=anyio.run(cross)
 assert all(h(p)==f for p,f in frozen.items())
 later_si=inspect(later,"si")
 assert all(later_si[key]==si[key] for key in ("project_id","page_id","revision","member_sha256"))
-for launched,desired_revision,desired_title in zip(latest["result"]["items"],[2,1],["Recovered test time","Elapsed time"]):
+for launched,desired_revision,desired_title in zip(latest["result"]["items"],[2,1],["Recovered test time","Elapsed time"], strict=True):
     evidence=outputs(launched)
-    with evidence["source_data"].open() as s: measured=list(csv.DictReader(s))
+    with evidence["source_data"].open() as s:
+        measured=list(csv.DictReader(s))
     assert len(measured)==count*2
     assert {r["plot_revision"] for r in measured}=={str(desired_revision)}
     assert {r["source_sha256"] for r in measured}=={packed["coordinate_sha256"]}

@@ -37,11 +37,13 @@ def test_opt_in_archive_qa_retains_actual_cropped_placement_and_passed_native_bo
     compose({"action":"archive-apply","project_file":str(archive),"expected_project_id":created["project_id"],
                   "page_id":"main","expected_revision":None,"operations":operations})
     page=compose({"action":"archive-inspect","project_file":str(archive),"page_id":"main"})
-    source.unlink(); raw.unlink()
+    source.unlink()
+    raw.unlink()
     before=archive.stat().st_ino,file_sha256(archive)
     with project_file_read_session(archive,logical=True) as session:
         saved=hold_selected_page(session,page["page_token"],policy="exact")
-        stage=tmp_path/"Selected complete page";stage.mkdir()
+        stage=tmp_path/"Selected complete page"
+        stage.mkdir()
         receipt=prepare_saved_page(session,saved,stage,formats=("pdf","source_data"),physical_qa=True)
         evidence={p["id"]:p["evidence"] for p in receipt["panels"]}
         qa=evidence["cooling"]["native_publication_qa"]
@@ -60,13 +62,15 @@ def test_opt_in_archive_qa_retains_actual_cropped_placement_and_passed_native_bo
             assert ppi==pytest.approx([190.5,190.5],abs=.001)
             assert [25.4*x for x in optics["effective_pixels_per_mm"]]==pytest.approx(ppi,abs=.001)
         selected=hold_selected_panel(session,page["page_token"],panel_id="photo",policy="exact")
-        isolate=tmp_path/"Selected original occurrence";isolate.mkdir()
+        isolate=tmp_path/"Selected original occurrence"
+        isolate.mkdir()
         item=prepare_saved_panel(session,selected,isolate,formats=("pdf",),physical_qa=True)
         plate,=item["panels"]
         assert plate["evidence"]["paper_cell_mm"]==optics["paper_cell_mm"]
         assert plate["evidence"]["paper_content_mm"]==optics["paper_content_mm"]
         assert plate["cell_mm"][0]==0 and plate["evidence"]["paper_cell_mm"][0]>0
-        legacy=tmp_path/"Ordinary isolated selection";legacy.mkdir()
+        legacy=tmp_path/"Ordinary isolated selection"
+        legacy.mkdir()
         old=prepare_saved_panel(session,selected,legacy,formats=("pdf",))
         assert "paper_cell_mm" not in old["panels"][0]["evidence"]
     assert (archive.stat().st_ino,file_sha256(archive))==before

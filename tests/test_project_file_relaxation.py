@@ -34,9 +34,9 @@ def _instrument(path):
         sections.extend([f"Test:,Measured-{i}", "Result:,Stress relaxation", "Interval and data points:,1,9",
             "Interval data:,Point No.,Time,Shear Strain,Shear Stress", ",,,,",
             ",,[s],[fraction],[Pa]" if fraction else ",,[s],[%],[Pa]"])
-        for number, (strain, stress) in enumerate(zip((0, .25, .60, .90, 1, 1, 1, 1, 1),
+        for number, (raw_strain, stress) in enumerate(zip((0, .25, .60, .90, 1, 1, 1, 1, 1),
                 (1000, 800, 600, 400, 100, 80, 60, 40, 25), strict=True), 1):
-            strain = strain * .01 if fraction else strain
+            strain = raw_strain * .01 if fraction else raw_strain
             if i == 2:
                 strain *= .9
             sections.append(f",{number},{number},{strain},{stress * (i + 1)}")

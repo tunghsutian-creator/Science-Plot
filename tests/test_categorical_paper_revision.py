@@ -1,7 +1,5 @@
 """One offline categorical study: edit, rebind only the chosen paper, release current and historical data."""
-import csv
 import json
-from pathlib import Path
 from statistics import stdev
 from time import monotonic
 
@@ -123,5 +121,6 @@ def test_categorical_handoff_current_and_exact_history(tmp_path, size):
             for r in items:
                 first=1+3*order.index(r["sample"])+13*("Dry","Wet").index(r["condition"])
                 expected={"mean":first+1,"sample_sd":stdev([first,first+1,first+2]),"n":3}
-                if r["record"] in expected: assert float(r["statistic_value"])==expected[r["record"]]
+                if r["record"] in expected:
+                    assert float(r["statistic_value"])==expected[r["record"]]
     print("R01 individual-process timings (seconds):",json.dumps(times,sort_keys=True))

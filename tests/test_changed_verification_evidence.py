@@ -153,8 +153,6 @@ def test_verify_cli_passes_an_explicit_local_evidence_mode(flag, tmp_path, monke
     ["--plan-only", "--reuse", ".tmp_verify/a"],
 ])
 def test_plan_record_and_reuse_are_exclusive_cli_modes(arguments):
-    from sciplot_core import cli
-
     with pytest.raises(SystemExit) as error:
         build_parser().parse_args(["verify", "--changed", *arguments])
     assert error.value.code == 2

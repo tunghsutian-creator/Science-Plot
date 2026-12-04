@@ -631,7 +631,7 @@ def test_current_archive_handoff_refuses_new_revision_after_native_staging(tmp_p
             output = tmp_path / ("failed-" + label)
             copied = []
 
-            def replace_after(original):
+            def replace_after(original, copied, proposed):
                 def schedule(input, artifact, *args, **kwargs):
                     result = original(input, artifact, *args, **kwargs)
                     if not copied:
@@ -643,9 +643,9 @@ def test_current_archive_handoff_refuses_new_revision_after_native_staging(tmp_p
 
             with monkeypatch.context() as change:
                 if formats == ["editable_vsz"]:
-                    change.setattr(native_snapshot, "stage_standalone_native", replace_after(real_snapshot))
+                    change.setattr(native_snapshot, "stage_standalone_native", replace_after(real_snapshot, copied, proposed))
                 else:
-                    change.setattr(native_snapshot, "copy_sealed_file", replace_after(real_copy))
+                    change.setattr(native_snapshot, "copy_sealed_file", replace_after(real_copy, copied, proposed))
                 with pytest.raises(EngineError) as stale:
                     service.export(archive, handoff={"output_dir": str(output), "plot_id": plot, "revision": 0,
                         "expected_project_id": project_id, "expected_revision": initial["revision_token"], "formats": formats})

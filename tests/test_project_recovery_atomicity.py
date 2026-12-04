@@ -72,7 +72,8 @@ def test_compensating_save_rejects_a_stale_page_and_recovers_an_actual_lost_rena
     assert annotated_measurement["coordinates"] == original_measurement["coordinates"]
     assert [x["y"] for x in annotated_measurement["candidates"]] == [peak["y"]]
     current_generation = cli("project","catalog",archive)["generation"]
-    first.unlink();bad.unlink()
+    first.unlink()
+    bad.unlink()
     request={"version":3,"recipient":str(archive),"expected_project_id":made["project_id"],
         "expected_generation":current_generation,"transfer_key":"correct-exact-science",
         "figures":[{"label":"Original","current":annotated,"restore":good,"appearance":"exact_old"}],
@@ -114,7 +115,8 @@ def test_compensating_save_rejects_a_stale_page_and_recovers_an_actual_lost_rena
     with pytest.raises(EngineError,match="receiving project changed"):
         project_file_transfer.approve(ticket,key)
     assert fence(archive)==competing
-    archive.unlink();prior.rename(archive)  # Only this isolated test fixture.
+    archive.unlink()
+    prior.rename(archive)  # Only this isolated test fixture.
     replace=project_file._publish
     observed=[]
     def lost(path,stage,candidate,baseline,*,before_replace=None):

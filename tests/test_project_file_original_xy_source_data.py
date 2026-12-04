@@ -113,7 +113,9 @@ def test_reviewed_ordinary_original_pair_figure_and_history_publish_offline(tmp_
     assert done["saved"] and done["revision"] == 1 and done["plot_id"] == plot
     pins = {0:original["revision_token"],1:done["revision_token"]}
     sha = file_sha256(baseline),file_sha256(raw)
-    baseline.unlink(); raw.unlink(); irrelevant.unlink()
+    baseline.unlink()
+    raw.unlink()
+    irrelevant.unlink()
     archive = archive.rename(tmp_path/"Relocated observations.sciplot")
     before = _seal(archive)
     unchanged_sibling = cli("plot","open",archive,"--figure",sibling["plot_id"],"--direct")

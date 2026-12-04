@@ -3,7 +3,6 @@ from contextlib import closing
 from io import BytesIO
 import json
 import os
-from pathlib import Path
 from time import perf_counter
 
 import anyio
