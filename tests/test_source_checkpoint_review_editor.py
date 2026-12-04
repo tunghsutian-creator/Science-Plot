@@ -38,3 +38,17 @@ def test_daily_advertises_the_canonical_checkpoint_operations_without_requiring_
     request = discovery_tool(tool).input_schema["properties"]["request"]
     assert request["required"] == ["mode"]
     assert request["properties"]["operations"] == checkpoint_schema()["properties"]["operations"]
+
+    # Standalone operations must resolve inside their own resource even when a
+    # caller embeds them beside unrelated, identically spelled local anchors.
+    from jsonschema import Draft202012Validator
+
+    operations = request["properties"]["operations"]
+    sibling = {"$anchor": "a", "type": "null"}
+    outer = {"type": "object", "properties": {"elsewhere": sibling, "batch": operations}}
+    measured = {"kind": "scoped_retest", "source": "/measure.xlsx",
+                "plot_id": "p", "base_revision": 0, "layers": ["response"]}
+    for rows, accepted in (([measured], True), ([{**measured, "layers": []}], False),
+                           ([{**measured, "invented": True}], False)):
+        assert Draft202012Validator(operations).is_valid(rows) is accepted
+        assert Draft202012Validator(outer).is_valid({"batch": rows}) is accepted

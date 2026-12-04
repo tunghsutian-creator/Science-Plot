@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.plot_document.schema import PROJECT_FILE_RULES
 from sciplot_core.project_lifecycle.project_file_archived_append import legacy_archived_append_schema
-from sciplot_core.task_schema_compaction import compact_schema
+from sciplot_core.task_schema_compaction import compact_discovery_schema, compact_schema
 
 if TYPE_CHECKING:
     from mcp.types import Tool
@@ -219,6 +219,14 @@ _DAILY_CONTRACTS: dict[str, tuple[str, dict[str, Any], str]] = {
 
 
 def discovery_tool(tool: Tool) -> Tool:
+    advertised = _daily_tool(tool)
+    if tool.name in {"sciplot_task_edit", "sciplot_plot_resume", "sciplot_plot_export"}:
+        return advertised
+    schema = compact_discovery_schema(advertised.input_schema, inline_variant_required=tool.name == "sciplot_compose")
+    return advertised.model_copy(update={"input_schema": schema})
+
+
+def _daily_tool(tool: Tool) -> Tool:
     if projected := advertised_spine(tool):
         return projected
     if tool.name == "sciplot_task_edit":

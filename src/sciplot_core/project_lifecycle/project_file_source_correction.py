@@ -66,7 +66,7 @@ def correction_schema() -> dict[str, Any]:
                           {"if": {"properties": {"mode": {"const": "apply"}}},
                           "then": {"required": ["plan_id", "replacement_sha256"]},
                           "else": {"not": {"anyOf": [{"required": ["plan_id"]}, {"required": ["replacement_sha256"]}]}}}]
-    return {"oneOf": [selection, checkpoint_schema(), closed({"mode": {"enum": ["review_preview", "approve", "lookup", "cancel"]},
+    return {"oneOf": [selection, checkpoint_schema(standalone=False), closed({"mode": {"enum": ["review_preview", "approve", "lookup", "cancel"]},
                                        "expected_project_id": IDENTIFIER, "review_id": DIGEST})]}
 
 

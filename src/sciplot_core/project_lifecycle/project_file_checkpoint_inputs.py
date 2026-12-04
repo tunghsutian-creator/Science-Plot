@@ -25,7 +25,7 @@ from .project_file_correction_inputs import (
 )
 
 
-def checkpoint_schema() -> dict[str, Any]:
+def checkpoint_schema(*, standalone: bool = True) -> dict[str, Any]:
     from .mechanical_batch import role_columns_schema
     path = {"type": "string", "pattern": "^/"}
     name = {"type": "string", "minLength": 1}
@@ -73,6 +73,16 @@ def checkpoint_schema() -> dict[str, Any]:
     schema["allOf"] = [{"if": {"not": {"required": ["comparison_updates"]}},
                         "then": {"properties": {"operations": {"minItems": 2}}}}]
     schema["dependentRequired"] = {"new_comparisons": ["comparison_page"], "comparison_page": ["new_comparisons"]}
+    if standalone:
+        from sciplot_core.task_schema_compaction import compact_discovery_schema
+
+        # This fragment can be inspected independently or embedded in a tool.
+        # A resource boundary keeps its anchors independent of both enclosing roots.
+        operations = compact_discovery_schema(schema["properties"]["operations"])
+        schema["properties"]["operations"] = {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "$id": "urn:sciplot:checkpoint:operations", **operations,
+        }
     return schema
 
 
