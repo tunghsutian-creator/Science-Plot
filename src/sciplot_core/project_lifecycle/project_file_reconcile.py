@@ -1,5 +1,8 @@
 """Prepare explicitly reconciled figures and their selected local page pins."""
-from dataclasses import replace
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from dataclasses import dataclass, replace
+from typing import Any
 
 from sciplot_core.panel_assembly.archive_pages import page_members
 from sciplot_core.panel_assembly.document import archive_figure_binding, page_pin_fact
@@ -8,10 +11,44 @@ from sciplot_core.plot_backends.figure_plan import capability_profile
 from .attachment_index import INDEX, OWNER, encode, owner_marker, read_index, register_entry
 from .contracts import RevisionToken
 from .errors import EngineError
+from .project_file import ProjectFileSession
+from .project_file_handoff_return import HandoffReturnSelection, resolve_handoff_return
+from .project_file_reconcile_selection import ReconcileSelection, resolve_reconciliation
+from .project_file_transfer_selection import SelectedDonor, select_donors
 from .project_file_fork_members import prepare_donor_fork_members
 from .project_file_page_pins import prepare_page_rebind
 from .project_file_reconcile_members import prepare_advanced_member, prepare_return_appearance
 from .project_file_save_as import _originals_for_members
+
+
+@dataclass(frozen=True)
+class TransferSelection:
+    donors: tuple[SelectedDonor, ...]
+    seals: list[dict[str, object]]
+    recipient: ReconcileSelection | HandoffReturnSelection | None
+
+
+@contextmanager
+def select_transfer(session: ProjectFileSession, request: dict[str, Any], *,
+                    reviewed: Mapping[str, Any] | None = None) -> Iterator[TransferSelection]:
+    """Read both sides afresh and hold the donors through preparation or adoption."""
+    version = request["version"]
+    with select_donors(request, seal_only=reviewed is not None, verify_originals=version == 4) as donors:
+        # A return pins its entire granted branch. A copy or reconciliation pins selected evidence.
+        seals = [{**d.seal, "archive_sha256": d.session.opened_sha256, "generation": d.session.opened_generation}
+                 if version == 4 else d.seal for d in donors]
+        if reviewed is not None and seals != reviewed["seals"]:
+            raise EngineError("project_file_transfer_donor_changed", "A selected donor changed. Review the exact sources again.")
+        recipient: ReconcileSelection | HandoffReturnSelection | None = None
+        if version == 2:
+            recipient = resolve_reconciliation(session, request, donors)
+            if reviewed is not None and recipient.report != reviewed["result"]["reconciliation"]:
+                raise EngineError("project_file_transfer_selection_changed", "The reviewed scientific reconciliation changed.")
+        elif version == 4:
+            recipient = resolve_handoff_return(session, request, donors)
+            if reviewed is not None and (recipient.unresolved or recipient.report != reviewed["result"]["branch_return"]):
+                raise EngineError("project_file_transfer_selection_changed", "The exact approved branch return changed.")
+        yield TransferSelection(donors, seals, recipient)
 
 
 def _label_for(decision):
@@ -36,7 +73,7 @@ def lower_reconciliation(session, snapshot, request, selection):
         before = None
         label = _label_for(decision)
         if decision.action == "advance":
-            advanced = prepare_advanced_member(session.store,snapshot,decision,capabilities=capabilities)
+            advanced, shown = prepare_advanced_member(session.store,snapshot,decision,capabilities=capabilities)
             attachment, native, files = advanced.attachment, advanced.document, advanced.writes
             reads.update(advanced.reads)
             prefixes.update(advanced.directories)
@@ -51,7 +88,7 @@ def lower_reconciliation(session, snapshot, request, selection):
             targets[native["plot_id"]] = archive_figure_binding(session.project_id,native)
         else:
             pair = (decision.donor_entry,captured)
-            select, _ = _originals_for_members(decision.donor.snapshot,[pair],exact_revisions=True)
+            select, shown = _originals_for_members(decision.donor.snapshot,[pair],exact_revisions=True)
             donor = replace(decision.donor,members=(pair,),selected_sources=select)
             admitted,members,receipts = prepare_donor_fork_members(session.store,snapshot,donor,
                 transfer_key=request["transfer_key"],capabilities=capabilities)
@@ -71,10 +108,7 @@ def lower_reconciliation(session, snapshot, request, selection):
             "origin_revision":captured.revision.to_payload(),"origin_ir_sha256":captured.ir_hash,
             "revision_token":RevisionToken.of(native).to_payload(),"before_revision":before,
             "base_transfer_key":decision.base_transfer_key,"preview_label":f"{label} ({native['plot_id']})"})
-        _selected, shown = _originals_for_members(decision.donor.snapshot,[(decision.donor_entry,captured)],exact_revisions=True)
-        disclosures.append({"project_id":origin,"project_file":str(decision.donor.session.path),
-            "items":[item for item in decision.donor.disclosure["items"] if item["revision_token"]==captured.revision.to_payload()],
-            "complete_originals":shown,"complete_assets":[],"disclosure":decision.donor.disclosure["disclosure"]})
+        disclosures.append(decision.donor.figure_disclosure(captured.revision, shown))
 
     result = {"reconciliation":selection.report}
     result = _finish(session,snapshot,request,targets,selection.page_rebinds,index,writes,reads,
@@ -113,14 +147,11 @@ def lower_branch_return(session, snapshot, request, selection):
         before = RevisionToken.of(witness.envelope["document"])
         if decision.science:
             incoming = decision.science
-            advanced = prepare_advanced_member(session.store,snapshot,incoming,
+            advanced, shown = prepare_advanced_member(session.store,snapshot,incoming,
                                               capabilities=capabilities,edits=decision.edits)
             donor, captured = incoming.donor, incoming.proposed
-            _, shown = _originals_for_members(donor.snapshot,[(incoming.donor_entry,captured)],exact_revisions=True)
             if shown:
-                disclosures.append({"project_id":donor.session.project_id,"project_file":str(donor.session.path),
-                    "items":[item for item in donor.disclosure["items"] if item["revision_token"]==captured.revision.to_payload()],
-                    "complete_originals":shown,"complete_assets":[],"disclosure":donor.disclosure["disclosure"]})
+                disclosures.append(donor.figure_disclosure(captured.revision, shown))
         else:
             advanced = prepare_return_appearance(snapshot,witness,decision.edits,capabilities=capabilities)
         entry = advanced.attachment.entry

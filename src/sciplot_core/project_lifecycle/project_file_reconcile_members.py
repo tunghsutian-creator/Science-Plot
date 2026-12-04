@@ -76,7 +76,7 @@ def _compose(local: dict[str, Any], donor: dict[str, Any]) -> dict[str, Any]:
 
 
 def prepare_advanced_member(store: FileProjectStore, snapshot: dict[str, Any], decision: Any, *,
-                            capabilities: dict[str, Any] | None, edits=()) -> AdvancedMember:
+                            capabilities: dict[str, Any] | None, edits=()) -> tuple[AdvancedMember, list[dict[str, Any]]]:
     """Prepare one existing revision without writing the archive or rendering a duplicate."""
     witness, captured = decision.recipient_witness, decision.proposed
     assert witness is not None and captured is not None
@@ -84,7 +84,7 @@ def prepare_advanced_member(store: FileProjectStore, snapshot: dict[str, Any], d
     before = witness.envelope["document"]
     candidate = _compose(before, captured.document)
     donor = decision.donor
-    selection, _ = _originals_for_members(donor.snapshot, [(decision.donor_entry, captured)], exact_revisions=True)
+    selection, disclosure = _originals_for_members(donor.snapshot, [(decision.donor_entry, captured)], exact_revisions=True)
     sources, by_alias = _copy_sources(donor.session, donor.snapshot, snapshot["project_id"], selected=selection,
                                       donor_id=donor.session.project_id, recipient_sources=snapshot["sources"])
     admitted, new_bindings = member_sources(captured, by_alias, entry=decision.donor_entry)
@@ -119,7 +119,7 @@ def prepare_advanced_member(store: FileProjectStore, snapshot: dict[str, Any], d
                  "locator": source.locator, "sha256": source.version,
                  "original_aliases": sorted({alias for (_, _, alias, _), item in by_alias.items() if item == source}),
                  "receiver_aliases": list(source.aliases)} for source in sources]
-    return AdvancedMember(attachment, after, batch.writes, batch.reads, batch.directories, sources, receipts)
+    return AdvancedMember(attachment, after, batch.writes, batch.reads, batch.directories, sources, receipts), disclosure
 
 def apply_return_appearance(owner, document, edits):
     """Lower selected appearance edits using the same typed admission as draft recovery."""

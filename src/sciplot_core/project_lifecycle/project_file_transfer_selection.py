@@ -34,6 +34,13 @@ class SelectedDonor:
     seal: dict[str, Any]
     saved_coordinates: dict[RevisionToken, SavedNativeCoordinates]
 
+    def figure_disclosure(self, revision: RevisionToken, originals: list[dict[str, Any]]) -> dict[str, object]:
+        """Describe only the selected figure and the whole originals admitted for it."""
+        pin = revision.to_payload()
+        return {"project_id": self.session.project_id, "project_file": str(self.session.path),
+                "items": [item for item in self.disclosure["items"] if item["revision_token"] == pin],
+                "complete_originals": originals, "complete_assets": [], "disclosure": self.disclosure["disclosure"]}
+
 
 def _select(session: ProjectFileSession, request: dict[str, Any], *, seal_only: bool, saved_native_xy: bool) -> SelectedDonor:
     reader = PageFigureReader(session, authenticate_native=not seal_only)

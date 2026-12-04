@@ -30,7 +30,9 @@ from .project_file_fork_members import admissible_originals, prepare_donor_fork_
 from .project_file_save_as_publication import _selected_page_member
 from .project_file_catalog import project_file_read_session, observe_project_file_revision, saved_project_file_figure
 from .project_file_transfer_contract import archive_path, parse_request, request_digest, transfer_command_key
-from .project_file_transfer_selection import SelectedDonor, select_donors
+from .project_file_handoff_return import HandoffReturnSelection
+from .project_file_reconcile import TransferSelection, lower_branch_return, lower_reconciliation, select_transfer
+from .project_file_transfer_selection import SelectedDonor
 from sciplot_core.task_paper_archive_evidence import PortfolioItem
 from .project_file_review_previews import figure_claim, native_claims, stage_review_previews
 
@@ -58,7 +60,7 @@ def _new_pages(snapshot, request):
                 raise _blocked("page_exists", "The requested receiving page identity already exists. Select another name.")
 
 
-def _stage_native(donors, stage):
+def _stage_native(donors: Sequence[SelectedDonor], stage: Path) -> list[dict[str, Any]]:
     previews = []
     for donor in donors:
         pages = {pid: page for pid, _, page in donor.pages}
@@ -75,13 +77,16 @@ def _stage_native(donors, stage):
     return previews
 
 
-def _prepare(session, snapshot, request, donors, stage):
+def _prepare(session: ProjectFileSession, snapshot: dict[str, Any], request: dict[str, Any],
+             selection: TransferSelection, stage: Path) -> dict[str, Any]:
+    donors = selection.donors
     index = read_index(session.store, snapshot)
     unchanged_figures = [entry["plot_id"] for entry in index["attachments"].values()]
     rank = 1 + max((row.get("catalog_order", i) for i, row in enumerate(index["attachments"].values())), default=-1)
     from .legacy_transfer_coordinates import adopt_saved_coordinates
 
-    writes, sources, figures, pages, originals = {}, [], [], [], []
+    writes: dict[str, bytes | None] = {}
+    sources, figures, pages, originals = [], [], [], []
     derived = set()
     capabilities = capability_profile()
     for donor in donors:
@@ -134,22 +139,16 @@ def _prepare(session, snapshot, request, donors, stage):
               "unchanged_pages": sorted(page_members(snapshot["files"])),
               "unchanged_figures": unchanged_figures}
     admitted = admissible_originals(session,snapshot,sources)
-    return _record(request,donors,stage,result,[donor.disclosure for donor in donors],
+    return _record(request,selection.seals,stage,result,[donor.disclosure for donor in donors],
                    writes,{name:snapshot["files"].get(name,{}).get("sha256") for name in writes},(),admitted,
                    _stage_native(donors,stage))
 
 
-def _donor_seals(request: Mapping[str, object], donors: Sequence[SelectedDonor]) -> list[dict[str, object]]:
-    if request["version"] == 4:
-        # Return has an explicitly reviewed whole-branch witness, not the
-        # older transfer promise that unrelated donor work needn't block.
-        return [{**donor.seal, "archive_sha256": donor.session.opened_sha256,
-                 "generation": donor.session.opened_generation} for donor in donors]
-    return [donor.seal for donor in donors]
-
-
-def _record(request,donors,stage,result,disclosures,writes,reads,memberships,sources,previews):
-    return {"kind":_KIND,"request":request,"seals":_donor_seals(request,donors),"result":result,
+def _record(request: dict[str, Any], seals: list[dict[str, object]], stage: Path, result: dict[str, Any],
+            disclosures: Sequence[Mapping[str, object]], writes: Mapping[str, bytes | None],
+            reads: Mapping[str, str | None], memberships: Sequence[MembershipRead],
+            sources: Sequence[PreparedSource], previews: list[dict[str, Any]]) -> dict[str, Any]:
+    return {"kind":_KIND,"request":request,"seals":seals,"result":result,
             "disclosures":disclosures,"previews":previews,"reads":reads,
             "memberships":[item.to_payload() for item in memberships],
             "sources":[{"source_id":v.source_id,"locator":v.locator,"version":v.version,"file":stage_review_bytes(stage,v.data),
@@ -157,32 +156,23 @@ def _record(request,donors,stage,result,disclosures,writes,reads,memberships,sou
             "writes":{name:stage_review_bytes(stage,data) if data is not None else None for name,data in writes.items()}}
 
 
-def _prepare_reconciliation(session,snapshot,request,donors,stage):
-    from .project_file_reconcile import lower_reconciliation
-    from .project_file_reconcile_selection import resolve_reconciliation
-
-    selected = resolve_reconciliation(session,request,donors)
-    result,disclosures,writes,reads,prefixes,sources = lower_reconciliation(session,snapshot,request,selected)
-    return _prepare_selected_originals(session,snapshot,request,donors,stage,result,disclosures,writes,reads,prefixes,sources)
-
-
-def _prepare_branch_return(session,snapshot,request,donors,stage):
-    from .project_file_reconcile import lower_branch_return
-    from .project_file_handoff_return import resolve_handoff_return
-
-    selection = resolve_handoff_return(session,request,donors)
-    if selection.unresolved:
-        return {"status":"resolve_conflicts","previews":[],"disclosures":[],"result":selection.report}
-    result,disclosures,writes,reads,prefixes,sources = lower_branch_return(session,snapshot,request,selection)
-    return _prepare_selected_originals(session,snapshot,request,donors,stage,result,disclosures,writes,reads,prefixes,sources)
-
-
-def _prepare_selected_originals(session,snapshot,request,donors,stage,result,disclosures,writes,reads,prefixes,sources):
+def _prepare_donors(session: ProjectFileSession, snapshot: dict[str, Any], request: dict[str, Any],
+                    selection: TransferSelection, stage: Path) -> dict[str, Any]:
+    recipient = selection.recipient
+    if recipient is None:
+        return _prepare(session, snapshot, request, selection, stage)
+    if isinstance(recipient, HandoffReturnSelection):
+        if recipient.unresolved:
+            return {"status": "resolve_conflicts", "previews": [], "disclosures": [], "result": recipient.report}
+        lowered = lower_branch_return(session, snapshot, request, recipient)
+    else:
+        lowered = lower_reconciliation(session, snapshot, request, recipient)
+    result, disclosures, writes, reads, prefixes, sources = lowered
     admitted = admissible_originals(session,snapshot,sources)
     added = {(member.source_id,member.version) for member in admitted}
     for row in result["originals"]:
         row["admission"] = "new" if (row["receiver_source_id"],row["sha256"]) in added else "reused"
-    return _paired_review(session,snapshot,request,donors,stage,result,disclosures,writes,reads,prefixes,admitted)
+    return _paired_review(session,snapshot,request,selection.seals,stage,result,disclosures,writes,reads,prefixes,admitted)
 
 
 def _prepare_recovery(session,snapshot,request,stage):
@@ -191,10 +181,14 @@ def _prepare_recovery(session,snapshot,request,stage):
 
     selected = resolve_recovery(session,request)
     result,writes,reads,prefixes = lower_recovery(session,snapshot,request,selected)
-    return _paired_review(session,snapshot,request,(),stage,result,[],writes,reads,prefixes,())
+    return _paired_review(session,snapshot,request,[],stage,result,[],writes,reads,prefixes,())
 
 
-def _paired_review(session,snapshot,request,donors,stage,result,disclosures,writes,reads,prefixes,admitted):
+def _paired_review(session: ProjectFileSession, snapshot: dict[str, Any], request: dict[str, Any],
+                   seals: list[dict[str, object]], stage: Path, result: dict[str, Any],
+                   disclosures: Sequence[Mapping[str, object]], writes: Mapping[str, bytes | None],
+                   reads: Mapping[str, str | None], prefixes: set[str],
+                   admitted: Sequence[PreparedSource]) -> dict[str, Any]:
     if not writes:
         return {"status":"no_changes","previews":[],"disclosures":disclosures,"result":result}
     memberships = tuple(MembershipRead.capture(snapshot["files"],prefix) for prefix in sorted(prefixes))
@@ -211,7 +205,7 @@ def _paired_review(session,snapshot,request,donors,stage,result,disclosures,writ
             item.update(before_file=match["file"],before_sha256=match["sha256"])
     if before:
         raise _blocked("review_changed","Native preview did not produce an exact after view for each changed receiver.")
-    return _record(request,donors,stage,result,disclosures,writes,reads,memberships,admitted,after)
+    return _record(request,seals,stage,result,disclosures,writes,reads,memberships,admitted,after)
 
 
 
@@ -347,12 +341,11 @@ def review(request, review_dir):
                 from .project_file_local_review import lower_local_review
 
                 result,writes,reads,prefixes = lower_local_review(session,snapshot,request)
-                record = _paired_review(session,snapshot,request,(),stage,result,[],writes,reads,prefixes,())
+                record = _paired_review(session,snapshot,request,[],stage,result,[],writes,reads,prefixes,())
             else:
                 _new_pages(snapshot,request)
-                with select_donors(request,verify_originals=request["version"] == 4) as donors:
-                    prepare = {1:_prepare,2:_prepare_reconciliation,4:_prepare_branch_return}[request["version"]]
-                    record = prepare(session,snapshot,request,donors,stage)
+                with select_transfer(session, request) as selection:
+                    record = _prepare_donors(session, snapshot, request, selection, stage)
             if record.get("status") in ("no_changes","resolve_conflicts"):
                 return {**record,"review_dir":str(pointer)}
         identifier = review_digest(record)
@@ -427,21 +420,8 @@ def _resume(pointer: Path, *, operation: Literal["inspect", "approve", "cancel"]
                             if local_review_report(session,request)!=record["result"][local_review_kind(request)]:
                                 raise _blocked("selection_changed","The exact reviewed figure or placement facts changed.")
                         else:
-                            donors = inputs.enter_context(select_donors(request,seal_only=True))
-                            if _donor_seals(request,donors)!=record["seals"]:
-                                raise _blocked("donor_changed","A selected donor changed. Review the exact sources again.")
-                            if request["version"] == 2:
-                                from .project_file_reconcile_selection import resolve_reconciliation
-
-                                reconciliation = resolve_reconciliation(session, request, donors)
-                                if reconciliation.report != record["result"]["reconciliation"]:
-                                    raise _blocked("selection_changed","The reviewed scientific reconciliation changed.")
-                            if request["version"] == 4:
-                                from .project_file_handoff_return import resolve_handoff_return
-
-                                returned = resolve_handoff_return(session, request, donors)
-                                if returned.unresolved or returned.report != record["result"]["branch_return"]:
-                                    raise _blocked("selection_changed","The exact approved branch return changed.")
+                            selection = inputs.enter_context(select_transfer(session, request, reviewed=record))
+                            donors = selection.donors
                         result = _approve(session,stage,record,donors)
                     shutil.rmtree(stage)
                     return result
