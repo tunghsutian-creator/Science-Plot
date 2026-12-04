@@ -34,7 +34,7 @@ def _write_fixture_resources(store, name, writes):
 
 
 @pytest.mark.comprehensive
-def test_relocated_project_file_axis_edit_is_saved_once_through_cli_and_daily_mcp(tmp_path, monkeypatch):
+def test_relocated_project_file_axis_edit_is_saved_once_through_cli_and_daily_mcp(tmp_path, monkeypatch, isolated_qt_runtime):
     import anyio
     from mcp import Client
     from socket_fixture_helpers import socket_directory

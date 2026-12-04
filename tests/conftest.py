@@ -3,9 +3,19 @@ from __future__ import annotations
 from collections.abc import Iterator
 import hashlib
 from pathlib import Path
+import sys
 import tempfile
 
 import pytest
+
+
+@pytest.fixture
+def isolated_qt_runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep Qt's Linux session directory separate from transaction scratch."""
+    if sys.platform == "linux":
+        runtime = tmp_path / "qt-runtime"
+        runtime.mkdir(mode=0o700)
+        monkeypatch.setenv("XDG_RUNTIME_DIR", str(runtime))
 
 
 @pytest.fixture(scope="session")

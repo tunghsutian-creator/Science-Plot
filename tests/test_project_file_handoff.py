@@ -25,7 +25,7 @@ from sciplot_core.veusz_runtime import veusz_worker_environment
 
 
 @pytest.mark.comprehensive
-def test_relocated_project_file_selected_handoff_through_cli_and_daily_mcp(tmp_path, monkeypatch):
+def test_relocated_project_file_selected_handoff_through_cli_and_daily_mcp(tmp_path, monkeypatch, isolated_qt_runtime):
     import anyio
     from mcp import Client
     from PIL import Image
@@ -405,13 +405,18 @@ def test_saved_receipt_delivers_previous_revision_without_replaying_edit(tmp_pat
     try:
         menu = window.menuBar().actions()[0].menu()
         assert window.summary["revision"] == 2 and not window.export_saved.isEnabled()
-        pdf, tiff, dual = menu.actions()
+        pdf, tiff, dual, source_data = menu.actions()
         assert [pdf, tiff] == [window.export_pdf, window.export_tiff]
         assert "PDF + 300 dpi TIFF" in dual.text()
+        assert window.summary["supports_figure_source_data"] and source_data.isEnabled()
+        assert source_data.text() == "导出当前图 PDF + 本图原始行到新文件夹…"
         window._show_archive_unconfirmed(original)
+        assert menu.actions() == [pdf, tiff, dual] and not any(action.isEnabled() for action in menu.actions())
         window._confirm_archive()
         assert window.summary["revision"] == 2 and window.export_saved.isEnabled()
-        assert menu.actions() == [pdf, tiff, dual, window.export_saved]
+        assert menu.actions() == [pdf, tiff, dual, window.export_saved, source_data]
+        assert window.export_saved.data()["revision_token"] == receipt["revision_token"]
+        assert source_data.isEnabled()
         qt_pdf = tmp_path / "native-recovered.pdf"
         monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", lambda *_a, **_kw: (str(qt_pdf), ""))
         window.export_saved.trigger()
