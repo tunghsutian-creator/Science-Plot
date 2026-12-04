@@ -122,6 +122,16 @@ def validate_and_resolve(document: Any, *, archive: bool = False) -> tuple[dict[
     return result, _resolve(result)
 
 
+def page_pin_fact(binding: dict[str, Any], current: dict[str, Any] | None,
+                  prospective: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Share exact observed pin facts without deciding correction/rebind/restore policy."""
+    status = "unaffected" if current is None else "current" if binding == current else "historical"
+    left, right = (current, prospective) if prospective is not None else (binding, current)
+    return {"binding": binding, "current_binding": current, "prospective_binding": prospective, "status": status,
+            "changed": {key: None if left is None or right is None else left[field] != right[field]
+                        for key, field in (("scientific", "scientific_hash"), ("presentation", "presentation_hash"))}}
+
+
 def archive_figure_binding(project_id: str, document: dict[str, Any]) -> dict[str, Any]:
     """Bind a panel to the exact saved figure revision and content."""
     return {key: project_id if key == "project_id" else document[key] for key in ARCHIVE_FIGURE_FIELDS}

@@ -43,7 +43,7 @@ from .project_file_series_replacement import same_layout_source_change
 from .project_file_sources import archived_source
 from .project_file_source_usage import project_source_usage
 from .project_file_source_delta import workbook_delta
-from .project_file_summary import project_file_read_session, saved_project_file_figure
+from .project_file_catalog import project_file_read_session, saved_project_file_figure
 from .repository_router import ComposedProjectRepository
 
 

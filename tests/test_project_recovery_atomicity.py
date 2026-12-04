@@ -117,11 +117,11 @@ def test_compensating_save_rejects_a_stale_page_and_recovers_an_actual_lost_rena
     archive.unlink();prior.rename(archive)  # Only this isolated test fixture.
     replace=project_file._publish
     observed=[]
-    def lost(path,stage,candidate,baseline):
+    def lost(path,stage,candidate,baseline,*,before_replace=None):
         observed.append(path)
-        replace(path,stage,candidate,baseline)
+        replace(path,stage,candidate,baseline,before_replace=before_replace)
         raise project_file.ProjectFileSaveUnconfirmed(candidate.receipt)
-    def denied(*_args):
+    def denied(path,stage,candidate,baseline,*,before_replace=None):
         raise OSError("Synthetic fencing error before rename.")
     with monkeypatch.context() as hook:
         hook.setattr(project_file,"_publish",denied)

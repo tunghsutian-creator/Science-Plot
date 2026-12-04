@@ -1183,7 +1183,7 @@ def test_sealed_named_append_expert_wire_remains_closed_and_compact_daily_guides
 @pytest.mark.parametrize("rows", [60, 10_000])
 def test_fresh_ordinary_task_exposes_exact_axis_targets_without_reopening(tmp_path, monkeypatch, capsys, rows):
     from sciplot_core.cli import main
-    from sciplot_core.project_lifecycle import project_file_append, project_file_summary
+    from sciplot_core.project_lifecycle import project_file_append, project_file_catalog
 
     original = tmp_path / "dsc.csv"
     archive = tmp_path / "fresh.sciplot"
@@ -1194,8 +1194,8 @@ def test_fresh_ordinary_task_exposes_exact_axis_targets_without_reopening(tmp_pa
         def deny_open(*_args, **_kwargs):
             pytest.fail("fresh saved figure reopened an already sealed project")
         observe.setattr(project_file_append, "open_project_file", deny_open)
-        observe.setattr(project_file_summary, "open_project_file", deny_open)
-        observe.setattr(project_file_summary, "open_project_file_observation", deny_open)
+        observe.setattr(project_file_catalog, "open_project_file", deny_open)
+        observe.setattr(project_file_catalog, "open_project_file_observation", deny_open)
         assert main(["task", "create", str(original), "--rule", "ordinary_xy", "--x", "temperature",
                      "--y", "heat_flow", "--project-file", str(archive), "--json"]) == 0
     created = json.loads(capsys.readouterr().out)

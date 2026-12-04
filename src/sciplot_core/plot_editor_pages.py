@@ -12,7 +12,7 @@ from sciplot_core.panel_assembly.archive import read_archive_page_workspace
 from sciplot_core.panel_assembly.errors import AssemblyError
 from sciplot_core.plot_editor_dialogs import confirm
 from sciplot_core.plot_editor_saved_pages import EXPORT_FORMATS, SavedPageActions
-from sciplot_core.project_lifecycle.project_file_summary import (
+from sciplot_core.project_lifecycle.project_file_catalog import (
     figure_choices, project_file_read_session, saved_project_file_entries,
 )
 

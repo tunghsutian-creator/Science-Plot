@@ -18,7 +18,7 @@ from .contracts import RevisionToken
 from .errors import EngineError
 from .project_file import ProjectFileSession
 from .project_file_style_recipe import resolve_style_recipe
-from .project_file_summary import saved_project_file_figure
+from .project_file_catalog import saved_project_file_figure
 from .style_cohort_contract import STYLES
 
 if TYPE_CHECKING:

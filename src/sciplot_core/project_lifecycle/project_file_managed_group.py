@@ -24,7 +24,7 @@ from .contracts import RevisionToken
 from .errors import EngineError
 from .managed_creation import bind_managed_member, new_managed_member
 from .project_file import ProjectFileSaveUnconfirmed, ProjectFileSession, _path, create_project_file
-from .project_file_summary import project_file_read_session
+from .project_file_catalog import project_file_read_session
 
 
 # Per-rule group admission stays narrower than all standalone figure creation.

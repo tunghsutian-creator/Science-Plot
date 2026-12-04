@@ -35,11 +35,8 @@ from .project_file_intent_receipt import (
     resume_project_file_intent as resume_project_file_intent,
 )
 from .project_file_peak_intent import peak_patch, peak_preview, peak_selection
-from .project_file_summary import (
-    PROJECT_FILE_EDIT_PROPERTIES,
-    project_file_read_session,
-    saved_project_file_figure,
-)
+from .project_file_catalog import project_file_read_session, saved_project_file_figure
+from .project_file_summary import PROJECT_FILE_EDIT_PROPERTIES
 from .repository_router import ComposedProjectRepository
 
 if TYPE_CHECKING:

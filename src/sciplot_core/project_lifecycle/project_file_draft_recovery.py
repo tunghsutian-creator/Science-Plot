@@ -24,12 +24,10 @@ from .project_file import ProjectFileSession
 from .project_file_metadata import _path
 from .project_file_intent_receipt import _edit_guards, _published_intent, _receipt, _require_project
 from .project_file_intent_delivery import inspect_intent_delivery
-from .project_file_summary import (
-    PROJECT_FILE_EDIT_PROPERTIES,
-    observe_project_file_revision,
-    project_file_read_session,
-    saved_project_file_figure,
+from .project_file_catalog import (
+    observe_project_file_revision, project_file_read_session, saved_project_file_figure,
 )
+from .project_file_summary import PROJECT_FILE_EDIT_PROPERTIES
 
 
 if TYPE_CHECKING:

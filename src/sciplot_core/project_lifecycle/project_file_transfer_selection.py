@@ -18,7 +18,7 @@ from .project_file import ProjectFileSession
 from .project_file_fork_members import CapturedForkMember, _read_original, capture_fork_member
 from .project_file_page_fork import page_asset_disclosure
 from .project_file_save_as import _originals_for_members
-from .project_file_summary import project_file_read_session
+from .project_file_catalog import project_file_read_session
 
 
 @dataclass(frozen=True)

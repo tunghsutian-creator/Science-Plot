@@ -9,9 +9,10 @@ from sciplot_core.project_lifecycle.context import repository_scope
 from sciplot_core.project_lifecycle.contracts import RevisionToken
 from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.project_lifecycle.project_file import ProjectFileSession, project_file_has_member_hash
-from sciplot_core.project_lifecycle.project_file_summary import (
-    _summarize, project_file_read_session, saved_project_file_entries, saved_project_file_figure,
+from sciplot_core.project_lifecycle.project_file_catalog import (
+    project_file_read_session, saved_project_file_entries, saved_project_file_figure,
 )
+from sciplot_core.project_lifecycle.project_file_summary import _summarize
 from sciplot_core.project_store import locators
 
 

@@ -14,7 +14,7 @@ def test_editor_reads_ai_pages_rebinds_only_reviewed_panel_and_exports_selected_
     from PIL import Image
     from PyQt6 import QtCore, QtTest, QtWidgets
     from sciplot_core import plot_editor_pages
-    from sciplot_core.panel_assembly import archive as page_store
+    from sciplot_core.panel_assembly import archive_render
     from sciplot_core.cli import main
     from sciplot_core.plot_editor import PlotEditor
 
@@ -142,14 +142,14 @@ def test_editor_reads_ai_pages_rebinds_only_reviewed_panel_and_exports_selected_
             monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", lambda *_a, **_kw: (str(target), ""))
             monkeypatch.setattr(dialog, "_entry_form", plot_editor_pages.PaperPages._entry_form.__get__(dialog))
             renders = []
-            render = page_store._export
+            render = archive_render.render_archive_page
 
             def count_render(*args, **kwargs):
                 result = render(*args, **kwargs)
                 renders.append(args[1]["revision"])
                 return result
 
-            monkeypatch.setattr(page_store, "_export", count_render)
+            monkeypatch.setattr(archive_render, "render_archive_page", count_render)
 
             def deliver(formats, *, accept=True, meanwhile=None):
                 errors = []

@@ -12,7 +12,7 @@ from .context import digest
 from .contracts import RevisionToken
 from .errors import EngineError
 from .project_file import ProjectFileSession
-from .project_file_summary import project_file_read_session, saved_project_file_figure
+from .project_file_catalog import project_file_read_session, saved_project_file_figure
 
 _KIND = "sciplot_archive_style_recipe"
 _FIELDS = {

@@ -25,7 +25,7 @@ from .errors import EngineError
 from .project_file import ProjectFileSaveUnconfirmed
 from .project_file_fork_members import _read_original, prepare_donor_fork_members
 from .project_file_save_as_publication import _selected_page_member
-from .project_file_summary import project_file_read_session, observe_project_file_revision, saved_project_file_figure
+from .project_file_catalog import project_file_read_session, observe_project_file_revision, saved_project_file_figure
 from .project_file_transfer_contract import archive_path, parse_request, request_digest, transfer_command_key
 from .project_file_transfer_selection import select_donors
 

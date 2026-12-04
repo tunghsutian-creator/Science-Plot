@@ -27,7 +27,7 @@ from .errors import EngineError
 from .project_file import ProjectFileSaveUnconfirmed, ProjectFileSession
 from .project_file_metadata import _path as project_archive_path
 from .project_file_style_recipe import read_style_recipe
-from .project_file_summary import (
+from .project_file_catalog import (
     observe_project_file_revision, project_file_read_session, saved_project_file_entries, saved_project_file_figure,
 )
 from .style_cohort_contract import approval_digest, validate_request

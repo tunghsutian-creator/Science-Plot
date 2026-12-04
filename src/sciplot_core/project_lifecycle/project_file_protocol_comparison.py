@@ -18,7 +18,7 @@ from .project_file import ProjectFileSession
 from .project_file_managed_group import prepare_comparison_members
 from .project_file_measured_comparison import compare_measured
 from .project_file_reference_protocol import resolve_reference_protocol
-from .project_file_summary import project_file_read_session
+from .project_file_catalog import project_file_read_session
 
 
 def _copy_ir(origin, destination, relative):

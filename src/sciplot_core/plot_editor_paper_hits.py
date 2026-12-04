@@ -22,7 +22,7 @@ from sciplot_core.plot_editor_native_view import open_plot_view
 from sciplot_core.project_lifecycle.capabilities import COMPATIBILITY_CAPABILITIES
 from sciplot_core.project_lifecycle.context import repository_scope
 from sciplot_core.project_lifecycle.project_file_mark_evidence import read_mark_evidence
-from sciplot_core.project_lifecycle.project_file_summary import project_file_read_session
+from sciplot_core.project_lifecycle.project_file_catalog import project_file_read_session
 from sciplot_core.project_store.runtime import project_read_window, project_runtime
 
 

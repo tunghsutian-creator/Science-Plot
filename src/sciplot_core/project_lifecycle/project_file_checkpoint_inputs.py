@@ -219,7 +219,7 @@ def require_distinct_scalar_original(session, baseline, pair, op, captured):
     from .contracts import RevisionToken
     from .project_file_source_delta import same_measured_worksheet
     from .project_file_sources import archived_source
-    from .project_file_summary import saved_project_file_figure
+    from .project_file_catalog import saved_project_file_figure
 
     token = RevisionToken.from_payload(pair["reference_revision"])
     _, reference = saved_project_file_figure(session, token.plot_id, exact_plot_id=True)

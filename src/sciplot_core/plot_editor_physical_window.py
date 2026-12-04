@@ -124,7 +124,7 @@ def _inventory(path: Path, project_id: str) -> dict[str, Any]:
     from sciplot_core.panel_assembly.document import archive_figure_binding
     from sciplot_core.plot_engine.physical_axis_window import physical_window_targets
     from sciplot_core.plot_ir.figure_document import figure_spec, is_figure
-    from sciplot_core.project_lifecycle.project_file_summary import (
+    from sciplot_core.project_lifecycle.project_file_catalog import (
         figure_choices, project_file_read_session, saved_project_file_entries, saved_project_file_figure,
     )
 

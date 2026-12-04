@@ -33,7 +33,7 @@ from .contracts import RevisionToken
 from .errors import EngineError
 from .project_file import ProjectFileSaveUnconfirmed, ProjectFileSession
 from .project_file_correction_inputs import ReplacementSource, verify_replacement_source
-from .project_file_summary import project_file_read_session, saved_project_file_entries, saved_project_file_figure
+from .project_file_catalog import project_file_read_session, saved_project_file_entries, saved_project_file_figure
 from .project_file_source_usage import source_change_page_impact
 from .project_file_page_pins import prepare_page_rebind
 
@@ -218,7 +218,7 @@ def _collect(session: ProjectFileSession, stage: Path, patches: list[Any], repla
                     if change["property"] != "source.append" or len(patches) != 1:
                         raise EngineError("project_file_series_review_changed", "Review one exact append to one saved figure.")
                     selection = change["after"]
-                if usage.get("source_version") == "reissued":
+                if usage is not None and usage.get("source_version") == "reissued":
                     from .project_file_frequency_correction import frequency_plotted_delta
 
                     usage["plotted_changed_layers"] = frequency_plotted_delta(owner, before, after, usage["curves"])
@@ -468,7 +468,7 @@ def _publish(session: ProjectFileSession, stage: Path, record: dict[str, Any], r
             writes[key_slot] = json.dumps({"review_id": stage.name, "request_sha256": digest(original_request)}).encode()
         else:
             if record["request"].get("review_native"):
-                from .project_file_series import verify_series_source
+                from .project_file_correction_inputs import verify_series_source
 
                 verify_series_source(session, record["request"], record["common"]["replacement_sha256"])
                 token, = record["modified"]

@@ -4,7 +4,7 @@ from dataclasses import replace
 from sciplot_core.panel_assembly.archive import hold_selected_page
 from sciplot_core.panel_assembly.archive_pages import page_members
 from sciplot_core.panel_assembly.archive_selection import PageFigureReader
-from sciplot_core.panel_assembly.document import archive_figure_binding
+from sciplot_core.panel_assembly.document import archive_figure_binding, page_pin_fact
 from sciplot_core.plot_backends.figure_plan import capability_profile
 
 from .attachment_index import INDEX, OWNER, encode, owner_marker, read_index, register_entry
@@ -14,7 +14,6 @@ from .project_file_fork_members import prepare_donor_fork_members
 from .project_file_page_pins import prepare_page_rebind
 from .project_file_reconcile_members import prepare_advanced_member, prepare_return_appearance
 from .project_file_save_as import _originals_for_members
-from .project_file_source_usage import page_pin_fact
 
 
 def _label_for(decision):

@@ -14,7 +14,7 @@ from sciplot_core.project_commands import PreparedMutation, ProjectCommand, Proj
 from sciplot_core.project_lifecycle.attached_repository import AttachedProjectRepository
 from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.project_lifecycle.project_file import ProjectFileSaveUnconfirmed, ProjectFileSession
-from sciplot_core.project_lifecycle.project_file_summary import (
+from sciplot_core.project_lifecycle.project_file_catalog import (
     project_file_read_session,
     saved_project_file_entries,
     saved_project_file_figure,
@@ -22,7 +22,7 @@ from sciplot_core.project_lifecycle.project_file_summary import (
 from sciplot_core.project_store.errors import ProjectConflict, ProjectStoreError
 
 from .archive_assets import asset_issues, prepare_assets, stored_asset_names
-from .archive_render import render_archive_page as _export
+from . import archive_render
 from .archive_selection import CURRENT, EXACT_SAVED, PageFigureReader, SelectedPage, SelectedPanel, stale_figure_issue
 from .document import archive_figure_binding, validate_and_resolve
 from .errors import AssemblyError
@@ -432,7 +432,7 @@ def compose_archive(request: dict[str, Any]) -> dict[str, Any]:
         from .archive_source_data import publish_saved_page
 
         with read_selected_page(request) as (session, page):
-            return publish_saved_page(session, page, request, render_native=_export)
+            return publish_saved_page(session, page, request, render_native=archive_render.render_archive_page)
     page_id = request.get("page_id", "default")
     logical = action in {"archive-list", "archive-inspect"}
     with project_file_read_session(Path(request["project_file"]), logical=logical) as session, session.archive_read_scope():

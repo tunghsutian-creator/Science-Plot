@@ -7,12 +7,12 @@ from sciplot_core.project_lifecycle.attached_repository import AttachedProjectRe
 from sciplot_core.project_lifecycle.contracts import RevisionToken
 from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.project_lifecycle.project_file import ProjectFileSession
-from sciplot_core.project_lifecycle.project_file_summary import (
+from sciplot_core.project_lifecycle.project_file_catalog import (
     observe_project_file_revision, saved_project_file_entries, saved_project_file_figure,
 )
 
 from .archive_assets import asset_member_name
-from .document import archive_figure_binding
+from .document import archive_figure_binding, page_pin_fact
 from .errors import AssemblyError
 
 CURRENT = "current"
@@ -93,8 +93,6 @@ def selected_page_inputs(page: SelectedPage, expected_page: dict[str, Any]) -> d
 
 
 def stale_figure_issue(panel_id: str, bound: dict[str, Any], current: dict[str, Any] | None) -> dict[str, Any]:
-    from sciplot_core.project_lifecycle.project_file_source_usage import page_pin_fact
-
     fact = page_pin_fact(bound,current)
     changed = fact["changed"]
     change = ("missing" if current is None else "scientific" if changed["scientific"]
@@ -176,7 +174,7 @@ class PageFigureReader:
     def retained_witness(self, owner: AttachedProjectRepository, envelope: dict[str, Any],
                          token: RevisionToken) -> PanelWitness:
         """Authenticate retained native input for an already verified revision envelope."""
-        from sciplot_core.project_lifecycle.project_file_handoff import retained_or_reconstructed_ir
+        from sciplot_core.plot_engine.managed_delivery_data import retained_or_reconstructed_ir
 
         if RevisionToken.of(envelope["document"]) != token:
             raise EngineError("project_file_revision_conflict", "The retained envelope does not match the selected figure.")

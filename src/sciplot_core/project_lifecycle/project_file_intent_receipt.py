@@ -14,7 +14,7 @@ from .errors import EngineError
 from .journal_identity import saved_command
 from .project_file import ProjectFileSaveUnconfirmed, ProjectFileSession
 from .project_file_intent_delivery import inspect_intent_delivery
-from .project_file_summary import project_file_read_session, saved_project_file_figure
+from .project_file_catalog import project_file_read_session, saved_project_file_figure
 
 
 def _published_intent(

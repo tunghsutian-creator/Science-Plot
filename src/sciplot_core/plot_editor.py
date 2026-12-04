@@ -37,7 +37,7 @@ from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.project_lifecycle.project_file_mark_evidence import read_mark_evidence
 from sciplot_core.project_lifecycle.paths import is_standalone_project
 from sciplot_core.project_lifecycle.project_file import ProjectFileSession
-from sciplot_core.project_lifecycle.project_file_summary import project_file_read_session
+from sciplot_core.project_lifecycle.project_file_catalog import project_file_read_session
 from sciplot_core.studio_core.qt_compat import ensure_veusz_qsettings_compat
 from sciplot_core.studio_core.runtime import ensure_veusz_runtime_path
 

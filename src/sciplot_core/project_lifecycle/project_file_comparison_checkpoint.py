@@ -29,7 +29,7 @@ from .project_file_measured_comparison import MEASURED_KEYS, MEASURED_VALUES, co
 from .project_file_protocol_comparison_figure import comparison_document
 from .project_file_managed_group import prepare_comparison_members
 from .project_file_existing_revision import continued_presentation, prepare_existing_revision
-from .project_file_summary import saved_project_file_entries
+from .project_file_catalog import saved_project_file_entries
 
 
 def _blocked(code, message, **details):

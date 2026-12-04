@@ -1,19 +1,215 @@
-"""One archive-owned display name and order per saved figure, separate from plot science."""
+"""Read exact saved figures and manage their archive-owned catalogue names and order."""
 
+from collections import Counter
+from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Any
 
 from sciplot_core.foundation.writer_lease import WriterLeaseBusy, WriterLeaseChanged
+from sciplot_core.materials_rules.unit_formatting import format_unit_label
+from sciplot_core.plot_ir.figure_document import figure_spec, is_figure
 from sciplot_core.plot_document.schema import IDENTIFIER, closed
 from sciplot_core.plot_document.validation import validate_wire
 from sciplot_core.project_commands import PreparedMutation, ProjectCommand, ProjectCommands
 from sciplot_core.project_store.errors import ProjectConflict
 
-from .attachment_index import INDEX, catalog_entries, encode, read_index, valid_catalog_name
+from .attached_repository import AttachedProjectRepository
+from .attachment_index import Attachment, INDEX, catalog_entries, encode, read_index, valid_catalog_name
 from .context import digest
+from .contracts import RevisionToken
+from .head_observation import observe_plot_head
 from .errors import EngineError
-from .project_file import ProjectFileSaveUnconfirmed, ProjectFileSession
-from .project_file_summary import figure_choices, project_file_read_session, saved_project_file_entries
+from .project_file import ProjectFileSaveUnconfirmed, ProjectFileSession, open_project_file, open_project_file_observation
+
+
+@contextmanager
+def project_file_read_session(path: Path, *, logical: bool = False) -> Iterator[ProjectFileSession]:
+    """Open a verified project file using the public read diagnostics."""
+    public_path = str(path.expanduser().absolute())
+    with ExitStack() as stack:
+        try:
+            session = stack.enter_context((open_project_file_observation if logical else open_project_file)(path))
+        except FileNotFoundError as exc:
+            raise EngineError("path_not_found", "The .sciplot file or its saved state was not found. If it was moved, open its new location.",
+                              action="check_project_file", project_file=public_path) from exc
+        except PermissionError as exc:
+            raise EngineError("project_file_access_denied",
+                              "Check that the file can be read and SciPlot can use its temporary workspace.",
+                              action="check_project_file_access", project_file=public_path) from exc
+        except ProjectConflict as exc:
+            raise EngineError("project_file_open_conflict", "The file changed while opening. Open the latest saved file again.",
+                              action="project.open", target=public_path) from exc
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            raise EngineError("project_file_invalid", "Open a valid, regular .sciplot project file, not a symbolic alias.",
+                              action="check_project_file", project_file=public_path) from exc
+        yield session
+
+
+def saved_project_file_entries(session: ProjectFileSession, *, logical: bool = False) -> list[dict[str, Any]]:
+    """Read the figure index of an already verified file session."""
+    try:
+        return list(read_index(session.store, logical=logical)["attachments"].values())
+    except FileNotFoundError as exc:
+        raise EngineError("path_not_found", "The specified .sciplot file or its saved state was not found.",
+                          action="check_project_file") from exc
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise EngineError("project_file_invalid", "Open a valid, regular .sciplot project file, not a symbolic alias.",
+                          action="check_project_file") from exc
+
+
+def _choice_text(text: str, limit: int) -> str:
+    line = " ".join("".join(char for char in text if char.isprintable() or char.isspace()).split())
+    return line if len(line) <= limit else line[:limit - 1] + "…"
+
+
+def _figure_choice_label(document: dict[str, Any]) -> str:
+    spec = figure_spec(document)
+    scales = {scale["id"]: scale for scale in spec["scales"]}
+    axes: dict[str, list[str]] = {"x": [], "y": []}
+    samples: list[str] = []
+    for view in spec["views"]:
+        for axis in view["axes"]:
+            if not axis["visible"]:
+                continue
+            scale = scales[axis["scale_id"]]
+            label = axis["label"]
+            if not label.strip():
+                unit = format_unit_label(scale["unit"])
+                label = scale["quantity"].replace("_", " ").capitalize() + (f" ({unit})" if unit else "")
+            label = _choice_text(label, 38)
+            dimension = axes[scale["dimension"]]
+            if label not in dimension and len(dimension) < 2:
+                dimension.append(label)
+        for layer in view["layers"]:
+            label = _choice_text(layer["label"], 24)
+            if layer.get("visible", True) and label and label not in samples and len(samples) < 2:
+                samples.append(label)
+    y, x = (_choice_text(" / ".join(axes[dimension]), 44) for dimension in ("y", "x"))
+    coordinates = f"{y} vs {x}" if x and y else y or x
+    return " · ".join(filter(None, (coordinates, ", ".join(samples))))
+
+
+def figure_choices(session: ProjectFileSession, entries: list[dict[str, Any]], *,
+                   selected: dict[str, Any] | None = None, include_content: bool = False,
+                   include_revision_tokens: bool = False, logical: bool = False) -> list[dict[str, Any]]:
+    """Build menu labels from saved heads, never from raw sources or rendered plots."""
+    entries = catalog_entries(entries)
+    choices: list[dict[str, Any]] = [{key: entry[key] for key in ("figure_id", "plot_id", "catalog_name") if key in entry} for entry in entries]
+    needs_document = include_content or include_revision_tokens
+    if len(choices) < 2 and not needs_document and not any("catalog_name" in entry for entry in entries):
+        return choices
+    with session.store._validation_window():
+        for choice, entry in zip(choices, entries, strict=True):
+            label = choice.get("catalog_name", "")
+            if label and not needs_document:
+                choice["label"] = label
+                continue
+            try:
+                document = (selected if selected is not None and choice["plot_id"] == selected["plot_id"]
+                            else _read_saved_project_file_figure(session, entry, logical=logical)[1])
+                label = label or _figure_choice_label(document)
+                if include_content:
+                    choice.update({key: document[key] for key in ("revision", "scientific_hash", "presentation_hash")})
+                if include_revision_tokens:
+                    choice["revision_token"] = RevisionToken.of(document).to_payload()
+            except (KeyError, ValueError):
+                # An unreadable sibling must not prevent the other figures being listed.
+                label = ""
+            choice["label"] = label or choice["figure_id"]
+    labels = Counter(choice["label"] for choice in choices)
+    figure_ids = Counter(choice["figure_id"] for choice in choices)
+    prefixes = [choice["plot_id"].removeprefix("plot:")[:8] for choice in choices]
+    short_ids = Counter((choice["label"], prefix) for choice, prefix in zip(choices, prefixes, strict=True))
+    for choice, prefix in zip(choices, prefixes, strict=True):
+        label = choice["label"]
+        if labels[label] > 1:
+            explicit_name = "catalog_name" in choice
+            unique_figure = explicit_name and figure_ids[choice["figure_id"]] == 1
+            identity = choice["figure_id"] if unique_figure else prefix if short_ids[label, prefix] == 1 else choice["plot_id"]
+            choice["label"] = f"{label} · {identity}"
+    return choices
+
+
+def saved_project_file_figure(
+    session: ProjectFileSession, figure_id: str | None, *, exact_plot_id: bool = False,
+    entries: list[dict[str, Any]] | None = None, logical: bool = False, envelope: bool = False,
+) -> tuple[AttachedProjectRepository, dict[str, Any]]:
+    """Select a committed figure or its exact sealed envelope in a verified session."""
+    if entries is None:
+        entries = saved_project_file_entries(session, logical=logical)
+    matches = [entry for entry in entries if figure_id in (None, entry["plot_id"])
+               or (not exact_plot_id and figure_id == entry["figure_id"])]
+    if len(matches) != 1:
+        if not matches:
+            code = "project_file_figure_not_found"
+            message = "This .sciplot file has no saved figure matching the selection."
+        else:
+            code = "project_file_figure_ambiguous"
+            message = "Choose one exact saved plot or figure ID."
+        raise EngineError(code, message, action="select_figure", project_id=session.project_id,
+                          project_file=str(session.path), generation=session.opened_generation,
+                          figures=figure_choices(session, matches or entries, logical=logical))
+
+    return _read_saved_project_file_figure(session, matches[0], logical=logical, envelope=envelope)
+
+
+def _read_saved_project_file_figure(
+    session: ProjectFileSession, entry: dict[str, Any], *, logical: bool, envelope: bool = False,
+) -> tuple[AttachedProjectRepository, dict[str, Any]]:
+    attachment = Attachment(session.store, entry)
+    owner = AttachedProjectRepository(attachment, logical_members=logical)
+    try:
+        # The standalone file has already been verified into this private
+        # Store. Group this finite pointer/envelope read, but still check
+        # each selected member and never carry the proof into a write.
+        with session.store._validation_window():
+            head = observe_plot_head(attachment.root, owner=owner)
+        assert head is not None
+        document = head["document"]
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        # Inner owner diagnostics can refer to an extracted or old workspace.
+        raise EngineError("project_file_figure_unreadable", "The selected figure has no valid committed revision in this .sciplot file.",
+                          action="check_project_file") from exc
+    if document.get("plot_type") != "ManagedPlot" or not is_figure(document):
+        raise EngineError("project_file_figure_unsupported", "This .sciplot operation supports saved Managed FigureSpec v2 figures only.")
+    if document["plot_id"] != attachment.entry["plot_id"]:
+        raise EngineError("project_file_figure_unreadable", "The registered identity does not match the saved figure.",
+                          action="check_project_file")
+
+    return owner, head if envelope else document
+
+
+def observe_project_file_revision(
+    session: ProjectFileSession, owner: AttachedProjectRepository, current_document: dict[str, Any], *,
+    expected_project_id: str, expected_revision: RevisionToken,
+) -> dict[str, Any]:
+    """Read the exact selected revision envelope, never substituting today's head."""
+    if expected_project_id != session.project_id:
+        raise EngineError("project_file_identity_conflict", "This path no longer contains the observed project.",
+                          action="project.open", target=str(session.path))
+    root = owner.attachment.root
+    current = RevisionToken.of(current_document)
+    conflict = EngineError("project_file_revision_conflict", "Choose an exact saved revision token from this figure's history.",
+                           action="project.open", target=str(session.path), figure_id=current.plot_id)
+    if ((expected_revision.plot_id, expected_revision.authority) != (current.plot_id, current.authority)
+            or expected_revision.revision > current.revision):
+        raise conflict
+    try:
+        with owner.query_scope(root), session.store._validation_window():
+            if expected_revision.revision == current.revision:
+                envelope = owner.load_head(root)
+            elif owner.has_revision(root, expected_revision.revision):
+                envelope = owner.load_revision(root, expected_revision.revision)
+            else:
+                envelope = None
+            actual = RevisionToken.of(envelope["document"]) if envelope is not None else None
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise EngineError("project_file_figure_unreadable", "The chosen figure revision is not readable in this project file.",
+                          action="check_project_file") from exc
+    if envelope is None or actual != expected_revision:
+        raise conflict
+    return envelope
 
 
 def request_schema() -> dict[str, Any]:

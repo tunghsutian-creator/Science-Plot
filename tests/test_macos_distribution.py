@@ -401,7 +401,7 @@ from subprocess import CalledProcessError
 from PyQt6.QtWidgets import QFileDialog, QMessageBox, QPushButton
 from distribution.macos.finder import FinderApplication, main
 from sciplot_core.plot_editor import PlotEditor
-from sciplot_core.project_lifecycle import project_file_summary as owner
+from sciplot_core.project_lifecycle import project_file_catalog as owner
 
 missing, denied, invalid, render_failure = map(Path, sys.argv[1:])
 sys.argv = ["sciplot"]

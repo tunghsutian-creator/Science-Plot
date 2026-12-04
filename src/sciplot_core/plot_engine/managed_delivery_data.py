@@ -41,6 +41,40 @@ def capture_plot_data(ir_path: Path, *, expected: dict[str, str], sha256: str | 
     return PlotData(snapshot, ir)
 
 
+def retained_or_reconstructed_ir(session: "ProjectFileSession", owner: "AttachedProjectRepository",
+                                 envelope: dict[str, Any], *, inventory: dict[str, str] | None = None) -> tuple[dict[str, Any], str | None]:
+    """Recover a disposable derived object only from the exact committed canonical state."""
+    from sciplot_core.project_lifecycle.capabilities import COMPATIBILITY_CAPABILITIES
+    from sciplot_core.project_lifecycle.context import repository_scope
+    from sciplot_core.project_store.io import STORE
+    from sciplot_core.project_store.runtime import project_runtime
+
+    from .managed_state import resolved_ir
+
+    binding = envelope["binding"]
+    document = envelope["document"]
+    path = Path(binding["ir_path"])
+    expected = {"ir_hash": binding["ir_hash"], "scientific_hash": document["scientific_hash"],
+                "presentation_hash": document["presentation_hash"]}
+    if path != owner.attachment.cache / "state" / "ir" / (binding["ir_hash"] + ".json"):
+        raise EngineError("figure_handoff_historical_ir_unavailable", "The retained PlotIR path is not part of this committed binding.")
+    files = session.opened_member_hashes() if inventory is None else inventory
+    ir_sha = files.get(path.relative_to(session.store.root / STORE).as_posix())
+    try:
+        if ir_sha is not None:
+            return capture_plot_data(path, sha256=ir_sha, expected=expected).ir, ir_sha
+        with (repository_scope(owner, capabilities=COMPATIBILITY_CAPABILITIES),
+              owner.query_scope(owner.attachment.root),
+              project_runtime(session.store, binding.get("_semantic_project_generation"))):
+            ir = resolved_ir(owner.attachment.root, document)
+        if any(ir[key] != value for key, value in expected.items()):
+            raise ValueError("The committed document does not reconstruct its exact PlotIR.")
+        return ir, None
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise EngineError("figure_handoff_historical_ir_unavailable",
+                          "The saved revision's PlotIR does not match its committed evidence.") from exc
+
+
 def capture_archived_plot_data(
     session: "ProjectFileSession", owner: "AttachedProjectRepository", document: dict[str, Any], backend: "PlotBackend",
 ) -> PlotData | None:

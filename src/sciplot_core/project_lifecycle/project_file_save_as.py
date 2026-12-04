@@ -24,7 +24,7 @@ from .head_observation import observe_plot_head
 from .project_file import ProjectFileSession, _path
 from .project_file_page_fork import page_fork_disclosure, page_fork_selection_schema
 from .project_file_save_as_publication import _install_fork
-from .project_file_summary import project_file_read_session
+from .project_file_catalog import project_file_read_session
 from .project_file_fork_members import (
     CapturedForkMember,
     _require_forkable_document, _require_forkable_entry, _require_terminal_member, _unsupported,

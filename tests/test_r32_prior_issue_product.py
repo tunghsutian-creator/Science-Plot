@@ -128,7 +128,7 @@ def _verified_prior_item(prior_item,actual,prior_dir,output,formats):
 @pytest.mark.parametrize("samples", [2,8])
 def test_r32_authenticate_and_reuse_selected_output_formats_without_native_redraw(tmp_path,samples,capsys,monkeypatch):
     from sciplot_core.cli import main
-    from sciplot_core.panel_assembly import archive as native_archive
+    from sciplot_core.panel_assembly import archive_render
     from sciplot_core.panel_assembly import native
     from sciplot_core.project_lifecycle.project_file import ProjectFileSession
     from sciplot_core.task_paper_prior_issue import issued_inventory
@@ -137,7 +137,7 @@ def test_r32_authenticate_and_reuse_selected_output_formats_without_native_redra
     scope = 2 if samples == 2 else 4
     original_archive = _signature(archive)
     events, reflows, saves, durations = [],[],[],[]
-    render, reflow, archive_save = native_archive._export,native._reflow_managed_head,ProjectFileSession.save
+    render, reflow, archive_save = archive_render.render_archive_page,native._reflow_managed_head,ProjectFileSession.save
 
     def record_render(session,document,*args,**kwargs):
         events.append((document["revision"],kwargs.get("panel_id")))
@@ -151,7 +151,7 @@ def test_r32_authenticate_and_reuse_selected_output_formats_without_native_redra
         saves.append(session.path)
         return archive_save(session,*args,**kwargs)
 
-    monkeypatch.setattr(native_archive,"_export",record_render)
+    monkeypatch.setattr(archive_render,"render_archive_page",record_render)
     monkeypatch.setattr(native,"_reflow_managed_head",record_reflow)
     monkeypatch.setattr(ProjectFileSession,"save",record_save)
 

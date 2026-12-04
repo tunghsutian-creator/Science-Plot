@@ -15,9 +15,9 @@ from sciplot_core.foundation.json_io import atomic_write_json
 from sciplot_core.foundation.canonical_paths import canonical_path, directory_identity
 from sciplot_core.native_process import verified_runtime_identity, runtime_proof_scope
 from sciplot_core.project_commands import ProjectCommands
-from sciplot_core.project_lifecycle.project_file_summary import project_file_read_session
+from sciplot_core.project_lifecycle.project_file_catalog import project_file_read_session
 
-from . import archive
+from . import archive, archive_render
 from .archive_assets import ASSET_PREFIX, asset_issues
 from .archive_pages import encode_page, page_member
 from .archive_review_storage import (
@@ -59,7 +59,7 @@ def review_archive_page(request: dict[str, Any]) -> dict[str, Any]:
             runtime = verified_runtime_identity()
             formats = request["formats"]
             display_curves = {} if "source_data" in formats else None
-            native = archive._export(session, candidate.document, candidate.solved, candidate.selected, str(pdf),
+            native = archive_render.render_archive_page(session, candidate.document, candidate.solved, candidate.selected, str(pdf),
                                      assets=candidate.verified_assets, display_curves=display_curves)
             native.pop("pdf")
             digest = file_sha256(pdf)

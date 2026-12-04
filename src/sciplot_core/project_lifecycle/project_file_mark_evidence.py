@@ -18,7 +18,7 @@ from .project_file_curve_trace import read_curve_trace
 from .project_file_grouped_replicates import _cells
 from .project_file_replicate_evidence import read_replicate_evidence
 from .project_file_scalar_cells import read_scalar_witness
-from .project_file_summary import project_file_read_session
+from .project_file_catalog import project_file_read_session
 
 
 _ID = r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}"

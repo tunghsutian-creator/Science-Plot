@@ -9,7 +9,7 @@ from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.project_lifecycle.contracts import RevisionToken
 from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.project_lifecycle.project_file_intent import project_file_intent
-from sciplot_core.project_lifecycle.project_file_summary import project_file_read_session, saved_project_file_figure
+from sciplot_core.project_lifecycle.project_file_catalog import project_file_read_session, saved_project_file_figure
 
 if TYPE_CHECKING:
     from sciplot_core.project_lifecycle.application import ProjectApplication

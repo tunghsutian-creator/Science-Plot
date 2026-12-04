@@ -731,7 +731,7 @@ def test_standalone_intent_compiles_once_and_returns_actionable_failures(tmp_pat
 def test_archive_open_reports_missing_invalid_and_denied_as_distinct_actions(tmp_path, monkeypatch):
     from sciplot_core.plot_protocol.client import call
     from sciplot_core.plot_protocol.rpc import RemoteError
-    from sciplot_core.project_lifecycle import project_file_summary
+    from sciplot_core.project_lifecycle import project_file_catalog
 
     target = tmp_path / "sample.sciplot"
     params = {"target": str(target)}
@@ -746,7 +746,7 @@ def test_archive_open_reports_missing_invalid_and_denied_as_distinct_actions(tmp
     def blocked(_path):
         raise PermissionError("/private/project temporary path")
 
-    monkeypatch.setattr(project_file_summary, "open_project_file_observation", blocked)
+    monkeypatch.setattr(project_file_catalog, "open_project_file_observation", blocked)
     with pytest.raises(RemoteError) as denied:
         call("project.open", params, direct=True)
     assert denied.value.reason_code == "project_file_access_denied"

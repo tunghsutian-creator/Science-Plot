@@ -11,6 +11,7 @@ from typing import Any
 from sciplot_core.foundation.canonical_paths import canonical_path
 from sciplot_core.plot_document.schema import DIGEST, closed
 
+from .attachment_admission import live_series_source_sha
 from .attachment_sources import capture_source
 from .errors import EngineError
 from .project_file import ProjectFileSession
@@ -73,6 +74,18 @@ def replacement_source(session: ProjectFileSession, request: dict[str, Any], *,
         read_path.write_bytes(data)
         read_path.chmod(0o400)
         yield ReplacementSource(literal, read_path, version, False)
+
+
+def verify_series_source(session: ProjectFileSession, request: dict[str, Any], expected_sha256: str) -> None:
+    """Check the same source authority again at the final reviewed save boundary."""
+    if "archived_source" not in request:
+        live_series_source_sha(Path(request["source"]), expected_sha256=expected_sha256)
+        return
+    selector = request["archived_source"]
+    if selector["sha256"] != expected_sha256:
+        raise EngineError("managed_append_source_changed", "Read the same exact saved original version again.")
+    with archived_source(session, selector["source_id"], expected_sha256):
+        return
 
 
 def verify_replacement_source(session: ProjectFileSession, request: dict[str, Any], expected_sha256: str) -> None:

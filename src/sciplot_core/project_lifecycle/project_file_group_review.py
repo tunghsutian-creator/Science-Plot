@@ -26,7 +26,7 @@ from .project_file_group_admission import admit_reviewed_group
 from .project_file_managed_group import _prepare_group
 from .project_file_metadata import _FileIdentity, _FileVersion, _identity
 from .project_file_reconcile import native_claims
-from .project_file_summary import project_file_read_session
+from .project_file_catalog import project_file_read_session
 from .project_file_transfer import _native_previews
 from .project_file_page_pins import prepare_new_pages
 

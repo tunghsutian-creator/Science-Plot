@@ -7,7 +7,7 @@ from typing import Any
 from sciplot_core.panel_assembly.archive import hold_selected_page
 from sciplot_core.panel_assembly.archive_pages import page_member
 from sciplot_core.panel_assembly.archive_selection import PageFigureReader, PanelWitness, SelectedPage
-from sciplot_core.panel_assembly.document import archive_figure_binding
+from sciplot_core.panel_assembly.document import archive_figure_binding, page_pin_fact
 from sciplot_core.project_store import locators, state
 from sciplot_core.task_errors import TaskControlError
 
@@ -15,7 +15,7 @@ from .contracts import RevisionToken
 from .errors import EngineError
 from .project_file import ProjectFileSession
 from .project_file_fork_members import source_custody_identity
-from .project_file_source_usage import _page_figure_bindings, page_pin_fact
+from .project_file_source_usage import _page_figure_bindings
 
 
 @dataclass(frozen=True)

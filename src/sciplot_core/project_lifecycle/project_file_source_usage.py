@@ -3,6 +3,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from sciplot_core.panel_assembly.document import page_pin_fact
 from sciplot_core.plot_engine.observed_peak_bindings import peak_anchors_for_sources
 from sciplot_core.plot_ir.figure_document import figure_spec
 from sciplot_core.plot_document.bound_heatmap import BOUND_HEATMAP_RULE, XYZ, heatmap_column_ids
@@ -14,7 +15,7 @@ from .attached_repository import AttachedProjectRepository
 from .contracts import RevisionToken
 from .errors import EngineError
 from .project_file import ProjectFileSession
-from .project_file_summary import observe_project_file_revision, saved_project_file_entries, saved_project_file_figure
+from .project_file_catalog import observe_project_file_revision, saved_project_file_entries, saved_project_file_figure
 
 
 def figure_source_usage(document: dict[str, Any], locator: Path, sha256: str, *,
@@ -193,16 +194,6 @@ def project_source_usage(session: ProjectFileSession, locator: Path, sha256: str
                              "panel_id": panel_id, "binding": binding,
                              "status": "current" if current else "historical"})
     return matched, bindings
-
-
-def page_pin_fact(binding: dict[str, Any], current: dict[str, Any] | None,
-                  prospective: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Share exact observed pin facts without deciding correction/rebind/restore policy."""
-    status = "unaffected" if current is None else "current" if binding == current else "historical"
-    left, right = (current, prospective) if prospective is not None else (binding, current)
-    return {"binding": binding, "current_binding": current, "prospective_binding": prospective, "status": status,
-            "changed": {key: None if left is None or right is None else left[field] != right[field]
-                        for key, field in (("scientific", "scientific_hash"), ("presentation", "presentation_hash"))}}
 
 
 def source_change_page_impact(session: ProjectFileSession, before: dict[str, dict[str, Any]],

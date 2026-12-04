@@ -455,6 +455,7 @@ def test_cold_historical_science_exports_exact_native_formats_without_writing_ar
     import pymupdf
     from PIL import Image
     from sciplot_core.cli import main
+    from sciplot_core.plot_engine import managed_state
     from test_project_file_add_series import _replacement_request, _two_curve_archive, invoke
 
     archive, initial, old_source, other_source, replacement = _two_curve_archive(tmp_path)
@@ -466,12 +467,15 @@ def test_cold_historical_science_exports_exact_native_formats_without_writing_ar
         }})
         edited = invoke(service, "project.file-replace-series-source", {"target": str(archive), "request": plan["apply_request"]})
         assert edited["scientific_hash"] != old["scientific_hash"]
+    old_sha, replacement_sha = file_sha256(old_source), file_sha256(replacement)
     for source in (old_source, other_source, replacement):
         source.unlink()
 
     # A disposable fixture copy models an archive that did not retain the
     # optional historical VSZ/exports, while the original IR remains sealed.
     cold, no_ir = tmp_path / "cold.sciplot", tmp_path / "no-historical-ir.sciplot"
+    tampered = tmp_path / "wrong-present-ir.sciplot"
+    no_authority = tmp_path / "no-historical-envelope.sciplot"
     with project_file_figure(archive, plot_id) as (session, owner, _):
         with owner.query_scope(owner.attachment.root):
             binding = owner.load_revision(owner.attachment.root, old["revision"])["binding"]
@@ -482,17 +486,29 @@ def test_cold_historical_science_exports_exact_native_formats_without_writing_ar
             shutil.rmtree(native.parent)
         assert not native.exists()
         create_project_file(cold, session.store, expected_generation=session.opened_generation)
+        # Preserve the valid archive container and give the old cache slot the
+        # actual current IR. Its bytes cannot authorize a historical release.
+        ir.write_bytes(Path(current["ir_path"]).read_bytes())
+        create_project_file(tampered, session.store, expected_generation=session.opened_generation)
         ir.unlink()
         create_project_file(no_ir, session.store, expected_generation=session.opened_generation)
 
-    baseline = {path: (file_sha256(path), path.stat().st_ino) for path in (cold, no_ir)}
+        member = owner.attachment.logical(owner.attachment.root / "revisions" / f"{old['revision']:08d}.json")
+        observed = session.store.observe_members((member,), generation=session.opened_generation, projection=False)
+        scope = {member: observed.selected["files"][member]["sha256"]}
+        session.store.reserve("remove-selected-envelope", "fixture", expected_generation=session.opened_generation,
+                              read_set=scope, write_set=[member])
+        session.store.publish("remove-selected-envelope", "fixture", writes={member: None}, result={})
+        create_project_file(no_authority, session.store, expected_generation=session.store.snapshot()["generation"])
+
+    baseline = {path: (file_sha256(path), path.stat().st_ino) for path in (cold, no_ir, tampered, no_authority)}
 
     def export(path, target, token, *, exact=True, success=True):
         token_path = tmp_path / "exact-token.json"
         token_path.write_text(json.dumps(token))
         command = ["plot", "export", str(path), "--plot-id", plot_id, "--revision", str(token["revision"]),
                    "--project-id", old["project_id"], "--revision-token", str(token_path), "--output-dir", str(target),
-                   "--tiff", "--direct", "--json"]
+                   "--tiff", "--source-data", "--direct", "--json"]
         code = main(command + (["--saved-revision"] if exact else []))
         result = json.loads(capfd.readouterr().out)
         assert code == (0 if success else 1), result
@@ -500,7 +516,7 @@ def test_cold_historical_science_exports_exact_native_formats_without_writing_ar
 
     def native_output(result):
         outputs = {record["format"]: Path(record["path"]) for record in result["exports"]}
-        assert outputs.keys() == {"pdf", "tiff_300"}
+        assert outputs.keys() == {"pdf", "tiff_300", "source_data"}
         assert set(outputs.values()) == set(Path(result["output_dir"]).iterdir())
         assert all(file_sha256(Path(record["path"])) == record["sha256"] for record in result["exports"])
         with pymupdf.open(outputs["pdf"]) as pdf:
@@ -509,19 +525,58 @@ def test_cold_historical_science_exports_exact_native_formats_without_writing_ar
             picture = page.get_pixmap().samples
         with Image.open(outputs["tiff_300"]) as image:
             assert image.format == "TIFF" and image.info["dpi"] == pytest.approx((300, 300), abs=.1)
-        return picture
+            raster = (image.size, image.mode, image.tobytes())
+        with outputs["source_data"].open(newline="") as stream:
+            rows = list(csv.DictReader(stream))
+        assert rows and {row["pdf_sha256"] for row in rows} == {file_sha256(outputs["pdf"])}
+        assert all(row["plot_id"] == plot_id and row["plot_revision"] == str(result["revision"]) for row in rows)
+        return picture, raster, [{k: v for k, v in row.items() if k != "pdf_sha256"} for row in rows]
 
     destination = tmp_path / "historical native"
     saved = export(cold, destination, old["revision_token"])
     head = export(cold, tmp_path / "current native", edited["revision_token"], exact=False)
     assert saved["revision_token"] == old["revision_token"] and saved["current_revision"] == edited["revision"]
     assert saved["ir_sha256"] and saved["scientific_hash"] == old["scientific_hash"]
-    assert native_output(saved) != native_output(head)
+    rebuilt = export(no_ir, tmp_path / "reconstructed native", old["revision_token"])
+    assert rebuilt["revision_token"] == saved["revision_token"]
+    old_pixels, old_raster, old_rows = native_output(saved)
+    assert native_output(rebuilt) == (old_pixels, old_raster, old_rows)
+    current_pixels, current_raster, current_rows = native_output(head)
+    assert old_pixels != current_pixels and old_raster != current_raster
+    for rows, digest, first_y, last_y in ((old_rows, old_sha, .1, .3),
+                                          (current_rows, replacement_sha, 5.1, 5.3)):
+        selected = [row for row in rows if row["source_sha256"] == digest and row["quantity"] == "y"]
+        assert [row["sheet"] for row in selected] == ["Measured"] * 3
+        assert [row["row_0"] for row in selected] == ["3", "4", "5"]
+        assert {row["column_0"] for row in selected} == {"2"}
+        assert selected[1]["raw_value"] == ""
+        assert [float(selected[i]["raw_value"]) for i in (0, 2)] == [first_y, last_y]
     assert export(cold, destination, old["revision_token"], success=False)["reason_code"] == "figure_handoff_destination_exists"
     rejected = tmp_path / "refused delivery"
     wrong = {**old["revision_token"], "scientific_hash": "e" * 64}
     assert export(cold, rejected, wrong, success=False)["reason_code"] == "figure_handoff_revision_conflict"
-    assert export(no_ir, rejected, old["revision_token"], success=False)["reason_code"] == "figure_handoff_historical_ir_unavailable"
+    assert not rejected.exists() and not list(tmp_path.glob(".sciplot-figure-*"))
+    assert export(no_ir, rejected, wrong, success=False)["reason_code"] == "figure_handoff_revision_conflict"
+    assert not rejected.exists() and not list(tmp_path.glob(".sciplot-figure-*"))
+    # The request and historical envelope still agree. Refuse an inconsistent
+    # scientific result from the reconstruction provider before publication.
+    resolve_ir = managed_state.resolved_ir
+    checked = []
+
+    def mismatched_science(root, document):
+        ir = resolve_ir(root, document)
+        checked.append(ir["scientific_hash"])
+        return {**ir, "scientific_hash": edited["scientific_hash"]}
+
+    with pytest.MonkeyPatch.context() as provider:
+        provider.setattr(managed_state, "resolved_ir", mismatched_science)
+        failure = export(no_ir, rejected, old["revision_token"], success=False)
+    assert checked == [old["scientific_hash"]]
+    assert failure["reason_code"] == "figure_handoff_historical_ir_unavailable"
+    assert not rejected.exists() and not list(tmp_path.glob(".sciplot-figure-*"))
+    assert export(tampered, rejected, old["revision_token"], success=False)["reason_code"] == "figure_handoff_historical_ir_unavailable"
+    assert not rejected.exists() and not list(tmp_path.glob(".sciplot-figure-*"))
+    assert export(no_authority, rejected, old["revision_token"], success=False)["reason_code"] == "figure_handoff_revision_conflict"
     assert not rejected.exists() and not list(tmp_path.glob(".sciplot-figure-*"))
     assert {path: (file_sha256(path), path.stat().st_ino) for path in baseline} == baseline
 

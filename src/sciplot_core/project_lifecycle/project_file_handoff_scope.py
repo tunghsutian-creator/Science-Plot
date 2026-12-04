@@ -15,7 +15,7 @@ from .contracts import RevisionToken
 from .errors import EngineError
 from .project_file import ProjectFileSaveUnconfirmed, _path, open_project_file
 from .project_file_save_as import file_fork_selection_schema, save_project_file_as
-from .project_file_summary import project_file_read_session
+from .project_file_catalog import project_file_read_session
 
 _PREFIX = "project-file-editable-handoff:"
 _CHILD = "project-file-save-as"

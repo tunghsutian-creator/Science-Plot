@@ -18,7 +18,7 @@ from sciplot_core.source_coverage.file_snapshots import _physical_file_snapshot,
 from .context import digest
 from .errors import EngineError
 from .project_file import ProjectFileSaveUnconfirmed, ProjectFileSession
-from .project_file_summary import project_file_read_session
+from .project_file_catalog import project_file_read_session
 
 _SOURCE = {"type": "string", "pattern": "^/[^\\x00]+$", "maxLength": 4096}
 _FORMATS = ("csv", "tsv", "xlsx")

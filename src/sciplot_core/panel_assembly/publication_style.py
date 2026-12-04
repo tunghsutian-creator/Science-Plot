@@ -20,12 +20,13 @@ from sciplot_core.project_lifecycle.context import repository_scope
 from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.project_lifecycle.head_observation import observe_plot_head
 from sciplot_core.project_lifecycle.patch_execution import execute_patch
-from sciplot_core.project_lifecycle.project_file_summary import (
+from sciplot_core.project_lifecycle.project_file_catalog import (
     project_file_read_session, saved_project_file_entries, saved_project_file_figure,
 )
 from sciplot_core.project_lifecycle.repository_router import ComposedProjectRepository
 
-from .archive import _apply_layout, _export, _load_pages, _require_current, _selections, stage_page
+from . import archive_render
+from .archive import _apply_layout, _load_pages, _require_current, _selections, stage_page
 from .archive_assets import asset_issues
 from .errors import AssemblyError
 from .archive_pages import page_member
@@ -180,7 +181,7 @@ def publication_style(path: Path, request: dict[str, Any]) -> dict[str, Any]:
                         _require_current(mismatches + asset_issues(session.store, updated["panels"], files, {},
                                                                    verified=assets, generation=generation))
                         try:
-                            _export(session, updated, solved, selected, str(Path(scratch) / (key + ".pdf")), assets=assets)
+                            archive_render.render_archive_page(session, updated, solved, selected, str(Path(scratch) / (key + ".pdf")), assets=assets)
                         except AssemblyError as exc:
                             raise EngineError("publication_style_page_qa_failed", str(exc), action="correct_layout",
                                               page_id=key, native_reason=exc.code, issues=exc.issues) from exc

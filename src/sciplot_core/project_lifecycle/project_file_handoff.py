@@ -23,7 +23,8 @@ from .errors import EngineError
 from .figure_handoff import HistoricalFigure, _missing_formats, _supplement_publication
 from .journal_identity import is_archive_series_command, saved_command
 from .project_file import ProjectFileSession
-from .project_file_summary import observe_project_file_revision, project_file_figure
+from .project_file_catalog import observe_project_file_revision
+from .project_file_summary import project_file_figure
 
 if TYPE_CHECKING:
     from sciplot_core.panel_assembly.archive_selection import PanelWitness
@@ -98,37 +99,6 @@ def _export_formats(service: "ManagedPlotApplication", owner: AttachedProjectRep
         owner.write(root / "export-cache.json", export_cache_record(
             build_key(head["document"], binding), publication["export"], publication["artifact_files"], {},
         ))
-
-
-def retained_or_reconstructed_ir(session: ProjectFileSession, owner: AttachedProjectRepository,
-                                 envelope: dict[str, Any], *, inventory: dict[str, str] | None = None) -> tuple[dict[str, Any], str | None]:
-    """Recover a disposable derived object only from the exact committed canonical state."""
-    from sciplot_core.project_lifecycle.capabilities import COMPATIBILITY_CAPABILITIES
-    from sciplot_core.plot_engine.managed_delivery_data import capture_plot_data
-    from sciplot_core.plot_engine.managed_state import resolved_ir
-
-    binding = envelope["binding"]
-    document = envelope["document"]
-    path = Path(binding["ir_path"])
-    expected = {"ir_hash": binding["ir_hash"], "scientific_hash": document["scientific_hash"],
-                "presentation_hash": document["presentation_hash"]}
-    if path != owner.attachment.cache / "state" / "ir" / (binding["ir_hash"] + ".json"):
-        raise EngineError("figure_handoff_historical_ir_unavailable", "The retained PlotIR path is not part of this committed binding.")
-    files = session.opened_member_hashes() if inventory is None else inventory
-    ir_sha = files.get(path.relative_to(session.store.root / STORE).as_posix())
-    try:
-        if ir_sha is not None:
-            return capture_plot_data(path, sha256=ir_sha, expected=expected).ir, ir_sha
-        with (repository_scope(owner, capabilities=COMPATIBILITY_CAPABILITIES),
-              owner.query_scope(owner.attachment.root),
-              project_runtime(session.store, binding.get("_semantic_project_generation"))):
-            ir = resolved_ir(owner.attachment.root, document)
-        if any(ir[key] != value for key, value in expected.items()):
-            raise ValueError("The committed document does not reconstruct its exact PlotIR.")
-        return ir, None
-    except (OSError, ValueError, KeyError, TypeError) as exc:
-        raise EngineError("figure_handoff_historical_ir_unavailable",
-                          "The saved revision's PlotIR does not match its committed evidence.") from exc
 
 
 def project_file_handoff(service: "ManagedPlotApplication", path: Path, request: dict[str, Any], *,
@@ -222,6 +192,8 @@ def _project_file_handoff(service: "ManagedPlotApplication", path: Path, request
                 if ir["ir_hash"] != binding["ir_hash"]:
                     raise EngineError("figure_handoff_historical_ir_unavailable", "The held witness differs from the committed PlotIR.")
             else:
+                from sciplot_core.plot_engine.managed_delivery_data import retained_or_reconstructed_ir
+
                 ir, ir_sha = retained_or_reconstructed_ir(session, owner, head, inventory=inventory)
             native = Path(binding["document"])
             native_sha = inventory.get(native.relative_to(store_root).as_posix()) if native.is_relative_to(store_root) else None

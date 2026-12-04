@@ -7,7 +7,7 @@ from sciplot_core.foundation.canonical_paths import canonical_path
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.plot_backends.figure_plan import capability_profile
 from sciplot_core.project_lifecycle.project_file_managed_group import ARCHIVE_GROUP_RULES, append_managed_group, archive_group_member
-from sciplot_core.project_lifecycle.project_file_summary import project_file_read_session
+from sciplot_core.project_lifecycle.project_file_catalog import project_file_read_session
 from sciplot_core.studio_core.project_session import external_project_session
 from sciplot_core.task_errors import TaskControlError
 from sciplot_core.task_group_storage import save_group

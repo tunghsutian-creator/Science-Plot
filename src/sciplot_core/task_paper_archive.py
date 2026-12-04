@@ -14,7 +14,7 @@ from sciplot_core.project_lifecycle.attached_repository import AttachedProjectRe
 from sciplot_core.project_lifecycle.contracts import RevisionToken
 from sciplot_core.project_lifecycle.managed_application import managed_task_application
 from sciplot_core.project_lifecycle.project_file import ProjectFileSession
-from sciplot_core.project_lifecycle.project_file_summary import (
+from sciplot_core.project_lifecycle.project_file_catalog import (
     project_file_read_session, saved_project_file_entries, saved_project_file_figure,
 )
 from sciplot_core.task_contract import TaskControlError

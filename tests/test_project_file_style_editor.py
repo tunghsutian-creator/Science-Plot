@@ -144,7 +144,7 @@ def test_catalogue_style_cohort_reviews_native_images_then_exports_exact_mixed_s
     from sciplot_core.plot_editor_style_cohort import CohortReview
     from sciplot_core.plot_backends.managed import ManagedVeuszCompiler
     from sciplot_core.project_lifecycle import project_file_style_cohort as cohort_owner
-    from sciplot_core.project_lifecycle import project_file_summary as archive_open
+    from sciplot_core.project_lifecycle import project_file_catalog as archive_open
     from sciplot_core.project_lifecycle.errors import EngineError
     from sciplot_core.plot_engine.measured_curve_style import supported_curve_styles
     from sciplot_core.plot_engine.service import PlotService

@@ -105,7 +105,7 @@ def render_archive_page(session: ProjectFileSession, document: dict[str, Any], s
             generation = head["binding"].get("_semantic_project_generation")
             ir_path = Path(head["binding"]["ir_path"])
             if isinstance(witness, PanelWitness) and frozen_ir is None and ir_path in inventory:
-                from sciplot_core.project_lifecycle.project_file_handoff import retained_or_reconstructed_ir
+                from sciplot_core.plot_engine.managed_delivery_data import retained_or_reconstructed_ir
 
                 frozen_ir, _ = retained_or_reconstructed_ir(session, owner, head,
                     inventory={ir_path.relative_to(session.store.root / STORE).as_posix(): inventory[ir_path]})

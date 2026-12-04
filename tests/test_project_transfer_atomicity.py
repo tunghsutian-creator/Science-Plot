@@ -74,12 +74,12 @@ def test_selected_transfer_disclosure_stale_failure_cancel_and_lost_reply(tmp_pa
     assert transfer.cancel(inactive,first["review_id"])["status"] == "cancelled"
     assert {p:fingerprint(p) for p in original} == original
 
-    from sciplot_core import task_paper_archive
+    from sciplot_core import task_paper_archive_evidence
     from sciplot_core.project_lifecycle import project_file_transfer_selection as selection
 
     donor_opens, emitted = [], []
     open_donor = selection.project_file_read_session
-    stage_native = task_paper_archive._stage_fresh_portfolio
+    stage_native = task_paper_archive_evidence.stage_fresh_portfolio
 
     @contextmanager
     def count_donor(path, *, logical=False):
@@ -87,12 +87,12 @@ def test_selected_transfer_disclosure_stale_failure_cancel_and_lost_reply(tmp_pa
         with open_donor(path, logical=logical) as session:
             yield session
 
-    def count_outputs(stage, items, out, session):
+    def count_outputs(stage, items, out, session, *, stage_figure):
         emitted.extend((session.path, i[2]["kind"]) for i in items)
-        return stage_native(stage, items, out, session)
+        return stage_native(stage, items, out, session, stage_figure=stage_figure)
 
     monkeypatch.setattr(selection,"project_file_read_session",count_donor)
-    monkeypatch.setattr(task_paper_archive,"_stage_fresh_portfolio",count_outputs)
+    monkeypatch.setattr(task_paper_archive_evidence,"stage_fresh_portfolio",count_outputs)
     checkpoint = tmp_path/"review"
     ticket = transfer.review(request,checkpoint)
     assert donor_opens==[(a,False),(b,False)] and emitted==[(a,"figure"),(b,"figure")]
@@ -139,8 +139,8 @@ def test_selected_transfer_disclosure_stale_failure_cancel_and_lost_reply(tmp_pa
     donor_opens.clear()
     emitted.clear()
 
-    def lost_receipt(path, stage, candidate, baseline):
-        mover(path,stage,candidate,baseline)
+    def lost_receipt(path, stage, candidate, baseline, *, before_replace=None):
+        mover(path,stage,candidate,baseline,before_replace=before_replace)
         raise project_file.ProjectFileSaveUnconfirmed(candidate.receipt)
     with monkeypatch.context() as hook:
         hook.setattr(project_file,"_publish",lost_receipt)

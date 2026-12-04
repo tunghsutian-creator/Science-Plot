@@ -21,7 +21,7 @@ from .errors import EngineError
 from .frozen_namespace import FrozenNamespaceRepository
 from .legacy_conversion_lineage import CompletedLegacyConversion, read_completed_legacy_conversion
 from .project_file import ProjectFileSaveUnconfirmed, create_project_file
-from .project_file_summary import observe_project_file_revision, project_file_read_session, saved_project_file_figure
+from .project_file_catalog import observe_project_file_revision, project_file_read_session, saved_project_file_figure
 
 _ADAPTER = "project_file_legacy_portable_conversion"
 

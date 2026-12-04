@@ -5,7 +5,7 @@ from typing import Any
 
 from sciplot_core.panel_assembly.archive_pages import decode_page, page_member
 from sciplot_core.panel_assembly.archive_selection import PageFigureReader, PanelWitness
-from sciplot_core.panel_assembly.document import archive_figure_binding
+from sciplot_core.panel_assembly.document import archive_figure_binding, page_pin_fact
 from sciplot_core.project_store.errors import ProjectStoreError
 from sciplot_core.project_store.save_as_sources import FILE_TRANSFER_ADAPTER
 
@@ -15,7 +15,7 @@ from .project_file_transfer_contract import transfer_command_key
 from .project_file import ProjectFileSession
 from .project_file_fork_members import CapturedForkMember, source_custody_identity
 from .project_file_reconcile_members import data_science
-from .project_file_source_usage import _page_figure_bindings, page_pin_fact
+from .project_file_source_usage import _page_figure_bindings
 from .project_file_transfer_selection import SelectedDonor
 
 
