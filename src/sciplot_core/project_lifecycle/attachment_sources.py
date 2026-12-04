@@ -1,8 +1,9 @@
 """Frozen source admission and invocation-only new-creation read declarations."""
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from contextlib import contextmanager
 from collections.abc import Iterator
 import hashlib
+import json
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -10,7 +11,7 @@ from typing import Any, TypedDict
 
 from sciplot_core.foundation.source_locations import selected_source_resolver
 from sciplot_core.panel_assembly.archive_review_storage import read_review_file
-from sciplot_core.project_commands import PreparedSource
+from sciplot_core.project_commands import PreparedSource, SourceAdoption
 from sciplot_core.project_store.incoming_sources import selected_expectations
 from sciplot_core.project_store.io import STORE, read_file
 from sciplot_core.project_store.repository import FileProjectStore
@@ -50,6 +51,32 @@ def record_sources(logical: str, value: Any) -> list[dict[str, Any]]:
                 result.extend(document["scientific"]["data_sources"])
         return result
     return []
+
+
+def member_sources(members: Iterable[tuple[str, bytes | None]], *, allow_opaque: bool = False) -> list[dict[str, Any]]:
+    """Read canonical declarations from a caller's selected archive members."""
+    declarations = []
+    for name, data in members:
+        if data is None:
+            continue
+        try:
+            declarations.extend(record_sources(name, json.loads(data)))
+        except (UnicodeError, ValueError):
+            if not allow_opaque:
+                raise
+    return declarations
+
+
+def source_adoptions(incoming: Iterable[Mapping[str, str]], captured: tuple[PreparedSource, ...],
+                     files: Mapping[str, Mapping[str, str]]) -> dict[str, SourceAdoption]:
+    """Bind each changed logical resource to its captured version and original CAS."""
+    identities = {(source.locator, source.version): source.source_id for source in captured}
+    observations = {}
+    for item in incoming:
+        logical, version = item["logical"], item["sha256"]
+        identity = identities[item["path"], version]
+        observations[logical] = SourceAdoption(logical, identity, files[logical]["sha256"], version)
+    return observations
 
 
 def capture_source(path: Path) -> tuple[bytes, int]:

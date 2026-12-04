@@ -10,7 +10,7 @@ from sciplot_core.project_store.repository import FileProjectStore
 from sciplot_core.project_store.errors import ProjectRecoveryRequired
 from .attachment_index import Attachment, INDEX, OWNER, attachment_id, encode, owned_marker, read_index
 from .attachment_projection import derived_relative
-from .attachment_sources import prepared_sources, record_sources
+from .attachment_sources import member_sources, prepared_sources
 from .attachment_fence import prepare_shell, transfer_lease
 from .attachment_transfer import resume_transfer
 from .errors import EngineError
@@ -132,10 +132,8 @@ def _attach_existing(store: FileProjectStore, observed: LegacyNamespace, *, figu
     writes[INDEX] = encode(index)
     new_marker = {**marker, "origin_root": str(store.root / entry["namespace"])}
     writes[entry["namespace"] + "/" + OWNER] = encode(new_marker)
-    sources = []
-    for relative, data in members.items():
-        if relative.startswith("revisions/") and relative.endswith(".json"):
-            sources.extend(record_sources(relative, json.loads(data)))
+    sources = member_sources((relative, data) for relative, data in members.items()
+                             if relative.startswith("revisions/") and relative.endswith(".json"))
     captured_sources = prepared_sources(store, sources)
     verify_original_bytes(root, members, modes=modes)
     mutation = PreparedMutation.from_values(writes, {"attachment_id": entry["id"], "plot_id": entry["plot_id"]},

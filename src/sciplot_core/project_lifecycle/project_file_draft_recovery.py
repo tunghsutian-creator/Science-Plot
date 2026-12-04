@@ -2,10 +2,11 @@
 
 from contextlib import nullcontext
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict
 from uuid import uuid4
 
 from sciplot_core.plot_document import DocumentError
+from sciplot_core.plot_document.requests import PatchRequest
 from sciplot_core.plot_document.ftir_stack import ftir_stack_layers
 from sciplot_core.plot_engine.categorical_intent import CATEGORICAL_EDIT
 from sciplot_core.plot_engine.legend_intent import LEGEND_PROPERTIES, ordinary_line_review
@@ -32,25 +33,41 @@ def _request(token: RevisionToken, key: str, edits: list[dict[str, Any]]) -> dic
                             "idempotency_key": key, **body}, standalone=True)
 
 
-def compile_recovery_intent(owner: AttachedProjectRepository, document: dict[str, Any],
-             request: dict[str, Any], properties: set[str]):
-    options: dict[str, Any] = {
+class ReviewedIntentOptions(TypedDict):
+    reviewed_ordinary_appearance: bool
+    reviewed_specialized_style: bool
+    reviewed_ftir_stack: bool
+    reviewed_scalar_color: bool
+    reviewed_categorical: bool
+    categorical_root: Path | None
+
+
+def reviewed_intent_options(owner: AttachedProjectRepository, document: dict[str, Any],
+                            properties: set[str], *, scalar_color: bool) -> ReviewedIntentOptions:
+    categorical = CATEGORICAL_EDIT in properties
+    return {
         "reviewed_ordinary_appearance": ordinary_line_review(document, properties),
         "reviewed_specialized_style": specialized_style_review(document, properties),
         "reviewed_ftir_stack": bool(properties.intersection(LINE_STYLE_PROPERTIES)
                                     and ftir_stack_layers(document, figure_spec(document))),
-        "reviewed_scalar_color": SCALAR_COLOR_RANGE in properties,
+        "reviewed_scalar_color": scalar_color,
+        "reviewed_categorical": categorical,
+        "categorical_root": owner.attachment.root if categorical else None,
     }
-    categorical = CATEGORICAL_EDIT in properties
-    if categorical:
-        options.update(reviewed_categorical=True, categorical_root=owner.attachment.root)
-    with (repository_scope(owner) if categorical else nullcontext()):
+
+
+def compile_recovery_intent(owner: AttachedProjectRepository, document: dict[str, Any],
+                            request: dict[str, Any], properties: set[str]) -> tuple[PatchRequest, dict[str, Any]]:
+    options = reviewed_intent_options(owner, document, properties, scalar_color=SCALAR_COLOR_RANGE in properties)
+    with (repository_scope(owner) if options["reviewed_categorical"] else nullcontext()):
         return compile_intent(document, request, **options)
 
 
-def _compile(owner, document, request, properties):
+def _compile(owner: AttachedProjectRepository, document: dict[str, Any], request: dict[str, Any],
+             properties: set[str]) -> list[dict[str, Any]]:
     _, plan = compile_recovery_intent(owner, document, request, properties)
-    return plan["edits"] if "edits" in plan else [plan]
+    edits: list[dict[str, Any]] = plan["edits"] if "edits" in plan else [plan]
+    return edits
 
 
 def _context(plan: dict[str, Any]) -> Any:

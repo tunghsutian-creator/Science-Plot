@@ -1,5 +1,8 @@
 """Prepare measured presentation changes and rebind only explicitly selected exact saved panels."""
 
+from collections.abc import Mapping, Sequence
+from typing import Literal
+
 from sciplot_core.panel_assembly.archive_pages import page_members
 from sciplot_core.panel_assembly.archive_selection import PageFigureReader
 from sciplot_core.panel_assembly.document import archive_figure_binding
@@ -16,26 +19,32 @@ from .project_file_reconcile_members import prepare_return_appearance
 from .project_file_source_usage import source_change_page_impact
 
 
-def _marker_selection(document, figure, expected, refuse):
-    supported = measured_curve_styles(document, include_specialized=True)
+def _review_error(kind: str, reason: str, message: str, **identity: str) -> EngineError:
+    return EngineError(f"project_file_{kind}_{reason}", message, **identity)
+
+
+def _marker_selection(edits: Sequence[dict[str, str]], expected: RevisionToken, kind: str,
+                      supported: Mapping[str, Mapping[str, object]]
+                      ) -> tuple[list[dict[str, str]], list[dict[str, object]]]:
     changed, report, seen = [], [], set()
-    for edit in figure["edits"]:
+    for edit in edits:
         layer_id = edit["target_id"]
         if layer_id in seen:
-            raise refuse("repeated_layer", "Choose one marker policy per measured layer.",
+            raise _review_error(kind, "repeated_layer", "Choose one marker policy per measured layer.",
                          plot_id=expected.plot_id, target_id=layer_id)
         seen.add(layer_id)
         if edit["property"] != POINT_MARKER_DENSITY or POINT_MARKER_DENSITY not in supported.get(layer_id, {}):
-            raise refuse("unsupported_layer", "Choose an editable measured point-line layer that supports a physical marker policy.",
+            raise _review_error(kind, "unsupported_layer", "Choose an editable measured point-line layer that supports a physical marker policy.",
                          plot_id=expected.plot_id, target_id=layer_id)
         prior = supported[layer_id][POINT_MARKER_DENSITY]
-        if prior != edit["value"]:
+        changed_policy = prior != edit["value"]
+        if changed_policy:
             changed.append(edit)
-        report.append({**edit, "previous_value": prior, "changed": prior != edit["value"]})
+        report.append({**edit, "previous_value": prior, "changed": changed_policy})
     return changed, report
 
 
-def local_review_kind(request):
+def local_review_kind(request: Mapping[str, object]) -> Literal["physical_window", "marker_review"]:
     return "physical_window" if request["version"] == 6 else "marker_review"
 
 
@@ -44,24 +53,23 @@ def _select_local_review(session, request):
     kind = local_review_kind(request)
     window = request.get("window")
 
-    def refuse(detail, message, **identity):
-        return EngineError(f"project_file_{kind}_{detail}", message, **identity)
-
     reader = PageFigureReader(session, authenticate_native=False)
-    selected, binding, edit_report = {}, {}, []
+    selected, binding = {}, {}
+    edit_report: list[dict[str, object]] = []
     for figure in request["figures"]:
         expected = RevisionToken.from_payload(figure["expected_revision"])
         plot_id = expected.plot_id
         if plot_id in binding:
-            raise refuse("repeated_figure", "Select each exact figure once.", plot_id=plot_id)
+            raise _review_error(kind, "repeated_figure", "Select each exact figure once.", plot_id=plot_id)
         try:
             witness = reader.selected_figure(expected, "current")
         except AssemblyError as exc:
-            raise refuse("stale_figure", "Select the exact current figure for this review.", plot_id=plot_id) from exc
+            raise _review_error(kind, "stale_figure", "Select the exact current figure for this review.", plot_id=plot_id) from exc
         document = witness.envelope["document"]
         binding[plot_id] = archive_figure_binding(session.project_id, document)
         if window is None:
-            changed, facts = _marker_selection(document, figure, expected, refuse)
+            supported = measured_curve_styles(document, include_specialized=True)
+            changed, facts = _marker_selection(figure["edits"], expected, kind, supported)
         else:
             from sciplot_core.plot_engine.physical_axis_window import physical_axis_edits
 
@@ -84,7 +92,7 @@ def _select_local_review(session, request):
         token = item["expected_page"]
         page_id = token["page_id"]
         if page_id in by_page:
-            raise refuse("repeated_page", "Select a page once and list its included panel pins.", page_id=page_id)
+            raise _review_error(kind, "repeated_page", "Select a page once and list its included panel pins.", page_id=page_id)
         by_page.add(page_id)
         panels = []
         for target in item["panels"]:
@@ -93,7 +101,7 @@ def _select_local_review(session, request):
             row = by_panel.get(key)
             if (key in rebinds or row is None or row["expected_page"] != token or row["status"] != "current"
                     or row["binding"]["plot_id"] != plot_id):
-                raise refuse("stale_page_pin", "Choose a current exact panel already pinned to the selected current figure.",
+                raise _review_error(kind, "stale_page_pin", "Choose a current exact panel already pinned to the selected current figure.",
                               page_id=page_id, panel_id=panel_id)
             rebinds[key] = plot_id in selected
             if rebinds[key]:
@@ -127,7 +135,8 @@ def lower_local_review(session, snapshot, request):
         selected, page_rebinds, report = _select_local_review(session, request)
 
     kind = local_review_kind(request)
-    writes, reads, prefixes, targets = {}, {}, set(), {}
+    writes: dict[str, bytes] = {}
+    reads, prefixes, targets = {}, set(), {}
     figures, pages = [], []
     capabilities = capability_profile()
     for plot_id, (figure, witness, edits) in selected.items():

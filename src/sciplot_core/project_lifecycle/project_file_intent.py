@@ -7,10 +7,9 @@ from typing import TYPE_CHECKING, Any
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.native_process import runtime_proof_scope
 from sciplot_core.plot_document import DocumentError
-from sciplot_core.plot_document.ftir_stack import ftir_stack_layers
+from sciplot_core.plot_document.requests import PatchRequest
 from sciplot_core.plot_engine.categorical_intent import CATEGORICAL_EDIT, categorical_edit_targets
-from sciplot_core.plot_engine.legend_intent import line_appearance, ordinary_line_review
-from sciplot_core.plot_engine.measured_curve_style import LINE_STYLE_PROPERTIES, specialized_style_review
+from sciplot_core.plot_engine.legend_intent import line_appearance
 from sciplot_core.plot_engine.peak_intent import PEAK_EDIT
 from sciplot_core.plot_engine.scalar_color import SCALAR_COLOR_RANGE
 from sciplot_core.plot_engine.typed_intent import SCALE_DOMAIN, compile_intent, intent_edits, validate_intent
@@ -27,7 +26,7 @@ from .contracts import RevisionToken
 from .errors import EngineError
 from .head_observation import observe_plot_head
 from .project_file import ProjectFileSession
-from .project_file_draft_recovery import compare_held_draft
+from .project_file_draft_recovery import compare_held_draft, reviewed_intent_options
 from .project_file_intent_delivery import (
     inspect_intent_delivery, publish_intent_delivery, require_intent_delivery, stage_intent_delivery,
 )
@@ -46,7 +45,7 @@ if TYPE_CHECKING:
 
 
 def _typed_native_preview(service: "ProjectApplication", owner: AttachedProjectRepository,
-                          session: ProjectFileSession, head: dict[str, Any], patch: Any, *,
+                          session: ProjectFileSession, head: dict[str, Any], patch: PatchRequest, *,
                           viewport: bool, legibility: bool, compare_before: bool, apply: dict[str, Any]) -> dict[str, Any]:
     from sciplot_core.plot_document import seal_document
     from sciplot_core.plot_engine.current import require_current
@@ -87,8 +86,10 @@ def _typed_native_preview(service: "ProjectApplication", owner: AttachedProjectR
     details: dict[str, Any] = ({"clipped_geometry": [warning for warning in ir["layout_qa"]["soft"]
                                     if warning["code"] == "geometry_outside_current_domain"]} if (viewport or legibility) else {})
     if prior is not None:
+        categorical = any(edit["property"] == CATEGORICAL_EDIT for edit in intent_edits(apply))
+
         def appearance(doc: dict[str, Any]) -> dict[str, Any]:
-            if any(edit["property"] == CATEGORICAL_EDIT for edit in intent_edits(apply)):
+            if categorical:
                 return categorical_edit_targets(doc, figure_spec(doc))
             return line_appearance(doc)
         details.update(before_preview=prior["preview"], appearance={"before": appearance(before),
@@ -146,21 +147,21 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
     request = validate_intent(request, standalone=True)
     if request["mode"] == "recover":
         return _recover_native_intent(service, path, request["review_id"])
-    viewport = any(edit["property"] == SCALE_DOMAIN for edit in intent_edits(request))
+    properties = {edit["property"] for edit in intent_edits(request)}
+    viewport = SCALE_DOMAIN in properties
     peak = request.get("property") == PEAK_EDIT
     scalar_color = request.get("property") == SCALAR_COLOR_RANGE
-    possible_stack_style = any(edit["property"] in LINE_STYLE_PROPERTIES for edit in intent_edits(request))
     addressed_request = request.copy()
     delivery = request.get("delivery")
     expected_project_id, expected_revision = _edit_guards(request)
-    categorical = any(edit["property"] == CATEGORICAL_EDIT for edit in intent_edits(request))
+    categorical = CATEGORICAL_EDIT in properties
     if categorical and (expected_project_id is None or expected_revision is None):
         raise EngineError("plot_intent_categorical_project_required", "Choose the current project and figure revision before editing its categorical display.")
     if scalar_color and (expected_project_id is None or expected_revision is None):
         raise EngineError("plot_intent_scalar_color_project_required", "Choose the exact current project and full figure revision token.")
     if peak and (expected_project_id is None or expected_revision is None):
         raise EngineError("plot_intent_peak_project_required", "Choose the exact current project and full figure revision token.")
-    if not peak and any(edit["property"] not in PROJECT_FILE_EDIT_PROPERTIES for edit in intent_edits(request)):
+    if not peak and not properties <= PROJECT_FILE_EDIT_PROPERTIES:
         raise EngineError("project_file_intent_unsupported",
                           "Choose an advertised axis/annotation label, scale, tick list, display name or curve style.",
                           action="inspect_project_file")
@@ -186,19 +187,13 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
         before = observed["document"]
         if categorical:
             approved.enter_context(repository_scope(owner, capabilities=service.capabilities))
-        stack_style = possible_stack_style and bool(ftir_stack_layers(before, figure_spec(before)))
-        properties = [edit["property"] for edit in intent_edits(request)]
-        ordinary_review = ordinary_line_review(before, properties)
-        specialized_review = specialized_style_review(before, properties)
-        legibility = ordinary_review or specialized_review
+        intent_options = reviewed_intent_options(owner, before, properties, scalar_color=scalar_color)
+        stack_style = intent_options["reviewed_ftir_stack"]
+        if stack_style:
+            intent_options["reviewed_scalar_color"] = False
+        legibility = intent_options["reviewed_ordinary_appearance"] or intent_options["reviewed_specialized_style"]
         recovery_review = force_native_review or request.get("native_review", False)
-        reviewed = viewport or peak or stack_style or scalar_color or legibility or recovery_review
-        intent_options = {"reviewed_ftir_stack": True} if stack_style else {"reviewed_scalar_color": True} if scalar_color else {}
-        if categorical:
-            intent_options.update(reviewed_categorical=True, categorical_root=owner.attachment.root)
-            reviewed = True
-        if legibility:
-            intent_options.update(reviewed_ordinary_appearance=ordinary_review, reviewed_specialized_style=specialized_review)
+        reviewed = viewport or peak or stack_style or scalar_color or legibility or categorical or recovery_review
         if not (legibility or categorical):
             _require_review_request(addressed_request, peak=peak, reviewed=reviewed)
         locator = {"project_file": str(session.path), "project_id": session.project_id,

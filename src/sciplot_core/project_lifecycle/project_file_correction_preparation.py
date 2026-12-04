@@ -1,7 +1,6 @@
 """Prepare scientific corrections inside a disposable archive and seal their native evidence."""
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any
@@ -16,7 +15,7 @@ from sciplot_core.project_store.runtime import project_runtime
 
 from .attached_repository import AttachedProjectRepository
 from .attachment_index import INDEX
-from .attachment_sources import AttachmentSourceResolver, prepared_sources, record_sources
+from .attachment_sources import AttachmentSourceResolver, member_sources, prepared_sources
 from .context import repository_scope, transaction_path
 from .contracts import RevisionToken
 from .errors import EngineError
@@ -176,8 +175,7 @@ def prepare_correction_members(
                     changed(after, image)
                     merge(batch.writes, batch.reads, batch.directories)
 
-        declarations = [source for name, data in writes.items() if data is not None
-                        for source in record_sources(name, json.loads(data))]
+        declarations = member_sources(writes.items())
         if checkpoint is not None:
             declarations.extend(source for request in checkpoint.additions.values()
                                 for source in request["data_binding"]["data_sources"])

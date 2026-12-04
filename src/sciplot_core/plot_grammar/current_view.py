@@ -3,6 +3,7 @@
 This boundary reads only already resolved datasets. It never loads sources,
 executes transforms, persists a document, or changes historical unmarked specs.
 """
+from collections.abc import Iterator
 from typing import Any
 
 from sciplot_core.plot_document.errors import fail
@@ -103,9 +104,10 @@ def current_view_qa(spec: dict[str, Any], datasets: dict[str, dict[str, Any]]) -
     return _viewport_warnings(spec, _geometries(spec, datasets, display))
 
 
-def _viewport_warnings(spec: dict[str, Any], geometry: dict[str, list[Geometry]]) -> list[dict[str, Any]]:
+def visible_window_intersections(spec: dict[str, Any], geometry: dict[str, list[Geometry]]
+                                 ) -> Iterator[tuple[dict[str, Any], list[bool]]]:
+    """Classify each visible layer's primitives against both active axes, in draw order."""
     scales = {scale["id"]: scale for scale in spec["scales"]}
-    warnings = []
     for view in spec["views"]:
         for layer in view["layers"]:
             if not layer.get("visible", True):
@@ -115,7 +117,10 @@ def _viewport_warnings(spec: dict[str, Any], geometry: dict[str, list[Geometry]]
             if not any(inside):
                 fail("figure_empty_visible_layer", "Every visible layer must have drawable geometry intersecting its current window.",
                      "/views/layers", "visible_data", layer_id=layer["id"])
-            if not all(inside):
-                warnings.append({"code": "geometry_outside_current_domain", "semantic_id": layer["id"],
-                                 "primitive_count": inside.count(False)})
-    return warnings
+            yield layer, inside
+
+
+def _viewport_warnings(spec: dict[str, Any], geometry: dict[str, list[Geometry]]) -> list[dict[str, Any]]:
+    return [{"code": "geometry_outside_current_domain", "semantic_id": layer["id"],
+             "primitive_count": inside.count(False)}
+            for layer, inside in visible_window_intersections(spec, geometry) if not all(inside)]

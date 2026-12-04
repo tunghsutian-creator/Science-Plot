@@ -1,5 +1,6 @@
 """Resolve exact history for a compensating save without writing the project."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -58,7 +59,9 @@ def _blocked(code: str, text: str, **facts: str) -> EngineError:
     return EngineError("project_file_recovery_" + code,text,**facts)
 
 
-def _issue_receipt(session, requested):
+def _issue_receipt(session: ProjectFileSession, requested: Mapping[str, str] | None) -> tuple[
+    dict[str, object] | None, tuple[RevisionToken, ...], tuple[dict[str, object], ...]
+]:
     if requested is None:
         return None, (), ()
     from sciplot_core.task_paper_contract import ARCHIVE_PAPER, require_paper_review_id
@@ -75,7 +78,8 @@ def _issue_receipt(session, requested):
             raise ValueError("This approval is not a completed issue.")
         if issue["request"]["expected_project_id"] != session.project_id or record["project_id"] != session.project_id:
             raise ValueError("This issue belongs to a different project.")
-        figures, pages = [], []
+        figures: list[RevisionToken] = []
+        pages = []
         for expected,item in zip(issue["request"]["items"],record["items"],strict=True):
             if item["kind"] != expected["kind"]:
                 raise ValueError("Issue selection no longer matches its sealed items.")
@@ -95,7 +99,8 @@ def _issue_receipt(session, requested):
             "previous_output_remains_unchanged":True}, tuple(figures), tuple(pages)
 
 
-def _version_sources(session, witness, *, historical, verified):
+def _version_sources(session: ProjectFileSession, witness: PanelWitness, *, historical: bool,
+                     verified: dict[tuple[str, str, str, str], str]) -> list[dict[str, object]]:
     document = witness.envelope["document"]
     attached = witness.owner.attachment.entry
     generation = witness.envelope["binding"].get("_semantic_project_generation")
@@ -124,19 +129,19 @@ def _version_sources(session, witness, *, historical, verified):
     return facts
 
 
-def _anchors(document):
-    spec = document["scientific"]["provenance"].get("figure_spec", {})
+def _anchors(witness: PanelWitness) -> object:
+    spec = witness.envelope["document"]["scientific"]["provenance"].get("figure_spec", {})
     return spec.get("data_annotations", [])
 
 
-def _axes(document):
-    projection = document["presentation"]["layout"].get("figure_spec", {})
+def _axes(witness: PanelWitness) -> list[object]:
+    projection = witness.envelope["document"]["presentation"]["layout"].get("figure_spec", {})
     return [view.get("axes", []) for view in projection.get("views", [])]
 
 
 def _figure_recoveries(session, request, reader, issue, issue_figures):
     result = []
-    verified = {}
+    verified: dict[tuple[str, str, str, str], str] = {}
     seen = set()
     for entry in request["figures"]:
         current = RevisionToken.from_payload(entry["current"])
@@ -150,14 +155,13 @@ def _figure_recoveries(session, request, reader, issue, issue_figures):
                            plot_id=current.plot_id)
         current_view = reader.selected_figure(current,"current")
         restore_view = reader.selected_figure(restore,"exact")
-        current_doc, restore_doc = (view.envelope["document"] for view in (current_view,restore_view))
         changes_science = current.scientific_hash != restore.scientific_hash
         changes_presentation = current.presentation_hash != restore.presentation_hash
         report = {"label":entry["label"],"current":current.to_payload(),"restore":restore.to_payload(),
                   "appearance":entry["appearance"],"science_differs":changes_science,
                   "saved_appearance_differs":changes_presentation,
-                  "data_anchors_differ":_anchors(current_doc)!=_anchors(restore_doc),
-                  "axes_differ":_axes(current_doc)!=_axes(restore_doc),
+                  "data_anchors_differ":_anchors(current_view)!=_anchors(restore_view),
+                  "axes_differ":_axes(current_view)!=_axes(restore_view),
                   "changes":changes_science or entry["appearance"]=="exact_old" and changes_presentation,
                   "current_sources":_version_sources(session,current_view,historical=False,verified=verified),
                   "restored_sources":_version_sources(session,restore_view,historical=True,verified=verified)}
@@ -165,7 +169,7 @@ def _figure_recoveries(session, request, reader, issue, issue_figures):
     return tuple(result)
 
 
-def _page_evidence(page):
+def _page_evidence(page: SelectedPage) -> dict[str, object]:
     return {"name":page.name,"layout":page.document["layout"],"panels":[
         {"panel_id":panel["id"],"kind":panel["source"]["kind"],"binding":panel["source"]["binding"],
          "row":panel["row"],"column":panel["column"],"crop":panel.get("crop")}
@@ -218,13 +222,14 @@ def _page_recoveries(session, request, reader, figure_updates, issue, issue_page
     return tuple(result)
 
 
-def _impact(session, figures, pages):
+def _impact(session: ProjectFileSession, figures: tuple[FigureRecovery, ...],
+            pages: tuple[PageRecovery, ...]) -> list[dict[str, object]]:
     changed = {member.current_token.plot_id:member for member in figures if member.report["changes"]}
     selected = {(page.current_token["page_id"], panel["panel_id"]) for page in pages for panel in page.rebinds}
     restored = {page.current_token["page_id"] for page in pages if page.restore is not None and page.report["changes"]}
     if not changed and not restored:
         return []
-    impact = []
+    impact: list[dict[str, object]] = []
     for page_id,name,panel_id,binding in _page_figure_bindings(session):
         if binding["plot_id"] not in changed and page_id not in restored:
             continue
