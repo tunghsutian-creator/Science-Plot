@@ -31,6 +31,17 @@ command=ProjectCommand.from_payload(json.loads(metadata))
 def stop(name):
     if name==boundary:os._exit(73)
 state.boundary=stop
+# A newly visible owned PDF must already be acceptable to a fresh recovery
+# reader at its first directory sync, including before the producer returns.
+sync=os.fsync
+root_path=Path(root)
+def checked_sync(fd):
+    sync(fd)
+    if os.path.samestat(os.fstat(fd),root_path.stat()):
+        target=root_path/"figure.pdf"
+        if target.exists():
+            assert target.stat().st_nlink==1
+os.fsync=checked_sync
 def produce():
     Path(effect).write_text("one new private render")
     return ProjectMutation({"figure.pdf":b"fresh native export"},{"status":"fresh"})
