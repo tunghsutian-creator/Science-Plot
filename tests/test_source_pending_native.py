@@ -13,7 +13,7 @@ from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.native_process.session import _close_workers
 from sciplot_core.project_store import FileProjectStore
 from sciplot_core.studio import export_native_document_artifacts
-from sciplot_core.studio_core import source_update
+from sciplot_core.studio_core import native_export_adapter, source_update
 from sciplot_core.studio_core.project_command_scope import project_store
 from sciplot_core.studio_core.project_query import inspect_project
 
@@ -64,13 +64,41 @@ def pending_native_scenario(root: Path, project: Path, monkeypatch) -> None:
         assert state["series"]["B"]["y"] == [12, 13, 14]
         current = inspect_project(moved.root, native=False)
         assert current["status"] == "ok" and current["source"]["current"] is True
-        exported = export_native_document_artifacts(moved.root / "studio/document.vsz", formats=["pdf", "tiff_300"])
+        captured = []
+        render = native_export_adapter.export_studio_document
+
+        def observe_render(*args, **kwargs):
+            result = render(*args, **kwargs)
+            log = kwargs["output_dir"].parent / "logs/veusz_export_stderr.log"
+            if log.is_file():
+                assert Path(result["stderr_log"]) == log
+                data = log.read_bytes()
+                assert data.strip()
+                captured.append(data)
+            else:
+                assert not os.path.lexists(log) and "stderr_log" not in result
+                captured.append(None)
+            return result
+
+        with monkeypatch.context() as observed:
+            observed.setattr(native_export_adapter, "export_studio_document", observe_render)
+            exported = export_native_document_artifacts(moved.root / "studio/document.vsz", formats=["pdf", "tiff_300"])
+        stderr, = captured
         assert exported["standalone_export"]["export_ready"] is True
         assert exported["document_audit"]["status"] == "passed"
         export_command = moved.query(exported["project_command"]["command_id"])
         assert export_command["phase"] == "complete"
-        log_digest = export_command["draft"]["artifacts"]["native_export_stderr.log"]["sha256"]
-        assert file_sha256(moved.root / "studio/exports/logs/veusz_export_stderr.log") == log_digest
+        artifact = "native_export_stderr.log"
+        relative_log = "studio/exports/logs/veusz_export_stderr.log"
+        published = moved.root / relative_log
+        draft = export_command["draft"]
+        if stderr is None:
+            assert not os.path.lexists(published)
+            assert relative_log not in draft["writes"]
+            assert artifact not in draft["artifacts"] and artifact not in export_command["artifact_paths"]
+        else:
+            assert published.read_bytes() == Path(export_command["artifact_paths"][artifact]).read_bytes() == stderr
+            assert file_sha256(published) == draft["artifacts"][artifact]["sha256"] == draft["writes"][relative_log]["sha256"]
         assert file_sha256(moved.root / "studio/document.vsz") == frozen
         assert not project.exists() and not incoming.exists()
         assert (root / "incoming-offline.csv").read_bytes() == original_input
