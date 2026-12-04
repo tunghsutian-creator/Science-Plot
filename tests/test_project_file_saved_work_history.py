@@ -16,6 +16,7 @@ from sciplot_core.project_lifecycle.project_file_append import project_file_crea
 from sciplot_core.project_lifecycle.project_file_source_usage import find_portable_history, read_portable_history_bindings
 from sciplot_core.project_lifecycle.project_file_summary import project_file_figure
 from sciplot_core.plot_engine.service import PlotService
+from sciplot_core.project_store.io import STORE
 
 from test_archive_saved_page_selection import _page
 from test_project_file_append import _ordinary_request
@@ -108,14 +109,23 @@ def test_saved_work_history_refuses_absent_archived_ir(saved_source_history, mon
     path, plot_id, original, old_sha, _ = saved_source_history
     before = path.read_bytes(), path.stat().st_ino
     damaged = path.with_name("No historical IR.sciplot")
+    unbound = path.with_name("No historical envelope.sciplot")
     with project_file_figure(path, plot_id) as (session, owner, _current):
         with owner.query_scope(owner.attachment.root):
             envelope = owner.load_revision(owner.attachment.root, 0)
         ir_path = Path(envelope["binding"]["ir_path"])
+        ir_member = ir_path.relative_to(session.store.root / STORE).as_posix()
         assert ir_path.is_file()
         ir_path.unlink()
         create_project_file(damaged, session.store, expected_generation=session.opened_generation)
-    damaged_before = damaged.read_bytes(), damaged.stat().st_ino
+        # The second copy also lacks the authoritative revision, while its page still pins it.
+        member = owner.attachment.logical(owner.attachment.root / "revisions" / "00000000.json")
+        observed = session.store.observe_members((member,), generation=session.opened_generation, projection=False)
+        session.store.reserve("remove-history-envelope", "fixture", expected_generation=session.opened_generation,
+                              read_set={member: observed.selected["files"][member]["sha256"]}, write_set=[member])
+        session.store.publish("remove-history-envelope", "fixture", writes={member: None}, result={})
+        create_project_file(unbound, session.store, expected_generation=session.store.snapshot()["generation"])
+    snapshots = {copy: (copy.read_bytes(), copy.stat().st_ino) for copy in (damaged, unbound)}
 
     def no_native(*_args, **_kwargs):
         pytest.fail("Missing historical evidence must not trigger a repaint.")
@@ -123,6 +133,7 @@ def test_saved_work_history_refuses_absent_archived_ir(saved_source_history, mon
     monkeypatch.setattr(PersistentWorker, "run", no_native)
     with project_file_figure(damaged, plot_id, logical=True) as (session, owner, current):
         bindings = read_portable_history_bindings(session)[plot_id]
+        assert ir_member not in session.opened_member_hashes()
         old = session.store.observe_members(projection=False).selected
         [identity] = [key for key, versions in old["sources"].items() if old_sha in versions]
         assert find_portable_history(session, owner, current, bindings=bindings,
@@ -131,8 +142,17 @@ def test_saved_work_history_refuses_absent_archived_ir(saved_source_history, mon
             single, = document["scientific"]["data_sources"]
             return [{"source_id": identity, "source_alias": single["source_id"],
                      "recorded_source": str(original), "sha256": old_sha, "source_relation":"recorded_offline"}]
+        [(document, matches)] = find_portable_history(session, owner, current, bindings=bindings, match_sources=match)
+        assert RevisionToken.of(document) == RevisionToken.of(envelope["document"])
+        assert document["revision"] == 0 and document["scientific_hash"] != current["scientific_hash"]
+        assert document["scientific"] == envelope["document"]["scientific"] and matches == match(document)
+        assert [row["sha256"] for row in document["scientific"]["data_sources"]] == [old_sha]
+
+    with project_file_figure(unbound, plot_id, logical=True) as (session, owner, current):
+        assert ir_member not in session.opened_member_hashes() and member not in session.opened_member_hashes()
+        assert read_portable_history_bindings(session)[plot_id] == bindings
         with pytest.raises(EngineError) as rejected:
             find_portable_history(session, owner, current, bindings=bindings, match_sources=match)
     assert rejected.value.reason_code == "project_file_saved_work_history_unavailable"
     assert (path.read_bytes(), path.stat().st_ino) == before
-    assert (damaged.read_bytes(), damaged.stat().st_ino) == damaged_before
+    assert all((copy.read_bytes(), copy.stat().st_ino) == frozen for copy, frozen in snapshots.items())
