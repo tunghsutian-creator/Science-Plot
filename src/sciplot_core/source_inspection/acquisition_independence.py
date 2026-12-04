@@ -7,6 +7,7 @@ from itertools import groupby
 import re
 from typing import Any
 
+from sciplot_core.foundation.iso_timestamps import parse_zoned_iso_timestamp
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
 
 
@@ -90,7 +91,7 @@ def _literal(value):
 def _timestamp(value: str) -> datetime:
     if _UTC.fullmatch(value) is not None:
         try:
-            return datetime.fromisoformat(value[:-1] + "+00:00")
+            return parse_zoned_iso_timestamp(value, "Acquisition timestamp")
         except ValueError:
             pass
     _reject("timestamp_invalid", "Use instrument-recorded ISO 8601 UTC timestamps ending in Z.")
