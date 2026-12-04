@@ -18,6 +18,9 @@ from .project_file import ProjectFileSession
 from .project_file_catalog import observe_project_file_revision, saved_project_file_entries, saved_project_file_figure
 
 
+SourceUse = tuple[AttachedProjectRepository, dict[str, Any], dict[str, Any]]
+
+
 def figure_source_usage(document: dict[str, Any], locator: Path, sha256: str, *,
                         owner: AttachedProjectRepository | None = None) -> dict[str, Any] | None:
     science = document["scientific"]
@@ -158,7 +161,7 @@ def figure_source_usage(document: dict[str, Any], locator: Path, sha256: str, *,
 
 
 def project_source_usage(session: ProjectFileSession, locator: Path, sha256: str, *, logical: bool = False) -> tuple[
-        list[tuple[Any, dict[str, Any], dict[str, Any]]], list[dict[str, Any]]]:
+        list[SourceUse], list[dict[str, Any]]]:
     from sciplot_core.panel_assembly.document import archive_figure_binding
 
     entries = saved_project_file_entries(session, logical=logical)

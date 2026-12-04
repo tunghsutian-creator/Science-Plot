@@ -11,11 +11,15 @@ from typing import Any
 from sciplot_core.foundation.canonical_paths import canonical_path
 from sciplot_core.plot_document.schema import DIGEST, closed
 
+from .attached_repository import AttachedProjectRepository
 from .attachment_admission import live_series_source_sha
 from .attachment_sources import capture_source
 from .errors import EngineError
 from .project_file import ProjectFileSession
 from .project_file_sources import archived_source
+
+
+CorrectionPatch = tuple[AttachedProjectRepository, dict[str, Any], dict[str, Any], dict[str, Any]]
 
 
 def correction_source_selector() -> dict[str, Any]:
