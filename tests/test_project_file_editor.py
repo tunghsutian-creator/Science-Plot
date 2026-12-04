@@ -311,10 +311,12 @@ def test_project_file_editor_and_daily_mcp_share_one_archive(tmp_path, monkeypat
 
             other = root / "other"
             other.mkdir()
+            other_request = request_for_figure(other)
+            assert (other / "figure.csv").read_bytes() == source
             other_store = FileProjectStore(other)
-            other_store.snapshot(import_legacy=True)
+            assert "figure.csv" in other_store.snapshot(import_legacy=True)["files"]
             with closing(PlotService()) as service:
-                other_figure = service.create(request_for_figure(other), project=other)
+                other_figure = service.create(other_request, project=other)
                 assert other_figure["ready_to_use"]
             other_file = root / "other.sciplot"
             other_receipt = create_project_file(
