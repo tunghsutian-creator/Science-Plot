@@ -32,8 +32,8 @@ from .project_file_existing_revision import continued_presentation, prepare_exis
 from .project_file_catalog import saved_project_file_entries
 
 
-def _blocked(code, message, **details):
-    return EngineError("checkpoint_comparison_" + code, message, **details)
+def _blocked(code: str, message: str, *, action: str = "inspect_document", **details: object) -> EngineError:
+    return EngineError("checkpoint_comparison_" + code, message, action=action, **details)
 
 
 def _selected_comparisons(reader, raw, updates):
@@ -196,10 +196,21 @@ def prepare_checkpoint_comparisons(session, initial, *, raw, created, writes, so
         reports.append(report)
         if update["action"] == "keep_historical":
             continue
-        witnesses = tuple(reader._head(evidence[side+"_revision"]["plot_id"]) for side in SIDES)
-        result = prepare_comparison_refresh(prospective,evidence,*witnesses,update,
+        required = {side: evidence[side + "_revision"]["plot_id"] for side in SIDES}
+        required["comparison"] = identity
+        heads = {}
+        for role, plot_id in required.items():
+            head = reader._head(plot_id)
+            if head is None:
+                raise _blocked("stale", "Reopen the project and review the comparison with both measured operands.",
+                               action="project.open", plot_id=identity, role=role, missing_plot_id=plot_id)
+            heads[role] = head
+        reference, observed = heads["reference"], heads["observed"]
+        witness = heads["comparison"]
+        result = prepare_comparison_refresh(prospective, evidence, reference, observed, update,
                                             prepared_scalar_irs=prepared_scalar_irs)
-        candidate = comparison_document(identity,result["evidence"],*(w.envelope["document"] for w in witnesses))
+        candidate = comparison_document(identity, result["evidence"], reference.envelope["document"],
+                                        observed.envelope["document"])
         # Keep the user's supported viewport/appearance; if the reviewed scientific
         # shape cannot carry it, explicitly keep the old comparison instead.
         science = candidate["scientific"]
@@ -211,7 +222,6 @@ def prepare_checkpoint_comparisons(session, initial, *, raw, created, writes, so
         except ValueError as exc:
             raise _blocked("appearance_incompatible", "The exact local appearance does not fit the new comparisons.",
                            plot_id=identity) from exc
-        witness = reader._head(identity)
         # A retained paired document gives its operands stable local aliases.
         # Register only missing aliases for the already verified original, not
         # copies or inferred locators. Bind against those bytes during preview.

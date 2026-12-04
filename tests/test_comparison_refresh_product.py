@@ -378,6 +378,41 @@ def _decision_controls(root, call, wire, p, request, before, comparisons, tokens
     def edit(name, archive, payload, *, success=True):
         return call(name,"plot","replace-series-source",archive,"--request",wire(name,payload),"--direct",success=success)
 
+    # Losing a comparison in the prospective read must fail before adoption.
+    from contextlib import closing
+    from unittest.mock import patch
+
+    from sciplot_core.panel_assembly.archive_selection import PageFigureReader
+    from sciplot_core.plot_engine.service import PlotService
+    from sciplot_core.plot_protocol.rpc import invoke
+    from sciplot_core.project_lifecycle import project_file_comparison_checkpoint as checkpoint
+    from sciplot_core.project_lifecycle.errors import EngineError
+
+    comparison_id = request["comparison_updates"][0]["expected_revision"]["plot_id"]
+    prospective = []
+    observe = checkpoint._current_observation
+    head = PageFigureReader._head
+
+    def remember_overlay(*args, **kwargs):
+        session, state = observe(*args, **kwargs)
+        prospective.append(session)
+        return session, state
+
+    def missing_comparison(reader, plot_id):
+        if prospective and reader.session is prospective[0] and plot_id == comparison_id:
+            return None
+        return head(reader, plot_id)
+
+    with (closing(PlotService()) as service,
+          patch.object(checkpoint, "_current_observation", remember_overlay),
+          patch.object(PageFigureReader, "_head", missing_comparison),
+          pytest.raises(EngineError) as refused):
+        invoke(service, "project.file-replace-series-source", {"target": str(p), "request": request})
+    assert len(prospective) == 1 and _signature(p) == before
+    assert refused.value.reason_code == "checkpoint_comparison_stale"
+    assert refused.value.repair == {"action": "project.open", "plot_id": comparison_id,
+                                    "role": "comparison", "missing_plot_id": comparison_id}
+
     old_acquisition=deepcopy(request)
     old_acquisition["idempotency_key"]="reject-obsolete-recorded-identity"
     for row in old_acquisition["comparison_updates"]:
