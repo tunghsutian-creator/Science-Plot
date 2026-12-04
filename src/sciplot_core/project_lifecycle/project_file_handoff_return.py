@@ -1,4 +1,5 @@
 """Assess exact scoped branch returns before native preparation or original writes."""
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -19,6 +20,13 @@ class HandoffFigureReturn:
     science: ReconcileDecision | None
 
 
+_CONFLICT_STATES = {"conflict", "unsupported"}
+
+
+def _awaiting_resolution(comparisons: Iterable[Mapping[str, object]]) -> bool:
+    return any(row["status"] in _CONFLICT_STATES and "resolution" not in row for row in comparisons)
+
+
 @dataclass(frozen=True)
 class HandoffReturnSelection:
     decisions: tuple[HandoffFigureReturn, ...]
@@ -32,12 +40,11 @@ class HandoffReturnSelection:
 
     @property
     def unresolved(self) -> bool:
-        return any(row["status"] in {"conflict", "unsupported"} and "resolution" not in row
-                   for row in self.comparisons)
+        return _awaiting_resolution(self.comparisons)
 
 
-def _return_blocked(code, text, **facts):
-    return EngineError("transfer_handoff_" + code, text, **facts)
+def _return_blocked(code: str, text: str, **identifiers: str) -> EngineError:
+    return EngineError("transfer_handoff_" + code, text, **identifiers)
 
 
 def _document(witness):
@@ -167,8 +174,9 @@ def _measured_return(witnesses, layer_id):
                          for axis, details in observed.items()}}
 
 
-def _return_choice(row, work, resolutions):
-    if row["status"] not in {"conflict", "unsupported"}:
+def _return_choice(row: dict[str, Any], work: dict[str, Any] | ReconcileDecision | None,
+                   resolutions: dict[str, str]) -> dict[str, Any] | ReconcileDecision | None:
+    if row["status"] not in _CONFLICT_STATES:
         return work if row["status"] == "ready" else None
     choice = resolutions.pop(row["id"], None)
     if choice is None:
@@ -334,7 +342,7 @@ def resolve_handoff_return(session: ProjectFileSession, request: dict[str, Any],
             raise _return_blocked("resolution_invalid", "Only resolve conflicts in the exact original proposal.")
         decisions = tuple(HandoffFigureReturn(bundle["leg"]["current"],tuple(bundle["edits"]),bundle["science"])
                           for bundle in installed.values())
-        unsettled = any(row["status"] in {"conflict", "unsupported"} and "resolution" not in row for row in rows)
+        unsettled = _awaiting_resolution(rows)
         approved_pages = {**request, "page_rebinds": []} if unsettled else request
         impact, rebinds = _return_pages(session,approved_pages,legs,decisions)
     return HandoffReturnSelection(decisions,rows,impact,rebinds)
