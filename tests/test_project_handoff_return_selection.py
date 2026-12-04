@@ -12,6 +12,7 @@ from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.project_lifecycle.project_file_handoff_scope import handoff_scope
 from sciplot_core.project_lifecycle.project_file_handoff_return import resolve_handoff_return
 from sciplot_core.project_lifecycle.project_file_summary import project_file_read_session, saved_project_file_figure
+from sciplot_core.project_lifecycle.project_file_transfer_contract import parse_request
 from sciplot_core.project_lifecycle.project_file_transfer_selection import select_donors
 from test_measured_peak_native import _original_plot
 
@@ -52,13 +53,14 @@ def test_original_scope_observes_real_typed_values_without_return_side_effects(t
              {"property":"axis.label","target_id":"axis:y","value":"Independently edited heat flow"}]
     returns = [{"handoff_id":grant["handoff_id"],"donor_project_id":sender,
                 "donor_revision":incoming,"recipient_revision":token,"edits":edits}]
-    req = {"recipient": str(archive), "expected_project_id":parent,"expected_generation":generation,
+    req = {"version": 4, "transfer_key": "review-return-scope", "recipient": str(archive), "expected_project_id":parent,"expected_generation":generation,
            "include_whole_originals":True,"donors":[{"project_file":str(child),"expected_project_id":sender,
               "items":[{"kind":"figure","policy":"current","plot_id":incoming["plot_id"],
                         "expected_revision":incoming,"label":"Edited publication curve"}]}],
            "returns":returns,"resolutions":[],"page_rebinds":[]}
 
     def assess(req):
+        req = parse_request(req)
         with project_file_read_session(archive,logical=True) as session, select_donors(req,seal_only=True) as donors:
             return resolve_handoff_return(session,req,donors)
 
@@ -69,6 +71,7 @@ def test_original_scope_observes_real_typed_values_without_return_side_effects(t
     assert x["current"] == "Parent retained same-axis edit" and x["proposed"] == edits[0]["value"]
     assert y["status"] == "unsupported" and y["reason"] == "outside_original_grant"
     assert x["can_take_return"] is True and y["can_take_return"] is False
+    assert paused.report == {"comparisons": [x, y], "impact": paused.impact}
     assert not paused.decisions
     claimed = assess({**req,"returns":[{**returns[0],"edits":[{**edits[0],"value":"Invented by user, not child"}]}]})
     assert claimed.comparisons[0]["reason"] == "not_saved_on_branch" and not claimed.decisions
