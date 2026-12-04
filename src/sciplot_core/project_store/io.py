@@ -21,6 +21,7 @@ from sciplot_core.foundation.writer_lease import DirectoryWriterLease, WriterLea
 from sciplot_core.foundation.project_session_lease import ProjectSessionBusy, external_project_session
 
 from .errors import ProjectConflict, ProjectRecoveryRequired, ProjectStoreError
+from .file_install import install as install
 from .read_directories import DirectoryReads, read_stored_file
 
 STORE = ".sciplot_store"
@@ -144,30 +145,6 @@ def directory(fd: int, components: tuple[str, ...], *, create: bool = False) -> 
         yield current
     finally:
         os.close(current)
-
-
-def install(fd: int, name: str, data: bytes, *, mode: int = 0o600, exclusive: bool = False) -> None:
-    if type(mode) is not int or not 0 <= mode <= 0o777:
-        raise ProjectStoreError("Project outputs require explicit ordinary permission bits.")
-    temporary = ".sciplot-write-" + uuid4().hex
-    descriptor = os.open(temporary, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW,
-                         mode, dir_fd=fd)
-    try:
-        os.fchmod(descriptor, mode)
-        with os.fdopen(descriptor, "wb") as handle:
-            handle.write(data)
-            handle.flush()
-            os.fsync(handle.fileno())
-        if exclusive:
-            os.link(temporary, name, src_dir_fd=fd, dst_dir_fd=fd, follow_symlinks=False)
-        else:
-            os.replace(temporary, name, src_dir_fd=fd, dst_dir_fd=fd)
-        os.fsync(fd)
-    finally:
-        try:
-            os.unlink(temporary, dir_fd=fd)
-        except FileNotFoundError:
-            pass
 
 
 class StoreIO:
