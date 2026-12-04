@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 from pathlib import Path
+import re
 from typing import Any, NamedTuple
 
 from sciplot_core.foundation.file_hashing import existing_file_sha256
@@ -187,9 +188,12 @@ def seal_export_ir(binding: dict[str, Any], ir: dict[str, Any], result: dict[str
         # Reopening a native document does not authenticate an existing sidecar.
         proof = result["native_export_audit"]
         if compiled is not None and (preview := compiled.get("preview")) is not None:
-            expected = str(Path(binding["document"]).with_name("preview.png"))
-            if (preview["path"] != expected or compiled["evidence_files"].get(expected) != preview["sha256"]
+            image = Path(preview["path"])
+            if (image.parent != Path(binding["document"]).parent or not re.fullmatch(r"preview(?:-[a-f0-9]{32})?\.png", image.name)
+                    or compiled["evidence_files"].get(str(image)) != preview["sha256"]
                     or any(compiled[key] != proof[key] for key in
                            ("ir_hash", "native_state_hash", "document_sha256", "compiler_identity"))):
                 raise EngineError("managed_ir_conflict", "The compiled preview and audited publication disagree.")
             proof["compiled_preview_sha256"] = preview["sha256"]
+            if image.name != "preview.png":
+                proof["compiled_preview_name"] = image.name

@@ -56,7 +56,8 @@ def _recorded_edit(entry: dict[str, Any], name: str, record: dict[str, Any]) -> 
     if record.get("export_deferred") is not True:
         changes = command.business_payload.get("changes")
         if (command.kind != "patch" or command.business_payload.get("intent_class") != "scientific"
-                or not isinstance(changes, list) or not changes or any(change.get("property") != "transform.parameters" for change in changes)):
+                or not isinstance(changes, list) or not changes or not all(
+                    isinstance(change, dict) and change.get("property") == "transform.parameters" for change in changes)):
             return None
     elif command.kind == "intent":
         request = command.original_payload
@@ -125,23 +126,29 @@ def _recorded_publication(owner: AttachedProjectRepository, entry: dict[str, Any
     if (RevisionToken.of(envelope["document"]) != RevisionToken.of(doc) or doc["plot_id"] != entry["plot_id"]
             or envelope["binding"]["ir_hash"] != ir or proof.get("ir_hash") != ir
             or proof.get("canonical_sha256") != envelope["binding"]["canonical_sha256"]
-            or audit.get("status") != "passed" or audit.get("scientific_hash") != doc["scientific_hash"]):
+            or not isinstance(audit, dict) or audit.get("status") != "passed" or audit.get("scientific_hash") != doc["scientific_hash"]):
         return None
     prefix = f"semantic-derived/{entry['id']}/output/artifacts/{ir}"
     native = Path(binding["document"])
     preview = proof.get("compiled_preview_sha256", edit.preview_sha256 if edit else None)
-    if (not isinstance(preview, str) or re.fullmatch(r"[a-f0-9]{64}", preview) is None
+    if (proof.get("compiled_preview_name", "preview.png") != "preview.png"
+            or not isinstance(preview, str) or re.fullmatch(r"[a-f0-9]{64}", preview) is None
             or native != Path(binding["output"]) / "artifacts" / ir / "document.vsz"):
         return None
-    files = record["artifact_files"]
+    files = record.get("artifact_files")
+    rows = exported.get("exports")
+    if not isinstance(files, dict) or not isinstance(rows, list):
+        return None
     seals = {"document.vsz": proof.get("document_sha256")}
     if (files.get(str(native)) != seals["document.vsz"] or not proof.get("ir_sha256")
             or files.get(binding["ir_path"]) != proof["ir_sha256"]):
         return None
     formats = {"pdf": "exports/document.pdf", "tiff_300": "exports/document_300dpi.tiff"}
-    for row in exported["exports"]:
+    for row in rows:
+        if not isinstance(row, dict) or not isinstance(row.get("format"), str):
+            return None
         if (member := formats.get(row["format"])) is not None:
-            if row["path"] != str(native.parent / member) or row["sha256"] != files.get(row["path"]):
+            if row.get("path") != str(native.parent / member) or not isinstance(row.get("sha256"), str) or row["sha256"] != files.get(row["path"]):
                 return None
             seals[member] = row["sha256"]
     if not all(isinstance(sha, str) for sha in seals.values()):
