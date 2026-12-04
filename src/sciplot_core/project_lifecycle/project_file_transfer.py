@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import shutil
 from tempfile import mkdtemp
-from typing import Any
+from typing import Any, Literal
 
 from sciplot_core.foundation.json_io import atomic_write_json
 from sciplot_core.foundation.research_destination import require_data_destination
@@ -215,7 +215,7 @@ def _paired_review(session,snapshot,request,donors,stage,result,disclosures,writ
 
 
 
-def _view(stage, record):
+def _view(stage: Path, record: Mapping[str, Any]) -> dict[str, object]:
     previews = []
     for entry in record["previews"]:
         path = stage / entry["file"]
@@ -288,7 +288,8 @@ def _publish_prepared_store(session: ProjectFileSession, request: dict[str, Any]
     return _confirmed_generation(adopted, "The prepared recipient generation did not complete.")
 
 
-def _approve(session, stage, record, donors):
+def _approve(session: ProjectFileSession, stage: Path, record: Mapping[str, Any],
+             donors: Sequence[SelectedDonor]) -> dict[str, object]:
     _view(stage, record)
     expected_files = {"review.json",*(item["file"] for item in record["previews"]),
                       *(item["before_file"] for item in record["previews"] if "before_file" in item),
@@ -378,7 +379,8 @@ def review(request, review_dir):
     return {**result, "review_dir": str(pointer)}
 
 
-def _resume(pointer, *, operation, review_id=None, recipient=None):
+def _resume(pointer: Path, *, operation: Literal["inspect", "approve", "cancel"],
+            review_id: str | None, recipient: str | Path | None) -> dict[str, object]:
     try:
         with exclusive_directory_lease(pointer):
             handle = read_record(pointer / _POINTER)
@@ -447,18 +449,19 @@ def _resume(pointer, *, operation, review_id=None, recipient=None):
         raise _blocked("review_changed", str(exc)) from exc
 
 
-def _run(review_dir, *, operation, review_id=None, recipient=None):
+def _run(review_dir: str | Path, *, operation: Literal["inspect", "approve", "cancel"],
+         review_id: str | None = None, recipient: str | Path | None = None) -> dict[str, object]:
     pointer = require_data_destination(Path(review_dir))
     return {"review_dir": str(pointer), **_resume(pointer, operation=operation, review_id=review_id, recipient=recipient)}
 
 
-def inspect(review_dir, *, recipient=None):
+def inspect(review_dir: str | Path, *, recipient: str | Path | None = None) -> dict[str, object]:
     return _run(review_dir, operation="inspect", recipient=recipient)
 
 
-def approve(review_dir, review_id, *, recipient=None):
+def approve(review_dir: str | Path, review_id: str, *, recipient: str | Path | None = None) -> dict[str, object]:
     return _run(review_dir, operation="approve", review_id=review_id, recipient=recipient)
 
 
-def cancel(review_dir, review_id):
+def cancel(review_dir: str | Path, review_id: str) -> dict[str, object]:
     return _run(review_dir, operation="cancel", review_id=review_id)
