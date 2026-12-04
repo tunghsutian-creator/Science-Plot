@@ -246,9 +246,12 @@ def test_registered_project_selects_legacy_or_managed_by_exact_figure_identity(t
         created = service.create(request, project=project)
         assert created["ready_to_use"], created
         before = _tree(project)
-        monkeypatch.setattr(project_query, "_inspect_document", lambda source: {
-            "document": {"path": str(source), "sha256": file_sha256(source)},
-            "pages": ["page1"], "linked_files": []})
+        def inspect_selected_original(source, *, legacy_custody):
+            assert legacy_custody is True and source == native
+            return {"document": {"path": str(source), "sha256": file_sha256(source)},
+                    "pages": ["page1"], "linked_files": [], "legacy_dependencies": []}
+
+        monkeypatch.setattr(project_query, "_inspect_document", inspect_selected_original)
         assert service.open(project, figure_id=created["plot_id"])["plot_type"] == "ManagedPlot"
         legacy = service.open(project, figure_id="primary")
         assert legacy["read_only"] and legacy["document"]["path"] == str(native)
