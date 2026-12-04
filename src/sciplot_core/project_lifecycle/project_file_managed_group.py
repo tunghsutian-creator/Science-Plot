@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sciplot_core.foundation.research_destination import require_data_destination
 from sciplot_core.foundation.writer_lease import WriterLeaseBusy, WriterLeaseChanged
@@ -25,6 +25,10 @@ from .errors import EngineError
 from .managed_creation import bind_managed_member, new_managed_member
 from .project_file import ProjectFileSaveUnconfirmed, ProjectFileSession, _path, create_project_file
 from .project_file_catalog import project_file_read_session
+
+
+if TYPE_CHECKING:
+    from sciplot_core.plot_engine.managed_state import ManagedPreparation
 
 
 # Per-rule group admission stays narrower than all standalone figure creation.
@@ -100,7 +104,7 @@ def _prepare_group(
     store: FileProjectStore, snapshot: dict[str, Any], key: str, figure_ids: tuple[str, ...],
     requests: dict[str, dict[str, Any]], sources: tuple[PreparedSource, ...], *, capabilities: dict[str, Any] | None,
     catalog_names: dict[str, str] | None = None,
-    review_member: Callable[[Any, dict[str, Any], dict[str, Any]], None] | None = None,
+    review_member: Callable[[AttachedProjectRepository, dict[str, Any], "ManagedPreparation"], None] | None = None,
     measured_members: dict[str, Callable[[str], dict[str, Any]]] | None = None,
 ) -> PreparedMutation:
     measured_members = measured_members or {}

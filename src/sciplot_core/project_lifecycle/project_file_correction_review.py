@@ -1,7 +1,6 @@
 """Review a private scientific source overlay; publish only its sealed writes."""
 from contextlib import contextmanager
 from collections.abc import Callable
-from dataclasses import dataclass, field
 from pathlib import Path
 import json
 import shutil
@@ -10,27 +9,20 @@ from typing import Any, Iterator
 from uuid import uuid4
 
 from sciplot_core.foundation.json_io import atomic_write_json
-from sciplot_core.foundation.source_locations import source_location_scope
 from sciplot_core.foundation.writer_lease import WriterLeaseBusy, WriterLeaseChanged
 from sciplot_core.native_process import runtime_proof_scope, verified_runtime_identity
 from sciplot_core.panel_assembly.archive_review_storage import (
     expire_reviews, held_review, read_review_file, review_digest, review_root, stage_review_bytes,
 )
 from sciplot_core.panel_assembly.errors import AssemblyError
-from sciplot_core.plot_backends.managed import compiler_identity
-from sciplot_core.plot_document.model import seal_document
 from sciplot_core.project_commands import MembershipRead, PreparedMutation, PreparedSource, ProjectCommand, ProjectCommands
 from sciplot_core.project_store.errors import ProjectConflict
-from sciplot_core.project_store.runtime import project_runtime
 
-from .attachment_index import INDEX
-from .attachment_sources import AttachmentSourceResolver, prepared_sources, record_sources
-from .attached_repository import AttachedProjectRepository
-from .managed_creation import bind_managed_member, new_managed_member
-from .context import digest, repository_scope, transaction_path
+from .context import digest
 from .contracts import RevisionToken
 from .errors import EngineError
 from .project_file import ProjectFileSaveUnconfirmed, ProjectFileSession
+from .project_file_correction_preparation import CheckpointMembers, prepare_correction_members
 from .project_file_correction_inputs import ReplacementSource, verify_replacement_source
 from .project_file_catalog import project_file_read_session, saved_project_file_entries, saved_project_file_figure
 from .project_file_source_usage import source_change_page_impact
@@ -80,13 +72,6 @@ def _held(review_id: str, *, append: bool) -> Iterator[tuple[Path, dict[str, Any
         raise EngineError(code, message) from exc
 
 
-def _image(stage: Path, name: str, preview: dict[str, Any]) -> dict[str, str]:
-    data = read_review_file(Path(preview["path"]), expected=preview["sha256"], contents=True)
-    assert data is not None
-    (stage / name).write_bytes(data)
-    return {"file": name, "sha256": preview["sha256"], "mime_type": "image/png"}
-
-
 def _show(stage: Path, record: dict[str, Any], *, status: str = "needs_review") -> dict[str, Any]:
     images = []
     for item in record["images"]:
@@ -103,15 +88,6 @@ def _show(stage: Path, record: dict[str, Any], *, status: str = "needs_review") 
     return {**record["common"], **selection, "status": status, "generation": record["generation"], "review_id": stage.name,
             "apply_request": {"mode": "approve", "expected_project_id": record["common"]["project_id"], "review_id": stage.name},
             "images": images}
-
-
-@dataclass
-class CheckpointMembers:
-    retests: list[tuple[Any, dict[str, Any], dict[str, Any]]] = field(default_factory=list)
-    additions: dict[str, dict[str, Any]] = field(default_factory=dict)
-    addition_uses: dict[str, dict[str, Any]] = field(default_factory=dict)
-    comparison_updates: list[dict[str, Any]] = field(default_factory=list)
-    new_comparisons: list[dict[str, Any]] = field(default_factory=list)
 
 
 def checkpoint_slot(request: dict[str, Any]) -> str:
@@ -133,186 +109,6 @@ def checkpoint_replay(session: ProjectFileSession, request: dict[str, Any]) -> d
     return {**result, "saved": True}
 
 
-def _native_image(stage: Path, index: int, after: dict[str, Any], binding: dict[str, Any],
-                  review: dict[str, Any], before: dict[str, Any] | None = None) -> dict[str, Any]:
-    if (review["scientific_audit"]["status"] != "passed"
-            or (before is not None and review.get("before_native", {}).get("scientific_audit") != "passed")
-            or review["compiler_identity"] != compiler_identity()):
-        raise EngineError("project_file_correction_review_changed", "Every changed or new figure needs an exact native review.",
-                          plot_id=after["plot_id"])
-    image = {"plot_id": after["plot_id"], "after_revision": RevisionToken.of(after).to_payload(),
-             "scientific_audit": "passed", "native_state_hash": review["native_state_hash"], "ir_hash": binding["ir_hash"],
-             "clipped_geometry": review.get("clipped_geometry", []),
-             "preview": _image(stage, f"{index}-after.png", review["preview"])}
-    if before is not None:
-        image.update(before_revision=RevisionToken.of(before).to_payload(), before_native=review["before_native"],
-                     before_preview=_image(stage, f"{index}-before.png", review["before_preview"]))
-    return image
-
-
-def _stage_scalar_ir(stage, owner, document, binding):
-    """Keep the raw scalar's reviewed derivative for the offline archive reader."""
-    from sciplot_core.plot_engine.managed_delivery_data import capture_plot_data
-
-    ir_hash = binding["ir_hash"]
-    ir = owner.runtime_path(Path(binding["ir_path"]))
-    if ir != owner.attachment.cache / "state" / "ir" / (ir_hash + ".json"):
-        raise EngineError("project_file_correction_review_changed", "The reviewed scalar IR has the wrong owner.")
-    data = capture_plot_data(ir, expected={"ir_hash": ir_hash, **{
-        key: document[key] for key in ("scientific_hash", "presentation_hash")}})
-    return {"plot_id": document["plot_id"], "ir_hash": ir_hash, "file": stage_review_bytes(stage, data.snapshot["bytes"])}
-
-
-
-def _source_declarations(request: dict[str, Any], sealed: dict[tuple[str, str], Path]) -> list[dict[str, Any]]:
-    return [{**item, "actual": str(sealed[(item["path"], item["sha256"])]), "captured": None}
-            for item in request["data_binding"]["data_sources"] if (item["path"], item["sha256"]) in sealed]
-
-
-def _collect(session: ProjectFileSession, stage: Path, patches: list[Any], replacement: ReplacementSource | tuple[ReplacementSource, ...],
-             repository: Any, capabilities: Any, *, append: bool, backend: Any, decide: Any,
-             apply_private: Any, checkpoint: CheckpointMembers | None = None, group_key: str | None = None) -> dict[str, Any]:
-    from .project_file_managed_group import _prepare_group
-
-    writes: dict[str, bytes | None] = {}
-    reads: dict[str, str | None] = {}
-    prefixes: set[str] = set()
-    images, modified, created, comparison_report = [], [], [], []
-    new_comparisons, new_figures, corrected_groups = [], [], []
-    raw_heads = {}
-    scalar_irs = []
-    selection = {}
-    inputs = replacement if isinstance(replacement, tuple) else (replacement,)
-    sealed = {(str(item.literal), item.sha256): item.read_path for item in inputs}
-    private_original = sealed if not append or inputs[0].archived else None
-    store = session.store
-    owner = None
-
-    def merge(new_writes, new_reads, directories=()):
-        if writes.keys() & new_writes.keys() or any(name in reads and reads[name] != sha for name, sha in new_reads.items()):
-            raise EngineError("project_file_correction_conflict", "The reviewed figures do not occupy one exact archive generation.")
-        writes.update(new_writes)
-        reads.update(new_reads)
-        prefixes.update(directories)
-
-    with project_runtime(store), repository_scope(repository, capabilities=capabilities):
-        snapshot = store.snapshot()
-        reads[INDEX] = snapshot["files"][INDEX]["sha256"]
-        for discovered, before, patch, usage in patches:
-            owner = repository.select(discovered.attachment)
-            root = owner.attachment.root
-            with owner.prepare_existing_member(snapshot) as batch, owner.backend_scope():
-                after = apply_private(owner, before, patch, backend=backend, decide=decide, sealed=private_original, prepared_write=True)
-                tx = owner.read(transaction_path(root, patch["idempotency_key"]))
-                if append:
-                    change, = tx["diff"]
-                    if change["property"] != "source.append" or len(patches) != 1:
-                        raise EngineError("project_file_series_review_changed", "Review one exact append to one saved figure.")
-                    selection = change["after"]
-                if usage is not None and usage.get("source_version") == "reissued":
-                    from .project_file_frequency_correction import frequency_plotted_delta
-
-                    usage["plotted_changed_layers"] = frequency_plotted_delta(owner, before, after, usage["curves"])
-                image = _native_image(stage, len(images) + 1, after, tx["binding"], tx["review"], before)
-                images.append(image)
-                modified.append(image["after_revision"])
-                raw_heads[after["plot_id"]] = after
-                from sciplot_core.plot_document.bound_heatmap import BOUND_HEATMAP_RULE
-                if after["scientific"]["provenance"]["managed"]["rule_id"] == BOUND_HEATMAP_RULE:
-                    scalar_irs.append(_stage_scalar_ir(stage, owner, after, tx["binding"]))
-                merge(batch.writes, batch.reads, batch.directories)
-
-        if checkpoint is not None:
-            for discovered, before, request in checkpoint.retests:
-                owner = AttachedProjectRepository(discovered.attachment, new_sources=_source_declarations(request, sealed))
-                root, output = owner.attachment.root, owner.attachment.output
-                assert output is not None
-                with owner.prepare_existing_member(snapshot) as batch, owner.backend_scope(), repository_scope(owner, capabilities=capabilities):
-                    head = owner.load_head(root)
-                    if RevisionToken.of(head["document"]) != RevisionToken.of(before):
-                        raise EngineError("batch_revision_conflict", "Review the current exact retest figure.")
-                    candidate = new_managed_member(request, before["plot_id"])
-                    candidate["revision"] = before["revision"] + 1
-                    after, prepared = bind_managed_member(root, seal_document(candidate), output)
-                    with TemporaryDirectory(dir=stage, prefix=".render-") as folder:
-                        review = backend.preview_prepared(before, head["binding"], prepared, Path(folder), compare=True)
-                        image = _native_image(stage, len(images) + 1, after, prepared.binding, review, before)
-                    owner.commit(root, after, prepared.binding, "archive-checkpoint-retest")
-                    images.append(image)
-                    modified.append(image["after_revision"])
-                    raw_heads[after["plot_id"]] = after
-                    merge(batch.writes, batch.reads, batch.directories)
-
-        declarations = [source for name, data in writes.items() if data is not None
-                        for source in record_sources(name, json.loads(data))]
-        if checkpoint is not None:
-            declarations.extend(source for request in checkpoint.additions.values()
-                                for source in request["data_binding"]["data_sources"])
-        incoming = [{**source, "actual": str(sealed[(source["path"], source["sha256"])]), "captured": None}
-                    for source in declarations if (source["path"], source["sha256"]) in sealed]
-        if owner is None:
-            # New-only checkpoint has no existing writable member. The same
-            # captured inputs are admitted at the project, not a donor curve.
-            with source_location_scope(AttachmentSourceResolver(store, incoming)):
-                sources = prepared_sources(store, declarations, snapshot=snapshot)
-        else:
-            with owner.backend_scope(), owner._source.get().declaration_scope(incoming):
-                sources = prepared_sources(store, declarations, snapshot=snapshot)
-        if checkpoint is not None and checkpoint.additions:
-            assert group_key is not None
-
-            def native_new(new_owner, document, prepared, *, offset=0):
-                with TemporaryDirectory(dir=stage, prefix=".render-") as folder:
-                    review = backend.preview_prepared(document, prepared.binding, prepared, Path(folder), compare=False)
-                    image = _native_image(stage, len(images) + offset + 1, document, prepared.binding, review)
-                images.append(image)
-                created.append(image["after_revision"])
-                from sciplot_core.plot_document.bound_heatmap import BOUND_HEATMAP_RULE
-                if document["scientific"]["provenance"]["managed"]["rule_id"] == BOUND_HEATMAP_RULE:
-                    scalar_irs.append(_stage_scalar_ir(stage, new_owner, document, prepared.binding))
-
-            prepared_group = _prepare_group(store, snapshot, group_key, tuple(checkpoint.additions),
-                                           checkpoint.additions, sources, capabilities=capabilities,
-                                           review_member=native_new)
-            merge(prepared_group.writes, {name: snapshot["files"].get(name, {}).get("sha256")
-                                         for name in prepared_group.writes})
-        if checkpoint is not None and (checkpoint.comparison_updates or checkpoint.new_comparisons):
-            from .project_file_comparison_checkpoint import prepare_checkpoint_comparisons
-
-            def comparison_image(index, after, binding, review, before):
-                return _native_image(stage, len(images) + index + 1, after, binding, review, before)
-
-            initial_count = len(created)
-            ids = dict(zip(checkpoint.additions, created, strict=True))
-            comparison_report, reviewed, batches, sources, new_group, new_comparisons, corrected_groups = prepare_checkpoint_comparisons(session, snapshot, raw=raw_heads,
-                created=created,writes=writes,sources=sources,updates=checkpoint.comparison_updates,key=group_key,
-                stage=stage,backend=backend,capabilities=capabilities,native_image=comparison_image,
-                prepared_scalar_irs={row["plot_id"]: row["ir_hash"] for row in scalar_irs},
-                new_pairs=checkpoint.new_comparisons, addition_ids=ids,
-                native_new=native_new if checkpoint.new_comparisons else None)
-            images.extend(reviewed)
-            modified.extend(item["after_revision"] for item in reviewed)
-            for batch in batches:
-                merge(batch.writes,batch.reads,batch.directories)
-            if new_group is not None:
-                paired = dict(new_group.writes)
-                writes[INDEX] = paired.pop(INDEX)
-                merge(paired, {name: snapshot["files"].get(name, {}).get("sha256") for name in paired})
-                new_figures = new_group.result["figures"]
-                assert len(created) == initial_count + len(new_figures)
-        memberships = [MembershipRead.capture(snapshot["files"], prefix).to_payload() for prefix in sorted(prefixes)]
-    return {"writes": {name: None if data is None else stage_review_bytes(stage, data) for name, data in writes.items()},
-            "reads": reads, "memberships": memberships, "images": images, "modified": modified,
-            **({"created": created} if checkpoint is not None else {}),
-            **({"new_comparisons": new_comparisons, "new_comparison_figures": new_figures} if new_comparisons else {}),
-            **({"grouped_corrections": corrected_groups} if corrected_groups else {}),
-            **({"scalar_irs": scalar_irs} if scalar_irs else {}),
-            **({"comparison_impact": comparison_report} if comparison_report else {}),
-            **({"selection": selection} if append else {}),
-            "sources": [{**source.descriptor(), "file": stage_review_bytes(stage, source.data)} for source in sources]}
-
-
-
 def stage_correction_review(session: ProjectFileSession, request: dict[str, Any], common: dict[str, Any],
                             patches: list[Any], replacement: ReplacementSource | tuple[ReplacementSource, ...], repository: Any,
                             capabilities: Any, *, append: bool = False, checkpoint: CheckpointMembers | None = None, **execute: Any) -> dict[str, Any]:
@@ -322,7 +118,7 @@ def stage_correction_review(session: ProjectFileSession, request: dict[str, Any]
     with TemporaryDirectory(dir=cache, prefix=".review-") as folder, runtime_proof_scope():
         stage = Path(folder)
         runtime = verified_runtime_identity()
-        prepared = _collect(session, stage, patches, replacement, repository, capabilities, append=append,
+        prepared = prepare_correction_members(session, stage, patches, replacement, repository, capabilities, append=append,
                             checkpoint=checkpoint, group_key=digest(request) if checkpoint is not None else None, **execute)
         if not append:
             from sciplot_core.panel_assembly.document import archive_figure_binding
@@ -347,7 +143,7 @@ def stage_correction_review(session: ProjectFileSession, request: dict[str, Any]
                 # Read held pages once for all corrected/retested heads. Their
                 # consumers keep the respective existing wire shapes.
                 bindings = {(row["page_id"], row["panel_id"]): row for row in common["page_bindings"]}
-                references = {}
+                references: dict[str, dict[str, dict[str, Any]]] = {}
                 for row in impact:
                     if row["status"] == "unaffected":
                         continue
@@ -444,8 +240,8 @@ def _publish(session: ProjectFileSession, stage: Path, record: dict[str, Any], r
         result.update(revision_token=token, selection=record["selection"], saved=True)
         verify_source(session, record["request"], record["common"]["source_sha256"])
     else:
-        result["page_bindings"] = [{**page, "status": "historical" if page["binding"]["plot_id"] in
-                                   {token["plot_id"] for token in record["modified"]} else page["status"]}
+        modified_plots = {token["plot_id"] for token in record["modified"]}
+        result["page_bindings"] = [{**page, "status": "historical" if page["binding"]["plot_id"] in modified_plots else page["status"]}
                                    for page in record["common"]["page_bindings"]]
         if "operations" in record["request"]:
             from .project_file_checkpoint_inputs import verify_checkpoint_sources

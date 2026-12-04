@@ -36,8 +36,9 @@ from .project_file_correction_inputs import (
     ReplacementSource, correction_replacement_schema, correction_source_selector, normalized_correction_request, replacement_source,
     verify_replacement_source, proven_source_revision_changes,
 )
+from .project_file_correction_preparation import CheckpointMembers
 from .project_file_correction_review import (
-    CheckpointMembers, checkpoint_replay, publish_correction, replay_correction, stage_correction_review, use_correction_review,
+    checkpoint_replay, publish_correction, replay_correction, stage_correction_review, use_correction_review,
 )
 from .project_file_series_replacement import same_layout_source_change
 from .project_file_sources import archived_source
