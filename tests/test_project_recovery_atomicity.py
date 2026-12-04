@@ -83,7 +83,7 @@ def test_compensating_save_rejects_a_stale_page_and_recovers_an_actual_lost_rena
     with pytest.raises(EngineError):
         project_file_transfer.review(forged,tmp_path/"Wrong")
     assert fence(archive)==saved_fence and not (tmp_path/"Wrong").exists()
-    stage_native=project_file_transfer._native_previews
+    stage_native=project_file_transfer.stage_review_previews
     emitted=[]
     def last_fails(session,items,stage):
         emitted.append(len(items))
@@ -91,7 +91,7 @@ def test_compensating_save_rejects_a_stale_page_and_recovers_an_actual_lost_rena
             raise EngineError("synthetic_last_native_failure","Injected failure in the final reviewed figures/pages.")
         return stage_native(session,items,stage)
     with monkeypatch.context() as hook:
-        hook.setattr(project_file_transfer,"_native_previews",last_fails)
+        hook.setattr(project_file_transfer,"stage_review_previews",last_fails)
         with pytest.raises(EngineError,match="Injected failure"):
             project_file_transfer.review(request,tmp_path/"Failed")
     assert emitted==[2,2] and fence(archive)==saved_fence and not (tmp_path/"Failed").exists()

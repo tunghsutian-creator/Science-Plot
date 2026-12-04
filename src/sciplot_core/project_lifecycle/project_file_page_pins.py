@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 from hashlib import sha256
+from typing import Any
 
 from sciplot_core.panel_assembly.document import archive_figure_binding, validate_and_resolve
 from sciplot_core.panel_assembly.archive_pages import PANEL_DEFAULTS, decode_page, encode_page, new_archive_layout, page_member
@@ -67,7 +68,8 @@ def prepare_page_rebind(session, row, targets, *, current_token=False):
     return member, encoded, name, {**token, "revision": layout["revision"], "member_sha256": sha256(encoded).hexdigest()}
 
 
-def prepare_new_pages(project, existing, rows, figures):
+def prepare_new_pages(project: str, existing: dict[str, str], rows: list[dict[str, Any]],
+                      figures: list[dict[str, Any]]) -> tuple[dict[str, bytes], list[dict[str, Any]]]:
     by_item = {row["figure_id"]: row for row in figures}
     writes, result = {}, []
     for row in rows:

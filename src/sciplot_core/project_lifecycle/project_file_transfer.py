@@ -3,7 +3,7 @@ from contextlib import ExitStack
 from hashlib import sha256
 from pathlib import Path
 import shutil
-from tempfile import TemporaryDirectory, mkdtemp
+from tempfile import mkdtemp
 
 from sciplot_core.foundation.json_io import atomic_write_json
 from sciplot_core.foundation.research_destination import require_data_destination
@@ -28,6 +28,7 @@ from .project_file_save_as_publication import _selected_page_member
 from .project_file_catalog import project_file_read_session, observe_project_file_revision, saved_project_file_figure
 from .project_file_transfer_contract import archive_path, parse_request, request_digest, transfer_command_key
 from .project_file_transfer_selection import select_donors
+from .project_file_review_previews import ReviewItem, figure_claim, native_claims, stage_review_previews
 
 _FAMILY = "archive-transfer-reviews"
 _KIND = "sciplot_private_archive_transfer"
@@ -53,31 +54,11 @@ def _new_pages(snapshot, request):
                 raise _blocked("page_exists", "The requested receiving page identity already exists. Select another name.")
 
 
-def _native_previews(session, items, stage):
-    from sciplot_core.task_paper_archive_evidence import stage_figure, stage_fresh_portfolio
-
-    if not items:
-        return []
-    selected = [(proof,historical,{**item,"stem":f"review-{number}","formats":["pdf"]})
-                for number,(proof,historical,item) in enumerate(items)]
-    with TemporaryDirectory(prefix="sciplot-transfer-preview-") as native:
-        folder = Path(native).resolve()
-        previews = []
-        for item in stage_fresh_portfolio(folder, selected, folder / "reviewed", session, stage_figure=stage_figure):
-            artifact, = item["exports"]
-            data = read_review_file(folder / artifact["relative_path"], expected=artifact["sha256"], contents=True)
-            assert data is not None
-            previews.append({"label": item["label"], "kind":item["kind"], "file": stage_review_bytes(stage, data),
-                             "sha256": artifact["sha256"], "mime_type": "application/pdf",
-                             **({"physical_markers": item["physical_markers"]} if item.get("physical_markers") else {})})
-        return previews
-
-
 def _stage_native(donors, stage):
     previews = []
     for donor in donors:
         pages = {pid: page for pid, _, page in donor.pages}
-        items = []
+        items: list[ReviewItem] = []
         for item in donor.disclosure["items"]:
             label = item.get("destination_page_id", item.get("label"))
             common = {"kind": item["kind"], "label":label}
@@ -85,11 +66,8 @@ def _stage_native(donors, stage):
                 items.append((pages[label],None,common))
             else:
                 token = RevisionToken.from_payload(item["revision_token"])
-                head = donor.reader.selected_figure(token,item["policy"])
-                exact = head if head.ir_sha256 else donor.reader.retained_witness(head.owner,head.envelope,token)
-                items.append(((donor.session,head.owner,head.envelope["document"]),exact,
-                              {**common,"revision_token":token.to_payload()}))
-        previews.extend(_native_previews(donor.session,items,stage))
+                items.append(figure_claim(donor.reader, token.to_payload(), item["policy"], label))
+        previews.extend(stage_review_previews(donor.session,items,stage))
     return previews
 
 
@@ -241,18 +219,16 @@ def _prepare_recovery(session,snapshot,request,stage):
 
 
 def _paired_review(session,snapshot,request,donors,stage,result,disclosures,writes,reads,prefixes,admitted):
-    from .project_file_reconcile import native_claims
-
     if not writes:
         return {"status":"no_changes","previews":[],"disclosures":disclosures,"result":result}
     memberships = tuple(MembershipRead.capture(snapshot["files"],prefix) for prefix in sorted(prefixes))
     before = {(item["kind"],item["label"]):item for item in
-              _native_previews(session,native_claims(session,result),stage)}
+              stage_review_previews(session,native_claims(session,result),stage)}
     # Preview the exact repaired state inside the existing disposable receiver
     # Store. Only later approval can save the archive, once.
     mutation = PreparedMutation.from_values(writes,result,prepared_sources=admitted)
     generation = _publish_prepared_store(session,request,mutation,reads,memberships)
-    after = _native_previews(session,native_claims(session,result,generation=generation,prior=before),stage)
+    after = stage_review_previews(session,native_claims(session,result,generation=generation),stage)
     for item in after:
         match = before.pop((item["kind"],item["label"]),None)
         if match:

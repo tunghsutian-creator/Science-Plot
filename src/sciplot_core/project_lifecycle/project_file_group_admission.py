@@ -1,12 +1,16 @@
 """Adopt already prepared members into the existing private review Store."""
 
-from sciplot_core.project_commands import ProjectCommand, ProjectCommands
+from typing import Any
+
+from sciplot_core.project_store.repository import FileProjectStore
+from sciplot_core.project_commands import PreparedMutation, ProjectCommand, ProjectCommands
 from sciplot_core.project_store.save_as_sources import FILE_MANAGED_GROUP_ADAPTER, bind_staged_source_copies
 
 from .errors import EngineError
 
 
-def admit_reviewed_group(store, snapshot, key, mutation, *, candidate_id, new=False):
+def admit_reviewed_group(store: FileProjectStore, snapshot: dict[str, Any], key: str, mutation: PreparedMutation,
+                         *, candidate_id: str, new: bool = False) -> dict[str, Any]:
     command = ProjectCommand.create("semantic_record", key, project_id=snapshot["project_id"],
         expected_generation=snapshot["generation"],
         read_set={name: snapshot["files"].get(name, {}).get("sha256") for name in mutation.writes},

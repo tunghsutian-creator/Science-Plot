@@ -1,9 +1,7 @@
 """Prepare explicitly reconciled figures and their selected local page pins."""
 from dataclasses import replace
 
-from sciplot_core.panel_assembly.archive import hold_selected_page
 from sciplot_core.panel_assembly.archive_pages import page_members
-from sciplot_core.panel_assembly.archive_selection import PageFigureReader
 from sciplot_core.panel_assembly.document import archive_figure_binding, page_pin_fact
 from sciplot_core.plot_backends.figure_plan import capability_profile
 
@@ -20,26 +18,6 @@ def _label_for(decision):
     row = next(item for item in decision.donor.disclosure["items"]
                if item.get("revision_token") == decision.proposed.revision.to_payload())
     return row["label"]
-
-
-def native_claims(session, result, *, generation=None, prior=None):
-    """Select exact existing or already prepared private receiver views once."""
-    reader = PageFigureReader(session)
-    claims = []
-    for row in result["figures"]:
-        local = row.get("before_revision") if prior is None else row["revision_token"]
-        if local is None:
-            continue
-        token = RevisionToken.from_payload(local)
-        witness = reader.selected_figure(token, "exact")
-        exact = witness if witness.ir_sha256 else reader.retained_witness(witness.owner, witness.envelope, token)
-        claims.append(((session, witness.owner, witness.envelope["document"]), exact,
-                       {"kind":"figure","revision_token":local,"label":row["preview_label"]}))
-    for row in result["pages"]:
-        token = row["origin_page"] if prior is None else {**row["page_token"],"generation":generation}
-        page = hold_selected_page(session,token,policy="exact",reader=reader)
-        claims.append((page,None,{"kind":"page","label":row["preview_label"]}))
-    return claims
 
 
 def lower_reconciliation(session, snapshot, request, selection):

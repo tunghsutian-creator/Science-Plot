@@ -90,7 +90,7 @@ def test_first_drawing_adopts_exact_native_candidate_once_and_recovers(tmp_path)
         native(path,temporary,candidate,base)
         raise project_file.ProjectFileSaveUnconfirmed(candidate.receipt)
     with (patch.object(project_file,"_publish",after_publish),
-          patch.object(core,"_native_previews",side_effect=AssertionError("Approval must not launch native rendering"))):
+          patch.object(core,"stage_review_previews",side_effect=AssertionError("Approval must not launch native rendering"))):
         with pytest.raises(EngineError, match="Look up this exact"):
             core.approve(stage,review_id)
     expected = target.stat().st_ino, file_sha256(target)

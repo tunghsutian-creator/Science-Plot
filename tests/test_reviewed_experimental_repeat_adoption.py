@@ -51,7 +51,7 @@ def test_repeat_archive_failure_and_lost_acknowledgement(tmp_path):
         original(destination,stage,candidate,version)
         raise project_file.ProjectFileSaveUnconfirmed(candidate.receipt)
     with (patch.object(project_file,"_publish",lost),
-          patch("sciplot_core.project_lifecycle.project_file_group_review._native_previews",
+          patch("sciplot_core.project_lifecycle.project_file_group_review.stage_review_previews",
                 side_effect=AssertionError("Approval cannot render or re-pair"))):
         with pytest.raises(EngineError,match="exact review receipt"):
             resume_group(state,review=decision)

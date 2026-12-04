@@ -27,9 +27,8 @@ from .project_file import (_candidate, ProjectFileSave, ProjectFileSaveUnconfirm
 from .project_file_group_admission import admit_reviewed_group
 from .project_file_managed_group import _prepare_group
 from .project_file_metadata import _FileIdentity, _FileVersion, _identity, _path
-from .project_file_reconcile import native_claims
+from .project_file_review_previews import native_claims, stage_review_previews
 from .project_file_catalog import project_file_read_session
-from .project_file_transfer import _native_previews
 from .project_file_page_pins import prepare_new_pages
 
 RECORD = "review.json"
@@ -166,8 +165,8 @@ def review(archive_review: dict[str, Any], group_key: str, requests: dict[str, d
                 claims = {"figures":[{**row,"preview_label":(catalog_names or {}).get(row["figure_id"], row["figure_id"])}
                                     for row in result["figures"]],
                           "pages":[{**row,"preview_label":row["name"]} for row in result["pages"]]}
-                previews = _native_previews(session, native_claims(session, claims,
-                    generation=result["generation"], prior={}), pending)
+                previews = stage_review_previews(session, native_claims(session, claims,
+                    generation=result["generation"]), pending)
                 if "reference_protocol" in result:
                     derived = {part["figure_id"]:part["item_id"] for part in result["comparisons"] if "figure_id" in part}
                     for proof, figure in zip(previews, result["figures"], strict=False):
