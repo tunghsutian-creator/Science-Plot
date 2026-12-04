@@ -118,7 +118,7 @@ def categorical_change(document, spec, target, value, *, root=None):
         overlay(after["series_styles"][identity], delta)
     for identity, members in groups.items():
         delta = value.get("series_styles", {}).get(identity, {})
-        for item, layer in members:
+        for _, layer in members:
             marks = layer["marks"]
             if "label" in delta:
                 layer["label"] = delta["label"]

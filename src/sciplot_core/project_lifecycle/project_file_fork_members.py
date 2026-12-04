@@ -214,7 +214,8 @@ def prepare_forked_member(
 
     # These private source views are only for the first binding admission.
     # Normal later operations resolve the new Store's own sealed source versions.
-    with prepared_source_views(store, sources) as pending:
+    with prepared_source_views(store, sources) as views:
+        pending = views
         if source_bindings is not None:
             actual = {(item["path"], item["sha256"]): item["actual"] for item in pending}
             pending = tuple({"path": binding["locator"], "sha256": binding["sha256"], "source_id": alias,

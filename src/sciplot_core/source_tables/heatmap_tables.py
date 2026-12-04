@@ -12,7 +12,6 @@ import pandas as pd
 from sciplot_core.source_tables.models import HeatmapTable
 from sciplot_core.source_tables.parsing import (
     coerce_axis_series,
-    coerce_numeric_series,
     drop_fully_empty_columns,
     ensure_header_row_content,
     ensure_minimum_rows,

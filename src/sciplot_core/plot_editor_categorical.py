@@ -2,10 +2,12 @@
 
 from PyQt6 import QtWidgets
 
-from sciplot_core.plot_engine.categorical_intent import CATEGORICAL_EDIT as PROPERTY, categorical_edit_schema
+from sciplot_core.plot_engine.categorical_intent import CATEGORICAL_EDIT as _CATEGORICAL_EDIT, categorical_edit_schema
 from sciplot_core.plot_grammar.styles import style_schema
 from sciplot_core.plot_editor_legibility import LEGEND_LOCATIONS
 
+
+PROPERTY = _CATEGORICAL_EDIT
 
 _FIELD = {"label": "显示名", "color": "颜色", "marker": "标记", "marker_fill_mode": "填充",
           "location": "图例位置", "columns": "图例列数"}
@@ -58,7 +60,9 @@ class CategoricalControls(QtWidgets.QScrollArea):
                         widget = QtWidgets.QLineEdit("" if saved is None else str(saved))
                         if value is None:
                             widget.setPlaceholderText("混合颜色；留空以保留各颜色")
-                            getter = lambda field=widget: field.text() or None
+
+                            def getter(field=widget):
+                                return field.text() or None
                         else:
                             getter = widget.text
                     widget.setAccessibleName(label)
