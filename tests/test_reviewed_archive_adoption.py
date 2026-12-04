@@ -43,6 +43,21 @@ def test_first_drawing_adopts_exact_native_candidate_once_and_recovers(tmp_path)
     staged = core.review(wire,"proof", {"data": member}, stage)
     review_id, checkpoint = staged["review_id"], staged["result"]
     assert not target.exists() and len(staged["previews"])==2
+    receipt = stage / core.RECORD
+    original_record = receipt.read_bytes()
+    candidate_sha = file_sha256(stage / core.CANDIDATE)
+    for damaged in (b"null", b"[]", b"{"):
+        receipt.write_bytes(damaged)
+        for operation in (lambda: core.review(wire, "proof", {"data": member}, stage),
+                          lambda: core.inspect(stage), lambda: core.approve(stage, review_id),
+                          lambda: core.cancel(stage, review_id)):
+            with pytest.raises(AssemblyError) as changed:
+                operation()
+            assert changed.value.code == "assembly_review_changed"
+        assert not target.exists() and not (stage / "cancelled").exists()
+        assert file_sha256(stage / core.CANDIDATE) == candidate_sha
+    receipt.write_bytes(original_record)
+    assert core.inspect(stage) == staged
     last = Path(staged["previews"][-1]["path"])
     pdf = last.read_bytes()
     last.write_bytes(pdf+b"changed")

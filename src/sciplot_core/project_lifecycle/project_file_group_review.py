@@ -1,8 +1,9 @@
 """Review one first drawing or append, then adopt the exact prepared project."""
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import json
+from typing import Any
 import os
 from uuid import uuid4
 
@@ -10,7 +11,7 @@ from sciplot_core.foundation.json_io import write_json_object
 from sciplot_core.foundation.project_session_lease import external_project_session
 from sciplot_core.foundation.research_destination import require_data_destination
 from sciplot_core.panel_assembly.archive_pages import page_members
-from sciplot_core.panel_assembly.archive_review_storage import read_review_file, review_digest
+from sciplot_core.panel_assembly.archive_review_storage import read_record, read_review_file, review_digest
 from sciplot_core.project_commands import PreparedMutation
 from sciplot_core.project_store.errors import ProjectConflict, ProjectStoreError
 from sciplot_core.project_store.repository import FileProjectStore
@@ -21,11 +22,11 @@ from .attachment_sources import _read_source, prepared_sources
 from .context import digest
 from .contracts import RevisionToken
 from .errors import EngineError
-from .project_file import (_candidate, _path, ProjectFileSave, ProjectFileSaveUnconfirmed,
+from .project_file import (_candidate, ProjectFileSave, ProjectFileSaveUnconfirmed,
                            publish_reviewed_project_file)
 from .project_file_group_admission import admit_reviewed_group
 from .project_file_managed_group import _prepare_group
-from .project_file_metadata import _FileIdentity, _FileVersion, _identity
+from .project_file_metadata import _FileIdentity, _FileVersion, _identity, _path
 from .project_file_reconcile import native_claims
 from .project_file_catalog import project_file_read_session
 from .project_file_transfer import _native_previews
@@ -35,12 +36,12 @@ RECORD = "review.json"
 CANDIDATE = "prepared.sciplot"
 
 
-def _blocked(code, message):
+def _blocked(code: str, message: str) -> EngineError:
     return EngineError("project_file_group_review_" + code, message)
 
 
 @contextmanager
-def _working(archive, target, folder):
+def _working(archive: dict[str, Any], target: Path, folder: Path) -> Iterator[tuple[FileProjectStore, _FileVersion | None]]:
     if "expected_project_id" in archive:
         with project_file_read_session(target) as session:
             if (session.project_id != archive["expected_project_id"]
@@ -54,7 +55,8 @@ def _working(archive, target, folder):
         yield FileProjectStore(folder), None
 
 
-def _build(store, archive, key, requests, candidate_id, catalog_names, *, new):
+def _build(store: FileProjectStore, archive: dict[str, Any], key: str, requests: dict[str, dict[str, Any]],
+           candidate_id: str, catalog_names: dict[str, str] | None, *, new: bool) -> dict[str, Any]:
     from sciplot_core.plot_backends.figure_plan import capability_profile
 
     snapshot = store.snapshot(import_legacy=new)
@@ -99,7 +101,7 @@ def _build(store, archive, key, requests, candidate_id, catalog_names, *, new):
     return admit_reviewed_group(store, snapshot, key, mutation, candidate_id=candidate_id, new=new)
 
 
-def _result(path, saved):
+def _result(path: Path, saved: dict[str, Any]) -> dict[str, Any]:
     generation, project_id = saved["generation"], saved["project_id"]
     result = saved["result"]
     figures = []
@@ -116,13 +118,10 @@ def _result(path, saved):
             **{key:result[key] for key in ("reference_protocol", "comparisons") if key in result}}
 
 
-def _record(stage):
-    return json.loads(read_review_file(stage / RECORD, contents=True))
-
-
-def _public(stage, record, status="needs_review", result=None):
+def _public(stage: Path, record: dict[str, Any], status: str = "needs_review",
+            result: dict[str, Any] | None = None) -> dict[str, Any]:
     project_file = record["target"] if result is None else result["project_file"]
-    view = {"project_file": project_file, "review_id": review_digest(record), "status": status,
+    view: dict[str, Any] = {"project_file": project_file, "review_id": review_digest(record), "status": status,
             "result": result if result is not None else record["result"],
             "disclosures": {"complete_originals": record["result"]["originals"],
                 "notice": "The project embeds each complete listed original; publication Source Data selects only the displayed evidence."},
@@ -136,7 +135,8 @@ def _public(stage, record, status="needs_review", result=None):
     return view
 
 
-def review(archive_review, group_key, requests, stage, *, catalog_names=None):
+def review(archive_review: dict[str, Any], group_key: str, requests: dict[str, dict[str, Any]],
+           stage: str | Path, *, catalog_names: dict[str, str] | None = None) -> dict[str, Any]:
     """Build one editable private candidate and show its native pages and figures."""
     target = _path(Path(archive_review["project_file"]))
     require_data_destination(target)
@@ -147,7 +147,7 @@ def review(archive_review, group_key, requests, stage, *, catalog_names=None):
     intent = digest({"archive": archive_review, "requests": list(requests.items()), "catalog_names": catalog_names})
     with external_project_session(stage):
         if stage.exists():
-            record = _record(stage)
+            record = read_record(stage / RECORD)
             if record["key"] != key or record["intent"] != intent:
                 raise _blocked("changed", "Start a new review for a revised intake selection.")
             return _inspect(stage, record, None)
@@ -188,7 +188,7 @@ def review(archive_review, group_key, requests, stage, *, catalog_names=None):
     return _public(stage, record)
 
 
-def _known(path, record):
+def _known(path: Path, record: dict[str, Any]) -> dict[str, Any] | None:
     try:
         current = _identity(path.lstat())
     except FileNotFoundError:
@@ -211,7 +211,7 @@ def _known(path, record):
         return _result(path, stored)
 
 
-def _inspect(stage, record, recipient):
+def _inspect(stage: Path, record: dict[str, Any], recipient: str | Path | None) -> dict[str, Any]:
     target = _path(Path(recipient or record["target"]))
     try:
         found = _known(target, record)
@@ -226,16 +226,16 @@ def _inspect(stage, record, recipient):
     return _public(stage, record)
 
 
-def inspect(stage, *, recipient=None):
+def inspect(stage: str | Path, *, recipient: str | Path | None = None) -> dict[str, Any]:
     stage = Path(stage).resolve()
     with external_project_session(stage):
-        return _inspect(stage, _record(stage), recipient)
+        return _inspect(stage, read_record(stage / RECORD), recipient)
 
 
-def approve(stage, review_id, *, recipient=None):
+def approve(stage: str | Path, review_id: str, *, recipient: str | Path | None = None) -> dict[str, Any]:
     stage = Path(stage).resolve()
     with external_project_session(stage):
-        record = _record(stage)
+        record = read_record(stage / RECORD)
         if review_digest(record) != review_id:
             raise _blocked("changed", "Approve the exact reviewed intake and native previews.")
         state = _inspect(stage, record, recipient)
@@ -256,7 +256,7 @@ def approve(stage, review_id, *, recipient=None):
         if baseline is not None:
             baseline = _FileVersion(_FileIdentity(*baseline["identity"]), baseline["sha256"])
 
-        def same_originals():
+        def same_originals() -> None:
             for original in saved["originals"]:
                 _read_source(Path(original["path"]), original["sha256"])
         try:
@@ -273,10 +273,10 @@ def approve(stage, review_id, *, recipient=None):
         return _public(stage, record, "complete", found)
 
 
-def cancel(stage, review_id):
+def cancel(stage: str | Path, review_id: str) -> dict[str, Any]:
     stage = Path(stage).resolve()
     with external_project_session(stage):
-        record = _record(stage)
+        record = read_record(stage / RECORD)
         if review_digest(record) != review_id:
             raise _blocked("changed", "Cancel the exact reviewed intake.")
         state = _inspect(stage, record, None)
