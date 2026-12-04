@@ -183,6 +183,54 @@ def test_native_saved_edits_can_be_forked_without_copying_exact_review_artifacts
             assert not refused.exists() and file_sha256(original) == old_hash
 
 
+    _check_fork_after_transform_edit(folder / "changed transform")
+
+
+def _check_fork_after_transform_edit(folder):
+    from contextlib import closing
+    from sciplot_core.plot_engine.service import PlotService
+    from sciplot_core.plot_transforms import builtin_executor
+    from sciplot_core.project_lifecycle.relocation import export_project_bundle
+    from sciplot_core.project_store import FileProjectStore
+    from test_figure_document import request_for_figure
+
+    folder.mkdir()
+    root = folder / "project"
+    root.mkdir()
+    store = FileProjectStore(root)
+    store.snapshot(import_legacy=True)
+    request = request_for_figure(folder)
+    binding = request["data_binding"]
+    binding["transforms"] = [{"id": "scale", "kind": "scale", "inputs": ["raw:A"], "output": "scaled",
+                              "parameters": {"columns": ["column:1"], "factor": 1},
+                              "executor": builtin_executor("scale"), "determinism": "deterministic"}]
+    for side in ("x", "y"):
+        binding["slots"]["modulus"][side]["source_id"] = "scaled"
+    for layer in request["template_definition"]["figure_spec"]["views"][0]["layers"]:
+        layer["dataset_id"] = "scaled"
+    with closing(PlotService()) as service:
+        created = service.create(request, project=root)
+        plot_id = created["plot_id"]
+        revised = service.patch(Path(created["plot"]), {"plot_id": plot_id, "base_revision": 0,
+            "intent_class": "scientific", "idempotency_key": "double-selected-column",
+            "changes": [{"op": "set", "target": ["transform:scale"], "property": "transform.parameters",
+                         "value": {"columns": ["column:1"], "factor": 2}}]})
+        assert revised["revision"] == 1 and revised["scientific_hash"] != created["scientific_hash"]
+        archive = folder / "saved.sciplot"
+        export_project_bundle(root, archive, single_file=True)
+        before = archive.read_bytes()
+        opened = service.open(archive, plot_id, description={"scope": "summary"})
+        out = folder / "revised.sciplot"
+        args = {**_save_as_target(archive), "selection": {"revisions": [opened["revision_token"]]}}
+        plan = save_project_file_as(archive, out, **args)
+        assert not out.exists()
+        copied = save_project_file_as(archive, out, approve_plan=plan["plan_id"], **args)
+        with project_file_figure(out, copied["figures"][0]["plot_id"]) as (_, owner, doc):
+            assert doc["revision"] == 0 and doc["scientific_hash"] == revised["scientific_hash"]
+            assert _coordinates(owner, doc)["y"] == [2., 10., 30.]
+        assert archive.read_bytes() == before
+
+
 def test_save_as_reports_unconfirmed_directory_sync_without_republishing(tmp_path, monkeypatch, capsys):
     from sciplot_core.cli import main
     from sciplot_core.project_lifecycle import project_file
