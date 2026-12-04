@@ -284,8 +284,8 @@ def test_project_file_editor_and_daily_mcp_share_one_archive(tmp_path, monkeypat
                 old_generation = session.opened_generation
             original_publish = project_file._publish
 
-            def lose_ack(path, stage, candidate, baseline):
-                original_publish(path, stage, candidate, baseline)
+            def lose_ack(path, stage, candidate, baseline, *, before_replace):
+                original_publish(path, stage, candidate, baseline, before_replace=before_replace)
                 raise ProjectFileSaveUnconfirmed(candidate.receipt)
 
             with monkeypatch.context() as fault:
