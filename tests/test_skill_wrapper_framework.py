@@ -242,12 +242,13 @@ def test_public_cli_help_bootstraps_actual_selected_python_without_inherited_dyl
     # selects its base Python, whose site-packages need not contain SciPlot deps.
     selected = Path(sys.executable)
     if symlink_alias:
-        # Alias the bin directory so Python can still discover that environment;
-        # a standalone executable alias changes its pyvenv.cfg search location.
-        alias = tmp_path / "selected-python-bin"
-        alias.symlink_to(selected.parent, target_is_directory=True)
-        selected = alias / selected.name
+        # Preserve pyvenv.cfg above bin when invoking the interpreter via an alias.
+        alias = tmp_path / "selected-python-home"
+        alias.symlink_to(selected.parent.parent, target_is_directory=True)
+        selected = alias / selected.parent.name / selected.name
     assert selected.resolve() == Path(sys.executable).resolve()
+    prefix = subprocess.check_output([str(selected), "-c", "import sys; print(sys.prefix)"], text=True)
+    assert Path(prefix.strip()).resolve() == Path(sys.prefix).resolve()
     environment = {**os.environ, "SCIPLOT_REPO": str(REPO_ROOT),
                    "SCIPLOT_SOURCE_ROOT": str(REPO_ROOT / "src"), "SCIPLOT_PYTHON": str(selected),
                    "PYTHONDONTWRITEBYTECODE": "1"}
