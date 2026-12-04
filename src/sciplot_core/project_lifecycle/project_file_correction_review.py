@@ -2,7 +2,6 @@
 from contextlib import contextmanager
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from hashlib import sha256
 from pathlib import Path
 import json
 import shutil
@@ -15,7 +14,7 @@ from sciplot_core.foundation.source_locations import source_location_scope
 from sciplot_core.foundation.writer_lease import WriterLeaseBusy, WriterLeaseChanged
 from sciplot_core.native_process import runtime_proof_scope, verified_runtime_identity
 from sciplot_core.panel_assembly.archive_review_storage import (
-    expire_reviews, held_review, read_review_file, review_digest, review_root,
+    expire_reviews, held_review, read_review_file, review_digest, review_root, stage_review_bytes,
 )
 from sciplot_core.panel_assembly.errors import AssemblyError
 from sciplot_core.plot_backends.managed import compiler_identity
@@ -106,14 +105,6 @@ def _show(stage: Path, record: dict[str, Any], *, status: str = "needs_review") 
             "images": images}
 
 
-def _put(stage: Path, data: bytes) -> str:
-    sha = sha256(data).hexdigest()
-    path = stage / sha
-    if not path.exists():
-        path.write_bytes(data)
-    return sha
-
-
 @dataclass
 class CheckpointMembers:
     retests: list[tuple[Any, dict[str, Any], dict[str, Any]]] = field(default_factory=list)
@@ -169,7 +160,7 @@ def _stage_scalar_ir(stage, owner, document, binding):
         raise EngineError("project_file_correction_review_changed", "The reviewed scalar IR has the wrong owner.")
     data = capture_plot_data(ir, expected={"ir_hash": ir_hash, **{
         key: document[key] for key in ("scientific_hash", "presentation_hash")}})
-    return {"plot_id": document["plot_id"], "ir_hash": ir_hash, "file": _put(stage, data.snapshot["bytes"])}
+    return {"plot_id": document["plot_id"], "ir_hash": ir_hash, "file": stage_review_bytes(stage, data.snapshot["bytes"])}
 
 
 
@@ -310,7 +301,7 @@ def _collect(session: ProjectFileSession, stage: Path, patches: list[Any], repla
                 new_figures = new_group.result["figures"]
                 assert len(created) == initial_count + len(new_figures)
         memberships = [MembershipRead.capture(snapshot["files"], prefix).to_payload() for prefix in sorted(prefixes)]
-    return {"writes": {name: None if data is None else _put(stage, data) for name, data in writes.items()},
+    return {"writes": {name: None if data is None else stage_review_bytes(stage, data) for name, data in writes.items()},
             "reads": reads, "memberships": memberships, "images": images, "modified": modified,
             **({"created": created} if checkpoint is not None else {}),
             **({"new_comparisons": new_comparisons, "new_comparison_figures": new_figures} if new_comparisons else {}),
@@ -318,7 +309,7 @@ def _collect(session: ProjectFileSession, stage: Path, patches: list[Any], repla
             **({"scalar_irs": scalar_irs} if scalar_irs else {}),
             **({"comparison_impact": comparison_report} if comparison_report else {}),
             **({"selection": selection} if append else {}),
-            "sources": [{**source.descriptor(), "file": _put(stage, source.data)} for source in sources]}
+            "sources": [{**source.descriptor(), "file": stage_review_bytes(stage, source.data)} for source in sources]}
 
 
 
@@ -377,7 +368,7 @@ def stage_correction_review(session: ProjectFileSession, request: dict[str, Any]
                 if page_id in rebound:
                     raise EngineError("source_page_pin_conflict", "Select each paper page only once.", page_id=page_id)
                 member, encoded, name, token = prepare_page_rebind(session, row, new, current_token=True)
-                prepared["writes"][member] = _put(stage, encoded)
+                prepared["writes"][member] = stage_review_bytes(stage, encoded)
                 prepared["reads"][member] = old_page["member_sha256"]
                 rebound[page_id] = token
                 for item in row["panels"]:
@@ -398,7 +389,7 @@ def stage_correction_review(session: ProjectFileSession, request: dict[str, Any]
                 before_members = session.store.observe_members(generation=session.opened_generation, projection=False).selected["files"]
                 held_pages, tokens = prepare_new_pages(session.project_id, page_members(before_members), [layout], new_figures)
                 for member, encoded in held_pages.items():
-                    prepared["writes"][member] = _put(stage, encoded)
+                    prepared["writes"][member] = stage_review_bytes(stage, encoded)
                     prepared["reads"][member] = None
                 common.update(new_comparisons=paired, added_pages=tokens)
             new_ids = {}

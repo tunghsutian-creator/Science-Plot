@@ -10,7 +10,7 @@ from sciplot_core.foundation.research_destination import require_data_destinatio
 from sciplot_core.foundation.writer_lease import WriterLeaseBusy, WriterLeaseChanged, exclusive_directory_lease
 from sciplot_core.panel_assembly.archive_pages import page_member, page_members
 from sciplot_core.panel_assembly.archive_review_storage import (
-    expire_reviews, held_review, read_record, read_review_file, review_digest, review_root,
+    expire_reviews, held_review, read_record, read_review_file, review_digest, review_root, stage_review_bytes,
 )
 from sciplot_core.panel_assembly.document import archive_figure_binding
 from sciplot_core.panel_assembly.errors import AssemblyError
@@ -53,14 +53,6 @@ def _new_pages(snapshot, request):
                 raise _blocked("page_exists", "The requested receiving page identity already exists. Select another name.")
 
 
-def _stage_bytes(stage, data):
-    digest = sha256(data).hexdigest()
-    path = stage / digest
-    if not path.exists():
-        path.write_bytes(data)
-    return digest
-
-
 def _native_previews(session, items, stage):
     from sciplot_core.task_paper_archive_evidence import stage_figure, stage_fresh_portfolio
 
@@ -74,7 +66,8 @@ def _native_previews(session, items, stage):
         for item in stage_fresh_portfolio(folder, selected, folder / "reviewed", session, stage_figure=stage_figure):
             artifact, = item["exports"]
             data = read_review_file(folder / artifact["relative_path"], expected=artifact["sha256"], contents=True)
-            previews.append({"label": item["label"], "kind":item["kind"], "file": _stage_bytes(stage, data),
+            assert data is not None
+            previews.append({"label": item["label"], "kind":item["kind"], "file": stage_review_bytes(stage, data),
                              "sha256": artifact["sha256"], "mime_type": "application/pdf",
                              **({"physical_markers": item["physical_markers"]} if item.get("physical_markers") else {})})
         return previews
@@ -205,9 +198,9 @@ def _record(request,donors,stage,result,disclosures,writes,reads,memberships,sou
     return {"kind":_KIND,"request":request,"seals":_donor_seals(request,donors),"result":result,
             "disclosures":disclosures,"previews":previews,"reads":reads,
             "memberships":[item.to_payload() for item in memberships],
-            "sources":[{"source_id":v.source_id,"locator":v.locator,"version":v.version,"file":_stage_bytes(stage,v.data),
+            "sources":[{"source_id":v.source_id,"locator":v.locator,"version":v.version,"file":stage_review_bytes(stage,v.data),
                         "aliases":list(v.aliases),"mode":v.mode} for v in sources],
-            "writes":{name:_stage_bytes(stage,data) if data is not None else None for name,data in writes.items()}}
+            "writes":{name:stage_review_bytes(stage,data) if data is not None else None for name,data in writes.items()}}
 
 
 def _prepare_reconciliation(session,snapshot,request,donors,stage):

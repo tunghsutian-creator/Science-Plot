@@ -16,7 +16,7 @@ from sciplot_core.foundation.source_locations import source_location_scope
 from sciplot_core.project_commands import MembershipRead, ProjectCommand, ProjectCommands, PreparedMutation, SourceAdoption
 from sciplot_core.project_store.member_observation import ObservedMember
 from .attachment_index import Attachment, INDEX, OWNER, encode, owner_marker, read_index, register_entry
-from .attachment_projection import derived_relative, metadata_view
+from .attachment_projection import derived_cache_path, metadata_view
 from .attachment_sources import AttachmentSourceResolver, prepared_sources, record_sources
 from .errors import EngineError
 from .journal_identity import saved_command
@@ -56,8 +56,7 @@ class AttachedProjectRepository(FileProjectRepository):
             for root in (original, output):
                 if path == root or path.is_relative_to(root):
                     return output / path.relative_to(root)
-        relative = self.attachment.relative(path)
-        return self.attachment.cache / "state" / relative if relative is not None and derived_relative(relative) else None
+        return derived_cache_path(self.attachment, path)
 
     def runtime_path(self, path: Path) -> Path:
         return self._cache_path(path) or path

@@ -17,6 +17,13 @@ def derived_relative(relative: Path) -> bool:
         or relative.as_posix() in {"export-cache.json", "render-cache.json"} or "preview-" in "/".join(relative.parts)))
 
 
+def derived_cache_path(attachment: Attachment, path: Path) -> Path | None:
+    relative = attachment.relative(path)
+    if relative is not None and derived_relative(relative):
+        return attachment.cache / "state" / relative
+    return None
+
+
 def _pairs(attachment: Attachment) -> list[tuple[Path, Path]]:
     pairs = [(attachment.origin, attachment.root), (attachment.namespace_origin, attachment.root)]
     project_origin = attachment.entry["project_origin"]
@@ -37,9 +44,9 @@ def _path(value: str, attachment: Attachment, *, storing: bool) -> str:
         return value
     path = Path(value)
     if not storing:
-        relative = attachment.relative(path)
-        if relative is not None and derived_relative(relative):
-            return str(attachment.cache / "state" / relative)
+        cached = derived_cache_path(attachment, path)
+        if cached is not None:
+            return str(cached)
     elif path.is_relative_to(attachment.cache / "state"):
         return str(attachment.origin / path.relative_to(attachment.cache / "state"))
     pairs = [(after, before) for before, after in _pairs(attachment)] if storing else _pairs(attachment)

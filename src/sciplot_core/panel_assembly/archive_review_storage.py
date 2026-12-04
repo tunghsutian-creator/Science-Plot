@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+from hashlib import sha256
 from pathlib import Path
 import json
 import os
@@ -61,6 +62,15 @@ def review_digest(record: dict[str, Any]) -> str:
     return canonical_json_sha256(record, allow_nan=False)
 
 
+def stage_review_bytes(stage: Path, data: bytes) -> str:
+    """Store bytes under their digest in the caller's private review stage."""
+    digest = sha256(data).hexdigest()
+    path = stage / digest
+    if not path.exists():
+        path.write_bytes(data)
+    return digest
+
+
 def read_review_file(path: Path, *, expected: str | None = None, contents: bool = False) -> bytes | None:
     try:
         before = path.lstat()
@@ -69,8 +79,6 @@ def read_review_file(path: Path, *, expected: str | None = None, contents: bool 
         if contents:
             data = path.read_bytes()
             if expected is not None:
-                from hashlib import sha256
-
                 if sha256(data).hexdigest() != expected:
                     raise ValueError("The prepared review bytes changed.")
         else:
