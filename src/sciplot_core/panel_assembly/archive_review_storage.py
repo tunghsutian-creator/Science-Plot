@@ -11,7 +11,7 @@ import re
 import shutil
 from stat import S_ISDIR, S_ISREG
 from time import time
-from typing import Any
+from typing import Any, Literal, overload
 
 from platformdirs import user_cache_path
 
@@ -69,6 +69,18 @@ def stage_review_bytes(stage: Path, data: bytes) -> str:
     if not path.exists():
         path.write_bytes(data)
     return digest
+
+
+@overload
+def read_review_file(path: Path, *, expected: str | None = None, contents: Literal[True]) -> bytes: ...
+
+
+@overload
+def read_review_file(path: Path, *, expected: str | None = None, contents: Literal[False] = False) -> None: ...
+
+
+@overload
+def read_review_file(path: Path, *, expected: str | None = None, contents: bool) -> bytes | None: ...
 
 
 def read_review_file(path: Path, *, expected: str | None = None, contents: bool = False) -> bytes | None:

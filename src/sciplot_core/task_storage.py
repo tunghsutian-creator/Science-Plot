@@ -202,6 +202,7 @@ def paper_checkpoint_path(path: Path) -> Path:
 
 def load_paper_checkpoint(root: Path, *, issued: bool = False) -> dict[str, Any]:
     path = root / "paper.json"
+    data: bytes | str
     if issued:
         from sciplot_core.panel_assembly.archive_review_storage import read_review_file
 

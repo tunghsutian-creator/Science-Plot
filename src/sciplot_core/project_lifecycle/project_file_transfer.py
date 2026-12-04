@@ -338,7 +338,7 @@ def _approve(session, stage, record, donors):
                       *(item["file"] for item in record["sources"]),*(v for v in record["writes"].values() if v is not None)}
     if {path.name for path in stage.iterdir()} != expected_files:
         raise _blocked("review_changed", "The prepared transfer inventory changed. Review it again.")
-    def read(digest):
+    def read(digest: str) -> bytes:
         return read_review_file(stage / digest, expected=digest, contents=True)
     sources = tuple(PreparedSource(item["source_id"], item["locator"], item["version"], read(item["file"]),
                                    tuple(item["aliases"]), item["mode"]) for item in record["sources"])
