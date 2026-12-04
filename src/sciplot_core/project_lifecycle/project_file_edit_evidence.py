@@ -139,10 +139,11 @@ def _recorded_publication(owner: AttachedProjectRepository, entry: dict[str, Any
     rows = exported.get("exports")
     if not isinstance(files, dict) or not isinstance(rows, list):
         return None
-    seals = {"document.vsz": proof.get("document_sha256")}
-    if (files.get(str(native)) != seals["document.vsz"] or not proof.get("ir_sha256")
+    native_sha = proof.get("document_sha256")
+    if (not isinstance(native_sha, str) or files.get(str(native)) != native_sha or not proof.get("ir_sha256")
             or files.get(binding["ir_path"]) != proof["ir_sha256"]):
         return None
+    seals = {"document.vsz": native_sha}
     formats = {"pdf": "exports/document.pdf", "tiff_300": "exports/document_300dpi.tiff"}
     for row in rows:
         if not isinstance(row, dict) or not isinstance(row.get("format"), str):
@@ -151,8 +152,6 @@ def _recorded_publication(owner: AttachedProjectRepository, entry: dict[str, Any
             if row.get("path") != str(native.parent / member) or not isinstance(row.get("sha256"), str) or row["sha256"] != files.get(row["path"]):
                 return None
             seals[member] = row["sha256"]
-    if not all(isinstance(sha, str) for sha in seals.values()):
-        return None
     return _RecordedEdit(prefix + "/preview.png", preview, prefix, binding, proof, seals)
 
 
