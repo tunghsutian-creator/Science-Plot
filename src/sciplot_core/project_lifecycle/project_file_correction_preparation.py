@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any
 
 from sciplot_core.foundation.source_locations import source_location_scope
-from sciplot_core.panel_assembly.archive_review_storage import read_review_file, stage_review_bytes
+from sciplot_core.panel_assembly.archive_review_storage import read_review_file, stage_review_bytes, stage_review_writes
 from sciplot_core.plot_backends.managed import compiler_identity
 from sciplot_core.plot_document.bound_heatmap import BOUND_HEATMAP_RULE
 from sciplot_core.plot_document.model import seal_document
@@ -233,7 +233,7 @@ def prepare_correction_members(
                 new_figures = new_group.result["figures"]
                 assert len(revisions(existing=False)) == initial_count + len(new_figures)
         memberships = [MembershipRead.capture(snapshot["files"], prefix).to_payload() for prefix in sorted(prefixes)]
-    return {"writes": {name: None if data is None else stage_review_bytes(stage, data) for name, data in writes.items()},
+    return {"writes": stage_review_writes(stage, writes),
             "reads": reads, "memberships": memberships, "images": images, "modified": revisions(existing=True),
             **({"created": revisions(existing=False)} if checkpoint is not None else {}),
             **({"new_comparisons": new_comparisons, "new_comparison_figures": new_figures} if new_comparisons else {}),

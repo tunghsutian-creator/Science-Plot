@@ -63,7 +63,7 @@ def test_selected_transfer_disclosure_stale_failure_cancel_and_lost_reply(tmp_pa
     with monkeypatch.context() as hook:
         def native_failure(*args):
             raise EngineError("transfer_native_failure","Synthetic final native preview failure.")
-        hook.setattr(transfer,"_stage_native", native_failure)
+        hook.setattr(transfer,"stage_donor_previews", native_failure)
         with pytest.raises(EngineError,match="Synthetic final"):
             transfer.review(request,tmp_path/"failed")
     assert {p:fingerprint(p) for p in original} == original

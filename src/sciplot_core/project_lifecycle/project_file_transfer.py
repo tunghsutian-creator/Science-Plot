@@ -13,7 +13,7 @@ from sciplot_core.foundation.research_destination import require_data_destinatio
 from sciplot_core.foundation.writer_lease import WriterLeaseBusy, WriterLeaseChanged, exclusive_directory_lease
 from sciplot_core.panel_assembly.archive_pages import page_member, page_members
 from sciplot_core.panel_assembly.archive_review_storage import (
-    expire_reviews, held_review, read_record, read_review_file, review_digest, review_root, stage_review_bytes,
+    expire_reviews, held_review, read_record, read_review_writes, review_digest, review_root, stage_review_bytes, stage_review_writes,
 )
 from sciplot_core.panel_assembly.document import archive_figure_binding
 from sciplot_core.panel_assembly.errors import AssemblyError
@@ -23,6 +23,7 @@ from sciplot_core.project_store.errors import ProjectConflict
 from sciplot_core.project_store.save_as_sources import FILE_TRANSFER_ADAPTER, bind_staged_source_copies
 
 from .attachment_index import INDEX, OWNER, encode, owner_marker, read_index, register_entry
+from .attachment_sources import read_review_source
 from .contracts import RevisionToken
 from .errors import EngineError
 from .project_file import ProjectFileSaveUnconfirmed, ProjectFileSession
@@ -33,8 +34,9 @@ from .project_file_transfer_contract import archive_path, parse_request, request
 from .project_file_handoff_return import HandoffReturnSelection
 from .project_file_reconcile import TransferSelection, lower_branch_return, lower_reconciliation, select_transfer
 from .project_file_transfer_selection import SelectedDonor
-from sciplot_core.task_paper_archive_evidence import PortfolioItem
-from .project_file_review_previews import figure_claim, native_claims, stage_review_previews
+from .project_file_review_previews import (
+    native_claims, pair_transfer_previews, stage_donor_previews, stage_review_previews, verified_transfer_previews,
+)
 
 _FAMILY = "archive-transfer-reviews"
 _KIND = "sciplot_private_archive_transfer"
@@ -50,31 +52,6 @@ def _check_receiver(session: ProjectFileSession, request: Mapping[str, object], 
         raise _blocked("identity_conflict", "This is not the reviewed receiving project.")
     if before_save and session.opened_generation != request["expected_generation"]:
         raise _blocked("stale", "The receiving project changed. Review the transfer again.")
-
-
-def _new_pages(snapshot, request):
-    existing = page_members(snapshot["files"])
-    for donor in request["donors"]:
-        for item in donor["items"]:
-            if item["kind"] == "page" and item["destination_page_id"] in existing:
-                raise _blocked("page_exists", "The requested receiving page identity already exists. Select another name.")
-
-
-def _stage_native(donors: Sequence[SelectedDonor], stage: Path) -> list[dict[str, Any]]:
-    previews = []
-    for donor in donors:
-        pages = {pid: page for pid, _, page in donor.pages}
-        items: list[PortfolioItem] = []
-        for item in donor.disclosure["items"]:
-            label = item.get("destination_page_id", item.get("label"))
-            common = {"kind": item["kind"], "label":label}
-            if item["kind"] == "page":
-                items.append((pages[label],None,common))
-            else:
-                token = RevisionToken.from_payload(item["revision_token"])
-                items.append(figure_claim(donor.reader, token.to_payload(), item["policy"], label))
-        previews.extend(stage_review_previews(donor.session,items,stage))
-    return previews
 
 
 def _prepare(session: ProjectFileSession, snapshot: dict[str, Any], request: dict[str, Any],
@@ -141,7 +118,7 @@ def _prepare(session: ProjectFileSession, snapshot: dict[str, Any], request: dic
     admitted = admissible_originals(session,snapshot,sources)
     return _record(request,selection.seals,stage,result,[donor.disclosure for donor in donors],
                    writes,{name:snapshot["files"].get(name,{}).get("sha256") for name in writes},(),admitted,
-                   _stage_native(donors,stage))
+                   stage_donor_previews(donors,stage))
 
 
 def _record(request: dict[str, Any], seals: list[dict[str, object]], stage: Path, result: dict[str, Any],
@@ -153,7 +130,7 @@ def _record(request: dict[str, Any], seals: list[dict[str, object]], stage: Path
             "memberships":[item.to_payload() for item in memberships],
             "sources":[{"source_id":v.source_id,"locator":v.locator,"version":v.version,"file":stage_review_bytes(stage,v.data),
                         "aliases":list(v.aliases),"mode":v.mode} for v in sources],
-            "writes":{name:stage_review_bytes(stage,data) if data is not None else None for name,data in writes.items()}}
+            "writes":stage_review_writes(stage, writes)}
 
 
 def _prepare_donors(session: ProjectFileSession, snapshot: dict[str, Any], request: dict[str, Any],
@@ -175,15 +152,6 @@ def _prepare_donors(session: ProjectFileSession, snapshot: dict[str, Any], reque
     return _paired_review(session,snapshot,request,selection.seals,stage,result,disclosures,writes,reads,prefixes,admitted)
 
 
-def _prepare_recovery(session,snapshot,request,stage):
-    from .project_file_recovery import lower_recovery
-    from .project_file_recovery_selection import resolve_recovery
-
-    selected = resolve_recovery(session,request)
-    result,writes,reads,prefixes = lower_recovery(session,snapshot,request,selected)
-    return _paired_review(session,snapshot,request,[],stage,result,[],writes,reads,prefixes,())
-
-
 def _paired_review(session: ProjectFileSession, snapshot: dict[str, Any], request: dict[str, Any],
                    seals: list[dict[str, object]], stage: Path, result: dict[str, Any],
                    disclosures: Sequence[Mapping[str, object]], writes: Mapping[str, bytes | None],
@@ -192,44 +160,25 @@ def _paired_review(session: ProjectFileSession, snapshot: dict[str, Any], reques
     if not writes:
         return {"status":"no_changes","previews":[],"disclosures":disclosures,"result":result}
     memberships = tuple(MembershipRead.capture(snapshot["files"],prefix) for prefix in sorted(prefixes))
-    before = {(item["kind"],item["label"]):item for item in
-              stage_review_previews(session,native_claims(session,result),stage)}
+    before = stage_review_previews(session,native_claims(session,result),stage)
     # Preview the exact repaired state inside the existing disposable receiver
     # Store. Only later approval can save the archive, once.
     mutation = PreparedMutation.from_values(writes,result,prepared_sources=admitted)
     generation = _publish_prepared_store(session,request,mutation,reads,memberships)
     after = stage_review_previews(session,native_claims(session,result,generation=generation),stage)
-    for item in after:
-        match = before.pop((item["kind"],item["label"]),None)
-        if match:
-            item.update(before_file=match["file"],before_sha256=match["sha256"])
-    if before:
-        raise _blocked("review_changed","Native preview did not produce an exact after view for each changed receiver.")
+    pair_transfer_previews(before, after)
     return _record(request,seals,stage,result,disclosures,writes,reads,memberships,admitted,after)
 
 
-
 def _view(stage: Path, record: Mapping[str, Any]) -> dict[str, object]:
-    previews = []
-    for entry in record["previews"]:
-        path = stage / entry["file"]
-        read_review_file(path, expected=entry["sha256"])
-        preview = {"label":entry["label"],"kind":entry.get("kind","figure"),"path":str(path),
-                   "sha256":entry["sha256"],"mime_type":entry["mime_type"],
-                   **({"physical_markers": entry["physical_markers"]} if entry.get("physical_markers") else {})}
-        if "before_file" in entry:
-            old = stage / entry["before_file"]
-            read_review_file(old,expected=entry["before_sha256"])
-            preview.update(before_path=str(old),before_sha256=entry["before_sha256"])
-        previews.append(preview)
+    previews, _ = verified_transfer_previews(stage, record["previews"])
     return {"status": "needs_review", "review_id": stage.name, "previews": previews,
             "disclosures": record["disclosures"], "result": record["result"]}
 
 
 def _confirmed_generation(saved: Mapping[str, object], message: str) -> str:
     generation = saved.get("generation")
-    if (saved.get("phase") != "complete" or not isinstance(generation, str)
-            or len(generation) != 32 or any(character not in "0123456789abcdef" for character in generation)):
+    if saved.get("phase") != "complete" or not isinstance(generation, str) or re.fullmatch("[0-9a-f]{32}", generation) is None:
         raise _blocked("unconfirmed", message)
     return generation
 
@@ -284,18 +233,14 @@ def _publish_prepared_store(session: ProjectFileSession, request: dict[str, Any]
 
 def _approve(session: ProjectFileSession, stage: Path, record: Mapping[str, Any],
              donors: Sequence[SelectedDonor]) -> dict[str, object]:
-    _view(stage, record)
-    expected_files = {"review.json",*(item["file"] for item in record["previews"]),
-                      *(item["before_file"] for item in record["previews"] if "before_file" in item),
-                      *(item["file"] for item in record["sources"]),*(v for v in record["writes"].values() if v is not None)}
+    _, previews = verified_transfer_previews(stage, record["previews"])
+    expected_files = {"review.json", *previews, *(item["file"] for item in record["sources"]),
+                      *(digest for digest in record["writes"].values() if digest is not None)}
     if {path.name for path in stage.iterdir()} != expected_files:
         raise _blocked("review_changed", "The prepared transfer inventory changed. Review it again.")
-    def read(digest: str) -> bytes:
-        return read_review_file(stage / digest, expected=digest, contents=True)
-    sources = tuple(PreparedSource(item["source_id"], item["locator"], item["version"], read(item["file"]),
-                                   tuple(item["aliases"]), item["mode"]) for item in record["sources"])
+    sources = tuple(read_review_source(stage, item) for item in record["sources"])
     request = record["request"]
-    mutation = PreparedMutation.from_values({key:read(value) if value is not None else None for key,value in record["writes"].items()},
+    mutation = PreparedMutation.from_values(read_review_writes(stage, record["writes"]),
         {**record["result"], "review_id": stage.name, "disclosures": record["disclosures"]},
         prepared_sources=sources)
     try:
@@ -314,13 +259,15 @@ def _approve(session: ProjectFileSession, stage: Path, record: Mapping[str, Any]
     return result
 
 
-def review(request, review_dir):
+def review(request: object, review_dir: str | Path) -> dict[str, object]:
     request = parse_request(request)
     pointer = require_data_destination(Path(review_dir))
     # The directory is a durable handle, not a second project/archive.
     if pointer.exists() or pointer.is_symlink():
         raise _blocked("review_exists", "Choose a new review folder, or inspect the existing review.")
-    paths = [archive_path(request["recipient"]), *(archive_path(item["project_file"]) for item in request.get("donors",()))]
+    requested_donors = request.get("donors", [])
+    assert isinstance(requested_donors, list)
+    paths = [archive_path(request["recipient"]), *(archive_path(item["project_file"]) for item in requested_donors)]
     if any(pointer.is_relative_to(path.resolve()) or path.resolve().is_relative_to(pointer) for path in paths):
         raise _blocked("path_overlap", "Choose a transfer review folder separate from the donor and receiving archives.")
     root = review_root(create=True, family=_FAMILY)
@@ -335,15 +282,21 @@ def review(request, review_dir):
                 return {**prior, "review_dir": str(pointer)}
             _check_receiver(session, request, before_save=True)
             snapshot = session.store.observe_members(generation=session.opened_generation, projection=False).selected
-            if request["version"] == 3:
-                record = _prepare_recovery(session,snapshot,request,stage)
-            elif request["version"] in (5,6):
-                from .project_file_local_review import lower_local_review
+            if request["version"] in (3, 5, 6):
+                if request["version"] == 3:
+                    from .project_file_recovery import lower_recovery
 
-                result,writes,reads,prefixes = lower_local_review(session,snapshot,request)
+                    result, writes, reads, prefixes = lower_recovery(session, snapshot, request)
+                else:
+                    from .project_file_local_review import lower_local_review
+
+                    result, writes, reads, prefixes = lower_local_review(session, snapshot, request)
                 record = _paired_review(session,snapshot,request,[],stage,result,[],writes,reads,prefixes,())
             else:
-                _new_pages(snapshot,request)
+                existing = page_members(snapshot["files"])
+                if any(item["destination_page_id"] in existing for donor in requested_donors
+                       for item in donor["items"] if item["kind"] == "page"):
+                    raise _blocked("page_exists", "The requested receiving page identity already exists. Select another name.")
                 with select_transfer(session, request) as selection:
                     record = _prepare_donors(session, snapshot, request, selection, stage)
             if record.get("status") in ("no_changes","resolve_conflicts"):

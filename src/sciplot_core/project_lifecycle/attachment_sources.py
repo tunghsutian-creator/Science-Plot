@@ -6,9 +6,10 @@ import hashlib
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any
+from typing import Any, TypedDict
 
 from sciplot_core.foundation.source_locations import selected_source_resolver
+from sciplot_core.panel_assembly.archive_review_storage import read_review_file
 from sciplot_core.project_commands import PreparedSource
 from sciplot_core.project_store.incoming_sources import selected_expectations
 from sciplot_core.project_store.io import STORE, read_file
@@ -16,6 +17,22 @@ from sciplot_core.project_store.repository import FileProjectStore
 from sciplot_core.project_store.runtime import ProjectSourceResolver
 from .errors import EngineError
 from .repository import digest
+
+
+class ReviewedSource(TypedDict):
+    source_id: str
+    locator: str
+    version: str
+    file: str
+    aliases: list[str]
+    mode: int
+
+
+def read_review_source(stage: Path, row: ReviewedSource) -> PreparedSource:
+    """Re-admit the original with its recorded identity, aliases and mode."""
+    digest = row["file"]
+    data = read_review_file(stage / digest, expected=digest, contents=True)
+    return PreparedSource(row["source_id"], row["locator"], row["version"], data, tuple(row["aliases"]), row["mode"])
 
 
 def record_sources(logical: str, value: Any) -> list[dict[str, Any]]:

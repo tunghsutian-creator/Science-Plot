@@ -2,7 +2,7 @@
 from collections.abc import Sequence
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any
+from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
 
 from sciplot_core.panel_assembly.archive import hold_selected_page
 from sciplot_core.panel_assembly.archive_review_storage import read_review_file, stage_review_bytes
@@ -10,7 +10,12 @@ from sciplot_core.panel_assembly.archive_selection import PageFigureReader
 from sciplot_core.task_paper_archive_evidence import PortfolioItem
 
 from .contracts import RevisionToken
+from .errors import EngineError
 from .project_file import ProjectFileSession
+
+if TYPE_CHECKING:
+    from .project_file_transfer_selection import SelectedDonor
+
 
 def figure_claim(reader: PageFigureReader, revision: dict[str, Any], policy: str, label: str) -> PortfolioItem:
     token = RevisionToken.from_payload(revision)
@@ -53,3 +58,62 @@ def stage_review_previews(session: ProjectFileSession, items: Sequence[Portfolio
                              "sha256": artifact["sha256"], "mime_type": "application/pdf",
                              **({"physical_markers": item["physical_markers"]} if item.get("physical_markers") else {})})
         return previews
+
+
+def stage_donor_previews(donors: Sequence["SelectedDonor"], stage: Path) -> list[dict[str, Any]]:
+    previews = []
+    for donor in donors:
+        pages = {pid: page for pid, _, page in donor.pages}
+        items: list[PortfolioItem] = []
+        for item in donor.disclosure["items"]:
+            label = item.get("destination_page_id", item.get("label"))
+            if item["kind"] == "page":
+                items.append((pages[label], None, {"kind": "page", "label": label}))
+            else:
+                revision = RevisionToken.from_payload(item["revision_token"])
+                items.append(figure_claim(donor.reader, revision.to_payload(), item["policy"], label))
+        previews.extend(stage_review_previews(donor.session,items,stage))
+    return previews
+
+
+class _StoredPreview(TypedDict):
+    file: str
+    sha256: str
+    label: str
+    mime_type: str
+    kind: NotRequired[str]
+    physical_markers: NotRequired[object]
+    before_file: NotRequired[str]
+    before_sha256: NotRequired[str]
+
+
+def verified_transfer_previews(stage: Path, entries: Sequence[_StoredPreview]) -> tuple[list[dict[str, object]], set[str]]:
+    """Return the displayed views and exactly the staged files authenticated for those views."""
+    previews = []
+    files = set()
+    for entry in entries:
+        path = stage / entry["file"]
+        read_review_file(path, expected=entry["sha256"])
+        files.add(entry["file"])
+        preview: dict[str, object] = {"label":entry["label"],"kind":entry.get("kind","figure"),"path":str(path),
+                   "sha256":entry["sha256"],"mime_type":entry["mime_type"],
+                   **({"physical_markers": entry["physical_markers"]} if entry.get("physical_markers") else {})}
+        if "before_file" in entry:
+            old = stage / entry["before_file"]
+            read_review_file(old,expected=entry["before_sha256"])
+            files.add(entry["before_file"])
+            preview.update(before_path=str(old),before_sha256=entry["before_sha256"])
+        previews.append(preview)
+    return previews, files
+
+
+def pair_transfer_previews(before: Sequence[dict[str, object]], after: Sequence[dict[str, object]]) -> None:
+    """Associate each prior native view with its exact receiving item, allowing newly added items."""
+    prior = {(item["kind"], item["label"]): item for item in before}
+    for entry in after:
+        match = prior.pop((entry["kind"], entry["label"]), None)
+        if match:
+            entry.update(before_file=match["file"], before_sha256=match["sha256"])
+    if prior:
+        raise EngineError("project_file_transfer_review_changed",
+                          "Native preview did not produce an exact after view for each changed receiver.")

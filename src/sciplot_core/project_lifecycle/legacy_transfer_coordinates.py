@@ -24,7 +24,7 @@ class SavedNativeCoordinates:
     disclosure: dict
 
 
-def _bad():
+def _bad() -> EngineError:
     return EngineError("transfer_saved_native_coordinates_unverified",
                        "This selection cannot prove its exact converted native VSZ, saved coordinates, and Managed XY revision.")
 

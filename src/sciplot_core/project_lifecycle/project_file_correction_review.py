@@ -12,12 +12,13 @@ from sciplot_core.foundation.json_io import atomic_write_json
 from sciplot_core.foundation.writer_lease import WriterLeaseBusy, WriterLeaseChanged
 from sciplot_core.native_process import runtime_proof_scope, verified_runtime_identity
 from sciplot_core.panel_assembly.archive_review_storage import (
-    expire_reviews, held_review, read_review_file, review_digest, review_root, stage_review_bytes,
+    expire_reviews, held_review, read_review_file, read_review_writes, review_digest, review_root, stage_review_bytes,
 )
 from sciplot_core.panel_assembly.errors import AssemblyError
-from sciplot_core.project_commands import MembershipRead, PreparedMutation, PreparedSource, ProjectCommand, ProjectCommands
+from sciplot_core.project_commands import MembershipRead, PreparedMutation, ProjectCommand, ProjectCommands
 from sciplot_core.project_store.errors import ProjectConflict
 
+from .attachment_sources import read_review_source
 from .context import digest
 from .contracts import RevisionToken
 from .errors import EngineError
@@ -230,9 +231,8 @@ def _publish(session: ProjectFileSession, stage: Path, record: dict[str, Any], r
         if verified_runtime_identity() != record["runtime"]:
             raise EngineError("project_file_correction_runtime_changed", "The native renderer changed since this review.")
     _show(stage, record)  # Confirm the requested images still have their original bytes.
-    writes = {name: None if sha is None else _payload(stage, sha) for name, sha in record["writes"].items()}
-    sources = [PreparedSource(row["source_id"], row["locator"], row["version"], _payload(stage, row["file"]),
-                              tuple(row["aliases"]), row["mode"]) for row in record["sources"]]
+    writes = read_review_writes(stage, record["writes"])
+    sources = [read_review_source(stage, row) for row in record["sources"]]
     result = {**record["common"], "review_id": stage.name, "modified": record["modified"]}
     if append:
         token, = record["modified"]

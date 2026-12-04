@@ -2,12 +2,13 @@
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
+from collections.abc import Mapping
 from copy import deepcopy
 from tempfile import TemporaryDirectory
 
 from sciplot_core.panel_assembly.archive_selection import PageFigureReader
 from sciplot_core.plot_document import seal_document
-from sciplot_core.plot_document.measured_comparison import RULE
+from sciplot_core.plot_document.measured_comparison import RULE, SIDES
 from sciplot_core.plot_document.replicates import RULE as REPLICATES
 from sciplot_core.plot_engine.content_store import intern_document
 from sciplot_core.plot_engine.managed_state import require_inputs
@@ -21,11 +22,11 @@ from .errors import EngineError
 from .managed_creation import bind_managed_member
 from .project_file import ProjectFileSession
 from .project_file_comparison_dependencies import (
-    SIDES, comparison_dependency_impact, comparison_descriptor, comparison_evidence,
+    comparison_dependency_impact, comparison_descriptor, comparison_evidence,
 )
 from .project_file_comparison_refresh import prepare_comparison_refresh
 from .project_file_group_admission import admit_reviewed_group
-from .project_file_measured_comparison import MEASURED_KEYS, MEASURED_VALUES, compare_measured, read_group_measurements
+from .project_file_measured_comparison import MEASURED_KEYS, MEASURED_VALUES, Measurements, compare_measured, read_group_measurements
 from .project_file_protocol_comparison_figure import comparison_document
 from .project_file_managed_group import prepare_comparison_members
 from .project_file_existing_revision import continued_presentation, prepare_existing_revision
@@ -135,7 +136,7 @@ def _grouped_measurements(reader, raw):
             if document["scientific"]["provenance"]["managed"]["rule_id"] == REPLICATES}
 
 
-def _grouped_changes(originals, revised):
+def _grouped_changes(originals: Mapping[str, Measurements], revised: Mapping[str, Measurements]) -> list[dict[str, object]]:
     result = []
     for plot_id, original in originals.items():
         current = revised[plot_id]

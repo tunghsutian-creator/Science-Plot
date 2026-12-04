@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from contextlib import contextmanager
 from hashlib import sha256
 from pathlib import Path
@@ -104,6 +105,16 @@ def read_review_file(path: Path, *, expected: str | None = None, contents: bool 
         return data
     except (OSError, ValueError) as exc:
         raise AssemblyError("assembly_review_changed", "The prepared review or its audited artifacts changed. Review the page again.") from exc
+
+
+def stage_review_writes(stage: Path, writes: Mapping[str, bytes | None]) -> dict[str, str | None]:
+    """Freeze each replacement by digest and preserve explicit deletions."""
+    return {name: stage_review_bytes(stage, data) if data is not None else None for name, data in writes.items()}
+
+
+def read_review_writes(stage: Path, writes: Mapping[str, str | None]) -> dict[str, bytes | None]:
+    return {name: read_review_file(stage / digest, expected=digest, contents=True) if digest is not None else None
+            for name, digest in writes.items()}
 
 
 def read_record(path: Path) -> dict[str, Any]:

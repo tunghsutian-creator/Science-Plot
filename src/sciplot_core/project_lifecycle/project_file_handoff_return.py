@@ -47,8 +47,10 @@ def _return_blocked(code: str, text: str, **identifiers: str) -> EngineError:
     return EngineError("transfer_handoff_" + code, text, **identifiers)
 
 
-def _document(witness):
-    return witness.envelope["document"]
+def _document(witness: PanelWitness) -> dict[str, object]:
+    """The archive reader authenticated this document before issuing the witness."""
+    document: dict[str, object] = witness.envelope["document"]
+    return document
 
 
 def _typed_return_edit(witnesses, edit):
@@ -140,20 +142,22 @@ def _measured_return(witnesses, layer_id):
         return state
     if current != before:
         return state
-    if data_science(base) == data_science(proposed):
+    base_science = data_science(base)
+    proposed_science = data_science(proposed)
+    if base_science == proposed_science:
         return {"status": "unchanged"}
     if any((a["source_id"], a["region"], a["mapped"]) != (b["source_id"], b["region"], b["mapped"])
            for a, b in zip(prior.values(), observed.values(), strict=True)):
         return state
     if not any(a["physical_values"] != b["physical_values"] for a, b in zip(prior.values(), observed.values(), strict=True)):
         return {"status": "unsupported", "reason": "no_changed_physical_measurements"}
-    old_pins = {s["source_id"]: s["sha256"] for s in base["scientific"]["data_sources"]}
-    new_pins = {s["source_id"]: s["sha256"] for s in proposed["scientific"]["data_sources"]}
+    old_pins = {s["source_id"]: s["sha256"] for s in base_science["data_sources"]}
+    new_pins = {s["source_id"]: s["sha256"] for s in proposed_science["data_sources"]}
     changed = {alias for alias in old_pins if old_pins[alias] != new_pins.get(alias)}
     if (old_pins.keys() != new_pins.keys() or not changed
             or not changed <= {axis["source_id"] for axis in observed.values()}):
         return {"status": "unsupported", "reason": "originals_outside_granted_curve"}
-    for other in base["scientific"]["mappings"].keys() - {layer_id}:
+    for other in base_science["mappings"].keys() - {layer_id}:
         try:
             left, right = (_curve_slice(w,other) for w in (cb,cn))
         except EngineError:

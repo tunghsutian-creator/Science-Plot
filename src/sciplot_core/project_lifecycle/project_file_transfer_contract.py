@@ -19,9 +19,10 @@ def transfer_command_key(key: str, *, version: int = 1) -> str:
     return (RECOVERY_COMMAND_PREFIX if version == 3 else "archive-selected-transfer:") + key
 
 
-def _fields(value: object, keys: str) -> None:
+def _fields(value: object, keys: str) -> dict[str, object]:
     if not isinstance(value, dict) or set(value) != set(keys.split()):
         raise ValueError("Unexpected or missing transfer fields.")
+    return value
 
 
 def _matches(value: object, pattern: str) -> None:
@@ -35,9 +36,10 @@ def archive_path(value: object) -> Path:
     return Path(value)
 
 
-def _page_token(token, identity):
-    _fields(token, "project_id generation page_id revision member_sha256")
-    if token["project_id"] != identity or type(token["revision"]) is not int or token["revision"] < 0:
+def _page_token(value: object, identity: str) -> None:
+    token = _fields(value, "project_id generation page_id revision member_sha256")
+    revision = token["revision"]
+    if token["project_id"] != identity or type(revision) is not int or revision < 0:
         raise ValueError("The page token does not identify the selected project.")
     _matches(token["generation"], r"[A-Za-z0-9_.:-]{1,128}")
     _matches(token["page_id"], PAGE_ID["pattern"])
@@ -63,19 +65,20 @@ def _reconciliation(request):
             RevisionToken.from_payload(value["recipient_revision"])
         if action not in ("advance","keep","import") or action == "advance" and value["preserve_local_presentation"] is not True:
             raise ValueError("Choose keep, independent import, or advance with exact local presentation kept.")
-    _page_rebinds(request, pages)
+    _page_rebinds(request["expected_project_id"], pages)
 
 
-def _page_rebinds(request, pages):
+def _page_rebinds(identity: str, pages: object) -> None:
     if not isinstance(pages,list) or len(pages) > 16:
         raise ValueError("Select up to sixteen exact local pages.")
-    for page in pages:
-        _fields(page,"expected_page panels")
-        _page_token(page["expected_page"],request["expected_project_id"])
-        if not isinstance(page["panels"],list) or not 1 <= len(page["panels"]) <= 64:
+    for value in pages:
+        page = _fields(value, "expected_page panels")
+        _page_token(page["expected_page"], identity)
+        panels = page["panels"]
+        if not isinstance(panels, list) or not 1 <= len(panels) <= 64:
             raise ValueError("Select the exact local panel IDs to rebind.")
-        for panel in page["panels"]:
-            _fields(panel,"panel_id recipient_plot_id")
+        for binding in panels:
+            panel = _fields(binding, "panel_id recipient_plot_id")
             _matches(panel["panel_id"],r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
             _matches(panel["recipient_plot_id"],r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
 
@@ -116,7 +119,7 @@ def _return_selection(request):
         if row["choice"] not in ("keep_parent", "take_return", "set_aside") or row["conflict_id"] in keys:
             raise ValueError("Choose exactly one valid resolution for each conflict.")
         keys.add(row["conflict_id"])
-    _page_rebinds(request, request["page_rebinds"])
+    _page_rebinds(request["expected_project_id"], request["page_rebinds"])
 
 
 def _recovery(request):
@@ -197,7 +200,7 @@ def _local_figure_review(request):
             targets.add(edit["target_id"])
     if is_window:
         _window(request["window"])
-    _page_rebinds(request, request["page_rebinds"])
+    _page_rebinds(request["expected_project_id"], request["page_rebinds"])
 
 
 def _window(window):
@@ -214,8 +217,10 @@ def _window(window):
         raise ValueError("Choose finite increasing bounds and two to twelve distinct increasing in-range physical ticks.")
 
 
-def parse_request(request):
+def parse_request(request: object) -> dict[str, object]:
     try:
+        if not isinstance(request, dict):
+            raise ValueError(f"'{type(request).__name__}' object has no attribute 'get'")
         version = request.get("version")
         if type(version) is not int or version not in (1,2,3,4,5,6):
             raise ValueError("Expected transfer request 1 (copy), 2 (reconcile), 3 (compensate), 4 (return), 5 (marker layout) or 6 (physical window).")
@@ -287,7 +292,7 @@ def request_digest(request: object) -> str:
     return canonical_json_sha256(request, allow_nan=False)
 
 
-def transfer_request_schema():
+def transfer_request_schema() -> dict[str, list[dict[str, object]]]:
     """Describe the closed transfer form; parse_request also binds identities across fields."""
     from sciplot_core.plot_document.schema import closed, project_file_revision_schema
 
@@ -297,24 +302,18 @@ def transfer_request_schema():
     policy = {"enum": ["current", "exact"]}
     page_token = closed({"project_id": project_id, "generation": generation, "page_id": PAGE_ID,
                          "revision": {"type": "integer", "minimum": 0},
-                         "member_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}},
-                        ["project_id", "generation", "page_id", "revision", "member_sha256"])
+                         "member_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}})
     page = closed({"kind": {"const": "page"}, "policy": policy, "expected_page": page_token,
-                   "destination_page_id": {**PAGE_ID, "not": {"const": "default"}}, "destination_name": PAGE_NAME},
-                  ["kind", "policy", "expected_page", "destination_page_id", "destination_name"])
+                   "destination_page_id": {**PAGE_ID, "not": {"const": "default"}}, "destination_name": PAGE_NAME})
     figure = closed({"kind": {"const": "figure"}, "policy": policy, "plot_id": {"type": "string"},
                      "expected_revision": project_file_revision_schema(),
-                     "label": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$"}},
-                    ["kind", "policy", "plot_id", "expected_revision", "label"])
+                     "label": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$"}})
     donor = closed({"project_file": path, "expected_project_id": project_id,
-                    "items": {"type": "array", "minItems": 1, "maxItems": 16, "items": {"oneOf": [page, figure]}}},
-                   ["project_file", "expected_project_id", "items"])
+                    "items": {"type": "array", "minItems": 1, "maxItems": 16, "items": {"oneOf": [page, figure]}}})
     previous = closed({"version": {"type": "integer", "const": 1}, "recipient": path, "expected_project_id": project_id,
                    "expected_generation": generation, "include_whole_originals": {"const": True},
                    "transfer_key": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"},
-                   "donors": {"type": "array", "minItems": 2, "maxItems": 8, "items": donor}},
-                  ["version", "recipient", "expected_project_id", "expected_generation", "include_whole_originals",
-                   "transfer_key", "donors"])
+                   "donors": {"type": "array", "minItems": 2, "maxItems": 8, "items": donor}})
     common = previous["properties"]
     token = project_file_revision_schema()
     decision = {
@@ -328,10 +327,9 @@ def transfer_request_schema():
         closed({"action": {"const": "import"}, **decision}, ["action", *decision]),
     ]
     panel_id = {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"}
-    panel = closed({"panel_id": panel_id, "recipient_plot_id": panel_id},
-                   ["panel_id", "recipient_plot_id"])
+    panel = closed({"panel_id": panel_id, "recipient_plot_id": panel_id})
     rebind = closed({"expected_page": page["properties"]["expected_page"],
-                     "panels": {"type": "array", "minItems": 1, "maxItems": 64, "items": panel}}, ["expected_page", "panels"])
+                     "panels": {"type": "array", "minItems": 1, "maxItems": 64, "items": panel}})
     next_version = closed({
         **common, "version": {"type": "integer", "const": 2},
         "donors": {**common["donors"], "minItems": 1,
@@ -341,16 +339,15 @@ def transfer_request_schema():
         "page_rebinds": {"type": "array", "maxItems": 16, "items": rebind},
     }, [*previous["required"], "decisions", "page_rebinds"])
     history_figure = closed({"label": figure["properties"]["label"], "current": token, "restore": token,
-                             "appearance": {"enum": ["keep_current", "exact_old"]}},
-                            ["label", "current", "restore", "appearance"])
-    pin = closed({"panel_id": panel_id, "plot_id": panel_id}, ["panel_id", "plot_id"])
+                             "appearance": {"enum": ["keep_current", "exact_old"]}})
+    pin = closed({"panel_id": panel_id, "plot_id": panel_id})
     history_page = closed({"current": page_token, "restore": page_token,
                            "rebinds": {"type": "array", "maxItems": 64, "items": pin}},
                           ["current", "rebinds"])
     history_page.update({"if": {"not": {"required": ["restore"]}},
                          "then": {"properties": {"rebinds": {"minItems": 1}}}})
     issue = closed({"paper_dir": {"type": "string", "pattern": "^/"},
-                    "review_id": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}, ["paper_dir", "review_id"])
+                    "review_id": {"type": "string", "pattern": "^[a-f0-9]{64}$"}})
     retained = closed({
         **{key: common[key] for key in ("recipient", "expected_project_id", "expected_generation", "transfer_key")},
         "version": {"type": "integer", "const": 3},
@@ -360,13 +357,12 @@ def transfer_request_schema():
     }, ["version", "recipient", "expected_project_id", "expected_generation", "transfer_key", "figures", "pages"])
     retained["anyOf"] = [{"properties": {key: {"minItems": 1}}} for key in ("figures", "pages")]
     typed_edit = closed({"property": {"type": "string", "pattern": "^[a-z][a-z0-9_.]{0,63}$"},
-                         "target_id": panel_id, "value": {}}, ["property", "target_id", "value"])
+                         "target_id": panel_id, "value": {}})
     incoming = closed({**decision, "handoff_id": common["transfer_key"], "recipient_revision": token,
                        "edits": {"type": "array", "minItems": 1, "maxItems": 64, "items": typed_edit}},
                       [*decision, "handoff_id", "recipient_revision", "edits"])
     resolution = closed({"conflict_id": issue["properties"]["review_id"],
-                         "choice": {"enum": ["keep_parent", "take_return", "set_aside"]}},
-                        ["conflict_id", "choice"])
+                         "choice": {"enum": ["keep_parent", "take_return", "set_aside"]}})
     returned = closed({**next_version["properties"], "version": {"type": "integer", "const": 4},
                        "returns": {"type": "array", "minItems": 1, "maxItems": 128, "items": incoming},
                        "resolutions": {"type": "array", "maxItems": 128, "items": resolution}},

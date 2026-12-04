@@ -1,16 +1,23 @@
 """Re-attest a sealed comparison from exact operands in an already-held Store."""
 
-from typing import Any
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from typing import TYPE_CHECKING, Any, TypedDict
 
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
+from sciplot_core.plot_document.measured_comparison import SIDES
 from sciplot_core.source_inspection.acquisition_independence import acquisition_schema
 
 from .contracts import RevisionToken
 from .errors import EngineError
-from .project_file_measured_comparison import MEASURED_KEYS, MEASURED_VALUES, compare_measured
+from .project_file_measured_comparison import MEASURED_KEYS, MEASURED_VALUES, compare_measured, scalar_coordinate
 
 
-_SIDES = ("reference","observed")
+if TYPE_CHECKING:
+    from sciplot_core.panel_assembly.archive_selection import PanelWitness
+    from .project_file import ProjectFileSession
+
 _KINDS = MEASURED_KEYS.keys()
 _RUN_FIELDS = ("run_id","record_kind","record","protocol_id")
 
@@ -24,11 +31,10 @@ def _incompatible(reason: str, text: str, **detail: Any) -> EngineError:
     return EngineError("project_file_comparison_refresh_incompatible",text,comparison_reason=reason,**detail)
 
 
-def _operand_tokens(old_evidence, witnesses, update):
+def _operand_tokens(selections: Iterable[tuple[RevisionToken, RevisionToken]], witnesses: tuple[PanelWitness, PanelWitness]
+                    ) -> tuple[dict[str, RevisionToken], dict[str, RevisionToken]]:
     frozen, prospective = {}, {}
-    for side,witness in zip(_SIDES,witnesses,strict=True):
-        previous = RevisionToken.from_payload(old_evidence[side+"_revision"])
-        stated = RevisionToken.from_payload(update["operands"][side])
+    for side, (previous, stated), witness in zip(SIDES, selections, witnesses, strict=True):
         candidate = RevisionToken.of(witness.envelope["document"])
         if (previous.plot_id!=stated.plot_id or stated.plot_id!=candidate.plot_id
                 or previous.authority!=stated.authority or stated.authority!=candidate.authority
@@ -42,7 +48,8 @@ def _operand_tokens(old_evidence, witnesses, update):
     return frozen,prospective
 
 
-def _literal_retest(old_evidence, prospective, frozen, update):
+def _literal_retest(old_evidence: Mapping[str, object], prospective: Mapping[str, RevisionToken],
+                    frozen: Mapping[str, RevisionToken], update: Mapping[str, object]) -> object:
     old_acquisition = old_evidence.get("acquisition")
     old_proof = old_evidence.get("acquisition_independence")
     explicit = update.get("acquisition")
@@ -50,7 +57,7 @@ def _literal_retest(old_evidence, prospective, frozen, update):
         raise _incompatible("previous_acquisition_proof_missing",
                             "The earlier comparison lacks its exact recorded acquisition evidence.")
     if old_acquisition is not None and explicit is None:
-        if any(prospective[side].scientific_hash != frozen[side].scientific_hash for side in _SIDES):
+        if any(prospective[side].scientific_hash != frozen[side].scientific_hash for side in SIDES):
             raise _incompatible("new_acquisition_selection_required",
                                 "Re-select literal acquisition fields in the exact corrected originals; the old file SHA grants no new run authority.",
                                 previous_acquisition=old_acquisition)
@@ -65,7 +72,7 @@ def _verify_same_acquisitions(old_evidence, evidence, frozen, prospective):
     if current is None:
         raise _incompatible("new_acquisition_selection_required",
                             "The refreshed pair needs literal recorded acquisition metadata for both sides.")
-    for side in _SIDES:
+    for side in SIDES:
         old, new = previous[side],current[side]
         different = [field for field in _RUN_FIELDS if old[field] != new[field]]
         if different:
@@ -89,46 +96,41 @@ def _numerical(evidence):
     coordinate = MEASURED_KEYS[kind]
     values = MEASURED_VALUES[kind]
     pairs = [{**{key:pair[key] for key in coordinate}, "delta":pair["delta"],
-              **{side:{key:pair[side][key] for key in values} for side in _SIDES}}
+              **{side:{key:pair[side][key] for key in values} for side in SIDES}}
              for pair in evidence["pairs"]]
     unmatched = {side:[{key:row[key] for key in ("sample","reason",*coordinate,*values) if key in row}
-                       for row in evidence["unmatched"][side]] for side in _SIDES}
+                       for row in evidence["unmatched"][side]] for side in SIDES}
     return {"axes":evidence["axes"],"counts":evidence["counts"],
             "pairs":sorted(pairs,key=canonical_json_sha256),
             "unmatched":{side:sorted(rows,key=canonical_json_sha256) for side,rows in unmatched.items()}}
 
 
-
 def _scalar_delta_changes(before, after):
-    def coordinate(row):
-        return tuple(row[axis] for axis in MEASURED_KEYS["scalar"])
-
-    old_pairs = {coordinate(row): row for row in before["pairs"]}
-    new_pairs = {coordinate(row): row for row in after["pairs"]}
-    for side in _SIDES:
+    old_pairs = {scalar_coordinate(row): row for row in before["pairs"]}
+    new_pairs = {scalar_coordinate(row): row for row in after["pairs"]}
+    for side in SIDES:
         old_unpaired, new_unpaired = (packet["unmatched"][side] for packet in (before, after))
-        if {(coordinate(row), row["reason"]) for row in old_unpaired} != {
-                (coordinate(row), row["reason"]) for row in new_unpaired}:
+        if {(scalar_coordinate(row), row["reason"]) for row in old_unpaired} != {
+                (scalar_coordinate(row), row["reason"]) for row in new_unpaired}:
             raise _incompatible("scalar_measured_coverage_changed",
                                 "The exact measured and blank-Z locations must remain the same.")
     if old_pairs.keys() != new_pairs.keys():
         raise _incompatible("scalar_pairing_changed",
                             "The new source versions must reproduce the same discrete X/Y pairs.")
-    changes = []
+    changes: list[dict[str, object]] = []
     count = 0
     for point, prior in old_pairs.items():
         new = new_pairs[point]
-        if ([prior[side]["z"] for side in _SIDES] != [new[side]["z"] for side in _SIDES]):
+        if ([prior[side]["z"] for side in SIDES] != [new[side]["z"] for side in SIDES]):
             count += 1
             if len(changes) < 4:
                 changes.append({"x": point[0], "y": point[1],
-                                "before": {**{side: prior[side]["z"] for side in _SIDES}, "delta": prior["delta"]},
-                                "after": {**{side: new[side]["z"] for side in _SIDES}, "delta": new["delta"]}})
+                                "before": {**{side: prior[side]["z"] for side in SIDES}, "delta": prior["delta"]},
+                                "after": {**{side: new[side]["z"] for side in SIDES}, "delta": new["delta"]}})
     return {"quantity": after["axes"]["z"], "changed_pairs": count, "examples": changes}
 
 
-
-def _summary(evidence):
+def _summary(evidence: Mapping[str, object]) -> dict[str, object]:
     # Include method and exact counts, not an extra full public copy of every
     # physical source row. The new model owns the complete sealed evidence.
     return {key:evidence[key] for key in ("kind","condition","axes","counts","measurement_scope",
@@ -136,14 +138,23 @@ def _summary(evidence):
             if key in evidence}
 
 
-def prepare_comparison_refresh(session, old_evidence: dict[str, Any], reference, observed,
-                               update: dict[str, Any], *, prepared_scalar_irs=None) -> dict[str, Any]:
+class RefreshedComparison(TypedDict):
+    evidence: dict[str, Any]
+    before: dict[str, object]
+    after: dict[str, object]
+
+
+def prepare_comparison_refresh(session: ProjectFileSession, old_evidence: dict[str, Any], reference: PanelWitness,
+                               observed: PanelWitness, update: dict[str, Any], *,
+                               prepared_scalar_irs: Mapping[str, str] | None = None) -> RefreshedComparison:
     """Prepare exact grouped, DMA or scalar comparison evidence. Never amend source or layout."""
     if (update.get("action") != "refresh" or old_evidence.get("status") != "comparable"
             or old_evidence.get("kind") not in _KINDS):
         raise _incompatible("unsupported_or_different_measurement_family",
                             "Only existing exact grouped replicate, DMA and scalar comparison methods can be refreshed here.")
-    frozen,prospective = _operand_tokens(old_evidence,(reference,observed),update)
+    selections = ((RevisionToken.from_payload(old_evidence[side + "_revision"]),
+                   RevisionToken.from_payload(update["operands"][side])) for side in SIDES)
+    frozen, prospective = _operand_tokens(selections, (reference, observed))
     acquisition = _literal_retest(old_evidence,prospective,frozen,update)
     evidence = compare_measured(session,reference,observed,specimens=old_evidence["specimens"],
                                 condition=old_evidence["condition"],comparison="match",acquisition=acquisition,
@@ -158,7 +169,7 @@ def prepare_comparison_refresh(session, old_evidence: dict[str, Any], reference,
                             "The prospective result changes the recorded measured quantities, units or comparison method.")
     _verify_same_acquisitions(old_evidence,evidence,frozen,prospective)
     if evidence["kind"] == "grouped" and any(
-            _group_conditions(old_evidence,side)!=_group_conditions(evidence,side) for side in _SIDES):
+            _group_conditions(old_evidence,side)!=_group_conditions(evidence,side) for side in SIDES):
         raise _incompatible("grouped_conditions_changed",
                             "A selected specimen has a changed measured condition; the earlier comparison is not directly reusable.")
     after = {**_summary(evidence), "numeric_result_changed": _numerical(old_evidence) != _numerical(evidence)}

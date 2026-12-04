@@ -1,4 +1,7 @@
 """The small comparison binding seals the exact payload and its native outputs."""
+from collections.abc import Mapping
+from typing import Any
+
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from .schema import DIGEST, closed, project_file_revision_schema
 from .validation import validate_wire
@@ -7,15 +10,18 @@ RULE = "measured_comparison"
 EVIDENCE = "paired_measurement_evidence"
 
 
-def descriptor(evidence):
+SIDES = ("reference", "observed")
+
+
+def descriptor(evidence: Mapping[str, Any]) -> dict[str, object]:
     kind = evidence["kind"]
     count = (1 if kind == "scalar" else 2 if kind == "grouped" else
              2 * len({pair["sample"] for pair in evidence["pairs"]}))
     return {"kind": kind, "dataset_count": count, "evidence_sha256": canonical_json_sha256(evidence),
-            **{side + "_revision": evidence[side + "_revision"] for side in ("reference", "observed")}}
+            **{side + "_revision": evidence[side + "_revision"] for side in SIDES}}
 
 
-def output_ids(binding):
+def output_ids(binding: Mapping[str, Any]) -> set[str]:
     reference = binding["provenance"].get(RULE)
     if reference is None:
         return set()
