@@ -18,7 +18,7 @@ from sciplot_core.plot_ir.figure_document import figure_spec
 from sciplot_core.project_store.runtime import project_runtime
 
 from .archive_native_review import (
-    archive_review_scope, discard_native_review, hold_native_review, review_native_candidate,
+    discard_native_review, hold_native_review, review_native_candidate,
     reviewed_comparison, stage_native_review, store_native_review, without_review_locations,
 )
 from .attached_repository import AttachedProjectRepository
@@ -27,11 +27,13 @@ from .contracts import RevisionToken
 from .errors import EngineError
 from .head_observation import observe_plot_head
 from .project_file import ProjectFileSession
+from .project_file_draft_recovery import compare_held_draft
 from .project_file_intent_delivery import (
     inspect_intent_delivery, publish_intent_delivery, require_intent_delivery, stage_intent_delivery,
 )
 from .project_file_intent_receipt import (
-    _edit_guards, _published_intent, _receipt, _require_project, publish_archive_edit,
+    _edit_guards, _matches_typed_review, _published_intent, _receipt, _require_project, _typed_review_scope,
+    held_apply_command, held_intent_receipt, publish_archive_edit, seal_apply_request,
     resume_project_file_intent as resume_project_file_intent,
 )
 from .project_file_peak_intent import peak_patch, peak_preview, peak_selection
@@ -41,20 +43,6 @@ from .repository_router import ComposedProjectRepository
 
 if TYPE_CHECKING:
     from .application import ProjectApplication
-
-
-def _typed_review_scope(session: ProjectFileSession, request: dict[str, Any]) -> dict[str, Any]:
-    return archive_review_scope(session, "typed-intent", {
-        key: value for key, value in request.items() if key not in {"review", "plan_id"}})
-
-
-def _matches_typed_review(session: ProjectFileSession, path: Path, request: dict[str, Any],
-                          record: dict[str, Any]) -> bool:
-    scope = record["scope"]
-    current = _typed_review_scope(session, request)
-    return (current == {**scope, "path": current["path"]}
-            and session.bind_held_path(path, scope["path"], record.get("archive_object"),
-                                       archive_sha256=scope["archive_sha256"], generation=scope["generation"]))
 
 
 def _typed_native_preview(service: "ProjectApplication", owner: AttachedProjectRepository,
@@ -112,11 +100,6 @@ def _typed_native_preview(service: "ProjectApplication", owner: AttachedProjectR
             "preview": native["preview"], "review": {**proof, "review_id": ticket}}
 
 
-def seal_apply_request(payload: dict[str, Any]) -> dict[str, Any]:
-    """Bind the same exact native apply shape for original review and receipt lookup."""
-    return {**payload, "plan_id": canonical_json_sha256(payload, allow_nan=False)}
-
-
 def _require_review_request(request: dict[str, Any], *, peak: bool, reviewed: bool) -> None:
     review_fields = {"expected_generation", "review"}
     if peak:
@@ -162,9 +145,7 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
     """Only the archive owner may acknowledge a saved edit, not its disposable Store."""
     request = validate_intent(request, standalone=True)
     if request["mode"] == "recover":
-        from .project_file_draft_recovery import recover_native_intent
-
-        return recover_native_intent(service, path, request["review_id"])
+        return _recover_native_intent(service, path, request["review_id"])
     viewport = any(edit["property"] == SCALE_DOMAIN for edit in intent_edits(request))
     peak = request.get("property") == PEAK_EDIT
     scalar_color = request.get("property") == SCALAR_COLOR_RANGE
@@ -394,3 +375,20 @@ def project_file_intent(service: "ProjectApplication", path: Path, request: dict
             approved.close()
             discard_native_review(ticket)
         return receipt
+
+
+def _recover_native_intent(service: "ProjectApplication", path: Path, review_id: str) -> dict[str, Any]:
+    """Replan only unresolved held edits, with the original review and current archive held throughout."""
+    with hold_native_review(review_id) as (stage, record):
+        command = held_apply_command(record)
+        baseline = RevisionToken.from_payload(command["expected_revision"])
+        with project_file_read_session(path) as fresh:
+            receipt = held_intent_receipt(fresh, path, stage, record, review_id, command, baseline)
+            if receipt is not None:
+                return receipt
+            comparison = compare_held_draft(path, fresh, command, baseline, record["patch_digest"])
+            plan = comparison.pop("plan_request", None)
+            if plan is None:
+                return {**comparison, "saved": False, "review_id": review_id}
+            preview = project_file_intent(service, path, plan, preview_session=fresh, force_native_review=True)
+            return {**preview, "recovered_review_id": review_id, "recovery": comparison}

@@ -2,10 +2,9 @@
 
 from contextlib import nullcontext
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 from uuid import uuid4
 
-from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.plot_document import DocumentError
 from sciplot_core.plot_document.ftir_stack import ftir_stack_layers
 from sciplot_core.plot_engine.categorical_intent import CATEGORICAL_EDIT
@@ -15,23 +14,16 @@ from sciplot_core.plot_engine.scalar_color import SCALAR_COLOR_RANGE
 from sciplot_core.plot_engine.typed_intent import LINE_STYLE_PROPERTIES, compile_intent, intent_edits, validate_intent
 from sciplot_core.plot_ir.figure_document import figure_spec
 
-from .archive_native_review import hold_native_review, read_review_preview, verify_review_assets
 from .attached_repository import AttachedProjectRepository
 from .context import repository_scope
 from .contracts import RevisionToken
 from .errors import EngineError
 from .project_file import ProjectFileSession
 from .project_file_metadata import _path
-from .project_file_intent_receipt import _edit_guards, _published_intent, _receipt, _require_project
-from .project_file_intent_delivery import inspect_intent_delivery
 from .project_file_catalog import (
     observe_project_file_revision, project_file_read_session, saved_project_file_figure,
 )
 from .project_file_summary import PROJECT_FILE_EDIT_PROPERTIES
-
-
-if TYPE_CHECKING:
-    from .application import ProjectApplication
 
 
 def _request(token: RevisionToken, key: str, edits: list[dict[str, Any]]) -> dict[str, Any]:
@@ -195,66 +187,15 @@ def prepare_draft_recovery(
         }}
 
 
-
-def recover_native_intent(service: "ProjectApplication", path: Path, review_id: str) -> dict[str, Any]:
-    """Compare a held native edit without reconstructing it from user/model values."""
-    from .project_file_intent import _matches_typed_review, project_file_intent, seal_apply_request
-
-    with hold_native_review(review_id) as (stage, record):
-        command, scope = record.get("request"), record["scope"]
-        if (not isinstance(command, dict) or scope["operation"] != "typed-intent"
-                or canonical_json_sha256(command, allow_nan=False) != scope["command_sha256"]
-                or command.get("mode") != "apply" or "delivery" in command
-                or command.get("expected_project_id") != scope["project"]
-                or command.get("expected_generation") != scope["generation"]):
-            raise EngineError("project_file_draft_unrecoverable",
-                              "This held review has no recoverable standalone display request. Reopen and plan again.",
-                              action="inspect_project_file")
-        project = command["expected_project_id"]
-        baseline = RevisionToken.from_payload(command["expected_revision"])
-        original = {"plot_id": baseline.plot_id, "base_revision": baseline.revision,
-                    "idempotency_key": command["idempotency_key"]}
-        with project_file_read_session(path) as fresh:
-            _require_project(fresh, project)
-            owner, current = saved_project_file_figure(fresh, baseline.plot_id, exact_plot_id=True)
-            full_request = seal_apply_request({**command, "review": {**record["review"], "review_id": review_id}})
-            journal_request = full_request.copy()
-            _edit_guards(journal_request)
-            saved = _published_intent(owner, journal_request, expected_revision=baseline)
-            if saved is not None:
-                locator = {**original, "project_file": str(fresh.path), "project_id": project}
-                return _receipt("already_saved", locator, saved["document"],
-                                current_revision=current["revision"], saved=True,
-                                **inspect_intent_delivery(fresh, saved))
-            verify_review_assets(stage, record["assets"], review=record["review"], check_hashes=True)
-            if _matches_typed_review(fresh, path, command, record):
-                moved = str(fresh.path) != scope["path"]
-                preview = ({"preview": read_review_preview(stage, record["assets"]["preview"])} if moved else {})
-                if (not fresh.matches_path(path, exact=True)
-                        or (moved and not _matches_typed_review(fresh, path, command, record))):
-                    raise EngineError("project_file_save_conflict", "The project moved or changed while reading the review.")
-                return {"status": "needs_review", "held_review_unchanged": True, "saved": False,
-                        "project_file": str(fresh.path), "review": full_request["review"], "apply_request": full_request,
-                        **preview,
-                        "next_step": {"action": "plot.intent", "mode": "apply", "plot": str(fresh.path),
-                                      "message": "Use this same held review only after its approval. No new preview was drawn."}}
-            # Never grant the old approval to an exact copy at another path. A
-            # genuinely changed archive still uses R27's independent conflict
-            # analysis and, if needed, a freshly sealed review, not this ticket.
-            if str(fresh.path) != scope["path"] and fresh.opened_sha256 == scope["archive_sha256"]:
-                raise EngineError("project_file_native_review_changed",
-                                  "The requested path is not the unchanged moved file from this review.", action="review_again")
-            edits = []
-            for edit in intent_edits(command):
-                if "target_id" not in edit:
-                    raise EngineError("project_file_draft_invalid",
-                                      "This draft has no stable target identity. Reopen and plan again.")
-                edits.append({key: edit[key] for key in ("property", "target_id", "value")})
-            comparison = prepare_draft_recovery(path, baseline_session=None, baseline_token=baseline,
-                                                edits=edits, current_session=fresh,
-                                                reviewed_baseline=(original["idempotency_key"], record["patch_digest"]))
-            plan = comparison.pop("plan_request", None)
-            if plan is None:
-                return {**comparison, "saved": False, "review_id": review_id}
-            preview = project_file_intent(service, path, plan, preview_session=fresh, force_native_review=True)
-            return {**preview, "recovered_review_id": review_id, "recovery": comparison}
+def compare_held_draft(path: Path, fresh: ProjectFileSession, command: dict[str, Any],
+                       baseline: RevisionToken, patch_digest: str) -> dict[str, Any]:
+    edits = []
+    for edit in intent_edits(command):
+        if "target_id" not in edit:
+            raise EngineError("project_file_draft_invalid",
+                              "This draft has no stable target identity. Reopen and plan again.")
+        edits.append({key: edit[key] for key in ("property", "target_id", "value")})
+    return prepare_draft_recovery(
+        path, baseline_session=None, baseline_token=baseline, edits=edits, current_session=fresh,
+        reviewed_baseline=(command["idempotency_key"], patch_digest),
+    )
