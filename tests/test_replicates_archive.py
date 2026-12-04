@@ -111,11 +111,34 @@ def test_correction_and_independent_batch_rebind_columns_and_scope(tmp_path):
         joined = prepare_batch_data(project, {**wire, "source": str(source)}, session=session, owner=owner,
                                     document=document, sealed_path=captured,
                                     sealed_sha256=sha256(captured.read_bytes()).hexdigest())
-    assert joined.impact == planned["impact"]
+    paper_panel = [{"page_id": "paper", "name": "paper", "panels": ["panel1"]}]
+    assert planned["impact"]["referencing_pages"] == paper_panel
+    # The held preparation defers page reads until the whole checkpoint is reviewed.
+    assert joined.impact == {**planned["impact"], "referencing_pages": []}
     assert joined.source_sha256 == planned["apply_request"]["source_sha256"]
     assert project.read_bytes() == before
     source.write_bytes(captured.read_bytes())
-    assert planned["impact"]["referencing_pages"]==[{"page_id":"paper","name":"paper","panels":["panel1"]}]
+    fresh = root / "next strengths.csv"
+    fresh.write_text("Strength (MPa),Sample\n19,01\n24,1\n18,01\n,1\n20,1\n")
+    catalog = cli(root, "project", "catalog", project)
+    target = {"plot_id": mech["plot_id"], "base_revision": 0}
+    checkpoint = {
+        "mode": "review", "expected_project_id": catalog["project_id"],
+        "expected_generation": wire["expected_generation"], "idempotency_key": "Scoped retest page lookup",
+        "operations": [
+            {**target, "kind": "scoped_retest", "source": str(source), "replace_samples": ["01"]},
+            {**target, "kind": "new_runs", "source": str(fresh), "figure_id": "additional-strength"},
+        ],
+    }
+    request = root / "checkpoint.json"
+    request.write_text(json.dumps(checkpoint))
+    review = cli(root, "plot", "replace-series-source", project, "--request", request, "--direct")
+    retest, = [use for use in review["uses"] if use["action"] == "scoped_retest"]
+    assert retest["plot_id"] == mech["plot_id"]
+    assert retest["impact"] == planned["impact"]
+    assert sorted((row["page_id"], row["panel_id"], row["status"]) for row in review["page_impact"]) == [
+        ("paper", "panel1", "current"), ("si", "panel1", "unaffected"),
+    ]
     assert planned["impact"]["role_columns"]=={"sample":1,"value":0}
     rebound=next(group for group in planned["impact"]["source_groups_rebound"] if group["sample"]=="1")
     assert rebound["original_cells_changed"] and [p["value"] for p in rebound["observations_before"]]==[20,24]
