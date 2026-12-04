@@ -115,8 +115,13 @@ def _recorded_publication(owner: AttachedProjectRepository, entry: dict[str, Any
     if record["phase"] != "complete" or not isinstance(exported, dict) or exported.get("status") != "exported":
         return None
     proof = exported.get("native_export_audit")
+    if not isinstance(proof, dict) or proof.get("compiled_preview_name", "preview.png") != "preview.png":
+        return None
+    preview = proof.get("compiled_preview_sha256", edit.preview_sha256 if edit else None)
+    if not isinstance(preview, str) or re.fullmatch(r"[a-f0-9]{64}", preview) is None:
+        return None
     command = saved_command(record)
-    if (not isinstance(proof, dict) or command is None or (command.kind != "export" and edit is None)
+    if (command is None or (command.kind != "export" and edit is None)
             or transaction_path(Path(entry["origin_root"]), command.idempotency_key) != Path(entry["origin_root"]) / name):
         return None
     doc, binding = record["document"], record["binding"]
@@ -125,15 +130,13 @@ def _recorded_publication(owner: AttachedProjectRepository, entry: dict[str, Any
     audit = exported.get("scientific_audit", {})
     if (RevisionToken.of(envelope["document"]) != RevisionToken.of(doc) or doc["plot_id"] != entry["plot_id"]
             or envelope["binding"]["ir_hash"] != ir or proof.get("ir_hash") != ir
-            or proof.get("canonical_sha256") != envelope["binding"]["canonical_sha256"]
+            or proof.get("canonical_sha256") != binding["canonical_sha256"]
+            or binding["canonical_sha256"] != envelope["binding"]["canonical_sha256"]
             or not isinstance(audit, dict) or audit.get("status") != "passed" or audit.get("scientific_hash") != doc["scientific_hash"]):
         return None
     prefix = f"semantic-derived/{entry['id']}/output/artifacts/{ir}"
     native = Path(binding["document"])
-    preview = proof.get("compiled_preview_sha256", edit.preview_sha256 if edit else None)
-    if (proof.get("compiled_preview_name", "preview.png") != "preview.png"
-            or not isinstance(preview, str) or re.fullmatch(r"[a-f0-9]{64}", preview) is None
-            or native != Path(binding["output"]) / "artifacts" / ir / "document.vsz"):
+    if native != Path(binding["output"]) / "artifacts" / ir / "document.vsz":
         return None
     files = record.get("artifact_files")
     rows = exported.get("exports")
