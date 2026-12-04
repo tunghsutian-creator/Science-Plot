@@ -7,13 +7,11 @@ from sciplot_core.output_contract import resolve_user_output_layout
 from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.task_output_choice import creation_output
 from sciplot_core.task_semantic_next_step import selected_repair
-from sciplot_core.task_semantic_owner import handoff_managed
+from sciplot_core.task_semantic_owner import IDENTITY_FIELDS, handoff_managed
 from sciplot_core.task_storage import save_task
 
 if TYPE_CHECKING:
     from sciplot_core.delivery.file_set_validation import FigureInstall
-
-IDENTITY_FIELDS = ("plot_id", "revision", "scientific_hash", "presentation_hash")
 
 
 def _selection(state: dict[str, Any]) -> dict[str, Any]:

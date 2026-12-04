@@ -3,6 +3,7 @@ from dataclasses import replace
 from functools import partial
 from pathlib import Path
 from collections.abc import Mapping
+from typing import Any
 from copy import deepcopy
 from tempfile import TemporaryDirectory
 
@@ -27,7 +28,7 @@ from .project_file_comparison_dependencies import (
 from .project_file_comparison_refresh import prepare_comparison_refresh
 from .project_file_group_admission import admit_reviewed_group
 from .project_file_measured_comparison import MEASURED_KEYS, MEASURED_VALUES, Measurements, compare_measured, read_group_measurements
-from .project_file_protocol_comparison_figure import comparison_document
+from .project_file_protocol_comparison_figure import comparison_document, measured_member
 from .project_file_managed_group import prepare_comparison_members
 from .project_file_existing_revision import continued_presentation, prepare_existing_revision
 from .project_file_catalog import saved_project_file_entries
@@ -85,7 +86,7 @@ def _current_observation(session, initial, raw, created, writes, sources, key):
     return ProjectFileSession(session.path,session.store,manifest,session._version),observed
 
 
-def _same_unrecorded_scalar(evidence):
+def _same_unrecorded_scalar(evidence: Mapping[str, Any]) -> bool:
     if evidence["kind"] != "scalar" or "acquisition_independence" in evidence:
         return False
     # A changed footprint, missing rows or extra blanks alone does not add
@@ -95,7 +96,8 @@ def _same_unrecorded_scalar(evidence):
 
 
 def _new_checkpoint_pairs(reader, state, pairs, ids, key, *, hashes, capabilities, native_new):
-    reports, factories, names = [], {}, {}
+    reports: list[dict[str, object]] = []
+    factories, names = {}, {}
     for pair in pairs:
         figure_id = pair["figure_id"]
         reference = reader._head(pair["reference_revision"]["plot_id"])
@@ -112,18 +114,18 @@ def _new_checkpoint_pairs(reader, state, pairs, ids, key, *, hashes, capabilitie
         if _same_unrecorded_scalar(evidence):
             raise _blocked("same_scalar_acquisition", "The selected scalar observations are indistinguishable from the retained reference. Use a genuinely new acquisition or verify its distinct recorded run.",
                            figure_id=figure_id)
-        report = {name: evidence[name] for name in (
+        report: dict[str, object] = {name: evidence[name] for name in (
             "kind", "status", "axes", "condition", "counts", "reference_revision", "observed_revision",
             "acquisition_independence", "measurement_scope") if name in evidence}
         kind = evidence["kind"]
         ordinate = MEASURED_VALUES[kind][0]
-        reports.append({**report, "figure_id": figure_id, "reference_before": pair["reference_revision"],
-                        "examples": [{**{name: row[name] for name in MEASURED_KEYS[kind]},
-                                      "reference": row["reference"][ordinate], "observed": row["observed"][ordinate],
-                                      "delta": row["delta"]} for row in evidence["pairs"][:3]]})
-        factories[figure_id] = partial(comparison_document, evidence=evidence,
-                                       reference_document=reference.envelope["document"],
-                                       observed_document=observed.envelope["document"])
+        examples = []
+        for row in evidence["pairs"][:3]:
+            example: dict[str, object] = {name: row[name] for name in MEASURED_KEYS[kind]}
+            example.update(reference=row["reference"][ordinate], observed=row["observed"][ordinate], delta=row["delta"])
+            examples.append(example)
+        reports.append({**report, "figure_id": figure_id, "reference_before": pair["reference_revision"], "examples": examples})
+        factories[figure_id] = measured_member(evidence, reference, observed)
         names[figure_id] = f"Comparison | {figure_id}"
     mutation = prepare_comparison_members(reader.session.store, state, key, factories, names,
                                           capabilities=capabilities, review_member=native_new)
@@ -153,11 +155,11 @@ def _grouped_changes(originals: Mapping[str, Measurements], revised: Mapping[str
     return result
 
 
-def _generated_scalar_range(revision, calculated):
+def _generated_scalar_range(revision: dict[str, object], calculated: dict[str, object]) -> dict[str, object]:
     """Carry visual choices but never render a new measured difference on the prior generated range."""
     continued = deepcopy(figure_spec(revision))
     expected = figure_spec(calculated)
-    def scalar_marks(spec):
+    def scalar_marks(spec: dict[str, Any]) -> dict[str, dict[str, object]]:
         return {mark["id"]: mark for view in spec["views"] for layer in view["layers"]
                 for mark in layer["marks"] if mark["type"] == "scalar_grid"}
 
@@ -188,7 +190,8 @@ def prepare_checkpoint_comparisons(session, initial, *, raw, created, writes, so
     else:
         prospective,state = _current_observation(session,initial,raw,created,writes,sources,key)
     reader = PageFigureReader(prospective,authenticate_native=False)
-    reports, images, deltas, comparison_sources = [], [], [], []
+    images: list[dict[str, object]] = []
+    reports, deltas, comparison_sources = [], [], []
     for update,before,evidence,impact in selected:
         identity = before["plot_id"]
         report = {"plot_id":identity,"expected_revision":update["expected_revision"],

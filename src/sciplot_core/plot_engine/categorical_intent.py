@@ -1,6 +1,7 @@
 """Presentation edits over the sealed source identities of categorical figures."""
 from copy import deepcopy
-from typing import Any
+from pathlib import Path
+from typing import Any, NamedTuple
 
 from sciplot_core.plot_document.replicates import RULE, VALUES_RULE, align_replicate_legend
 from sciplot_core.plot_document.schema import closed
@@ -12,11 +13,24 @@ from .legend_intent import legend_input_schemas
 CATEGORICAL_EDIT = "categorical.display"
 
 
+_Record = dict[str, Any]
+_SeriesMembers = dict[str, list[tuple[_Record, _Record]]]
+
+
+class _CategoricalMembers(NamedTuple):
+    given_values: bool
+    axis: _Record
+    categories: list[str]
+    groups: _SeriesMembers
+    guide: _Record
+    spec: _Record
+
+
 def categorical_edit_schema() -> dict[str, Any]:
     label = {"type": "string", "minLength": 1, "maxLength": 160, "pattern": r"\S"}
     mark = style_schema("point")["properties"]
     legend = legend_input_schemas()
-    def mapping(value):
+    def mapping(value: _Record) -> _Record:
         return {"type": "object", "minProperties": 1, "additionalProperties": value}
     return {**closed({"category_aliases": mapping(label), "series_styles": mapping({**closed({
         "label": label, "color": {"type": "string", "pattern": "^#[a-fA-F0-9]{6}$"},
@@ -25,7 +39,7 @@ def categorical_edit_schema() -> dict[str, Any]:
                    "minProperties": 1}}, []), "minProperties": 1}
 
 
-def _members(document, spec, *, root=None):
+def _members(document: _Record, spec: _Record, *, root: Path | None = None) -> _CategoricalMembers | None:
     provenance = document["scientific"]["provenance"]
     rule = provenance.get("managed", {}).get("rule_id")
     if rule not in (RULE, VALUES_RULE) or len(spec["views"]) != 1:
@@ -48,7 +62,7 @@ def _members(document, spec, *, root=None):
     by_data = {layer["dataset_id"]: layer for layer in spec["views"][0]["layers"]}
     if set(by_data) != {item["dataset_id"] for item in entries}:
         return None
-    groups = {}
+    groups: _SeriesMembers = {}
     cats = ([cell["sample"] for cell in entries[0]["observations"]] if given
             else list(dict.fromkeys(item["sample"] for item in entries)))
     for item in entries:
@@ -61,10 +75,10 @@ def _members(document, spec, *, root=None):
     axis = next((a for a in spec["views"][0]["axes"] if "tick_labels" in a), None)
     if not axis or len(cats) != len(axis["tick_labels"]) or len(spec["guides"]) != 1:
         return None
-    return given, axis, cats, groups, spec["guides"][0], spec
+    return _CategoricalMembers(given, axis, cats, groups, spec["guides"][0], spec)
 
 
-def _current(parts):
+def _current(parts: _CategoricalMembers) -> _Record:
     from sciplot_core.plot_grammar.house import StyleResolver
     given, axis, cats, groups, guide, spec = parts
     resolver = StyleResolver(spec)
@@ -82,20 +96,21 @@ def _current(parts):
             style.update(marker=point["marker"],
                          marker_fill_mode="open" if point.get("marker_fill_color") == "#ffffff" else "filled")
         styles[identity] = style
-    state = {"category_aliases": dict(zip(cats, axis["tick_labels"], strict=True)), "series_styles": styles}
+    state: _Record = {"category_aliases": dict(zip(cats, axis["tick_labels"], strict=True)), "series_styles": styles}
     if guide["visible"]:
         state["legend"] = {k: guide[k] for k in ("location", "columns")}
     return state
 
 
-def categorical_edit_targets(document, spec, *, root=None):
+def categorical_edit_targets(document: _Record, spec: _Record, *, root: Path | None = None) -> dict[str, _Record]:
     parts = _members(document, spec, root=root)
     if parts is None:
         return {}
     return {spec["id"]: {"id": spec["id"], "label": "Categorical display", "current": _current(parts)}}
 
 
-def categorical_change(document, spec, target, value, *, root=None):
+def categorical_change(document: _Record, spec: _Record, target: str, value: _Record, *,
+                       root: Path | None = None) -> tuple[_Record, _Record]:
     validate_wire(value, categorical_edit_schema(), code="plot_intent_invalid_value")
     parts = _members(document, spec, root=root)
     if not parts or target != spec["id"]:
@@ -103,7 +118,7 @@ def categorical_change(document, spec, target, value, *, root=None):
     given, axis, cats, groups, guide, _ = parts
     before = _current(parts)
     after = deepcopy(before)
-    def overlay(fields, delta):
+    def overlay(fields: _Record, delta: _Record) -> None:
         if not delta.keys() <= fields.keys():
             raise EngineError("plot_intent_invalid_value", "The selected categorical property or identity is not represented.")
         fields.update(delta)

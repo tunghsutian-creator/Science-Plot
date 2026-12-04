@@ -135,7 +135,7 @@ def lower_local_review(session, snapshot, request):
         selected, page_rebinds, report = _select_local_review(session, request)
 
     kind = local_review_kind(request)
-    writes: dict[str, bytes] = {}
+    writes: dict[str, bytes | None] = {}
     reads, prefixes, targets = {}, set(), {}
     figures, pages = [], []
     capabilities = capability_profile()

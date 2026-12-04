@@ -37,7 +37,8 @@ _DETAIL_FIELDS = {**DAILY_SPINES, "project_file_replace_series_source": {"reques
 
 def _target(node: dict[str, Any], root: dict[str, Any]) -> dict[str, Any]:
     if ref := node.get("$ref"):
-        return root["$defs"][ref.removeprefix("#/$defs/")]
+        definitions: dict[str, dict[str, Any]] = root["$defs"]
+        return definitions[ref.removeprefix("#/$defs/")]
     return node
 
 
@@ -290,7 +291,7 @@ def _daily_tool(tool: Tool) -> Tool:
 
 
 @lru_cache(maxsize=1)
-def _canonical_tools():
+def _canonical_tools() -> dict[str, dict[str, Any]]:
     from sciplot_core.mcp_server.schemas import tool_definitions
 
     return {tool.name.removeprefix("sciplot_"):tool.input_schema for tool in tool_definitions("expert")
@@ -311,7 +312,7 @@ def named_tool_contract(name: str, *, expected_contract_sha256: str | None, full
     node = root["properties"][field]
     if tail:
         variants = _field_variants(node, root)
-        def matches(value):
+        def matches(value: dict[str, Any]) -> bool:
             guard = _target(value, root)
             return any(str(literal) == tail[0] for literal in guard.get("enum", [guard.get("const", "")]))
 
@@ -331,9 +332,10 @@ def named_tool_contract(name: str, *, expected_contract_sha256: str | None, full
             "contract_sha256":digest, "schema": schema}
 
 
-def _needed_definitions(node, root):
-    needed = {}
-    def refs(value):
+def _needed_definitions(node: dict[str, Any], root: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    needed: dict[str, dict[str, Any]] = {}
+
+    def refs(value: object) -> None:
         if isinstance(value, dict):
             if (ref := value.get("$ref")) and (key := ref.removeprefix("#/$defs/")) not in needed:
                 needed[key] = root["$defs"][key]

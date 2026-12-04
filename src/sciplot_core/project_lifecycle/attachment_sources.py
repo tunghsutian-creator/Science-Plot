@@ -247,7 +247,7 @@ def attached_fingerprint_window() -> Iterator[None]:
         yield
 
 
-def union_comparison_sources(*groups):
+def union_comparison_sources(*groups: Iterable[PreparedSource]) -> tuple[PreparedSource, ...]:
     sources = {}
     for group in groups:
         for source in group:

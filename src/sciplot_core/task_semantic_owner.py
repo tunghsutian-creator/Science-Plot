@@ -5,7 +5,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import wraps
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, NamedTuple, ParamSpec, Protocol, TypeVar
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, ParamSpec, Protocol, TypeVar
 
 if TYPE_CHECKING:
     from sciplot_core.delivery.file_set_validation import FigureInstall
@@ -16,6 +16,24 @@ _ManagedDescribe = Callable[[Path], dict[str, Any]]
 _ManagedInspectDelivery = Callable[[dict[str, Any], Path | None], dict[str, Any]]
 _P = ParamSpec("_P")
 _R = TypeVar("_R")
+
+
+IDENTITY_FIELDS = ("plot_id", "revision", "scientific_hash", "presentation_hash")
+
+
+def managed_export_status(current: dict[str, Any], receipt: dict[str, Any]) -> Literal["revision_changed", "export_unverified", "current"]:
+    """Check the saved revision and the rendering owner's verified byte inventory."""
+    revision = receipt.get("revision")
+    if (current["status"] != "current" or current.get("pending") is not None
+            or type(revision) is not int or revision < 0 or type(current.get("revision")) is not int
+            or not all(isinstance(receipt.get(key), str) and receipt[key]
+                       for key in ("plot_id", "scientific_hash", "presentation_hash"))
+            or any(current.get(key) != receipt[key] for key in IDENTITY_FIELDS)):
+        return "revision_changed"
+    exported = current.get("export_current") or {}
+    if exported.get("current") is not True or exported.get("byte_inventory_verified") is not True:
+        return "export_unverified"
+    return "current"
 
 
 class _ManagedHandoff(Protocol):

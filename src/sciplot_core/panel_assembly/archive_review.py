@@ -17,6 +17,8 @@ from sciplot_core.native_process import verified_runtime_identity, runtime_proof
 from sciplot_core.project_commands import ProjectCommands
 from sciplot_core.project_lifecycle.project_file_catalog import project_file_read_session
 
+from .archive_pages import load_pages
+from .archive_selection import require_current
 from . import archive, archive_render
 from .archive_assets import ASSET_PREFIX, asset_issues
 from .archive_pages import encode_page, page_member
@@ -48,7 +50,7 @@ def review_archive_page(request: dict[str, Any]) -> dict[str, Any]:
         files, members = archive._archive_page_inventory(session, request["expected_project_id"])
         if session.opened_generation != request["expected_generation"]:
             raise AssemblyError("assembly_revision_conflict", "The project changed since selecting the draft. Inspect the current page.")
-        current = archive._load_pages(session, {page_id: members[page_id]} if page_id in members else {})
+        current = load_pages(session, {page_id: members[page_id]} if page_id in members else {})
         name, before, _ = current.get(page_id, ("Default", None, None))
         candidate = archive.prepare_archive_page(session, edit, files, members, name, before, review=True)
         owner = review_root(create=True)
@@ -132,7 +134,7 @@ def _save_page(session: Any, stage: Path, record: dict[str, Any], review_id: str
     _verify_artifacts(stage, record)
     files, members = archive._archive_page_inventory(session, record["project_id"])
     page_id, name, document = record["page_id"], record["name"], record["document"]
-    current = archive._load_pages(session, {page_id: members[page_id]} if page_id in members else {})
+    current = load_pages(session, {page_id: members[page_id]} if page_id in members else {})
     before = current.get(page_id, (None, None, None))[1]
     if (before["revision"] if before is not None else None) != record["base_revision"]:
         raise AssemblyError("assembly_revision_conflict", "The selected page changed after review.")
@@ -149,7 +151,7 @@ def _save_page(session: Any, stage: Path, record: dict[str, Any], review_id: str
         assets[member] = read_review_file(stage / (digest + ".asset"), expected=digest, contents=True)
     _, mismatches = archive._selections(session, document["panels"])
     mismatches.extend(asset_issues(session.store, document["panels"], files, assets, generation=session.opened_generation))
-    archive._require_current(mismatches)
+    require_current(mismatches)
     _verify_artifacts(stage, record, runtime=False)
     _archive_unchanged(session)
     proof = _proof_receipt(record, review_id)
@@ -188,7 +190,7 @@ def _deliver(session: Any, stage: Path, record: dict[str, Any], saved: dict[str,
         raise AssemblyError("assembly_revision_conflict", "This reviewed page is no longer the current saved page.")
     _, mismatches = archive._selections(session, record["document"]["panels"])
     mismatches.extend(asset_issues(session.store, record["document"]["panels"], files, {}, generation=session.opened_generation))
-    archive._require_current(mismatches)
+    require_current(mismatches)
     _verify_artifacts(stage, record)
 
     def freeze(candidate: Path, destination: Path, members: dict[str, str], result: dict[str, Any]) -> None:

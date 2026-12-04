@@ -11,16 +11,18 @@ from sciplot_core.plot_document.schema import IDENTIFIER, closed
 from sciplot_core.project_store.errors import ProjectStoreError
 
 from .errors import EngineError
+from .project_file import ProjectFileSession
 
 
-def page_rebinds_schema():
+def page_rebinds_schema() -> dict[str, Any]:
     expected = saved_page_token_schema()
     panel = closed({"panel_id": IDENTIFIER, "recipient_plot_id": IDENTIFIER})
     return {"type": "array", "maxItems": 16, "items": closed(
         {"expected_page": expected, "panels": {"type": "array", "minItems": 1, "maxItems": 64, "items": panel}})}
 
 
-def prepare_page_rebind(session, row, targets, *, current_token=False):
+def prepare_page_rebind(session: ProjectFileSession, row: dict[str, Any], targets: dict[str, dict[str, Any]],
+                        *, current_token: bool = False) -> tuple[str, bytes, str, dict[str, Any]]:
     """Prepare one named page with only selected existing archive-bound panels changed.
 
     A prior identical layout may already have been authenticated by reconciliation;

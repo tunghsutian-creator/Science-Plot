@@ -8,6 +8,7 @@ import json
 import sys
 from contextlib import redirect_stdout
 from copy import deepcopy
+from collections.abc import Mapping
 from importlib.metadata import version
 from pathlib import Path
 from typing import Any
@@ -31,7 +32,7 @@ from mcp.types import (
 )
 
 from sciplot_core.mcp_server.errors import AdapterError, error_payload
-from sciplot_core.mcp_server.resources import REVIEW_VISUAL, ResourceSnapshot, ResourceStore
+from sciplot_core.mcp_server.resources import REVIEW_VISUAL, PreviewArtifact, ResourceSnapshot, ResourceStore
 from sciplot_core.mcp_server.daily_schema_projection import discovery_tool
 from sciplot_core.mcp_server.schemas import ToolProfile, tool_definitions
 from sciplot_core.mcp_server.services import invoke_owner
@@ -231,7 +232,7 @@ class Adapter:
             except AdapterError as exc:
                 warnings.append(str(exc))
         preview_artifact = _preview_artifact(payload)
-        artifacts = ([{"preview": preview_artifact}] if preview_artifact is not None else [])
+        artifacts: list[PreviewArtifact] = ([{"preview": preview_artifact}] if preview_artifact is not None else [])
         comparison = payload.get("kind") == "sciplot_task_comparison_result"
         intake = (name in {"sciplot_group_start", "sciplot_group_inspect", "sciplot_group_resume"}
                   and payload.get("status") == "needs_review" and bool(payload.get("review_id")))
@@ -246,7 +247,7 @@ class Adapter:
             artifacts = [{"preview": image[side], "plot_id": image["plot_id"], "scope": scope}
                          for image in payload["images"]
                          for side, scope in (("before_preview", "before"), ("preview", "after")) if side in image]
-        group_resources = []
+        group_resources: list[dict[str, object]] = []
         for artifact in artifacts:
             try:
                 preview = artifact["preview"]
@@ -254,7 +255,8 @@ class Adapter:
                 if grouped or source_revision or correction:
                     keys = (("plot_id", "scope") if correction else ("figure_id", "scope") if source_revision else
                             ("candidate_id", "figure_id", "scope") if comparison else ("item_id", "figure_id", "scope"))
-                    group_resources.append({**{key: artifact[key] for key in keys}, "uri": snapshot.uri})
+                    fields: Mapping[str, object] = artifact
+                    group_resources.append({**{key: fields[key] for key in keys}, "uri": snapshot.uri})
                 else:
                     compact = {**compact, "preview_resource": snapshot.uri}
                 links.append(snapshot)
@@ -302,10 +304,12 @@ class Adapter:
                     except (AdapterError, OSError) as exc:
                         warnings.append(str(exc))
             for row in group_resources:
-                had_pdf = self.resources.contains(row["uri"])
+                uri = row["uri"]
+                visual_uri = row.get("visual_uri")
+                had_pdf = isinstance(uri, str) and self.resources.contains(uri)
                 if not had_pdf:
                     row.pop("uri")
-                if not had_pdf or not self.resources.contains(row.get("visual_uri", "")):
+                if not had_pdf or not isinstance(visual_uri, str) or not self.resources.contains(visual_uri):
                     row.pop("visual_uri", None)
                     row["visual_unavailable"] = {
                         "code": "review_preview_capacity",

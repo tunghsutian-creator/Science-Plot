@@ -240,11 +240,11 @@ def _compile_edit(document: dict[str, Any], spec: dict[str, Any],
     prop = request["property"]
     if prop == CATEGORICAL_EDIT:
         target, value = request["target_id"], request["value"]
-        before, after = categorical_change(document, spec, target, value, root=categorical_root)
+        categorical_before, categorical_after = categorical_change(document, spec, target, value, root=categorical_root)
         return ({"op": "set", "target": [target], "property": prop, "value": value},
-                {"status": "ready" if before != after else "no_change", "target": {"id": target,
-                 "kind": "figure", "label": "Categorical display"}, "property": prop, "before": before,
-                 "after": after, "effective_risk": "presentation", "target_context": {}})
+                {"status": "ready" if categorical_before != categorical_after else "no_change", "target": {"id": target,
+                 "kind": "figure", "label": "Categorical display"}, "property": prop, "before": categorical_before,
+                 "after": categorical_after, "effective_risk": "presentation", "target_context": {}})
     kind = ("scale" if prop == SCALE_DOMAIN else "mark" if prop == SCALAR_COLOR_RANGE
             else "legend" if prop in LEGEND_PROPERTIES else "layer" if prop == SERIES_VISIBLE else EDIT_KINDS[prop])
     objects = document["presentation"]["objects"]

@@ -10,62 +10,19 @@ from sciplot_core.foundation.file_hashing import existing_file_sha256, file_sha2
 from sciplot_core.native_process import runtime_proof_scope
 from sciplot_core.plot_backends.approved_native_audit import edit_inspection_scope, final_edit_inspection, has_edit_inspection
 from sciplot_core.plot_backends.managed import ManagedVeuszCompiler, compiler_identity
-from sciplot_core.plot_document import validate_document
 
 from sciplot_core.project_lifecycle.errors import EngineError
 from .content_store import verify_document_content
 from .builtin_history import fingerprint_for_read
-from .managed_state import ManagedPreparation, declared_host_files, declared_input_files, prepare_binding, read_canonical, require_inputs, resolved_ir, scientific_binding, seal_export_ir, source_input_path
-from .managed_source_groups import physical_path, source_groups
+from .managed_state import ManagedPreparation, acknowledged_input_roles, declared_host_files, prepare_binding, read_canonical, require_inputs, resolved_ir, scientific_binding, seal_export_ir
+from .managed_source_groups import input_role, matched_source_path, source_groups, source_input_path
 from .storage import read, write
 from sciplot_core.project_lifecycle.context import exists
 
 
-def _input_role(document: dict[str, Any], name: str, host_files: set[str]) -> tuple[str | None, list[dict[str, Any]]]:
-    """Match declared literals/host pins before an exact projected-source lookup."""
-    from sciplot_core.foundation.source_locations import selected_source_resolver
-    from sciplot_core.project_store.runtime import ProjectSourceResolver
-    from sciplot_core.project_store.errors import ProjectStoreError
-
-    groups = source_groups(document)
-    key = physical_path(name)
-    if key in groups:
-        return key, groups[key]
-    if key in host_files:
-        return key, []
-    resolver = selected_source_resolver()
-    if isinstance(resolver, ProjectSourceResolver):
-        try:
-            key = physical_path(resolver.literal_path(Path(name)))
-        except (OSError, ProjectStoreError):
-            return None, []
-        if key in groups:
-            return key, groups[key]
-    return None, []
-
-
 def fingerprint_input_roles(binding: dict[str, Any], *, input_document: dict[str, Any] | None = None) -> tuple[dict[str, Any] | None, set[str], dict[str, str]]:
-    """Observe declared roles for one guard; the canonical artifact stays separate."""
     canonical = read_canonical(binding) if "canonical_document" in binding else None
-    expected_files: dict[str, str] = fingerprint_for_read(binding)["files"]
-    inputs = canonical
-    if input_document is not None:
-        inputs = validate_document(input_document)
-        if (canonical is None or inputs.get("plot_type") != "ManagedPlot"
-                or inputs["plot_id"] != canonical["plot_id"]):
-            raise EngineError("managed_input_context_conflict", "The observed input roles must exactly match this plot's acknowledged scientific guards.")
-    host_files = set(declared_host_files(inputs)) if inputs is not None else set()
-    if input_document is not None:
-        assert inputs is not None
-        roles: dict[str, str] = {}
-        for name, sha in expected_files.items():
-            key, _sources = _input_role(inputs, name, host_files)
-            if key is None or key in roles:
-                raise EngineError("managed_input_context_conflict", "The observed inputs lack one exact acknowledged role.")
-            roles[key] = sha
-        if roles != declared_input_files(inputs):
-            raise EngineError("managed_input_context_conflict", "The observed input roles must exactly match this plot's acknowledged scientific guards.")
-    return inputs, host_files, expected_files
+    return acknowledged_input_roles(canonical, fingerprint_for_read(binding)["files"], input_document)
 
 
 def native_build_record(ir_hash: str, evidence: dict[str, Any], compile_id: str) -> dict[str, Any]:
@@ -146,18 +103,20 @@ class ManagedBackend:
         from sciplot_core.project_store.runtime import ProjectSourceResolver, inspect_runtime_source_file
         from sciplot_core.project_store.errors import ProjectStoreError
 
-        sources: list[dict[str, Any]] = []
+        if canonical is None:
+            return existing_file_sha256(Path(name))
+        declared = set(declared_host_files(canonical)) if host_files is None else host_files
+        groups = source_groups(canonical)
+        key = input_role(groups, name, declared)
+        if key is None:
+            return None
+        sources = groups.get(key, [])
+        if not sources:
+            return existing_file_sha256(Path(name))
+        if any(source['sha256'] != sha for source in sources):
+            return None
         resolver = selected_source_resolver()
-        if canonical is not None:
-            declared = set(declared_host_files(canonical)) if host_files is None else host_files
-            key, sources = _input_role(canonical, name, declared)
-            if key is None:
-                return None
-            if not sources:
-                return existing_file_sha256(Path(name))
-            if any(source['sha256'] != sha for source in sources):
-                return None
-        if sources and isinstance(resolver, ProjectSourceResolver) and not getattr(resolver, 'pending', ()):
+        if isinstance(resolver, ProjectSourceResolver) and not getattr(resolver, 'pending', ()):
             # Currentness observes an explicitly selected version without
             # materializing its disposable source view. An in-flight declared
             # source still belongs to its original admission/compile path.
@@ -169,8 +128,9 @@ class ManagedBackend:
             if len(values) != 1:
                 raise EngineError('managed_source_locator_conflict', 'One sealed source has conflicting observed versions.')
             return next(iter(values))
-        original = sources[0]['path'] if sources else name
-        return existing_file_sha256(source_input_path(canonical, original, sha) if canonical is not None else Path(name))
+        original = sources[0]['path']
+        path = matched_source_path(sources, original, sha) if resolver is None else source_input_path(canonical, original, sha)
+        return existing_file_sha256(path)
 
     def _bound_ir(self, binding: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
         canonical = read_canonical(binding)
@@ -185,10 +145,10 @@ class ManagedBackend:
             write(ir_path, ir)
         return canonical, ir
 
-    def _ensure(self, binding: dict[str, Any], *, verify_existing: bool = True, preview: bool = True) -> tuple[dict[str, Any], Path]:
+    def _ensure(self, binding: dict[str, Any], *, verify_existing: bool = True, preview: bool = True) -> tuple[dict[str, Any], Path, dict[str, Any] | None]:
         canonical, ir = self._bound_ir(binding)
-        native, _ = self._materialize_native(binding, canonical, ir, verify_existing=verify_existing, preview=preview)
-        return ir, native
+        native, built = self._materialize_native(binding, canonical, ir, verify_existing=verify_existing, preview=preview)
+        return ir, native, built
 
     def _materialize_native(self, binding: dict[str, Any], canonical: dict[str, Any],
                             ir: dict[str, Any], *, verify_existing: bool, preview: bool = True) -> tuple[Path, dict[str, Any] | None]:
@@ -290,8 +250,7 @@ class ManagedBackend:
             # The before-image belongs to the original canonical artifact;
             # the transaction guard observes the admitted candidate sources.
             baseline = scientific_binding(binding, document)
-            before_model, before_ir = self._bound_ir(baseline)
-            before_native, baseline_built = self._materialize_native(baseline, before_model, before_ir, verify_existing=False)
+            before_ir, before_native, baseline_built = self._ensure(baseline, verify_existing=False)
             before = self._native_preview(before_ir, before_native, baseline_built, output / "before.png")
             review["before_preview"] = before["preview"]
             review["clipped_geometry"] = [warning for warning in ir.get("layout_qa", {}).get("soft", [])
@@ -371,7 +330,7 @@ class ManagedBackend:
         return dict(result["_managed_binding"])
 
     def export(self, binding: dict[str, Any]) -> dict[str, Any]:
-        ir, native = self._ensure(binding, verify_existing=False)
+        ir, native, _ = self._ensure(binding, verify_existing=False)
         result = self.compiler.export_ir(ir, native, native.parent / "exports")
         seal_export_ir(binding, ir, result)
         result["exports"].append({"path": str(native), "format": "vsz", "sha256": file_sha256(native)})
@@ -431,8 +390,7 @@ class ManagedBackend:
         return result
 
     def render(self, binding: dict[str, Any], output: Path) -> dict[str, Any]:
-        canonical, ir = self._bound_ir(binding)
-        native, built = self._materialize_native(binding, canonical, ir, verify_existing=False)
+        ir, native, built = self._ensure(binding, verify_existing=False)
         output.mkdir(parents=True, exist_ok=True)
         destination = (output.resolve() if built is not None else output) / "preview.png"
         return self._native_preview(ir, native, built, destination)

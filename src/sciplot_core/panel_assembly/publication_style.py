@@ -25,8 +25,10 @@ from sciplot_core.project_lifecycle.project_file_catalog import (
 )
 from sciplot_core.project_lifecycle.repository_router import ComposedProjectRepository
 
+from .archive_pages import load_pages
+from .archive_selection import require_current
 from . import archive_render
-from .archive import _apply_layout, _load_pages, _require_current, _selections, stage_page
+from .archive import _apply_layout, _selections, stage_page
 from .archive_assets import asset_issues
 from .errors import AssemblyError
 from .archive_pages import page_member
@@ -128,14 +130,14 @@ def publication_style(path: Path, request: dict[str, Any]) -> dict[str, Any]:
         for page_id in selected_pages:
             if page_member(page_id) not in files:
                 raise EngineError("publication_style_page_missing", "A selected saved page does not exist.", page_id=page_id)
-        pages = _load_pages(session, {key: page_member(key) for key in selected_pages})
+        pages = load_pages(session, {key: page_member(key) for key in selected_pages})
         page_changes = {}
         page_summary = []
         changed_ids = {doc["plot_id"] for _, doc, _ in pending}
         for key, (name, layout, _) in pages.items():
             # Never silently switch a page from an older scientific revision.
             _, mismatches = _selections(session, layout["panels"], entries=entries)
-            _require_current(mismatches)
+            require_current(mismatches)
             size = {k: v for k, v in selected_pages[key].items() if layout["layout"][k] != v}
             rebind = [p["id"] for p in layout["panels"] if p["source"]["kind"] == "archive_figure"
                       and p["source"]["binding"]["plot_id"] in changed_ids]
@@ -178,7 +180,7 @@ def publication_style(path: Path, request: dict[str, Any]) -> dict[str, Any]:
                     if updated["panels"]:
                         selected, mismatches = _selections(session, updated["panels"], entries=entries)
                         assets: dict[str, bytes] = {}
-                        _require_current(mismatches + asset_issues(session.store, updated["panels"], files, {},
+                        require_current(mismatches + asset_issues(session.store, updated["panels"], files, {},
                                                                    verified=assets, generation=generation))
                         try:
                             archive_render.render_archive_page(session, updated, solved, selected, str(Path(scratch) / (key + ".pdf")), assets=assets)

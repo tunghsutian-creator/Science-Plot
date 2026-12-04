@@ -1,5 +1,5 @@
 """Prepare explicitly reconciled figures and their selected local page pins."""
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from typing import Any
@@ -9,11 +9,13 @@ from sciplot_core.panel_assembly.document import archive_figure_binding, page_pi
 from sciplot_core.plot_backends.figure_plan import capability_profile
 
 from .attachment_index import INDEX, OWNER, encode, owner_marker, read_index, register_entry
+from sciplot_core.project_commands import PreparedSource
+
 from .contracts import RevisionToken
 from .errors import EngineError
 from .project_file import ProjectFileSession
 from .project_file_handoff_return import HandoffReturnSelection, resolve_handoff_return
-from .project_file_reconcile_selection import ReconcileSelection, resolve_reconciliation
+from .project_file_reconcile_selection import ReconcileDecision, ReconcileSelection, resolve_reconciliation
 from .project_file_transfer_selection import SelectedDonor, select_donors
 from .project_file_fork_members import prepare_donor_fork_members
 from .project_file_page_pins import prepare_page_rebind
@@ -51,18 +53,27 @@ def select_transfer(session: ProjectFileSession, request: dict[str, Any], *,
         yield TransferSelection(donors, seals, recipient)
 
 
-def _label_for(decision):
+TransferPreparation = tuple[dict[str, Any], list[dict[str, Any]], dict[str, bytes | None],
+                            dict[str, str | None], set[str], list[PreparedSource]]
+
+
+def _label_for(decision: ReconcileDecision) -> str:
     row = next(item for item in decision.donor.disclosure["items"]
                if item.get("revision_token") == decision.proposed.revision.to_payload())
-    return row["label"]
+    label: str = row["label"]
+    return label
 
 
-def lower_reconciliation(session, snapshot, request, selection):
+def lower_reconciliation(session: ProjectFileSession, snapshot: dict[str, Any], request: dict[str, Any],
+                        selection: ReconcileSelection) -> TransferPreparation:
     """Create one combined prepared Store candidate; no renderer-specific writer."""
     index = read_index(session.store,snapshot)
     rank = 1 + max((row.get("catalog_order",i) for i,row in enumerate(index["attachments"].values())),default=-1)
     existing_figures = [item["plot_id"] for item in index["attachments"].values()]
-    writes, reads, prefixes, sources, figures, originals, targets = {}, {}, set(), [], [], [], {}
+    writes: dict[str, bytes | None] = {}
+    reads: dict[str, str | None] = {}
+    sources: list[PreparedSource] = []
+    prefixes, figures, originals, targets = set(), [], [], {}
     capabilities = capability_profile()
     disclosures = []
     for decision in selection.decisions:
@@ -73,7 +84,9 @@ def lower_reconciliation(session, snapshot, request, selection):
         before = None
         label = _label_for(decision)
         if decision.action == "advance":
-            advanced, shown = prepare_advanced_member(session.store,snapshot,decision,capabilities=capabilities)
+            advanced, shown = prepare_advanced_member(
+                session.store, snapshot, decision.donor, (decision.donor_entry, decision.proposed),
+                decision.recipient_witness, capabilities=capabilities)
             attachment, native, files = advanced.attachment, advanced.document, advanced.writes
             reads.update(advanced.reads)
             prefixes.update(advanced.directories)
@@ -84,6 +97,7 @@ def lower_reconciliation(session, snapshot, request, selection):
                     k:v for k,v in attachment.entry.items() if k!="original_source_bindings"}:
                 raise EngineError("project_file_reconcile_identity_conflict","The edit attempted to replace a local figure identity.")
             index["attachments"][attachment.entry["id"]] = attachment.entry
+            assert decision.recipient_witness is not None
             before = RevisionToken.of(decision.recipient_witness.envelope["document"]).to_payload()
             targets[native["plot_id"]] = archive_figure_binding(session.project_id,native)
         else:
@@ -116,7 +130,10 @@ def lower_reconciliation(session, snapshot, request, selection):
     return result,disclosures,writes,reads,prefixes,sources
 
 
-def _finish(session,snapshot,request,targets,page_rebinds,index,writes,reads,figures,originals,existing_figures,result):
+def _finish(session: ProjectFileSession, snapshot: dict[str, Any], request: dict[str, Any],
+            targets: dict[str, dict[str, Any]], page_rebinds: Sequence[dict[str, Any]], index: dict[str, Any],
+            writes: dict[str, bytes | None], reads: dict[str, str | None], figures: list[dict[str, Any]],
+            originals: list[dict[str, Any]], existing_figures: list[str], result: dict[str, Any]) -> dict[str, Any]:
     pages = []
     for row in page_rebinds:
         old = row["expected_page"]
@@ -135,11 +152,15 @@ def _finish(session,snapshot,request,targets,page_rebinds,index,writes,reads,fig
         "unchanged_figures":[plot_id for plot_id in existing_figures if plot_id not in selected_plots], **result}
 
 
-def lower_branch_return(session, snapshot, request, selection):
+def lower_branch_return(session: ProjectFileSession, snapshot: dict[str, Any], request: dict[str, Any],
+                        selection: HandoffReturnSelection) -> TransferPreparation:
     """Reconstruct sanctioned edits in the receiving native member, never copy a child history."""
     index = read_index(session.store, snapshot)
     existing = [item["plot_id"] for item in index["attachments"].values()]
-    writes, reads, prefixes, sources, figures, originals, targets = {}, {}, set(), [], [], [], {}
+    writes: dict[str, bytes | None] = {}
+    reads: dict[str, str | None] = {}
+    sources: list[PreparedSource] = []
+    prefixes, figures, originals, targets = set(), [], [], {}
     disclosures = []
     capabilities = capability_profile()
     for decision in selection.decisions:
@@ -147,8 +168,9 @@ def lower_branch_return(session, snapshot, request, selection):
         before = RevisionToken.of(witness.envelope["document"])
         if decision.science:
             incoming = decision.science
-            advanced, shown = prepare_advanced_member(session.store,snapshot,incoming,
-                                              capabilities=capabilities,edits=decision.edits)
+            advanced, shown = prepare_advanced_member(
+                session.store, snapshot, incoming.donor, (incoming.donor_entry, incoming.proposed),
+                incoming.recipient_witness, capabilities=capabilities, edits=decision.edits)
             donor, captured = incoming.donor, incoming.proposed
             if shown:
                 disclosures.append(donor.figure_disclosure(captured.revision, shown))

@@ -359,7 +359,7 @@ def current_result(state: dict[str, Any]) -> dict[str, Any]:
             from sciplot_core.task_semantic_selected_delivery import current_selected_result
 
             return current_selected_result(state, summary, assert_sources_current=assert_sources_current)
-        from sciplot_core.task_semantic_owner import describe_managed
+        from sciplot_core.task_semantic_owner import describe_managed, managed_export_status
 
         try:
             current = describe_managed(Path(state["project"]))
@@ -367,21 +367,11 @@ def current_result(state: dict[str, Any]) -> dict[str, Any]:
             summary.update(status="blocked", ready_to_use=False, current_project={"status": "unknown", "message": str(exc)})
             return summary
         summary["current_project"] = current
-        exports = (state.get("result") or {}).get("exports", [])
         from sciplot_core.task_semantic_delivery import delivery_current
-        from sciplot_core.task_semantic_selected_delivery import IDENTITY_FIELDS
 
         native_delivery_current = delivery_current(state)
-        exported = state.get("result") or {}
-        identities_match = bool(exported.get("plot_id")) and all(
-            current.get(key) == exported.get(key) for key in IDENTITY_FIELDS
-        )
-        export_current = current.get("export_current") or {}
-        # Only the execution owner can compare its actual render recipe. The
-        # client process has a different startup/environment identity.
-        plot_current = (current["status"] == "current" and current.get("pending") is None
-                        and identities_match and bool(exports) and export_current.get("current") is True
-                        and export_current.get("byte_inventory_verified") is True)
+        receipt = state.get("result") or {}
+        plot_current = managed_export_status(current, receipt) == "current" and bool(receipt.get("exports"))
         ready = native_delivery_current and plot_current
         summary.update(ready_to_use=ready, readiness_evaluated=True, native_delivery_current=native_delivery_current)
         if ready:

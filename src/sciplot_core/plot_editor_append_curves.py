@@ -5,12 +5,12 @@ from pathlib import Path
 from subprocess import SubprocessError
 from typing import Any
 
-from PyQt6 import QtWidgets
+from PyQt6 import QtGui, QtWidgets
 
 from sciplot_core.archive_plot_view import ArchiveNativeView
 from sciplot_core.data_mapping.original_tables import _source_table_catalog, observed_table_snapshot
 from sciplot_core.plot_editor_dialogs import NativePairReview
-from sciplot_core.plot_editor_source_cells import block_label, original_column_choice
+from sciplot_core.plot_editor_source_cells import block_label, original_column_choice, sealed_source_address, selected_column_pair
 from sciplot_core.plot_editor_source_review import SavePending, verified_source_preview
 from sciplot_core.plot_engine.append_source_regions import append_source_candidates
 from sciplot_core.plot_engine.service import PlotService
@@ -30,6 +30,31 @@ def append_curve_address(summary: dict[str, Any]) -> dict[str, Any] | None:
             "expected_project_id": summary["project_id"], "expected_generation": view.session.opened_generation}
 
 
+def curve_workbench_targets(summary: dict[str, Any]) -> tuple[dict[str, Any] | None, list[tuple[str, str]]]:
+    """Only replacement targets from the same native figure as the append address are eligible."""
+    from sciplot_core.plot_ir.figure_document import figure_spec
+
+    address = append_curve_address(summary)
+    if address is None:
+        return None, []
+    spec = figure_spec(summary["native_export_view"].document)
+    layers = [(layer["id"], layer["label"]) for view in spec["views"] for layer in view["layers"]
+              if layer["role"] == "measurement"]
+    return address, layers
+
+
+def choose_curve_replacement(parent: QtWidgets.QWidget, layers: list[tuple[str, str]],
+                             current: dict[str, Any], selected_columns: dict[str, Any]) -> dict[str, Any] | None:
+    options = {f"{label} · {identifier}": identifier for identifier, label in layers}
+    picked, accepted = QtWidgets.QInputDialog.getItem(
+        parent, "更正已有曲线", "选择这次要更正原件的曲线", list(options), editable=False)
+    if not accepted:
+        return None
+    return {"mode": "plan", "review_native": True, "plot_id": current["plot_id"],
+            "base_revision": current["base_revision"], "expected_generation": current["expected_generation"],
+            "replace_layer": options[picked], **selected_columns}
+
+
 class AppendCurveSelection(QtWidgets.QDialog):
     """One selected physical block; preserve pair entry order."""
 
@@ -43,7 +68,9 @@ class AppendCurveSelection(QtWidgets.QDialog):
         layout.addWidget(QtWidgets.QLabel(block_label(block)))
         self.table = QtWidgets.QTableWidget(0, 6)
         self.table.setHorizontalHeaderLabels(["X 原始列", "Y 原始列", "科学样品", "图例名称（可选）", "原始点标记", "每隔 N 个原始点"])
-        self.table.horizontalHeader().setSectionResizeMode(QtWidgets.QHeaderView.ResizeMode.Stretch)
+        header = self.table.horizontalHeader()
+        assert header is not None
+        header.setSectionResizeMode(QtWidgets.QHeaderView.ResizeMode.Stretch)
         layout.addWidget(self.table, 1)
         actions = QtWidgets.QHBoxLayout()
         self.add_pair = QtWidgets.QPushButton("再加一组 X/Y")
@@ -57,7 +84,9 @@ class AppendCurveSelection(QtWidgets.QDialog):
         layout.addWidget(self.feedback)
         self.buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Ok |
                                                    QtWidgets.QDialogButtonBox.StandardButton.Cancel)
-        self.buttons.button(QtWidgets.QDialogButtonBox.StandardButton.Ok).setText("核对原生图…")
+        accept = self.buttons.button(QtWidgets.QDialogButtonBox.StandardButton.Ok)
+        assert accept is not None
+        accept.setText("核对原生图…")
         self.buttons.accepted.connect(self._collect)
         self.buttons.rejected.connect(self.reject)
         layout.addWidget(self.buttons)
@@ -96,11 +125,16 @@ class AppendCurveSelection(QtWidgets.QDialog):
         pairs = []
         for row in range(self.table.rowCount()):
             x, y, sample, label, mark, stride = (self.table.cellWidget(row, col) for col in range(6))
-            x_value, y_value = x.currentData(), y.currentData()
-            if x_value is None or y_value is None or x_value == y_value or not sample.text().strip():
+            if not (isinstance(x, QtWidgets.QComboBox) and isinstance(y, QtWidgets.QComboBox)
+                    and isinstance(sample, QtWidgets.QLineEdit) and isinstance(label, QtWidgets.QLineEdit)
+                    and isinstance(mark, QtWidgets.QComboBox) and isinstance(stride, QtWidgets.QSpinBox)):
+                self.feedback.setText(f"第 {row + 1} 组的原始列或样品设置不完整。")
+                return
+            columns = selected_column_pair(x, y)
+            if columns is None or not sample.text().strip():
                 self.feedback.setText(f"第 {row + 1} 组需要两个不同的原始列和科学样品名称。")
                 return
-            pair = {"x_column": x_value, "y_column": y_value, "sample": sample.text().strip()}
+            pair = {"x_column": columns[0], "y_column": columns[1], "sample": sample.text().strip()}
             if label.text().strip():
                 pair["label"] = label.text().strip()
             if style := mark.currentData():
@@ -154,7 +188,7 @@ def review_appended_curves(parent: QtWidgets.QWidget, service: PlotService, arch
         source, block = picked
     else:
         assert selected is not None
-        source = {"archived_source": {key: selected[key] for key in ("source_id", "sha256")}}
+        source = {"archived_source": sealed_source_address(selected)}
     chooser = AppendCurveSelection(parent, block)
     try:
         if chooser.exec() != QtWidgets.QDialog.DialogCode.Accepted:
@@ -179,7 +213,8 @@ def _show_review(parent: QtWidgets.QWidget, service: PlotService, archive: Path,
     try:
         row, = plan["images"]
         plot = row["plot_id"]
-        previews = {plot: tuple(verified_source_preview(row[key]) for key in ("before_preview", "preview"))}
+        previews: dict[str, tuple[QtGui.QPixmap | None, QtGui.QPixmap]] = {
+            plot: (verified_source_preview(row["before_preview"]), verified_source_preview(row["preview"]))}
         dialog = NativePairReview(parent, "核对曲线追加前后", [row], {plot: plot}, previews,
                                   lambda _: _selection_detail(plan, row),
                                   after_caption="追加后", detail_name="原始来源、测量和标记",

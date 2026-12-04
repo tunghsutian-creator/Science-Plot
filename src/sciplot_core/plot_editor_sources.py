@@ -8,14 +8,15 @@ from typing import Any
 from PyQt6 import QtCore, QtWidgets
 
 from sciplot_core.dma_temperature_contract import DMA_TEMPERATURE_RULE_ID
-from sciplot_core.plot_editor_source_cells import block_label, original_window_ranges, rebuild_original_axes, show_original_window
+from sciplot_core.plot_editor_source_cells import (
+    OriginalTableSelection, sealed_source_address, show_sealed_sources,
+)
 from sciplot_core.plot_editor_source_review import (
     SavePending, _FTIR_CHOICES, _RULES, append_original_figure, capture_originals, review_shared_source, review_source_request,
 )
 from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.project_lifecycle.project_file_sources import inspect_project_file_sources
 
-_ROLE = QtCore.Qt.ItemDataRole.UserRole
 _ERRORS = (ValueError, OSError, RuntimeError, SubprocessError, KeyError)
 
 
@@ -24,12 +25,6 @@ def _text(text: str = "") -> QtWidgets.QLabel:
     label.setTextFormat(QtCore.Qt.TextFormat.PlainText)
     label.setWordWrap(True)
     return label
-
-
-def _table() -> QtWidgets.QTableWidget:
-    result = QtWidgets.QTableWidget()
-    result.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers)
-    return result
 
 
 def _button(text: str, click: Callable[[], None]) -> QtWidgets.QPushButton:
@@ -54,9 +49,6 @@ class SourceWorkbench(QtWidgets.QDialog):
         self.receipt: dict[str, Any] | None = None
         self.capture_receipt: dict[str, Any] | None = None
         self.catalog: dict[str, Any] = {}
-        self._selection: dict[str, Any] | None = None
-        self._windows: list[dict[str, Any]] = []
-        self._selection_rows: list[tuple[dict[str, Any], QtWidgets.QComboBox, QtWidgets.QComboBox]] = []
         layout = QtWidgets.QVBoxLayout(self)
         authority = QtWidgets.QFormLayout()
         self.sources = QtWidgets.QComboBox()
@@ -73,24 +65,15 @@ class SourceWorkbench(QtWidgets.QDialog):
         self.capture = _button("封存完整原件…", self._capture)
         self.usage = _button("查看这版本在哪些图中使用…", self._usage)
         self.reload = _button("读取最新版本", self._reload)
-        for item in (self.capture, self.usage, self.reload):
-            buttons.addWidget(item)
+        for button in (self.capture, self.usage, self.reload):
+            buttons.addWidget(button)
         layout.addLayout(buttons)
 
-        self.windows_input = QtWidgets.QLineEdit("0:1")
-        self.windows_input.setAccessibleName("原始行区间")
-        self.windows_input.setPlaceholderText("例如 0:8,32:40；从 0 开始，结束不包含")
-        self.columns_input = QtWidgets.QLineEdit()
-        self.columns_input.setAccessibleName("原始列区间")
-        self.columns_input.setPlaceholderText("如 2:6；留空为前 64 列")
-        self.windows_box = QtWidgets.QComboBox()
-        self.windows_box.setAccessibleName("选择已读取的数据窗口")
-        self.cells = _table()
-        self.cells.setAccessibleName("物理表格中的原始单元格")
+        self._table = OriginalTableSelection(self._enable_selection)
+        self.windows_input, self.columns_input = self._table.windows_input, self._table.columns_input
+        self.windows_box, self.cells = self._table.windows, self._table.cells
+        self.blocks, self.axes = self._table.blocks, self._table.axes
         self.read = _button("读取 1–3 个窗口", self._window_read)
-        self.blocks = QtWidgets.QListWidget()
-        self.blocks.setAccessibleName("选择原始科学数据块")
-        self.blocks.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.ExtendedSelection)
         self.rule = QtWidgets.QComboBox()
         self.rule.setAccessibleName("科学绘图规则")
         self.rule.addItem("明确选择科学规则", None)
@@ -100,12 +83,6 @@ class SourceWorkbench(QtWidgets.QDialog):
         self.spectrum.setAccessibleName("FTIR 纵轴角色")
         for caption, item in (("明确选择纵轴角色", None), ("吸光度", "absorbance"), ("透过率", "transmittance")):
             self.spectrum.addItem(caption, item)
-        self.axes = _table()
-        self.axes.setColumnCount(3)
-        self.axes.setHorizontalHeaderLabels(["确切区块", "X 原始列", "Y 原始列"])
-        for column in range(3):
-            self.axes.horizontalHeader().setSectionResizeMode(column, QtWidgets.QHeaderView.ResizeMode.Stretch)
-        self.axes.setAccessibleName("指定每个区块的坐标列")
         self.feedback = _text()
         self.feedback.setTextInteractionFlags(QtCore.Qt.TextInteractionFlag.TextSelectableByMouse)
         self.add = _button("核对所选数据并保存新图…", self._append)
@@ -123,10 +100,8 @@ class SourceWorkbench(QtWidgets.QDialog):
         layout.addLayout(footer)
         self.sources.currentIndexChanged.connect(self._source)
         self.sheets.currentIndexChanged.connect(self._clear_table)
-        self.windows_box.currentIndexChanged.connect(self._show_window)
-        self.blocks.itemSelectionChanged.connect(self._build_axes)
-        self.rule.currentIndexChanged.connect(lambda: self._window_read() if self._selection is not None
-            and ((self.rule.currentData() == DMA_TEMPERATURE_RULE_ID) != (self._selection.get("rule_id") == DMA_TEMPERATURE_RULE_ID))
+        self.rule.currentIndexChanged.connect(lambda: self._window_read() if self._table.source is not None
+            and ((self.rule.currentData() == DMA_TEMPERATURE_RULE_ID) != (self._table.source.get("rule_id") == DMA_TEMPERATURE_RULE_ID))
             else self._enable_selection())
         self.spectrum.currentIndexChanged.connect(self._enable_selection)
         self._reload()
@@ -193,23 +168,14 @@ class SourceWorkbench(QtWidgets.QDialog):
         except _ERRORS as error:
             self.feedback.setText(str(error))
             return
-        with QtCore.QSignalBlocker(self.sources):
-            self.sources.addItem("选择确切封存原件", None)
-            for source in self.catalog["sources"]:
-                self.sources.addItem(f"{source['file_name']} · {source['sha256'][:12]}", source)
-            self.sources.setCurrentIndex(max(0, self.sources.findData(previous)))
+        show_sealed_sources(self.sources, self.catalog["sources"], "选择确切封存原件", previous=previous)
         self.capture.setEnabled(True)
         self._source()
 
     def _source(self) -> None:
         source = self.sources.currentData()
-        with QtCore.QSignalBlocker(self.correction_source):
-            self.correction_source.clear()
-            self.correction_source.addItem("明确选择要换入的封存原件", None)
-            if source:
-                for other in self.catalog["sources"]:
-                    if source["sha256"] != other["sha256"]:
-                        self.correction_source.addItem(f"{other['file_name']} · {other['sha256'][:12]}", other)
+        replacements = [other for other in self.catalog["sources"] if source["sha256"] != other["sha256"]] if source else []
+        show_sealed_sources(self.correction_source, replacements, "明确选择要换入的封存原件")
         self._enable_correction()
         self.usage.setEnabled(source is not None)
         with QtCore.QSignalBlocker(self.sheets):
@@ -222,7 +188,7 @@ class SourceWorkbench(QtWidgets.QDialog):
             return
         self.identity.setText(f"{source['file_name']} · {source['source_id']}\nSHA-256：{source['sha256']}")
         try:
-            observed = self._observed(self._address(source))
+            observed = self._observed(sealed_source_address(source))
         except _ERRORS as error:
             self.feedback.setText(str(error))
             return
@@ -230,63 +196,35 @@ class SourceWorkbench(QtWidgets.QDialog):
             self.sheets.addItem(table["sheet"] or "原始文本表（无页签）", table)
         self.feedback.setText("请选择原始页签，再读取选定的物理行。")
 
-    @staticmethod
-    def _address(source: dict[str, Any]) -> dict[str, str]:
-        return {key: source[key] for key in ("source_id", "sha256")}
-
     def _clear_table(self) -> None:
-        self._selection = None
-        self._windows = []
-        self.windows_box.clear()
-        self._show_window()
-        self.blocks.clear()
-        self._build_axes()
+        self._table.clear()
         self.read.setEnabled(self.sheets.currentData() is not None)
 
     def _window_read(self) -> None:
         source, sheet = self.sources.currentData(), self.sheets.currentData()
         self._clear_table()
         try:
-            address = {key: self.catalog[key] for key in ("project_id", "generation")}
-            observed = self._observed({**self._address(source), "sheet": sheet["sheet"],
-                **{f"expected_{key}": value for key, value in address.items()},
-                "windows": original_window_ranges(self.windows_input.text(), self.columns_input.text()),
-                **({"rule_id": DMA_TEMPERATURE_RULE_ID} if self.rule.currentData() == DMA_TEMPERATURE_RULE_ID else {})})
+            rule = self.rule.currentData()
+            observed = self._observed(self._table.window_request(self.catalog, source, sheet,
+                                      rule_id=rule if rule == DMA_TEMPERATURE_RULE_ID else None))
         except _ERRORS as error:
             self.feedback.setText(str(error))
             return
-        self._selection = observed
-        self._windows = observed["windows"]
-        for idx, window in enumerate(self._windows):
-            self.windows_box.addItem(f"原始行 [{window['row_start']}, {window['row_end']})", idx)
-        for block in observed["blocks"]:
-            item = QtWidgets.QListWidgetItem(block_label(block))
-            item.setData(_ROLE, block)
-            self.blocks.addItem(item)
-        notice = observed.get("block_issue")
-        status = f"已读 {len(self._windows)} 个原始窗口，发现 {self.blocks.count()} 个候选科学区块。"
-        self.feedback.setText(status + (f" {notice['message']}" if notice else " 请自行选择需要的区块。"))
+        self.feedback.setText(self._table.show_observed(observed))
 
-    def _show_window(self) -> None:
-        index = self.windows_box.currentData()
-        show_original_window(self.cells, None if index is None else self._windows[index])
-
-    def _build_axes(self) -> None:
-        self._selection_rows = rebuild_original_axes(self.axes, self.blocks, self._selection_rows, self._enable_selection)
-        self._enable_selection()
+    def _figure_blocks(self) -> list[dict[str, Any]]:
+        rule = self.rule.currentData()
+        if not rule or (rule in _FTIR_CHOICES and not self.spectrum.currentData()):
+            return []
+        return self._table.figure_blocks()
 
     def _enable_selection(self) -> None:
-        rule = self.rule.currentData()
-        self.add_curves.setEnabled(self._current_figure is not None and len(self._selection_rows) <= 1)
-        self.correct_curve.setEnabled(bool(self._replace_layers and len(self._selection_rows) == 1
-            and (row := self._selection_rows[0])[1].currentData() is not None
-            and row[2].currentData() is not None and row[1].currentData() != row[2].currentData()))
-        self.add_curves.setText("核对所选原件曲线并追加…" if self._selection_rows else "从本地原件追加曲线…")
-        self.spectrum.setEnabled(rule in _FTIR_CHOICES)
-        self.add.setEnabled(bool(self._selection_rows and rule
-            and (rule not in _FTIR_CHOICES or self.spectrum.currentData())
-            and all(x.currentData() is not None and y.currentData() is not None and x.currentData() != y.currentData()
-                    for _block, x, y in self._selection_rows)))
+        count = self._table.block_count
+        self.add_curves.setEnabled(self._current_figure is not None and count <= 1)
+        self.correct_curve.setEnabled(bool(self._replace_layers and self._table.replacement_fields() is not None))
+        self.add_curves.setText("核对所选原件曲线并追加…" if count else "从本地原件追加曲线…")
+        self.spectrum.setEnabled(self.rule.currentData() in _FTIR_CHOICES)
+        self.add.setEnabled(bool(self._figure_blocks()))
 
     def _capture(self) -> None:
         paths, _ = QtWidgets.QFileDialog.getOpenFileNames(self, "选择要完整封存的原件", str(self._path.parent),
@@ -310,7 +248,7 @@ class SourceWorkbench(QtWidgets.QDialog):
     def _usage(self) -> None:
         source = self.sources.currentData()
         try:
-            observed = self._observed({**self._address(source), "usage": True})
+            observed = self._observed({**sealed_source_address(source), "usage": True})
         except _ERRORS as error:
             self.feedback.setText(str(error))
             return
@@ -333,7 +271,7 @@ class SourceWorkbench(QtWidgets.QDialog):
         self.review_host.setEnabled(eligible)
 
     def _review_sealed(self) -> None:
-        self._correct({"archived_source": self._address(self.correction_source.currentData())})
+        self._correct({"archived_source": sealed_source_address(self.correction_source.currentData())})
 
     def _review_host(self) -> None:
         path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "选择用于修正的新原件", str(self._path.parent),
@@ -376,19 +314,18 @@ class SourceWorkbench(QtWidgets.QDialog):
             return
         try:
             self.receipt, message = review_shared_source(self, self._service, self._path, self.catalog,
-                                                          self._address(source), replacement, self._pending)
+                                                          sealed_source_address(source), replacement, self._pending)
         except _ERRORS as error:
             self.feedback.setText(f"未保存更正：{error}")
             return
         self._finish_review(message)
 
     def _append(self) -> None:
-        assert self._selection is not None
-        blocks = [{"table_id": block["candidate_id"], "block_id": block["block_id"],
-                   "x_column_index": x.currentData(), "y_column_index": y.currentData()}
-                  for block, x, y in self._selection_rows]
+        blocks = self._figure_blocks()
+        if not blocks or self._table.source is None:
+            return
         try:
-            self.receipt, message = append_original_figure(self, self._path, self.catalog, self._selection,
+            self.receipt, message = append_original_figure(self, self._path, self.catalog, self._table.source,
                                         self.rule.currentData(), self.spectrum.currentData(), blocks, self._pending)
         except _ERRORS as error:
             self.feedback.setText(f"未保存图：{error}")
@@ -396,27 +333,17 @@ class SourceWorkbench(QtWidgets.QDialog):
         self._finish_review(message)
 
     def _correct_curve(self) -> None:
-        current, selected = self._current_figure, self._selection
-        if current is None or selected is None or len(self._selection_rows) != 1:
+        from sciplot_core.plot_editor_append_curves import choose_curve_replacement
+
+        current, fields = self._current_figure, self._table.replacement_fields()
+        if current is None or fields is None:
             return
         if self.catalog["generation"] != current["expected_generation"]:
             self.feedback.setText("当前图已更新。请返回图编辑器读取最新版本，再选择原件。")
             return
-        block, x, y = self._selection_rows[0]
-        columns = x.currentData(), y.currentData()
-        if None in columns or columns[0] == columns[1]:
+        request = choose_curve_replacement(self, self._replace_layers, current, fields)
+        if request is None:
             return
-        options = {f"{label} · {identifier}": identifier for identifier, label in self._replace_layers}
-        picked, accepted = QtWidgets.QInputDialog.getItem(
-            self, "更正已有曲线", "选择这次要更正原件的曲线", list(options), editable=False)
-        if not accepted:
-            return
-        request = {"mode": "plan", "review_native": True, "plot_id": current["plot_id"],
-                   "base_revision": current["base_revision"], "expected_generation": current["expected_generation"],
-                   "archived_source": self._address(selected), "replace_layer": options[picked],
-                   "x_column": columns[0], "y_column": columns[1]}
-        if (sheet := block["table_selection"]["sheet"]) is not None:
-            request["sheet"] = sheet
         try:
             self.receipt, message = review_source_request(self, self._service, self._path, request, self._pending,
                                                           title="核对原始选列与曲线更正")
@@ -427,11 +354,12 @@ class SourceWorkbench(QtWidgets.QDialog):
 
     def _append_curves(self) -> None:
         from sciplot_core.plot_editor_append_curves import review_appended_curves
-        assert self._current_figure is not None
-        block = self._selection_rows[0][0] if self._selection_rows else None
+        if self._current_figure is None or self._table.block_count > 1:
+            return
+        block = self._table.single_block
         try:
             self.receipt, message = review_appended_curves(self, self._service, self._path, self._current_figure,
-                self.catalog, self._selection if block else None, block, self._pending)
+                self.catalog, self._table.source if block else None, block, self._pending)
         except _ERRORS as error:
             self.feedback.setText(f"未追加曲线：{error}")
             return
@@ -456,16 +384,9 @@ def source_workbench_button(parent: QtWidgets.QWidget, path: Path, status: QtWid
         if project is None:
             status.setText("请先处理当前草稿或待确认的保存，再打开原始数据。")
             return
-        from sciplot_core.plot_editor_append_curves import append_curve_address
-        summary = current()
-        address = append_curve_address(summary)
-        layers = []
-        if address is not None:
-            from sciplot_core.plot_ir.figure_document import figure_spec
+        from sciplot_core.plot_editor_append_curves import curve_workbench_targets
 
-            spec = figure_spec(summary["native_export_view"].document)
-            layers = [(layer["id"], layer["label"]) for view in spec["views"] for layer in view["layers"]
-                      if layer["role"] == "measurement"]
+        address, layers = curve_workbench_targets(current())
         dialog = SourceWorkbench(parent, path, project, pending, service, address, layers)
         try:
             dialog.exec()

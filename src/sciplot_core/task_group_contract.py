@@ -163,7 +163,7 @@ def validate_reviewed_pages(pages: list[dict[str, Any]], ids: list[str]) -> None
         raise TaskControlError("group_archive_page_identity", "Use distinct explicit non-default names for all new archive pages.")
     for page in pages:
         labels = set()
-        occupied = set()
+        occupied: set[tuple[int, int]] = set()
         for panel in page["panels"]:
             key,row,column = (panel[field] for field in ("item_id","row","column"))
             if key not in ids or key in labels:

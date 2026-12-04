@@ -12,7 +12,7 @@ from sciplot_core.project_lifecycle.contracts import NormalizedCommand, Revision
 from sciplot_core.project_lifecycle.managed_figure_observation import observe_saved_plot_head
 from sciplot_core.studio_core.sample_style_presets import load_sample_style_preset
 from sciplot_core.task_errors import TaskControlError
-from sciplot_core.task_semantic_owner import describe_managed
+from sciplot_core.task_semantic_owner import describe_managed, managed_export_status
 from sciplot_core.task_series_edits import compile_series_style, series_candidates
 
 
@@ -162,19 +162,15 @@ def project_preset_overview(root: Path, result: dict[str, Any], step: dict[str, 
                                                       "message": "The exact Managed candidate is not current."})
     elif result["status"] == "complete":
         result["figures"].append({**figure, "scope": "saved"})
-        exported = current.get("export_current") or {}
-        same_saved = (current["status"] == "current" and current.get("pending") is None
-                      and all(current.get(key) == receipt.get(key)
-                              for key in ("plot_id", "revision", "scientific_hash", "presentation_hash")))
-        ready = (same_saved and exported.get("current") is True and exported.get("byte_inventory_verified") is True
-                 and receipt.get("ready_to_use") is True)
+        export_status = managed_export_status(current, receipt)
+        ready = export_status == "current" and receipt.get("ready_to_use") is True
         result.update(ready_to_use=ready, readiness_evaluated=True)
         if ready:
             result["export_images"] = [entry["path"] for entry in receipt["exports"] if entry.get("format") == "tiff_300"]
         else:
             result.update(status="blocked", blocker={"reason_code": "group_preset_publication_changed",
                                                       "message": "The reviewed revision is no longer a current delivery."})
-            if same_saved:
+            if export_status != "revision_changed":
                 task["next_step"] = {"action": "retry_saved_export", "response_template": {"retry": True}}
     elif result["status"] == "blocked" and not result.get("blocker"):
         error = receipt.get("error") or {}

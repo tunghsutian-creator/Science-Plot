@@ -2,10 +2,13 @@
 
 from collections.abc import Callable
 import json
+from pathlib import Path
 from typing import Any, Literal
 
 from PyQt6 import QtCore, QtGui, QtWidgets
 
+from sciplot_core.archive_plot_view import ArchiveNativeView
+from sciplot_core.project_lifecycle.contracts import RevisionToken
 from sciplot_core.plot_editor_grouped_replicates import _group_text
 
 Record = dict[str, Any]
@@ -224,3 +227,47 @@ def install_hit_inspector(viewer, locate: Locate, observe: Observe, *, parent: Q
                           policy: Policy = "current") -> HitInspector:
     return HitInspector(viewer, locate, observe, parent=parent, annotate=annotate,
                         can_annotate=can_annotate, policy=policy)
+
+
+def install_archive_inspector(viewer: QtWidgets.QGraphicsView, view: ArchiveNativeView, token: RevisionToken, *,
+                              plot: Path, parent: QtWidgets.QWidget, has_draft: Callable[[], bool],
+                              annotate: Annotation) -> HitInspector:
+    from sciplot_core.panel_assembly.archive_selection import PageFigureReader, PanelWitness
+    from sciplot_core.plot_editor_native_hit import native_hits
+    from sciplot_core.project_lifecycle.project_file_mark_evidence import read_mark_evidence
+
+    session = view.session
+    reader = PageFigureReader(session)
+    witness: PanelWitness | None = None
+
+    def check() -> None:
+        view.require_current_observation(plot, session.project_id, token)
+
+    def locate(viewer: QtWidgets.QGraphicsView, position: QtCore.QPointF) -> list[Record]:
+        nonlocal witness
+        check()
+        if witness is None:
+            with session.archive_read_scope():
+                head = reader.selected_figure(token, "current")
+                witness = reader.retained_witness(head.owner, head.envelope, token)
+        assert witness.ir is not None  # This reader authenticates the native input.
+        return native_hits(viewer, witness.ir, position)
+
+    def observe(reference: dict[str, Any]) -> dict[str, Any]:
+        check()
+        assert witness is not None
+        with session.archive_read_scope():
+            result = read_mark_evidence(session, witness, reference)
+        check()
+        return result
+
+    def can_annotate(reference: dict[str, Any], receipt: dict[str, Any]) -> bool:
+        from sciplot_core.plot_ir.figure_document import figure_spec
+        from sciplot_core.project_lifecycle.project_file_observed_peaks import observed_peak_targets
+
+        return (not has_draft() and reference["family"] == "curve"
+                and reference["layer_id"] in observed_peak_targets(view.document, figure_spec(view.document)))
+
+    return install_hit_inspector(
+        viewer, locate, observe, parent=parent, annotate=annotate,
+        can_annotate=can_annotate)

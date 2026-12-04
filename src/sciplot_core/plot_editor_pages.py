@@ -11,7 +11,7 @@ from PyQt6 import QtCore, QtWidgets
 from sciplot_core.panel_assembly.archive import read_archive_page_workspace
 from sciplot_core.panel_assembly.errors import AssemblyError
 from sciplot_core.plot_editor_dialogs import confirm
-from sciplot_core.plot_editor_saved_pages import EXPORT_FORMATS, SavedPageActions
+from sciplot_core.plot_editor_saved_pages import SavedPageActions
 from sciplot_core.project_lifecycle.project_file_catalog import (
     figure_choices, project_file_read_session, saved_project_file_entries,
 )
@@ -90,22 +90,22 @@ class PaperPages(QtWidgets.QDialog):
         self.move_panel.clicked.connect(self._move)
         self.update_panel.clicked.connect(self._rebind)
         self.update_sources.clicked.connect(self._rebind_many)
-        self.review_page.clicked.connect(self._review_page)
+        self.review_page.clicked.connect(self.saved_actions.review_page)
         copy = QtWidgets.QHBoxLayout()
         copy.addWidget(self.saved_actions.saved)
         copy.addWidget(self.saved_actions.copy_project)
         copy.addWidget(self.saved_actions.issue)
         self.review_portfolio = QtWidgets.QPushButton("核对并交付多个版本…")
-        self.review_portfolio.clicked.connect(self._review_portfolio)
+        self.review_portfolio.clicked.connect(self.saved_actions.review_portfolio)
         self.reuse_issue = QtWidgets.QPushButton("沿用已交付稿件…")
-        self.reuse_issue.clicked.connect(self._review_prior_issues)
+        self.reuse_issue.clicked.connect(self.saved_actions.review_prior_issues)
         copy.addWidget(self.review_portfolio)
         copy.addWidget(self.reuse_issue)
         self.transfer_in = QtWidgets.QPushButton("核对布点、导入、更正、返还或恢复…")
-        self.transfer_in.clicked.connect(self._transfer_in)
+        self.transfer_in.clicked.connect(self.saved_actions.transfer_in)
         copy.addWidget(self.transfer_in)
         self.physical_window = QtWidgets.QPushButton("对齐物理观察范围…")
-        self.physical_window.clicked.connect(self._physical_window)
+        self.physical_window.clicked.connect(self.saved_actions.physical_window)
         copy.addWidget(self.physical_window)
         copy.addWidget(self.inspect_panel)
         layout.addLayout(copy)
@@ -388,85 +388,3 @@ class PaperPages(QtWidgets.QDialog):
         if self._entry_form(f"核对来源修订 · {page['name']}", [("选择本次更新的面板", choices)]):
             self._apply_bindings(page, [issue for idx, issue in enumerate(issues)
                                         if choices.item(idx).checkState() == QtCore.Qt.CheckState.Checked])
-
-    def _physical_window(self) -> None:
-        from sciplot_core.plot_editor_physical_window import review_physical_window
-
-        if not self.can_review():
-            self.status.setText("请先处理当前图的草稿或待确认的保存。")
-            return
-        try:
-            message = review_physical_window(self, self.path, self.project_id)
-            self.reload()
-            self.status.setText(message)
-        except (OSError, ValueError, RuntimeError, SubprocessError) as exc:
-            self.status.setText(f"未保存：{exc}")
-
-    def _transfer_in(self) -> None:
-        from sciplot_core.plot_editor_transfer import review_transfer
-        from sciplot_core.project_lifecycle.errors import EngineError
-
-        if not self.can_review() or self._page_generation is None:
-            self.status.setText("请先处理草稿或待确认的保存，再审核此项目的更改。")
-            return
-        name, _ = QtWidgets.QFileDialog.getOpenFileName(self, "打开精确导入、更正或历史恢复清单", str(self.path.parent),
-                                                       "项目更改清单 (*.json)")
-        if name:
-            try:
-                message = review_transfer(self, self.path, self.project_id, self._page_generation, Path(name))
-                self.reload()
-                self.status.setText(message)
-            except EngineError as exc:
-                details = "、".join(f"{label}：{exc.repair[key]}" for key, label in (
-                    ("recipient_plot_id", "本地原图"), ("base_transfer_key", "初始转移记录"),
-                    ("plot_id", "原图"), ("page_id", "版面"), ("panel_id", "面板"),
-                ) if key in exc.repair)
-                self.status.setText(f"未保存：{exc}" + (f"\n{details}" if details else ""))
-            except (OSError, ValueError, RuntimeError, SubprocessError) as exc:
-                self.status.setText(f"未保存：{exc}")
-
-    def _review_prior_issues(self) -> None:
-        from sciplot_core.plot_editor_paper_prior import fresh_item_label, review_from_prior
-        from sciplot_core.task_paper_contract import PAPER_PAGE_TRIO
-
-        if not self.can_review():
-            self.status.setText("请先处理当前图的草稿或待确认的保存。")
-            return
-        fresh = []
-        if self.page is not None and not self.page["source_issues"]:
-            name, pid = self.page["name"], self.page["page_token"]["page_id"]
-            choice = {"label": fresh_item_label(pid), "display_name": name, "expected_page": self.page["page_token"],
-                      "kind": "page", "policy": "current", "formats": list(PAPER_PAGE_TRIO)}
-            fresh.append(choice)
-            if panel := self._selected()[0]:
-                fresh.append({**choice, "label": fresh_item_label(pid, panel), "kind": "panel", "panel_id": panel})
-        try:
-            self.status.setText(review_from_prior(self, self.path, self.project_id, fresh))
-        except (OSError, ValueError, RuntimeError, SubprocessError) as exc:
-            self.status.setText(f"未交付：{exc}")
-
-    def _review_portfolio(self) -> None:
-        from sciplot_core.plot_editor_paper_portfolio import review_portfolio
-
-        if not self.can_review():
-            self.status.setText("请先处理当前图的草稿或待确认的保存。")
-            return
-        name, _ = QtWidgets.QFileDialog.getOpenFileName(self, "打开精确版本交付清单", str(self.path.parent),
-                                                       "稿件交付清单 (*.json)")
-        if name:
-            try:
-                self.status.setText(review_portfolio(self, self.path, self.project_id, Path(name)))
-            except (OSError, ValueError, RuntimeError, SubprocessError) as exc:
-                self.status.setText(f"未交付：{exc}")
-
-    def _review_page(self) -> None:
-        from sciplot_core.plot_editor_page_draft import edit_page_draft
-
-        if self._page_generation is not None and self.can_review():
-            result = edit_page_draft(self, self.page, self._selected()[0], project=self.project_id,
-                generation=self._page_generation, path=str(self.path), new_name=f"版面 {self.pages.count() + 1}",
-                formats=EXPORT_FORMATS, figures=self._figure_box, bind=self._binding)
-            if result:
-                self.reload(selected=result["page_id"])
-                state = "；已交付审核版" if result.get("delivery") else "；未交付" if result.get("delivery_error") else ""
-                self.status.setText(f"已确认保存修订 {result['revision']}{state}。{self.status.text()}")

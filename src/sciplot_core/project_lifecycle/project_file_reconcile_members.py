@@ -1,8 +1,10 @@
 """Prepare a corrected donor science revision under its existing local plot identity."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from sciplot_core.panel_assembly.archive_selection import PanelWitness
 from sciplot_core.plot_document import seal_document
 from sciplot_core.plot_engine.content_store import resolve_document_content
 from sciplot_core.plot_engine.observed_peak_bindings import peak_anchors_for_sources
@@ -18,8 +20,9 @@ from .contracts import RevisionToken
 from .errors import EngineError
 from .managed_creation import bind_managed_member
 from .project_file_existing_revision import continued_presentation, prepare_existing_revision
-from .project_file_fork_members import _copy_sources, member_sources
+from .project_file_fork_members import CapturedForkMember, _copy_sources, member_sources
 from .project_file_save_as import _originals_for_members
+from .project_file_transfer_selection import SelectedDonor
 
 
 @dataclass(frozen=True)
@@ -75,19 +78,19 @@ def _compose(local: dict[str, Any], donor: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
-def prepare_advanced_member(store: FileProjectStore, snapshot: dict[str, Any], decision: Any, *,
-                            capabilities: dict[str, Any] | None, edits=()) -> tuple[AdvancedMember, list[dict[str, Any]]]:
+def prepare_advanced_member(store: FileProjectStore, snapshot: dict[str, Any], donor: SelectedDonor,
+                            member: tuple[dict[str, Any], CapturedForkMember], witness: PanelWitness | None, *,
+                            capabilities: dict[str, Any] | None, edits: Sequence[dict[str, Any]] = ()) -> tuple[AdvancedMember, list[dict[str, Any]]]:
     """Prepare one existing revision without writing the archive or rendering a duplicate."""
-    witness, captured = decision.recipient_witness, decision.proposed
-    assert witness is not None and captured is not None
+    entry, captured = member
+    assert witness is not None
     original = witness.owner.attachment
     before = witness.envelope["document"]
     candidate = _compose(before, captured.document)
-    donor = decision.donor
-    selection, disclosure = _originals_for_members(donor.snapshot, [(decision.donor_entry, captured)], exact_revisions=True)
+    selection, disclosure = _originals_for_members(donor.snapshot, [member], exact_revisions=True)
     sources, by_alias = _copy_sources(donor.session, donor.snapshot, snapshot["project_id"], selected=selection,
                                       donor_id=donor.session.project_id, recipient_sources=snapshot["sources"])
-    admitted, new_bindings = member_sources(captured, by_alias, entry=decision.donor_entry)
+    admitted, new_bindings = member_sources(captured, by_alias, entry=entry)
     bindings = list(original.entry.get("original_source_bindings", ()))
     for binding in new_bindings:
         if binding not in bindings:
@@ -121,7 +124,8 @@ def prepare_advanced_member(store: FileProjectStore, snapshot: dict[str, Any], d
                  "receiver_aliases": list(source.aliases)} for source in sources]
     return AdvancedMember(attachment, after, batch.writes, batch.reads, batch.directories, sources, receipts), disclosure
 
-def apply_return_appearance(owner, document, edits):
+def apply_return_appearance(owner: AttachedProjectRepository, document: dict[str, Any],
+                            edits: Sequence[dict[str, Any]]) -> dict[str, Any]:
     """Lower selected appearance edits using the same typed admission as draft recovery."""
     from sciplot_core.plot_engine.current_unit_admission import prepare_current_update
     from .project_file_draft_recovery import _request, compile_recovery_intent
@@ -134,7 +138,8 @@ def apply_return_appearance(owner, document, edits):
     return candidate
 
 
-def prepare_return_appearance(snapshot, witness, edits, *, capabilities):
+def prepare_return_appearance(snapshot: dict[str, Any], witness: PanelWitness, edits: Sequence[dict[str, Any]],
+                              *, capabilities: dict[str, Any] | None) -> AdvancedMember:
     owner = witness.owner
     attachment = owner.attachment
     before = witness.envelope["document"]

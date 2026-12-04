@@ -6,7 +6,7 @@ import pytest
 
 from sciplot_core.task_control import start_task, resume_task, inspect_task
 from sciplot_core import task_semantic_creation as semantic, task_semantic_delivery as delivery
-from sciplot_core.task_storage import load_task, task_summary
+from sciplot_core.task_storage import load_task, save_task, task_summary
 
 
 def _timed_semantic_backend(tmp_path, monkeypatch, *, decisions, fail_delivery=False, current_id="plot:timed"):
@@ -161,6 +161,18 @@ def test_semantic_delivery_retry_timing_excludes_wait_and_inspect_is_read_only(t
         ["describe", "closed"],
         ["describe", "closed"],
     ]
+
+    # A sealed receipt with a JSON boolean cannot certify integer revision zero.
+    malformed = load_task(task)
+    assert type(malformed["result"]["revision"]) is int and malformed["result"]["revision"] == 0
+    malformed["result"]["revision"] = False
+    save_task(task, malformed)
+    before = (task / "task.json").read_bytes()
+    inspected = inspect_task(task)
+    assert inspected["ready_to_use"] is False
+    assert inspected["next_step"]["action"] == "resolve_current_evidence"
+    assert (task / "task.json").read_bytes() == before
+    assert calls == {"create": 1, "delivery": 2, "describe": 4}
 
 
 def test_delivery_failure_resumes_same_frozen_request_without_create_or_retransform(tmp_path, monkeypatch):

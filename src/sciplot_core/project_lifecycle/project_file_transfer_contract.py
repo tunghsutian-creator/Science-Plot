@@ -25,9 +25,10 @@ def _fields(value: object, keys: str) -> dict[str, object]:
     return value
 
 
-def _matches(value: object, pattern: str) -> None:
+def _matches(value: object, pattern: str) -> str:
     if not isinstance(value, str) or not re.fullmatch(pattern, value):
         raise ValueError("Invalid transfer identity.")
+    return value
 
 
 def archive_path(value: object) -> Path:
@@ -46,7 +47,7 @@ def _page_token(value: object, identity: str) -> None:
     _matches(token["member_sha256"], r"[a-f0-9]{64}")
 
 
-def _reconciliation(request):
+def _reconciliation(request: dict[str, object], project_id: str) -> None:
     decisions, pages = request["decisions"], request["page_rebinds"]
     if not isinstance(decisions, list) or not decisions or len(decisions) > 128:
         raise ValueError("Select each explicit incoming decision.")
@@ -65,7 +66,7 @@ def _reconciliation(request):
             RevisionToken.from_payload(value["recipient_revision"])
         if action not in ("advance","keep","import") or action == "advance" and value["preserve_local_presentation"] is not True:
             raise ValueError("Choose keep, independent import, or advance with exact local presentation kept.")
-    _page_rebinds(request["expected_project_id"], pages)
+    _page_rebinds(project_id, pages)
 
 
 def _page_rebinds(identity: str, pages: object) -> None:
@@ -82,7 +83,7 @@ def _page_rebinds(identity: str, pages: object) -> None:
             _matches(panel["panel_id"],r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
             _matches(panel["recipient_plot_id"],r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
 
-def _return_selection(request):
+def _return_selection(request: dict[str, object], project_id: str) -> None:
     returns = request["returns"]
     if not isinstance(returns, list) or not 1 <= len(returns) <= 128:
         raise ValueError("Choose the exact branches and fields to return.")
@@ -105,10 +106,10 @@ def _return_selection(request):
             _fields(edit, "property target_id value")
             _matches(edit["property"], r"[a-z][a-z0-9_.]{0,63}")
             _matches(edit["target_id"], r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
-            key = edit["property"], edit["target_id"]
-            if key in edit_keys:
+            edit_key = edit["property"], edit["target_id"]
+            if edit_key in edit_keys:
                 raise ValueError("Choose each typed target at most once.")
-            edit_keys.add(key)
+            edit_keys.add(edit_key)
     resolutions = request["resolutions"]
     if not isinstance(resolutions, list) or len(resolutions) > 128:
         raise ValueError("Resolve each displayed conflict explicitly.")
@@ -119,10 +120,10 @@ def _return_selection(request):
         if row["choice"] not in ("keep_parent", "take_return", "set_aside") or row["conflict_id"] in keys:
             raise ValueError("Choose exactly one valid resolution for each conflict.")
         keys.add(row["conflict_id"])
-    _page_rebinds(request["expected_project_id"], request["page_rebinds"])
+    _page_rebinds(project_id, request["page_rebinds"])
 
 
-def _recovery(request):
+def _recovery(request: dict[str, object], project_id: str) -> None:
     common = "version recipient expected_project_id expected_generation transfer_key figures pages"
     keys = set(common.split()) | (request.keys() & {"trusted_issue","superseded_issue"})
     _fields(request," ".join(keys))
@@ -144,9 +145,9 @@ def _recovery(request):
             raise ValueError("Choose a strictly earlier exact figure from the same lineage and an explicit appearance policy.")
     for item in pages:
         _fields(item,"current rebinds restore" if "restore" in item else "current rebinds")
-        _page_token(item["current"],request["expected_project_id"])
+        _page_token(item["current"],project_id)
         if "restore" in item:
-            _page_token(item["restore"],request["expected_project_id"])
+            _page_token(item["restore"],project_id)
             if (item["restore"]["page_id"]!=item["current"]["page_id"]
                     or item["restore"]["revision"]>=item["current"]["revision"]):
                 raise ValueError("Restore an earlier exact layout of the same named page.")
@@ -159,15 +160,14 @@ def _recovery(request):
             _matches(target["plot_id"],r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
     for name in ("trusted_issue","superseded_issue"):
         if name in request:
-            value=request[name]
-            _fields(value,"paper_dir review_id")
+            value = _fields(request[name],"paper_dir review_id")
             if not isinstance(value["paper_dir"],str) or not Path(value["paper_dir"]).is_absolute():
                 raise ValueError("Select an explicit completed paper review folder.")
             _matches(value["review_id"],r"[a-f0-9]{64}")
 
 
 
-def _local_figure_review(request):
+def _local_figure_review(request: dict[str, object], project_id: str) -> None:
     is_window = request["version"] == 6
     common = "version recipient expected_project_id expected_generation transfer_key figures page_rebinds"
     _fields(request, common + (" window" if is_window else ""))
@@ -200,11 +200,11 @@ def _local_figure_review(request):
             targets.add(edit["target_id"])
     if is_window:
         _window(request["window"])
-    _page_rebinds(request["expected_project_id"], request["page_rebinds"])
+    _page_rebinds(project_id, request["page_rebinds"])
 
 
-def _window(window):
-    _fields(window, "quantity dimension unit domain ticks out_of_range")
+def _window(value: object) -> None:
+    window = _fields(value, "quantity dimension unit domain ticks out_of_range")
     _matches(window["quantity"], r"[a-z][a-z0-9_]{0,63}")
     if (window["dimension"] not in ("x", "y") or window["out_of_range"] not in ("refuse", "crop")
             or not isinstance(window["unit"], str) or not 1 <= len(window["unit"].strip()) <= 64):
@@ -232,11 +232,11 @@ def parse_request(request: object) -> dict[str, object]:
             if request["include_whole_originals"] is not True:
                 raise ValueError("An editable transfer needs explicit permission to copy whole selected originals and cropped assets.")
         archive_path(request["recipient"])
-        _matches(request["expected_project_id"], r"[a-f0-9]{32}")
+        project_id = _matches(request["expected_project_id"], r"[a-f0-9]{32}")
         _matches(request["expected_generation"], r"[A-Za-z0-9_.:-]{1,128}")
         _matches(request["transfer_key"], r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
         if not uses_donors:
-            (_recovery if version == 3 else _local_figure_review)(request)
+            (_recovery if version == 3 else _local_figure_review)(request, project_id)
             return request
         donors = request["donors"]
         if not isinstance(donors, list) or not (2 if version == 1 else 1) <= len(donors) <= 8:
@@ -280,9 +280,9 @@ def parse_request(request: object) -> dict[str, object]:
                     raise ValueError("Imported views need distinct labels.")
                 labels.add(label.casefold())
         if version == 2:
-            _reconciliation(request)
+            _reconciliation(request, project_id)
         elif version == 4:
-            _return_selection(request)
+            _return_selection(request, project_id)
         return request
     except (AttributeError, KeyError, OverflowError, TypeError, ValueError) as exc:
         raise EngineError("project_file_transfer_invalid", str(exc)) from exc

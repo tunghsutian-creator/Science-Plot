@@ -83,7 +83,7 @@ def _prepare(session: ProjectFileSession, snapshot: dict[str, Any], request: dic
             if retained is not None:
                 catalog_name = selected_figures[captured.revision]
                 attachment.entry["catalog_name"] = catalog_name
-                retained = {**retained, "catalog_name": catalog_name}
+                retained["catalog_name"] = catalog_name
                 derived.add(retained["derived_coordinates"]["receiver_source_id"])
             rank += 1
             register_entry(index, attachment)

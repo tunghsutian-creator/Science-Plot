@@ -23,8 +23,9 @@ from .context import digest, repository_scope
 from .contracts import RevisionToken
 from .errors import EngineError
 from .managed_creation import bind_managed_member, new_managed_member
-from .project_file import ProjectFileSaveUnconfirmed, ProjectFileSession, _path, create_project_file
+from .project_file import ProjectFileSaveUnconfirmed, ProjectFileSession, create_project_file
 from .project_file_catalog import project_file_read_session
+from .project_file_metadata import _path
 
 
 if TYPE_CHECKING:
@@ -37,6 +38,10 @@ ARCHIVE_GROUP_RULES = ("ordinary_xy", "dsc_curve", "ftir_spectrum")
 
 def _member_key(key: str, figure_id: str) -> str:
     return "group-member:" + digest([key, figure_id])
+
+
+def _plot_id(snapshot: dict[str, object], owner_key: str) -> str:
+    return "plot:" + digest([snapshot["project_id"], owner_key])[:24]
 
 
 def _figure_result(figure_id: str, document: dict[str, Any]) -> dict[str, Any]:
@@ -105,7 +110,7 @@ def _prepare_group(
     requests: dict[str, dict[str, Any]], sources: tuple[PreparedSource, ...], *, capabilities: dict[str, Any] | None,
     catalog_names: dict[str, str] | None = None,
     review_member: Callable[[AttachedProjectRepository, dict[str, Any], "ManagedPreparation"], None] | None = None,
-    measured_members: dict[str, Callable[[str], dict[str, Any]]] | None = None,
+    measured_members: dict[str, dict[str, Any]] | None = None,
 ) -> PreparedMutation:
     measured_members = measured_members or {}
     if set(requests) & measured_members.keys() or set(requests) | measured_members.keys() != set(figure_ids):
@@ -118,8 +123,8 @@ def _prepare_group(
     with table_read_session(), prepared_source_views(store, sources) as pending:
         covered = {(source["path"], source["sha256"], source["source_id"]) for source in pending}
         for figure_id in figure_ids:
-            factory = measured_members.get(figure_id)
-            if factory is None:
+            measured = measured_members.get(figure_id)
+            if measured is None:
                 request = validate_create(requests[figure_id])
                 if request.get("storage") != "project_store_v2":
                     raise EngineError("project_file_group_member_invalid", "Each member must be a new portable Managed v2 figure.")
@@ -127,7 +132,7 @@ def _prepare_group(
             identity = attachment_id(snapshot["project_id"], owner_key)
             origin = store.root / ".sciplot_semantic" / identity
             output = store.root / STORE / "semantic-derived" / identity / "output"
-            plot_id = "plot:" + digest([snapshot["project_id"], owner_key])[:24]
+            plot_id = _plot_id(snapshot, owner_key)
             entry = entry_for(store, key=owner_key, figure_id=figure_id, plot_id=plot_id, origin=origin,
                               managed_output=str(output))
             if catalog_names is not None:
@@ -137,19 +142,19 @@ def _prepare_group(
                     entry["catalog_name"] = name
             attachment = Attachment(store, entry)
             owner = AttachedProjectRepository(attachment, new_sources=pending)
-            document = factory(plot_id) if factory is not None else new_managed_member(request, plot_id)
+            document = measured if measured is not None else new_managed_member(request, plot_id)
             declarations = document["scientific"]["data_sources"]
             if not declarations or any((row["path"], row["sha256"], row["source_id"]) not in covered for row in declarations):
                 raise EngineError("project_file_group_source_missing", "Capture every exact member source before binding the group.",
                                   figure_id=figure_id)
             with owner.backend_scope(), owner.prepare_new_member(snapshot) as members, repository_scope(
                     owner, capabilities=capabilities):
-                if factory is not None:
+                if measured is not None:
                     from sciplot_core.plot_engine.content_store import intern_document
 
                     document = intern_document(attachment.root, document)
                 document, prepared = bind_managed_member(attachment.root, document, output,
-                                                         already_resolved=factory is not None)
+                                                         already_resolved=measured is not None)
                 if review_member is not None:
                     review_member(owner, document, prepared)
                 owner.commit(attachment.root, document, prepared.binding, FILE_MANAGED_GROUP_ADAPTER)
@@ -164,19 +169,24 @@ def _prepare_group(
     return PreparedMutation.from_values(writes, {"figures": figures}, prepared_sources=sources)
 
 
-def prepare_comparison_members(store, snapshot, key, factories, labels, *, capabilities, review_member):
+def prepare_comparison_members(
+    store: FileProjectStore, snapshot: dict[str, object], key: str,
+    factories: dict[str, Callable[[str], dict[str, Any]]], labels: dict[str, str], *,
+    capabilities: dict[str, object] | None,
+    review_member: Callable[[AttachedProjectRepository, dict[str, object], "ManagedPreparation"], None] | None,
+) -> PreparedMutation:
     """Use one paired native producer for established protocol and checkpoint comparisons."""
     existing = {entry["figure_id"] for entry in read_index(store, snapshot)["attachments"].values()}
     if existing & factories.keys():
         raise EngineError("project_file_protocol_comparison_exists", "Choose unused measured comparison figure IDs.")
-    exact = {identifier: factory("plot:" + digest([snapshot["project_id"], _member_key(key, identifier)])[:24])
+    exact = {identifier: factory(_plot_id(snapshot, _member_key(key, identifier)))
              for identifier, factory in factories.items()}
     declarations = [source for document in exact.values() for source in document["scientific"]["data_sources"]]
     pins = frozenset((source["path"], source["sha256"]) for source in declarations)
     attached = prepared_sources(store, declarations, force=pins, snapshot=snapshot)
     return _prepare_group(store, snapshot, key, tuple(factories), {}, attached,
                           capabilities=capabilities, catalog_names=labels, review_member=review_member,
-                          measured_members={name: (lambda _identity, doc=doc: doc) for name, doc in exact.items()})
+                          measured_members=exact)
 
 
 def project_file_create_managed_group(

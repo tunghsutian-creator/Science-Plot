@@ -11,7 +11,10 @@ from sciplot_core.project_lifecycle.project_file_catalog import (
     observe_project_file_revision, saved_project_file_entries, saved_project_file_figure,
 )
 
-from .archive_assets import asset_member_name
+from sciplot_core.project_store.errors import ProjectStoreError
+
+from .archive_assets import asset_issues, asset_member_name
+from .archive_pages import _page_token, decode_page, page_member, page_source_issues
 from .document import archive_figure_binding, page_pin_fact
 from .errors import AssemblyError
 
@@ -234,3 +237,51 @@ def require_current_measurements(session: ProjectFileSession, owner: AttachedPro
                 error = EngineError(PENDING, MESSAGE, plot_id=document["plot_id"], operands=impact)
                 error.issues = impact
                 raise error
+
+
+def require_current(mismatches: list[dict[str, Any]]) -> None:
+    if mismatches:
+        from sciplot_core.project_lifecycle.project_file_comparison_dependencies import MESSAGE, PENDING
+
+        if any(issue["code"] == PENDING for issue in mismatches):
+            raise AssemblyError(PENDING, MESSAGE, issues=mismatches)
+        raise AssemblyError("assembly_archive_source_stale",
+                            "A panel no longer matches its saved source. Review its exact current binding or select the retained historical page explicitly.",
+                            issues=mismatches)
+
+
+def select_saved_layout(session: ProjectFileSession, page_id: str, *, generation: str, revision: int,
+                         member_sha256: str | None, source_policy: str, reader: PageFigureReader,
+                         panel_id: str | None = None) -> SelectedPage:
+    member = page_member(page_id)
+    try:
+        observation = session.store.observe_members((member,), generation=generation, projection=False)
+    except ProjectStoreError as exc:
+        raise AssemblyError("assembly_revision_conflict", "The saved page generation is not available.") from exc
+    files = observation.selected["files"]
+    if member not in files:
+        raise AssemblyError("assembly_archive_layout_not_found", "This generation has no such saved layout.")
+    raw = observation.members[member].data
+    if raw is None:
+        raise AssemblyError("assembly_revision_conflict", "The saved page bytes differ from the selected layout.")
+    name, document, solved = decode_page(raw,page_id)
+    token = _page_token(session, page_id, document, files[member]["sha256"], generation=generation)
+    if (member_sha256 is not None and token["member_sha256"]!=member_sha256) or document["revision"]!=revision:
+        issues = ([] if source_policy==EXACT_SAVED else page_source_issues(
+            [{"code":"assembly_revision_conflict","bound_revision":revision}],name,token))
+        raise AssemblyError("assembly_revision_conflict", "The selected layout changed. Review the intended saved page again.",issues=issues)
+    if not document["panels"]:
+        raise AssemblyError("assembly_empty", "Add at least one panel before using this saved page.")
+    panels = document["panels"]
+    if panel_id is not None:
+        panels = [panel for panel in panels if panel["id"] == panel_id]
+        if not panels:
+            raise AssemblyError("assembly_panel_not_found", "Choose an exact panel ID in this saved page.",
+                                issues=page_source_issues([{"code":"assembly_panel_not_found","panel_id":panel_id}],name,token))
+    # Keep the actual whole page solution (including original auto labels),
+    # while admitting exactly the requested occurrence's source when scoped.
+    selected, mismatches = reader.figures(panels, source_policy)
+    assets: dict[str, bytes] = {}
+    mismatches.extend(asset_issues(session.store, panels, files, {}, generation=generation, verified=assets))
+    require_current(page_source_issues(mismatches,name,token))
+    return SelectedPage(page_id, name, document, solved, selected, assets, source_policy)

@@ -12,6 +12,7 @@ from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.plot_protocol.paths import read_owner
 from sciplot_core.project_lifecycle import project_file
+from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.project_lifecycle.project_file import ProjectFileSaveUnconfirmed, create_project_file, open_project_file
 from sciplot_core.project_store.repository import FileProjectStore
 
@@ -59,7 +60,7 @@ def test_archive_window_owns_only_its_native_service(tmp_path, monkeypatch):
     try:
         one, two = first._archive_service, second._archive_service
         assert one is not two
-        session = object()
+        session = SimpleNamespace(matches_path=lambda path: path == first_path)
         revision = SimpleNamespace(revision=3, to_payload=lambda: {"revision": 3})
         first._archive_session = session
         first.archive_project_id = "project-one"
@@ -111,7 +112,7 @@ def test_archive_window_owns_only_its_native_service(tmp_path, monkeypatch):
 
         def lose_confirmation(path, request):
             submitted.append((path, request))
-            raise plot_editor.EngineError("project_file_save_unconfirmed", "Receipt not yet confirmed")
+            raise EngineError("project_file_save_unconfirmed", "Receipt not yet confirmed")
 
         monkeypatch.setattr(one, "intent", lose_confirmation)
         assert first._save_archive(uncertain) is True

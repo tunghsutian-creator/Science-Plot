@@ -1,19 +1,18 @@
 """Canonical managed snapshots and exact per-plot scientific input closure."""
 
 from copy import deepcopy
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, NamedTuple
 
 from sciplot_core.foundation.file_hashing import existing_file_sha256
-from sciplot_core.foundation.source_locations import resolve_source_path
+from sciplot_core.foundation.source_locations import selected_source_resolver
 from sciplot_core.plot_document import validate_document
 from sciplot_core.plot_document.errors import DocumentError
 from sciplot_core.plot_transforms import builtin_files, require_builtin
 
 from .content_store import referenced_files, resolve_document_content
 from sciplot_core.project_lifecycle.errors import EngineError
-from .managed_source_groups import add_input, physical_path, source_groups
+from .managed_source_groups import add_input, input_role, source_groups, source_input_path as source_input_path
 from .storage import digest, read, write
 from sciplot_core.project_lifecycle.context import exists
 
@@ -22,12 +21,15 @@ def is_managed(document: dict[str, Any]) -> bool:
     return document.get("plot_type") == "ManagedPlot"
 
 
-def _host_input_groups(document: dict[str, Any], *, authenticate: bool) -> Iterator[list[tuple[str, str]]]:
-    """One host-role projection; only actual input admission authenticates bytes."""
+def _input_files(document: dict[str, Any], *, authenticate: bool, include_sources: bool = True) -> dict[str, str]:
+    files: dict[str, str] = {}
+    if include_sources:
+        for source in document["scientific"]["data_sources"]:
+            add_input(files, source["path"], source["sha256"])
     registry = document["scientific"]["provenance"]["managed"].get("executors", {})
     for executor in registry.values():
-        yield [(executor["executable"], executor["identity"]["executable_sha256"]),
-               (executor["script"], executor["identity"]["script_sha256"])]
+        add_input(files, executor["executable"], executor["identity"]["executable_sha256"])
+        add_input(files, executor["script"], executor["identity"]["script_sha256"])
     builtins = [node for node in document["scientific"]["transforms"] if node["executor"]["kind"] == "builtin"]
     for node in builtins:
         try:
@@ -40,31 +42,43 @@ def _host_input_groups(document: dict[str, Any], *, authenticate: bool) -> Itera
                               "Restore the saved immutable builtin version before scientific reconstruction.",
                               action="restore_builtin_executor", targets=["transform:" + node["id"]],
                               automatic_refresh=False, automatic_retry=False) from exc
-        yield list(implementation.items())
+        for path, sha256 in implementation.items():
+            add_input(files, path, sha256)
+    return files
 
 
 def declared_host_files(document: dict[str, Any]) -> dict[str, str]:
     """Expected implementation/executor roles, not evidence of current bytes."""
-    files: dict[str, str] = {}
-    for implementation in _host_input_groups(document, authenticate=False):
-        for path, sha256 in implementation:
-            add_input(files, path, sha256)
-    return files
-
-
-def _input_files(document: dict[str, Any], *, authenticate: bool) -> dict[str, str]:
-    files: dict[str, str] = {}
-    for source in document["scientific"]["data_sources"]:
-        add_input(files, source["path"], source["sha256"])
-    for implementation in _host_input_groups(document, authenticate=authenticate):
-        for path, sha256 in implementation:
-            add_input(files, path, sha256)
-    return files
+    return _input_files(document, authenticate=False, include_sources=False)
 
 
 def declared_input_files(document: dict[str, Any]) -> dict[str, str]:
     """Expected scientific/host roles; this declaration grants no source IO."""
     return _input_files(document, authenticate=False)
+
+
+def acknowledged_input_roles(canonical: dict[str, Any] | None, expected_files: dict[str, str],
+                             input_document: dict[str, Any] | None) -> tuple[dict[str, Any] | None, set[str], dict[str, str]]:
+    """Match an observed input document to the exact declared scientific guards."""
+    inputs = canonical
+    if input_document is not None:
+        inputs = validate_document(input_document)
+        if (canonical is None or inputs.get("plot_type") != "ManagedPlot"
+                or inputs["plot_id"] != canonical["plot_id"]):
+            raise EngineError("managed_input_context_conflict", "The observed input roles must exactly match this plot's acknowledged scientific guards.")
+    host_files = set(declared_host_files(inputs)) if inputs is not None else set()
+    if input_document is not None:
+        assert inputs is not None
+        groups = source_groups(inputs) if selected_source_resolver() is None else None
+        roles: dict[str, str] = {}
+        for name, sha in expected_files.items():
+            key = input_role(groups if groups is not None else source_groups(inputs), name, host_files)
+            if key is None or key in roles:
+                raise EngineError("managed_input_context_conflict", "The observed inputs lack one exact acknowledged role.")
+            roles[key] = sha
+        if roles != declared_input_files(inputs):
+            raise EngineError("managed_input_context_conflict", "The observed input roles must exactly match this plot's acknowledged scientific guards.")
+    return inputs, host_files, expected_files
 
 
 def input_files(document: dict[str, Any]) -> dict[str, str]:
@@ -89,18 +103,6 @@ def require_inputs(document: dict[str, Any], *, observe_bound_sources: bool = Fa
     if changed:
         raise EngineError("managed_inputs_changed", "Only explicitly bound current scientific inputs may be compiled.",
                           action="refresh_scientific_binding", changed=changed)
-
-
-def source_input_path(document: dict[str, Any], path: str, sha256: str) -> Path:
-    """Resolve source IO only; implementation and executor pins stay host paths."""
-    matching = source_groups(document).get(physical_path(path), [])
-    if not matching:
-        return Path(path)
-    locations = [resolve_source_path(source["path"], expected_sha256=sha256, source_id=source["source_id"])
-                 for source in matching]
-    if len({location.resolve() for location in locations}) != 1:
-        raise EngineError("managed_source_locator_conflict", "One sealed original file cannot resolve to conflicting physical versions.")
-    return locations[0]
 
 
 def resolved_ir(root: Path, document: dict[str, Any]) -> dict[str, Any]:

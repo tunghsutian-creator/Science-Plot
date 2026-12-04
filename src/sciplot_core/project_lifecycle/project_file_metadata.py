@@ -4,13 +4,16 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 import errno
+import fcntl
 import hashlib
 import os
 from pathlib import Path
 import stat
 import sys
+from tempfile import mkstemp
 from typing import BinaryIO, IO, NamedTuple
 
+from sciplot_core.foundation.writer_lease import WriterLeaseBusy
 from sciplot_core.project_store.errors import ProjectConflict, ProjectStoreError
 from sciplot_core.project_store.io import directory
 
@@ -116,12 +119,28 @@ def _path(path: Path) -> Path:
 
 
 @contextmanager
-def _regular_file(path: str | Path, *, dir_fd: int | None = None) -> Iterator[BinaryIO]:
+def _regular_file(path: str | Path, *, dir_fd: int | None = None, save_lease: bool = False) -> Iterator[BinaryIO]:
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dir_fd)
     with os.fdopen(fd, "rb") as stream:
         if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
             raise ProjectStoreError("A .sciplot document must be an ordinary file.")
+        if save_lease:
+            try:
+                fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                raise WriterLeaseBusy("Another writer owns this .sciplot file's save lease.") from exc
         yield stream
+
+
+@contextmanager
+def _save_stage(target: Path) -> Iterator[tuple[Path, BinaryIO]]:
+    fd, name = mkstemp(prefix=".sciplot-save-", dir=target.parent)
+    stage = Path(name)
+    try:
+        with os.fdopen(fd, "w+b") as output:
+            yield stage, output
+    finally:
+        stage.unlink(missing_ok=True)
 
 
 def _fingerprint(stream: BinaryIO) -> _FileVersion:
