@@ -170,7 +170,8 @@ def scientific_binding(binding: dict[str, Any], document: dict[str, Any]) -> dic
     return result
 
 
-def seal_export_ir(binding: dict[str, Any], ir: dict[str, Any], result: dict[str, Any]) -> None:
+def seal_export_ir(binding: dict[str, Any], ir: dict[str, Any], result: dict[str, Any], *,
+                   compiled: dict[str, Any] | None = None) -> None:
     """Bind the same audited publication to the canonical figure and saved PlotIR bytes."""
     if "native_export_audit" in result:
         import json
@@ -182,3 +183,13 @@ def seal_export_ir(binding: dict[str, Any], ir: dict[str, Any], result: dict[str
             raise EngineError("managed_ir_conflict", "The saved PlotIR differs from the audited export.")
         result["native_export_audit"].update(canonical_sha256=binding["canonical_sha256"], ir_sha256=snapshot["sha256"])
         result["evidence_files"][str(ir_path)] = snapshot["sha256"]
+        # Only this compile can bind the original PNG to the audited native bytes.
+        # Reopening a native document does not authenticate an existing sidecar.
+        proof = result["native_export_audit"]
+        if compiled is not None and (preview := compiled.get("preview")) is not None:
+            expected = str(Path(binding["document"]).with_name("preview.png"))
+            if (preview["path"] != expected or compiled["evidence_files"].get(expected) != preview["sha256"]
+                    or any(compiled[key] != proof[key] for key in
+                           ("ir_hash", "native_state_hash", "document_sha256", "compiler_identity"))):
+                raise EngineError("managed_ir_conflict", "The compiled preview and audited publication disagree.")
+            proof["compiled_preview_sha256"] = preview["sha256"]

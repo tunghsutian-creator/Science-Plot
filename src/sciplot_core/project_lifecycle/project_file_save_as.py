@@ -30,7 +30,7 @@ from .project_file_fork_members import (
     CapturedForkMember,
     _require_forkable_document, _require_forkable_entry, _require_terminal_member, _unsupported,
 )
-from .project_file_edit_evidence import _RecordedEdit, _recorded_before_edit, _recorded_edit, archive_inventory_recognized
+from .project_file_edit_evidence import _RecordedEdit, _recorded_before_edit, _recorded_edit, _recorded_publication, archive_inventory_recognized
 
 _TERMINAL = {"complete", "rejected"}
 _BUILTIN_CACHE = re.compile(r"transform-cache/([a-f0-9]{64})\.(result|started)\.json")
@@ -65,7 +65,7 @@ def _recognize_revision_cache(root: Path, document: dict[str, Any],
 
 def _require_known_members(session: ProjectFileSession, entry: dict[str, Any], members: list[str],
                            content: dict[str, bytes], document: dict[str, Any],
-                           recorded_edits: list[_RecordedEdit], owner: AttachedProjectRepository) -> None:
+                           recorded_edits: list[_RecordedEdit] | None, owner: AttachedProjectRepository) -> None:
     prefix = entry["namespace"] + "/"
     cache: dict[str, dict[str, Any]] = defaultdict(dict)
     other_content: set[str] = set()
@@ -92,11 +92,15 @@ def _require_known_members(session: ProjectFileSession, entry: dict[str, Any], m
         if name.startswith("transactions/"):
             if record.get("phase") not in _TERMINAL:
                 raise _unsupported("Finish or reject the figure's pending change before copying.")
+            if recorded_edits is None:
+                continue
             if edit := _recorded_edit(entry, name, record):
                 recorded_edits.append(edit)
                 if record["normalized_command"]["kind"] == "patch":
                     if before := _recorded_before_edit(owner, entry, record, edit):
                         recorded_edits.append(before)
+            if publication := _recorded_publication(owner, entry, name, record, edit):
+                recorded_edits.append(publication)
 
     # Only the chosen document is copied. Discard old cache members only once
     # an authenticated revision independently accounts for their exact seals.
@@ -119,7 +123,7 @@ def _require_known_members(session: ProjectFileSession, entry: dict[str, Any], m
 
 
 def _capture_member(session: ProjectFileSession, entry: dict[str, Any], names: list[str],
-                    recorded_edits: list[_RecordedEdit], *, expected: RevisionToken | None = None) -> CapturedForkMember:
+                    recorded_edits: list[_RecordedEdit] | None, *, expected: RevisionToken | None = None) -> CapturedForkMember:
     _require_forkable_entry(entry)
     owner = AttachedProjectRepository(Attachment(session.store, entry))
     root = owner.attachment.root
@@ -199,7 +203,7 @@ def _selected_closure(session: ProjectFileSession, old: dict[str, Any], index: d
             raise EngineError("project_file_save_as_stale", "The selected plot is not a member of this archive.")
         prefix = entry["namespace"] + "/"
         names = [name.removeprefix(prefix) for name in old["files"] if name.startswith(prefix)]
-        members.append((entry, _capture_member(session, entry, names, [], expected=token)))
+        members.append((entry, _capture_member(session, entry, names, None, expected=token)))
 
     selected, originals = _originals_for_members(old, members)
     return members, selected, originals

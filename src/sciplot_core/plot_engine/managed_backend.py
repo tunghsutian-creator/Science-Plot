@@ -330,9 +330,9 @@ class ManagedBackend:
         return dict(result["_managed_binding"])
 
     def export(self, binding: dict[str, Any]) -> dict[str, Any]:
-        ir, native, _ = self._ensure(binding, verify_existing=False)
+        ir, native, built = self._ensure(binding, verify_existing=False)
         result = self.compiler.export_ir(ir, native, native.parent / "exports")
-        seal_export_ir(binding, ir, result)
+        seal_export_ir(binding, ir, result, compiled=built)
         result["exports"].append({"path": str(native), "format": "vsz", "sha256": file_sha256(native)})
         return result
 
