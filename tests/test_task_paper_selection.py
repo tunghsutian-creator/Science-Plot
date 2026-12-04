@@ -241,6 +241,7 @@ def test_managed_path_alias_cannot_duplicate_saved_figure(group, tmp_path, monke
 
 def test_review_wire_selects_explicit_origins_and_exact_placed_occurrences(tmp_path):
     from copy import deepcopy
+    from jsonschema import Draft202012Validator
     from sciplot_core.mcp_server.daily_schema_projection import discovery_tool
     from sciplot_core.mcp_server.schemas import tool_definitions
     from sciplot_core.task_paper_contract import normalize_archive_paper_request
@@ -266,8 +267,14 @@ def test_review_wire_selects_explicit_origins_and_exact_placed_occurrences(tmp_p
     [entry] = [discovery_tool(tool) for tool in tool_definitions("daily") if tool.name == "sciplot_paper_start"]
     wire = entry.input_schema["properties"]["request"]
     assert set(wire["properties"]) >= {"reuse_issue", "reuse_issues"}
-    assert set(wire["properties"]["reuse_issues"]["additionalProperties"]["required"]) == {
-        "paper_dir", "review_id", "delivery_dir"}
+    validator = Draft202012Validator(entry.input_schema)
+    validator.validate({"request": req})
+    for field in ("paper_dir", "review_id", "delivery_dir"):
+        missing = deepcopy(req)
+        del missing["reuse_issues"]["z"][field]
+        errors = validator.iter_errors({"request": missing})
+        assert any(error.validator == "required" and list(error.absolute_path) == ["request", "reuse_issues", "z"]
+                   and field in error.validator_value for error in errors)
 
     mixed = {**req, "reuse_issue": {"paper_dir": "original", "review_id": "d" * 64}}
     with pytest.raises(TaskControlError) as mode:

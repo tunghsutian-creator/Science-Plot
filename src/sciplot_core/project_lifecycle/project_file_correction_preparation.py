@@ -95,8 +95,10 @@ def prepare_correction_members(
     reads: dict[str, str | None] = {}
     prefixes: set[str] = set()
     images: list[dict[str, Any]] = []
-    comparison_report = []
-    new_comparisons, new_figures, corrected_groups = [], [], []
+    comparison_report: list[dict[str, object]] = []
+    new_comparisons: list[dict[str, object]] = []
+    new_figures = []
+    corrected_groups: list[dict[str, object]] = []
     raw_heads: dict[str, dict[str, Any]] = {}
     scalar_irs = []
     selection = {}
@@ -214,6 +216,7 @@ def prepare_correction_members(
                                  review: dict[str, Any], before: dict[str, Any]) -> dict[str, Any]:
                 return _native_image(stage, len(images) + index + 1, after, binding, review, before)
 
+            assert group_key is not None  # Every checkpoint is bound to its request digest.
             created = revisions(existing=False)
             initial_count = len(created)
             ids = dict(zip(checkpoint.additions, created, strict=True))

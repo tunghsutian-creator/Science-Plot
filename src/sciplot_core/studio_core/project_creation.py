@@ -43,7 +43,7 @@ def _publish(payload: dict[str, Any], *,
         request_path=Path(payload["request"]),
         document_path=Path(payload["document"]),
         formats=["pdf", "tiff_300"],
-        **({"_stress_relaxation_source": _stress_relaxation_source} if _stress_relaxation_source is not None else {}),
+        _stress_relaxation_source=_stress_relaxation_source,
     )
     run = published.run_payload
     payload = {**payload, "studio_run": run}

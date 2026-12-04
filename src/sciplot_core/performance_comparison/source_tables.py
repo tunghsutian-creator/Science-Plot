@@ -45,7 +45,7 @@ def _resolve_source(source: Path, *, allow_missing_unit: bool = False) -> Path:
     return matching[0]
 
 
-def _literal_identity_options(columns: Any) -> dict[str, Any]:
+def _literal_identity_options(columns: list[object]) -> dict[str, Any]:
     # Keep historical Value inference. Only literal scientific identifiers
     # opt out of pandas' coercion and its treatment of named missing tokens.
     protected = {column for column in columns if any(
@@ -94,7 +94,14 @@ def _read_text_table(path: Path, *, exact_numeric: bool = False, literal_identit
             keep_default_na=False,
         )
     options = _literal_identity_options(headers) if literal_identity else {}
-    return pd.read_csv(StringIO(text), sep=separator, engine="python", **options)
+    return _single_frame(pd.read_csv(StringIO(text), sep=separator, engine="python", **options))
+
+
+def _single_frame(result: object) -> pd.DataFrame:
+    """These reads select one whole table, without sheet maps, chunks or iterators."""
+    if not isinstance(result, pd.DataFrame):
+        raise TypeError("The selected performance table did not produce one data frame.")
+    return result
 
 
 def _read_source_frame(
@@ -105,8 +112,8 @@ def _read_source_frame(
         return _read_text_table(path, exact_numeric=exact_numeric, literal_identity=literal_identity)
     with pd.ExcelFile(path) as workbook:
         headers = {
-            name: _header_cells(frame) for name, frame in workbook.parse(
-                sheet_name=None, header=None, nrows=1, dtype=object, keep_default_na=False,
+            name: _header_cells(frame) for name, frame in pd.read_excel(
+                workbook, sheet_name=None, header=None, nrows=1, dtype=object, keep_default_na=False,
             ).items()
         }
         matching = [name for name, columns in headers.items()
@@ -122,7 +129,7 @@ def _read_source_frame(
         options: dict[str, Any] = {"dtype": object, "keep_default_na": False} if exact_numeric else (
             _literal_identity_options(headers[sheet]) if literal_identity else {}
         )
-        return workbook.parse(sheet_name=sheet, **options)
+        return _single_frame(pd.read_excel(workbook, sheet_name=sheet, **options))
 
 
 def _canonical_header_map(columns: Any) -> dict[str, object]:

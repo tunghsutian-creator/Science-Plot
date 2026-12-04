@@ -128,6 +128,7 @@ def prepared_sources(store: FileProjectStore, sources: Iterable[dict[str, Any]],
         if len(scoped) > 1:
             raise EngineError("semantic_attachment_source_ambiguous", "The figure's original has competing scoped custody.")
         qualified = next(iter(scoped), None)
+        matched: tuple[str, dict[str, Any]] | None
         if qualified is not None:
             entry = snapshot["sources"].get(qualified, {}).get(version)
             if entry is None or entry.get("locator") != literal:
@@ -248,7 +249,7 @@ def attached_fingerprint_window() -> Iterator[None]:
 
 
 def union_comparison_sources(*groups: Iterable[PreparedSource]) -> tuple[PreparedSource, ...]:
-    sources = {}
+    sources: dict[tuple[str, str], PreparedSource] = {}
     for group in groups:
         for source in group:
             key = source.source_id, source.version

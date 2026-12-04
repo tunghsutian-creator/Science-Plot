@@ -65,7 +65,8 @@ def _literal_retest(old_evidence: Mapping[str, object], prospective: Mapping[str
     return explicit
 
 
-def _verify_same_acquisitions(old_evidence, evidence, frozen, prospective):
+def _verify_same_acquisitions(old_evidence: Mapping[str, Any], evidence: Mapping[str, Any],
+                              frozen: Mapping[str, RevisionToken], prospective: Mapping[str, RevisionToken]) -> None:
     previous, current = (packet.get("acquisition_independence") for packet in (old_evidence,evidence))
     if previous is None:
         return
@@ -86,12 +87,12 @@ def _verify_same_acquisitions(old_evidence, evidence, frozen, prospective):
                                 side=side)
 
 
-def _group_conditions(evidence, side):
+def _group_conditions(evidence: Mapping[str, Any], side: str) -> set[tuple[str, str]]:
     return {(row["sample"],row["condition"]) for row in (
         *(pair[side] for pair in evidence["pairs"]),*evidence["unmatched"][side])}
 
 
-def _numerical(evidence):
+def _numerical(evidence: Mapping[str, Any]) -> dict[str, object]:
     kind = evidence["kind"]
     coordinate = MEASURED_KEYS[kind]
     values = MEASURED_VALUES[kind]
@@ -105,7 +106,7 @@ def _numerical(evidence):
             "unmatched":{side:sorted(rows,key=canonical_json_sha256) for side,rows in unmatched.items()}}
 
 
-def _scalar_delta_changes(before, after):
+def _scalar_delta_changes(before: Mapping[str, Any], after: Mapping[str, Any]) -> dict[str, object]:
     old_pairs = {scalar_coordinate(row): row for row in before["pairs"]}
     new_pairs = {scalar_coordinate(row): row for row in after["pairs"]}
     for side in SIDES:

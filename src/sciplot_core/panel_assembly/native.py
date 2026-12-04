@@ -233,7 +233,9 @@ def reflow_managed(source: dict[str, Any], output: Path, width_mm: float, height
 
 
 def managed_reflow_ir(root: Path, head: dict[str, Any], width_mm: float, height_mm: float, *,
-                      frozen_ir: dict[str, Any] | None = None, need_original: bool = False) -> tuple[dict, dict, Any, dict]:
+                      frozen_ir: dict[str, Any] | None = None, need_original: bool = False) -> tuple[
+                          dict[str, Any], dict[str, dict[str, Any]], dict[str, Any] | None, dict[str, Any],
+                      ]:
     """One exact dimensioned IR shared by paper publication and its native inspection view."""
     from sciplot_core.plot_document import seal_document
     from sciplot_core.plot_engine.content_store import resolve_document_content
@@ -284,6 +286,7 @@ def _reflow_managed_head(root: Path, head: dict[str, Any], output: Path,
                     "reflowed_ir_hash": rendered["ir_hash"], "scientific_audit": rendered["scientific_audit"],
                     "publication_qa": rendered["publication_qa"], "native_state_hash": rendered["native_state_hash"],
                     "pdf": "panel.pdf"}
+        assert original_ir is not None  # Full handoffs requested this native input above.
         native = Path(head["binding"]["document"])
         if native.exists():
             compiler._require_exact(original_ir, native)

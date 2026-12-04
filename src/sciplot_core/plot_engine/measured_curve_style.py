@@ -129,7 +129,7 @@ def supported_curve_styles(document: dict[str, Any], spec: dict[str, Any], *,
 
     resolver = StyleResolver(spec)
     physical = specialized is not None or ordinary_line_view(document, spec) is not None
-    targets = {}
+    targets: dict[str, dict[str, CurveStyle]] = {}
     for kind, marks in (("line", lines), ("point", points)):
         for target, (view, layer, mark) in marks.items():
             scopes = [spec["theme"]["project"], spec["theme"]["figure"], view["style"], layer["style"]]

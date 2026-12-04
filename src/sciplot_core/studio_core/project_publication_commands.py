@@ -248,8 +248,8 @@ def publish_project_exports(*, project_dir: Path, request_path: Path, document_p
             exports=exports, export_document_sha256=native_hash, primary_native_audit=primary_native_audit,
             output_dir=run, secondary_output_dir=secondary, delivery_dir=delivery, delivery_root=delivery_root,
             delivery_namespace=delivery_namespace,
-            **({"previous_delivery": previous_delivery} if previous_delivery is not None else {}),
-            **({"_stress_relaxation_source": _stress_relaxation_source} if _stress_relaxation_source is not None else {}))
+            previous_delivery=previous_delivery,
+            _stress_relaxation_source=_stress_relaxation_source)
         payload["document_sha256"] = native_hash
         payload["figure_set"] = {"primary_figure_id": primary_figure_id, "figures": selected_figures}
         delivery_complete = payload["delivery_package"].get("complete") is True

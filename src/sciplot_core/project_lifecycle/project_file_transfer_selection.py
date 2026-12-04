@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from sciplot_core.panel_assembly.archive import hold_selected_page
-from sciplot_core.panel_assembly.archive_selection import PageFigureReader, SelectedPage
+from sciplot_core.panel_assembly.archive_selection import PageFigureReader, PanelWitness, SelectedPage
 
 from .context import digest
 from .contracts import RevisionToken
@@ -50,7 +50,7 @@ def _select(session: ProjectFileSession, request: dict[str, Any], *, seal_only: 
     assets: dict[str, dict[str, Any]] = {}
     native: dict[RevisionToken, SavedNativeCoordinates] = {}
 
-    def member(witness, *, allow_saved_native=False):
+    def member(witness: PanelWitness, *, allow_saved_native: bool = False) -> dict[str, object]:
         revision = RevisionToken.of(witness.envelope["document"])
         if revision not in members:
             if saved_native_xy and allow_saved_native and witness.owner.attachment.entry.get("legacy_coordinate_authority"):
@@ -89,7 +89,7 @@ def _select(session: ProjectFileSession, request: dict[str, Any], *, seal_only: 
         derived = {(item.source_identity, item.authority["coordinate_sha256"]) for item in native.values()}
         originals = [item for item in originals if (item["source_id"], item["sha256"]) not in derived]
 
-    disclosure = {"project_id":session.project_id,"project_file":str(session.path),"items":effects,
+    disclosure: dict[str, Any] = {"project_id":session.project_id,"project_file":str(session.path),"items":effects,
                   "complete_originals":originals,"complete_assets":list(assets.values()),
                   "members":[{"revision_token":c.revision.to_payload(),"ir_hash":c.ir_hash} for _,c in members.values()],
                   "disclosure":"The listed original files are copied in full, including unselected or hidden worksheets, columns, and rows. "

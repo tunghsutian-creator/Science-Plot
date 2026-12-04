@@ -8,7 +8,7 @@ from importlib import import_module
 import math
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.foundation.json_values import json_safe
@@ -35,7 +35,7 @@ def loaded_native_document(path: Path, *, exact_scalar_grid: bool = False,
         loaded._sciplot_exact_scalar_grid = exact_scalar_grid
         unavailable = []
 
-        def missing_import(filename, _message):
+        def missing_import(filename: str, _message: str) -> Literal[False]:
             if strict_legacy_imports:
                 unavailable.append({"role":"data","filename":Path(filename).name})
             return False

@@ -3,7 +3,7 @@ from collections import Counter
 from contextlib import nullcontext
 from copy import deepcopy
 from pathlib import Path
-from typing import Any
+from typing import Any, overload
 
 from sciplot_core.data_mapping.original_tables import source_table_snapshot
 from sciplot_core.foundation.canonical_paths import canonical_path
@@ -92,6 +92,16 @@ def _rebind(old: dict[str, Any], new_path: Path, fields: list[dict[str, Any]], w
         roles["condition"]=match("condition",before["condition_column"])
         binding["condition_column"]=roles["condition"]
     return binding,roles,selection_witness(selected, roles=roles)
+
+
+@overload
+def run_mechanical_batch(path: Path, wire: dict[str, Any], *,
+                       attached: None = None) -> dict[str, Any]: ...
+
+
+@overload
+def run_mechanical_batch(path: Path, wire: dict[str, Any], *,
+                       attached: tuple[Any, Any, Any]) -> PreparedBatch: ...
 
 
 def run_mechanical_batch(path: Path, wire: dict[str, Any], *,

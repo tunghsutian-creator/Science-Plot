@@ -63,7 +63,8 @@ def _prepare(session: ProjectFileSession, snapshot: dict[str, Any], request: dic
     from .legacy_transfer_coordinates import adopt_saved_coordinates
 
     writes: dict[str, bytes | None] = {}
-    sources, figures, pages, originals = [], [], [], []
+    sources: list[PreparedSource] = []
+    figures, pages, originals = [], [], []
     derived = set()
     capabilities = capability_profile()
     for donor in donors:
@@ -75,7 +76,6 @@ def _prepare(session: ProjectFileSession, snapshot: dict[str, Any], request: dic
         selected_figures = {RevisionToken.from_payload(item["revision_token"]): item["label"]
                             for item in donor.disclosure["items"] if item["kind"] == "figure"}
         for (origin_entry, captured), (attachment, document, files) in zip(donor.members, members, strict=True):
-            target = RevisionToken.of(document)
             bindings[captured.revision] = archive_figure_binding(session.project_id, document)
             attachment.entry["catalog_order"] = rank
             native = donor.saved_coordinates.get(captured.revision)
@@ -93,7 +93,7 @@ def _prepare(session: ProjectFileSession, snapshot: dict[str, Any], request: dic
             writes[attachment.logical(attachment.root / OWNER)] = owner_marker(attachment, session.project_id)
             figures.append({"origin_project_id": donor.session.project_id, "origin_figure_id": origin_entry["figure_id"],
                             "origin_revision": captured.revision.to_payload(), "origin_ir_sha256": captured.ir_hash,
-                            "revision_token": target.to_payload(),
+                            "revision_token": RevisionToken.of(document).to_payload(),
                             **({"saved_native_coordinates": retained} if retained is not None else {})})
         item_by_page = {item["destination_page_id"]: item for item in donor.disclosure["items"] if item["kind"] == "page"}
         for pid, name, page in donor.pages:

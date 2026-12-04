@@ -102,7 +102,10 @@ class ManagedPlotApplication:
         with external_project_session(root):
             binding = load_head(root)["binding"]
             require_current(self.backend, binding)
-            self.backend.materialize_native_view(binding)
+            materialize = getattr(self.backend, "materialize_native_view", None)
+            if not callable(materialize):
+                raise EngineError("native_view_unavailable", "The selected backend cannot materialize the saved native view.")
+            materialize(binding)
 
     def _describe(self, root: Path, *, description: dict[str, Any] | None = None) -> dict[str, Any]:
         head = load_head(root)

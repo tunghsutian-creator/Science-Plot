@@ -258,7 +258,7 @@ def validate_reconfirmed_contexts(document: dict[str, Any], previous: dict[str, 
     """Compare new explicit facts with the admission owner's one fresh table read."""
     from sciplot_core.plot_ir.figure_document import figure_spec, is_figure
     from sciplot_core.plot_transforms.unit_relations import resolve_unit_relation
-    from sciplot_core.source_inspection.semantic_evidence import _quantity
+    from sciplot_core.source_inspection.header_matching import quantity as _quantity
     from .source_context_observation import literal_coordinates, mapped_derivations, observe_binding, require_derivation_origins, validate_stage_intervals
 
     old = {source["source_id"]: source for source in previous["scientific"]["data_sources"]}

@@ -5,8 +5,9 @@ from __future__ import annotations
 import argparse
 import io
 import json
+from importlib import import_module
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol, runtime_checkable
 
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.source_coverage.file_snapshots import stable_file_snapshot, _assert_snapshot_current, _write_private_snapshot
@@ -15,6 +16,12 @@ from sciplot_core.foundation.canonical_paths import canonical_path
 from sciplot_core.studio_core.veusz_numeric_persistence import ensure_veusz_numeric_precision
 from sciplot_core.veusz_worker.document_edit import loaded_native_document
 from sciplot_core.veusz_worker.numeric_evidence import _numeric_payload
+
+
+@runtime_checkable
+class _NativeSettings(Protocol):
+    def __getitem__(self, name: str, /) -> object: ...
+    def __setitem__(self, name: str, value: object, /) -> None: ...
 
 
 def _state(document: Any) -> str:
@@ -63,15 +70,16 @@ def save_portable_copy(source: Path, target: Path, *, imports: Path,
             imported.append({"source": str(path), "sha256": snapshot["sha256"],
                              "relative_path": str(destination.relative_to(target.parent.parent))})
         if independent and not linked_files:
-            from veusz import setting
-
-            add_import_paths = setting.settingdb["docfile_addimportpaths"]
+            settings = import_module("veusz.setting").settingdb
+            if not isinstance(settings, _NativeSettings):
+                raise TypeError("The native document import-path setting is unavailable.")
+            add_import_paths = settings["docfile_addimportpaths"]
             try:
                 # An embedded snapshot has no use for its private scratch path.
-                setting.settingdb["docfile_addimportpaths"] = False
+                settings["docfile_addimportpaths"] = False
                 saved = atomic_save_veusz_document(document, target)
             finally:
-                setting.settingdb["docfile_addimportpaths"] = add_import_paths
+                settings["docfile_addimportpaths"] = add_import_paths
         else:
             saved = atomic_save_veusz_document(document, target)
         if saved["ready_for_export"] is not True:

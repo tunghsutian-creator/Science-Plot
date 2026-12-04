@@ -138,7 +138,7 @@ def test_frequency_batch_retest_and_independent_new_batch(tmp_path, capsys):
     with project_file_figure(archive, plot, exact_plot_id=True) as (session, owner, document):
         joined = prepare_batch_data(archive, base, session=session, owner=owner, document=document,
                                     sealed_path=captured, sealed_sha256=sha256(captured.read_bytes()).hexdigest())
-    assert joined.impact == planned["impact"]
+    assert joined.impact == {**planned["impact"], "referencing_pages": []}
     assert joined.source_sha256 == planned["apply_request"]["source_sha256"]
     assert any(source["path"] == str(retest) and source["sha256"] == joined.source_sha256
                for source in joined.managed_request["data_binding"]["data_sources"])
@@ -146,6 +146,27 @@ def test_frequency_batch_retest_and_independent_new_batch(tmp_path, capsys):
     retest.write_bytes(captured.read_bytes())
     impact = planned["impact"]
     assert impact["referencing_pages"] == [{"page_id": "main", "name": "main", "panels": ["p1"]}]
+    new_raw = folder / "new-instrument.csv"
+    _instrument(new_raw, ["Lot3", "Lot2"], unit="kPa")
+    mapping = {f"layer:response:{index}": {"sample": sample, "result": "FS 180 °C"}
+               for index, sample in enumerate(("Lot2", "Lot3"))}
+    target = {"plot_id": plot, "base_revision": 0}
+    checkpoint = folder / "checkpoint.json"
+    checkpoint.write_text(json.dumps({
+        "mode": "review", "expected_project_id": info["project_id"], "expected_generation": info["generation"],
+        "idempotency_key": "frequency retest page lookup", "operations": [
+            {**target, "kind": "scoped_retest", "source": str(retest), "layers": base["layers"]},
+            {**target, "kind": "new_runs", "figure_id": "new-frequency", "source": str(new_raw), "mapping": mapping},
+        ],
+    }))
+    status = main(["plot", "replace-series-source", str(archive), "--request", str(checkpoint), "--direct", "--json"])
+    stdout, stderr = capsys.readouterr()
+    assert status == 0, (stdout, stderr)
+    review = json.loads(stdout)
+    reviewed, = [use for use in review["uses"] if use["action"] == "scoped_retest"]
+    assert reviewed["plot_id"] == plot and reviewed["impact"] == impact
+    assert sorted((row["page_id"], row["panel_id"], row["status"]) for row in review["page_impact"]) == [
+        ("main", "p1", "current"), ("si", "p1", "unaffected")]
     assert impact["unchanged_layers"] == ["layer:response:1"]
     x, y = (impact["curves"][0]["coordinates"][a] for a in ("x", "y"))
     assert x["changed_point_indices"] == []
@@ -180,8 +201,7 @@ def test_frequency_batch_retest_and_independent_new_batch(tmp_path, capsys):
     assert page("si", "inspect")["source_validation"] == "current"
     assert pdf_hash == sha256(pdf.read_bytes()).hexdigest()
 
-    new_file, new_raw = folder / "new.sciplot", folder / "new-instrument.csv"
-    _instrument(new_raw, ["Lot3", "Lot2"], unit="kPa")
+    new_file = folder / "new.sciplot"
     oldbytes = archive.read_bytes()
     new = {
         **base,
@@ -190,10 +210,7 @@ def test_frequency_batch_retest_and_independent_new_batch(tmp_path, capsys):
         "source": str(new_raw),
         "base_revision": 1,
         "expected_generation": saved["generation"],
-        "mapping": {
-            "layer:response:0": {"sample": "Lot2", "result": "FS 180 °C"},
-            "layer:response:1": {"sample": "Lot3", "result": "FS 180 °C"},
-        },
+        "mapping": mapping,
     }
     del new["layers"]
     plan = run(new)

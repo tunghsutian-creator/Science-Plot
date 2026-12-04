@@ -21,7 +21,8 @@ from .context import digest, repository_scope
 from .contracts import RevisionToken
 from .errors import EngineError
 from .head_observation import observe_plot_head
-from .project_file import ProjectFileSession, _path
+from .project_file import ProjectFileSession
+from .project_file_metadata import _path
 from .project_file_page_fork import page_fork_disclosure, page_fork_selection_schema
 from .project_file_save_as_publication import _install_fork
 from .project_file_catalog import project_file_read_session

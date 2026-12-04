@@ -106,7 +106,7 @@ def _normalize_prior_issue_scope(request: dict[str, Any], base: Path) -> None:
     if named is None:
         if any("issue_id" in item["reuse_from"] for item in adoptions):
             raise TaskControlError("paper_prior_issue_scope", "Use reuse_issues for selected named issue IDs.")
-        locations = [legacy]
+        locations = [request["reuse_issue"]]
     else:
         requested = {item["reuse_from"].get("issue_id") for item in adoptions}
         if requested != set(named):
@@ -152,6 +152,7 @@ def normalize_archive_paper_request(value: object, *, base_dir: Path | None = No
     for item in request["items"]:
         if "history_role" in item and item.get("policy")!="exact":
             raise TaskControlError("paper_superseded_current","Only an explicitly historical exhibit can be labeled superseded.")
+        identity: tuple[str, str, int, str, str | None] | tuple[str, RevisionToken | str]
         if item.get("kind") in {"page", "panel"}:
             token = item["expected_page"]
             if token["project_id"] != request["expected_project_id"]:

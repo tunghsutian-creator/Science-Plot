@@ -78,7 +78,8 @@ def replay_legacy_portable(intent: dict[str, Any], *, moved_output: Path | None 
 
 
 def _bytes(path: Path, label: str, expected: str | None = None) -> bytes:
-    return _physical_file_snapshot(path, literal=path, label=label, expected_sha256=expected)["bytes"]
+    data: bytes = _physical_file_snapshot(path, literal=path, label=label, expected_sha256=expected)["bytes"]
+    return data
 
 
 def _history(lineage: CompletedLegacyConversion) -> tuple[dict[str, bytes], tuple[RevisionToken, ...]]:

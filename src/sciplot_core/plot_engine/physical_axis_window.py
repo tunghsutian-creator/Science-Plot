@@ -39,7 +39,9 @@ def _validate_window(window: dict[str, Any]) -> None:
         raise _refuse("invalid", "Use finite ascending bounds and a strictly ascending in-range fixed tick list.")
 
 
-def _authority(owner, document, scale, layers, requested_unit):
+def _authority(owner: AttachedProjectRepository, document: dict[str, Any], scale: dict[str, Any],
+               layers: list[dict[str, Any]], requested_unit: str,
+               ) -> tuple[dict[str, Any], list[dict[str, Any]], tuple[UnitRelation, UnitRelation]]:
     datasets, binding = _sealed_pair_content(owner, document)
     science = document["scientific"]
     for_trace = {**document, "scientific": {**science,"provenance":{"binding":binding}}}

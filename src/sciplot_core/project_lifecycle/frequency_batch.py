@@ -3,7 +3,7 @@
 from contextlib import nullcontext
 from copy import deepcopy
 from pathlib import Path
-from typing import Any
+from typing import Any, overload
 
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
@@ -148,6 +148,16 @@ def _validate_preview(
     compile_document(store_spec(resolved["document"], spec), datasets, capabilities=capability_profile())
 
 
+@overload
+def run_frequency_batch(path: Path, request: dict[str, Any], *,
+                       attached: None = None, sealed_path: Path | None = None) -> dict[str, Any]: ...
+
+
+@overload
+def run_frequency_batch(path: Path, request: dict[str, Any], *,
+                       attached: tuple[Any, Any, Any], sealed_path: Path | None = None) -> PreparedBatch: ...
+
+
 @with_table_reads
 def run_frequency_batch(path: Path, request: dict[str, Any], *,
                         attached: tuple[Any, Any, Any] | None = None,
@@ -246,9 +256,12 @@ def run_frequency_batch(path: Path, request: dict[str, Any], *,
         new_sha = file_sha256(sealed_path or source)
         if any(s["sha256"] != new_sha for s in incoming_data["data_sources"]):
             reject_mapping("The incoming table changed while its intervals were read. Plan again.")
-        with (owner._source.get().declaration_scope([
+        resolver = owner._source.get() if sealed_path is not None else None
+        if sealed_path is not None and resolver is None:
+            reject_mapping("The sealed incoming frequency table requires its attached source resolver.")
+        with (resolver.declaration_scope([
             {**item, "actual": str(sealed_path), "captured": None} for item in incoming_data["data_sources"]
-        ]) if sealed_path is not None else nullcontext()):
+        ]) if resolver is not None else nullcontext()):
             new_curves = frequency_curves(incoming_data)
             matched, change = compare_intervals(desired, old_curves, new_curves, incoming_data, datasets)
         if not separate and any(

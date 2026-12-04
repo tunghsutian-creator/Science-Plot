@@ -193,7 +193,7 @@ def _checkpoint(session: ProjectFileSession, request: dict[str, Any], repository
     snapshot = session.store.snapshot()
     occupied = {entry["figure_id"] for entry in read_index(session.store, snapshot)["attachments"].values()}
 
-    def mark(before):
+    def mark(before: dict[str, Any]) -> None:
         plot_id = before["plot_id"]
         if plot_id in modified_heads:
             raise EngineError("checkpoint_duplicate_target", "Review one scientific edit per existing figure.", plot_id=plot_id)

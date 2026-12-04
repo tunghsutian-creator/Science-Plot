@@ -107,7 +107,7 @@ def _clarify(code: str, message: str, **facts: Any) -> NoReturn:
 
 def _quantity_matches(header: str, quantity: str) -> bool:
     from sciplot_core.semantic_sources.paired_curve_table_metadata import header_quantity_text
-    from sciplot_core.source_inspection.semantic_evidence import _quantity
+    from sciplot_core.source_inspection.header_matching import quantity as _quantity
 
     literal = header_quantity_text(header).replace("_", " ").strip().casefold()
     return (literal == quantity.replace("_", " ").strip().casefold() or _quantity(header) == quantity

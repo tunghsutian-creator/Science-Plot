@@ -184,7 +184,7 @@ def admissible_originals(session: ProjectFileSession, snapshot: dict[str, Any],
 
 def _copy_sources(session: ProjectFileSession, snapshot: dict[str, Any], project_id: str,
                   *, selected: dict[tuple[str, str], set[str]] | None = None, donor_id: str | None = None,
-                  recipient_sources: dict | None = None
+                  recipient_sources: dict[str, dict[str, Any]] | None = None
                   ) -> tuple[tuple[PreparedSource, ...], dict[tuple[str, str, str, str], PreparedSource]]:
     sources: list[PreparedSource] = []
     use: dict[tuple[str, str, str, str], PreparedSource] = {}
@@ -268,7 +268,9 @@ def prepare_forked_member(
 
 
 def prepare_donor_fork_members(store: FileProjectStore, snapshot: dict[str, Any], donor: Any, *,
-                               transfer_key: str, capabilities: dict[str, Any] | None):
+                               transfer_key: str, capabilities: dict[str, Any] | None) -> tuple[
+                                   tuple[PreparedSource, ...], list[tuple[Attachment, dict[str, Any], dict[str, bytes | None]]],
+                                   list[dict[str, Any]]]:
     """Lower one exact donor closure; the recipient transaction owns adoption."""
     origin = donor.session.project_id
     sources, by_alias = _copy_sources(donor.session, donor.snapshot, snapshot["project_id"],

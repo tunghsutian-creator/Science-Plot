@@ -137,7 +137,8 @@ def _accepted_private_document(owner: AttachedProjectRepository, before: dict[st
             or edited["document"]["revision"] != before["revision"] + changed):
         raise EngineError("project_file_edit_not_saved", "The private edit did not produce the expected revision.",
                           action="inspect_project_file", **locator)
-    return edited["document"]
+    document: dict[str, Any] = edited["document"]
+    return document
 
 
 def project_file_intent(service: "ProjectApplication", path: Path, request: dict[str, Any], *,

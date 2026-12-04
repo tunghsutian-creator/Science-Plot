@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from sciplot_core.foundation.writer_lease import WriterLeaseBusy, WriterLeaseChanged
 from sciplot_core.native_process import runtime_proof_scope
-from sciplot_core.panel_assembly.archive_pages import decode_page, page_members
+from sciplot_core.panel_assembly.archive_pages import load_pages, page_members
 from sciplot_core.panel_assembly.archive_review_storage import _directory as require_private_directory, read_review_file
 from sciplot_core.panel_assembly.errors import AssemblyError
 from sciplot_core.plot_backends.managed import ManagedVeuszCompiler
@@ -86,10 +86,8 @@ def _pages(session: ProjectFileSession, snapshot: dict[str, Any], changed: list[
     heads = {m.proposal["plot_id"]: m.proposal["old_revision"] for m in changed}
     if not names or not heads:
         return [], []
-    observed = session.store.observe_members(tuple(names.values()), generation=session.opened_generation, projection=False).members
     result = []
-    for page_id, logical in names.items():
-        _, page, _ = decode_page(observed[logical].data, page_id)
+    for page_id, (_, page, _) in load_pages(session, names).items():
         for panel in page["panels"]:
             source = panel["source"]
             if source["kind"] != "archive_figure":

@@ -187,12 +187,13 @@ def _execute(argv: list[str] | None = None) -> int:
     elif args.command == "export":
         payload = export_request(args.request, formats=_split_formats(args.formats))
     elif args.command == "export-document":
+        from sciplot_core.studio_core.export_execution import optional_export_arguments
+
         payload = export_document(
             args.document,
             formats=_split_formats(args.formats),
             output_dir=args.out,
-            **({"audit_spec_path": args.audit_spec} if args.audit_spec is not None else {}),
-            **({"exact_scalar_grid": True} if args.exact_scalar_grid else {}),
+            **optional_export_arguments(audit_spec_path=args.audit_spec, exact_scalar_grid=args.exact_scalar_grid),
         )
     elif args.command == "audit-documents":
         payload = audit_documents(args.documents)

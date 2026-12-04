@@ -1,13 +1,17 @@
 """Native physical marker outlines and frame-selected measured glyphs."""
+from importlib import import_module
+import sys
 from typing import Any
+
+from sciplot_core.plot_grammar.marker_selection import MarkerSelection, marker_occurrence
 
 
 def physical_marker_radius_mm(mark: dict[str, Any]) -> float:
     """Read the same Veusz marker outline, equal-area scale and miter as paint."""
     from math import hypot
     from PyQt6.QtCore import Qt
-    from PyQt6.QtGui import QPainterPathStroker
-    from veusz.utils.points import area_scales, getPointPainterPath, scalePath
+    from PyQt6.QtGui import QPainterPath, QPainterPathStroker
+    from sciplot_core.studio_core.runtime import ensure_veusz_runtime_path
     from sciplot_core.plot_layout.decorations import PT_MM
 
     style = mark["style"]
@@ -16,21 +20,28 @@ def physical_marker_radius_mm(mark: dict[str, Any]) -> float:
     # smaller than the physical reconciliation tolerance, without weighting a
     # circular outline like a square bounding box.
     magnify = 100.
-    path, _ = getPointPainterPath(name, size * magnify, width * magnify)
-    if name in area_scales:
-        path = scalePath(path, area_scales[name])
+    if "veusz" not in sys.modules:
+        ensure_veusz_runtime_path()
+    points = import_module("veusz.utils.points")
+    path, _ = points.getPointPainterPath(name, size * magnify, width * magnify)
+    if name in points.area_scales:
+        path = points.scalePath(path, points.area_scales[name])
+    if not isinstance(path, QPainterPath):
+        raise TypeError("The native marker did not produce a Qt painter path.")
     stroke = QPainterPathStroker()
     stroke.setJoinStyle(Qt.PenJoinStyle.MiterJoin)
     stroke.setCapStyle(Qt.PenCapStyle.SquareCap)
     stroke.setMiterLimit(4.0)
     stroke.setWidth(max(width * magnify, 0.1))
     outline = stroke.createStroke(path)
-    return (max((hypot(point.x(), point.y()) for shape in (path, outline)
-                 for part in shape.toSubpathPolygons() for point in part), default=0.)
-            / magnify * PT_MM + .0001)
+    radius = 0.
+    for shape in (path, outline):
+        for polygon in shape.toSubpathPolygons():
+            for index in range(len(polygon)):
+                point = polygon.at(index)
+                radius = max(radius, hypot(point.x(), point.y()))
+    return radius / magnify * PT_MM + .0001
 
 
-def physical_marker_occurrence(ir: dict[str, Any], view: dict[str, Any]):
-    from sciplot_core.plot_grammar.marker_selection import marker_occurrence
-
+def physical_marker_occurrence(ir: dict[str, Any], view: dict[str, Any]) -> MarkerSelection:
     return marker_occurrence(ir, view, footprint=physical_marker_radius_mm)

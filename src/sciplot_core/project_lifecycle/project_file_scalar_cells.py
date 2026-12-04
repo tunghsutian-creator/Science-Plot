@@ -156,7 +156,10 @@ class ScalarWitness:
 
     @property
     def grid_shape(self) -> list[int]:
-        return self._grid["grid_shape"]
+        shape = self._grid["grid_shape"]
+        if not isinstance(shape, list) or len(shape) != 2 or any(type(size) is not int for size in shape):
+            raise _invalid("The verified scalar grid requires two integer dimensions.")
+        return shape
 
     def raw_rows(self) -> Iterator[tuple[int, dict[str, float | None], dict[str, float | None]]]:
         """Physical records in original row order, including explicit blanks."""

@@ -50,10 +50,7 @@ def inside_best_geometry(
                 samples.append(normalized[0])
             last = None
             for a, b in zip(normalized, normalized[1:], strict=False):
-                if _in_view(a) and _in_view(b):
-                    segment = (a, b)
-                else:
-                    segment = clip_segment(a, b, [0., 0., 1., 1.])
+                segment = (a, b) if _in_view(a) and _in_view(b) else clip_segment(a, b, [0., 0., 1., 1.])
                 if segment is not None:
                     start, end = segment
                     if start != last:

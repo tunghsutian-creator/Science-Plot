@@ -1,5 +1,7 @@
 """Member admission and native review for the atomic style-only archive operation."""
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -17,6 +19,7 @@ from .context import digest, project_query, repository_scope, transaction_path
 from .contracts import RevisionToken
 from .errors import EngineError
 from .project_file import ProjectFileSession
+from .repository_router import ComposedProjectRepository
 from .project_file_style_recipe import resolve_style_recipe
 from .project_file_catalog import saved_project_file_figure
 from .style_cohort_contract import STYLES
@@ -35,6 +38,16 @@ class Member(NamedTuple):
     patch: PatchRequest | None
 
 
+@contextmanager
+def _selected_member(session: ProjectFileSession, service: "PlotService",
+                     owner: AttachedProjectRepository) -> Iterator[AttachedProjectRepository]:
+    repository = service.repository
+    if not isinstance(repository, ComposedProjectRepository):
+        raise EngineError("project_file_style_cohort_invalid", "Style cohorts require the managed archive repository.")
+    with project_runtime(session.store), repository_scope(repository, capabilities=service.capabilities):
+        yield repository.select(owner.attachment)
+
+
 def admit_member(session: ProjectFileSession, service: "PlotService", entries: list[dict[str, Any]],
                  target: dict[str, Any], recipe: dict[str, Any] | None, key: str) -> Member:
     token = RevisionToken.from_payload(target["revision_token"])
@@ -44,8 +57,7 @@ def admit_member(session: ProjectFileSession, service: "PlotService", entries: l
     if RevisionToken.of(before) != token:
         raise EngineError("document_revision_conflict", "A selected style target is no longer at the reviewed revision.",
                           plot_id=token.plot_id)
-    with project_runtime(session.store), repository_scope(service.repository, capabilities=service.capabilities):
-        service.repository.select(owner.attachment)
+    with _selected_member(session, service, owner):
         return _prepare_member(owner, before, head["binding"], token, target, recipe, key, service)
 
 
@@ -73,7 +85,7 @@ def _prepare_member(owner: AttachedProjectRepository, before: dict[str, Any], bi
             if typed["status"] == "no_change":
                 edits = intent["edits"] = []
                 patch = None
-        if edits:
+        if patch is not None:
             visible_changes = [{**edit, "before": proof["before"]}
                                for edit, proof in zip(edits, typed["edits"], strict=True)]
             updated, changes, _, scientific = prepare_current_update(root, before, patch)
@@ -119,8 +131,7 @@ def prepare_member_write(service: "PlotService", session: ProjectFileSession, me
     proof = {"presentation_hash": after["presentation_hash"],
              **{key: value for key, value in review["after"].items() if key != "png_sha256"}}
     comparison = reviewed_comparison(asset_directory, assets, baseline=before, review=proof, operation_id=review_id)
-    with project_runtime(session.store), repository_scope(service.repository, capabilities=service.capabilities):
-        private = service.repository.select(member.owner.attachment)
+    with _selected_member(session, service, member.owner) as private:
         root = private.attachment.root
         with private.prepare_existing_member(snapshot) as batch:
             result = service._apply_intent(root, member.intent, defer_export=True, comparison=comparison,

@@ -5,7 +5,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from math import isfinite
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, TypedDict
+from typing import TYPE_CHECKING, Any, Protocol, TypedDict
 
 from sciplot_core.dma_temperature_contract import DMA_TEMPERATURE_RULE_ID, dma_temperature_curve_targets
 from sciplot_core.plot_document.bound_heatmap import BOUND_HEATMAP_RULE, XYZ
@@ -195,7 +195,11 @@ def _require_acquisition_headers(document: Mapping[str, Any], cells: Sequence[_P
                                                "Choose recorded metadata in the exact selected scientific table header.")
 
 
-def _read_acquisition_cells(session, documents):
+class _ReadAcquisitionCells(Protocol):
+    def __call__(self, version: str, sheet: str | None, coordinates: set[tuple[int, int]]) -> Mapping[tuple[int, int], object]: ...
+
+
+def _read_acquisition_cells(session: "ProjectFileSession", documents: Sequence[Mapping[str, Any]]) -> _ReadAcquisitionCells:
     from io import BytesIO
     from openpyxl import load_workbook
     from openpyxl.utils.exceptions import InvalidFileException
@@ -213,7 +217,7 @@ def _read_acquisition_cells(session, documents):
             if locator.suffix.casefold() in {".xlsx", ".xlsm"}:
                 versions.setdefault(version, identifier)
 
-    def read(version, sheet, coordinates):
+    def read(version: str, sheet: str | None, coordinates: set[tuple[int, int]]) -> Mapping[tuple[int, int], object]:
         if version not in versions or not isinstance(sheet, str):
             raise AcquisitionIndependenceError("acquisition_original_unavailable",
                                                "Choose an exact archived workbook and its physical worksheet.")

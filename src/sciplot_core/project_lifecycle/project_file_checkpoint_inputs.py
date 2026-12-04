@@ -95,8 +95,8 @@ def normalized_checkpoint_request(request: dict[str, Any]) -> dict[str, Any]:
         raise EngineError("checkpoint_new_comparison_scope", "Select one fresh comparison of each new independent acquisition.")
     if acquisitions and not any(op["kind"] == "workbook_correction" for op in operations):
         raise EngineError("checkpoint_new_comparison_scope", "Use ordinary reviewed intake unless also correcting a retained original.")
-    old = set()
-    retests = set()
+    old: set[str] = set()
+    retests: set[str] = set()
     for op in operations:
         kind = op["kind"]
         if kind == "new_acquisition":
@@ -224,7 +224,8 @@ def prepare_checkpoint_acquisition(op: dict[str, Any], captured: ReplacementSour
     return PreparedAcquisition(managed, {"rule_id": rule, "physical_source": evidence})
 
 
-def require_distinct_scalar_original(session, baseline, pair, op, captured):
+def require_distinct_scalar_original(session: ProjectFileSession, baseline: dict[str, Any], pair: dict[str, Any],
+                                     op: dict[str, Any], captured: ReplacementSource) -> None:
     from .attachment_sources import registered_source_version
     from .contracts import RevisionToken
     from .project_file_source_delta import same_measured_worksheet

@@ -139,7 +139,8 @@ def _axes(witness: PanelWitness) -> list[object]:
     return [view.get("axes", []) for view in projection.get("views", [])]
 
 
-def _figure_recoveries(session, request, reader, issue, issue_figures):
+def _figure_recoveries(session: ProjectFileSession, request: dict[str, Any], reader: PageFigureReader,
+                      issue: dict[str, Any] | None, issue_figures: tuple[RevisionToken, ...]) -> tuple[FigureRecovery, ...]:
     result = []
     verified: dict[tuple[str, str, str, str], str] = {}
     seen = set()
@@ -176,7 +177,9 @@ def _page_evidence(page: SelectedPage) -> dict[str, object]:
         for panel in page.document["panels"]]}
 
 
-def _page_recoveries(session, request, reader, figure_updates, issue, issue_pages):
+def _page_recoveries(session: ProjectFileSession, request: dict[str, Any], reader: PageFigureReader,
+                     figure_updates: dict[str, FigureRecovery], issue: dict[str, Any] | None,
+                     issue_pages: tuple[dict[str, Any], ...]) -> tuple[PageRecovery, ...]:
     result = []
     seen = set()
     for entry in request["pages"]:

@@ -1,5 +1,6 @@
 """Prove recipient and donor ancestry before preparing any reconciliation."""
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any, TypedDict
 
@@ -113,7 +114,7 @@ def _data_anchors(witness: PanelWitness) -> object:
     return witness.envelope["document"]["scientific"]["provenance"]["figure_spec"]["data_annotations"]
 
 
-def _decisions(session, request, donors):
+def _decisions(session: ProjectFileSession, request: dict[str, Any], donors: tuple[SelectedDonor, ...]) -> Iterator[ReconcileDecision]:
     selected = {(donor.session.project_id, captured.revision):(donor,entry,captured)
                 for donor in donors for entry,captured in donor.members}
     reader = PageFigureReader(session, authenticate_native=False)
@@ -179,7 +180,8 @@ def _decisions(session, request, donors):
         raise _blocked("incomplete_decisions", "Every donor figure selected for reconciliation needs an explicit decision.")
 
 
-def _targets_and_impact(session, request, decisions):
+def _targets_and_impact(session: ProjectFileSession, request: dict[str, Any], decisions: tuple[ReconcileDecision, ...]
+                        ) -> tuple[list[dict[str, Any]], tuple[dict[str, Any], ...]]:
     chosen = {d.recipient_witness.envelope["document"]["plot_id"]:d for d in decisions if d.recipient_witness}
     if not chosen and not request.get("page_rebinds"):
         return [], ()
@@ -233,7 +235,9 @@ def _targets_and_impact(session, request, decisions):
         decision = chosen.get(row.binding["plot_id"])
         if decision is None:
             continue
-        actual = archive_figure_binding(session.project_id,decision.recipient_witness.envelope["document"])
+        witness = decision.recipient_witness
+        assert witness is not None  # Only witnessed decisions enter the page binding index.
+        actual = archive_figure_binding(session.project_id, witness.envelope["document"])
         selection = (row.page_id,row.panel_id) in rebindings
         result.append({"page_id":row.page_id,"page_name":row.name,"panel_id":row.panel_id,
                        **page_pin_fact(row.binding,actual),

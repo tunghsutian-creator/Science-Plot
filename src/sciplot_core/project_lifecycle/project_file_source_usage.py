@@ -1,7 +1,7 @@
 """Inverse lineage of one exact stored original, without opening external files."""
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, TypedDict
 
 from sciplot_core.panel_assembly.document import page_pin_fact
 from sciplot_core.plot_engine.observed_peak_bindings import peak_anchors_for_sources
@@ -19,6 +19,13 @@ from .project_file_catalog import observe_project_file_revision, saved_project_f
 
 
 SourceUse = tuple[AttachedProjectRepository, dict[str, Any], dict[str, Any]]
+
+
+class PhysicalRange(TypedDict):
+    column_index: int
+    row_start: int
+    row_end: int
+    role: str
 
 
 def figure_source_usage(document: dict[str, Any], locator: Path, sha256: str, *,
@@ -73,7 +80,7 @@ def figure_source_usage(document: dict[str, Any], locator: Path, sha256: str, *,
             if coordinates:
                 curves.append({"layer_id": layer["id"], "label": layer["label"], "role": layer["role"],
                                "coordinates": coordinates, "visible": layer.get("visible", True)})
-    physical = {source_id: set() for source_id in selected}
+    physical: dict[str, set[tuple[int, int, int, str]]] = {source_id: set() for source_id in selected}
     rule_id = science["provenance"]["managed"]["rule_id"]
     if rule_id in CATEGORICAL_OUTPUT_PREFIX:
         categorical = bindings.get(rule_id, {}).get("categorical", {})
@@ -147,10 +154,13 @@ def figure_source_usage(document: dict[str, Any], locator: Path, sha256: str, *,
         protected = {*select.get("header_rows", [])}
         if select.get("unit_row") is not None:
             protected.add(select["unit_row"])
+        ranges: list[PhysicalRange] = [
+            {"column_index": col, "row_start": start, "row_end": end, "role": role}
+            for col, start, end, role in sorted(physical[source_id])
+        ]
         regions.append({
             "source_id": source_id, "table_selection": select, "protected_rows": sorted(protected),
-            "physical_ranges": [{"column_index": col, "row_start": start, "row_end": end, "role": role}
-                                for col, start, end, role in sorted(physical[source_id])],
+            "physical_ranges": ranges,
         })
     anchors = peak_anchors_for_sources(spec["annotations"], selected.values())
     return {"plot_id": document["plot_id"], "revision_token": RevisionToken.of(document).to_payload(),
@@ -249,7 +259,7 @@ def _stored_named_layouts(session: ProjectFileSession) -> Iterator[tuple[str, st
         yield page_id, name, layout, solved, snapshot["files"][member]["sha256"]
 
 
-def _layout_project_pins(layout: dict[str, Any], project_id: str):
+def _layout_project_pins(layout: dict[str, Any], project_id: str) -> Iterator[tuple[str, dict[str, Any]]]:
     for panel in layout["panels"]:
         source = panel["source"]
         if source["kind"] == "archive_figure" and source["binding"]["project_id"] == project_id:

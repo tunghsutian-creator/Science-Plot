@@ -81,10 +81,10 @@ def polygon_appearance(points: tuple[Point, ...], mark: dict[str, Any]) -> list[
 def visible_mark(kind: str, style: dict[str, Any]) -> bool:
     """Ignore fully transparent drawings, not hidden original observations."""
     if kind in {"band", "bar", "boxplot"}:
-        return round((1 - style["fill_opacity"]) * 100) < 100 or style["border_width_pt"] > 0
+        return bool(round((1 - style["fill_opacity"]) * 100) < 100 or style["border_width_pt"] > 0)
     if kind == "point":
         return style["marker"] != "none" and marker_transparency(style["marker_opacity"]) < 100
-    return round((1 - style.get("line_opacity", 1)) * 100) < 100
+    return bool(round((1 - style.get("line_opacity", 1)) * 100) < 100)
 
 
 def data_coordinates(datasets: dict[str, dict[str, Any]], layer: dict[str, Any]) -> dict[str, list[Any]]:

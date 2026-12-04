@@ -42,11 +42,30 @@ def _stored_descriptor(root: Path, document: dict[str, Any]) -> object:
     return resolve_provenance_value(root, document, "binding")[RULE]
 
 
-def comparison_descriptor(witness):
+def comparison_descriptor(witness: _SavedOperand) -> object:
     """Read the exact compact dependency declaration without opening other studies."""
     owner = witness.owner
     with repository_scope(owner), owner.query_scope(owner.attachment.root):
         return _stored_descriptor(owner.attachment.root, witness.envelope["document"])
+
+
+def affected_operand(binding: object, replacements: Mapping[str, object]) -> bool:
+    """Decide whether a stored comparison may be affected before opening its sealed operands."""
+    if isinstance(binding, dict):
+        for side in SIDES:
+            revision = binding.get(side + "_revision")
+            if not isinstance(revision, dict) or not isinstance(revision.get("plot_id"), str):
+                break
+            if revision["plot_id"] in replacements:
+                return True
+        else:
+            return False
+    raise _unready()
+
+
+def _unready() -> EngineError:
+    return EngineError("figure_handoff_source_data_unready",
+                       "The saved comparison no longer proves both exact original measurement revisions.")
 
 
 def comparison_evidence(reader: _OperandReader[_Operand], witness: _SavedOperand,
@@ -68,8 +87,7 @@ def comparison_evidence(reader: _OperandReader[_Operand], witness: _SavedOperand
                                for side in SIDES)
         return evidence, (reference, observed)
     except (KeyError, OSError, TypeError, ValueError) as exc:
-        raise EngineError("figure_handoff_source_data_unready",
-                          "The saved comparison no longer proves both exact original measurement revisions.") from exc
+        raise _unready() from exc
 
 
 def _source_shape(doc: dict[str, Any]) -> list[tuple[str, str, object]]:

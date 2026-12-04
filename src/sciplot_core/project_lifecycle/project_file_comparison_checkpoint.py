@@ -2,8 +2,8 @@
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
-from collections.abc import Mapping
-from typing import Any
+from collections.abc import Callable, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, NamedTuple, Protocol
 from copy import deepcopy
 from tempfile import TemporaryDirectory
 
@@ -14,7 +14,7 @@ from sciplot_core.plot_document.replicates import RULE as REPLICATES
 from sciplot_core.plot_engine.content_store import intern_document
 from sciplot_core.plot_engine.managed_state import require_inputs
 from sciplot_core.plot_ir.figure_document import figure_spec, store_spec
-from sciplot_core.project_commands import PreparedMutation
+from sciplot_core.project_commands import PreparedMutation, PreparedSource
 
 from .attachment_sources import prepared_sources, union_comparison_sources
 from .attached_repository import AttachedProjectRepository
@@ -23,7 +23,7 @@ from .errors import EngineError
 from .managed_creation import bind_managed_member
 from .project_file import ProjectFileSession
 from .project_file_comparison_dependencies import (
-    comparison_dependency_impact, comparison_descriptor, comparison_evidence,
+    affected_operand, comparison_dependency_impact, comparison_descriptor, comparison_evidence,
 )
 from .project_file_comparison_refresh import prepare_comparison_refresh
 from .project_file_group_admission import admit_reviewed_group
@@ -34,21 +34,44 @@ from .project_file_existing_revision import continued_presentation, prepare_exis
 from .project_file_catalog import saved_project_file_entries
 
 
+if TYPE_CHECKING:
+    from sciplot_core.plot_engine.backend_router import BackendRouter
+    from sciplot_core.plot_engine.managed_state import ManagedPreparation
+    from .attached_repository import _Batch
+
+
+class _NewMemberPreview(Protocol):
+    def __call__(self, owner: AttachedProjectRepository, document: dict[str, Any], prepared: "ManagedPreparation",
+                 /, *, offset: int = 0) -> None: ...
+
+
 def _blocked(code: str, message: str, *, action: str = "inspect_document", **details: object) -> EngineError:
     return EngineError("checkpoint_comparison_" + code, message, action=action, **details)
 
 
-def _selected_comparisons(reader, raw, updates):
+class _SelectedComparison(NamedTuple):
+    update: dict[str, Any]
+    before: dict[str, Any]
+    evidence: dict[str, Any]
+    impact: list[dict[str, Any]]
+
+
+def _selected_comparisons(reader: PageFigureReader, raw: Mapping[str, dict[str, Any]],
+                          updates: Sequence[dict[str, Any]]) -> list[_SelectedComparison]:
     requested = {item["expected_revision"]["plot_id"]: item for item in updates}
     ready = []
-    for entry in saved_project_file_entries(reader.session, logical=True):
+    if reader.entries is None:
+        reader.entries = saved_project_file_entries(reader.session, logical=True)
+    for entry in reader.entries:
         identity = entry["plot_id"]
         current = reader._head(identity)
+        if current is None:
+            raise _blocked("stale", "Select the current comparison revision again.", plot_id=identity)
         before = current.envelope["document"]
         if before["scientific"]["provenance"]["managed"]["rule_id"] != RULE:
             continue
         binding = comparison_descriptor(current)
-        touches = any(binding[side + "_revision"]["plot_id"] in raw for side in SIDES)
+        touches = affected_operand(binding, raw)
         choice = requested.pop(identity, None)
         if choice is None and not touches:
             continue
@@ -66,13 +89,15 @@ def _selected_comparisons(reader, raw, updates):
         impact = comparison_dependency_impact(reader,current,replacements=raw,witnessed=exact)
         if not impact:
             raise _blocked("unchanged", "No selected measured operand requires a refreshed comparison.", plot_id=identity)
-        ready.append((choice,before,evidence,impact))
+        ready.append(_SelectedComparison(choice, before, evidence, impact))
     if requested:
         raise _blocked("selection_invalid", "Choose an existing exact measured comparison.", plot_ids=sorted(requested))
     return ready
 
 
-def _current_observation(session, initial, raw, created, writes, sources, key):
+def _current_observation(session: ProjectFileSession, initial: dict[str, Any], raw: Mapping[str, object],
+                         created: Sequence[dict[str, Any]], writes: Mapping[str, bytes | None],
+                         sources: tuple[PreparedSource, ...], key: str) -> tuple[ProjectFileSession, dict[str, Any]]:
     """Admit the prospective raw overlay once into the already disposable Store."""
     if not writes:
         return session,initial
@@ -95,12 +120,18 @@ def _same_unrecorded_scalar(evidence: Mapping[str, Any]) -> bool:
             and all(row["reason"] == "blank_z" for row in evidence["unmatched"]["observed"]))
 
 
-def _new_checkpoint_pairs(reader, state, pairs, ids, key, *, hashes, capabilities, native_new):
+def _new_checkpoint_pairs(reader: PageFigureReader, state: dict[str, Any], pairs: Sequence[dict[str, Any]],
+                          ids: Mapping[str, dict[str, Any]], key: str, *, hashes: Mapping[str, str],
+                          capabilities: dict[str, object] | None,
+                          native_new: Callable[[AttachedProjectRepository, dict[str, object], "ManagedPreparation"], None],
+                          ) -> tuple[PreparedMutation, list[dict[str, object]]]:
     reports: list[dict[str, object]] = []
     factories, names = {}, {}
     for pair in pairs:
         figure_id = pair["figure_id"]
         reference = reader._head(pair["reference_revision"]["plot_id"])
+        if reference is None:
+            raise _blocked("stale", "Select the exact current comparison reference again.", figure_id=figure_id)
         token = RevisionToken.from_payload(ids[pair["observed_figure_id"]])
         observed = reader.selected_figure(token, "current")
         options = {name: pair[name] for name in ("condition", "specimens", "acquisition") if name in pair}
@@ -132,10 +163,15 @@ def _new_checkpoint_pairs(reader, state, pairs, ids, key, *, hashes, capabilitie
     return mutation, reports
 
 
-def _grouped_measurements(reader, raw):
-    return {plot_id: read_group_measurements(reader.session, reader._head(plot_id))
-            for plot_id, document in raw.items()
-            if document["scientific"]["provenance"]["managed"]["rule_id"] == REPLICATES}
+def _grouped_measurements(reader: PageFigureReader, raw: Mapping[str, dict[str, Any]]) -> dict[str, Measurements]:
+    groups = {}
+    for plot_id, document in raw.items():
+        if document["scientific"]["provenance"]["managed"]["rule_id"] == REPLICATES:
+            witness = reader._head(plot_id)
+            if witness is None:
+                raise _blocked("stale", "Select the exact current grouped measurements again.", plot_id=plot_id)
+            groups[plot_id] = read_group_measurements(reader.session, witness)
+    return groups
 
 
 def _grouped_changes(originals: Mapping[str, Measurements], revised: Mapping[str, Measurements]) -> list[dict[str, object]]:
@@ -174,9 +210,15 @@ def _generated_scalar_range(revision: dict[str, object], calculated: dict[str, o
 
 
 
-def prepare_checkpoint_comparisons(session, initial, *, raw, created, writes, sources, updates, key,
-                                   stage, backend, capabilities, native_image, prepared_scalar_irs,
-                                   new_pairs=(), addition_ids=None, native_new=None):
+def prepare_checkpoint_comparisons(
+    session: ProjectFileSession, initial: dict[str, Any], *, raw: Mapping[str, dict[str, Any]],
+    created: Sequence[dict[str, Any]], writes: Mapping[str, bytes | None], sources: tuple[PreparedSource, ...],
+    updates: Sequence[dict[str, Any]], key: str, stage: Path, backend: "BackendRouter", capabilities: dict[str, object] | None,
+    native_image: Callable[[int, dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any]], dict[str, object]],
+    prepared_scalar_irs: Mapping[str, str], new_pairs: Sequence[dict[str, Any]] = (),
+    addition_ids: Mapping[str, dict[str, Any]] | None = None, native_new: _NewMemberPreview | None = None,
+) -> tuple[list[dict[str, object]], list[dict[str, object]], list["_Batch"], tuple[PreparedSource, ...],
+           PreparedMutation | None, list[dict[str, object]], list[dict[str, object]]]:
     with session.store._validation_window():
         prior = PageFigureReader(session, authenticate_native=False)
         selected = _selected_comparisons(prior, raw, updates)
@@ -185,7 +227,7 @@ def prepare_checkpoint_comparisons(session, initial, *, raw, created, writes, so
             for pair in new_pairs:
                 prior.selected_figure(RevisionToken.from_payload(pair["reference_revision"]), "current")
             before_groups = _grouped_measurements(prior, raw)
-    if not new_pairs and not any(item[0]["action"] == "refresh" for item in selected):
+    if not new_pairs and not any(item.update["action"] == "refresh" for item in selected):
         prospective, state = session,initial
     else:
         prospective,state = _current_observation(session,initial,raw,created,writes,sources,key)
@@ -194,7 +236,7 @@ def prepare_checkpoint_comparisons(session, initial, *, raw, created, writes, so
     reports, deltas, comparison_sources = [], [], []
     for update,before,evidence,impact in selected:
         identity = before["plot_id"]
-        report = {"plot_id":identity,"expected_revision":update["expected_revision"],
+        report: dict[str, object] = {"plot_id":identity,"expected_revision":update["expected_revision"],
                   "roles":impact,"action":update["action"],"status":"historical_only",
                   "before": {side + "_revision": evidence[side + "_revision"] for side in SIDES}}
         reports.append(report)
@@ -250,8 +292,10 @@ def prepare_checkpoint_comparisons(session, initial, *, raw, created, writes, so
             owner.commit(root,after,prepared.binding,"archive-checkpoint-measured-comparison")
         deltas.append(batch)
         report.update(status="refreshed",before=result["before"],after=result["after"],revision_token=RevisionToken.of(after).to_payload())
-    new_group, new_reports = (None, [])
+    new_group = None
+    new_reports: list[dict[str, object]] = []
     if new_pairs:
+        assert addition_ids is not None and native_new is not None
         new_group, new_reports = _new_checkpoint_pairs(reader, state, new_pairs, addition_ids, key,
             hashes=prepared_scalar_irs, capabilities=capabilities, native_new=partial(native_new, offset=len(images)))
         comparison_sources.append(new_group.prepared_sources)

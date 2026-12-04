@@ -1,10 +1,12 @@
 """Publication QA from the actual native text renderer, with no global residue."""
 
-from collections.abc import Iterator
+from __future__ import annotations
+
+from collections.abc import Iterable, Iterator
 from importlib import import_module
 from itertools import chain
 from math import isclose
-from typing import Any
+from typing import TYPE_CHECKING, Any, TypedDict, Unpack
 from weakref import ref
 
 from sciplot_core.plot_backends.figure_marks import coordinates, fraction, mark_path
@@ -16,6 +18,22 @@ from sciplot_core.plot_grammar.mark_geometry import (
 from sciplot_core.plot_layout.decorations import PT_MM
 from sciplot_core.rendering_contract.registry import CURRENT_HOUSE_CONTRACT_ID
 from sciplot_core.style_values import physical_size_points
+
+
+if TYPE_CHECKING:
+    from PyQt6.QtCore import QRectF
+    from PyQt6.QtGui import QPainter
+
+
+class _MarkerOptions(TypedDict, total=False):
+    markername: str
+    markersize: float
+    scaling: object
+    clip: QRectF | None
+    cmap: object
+    colorvals: object
+    scaleline: bool
+    equalarea: bool
 
 
 _PATH_MARKS = {"line", "bar", "band", "errorbar", "boxplot"}
@@ -50,7 +68,8 @@ def native_publication_qa(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
     if physical:
         original_markers = utils.plotMarkers
 
-    def observed_markers(painter, xs, ys, *args, **kwargs):
+    def observed_markers(painter: QPainter, xs: Iterable[float], ys: Iterable[float],
+                         *args: object, **kwargs: Unpack[_MarkerOptions]) -> object:
         result = original_markers(painter, xs, ys, *args, **kwargs)
         widget = getattr(painter, "widget", None)
         path = widget.path if widget is not None else ""
@@ -106,7 +125,7 @@ def native_publication_qa(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
         live_renderers.clear()
     expected_ids = sorted({node["semantic_id"] for node in nodes if node["type"] in {"label", "axis", "key", "colorbar"} and "semantic_id" in node})
     scales = {scale["id"]: scale for scale in ir["scales"]}
-    points = []
+    points: list[dict[str, float | str]] = []
     adaptive_counts: dict[str, int] = {}
     for path, (view_id, wanted) in physical.items():
         actual = painted.get(path, [])

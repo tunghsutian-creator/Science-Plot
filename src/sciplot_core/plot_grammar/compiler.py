@@ -234,6 +234,7 @@ def _compile_projected(spec: dict[str, Any], datasets: dict[str, dict[str, Any]]
     layout_input, panel_margins = resolved_layout_input(spec)
     scalar_grids = resolve_scalar_grids(views, datasets)
     if scalar_grids:
+        assert panel_margins is not None  # validate_scalar_scope requires a bound house frame.
         panel_margins = {**panel_margins, "right": panel_margins["right"] + COLORBAR_RIGHT_MARGIN_MM}
     layout = solve_layout({**spec["composition"], **layout_input}, spec["views"], flat_axes, guides,
                           panel_margins_mm=panel_margins, secondary_axis_policy=spec.get("axis_layout_policy"))

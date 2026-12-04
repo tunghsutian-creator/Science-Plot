@@ -89,7 +89,9 @@ def _require_assets(figure: PreparedFigure, prefix: str, asset_prefix: str, stor
     binding = revision.get("binding", {})
     from .repository import digest
 
-    if (head != {"revision": 0, "sha256": digest(revision)} or revision.get("document", {}).get("plot_type") != "ManagedPlot"
+    if (not isinstance(head, dict) or type(head.get("revision")) is not int
+            or head != {"revision": 0, "sha256": digest(revision)}
+            or revision.get("document", {}).get("plot_type") != "ManagedPlot"
             or not isinstance(binding.get("document"), str)):
         raise EngineError("semantic_attachment_group_member_invalid", "Only an exact new Managed revision can be published in a new group.")
     document = Path(binding["document"])

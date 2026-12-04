@@ -1,10 +1,10 @@
 """Prepare measured presentation changes and rebind only explicitly selected exact saved panels."""
 
 from collections.abc import Mapping, Sequence
-from typing import Literal
+from typing import Any, Literal
 
 from sciplot_core.panel_assembly.archive_pages import page_members
-from sciplot_core.panel_assembly.archive_selection import PageFigureReader
+from sciplot_core.panel_assembly.archive_selection import PageFigureReader, PanelWitness
 from sciplot_core.panel_assembly.document import archive_figure_binding
 from sciplot_core.panel_assembly.errors import AssemblyError
 from sciplot_core.plot_backends.figure_plan import capability_profile
@@ -14,9 +14,13 @@ from sciplot_core.plot_engine.measured_curve_style import POINT_MARKER_DENSITY, 
 from .attachment_index import read_index
 from .contracts import RevisionToken
 from .errors import EngineError
+from .project_file import ProjectFileSession
 from .project_file_page_pins import prepare_page_rebind
 from .project_file_reconcile_members import prepare_return_appearance
 from .project_file_source_usage import source_change_page_impact
+
+
+_LocalEdits = dict[str, tuple[dict[str, Any], PanelWitness, list[dict[str, Any]]]]
 
 
 def _review_error(kind: str, reason: str, message: str, **identity: str) -> EngineError:
@@ -48,7 +52,7 @@ def local_review_kind(request: Mapping[str, object]) -> Literal["physical_window
     return "physical_window" if request["version"] == 6 else "marker_review"
 
 
-def _select_local_review(session, request):
+def _select_local_review(session: ProjectFileSession, request: dict[str, Any]) -> tuple[_LocalEdits, list[dict[str, Any]], dict[str, Any]]:
     """Observe current figure values, explicit occurrences, and which old pins remain."""
     kind = local_review_kind(request)
     window = request.get("window")
@@ -117,26 +121,28 @@ def _select_local_review(session, request):
                          if advances or row["status"] == "historical" else "unchanged")
         row["resulting_status"] = "current" if chosen or row["status"] == "current" and not advances else "historical"
 
-    report = {"edits": edit_report, "impact": impact}
+    report: dict[str, Any] = {"edits": edit_report, "impact": impact}
     if window is not None:
         report["window"] = window
     return selected, effective_pages, report
 
 
-def local_review_report(session, request):
+def local_review_report(session: ProjectFileSession, request: dict[str, Any]) -> dict[str, Any]:
     """Recheck the exact admitted selectors before adopting the sealed native review."""
     with session.store._validation_window():
         return _select_local_review(session, request)[2]
 
 
-def lower_local_review(session, snapshot, request):
+def lower_local_review(session: ProjectFileSession, snapshot: dict[str, Any], request: dict[str, Any]
+                       ) -> tuple[dict[str, Any], dict[str, bytes | None], dict[str, str | None], set[str]]:
     """Stage only changed native members and selected page rebinds for one archive save."""
     with session.store._validation_window():
         selected, page_rebinds, report = _select_local_review(session, request)
 
     kind = local_review_kind(request)
     writes: dict[str, bytes | None] = {}
-    reads, prefixes, targets = {}, set(), {}
+    reads: dict[str, str | None] = {}
+    prefixes, targets = set(), {}
     figures, pages = [], []
     capabilities = capability_profile()
     for plot_id, (figure, witness, edits) in selected.items():

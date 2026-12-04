@@ -147,7 +147,8 @@ def _selection_error(exc):
     return error
 
 
-def inspect_portfolio(root, state, *, current=None, archive=None):
+def inspect_portfolio(root: Path, state: dict[str, Any], *, current: bool | None = None,
+                      archive: Path | None = None) -> dict[str, Any]:
     request, witness = state["request"], state.get("publication")
     out = Path(request["out"])
     delivered = installed_paper_matches(out, witness, flat=True)
@@ -261,7 +262,8 @@ def _discard_empty_review_workspace(candidate: Path) -> None:
         candidate.parent.rmdir()
 
 
-def approve_portfolio(root, state, review_id, *, archive, checkpoint):
+def approve_portfolio(root: Path, state: dict[str, Any], review_id: str, *, archive: Path | None,
+                      checkpoint: Callable[[], None]) -> dict[str, Any]:
     require_paper_review_id(state, review_id)
     out, witness = Path(state["request"]["out"]), state["publication"]
     if installed_paper_matches(out, witness, flat=True):
@@ -308,7 +310,8 @@ def approve_portfolio(root, state, review_id, *, archive, checkpoint):
     return inspect_portfolio(root, state, current=True)
 
 
-def cancel_portfolio(root, state, review_id, *, checkpoint):
+def cancel_portfolio(root: Path, state: dict[str, Any], review_id: str, *,
+                     checkpoint: Callable[[], None]) -> dict[str, Any]:
     if state["status"] == "quality_blocked":
         witness = state["quality"]
         if state.get("quality_id") != review_id or canonical_json_sha256([state["request"], witness]) != review_id:
