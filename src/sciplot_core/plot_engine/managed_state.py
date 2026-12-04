@@ -1,5 +1,7 @@
 """Canonical managed snapshots and exact per-plot scientific input closure."""
 
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, contextmanager
 from copy import deepcopy
 from pathlib import Path
 import re
@@ -7,6 +9,7 @@ from typing import Any, NamedTuple
 
 from sciplot_core.foundation.file_hashing import existing_file_sha256
 from sciplot_core.foundation.source_locations import selected_source_resolver
+from sciplot_core.native_process import runtime_proof_scope
 from sciplot_core.plot_document import validate_document
 from sciplot_core.plot_document.errors import DocumentError
 from sciplot_core.plot_transforms import builtin_files, require_builtin
@@ -169,6 +172,19 @@ def scientific_binding(binding: dict[str, Any], document: dict[str, Any]) -> dic
     result = deepcopy(binding)
     result["fingerprint"]["files"] = input_files(document)
     return result
+
+
+@contextmanager
+def first_native_export(binding: dict[str, Any], ir: dict[str, Any],
+                        native_scope: Callable[[], AbstractContextManager[None]]) -> Iterator[bool]:
+    """Only a new v2 publication may carry its compile proof into the first paint."""
+    native = Path(binding["document"])
+    if (ir["schema_version"] != 2 or native.exists()
+            or any(exists(native.parent / name) for name in ("compile-intent.json", "build.json"))):
+        yield False
+        return
+    with native_scope(), runtime_proof_scope():
+        yield True
 
 
 def seal_export_ir(binding: dict[str, Any], ir: dict[str, Any], result: dict[str, Any], *,

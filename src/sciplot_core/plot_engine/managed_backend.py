@@ -14,7 +14,7 @@ from sciplot_core.plot_backends.managed import ManagedVeuszCompiler, compiler_id
 from sciplot_core.project_lifecycle.errors import EngineError
 from .content_store import verify_document_content
 from .builtin_history import fingerprint_for_read
-from .managed_state import ManagedPreparation, acknowledged_input_roles, declared_host_files, prepare_binding, read_canonical, require_inputs, resolved_ir, scientific_binding, seal_export_ir
+from .managed_state import ManagedPreparation, first_native_export, acknowledged_input_roles, declared_host_files, prepare_binding, read_canonical, require_inputs, resolved_ir, scientific_binding, seal_export_ir
 from .managed_source_groups import input_role, matched_source_path, source_groups, source_input_path
 from .storage import read, write
 from sciplot_core.project_lifecycle.context import exists
@@ -330,8 +330,12 @@ class ManagedBackend:
         return dict(result["_managed_binding"])
 
     def export(self, binding: dict[str, Any]) -> dict[str, Any]:
-        ir, native, built = self._ensure(binding, verify_existing=False)
-        result = self.compiler.export_ir(ir, native, native.parent / "exports")
+        canonical, ir = self._bound_ir(binding)
+        with first_native_export(binding, ir, self.native_scope) as first:
+            native, built = self._materialize_native(binding, canonical, ir, verify_existing=False)
+            audited = self.compiler._export_fresh_ir(
+                ir, native, native.parent / "exports", ("pdf", "tiff_300"), built) if first and built is not None else None
+        result = audited if audited is not None else self.compiler.export_ir(ir, native, native.parent / "exports")
         seal_export_ir(binding, ir, result, compiled=built)
         result["exports"].append({"path": str(native), "format": "vsz", "sha256": file_sha256(native)})
         return result
