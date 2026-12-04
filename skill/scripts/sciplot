@@ -92,7 +92,20 @@ if [[ -n "${SCIPLOT_PUBLIC_INPUT_GUARD:-}" ]]; then
   # Opt-in verification startup remains active after bootstrap controls clear
   # PYTHONPATH. This owned shim composes supported observation before enforcement.
   GUARD_BOOTSTRAP="$REPO/src/sciplot_core/verification/public_guard_bootstrap"
-  export PYTHONPATH="$GUARD_BOOTSTRAP${PYTHONPATH:+:$PYTHONPATH}"
+  # Keep this bootstrap first across nested launches. Preserve every other
+  # search entry, including duplicates and empty entries, in its original order.
+  guarded_path="$GUARD_BOOTSTRAP"
+  if [[ -n "${PYTHONPATH:-}" ]]; then
+    remaining_path="$PYTHONPATH:"
+    while [[ -n "$remaining_path" ]]; do
+      entry="${remaining_path%%:*}"
+      remaining_path="${remaining_path#*:}"
+      if [[ "$entry" != "$GUARD_BOOTSTRAP" ]]; then
+        guarded_path+=":$entry"
+      fi
+    done
+  fi
+  export PYTHONPATH="$guarded_path"
   # The shim validates and binds itself using only the standard library.
   export SCIPLOT_PUBLIC_GUARD_WRAPPER_BOOTSTRAP="$GUARD_BOOTSTRAP/sitecustomize.py"
 fi
