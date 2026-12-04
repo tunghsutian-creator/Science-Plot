@@ -76,7 +76,7 @@ def lower_reconciliation(session, snapshot, request, selection):
             "items":[item for item in decision.donor.disclosure["items"] if item["revision_token"]==captured.revision.to_payload()],
             "complete_originals":shown,"complete_assets":[],"disclosure":decision.donor.disclosure["disclosure"]})
 
-    result = {"reconciliation":{"decisions":selection.reports,"impact":selection.impact}}
+    result = {"reconciliation":selection.report}
     result = _finish(session,snapshot,request,targets,selection.page_rebinds,index,writes,reads,
                      figures,originals,existing_figures,result)
     return result,disclosures,writes,reads,prefixes,sources
@@ -99,10 +99,6 @@ def _finish(session,snapshot,request,targets,page_rebinds,index,writes,reads,fig
         "figures":figures,"pages":pages,"originals":originals,
         "unchanged_pages":[pid for pid in sorted(page_members(snapshot["files"])) if pid not in selected_pages],
         "unchanged_figures":[plot_id for plot_id in existing_figures if plot_id not in selected_plots], **result}
-
-
-def return_report(selection):
-    return {"comparisons": selection.comparisons, "impact": selection.impact}
 
 
 def lower_branch_return(session, snapshot, request, selection):
@@ -140,7 +136,7 @@ def lower_branch_return(session, snapshot, request, selection):
         targets[before.plot_id] = archive_figure_binding(session.project_id,native)
         figures.append({"action":"return","revision_token":RevisionToken.of(native).to_payload(),
                         "before_revision":before.to_payload(),"preview_label":before.plot_id})
-    report = return_report(selection)
+    report = selection.report
     # The preflight shows which occurrences might move. Once the actual
     # canonical revisions exist, expose their exact scientific/presentation
     # bindings alongside that approval witness.

@@ -27,6 +27,10 @@ class HandoffReturnSelection:
     page_rebinds: tuple[dict[str, Any], ...]
 
     @property
+    def report(self) -> dict[str, object]:
+        return {"comparisons": self.comparisons, "impact": self.impact}
+
+    @property
     def unresolved(self) -> bool:
         return any(row["status"] in {"conflict", "unsupported"} and "resolution" not in row
                    for row in self.comparisons)

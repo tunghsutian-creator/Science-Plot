@@ -49,8 +49,9 @@ class RecoverySelection:
     superseded_issue: dict[str, Any] | None = None
 
     @property
-    def reports(self):
-        return {"figures": [item.report for item in self.figures], "pages": [item.report for item in self.pages]}
+    def report(self) -> dict[str, object]:
+        return {"figures": [item.report for item in self.figures], "pages": [item.report for item in self.pages],
+                "impact": self.impact, "issue": self.issue, "superseded_issue": self.superseded_issue}
 
 
 def _blocked(code, text, **facts):

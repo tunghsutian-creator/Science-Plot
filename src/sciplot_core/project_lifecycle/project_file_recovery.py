@@ -12,11 +12,6 @@ from .errors import EngineError
 from .project_file_recovery_members import prepare_recovered_member
 
 
-def recovery_report(selection):
-    return {**selection.reports, "impact":selection.impact,"issue":selection.issue,
-            "superseded_issue":selection.superseded_issue}
-
-
 def lower_recovery(session,snapshot,request,selection):
     writes,reads,prefixes,figures,pages,originals,targets = {},{},set(),[],[],[],{}
     capabilities = capability_profile()
@@ -73,7 +68,7 @@ def lower_recovery(session,snapshot,request,selection):
     selected_plots = set(targets)
     selected_pages = {item["page_token"]["page_id"] for item in pages}
     result = {"transfer_key":request["transfer_key"],"recipient_project_id":session.project_id,
-        "figures":figures,"pages":pages,"originals":originals,"recovery":recovery_report(selection),
+        "figures":figures,"pages":pages,"originals":originals,"recovery":selection.report,
         "unchanged_figures":[entry["plot_id"] for entry in read_index(session.store,snapshot)["attachments"].values()
                              if entry["plot_id"] not in selected_plots],
         "unchanged_pages":[page_id for page_id in sorted(page_members(snapshot["files"])) if page_id not in selected_pages]}

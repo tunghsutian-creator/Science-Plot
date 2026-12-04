@@ -3,6 +3,7 @@ from collections.abc import Mapping, Sequence
 from contextlib import ExitStack
 from hashlib import sha256
 from pathlib import Path
+import re
 import shutil
 from tempfile import mkdtemp
 from typing import Any
@@ -29,7 +30,7 @@ from .project_file_fork_members import admissible_originals, prepare_donor_fork_
 from .project_file_save_as_publication import _selected_page_member
 from .project_file_catalog import project_file_read_session, observe_project_file_revision, saved_project_file_figure
 from .project_file_transfer_contract import archive_path, parse_request, request_digest, transfer_command_key
-from .project_file_transfer_selection import select_donors
+from .project_file_transfer_selection import SelectedDonor, select_donors
 from sciplot_core.task_paper_archive_evidence import PortfolioItem
 from .project_file_review_previews import figure_claim, native_claims, stage_review_previews
 
@@ -42,7 +43,7 @@ def _blocked(code: str, message: str) -> EngineError:
     return EngineError("project_file_transfer_" + code, message)
 
 
-def _check_receiver(session, request, *, before_save=False):
+def _check_receiver(session: ProjectFileSession, request: Mapping[str, object], *, before_save: bool = False) -> None:
     if session.project_id != request["expected_project_id"]:
         raise _blocked("identity_conflict", "This is not the reviewed receiving project.")
     if before_save and session.opened_generation != request["expected_generation"]:
@@ -138,7 +139,7 @@ def _prepare(session, snapshot, request, donors, stage):
                    _stage_native(donors,stage))
 
 
-def _donor_seals(request, donors):
+def _donor_seals(request: Mapping[str, object], donors: Sequence[SelectedDonor]) -> list[dict[str, object]]:
     if request["version"] == 4:
         # Return has an explicitly reviewed whole-branch witness, not the
         # older transfer promise that unrelated donor work needn't block.
@@ -166,12 +167,12 @@ def _prepare_reconciliation(session,snapshot,request,donors,stage):
 
 
 def _prepare_branch_return(session,snapshot,request,donors,stage):
-    from .project_file_reconcile import lower_branch_return, return_report
+    from .project_file_reconcile import lower_branch_return
     from .project_file_handoff_return import resolve_handoff_return
 
     selection = resolve_handoff_return(session,request,donors)
     if selection.unresolved:
-        return {"status":"resolve_conflicts","previews":[],"disclosures":[],"result":return_report(selection)}
+        return {"status":"resolve_conflicts","previews":[],"disclosures":[],"result":selection.report}
     result,disclosures,writes,reads,prefixes,sources = lower_branch_return(session,snapshot,request,selection)
     return _prepare_selected_originals(session,snapshot,request,donors,stage,result,disclosures,writes,reads,prefixes,sources)
 
@@ -318,13 +319,9 @@ def _approve(session, stage, record, donors):
     return result
 
 
-def _review_root(review_dir):
-    return require_data_destination(Path(review_dir))
-
-
 def review(request, review_dir):
     request = parse_request(request)
-    pointer = _review_root(review_dir)
+    pointer = require_data_destination(Path(review_dir))
     # The directory is a durable handle, not a second project/archive.
     if pointer.exists() or pointer.is_symlink():
         raise _blocked("review_exists", "Choose a new review folder, or inspect the existing review.")
@@ -381,13 +378,15 @@ def review(request, review_dir):
     return {**result, "review_dir": str(pointer)}
 
 
-def _run(review_dir, *, operation, review_id=None, recipient=None):
-    pointer = _review_root(review_dir)
+def _resume(pointer, *, operation, review_id=None, recipient=None):
     try:
         with exclusive_directory_lease(pointer):
             handle = read_record(pointer / _POINTER)
-            request, identifier = parse_request(handle["request"]), handle["review_id"]
-            if review_id is not None and review_id != identifier:
+            identifier = handle.get("review_id")
+            if not isinstance(identifier, str) or re.fullmatch(r"[0-9a-f]{64}", identifier) is None:
+                raise _blocked("review_changed", "The transfer folder has no exact review ID.")
+            request = parse_request(handle.get("request"))
+            if operation != "inspect" and review_id != identifier:
                 raise _blocked("review_changed", "Approval or cancellation requires the exact review ID.")
             path = archive_path(str(recipient) if recipient is not None else request["recipient"])
             with project_file_read_session(path, logical=operation != "approve") as session:
@@ -395,7 +394,10 @@ def _run(review_dir, *, operation, review_id=None, recipient=None):
                 result = _receipt(session, request, identifier)
                 if result is not None:
                     return result
-                if handle["cancelled"]:
+                cancelled = handle.get("cancelled")
+                if not isinstance(cancelled, bool):
+                    raise _blocked("review_changed", "The transfer folder has no valid cancellation status.")
+                if cancelled:
                     return {"status": "cancelled", "review_id": identifier, "previews": [], "disclosures": [], "result": None}
                 with held_review(identifier, family=_FAMILY, kind=_KIND) as (stage, record):
                     if record["request"] != request:
@@ -410,13 +412,12 @@ def _run(review_dir, *, operation, review_id=None, recipient=None):
                         raise _blocked("identity_conflict", "Only the reviewed path can adopt this transfer. A moved completed receipt may be inspected.")
                     _check_receiver(session, request, before_save=True)
                     with ExitStack() as inputs:
-                        donors = ()
+                        donors: tuple[SelectedDonor, ...] = ()
                         if request["version"] == 3:
-                            from .project_file_recovery import recovery_report
                             from .project_file_recovery_selection import resolve_recovery
 
-                            selection = resolve_recovery(session,request,seal_only=True)
-                            if recovery_report(selection)!=record["result"]["recovery"]:
+                            recovery = resolve_recovery(session, request, seal_only=True)
+                            if recovery.report != record["result"]["recovery"]:
                                 raise _blocked("selection_changed","The reviewed compensation evidence changed.")
                         elif request["version"] in (5,6):
                             from .project_file_local_review import local_review_kind, local_review_report
@@ -430,15 +431,14 @@ def _run(review_dir, *, operation, review_id=None, recipient=None):
                             if request["version"] == 2:
                                 from .project_file_reconcile_selection import resolve_reconciliation
 
-                                selection = resolve_reconciliation(session,request,donors)
-                                if {"decisions":selection.reports,"impact":selection.impact} != record["result"]["reconciliation"]:
+                                reconciliation = resolve_reconciliation(session, request, donors)
+                                if reconciliation.report != record["result"]["reconciliation"]:
                                     raise _blocked("selection_changed","The reviewed scientific reconciliation changed.")
                             if request["version"] == 4:
-                                from .project_file_reconcile import return_report
                                 from .project_file_handoff_return import resolve_handoff_return
 
-                                selection = resolve_handoff_return(session,request,donors)
-                                if selection.unresolved or return_report(selection) != record["result"]["branch_return"]:
+                                returned = resolve_handoff_return(session, request, donors)
+                                if returned.unresolved or returned.report != record["result"]["branch_return"]:
                                     raise _blocked("selection_changed","The exact approved branch return changed.")
                         result = _approve(session,stage,record,donors)
                     shutil.rmtree(stage)
@@ -447,13 +447,18 @@ def _run(review_dir, *, operation, review_id=None, recipient=None):
         raise _blocked("review_changed", str(exc)) from exc
 
 
+def _run(review_dir, *, operation, review_id=None, recipient=None):
+    pointer = require_data_destination(Path(review_dir))
+    return {"review_dir": str(pointer), **_resume(pointer, operation=operation, review_id=review_id, recipient=recipient)}
+
+
 def inspect(review_dir, *, recipient=None):
-    return {"review_dir": str(_review_root(review_dir)), **_run(review_dir, operation="inspect", recipient=recipient)}
+    return _run(review_dir, operation="inspect", recipient=recipient)
 
 
 def approve(review_dir, review_id, *, recipient=None):
-    return {"review_dir": str(_review_root(review_dir)), **_run(review_dir, operation="approve", review_id=review_id, recipient=recipient)}
+    return _run(review_dir, operation="approve", review_id=review_id, recipient=recipient)
 
 
 def cancel(review_dir, review_id):
-    return {"review_dir": str(_review_root(review_dir)), **_run(review_dir, operation="cancel", review_id=review_id)}
+    return _run(review_dir, operation="cancel", review_id=review_id)

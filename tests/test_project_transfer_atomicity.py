@@ -97,6 +97,18 @@ def test_selected_transfer_disclosure_stale_failure_cancel_and_lost_reply(tmp_pa
     ticket = transfer.review(request,checkpoint)
     assert donor_opens==[(a,False),(b,False)] and emitted==[(a,"figure"),(b,"figure")]
     identifier = ticket["review_id"]
+    pointer = checkpoint / "transfer.json"
+    original_handle = pointer.read_bytes()
+    handle = json.loads(original_handle)
+    for flag in ("false", 0, None):
+        pointer.write_text(json.dumps({**handle, "cancelled": flag}))
+        for action in ("transfer-inspect", "transfer-approve", "transfer-cancel"):
+            args = [] if action == "transfer-inspect" else ["--review-id", identifier]
+            assert main(["project", action, str(checkpoint), *args, "--json"]) == 1
+            assert json.loads(capsys.readouterr().out)["reason_code"] == "project_file_transfer_review_changed"
+        assert {p: fingerprint(p) for p in original} == original
+    pointer.write_bytes(original_handle)
+    assert cli("project", "transfer-inspect", checkpoint)["status"] == "needs_review"
     stage = review_root(family=transfer._FAMILY) / identifier
     extra = stage / "unapproved.txt"
     extra.write_text("unapproved")
@@ -171,6 +183,13 @@ def test_selected_transfer_disclosure_stale_failure_cancel_and_lost_reply(tmp_pa
     recovered = transfer.approve(checkpoint,identifier,recipient=moved)
     assert recovered["status"] == "complete"
     assert transfer.inspect(checkpoint,recipient=moved)["result"] == recovered["result"]
+    for invalid_id in (None, "", identifier.upper()):
+        pointer.write_text(json.dumps({**handle, "review_id": invalid_id}))
+        assert main(["project", "transfer-inspect", str(checkpoint), "--recipient", str(moved), "--json"]) == 1
+        assert json.loads(capsys.readouterr().out)["reason_code"] == "project_file_transfer_review_changed"
+    pointer.write_text(json.dumps({**handle, "cancelled": "false"}))
+    assert cli("project", "transfer-inspect", checkpoint, "--recipient", moved)["result"] == recovered["result"]
+    pointer.write_bytes(original_handle)
     assert fingerprint(moved)==installed and len(recovered["result"]["figures"])==2
     assert not donor_opens and not emitted
     assert cli("plot","open",moved,"--figure",main_plot["plot_id"],"--direct")["revision_token"]==main_plot

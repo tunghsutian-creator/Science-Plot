@@ -39,8 +39,8 @@ class ReconcileSelection:
     page_rebinds: tuple[dict[str, Any], ...]
 
     @property
-    def reports(self):
-        return [decision.report for decision in self.decisions]
+    def report(self) -> dict[str, object]:
+        return {"decisions": [decision.report for decision in self.decisions], "impact": self.impact}
 
 
 def _blocked(code, text, **facts):
