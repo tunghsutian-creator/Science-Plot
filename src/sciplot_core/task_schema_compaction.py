@@ -92,7 +92,8 @@ def _schema_nodes(node: _Schema, path: _Path = ()) -> Iterator[tuple[_Path, _Sch
         for index, child in enumerate(node.get(keyword, ())):
             if isinstance(child, dict):
                 yield from _schema_nodes(child, (*path, keyword, index))
-    for keyword in ("items", "additionalProperties", "contains", "not", "if", "then", "else", "propertyNames"):
+    for keyword in ("items", "additionalProperties", "contains", "not", "if", "then", "else", "propertyNames",
+                    "unevaluatedProperties", "unevaluatedItems", "contentSchema"):
         child = node.get(keyword)
         if isinstance(child, dict):
             yield from _schema_nodes(child, (*path, keyword))
@@ -126,7 +127,7 @@ def _inline_tool_definitions(schema: _Schema) -> _Schema | None:
 
     def resolve(node: _Schema, active: frozenset[str]) -> bool:
         for _, child in list(_schema_nodes(node)):
-            if "$defs" in child or "$anchor" in child or "$dynamicRef" in child:
+            if child.keys() & {"$defs", "$anchor", "$dynamicRef", "$dynamicAnchor", "$recursiveRef", "$recursiveAnchor"}:
                 return False
             if "$ref" not in child:
                 continue
