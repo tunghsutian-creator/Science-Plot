@@ -13,7 +13,7 @@ from sciplot_core.panel_assembly.archive_pages import decode_page, page_member, 
 from sciplot_core.panel_assembly.document import archive_figure_binding
 from sciplot_core.plot_document.schema import DIGEST, closed, project_file_revision_schema
 from sciplot_core.plot_document.validation import validate_wire
-from sciplot_core.plot_engine.content_store import capture_document_content
+from sciplot_core.plot_engine.content_store import capture_document_content, referenced_files, resolve_provenance_value
 
 from .attached_repository import AttachedProjectRepository
 from .attachment_index import Attachment, INDEX, OWNER, read_index
@@ -43,15 +43,38 @@ def file_fork_selection_schema() -> dict[str, Any]:
                       page_fork_selection_schema()]}
 
 
+def _recognize_revision_cache(root: Path, document: dict[str, Any],
+                              cache: dict[str, dict[str, Any]]) -> None:
+    nodes = {node["id"]: node for node in document["scientific"]["transforms"]}
+    for step in resolve_provenance_value(root, document, "transform_execution") or ():
+        key = step["cache_key"]
+        if key not in cache:
+            continue
+        node = nodes.get(step["node_id"])
+        pair = cache[key]
+        started, result = pair.get("started"), pair.get("result")
+        if (node is None or node["executor"]["kind"] != "builtin" or step["status"] != "complete"
+                or digest({"node": node, "inputs": step["input_hashes"]}) != key
+                or not isinstance(started, dict) or digest(started) != digest({"key": key, "node": node, "status": "started"})
+                or not isinstance(result, dict) or set(result) != {"key", "dataset", "sha256", "status"}
+                or result["status"] != "complete" or result["key"] != key
+                or result["sha256"] != step["content_hash"] or digest(result["dataset"]) != step["content_hash"]):
+            raise _unsupported("A transform cache entry differs from its sealed revision.")
+        del cache[key]
+
+
 def _require_known_members(session: ProjectFileSession, entry: dict[str, Any], members: list[str],
                            content: dict[str, bytes], document: dict[str, Any],
                            recorded_edits: list[_RecordedEdit], owner: AttachedProjectRepository) -> None:
     prefix = entry["namespace"] + "/"
     cache: dict[str, dict[str, Any]] = defaultdict(dict)
+    other_content: set[str] = set()
     for name in members:
         if name in {OWNER, "head.json", "active.json"}:
             continue
-        if name.startswith("content/") and name.removeprefix("content/") in content:
+        if name.startswith("content/"):
+            if name.removeprefix("content/") not in content:
+                other_content.add(name)
             continue
         if match := _BUILTIN_CACHE.fullmatch(name):
             key, phase = match.groups()
@@ -75,15 +98,24 @@ def _require_known_members(session: ProjectFileSession, entry: dict[str, Any], m
                     if before := _recorded_before_edit(owner, entry, record, edit):
                         recorded_edits.append(before)
 
-    # Only the owner's complete builtin cache is disposable: the independent
-    # baseline retains the sealed inputs, nodes and current scientific content.
-    for key, checkpoint in cache.items():
-        started, result = checkpoint.get("started", {}), checkpoint.get("result", {})
-        if (set(started) != {"key", "node", "status"} or started["status"] != "started" or started["key"] != key
-                or started["node"] not in document["scientific"]["transforms"]
-                or set(result) != {"key", "dataset", "sha256", "status"} or result["status"] != "complete"
-                or result["key"] != key or result["sha256"] != digest(result["dataset"])):
-            raise _unsupported("A transform cache entry is not a known complete builtin result.")
+    # Only the chosen document is copied. Discard old cache members only once
+    # an authenticated revision independently accounts for their exact seals.
+    root = owner.attachment.root
+    with repository_scope(owner):
+        if cache:
+            _recognize_revision_cache(root, document, cache)
+        for revision in range(document["revision"] - 1, -1, -1):
+            if not cache and not other_content:
+                break
+            prior = owner.load_revision(root, revision)["document"]
+            if prior["plot_id"] != document["plot_id"]:
+                raise _unsupported("An archived revision belongs to another figure.")
+            if cache:
+                _recognize_revision_cache(root, prior, cache)
+            other_content.difference_update(
+                Path(path).relative_to(root).as_posix() for path in referenced_files(root, prior))
+    if cache or other_content:
+        raise _unsupported("An archived cache or content member has no sealed figure revision.")
 
 
 def _capture_member(session: ProjectFileSession, entry: dict[str, Any], names: list[str],
