@@ -231,6 +231,14 @@ def _view(stage, record):
             "disclosures": record["disclosures"], "result": record["result"]}
 
 
+def _confirmed_generation(saved: Mapping[str, object], message: str) -> str:
+    generation = saved.get("generation")
+    if (saved.get("phase") != "complete" or not isinstance(generation, str)
+            or len(generation) != 32 or any(character not in "0123456789abcdef" for character in generation)):
+        raise _blocked("unconfirmed", message)
+    return generation
+
+
 def _receipt(session: ProjectFileSession, request: dict[str, Any], review_id: str | None) -> dict[str, Any] | None:
     from .legacy_transfer_coordinates import verify_received_coordinates
 
@@ -241,9 +249,7 @@ def _receipt(session: ProjectFileSession, request: dict[str, Any], review_id: st
         if (saved["metadata"]["request"].get("adapter") != FILE_TRANSFER_ADAPTER
                 or saved["metadata"]["request"].get("request_sha256") != request_digest(request)):
             raise _blocked("key_conflict", "This transfer key belongs to another reviewed selection.")
-        generation = saved.get("generation")
-        if saved["phase"] != "complete" or not isinstance(generation, str):
-            raise _blocked("unconfirmed", "This archive has no complete transfer receipt.")
+        generation = _confirmed_generation(saved, "This archive has no complete transfer receipt.")
         result = saved["result"]
         if review_id is not None and result["review_id"] != review_id:
             raise _blocked("review_changed", "This is not the approval that saved the transfer.")
@@ -278,10 +284,7 @@ def _publish_prepared_store(session: ProjectFileSession, request: dict[str, Any]
     if mutation.prepared_sources:
         bind_staged_source_copies(session.store, command)
     adopted = app.decide(command, decision_id=draft["decision_id"], accept=True)
-    generation = adopted.get("generation")
-    if adopted["phase"] != "complete" or not isinstance(generation, str):
-        raise _blocked("unconfirmed", "The prepared recipient generation did not complete.")
-    return generation
+    return _confirmed_generation(adopted, "The prepared recipient generation did not complete.")
 
 
 def _approve(session, stage, record, donors):

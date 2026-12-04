@@ -164,8 +164,9 @@ def admissible_originals(session: ProjectFileSession, snapshot: dict[str, Any],
         if previous is not None:
             if replace(previous, aliases=()) != replace(source, aliases=()):
                 raise EngineError("project_file_transfer_source_conflict", "Two qualified originals disagree for the same sealed version.")
-            source = replace(source, aliases=tuple(sorted(set(previous.aliases) | set(source.aliases))))
-        scanned[key] = source
+            scanned[key] = replace(source, aliases=tuple(sorted(set(previous.aliases) | set(source.aliases))))
+        else:
+            scanned[key] = source
     admitted = []
     for source in scanned.values():
         known = snapshot["sources"].get(source.source_id)

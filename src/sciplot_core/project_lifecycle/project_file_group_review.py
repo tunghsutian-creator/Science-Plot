@@ -219,6 +219,14 @@ def _read_group_record(stage: Path) -> dict[str, Any]:
         rows = result.get(field)
         if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
             raise invalid()
+    if not result["figures"] or len(previews) != len(result["figures"]) + len(result["pages"]):
+        raise invalid()
+    for figure in result["figures"]:
+        if not isinstance(figure.get("figure_id"), str) or not isinstance(figure.get("revision_token"), dict):
+            raise invalid()
+    for page in result["pages"]:
+        if not isinstance(page.get("page_id"), str) or not isinstance(page.get("page_token"), dict):
+            raise invalid()
     for original in result["originals"]:
         if (not isinstance(original.get("path"), str) or not Path(original["path"]).is_absolute()
                 or not hex_id(original.get("sha256"), 64)):

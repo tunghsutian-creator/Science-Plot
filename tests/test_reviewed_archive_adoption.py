@@ -131,6 +131,14 @@ def test_existing_intake_cannot_replace_competing_layout_and_cancel_never_saves(
     before = target.stat().st_ino,file_sha256(target)
     pending = core.review(group,"append",{"second":member},stage)
     assert (target.stat().st_ino,file_sha256(target))==before
+    receipt = stage / core.RECORD
+    original = receipt.read_bytes()
+    receipt.write_text("{}")
+    with pytest.raises(AssemblyError) as corrupt:
+        core.inspect(stage)
+    assert corrupt.value.code == "assembly_review_changed" and (target.stat().st_ino, file_sha256(target)) == before
+    receipt.write_bytes(original)
+    assert core.inspect(stage) == pending
     compose_archive({"action":"archive-apply","project_file":str(target),"page_id":"main","expected_revision":0,
                      "operations":[{"op":"set_page","width_mm":155,"height_mm":96}]})
     competing = target.stat().st_ino,file_sha256(target)

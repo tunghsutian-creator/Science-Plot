@@ -135,6 +135,20 @@ def test_selected_transfer_disclosure_stale_failure_cancel_and_lost_reply(tmp_pa
             transfer.approve(checkpoint,identifier)
     assert fingerprint(a)==later_a and fingerprint(b)==original[b] and fingerprint(recv)==original[recv]
 
+    decide = transfer.ProjectCommands.decide
+    with monkeypatch.context() as fault:
+        def drop_generation(app, command, **options):
+            receipt = decide(app, command, **options)
+            assert receipt["phase"] == "complete"
+            return {k: v for k, v in receipt.items() if k != "generation"}
+
+        fault.setattr(transfer.ProjectCommands, "decide", drop_generation)
+        fault.setattr(ProjectFileSession, "save", lambda *a, **kw: pytest.fail("No generation authorized a save"))
+        with pytest.raises(EngineError) as unconfirmed:
+            transfer.approve(checkpoint, identifier)
+        assert unconfirmed.value.reason_code == "project_file_transfer_unconfirmed"
+    assert fingerprint(recv) == original[recv] and fingerprint(a) == later_a and fingerprint(b) == original[b]
+
     from sciplot_core.project_lifecycle import project_file
     mover = project_file._publish
     donor_opens.clear()
