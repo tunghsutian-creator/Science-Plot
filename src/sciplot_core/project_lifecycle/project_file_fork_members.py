@@ -1,6 +1,7 @@
 """Capture selected figures and prepare independent members from their sealed originals."""
 
-from dataclasses import dataclass
+from collections.abc import Iterable
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from sciplot_core.panel_assembly.document import archive_figure_binding
@@ -151,6 +152,33 @@ def _read_original(session: ProjectFileSession, identity: str, version: str) -> 
         selected = state.reachable(io, current, session.opened_generation, checked=checked)
         _, entry = locators.admitted_source_view(current, selected, identity, version)
         return io.get(entry)
+
+
+def admissible_originals(session: ProjectFileSession, snapshot: dict[str, Any],
+                         candidates: Iterable[PreparedSource]) -> list[PreparedSource]:
+    """Admit only new custody; verify each reused local version against the donor bytes."""
+    scanned: dict[tuple[str, str], PreparedSource] = {}
+    for source in candidates:
+        key = source.source_id, source.version
+        previous = scanned.get(key)
+        if previous is not None:
+            if replace(previous, aliases=()) != replace(source, aliases=()):
+                raise EngineError("project_file_transfer_source_conflict", "Two qualified originals disagree for the same sealed version.")
+            source = replace(source, aliases=tuple(sorted(set(previous.aliases) | set(source.aliases))))
+        scanned[key] = source
+    admitted = []
+    for source in scanned.values():
+        known = snapshot["sources"].get(source.source_id)
+        if known is None:
+            admitted.append(source)
+            continue
+        resident = known.get(source.version)
+        if (not resident or resident["locator"] != source.locator or resident["mode"] != source.mode
+                or resident.get("produced_resource") is not None
+                or not set(source.aliases).issubset(resident.get("aliases", ()))
+                or _read_original(session, source.source_id, source.version) != source.data):
+            raise EngineError("project_file_transfer_source_conflict", "An existing original does not match the exact donor custody. No source was replaced.")
+    return admitted
 
 
 def _copy_sources(session: ProjectFileSession, snapshot: dict[str, Any], project_id: str,

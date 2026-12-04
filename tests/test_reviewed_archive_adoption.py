@@ -1,4 +1,5 @@
 """Reviewed group adoption fences the source, native evidence and the real target."""
+import json
 import os
 from pathlib import Path
 from unittest.mock import patch
@@ -46,7 +47,11 @@ def test_first_drawing_adopts_exact_native_candidate_once_and_recovers(tmp_path)
     receipt = stage / core.RECORD
     original_record = receipt.read_bytes()
     candidate_sha = file_sha256(stage / core.CANDIDATE)
-    for damaged in (b"null", b"[]", b"{"):
+    record = json.loads(original_record)
+    corrupt_objects = [{}, {**record, "target": []}, {**record, "baseline": {"identity": [0]}},
+                       {**record, "result": {**record["result"], "originals": [{}]}},
+                       {**record, "previews": [None]}, {**record, "previews": [{**record["previews"][0], "file": "../wrong"}]}]
+    for damaged in (b"null", b"[]", b"{", *(json.dumps(obj).encode() for obj in corrupt_objects)):
         receipt.write_bytes(damaged)
         for operation in (lambda: core.review(wire, "proof", {"data": member}, stage),
                           lambda: core.inspect(stage), lambda: core.approve(stage, review_id),

@@ -283,7 +283,7 @@ def parse_request(request):
         raise EngineError("project_file_transfer_invalid", str(exc)) from exc
 
 
-def request_digest(request):
+def request_digest(request: dict) -> str:
     return canonical_json_sha256(request, allow_nan=False)
 
 

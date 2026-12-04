@@ -5,11 +5,13 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 import os
+import re
 from uuid import uuid4
 
 from sciplot_core.foundation.json_io import write_json_object
 from sciplot_core.foundation.project_session_lease import external_project_session
 from sciplot_core.foundation.research_destination import require_data_destination
+from sciplot_core.panel_assembly.errors import AssemblyError
 from sciplot_core.panel_assembly.archive_pages import page_members
 from sciplot_core.panel_assembly.archive_review_storage import read_record, read_review_file, review_digest
 from sciplot_core.project_commands import PreparedMutation
@@ -146,7 +148,7 @@ def review(archive_review: dict[str, Any], group_key: str, requests: dict[str, d
     intent = digest({"archive": archive_review, "requests": list(requests.items()), "catalog_names": catalog_names})
     with external_project_session(stage):
         if stage.exists():
-            record = read_record(stage / RECORD)
+            record = _read_group_record(stage)
             if record["key"] != key or record["intent"] != intent:
                 raise _blocked("changed", "Start a new review for a revised intake selection.")
             return _inspect(stage, record, None)
@@ -185,6 +187,48 @@ def review(archive_review: dict[str, Any], group_key: str, requests: dict[str, d
                 write_json_object(stream, record)
             os.rename(pending, stage)
     return _public(stage, record)
+
+
+def _read_group_record(stage: Path) -> dict[str, Any]:
+    """Check the persisted intake envelope before any target lookup or stage mutation."""
+    record = read_record(stage / RECORD)
+    def invalid() -> AssemblyError:
+        return AssemblyError("assembly_review_changed", "The private intake receipt changed. Review the group again.")
+
+    def hex_id(value: object, size: int) -> bool:
+        return isinstance(value, str) and len(value) == size and re.fullmatch("[0-9a-f]+", value) is not None
+
+    target, result, previews = record.get("target"), record.get("result"), record.get("previews")
+    key = record.get("key")
+    if (not isinstance(target, str) or not Path(target).is_absolute() or Path(target).suffix != ".sciplot"
+            or not isinstance(key, str) or not key.startswith("project-file-reviewed-intake:")
+            or not hex_id(key.removeprefix("project-file-reviewed-intake:"), 64)
+            or not hex_id(record.get("intent"), 64) or not hex_id(record.get("candidate_id"), 32)
+            or not hex_id(record.get("portable_sha256"), 64) or "baseline" not in record
+            or not isinstance(result, dict) or result.get("project_file") != target
+            or not hex_id(result.get("project_id"), 32) or not hex_id(result.get("generation"), 32)
+            or not isinstance(previews, list)):
+        raise invalid()
+    baseline = record["baseline"]
+    if baseline is not None:
+        identity = baseline.get("identity") if isinstance(baseline, dict) else None
+        if (not isinstance(identity, list) or len(identity) != len(_FileIdentity._fields)
+                or not all(type(value) is int for value in identity) or not hex_id(baseline.get("sha256"), 64)):
+            raise invalid()
+    for field in ("figures", "pages", "originals"):
+        rows = result.get(field)
+        if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+            raise invalid()
+    for original in result["originals"]:
+        if (not isinstance(original.get("path"), str) or not Path(original["path"]).is_absolute()
+                or not hex_id(original.get("sha256"), 64)):
+            raise invalid()
+    for preview in previews:
+        if (not isinstance(preview, dict) or not hex_id(preview.get("sha256"), 64)
+                or preview.get("file") != preview["sha256"] or not isinstance(preview.get("label"), str)
+                or preview.get("kind") not in ("figure", "page") or preview.get("mime_type") != "application/pdf"):
+            raise invalid()
+    return record
 
 
 def _known(path: Path, record: dict[str, Any]) -> dict[str, Any] | None:
@@ -228,13 +272,13 @@ def _inspect(stage: Path, record: dict[str, Any], recipient: str | Path | None) 
 def inspect(stage: str | Path, *, recipient: str | Path | None = None) -> dict[str, Any]:
     stage = Path(stage).resolve()
     with external_project_session(stage):
-        return _inspect(stage, read_record(stage / RECORD), recipient)
+        return _inspect(stage, _read_group_record(stage), recipient)
 
 
 def approve(stage: str | Path, review_id: str, *, recipient: str | Path | None = None) -> dict[str, Any]:
     stage = Path(stage).resolve()
     with external_project_session(stage):
-        record = read_record(stage / RECORD)
+        record = _read_group_record(stage)
         if review_digest(record) != review_id:
             raise _blocked("changed", "Approve the exact reviewed intake and native previews.")
         state = _inspect(stage, record, recipient)
@@ -275,7 +319,7 @@ def approve(stage: str | Path, review_id: str, *, recipient: str | Path | None =
 def cancel(stage: str | Path, review_id: str) -> dict[str, Any]:
     stage = Path(stage).resolve()
     with external_project_session(stage):
-        record = read_record(stage / RECORD)
+        record = _read_group_record(stage)
         if review_digest(record) != review_id:
             raise _blocked("changed", "Cancel the exact reviewed intake.")
         state = _inspect(stage, record, None)

@@ -1,9 +1,11 @@
 """One reviewed transfer of exact editable donor branches into a receiving project."""
+from collections.abc import Mapping, Sequence
 from contextlib import ExitStack
 from hashlib import sha256
 from pathlib import Path
 import shutil
 from tempfile import mkdtemp
+from typing import Any
 
 from sciplot_core.foundation.json_io import atomic_write_json
 from sciplot_core.foundation.research_destination import require_data_destination
@@ -22,8 +24,8 @@ from sciplot_core.project_store.save_as_sources import FILE_TRANSFER_ADAPTER, bi
 from .attachment_index import INDEX, OWNER, encode, owner_marker, read_index, register_entry
 from .contracts import RevisionToken
 from .errors import EngineError
-from .project_file import ProjectFileSaveUnconfirmed
-from .project_file_fork_members import _read_original, prepare_donor_fork_members
+from .project_file import ProjectFileSaveUnconfirmed, ProjectFileSession
+from .project_file_fork_members import admissible_originals, prepare_donor_fork_members
 from .project_file_save_as_publication import _selected_page_member
 from .project_file_catalog import project_file_read_session, observe_project_file_revision, saved_project_file_figure
 from .project_file_transfer_contract import archive_path, parse_request, request_digest, transfer_command_key
@@ -36,7 +38,7 @@ _KIND = "sciplot_private_archive_transfer"
 _POINTER = "transfer.json"
 
 
-def _blocked(code, message):
+def _blocked(code: str, message: str) -> EngineError:
     return EngineError("project_file_transfer_" + code, message)
 
 
@@ -70,34 +72,6 @@ def _stage_native(donors, stage):
                 items.append(figure_claim(donor.reader, token.to_payload(), item["policy"], label))
         previews.extend(stage_review_previews(donor.session,items,stage))
     return previews
-
-
-def admissible_originals(session, snapshot, candidates):
-    """Reuse an exact qualified resident original; don't reserve/readmit its host locator."""
-    from dataclasses import replace
-
-    admitted, scanned = [], {}
-    for candidate in candidates:
-        value = candidate
-        key = value.source_id,value.version
-        previous = scanned.get(key)
-        if previous is not None:
-            if replace(previous,aliases=()) != replace(value,aliases=()):
-                raise _blocked("source_conflict", "Two qualified originals disagree for the same sealed version.")
-            value = replace(value,aliases=tuple(sorted(set(previous.aliases) | set(value.aliases))))
-        scanned[key] = value
-    for value in scanned.values():
-        known = snapshot["sources"].get(value.source_id)
-        if known is None:
-            admitted.append(value)
-            continue
-        candidate = known.get(value.version)
-        if (not candidate or candidate["locator"] != value.locator or candidate["mode"] != value.mode
-                or candidate.get("produced_resource") is not None
-                or not set(value.aliases).issubset(candidate.get("aliases", ()))
-                or _read_original(session,value.source_id,value.version) != value.data):
-            raise _blocked("source_conflict", "An existing original does not match the exact donor custody. No source was replaced.")
-    return admitted
 
 
 def _prepare(session, snapshot, request, donors, stage):
@@ -257,7 +231,7 @@ def _view(stage, record):
             "disclosures": record["disclosures"], "result": record["result"]}
 
 
-def _receipt(session, request, review_id):
+def _receipt(session: ProjectFileSession, request: dict[str, Any], review_id: str | None) -> dict[str, Any] | None:
     from .legacy_transfer_coordinates import verify_received_coordinates
 
     with session.store._validation_window():
@@ -267,12 +241,12 @@ def _receipt(session, request, review_id):
         if (saved["metadata"]["request"].get("adapter") != FILE_TRANSFER_ADAPTER
                 or saved["metadata"]["request"].get("request_sha256") != request_digest(request)):
             raise _blocked("key_conflict", "This transfer key belongs to another reviewed selection.")
-        if saved["phase"] != "complete":
+        generation = saved.get("generation")
+        if saved["phase"] != "complete" or not isinstance(generation, str):
             raise _blocked("unconfirmed", "This archive has no complete transfer receipt.")
         result = saved["result"]
         if review_id is not None and result["review_id"] != review_id:
             raise _blocked("review_changed", "This is not the approval that saved the transfer.")
-        generation = saved["generation"]
         for row in result["figures"]:
             token = RevisionToken.from_payload(row["revision_token"])
             owner, head = saved_project_file_figure(session, token.plot_id, exact_plot_id=True, logical=session.store.observation_only)
@@ -281,18 +255,19 @@ def _receipt(session, request, review_id):
             if "saved_native_coordinates" in row:
                 verify_received_coordinates(session, owner, selected, row["saved_native_coordinates"], generation)
         for row in result["pages"]:
-            token = row["page_token"]
-            name = page_member(token["page_id"])
+            page = row["page_token"]
+            name = page_member(page["page_id"])
             item = session.store.observe_members((name,), generation=generation, projection=False).members[name]
-            if item.data is None or sha256(item.data).hexdigest() != token["member_sha256"]:
+            if item.data is None or sha256(item.data).hexdigest() != page["member_sha256"]:
                 raise _blocked("unconfirmed", "A saved receiving page does not match its exact transfer receipt.")
-            token["generation"] = generation
+            page["generation"] = generation
     return {"status": "complete", "review_id": result["review_id"], "previews": [],
             "disclosures": result.pop("disclosures"), "recipient": str(session.path),
             "result": {**result, "recipient_generation": generation}}
 
 
-def _publish_prepared_store(session,request,mutation,reads,memberships):
+def _publish_prepared_store(session: ProjectFileSession, request: dict[str, Any], mutation: PreparedMutation,
+                            reads: Mapping[str, str | None], memberships: Sequence[MembershipRead]) -> str:
     command = ProjectCommand.create("semantic_record", transfer_command_key(request["transfer_key"], version=request["version"]), project_id=session.project_id,
         expected_generation=session.opened_generation, read_set=reads, write_set=sorted(mutation.writes),
         read_memberships=memberships,
@@ -303,9 +278,10 @@ def _publish_prepared_store(session,request,mutation,reads,memberships):
     if mutation.prepared_sources:
         bind_staged_source_copies(session.store, command)
     adopted = app.decide(command, decision_id=draft["decision_id"], accept=True)
-    if adopted["phase"] != "complete":
+    generation = adopted.get("generation")
+    if adopted["phase"] != "complete" or not isinstance(generation, str):
         raise _blocked("unconfirmed", "The prepared recipient generation did not complete.")
-    return adopted["generation"]
+    return generation
 
 
 def _approve(session, stage, record, donors):
