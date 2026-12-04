@@ -12,8 +12,8 @@ from sciplot_core.task_saved_work import continue_saved_work, find_saved_work
 
 
 def _choose(parent: QWidget, title: str, label: str, rows: list[dict[str, Any]],
-            text: Callable[[dict[str, Any]], str]) -> dict[str, Any] | None:
-    if len(rows) == 1:
+            text: Callable[[dict[str, Any]], str], *, auto_select_single: bool = True) -> dict[str, Any] | None:
+    if len(rows) == 1 and auto_select_single:
         return rows[0]
     labels = [f"{number}. {text(row)}" for number, row in enumerate(rows, 1)]
     value, accepted = QInputDialog.getItem(parent, title, label, labels, editable=False)
@@ -54,9 +54,11 @@ def resume_from_data(parent: QWidget, open_current: Callable[[dict[str, Any], st
         rows.append({"target": None})
     if not rows:
         raise ValueError("此文件夹中没有找到可安全继续的 .sciplot 文件。请检查原始路径或换一个项目文件夹。")
-    match = _choose(parent, "选择匹配的项目", "只打开您选定的一个归档。", rows,
+    label = "只打开您选定的一个归档。" if found["scan_complete"] else "搜索未完成。请确认要打开的归档，或取消并缩小查找范围。"
+    match = _choose(parent, "选择匹配的项目", label, rows,
                     lambda row: (f"{row['target']} · {_source_note(row)}" if row["target"]
-                                 else "列表未显示全部结果；在此范围内指定准确的 .sciplot 文件…"))
+                                 else "列表未显示全部结果；在此范围内指定准确的 .sciplot 文件…"),
+                    auto_select_single=not found["selection_required"])
     if match is None:
         return
     target = match["target"]

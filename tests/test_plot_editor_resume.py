@@ -101,7 +101,22 @@ def test_welcome_resumes_exact_current_or_read_only_historical_native_view(tmp_p
         monkeypatch.setattr(QtWidgets.QInputDialog, "getItem", cancel_ambiguity)
         resume_from_data(parent, current)
         assert len(choices) == 2 and not selected and scanned == [(projects,)]
-        second.unlink()
+        # The same second archive is still in the selected folder, below the search depth.
+        deep = projects / "a/b/c/d/e"
+        deep.mkdir(parents=True)
+        second.rename(deep / second.name)
+        confirmations = []
+
+        def cancel_partial(_parent, title, label, rows, **_options):
+            assert "匹配的项目" in title and "搜索未完成" in label
+            assert len(rows) == 1 and str(archive) in rows[0]
+            confirmations.append(rows[0])
+            return "", False
+
+        monkeypatch.setattr(QtWidgets.QInputDialog, "getItem", cancel_partial)
+        resume_from_data(parent, current)
+        assert len(confirmations) == 1 and not selected
+        (projects / "a").rename(tmp_path / "outside search")
         resume_from_data(parent, current)
         [current_view] = selected
         assert current_view[0]["revision"] == 1 and current_view[0]["plot_id"] == plot
@@ -193,7 +208,8 @@ def test_resume_refuses_a_figure_changed_or_made_pending_during_selection(tmp_pa
     monkeypatch.setattr(QtWidgets.QInputDialog, "getText", lambda *a: (str(tmp_path / "source.csv"), True))
     monkeypatch.setattr(QtWidgets.QFileDialog, "getExistingDirectory", lambda *a: str(tmp_path))
     monkeypatch.setattr(QtWidgets.QInputDialog, "getItem", lambda *_a, **_kw: (_a[3][0], True))
-    monkeypatch.setattr(resume, "find_saved_work", lambda *_a, **_kw: {"matches": [match], "has_more_matches": False})
+    found = {"matches": [match], "has_more_matches": False, "scan_complete": True, "selection_required": False}
+    monkeypatch.setattr(resume, "find_saved_work", lambda *_a, **_kw: found)
     monkeypatch.setattr(resume, "continue_saved_work", lambda *_a, **_kw: next(answers))
     monkeypatch.setattr(resume, "_show_history", lambda *_a: pytest.fail("Not safe to open an altered/pending choice."))
     try:
