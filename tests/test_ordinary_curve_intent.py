@@ -12,6 +12,7 @@ from sciplot_core.plot_engine.managed_state import resolved_ir
 from sciplot_core.plot_engine.managed_updates import prepare_update
 from sciplot_core.plot_ir import create_managed_document
 from sciplot_core.plot_ir.figure_document import figure_spec, store_spec
+from sciplot_core.task_errors import TaskControlError
 from sciplot_core.task_semantic_contract import validate_intent
 from sciplot_core.task_semantic_creation import build_managed_request as build_request
 from sciplot_core.task_semantic_plan import prepare_plan
@@ -123,6 +124,19 @@ def test_shared_quantities_require_complete_exact_source_bound_contract(tmp_path
         intent['y'].pop('quantity_members')
     elif problem == 'missing_bindings':
         intent.pop('curve_bindings')
+        with pytest.raises(TaskControlError) as refused:
+            compose(tmp_path, source, intent)
+        assert refused.value.reason_code == 'semantic_coordinate_mapping_required'
+        groups = [group for issue in refused.value.issues for group in issue['source_blocks']]
+        assert {group['block_id'] for group in groups} == {'block:0', 'block:1'}
+        for group in groups:
+            assert (group['source_id'], group['table_id']) == ('source:0', 'table:0')
+            if len(group['columns']) > 1:
+                choices = group['physical_choices']
+                assert choices['source'] == {'path': str(source), 'sha256': file_sha256(source)}
+                assert choices['region'] == group['table_selection']
+                assert [c['column_id'] for c in choices['columns']] == [c['column_id'] for c in group['columns']]
+        return
     elif problem == 'duplicate_members':
         intent['y']['quantity_members'].append('storage_modulus')
     elif problem == 'empty_members':

@@ -56,7 +56,8 @@ def _source_views(sources: list[dict[str, Any]], choices: dict[str, Any], intent
         for block in candidate["blocks"]:
             view = {**candidate, "blocks": [block], "table_selection": block["table_selection"], "sample_view": True,
                     "stages": [stage for stage in candidate["stages"] if stage["block_id"] == block["block_id"]]}
-            views.append(({**source, "source_id": source["source_id"] + ":" + block["block_id"]}, view))
+            views.append(({**source, "attachment_id": source["source_id"],
+                           "source_id": source["source_id"] + ":" + block["block_id"]}, view))
     return views
 
 
