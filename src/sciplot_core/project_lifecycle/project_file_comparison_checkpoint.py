@@ -36,11 +36,10 @@ def _blocked(code, message, **details):
     return EngineError("checkpoint_comparison_" + code, message, **details)
 
 
-def _selected_comparisons(session, raw, updates):
-    reader = PageFigureReader(session, authenticate_native=False)
+def _selected_comparisons(reader, raw, updates):
     requested = {item["expected_revision"]["plot_id"]: item for item in updates}
     ready = []
-    for entry in saved_project_file_entries(session, logical=True):
+    for entry in saved_project_file_entries(reader.session, logical=True):
         identity = entry["plot_id"]
         current = reader._head(identity)
         before = current.envelope["document"]
@@ -85,13 +84,6 @@ def _current_observation(session, initial, raw, created, writes, sources, key):
     return ProjectFileSession(session.path,session.store,manifest,session._version),observed
 
 
-def _new_pair_references(session, pairs):
-    reader = PageFigureReader(session, authenticate_native=False)
-    for pair in pairs:
-        receipt = RevisionToken.from_payload(pair["reference_revision"])
-        reader.selected_figure(receipt, "current")
-
-
 def _same_unrecorded_scalar(evidence):
     if evidence["kind"] != "scalar" or "acquisition_independence" in evidence:
         return False
@@ -101,8 +93,7 @@ def _same_unrecorded_scalar(evidence):
             and all(row["reason"] == "blank_z" for row in evidence["unmatched"]["observed"]))
 
 
-def _new_checkpoint_pairs(session, state, pairs, ids, key, *, hashes, capabilities, native_new):
-    reader = PageFigureReader(session, authenticate_native=False)
+def _new_checkpoint_pairs(reader, state, pairs, ids, key, *, hashes, capabilities, native_new):
     reports, factories, names = [], {}, {}
     for pair in pairs:
         figure_id = pair["figure_id"]
@@ -110,7 +101,7 @@ def _new_checkpoint_pairs(session, state, pairs, ids, key, *, hashes, capabiliti
         token = RevisionToken.from_payload(ids[pair["observed_figure_id"]])
         observed = reader.selected_figure(token, "current")
         options = {name: pair[name] for name in ("condition", "specimens", "acquisition") if name in pair}
-        evidence = compare_measured(session, reference, observed, prepared_scalar_irs=hashes, **options)
+        evidence = compare_measured(reader.session, reference, observed, prepared_scalar_irs=hashes, **options)
         if evidence["status"] == "incompatible":
             raise _blocked("new_acquisition_incompatible", "Choose exact independently acquired compatible measurements.",
                            figure_id=figure_id, comparison_reason=evidence["reason"])
@@ -133,14 +124,13 @@ def _new_checkpoint_pairs(session, state, pairs, ids, key, *, hashes, capabiliti
                                        reference_document=reference.envelope["document"],
                                        observed_document=observed.envelope["document"])
         names[figure_id] = f"Comparison | {figure_id}"
-    mutation = prepare_comparison_members(session.store, state, key, factories, names,
+    mutation = prepare_comparison_members(reader.session.store, state, key, factories, names,
                                           capabilities=capabilities, review_member=native_new)
     return mutation, reports
 
 
-def _grouped_measurements(session, raw):
-    reader = PageFigureReader(session, authenticate_native=False)
-    return {plot_id: read_group_measurements(session, reader._head(plot_id))
+def _grouped_measurements(reader, raw):
+    return {plot_id: read_group_measurements(reader.session, reader._head(plot_id))
             for plot_id, document in raw.items()
             if document["scientific"]["provenance"]["managed"]["rule_id"] == REPLICATES}
 
@@ -185,11 +175,13 @@ def prepare_checkpoint_comparisons(session, initial, *, raw, created, writes, so
                                    stage, backend, capabilities, native_image, prepared_scalar_irs,
                                    new_pairs=(), addition_ids=None, native_new=None):
     with session.store._validation_window():
-        selected = _selected_comparisons(session,raw,updates)
+        prior = PageFigureReader(session, authenticate_native=False)
+        selected = _selected_comparisons(prior, raw, updates)
         before_groups = {}
         if new_pairs:
-            _new_pair_references(session,new_pairs)
-            before_groups = _grouped_measurements(session,raw)
+            for pair in new_pairs:
+                prior.selected_figure(RevisionToken.from_payload(pair["reference_revision"]), "current")
+            before_groups = _grouped_measurements(prior, raw)
     if not new_pairs and not any(item[0]["action"] == "refresh" for item in selected):
         prospective, state = session,initial
     else:
@@ -246,8 +238,8 @@ def prepare_checkpoint_comparisons(session, initial, *, raw, created, writes, so
         report.update(status="refreshed",before=result["before"],after=result["after"],revision_token=RevisionToken.of(after).to_payload())
     new_group, new_reports = (None, [])
     if new_pairs:
-        new_group, new_reports = _new_checkpoint_pairs(prospective, state, new_pairs, addition_ids, key,
+        new_group, new_reports = _new_checkpoint_pairs(reader, state, new_pairs, addition_ids, key,
             hashes=prepared_scalar_irs, capabilities=capabilities, native_new=partial(native_new, offset=len(images)))
         comparison_sources.append(new_group.prepared_sources)
-    corrected_groups = _grouped_changes(before_groups, _grouped_measurements(prospective,raw)) if before_groups else []
+    corrected_groups = _grouped_changes(before_groups, _grouped_measurements(reader, raw)) if before_groups else []
     return reports,images,deltas,union_comparison_sources(sources,*comparison_sources),new_group,new_reports,corrected_groups

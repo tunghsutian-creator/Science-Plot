@@ -40,18 +40,20 @@ class Measurements:
     source_identity: tuple[str, str] | None = None
 
 
-def _physical(source_id, sha256, sheet, row, column, value, unit):
+def _physical(source_id: str, sha256: str, sheet: str | None, row: int, column: int,
+              value: float | None, unit: str) -> dict[str, object]:
     return {"source_id": source_id, "sha256": sha256, "sheet": sheet, "row_0": row, "column_0": column,
             "value": value, "unit": unit}
 
 
-def _dma(session, witness):
+def _dma(session: "ProjectFileSession", witness: "PanelWitness") -> Measurements:
     document, owner = witness.envelope["document"], witness.owner
     spec = figure_spec(document)
     targets = dma_temperature_curve_targets(document, spec)
     layers = [layer for view in spec["views"] for layer in view["layers"]
               if layer["id"] in targets and layer.get("visible", True)]
-    axes, rows = {}, []
+    axes: dict[str, dict[str, str]] = {}
+    rows = []
     for layer, trace in zip(layers, read_selected_pair_traces(session, owner, document, layers), strict=True):
         coords = trace["coordinates"]
         view = {axis: {"quantity": layer["mapping_semantics"][axis], "unit": coords[axis]["mapped"]["unit"]}
@@ -70,11 +72,12 @@ def _dma(session, witness):
     return Measurements(axes, rows, {"interpolation": "none"})
 
 
-def read_group_measurements(session, witness):
+def read_group_measurements(session: "ProjectFileSession", witness: "PanelWitness") -> Measurements:
     owner, document = witness.owner, witness.envelope["document"]
     evidence = read_replicate_evidence(session, owner, document)
     source = evidence.source
-    axes, rows = {}, []
+    axes: dict[str, dict[str, str]] = {}
+    rows = []
     for member in evidence.groups:
         group = member.group
         unit = group["unit"]
@@ -83,7 +86,7 @@ def read_group_measurements(session, witness):
         if axes and axes != view:
             raise EngineError("project_file_comparison_units_incompatible", "Use replicate measurements of a single verified quantity and unit.")
         axes = view
-        def cells(observations, present, *, unit=unit):
+        def cells(observations: list[dict[str, Any]], present: bool, *, unit: str = unit) -> list[dict[str, object]]:
             return [_physical(source["source_id"], source["sha256"], source["sheet"], row["row_index"],
                               row["column_index"], row["value"] if present else None, unit)
                     for row in observations]
@@ -95,7 +98,7 @@ def read_group_measurements(session, witness):
                                      "statistics": "independent_mean_sample_sd_ddof_1_no_pooling"})
 
 
-def _scalar(session, witness, *, prepared_ir_hash: str | None = None):
+def _scalar(session: "ProjectFileSession", witness: "PanelWitness", *, prepared_ir_hash: str | None = None) -> Measurements:
     owner, document = witness.owner, witness.envelope["document"]
     selected = read_scalar_witness(session, owner, document, envelope=witness.envelope,
                                    prepared_ir_hash=prepared_ir_hash)
@@ -234,7 +237,7 @@ def compare_measured(session: "ProjectFileSession", reference: "PanelWitness", o
         "counts": {"matched": 0, "reference_unmatched": 0, "observed_unmatched": 0,
                    "reference_missing": 0, "observed_missing": 0}}
 
-    def reject(reason, *, status="incompatible"):
+    def reject(reason: str, *, status: str = "incompatible") -> dict[str, Any]:
         return {**outcome, "status": status, "reason": reason}
 
     if comparison == "separate":
