@@ -19,17 +19,17 @@ def transfer_command_key(key: str, *, version: int = 1) -> str:
     return (RECOVERY_COMMAND_PREFIX if version == 3 else "archive-selected-transfer:") + key
 
 
-def _fields(value, keys):
+def _fields(value: object, keys: str) -> None:
     if not isinstance(value, dict) or set(value) != set(keys.split()):
         raise ValueError("Unexpected or missing transfer fields.")
 
 
-def _matches(value, pattern):
+def _matches(value: object, pattern: str) -> None:
     if not isinstance(value, str) or not re.fullmatch(pattern, value):
         raise ValueError("Invalid transfer identity.")
 
 
-def archive_path(value):
+def archive_path(value: object) -> Path:
     if not isinstance(value, str) or not Path(value).is_absolute() or Path(value).suffix != ".sciplot":
         raise ValueError("Select an explicit absolute .sciplot path.")
     return Path(value)
@@ -219,22 +219,20 @@ def parse_request(request):
         version = request.get("version")
         if type(version) is not int or version not in (1,2,3,4,5,6):
             raise ValueError("Expected transfer request 1 (copy), 2 (reconcile), 3 (compensate), 4 (return), 5 (marker layout) or 6 (physical window).")
-        if version in (3,5,6):
-            archive_path(request["recipient"])
-            _matches(request["expected_project_id"], r"[a-f0-9]{32}")
-            _matches(request["expected_generation"], r"[A-Za-z0-9_.:-]{1,128}")
-            _matches(request["transfer_key"], r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
-            (_recovery if version == 3 else _local_figure_review)(request)
-            return request
-        common = "version recipient expected_project_id expected_generation transfer_key include_whole_originals donors"
-        _fields(request, common + {1: "", 2: " decisions page_rebinds",
-                                   4: " returns page_rebinds resolutions"}[version])
-        if request["include_whole_originals"] is not True:
-            raise ValueError("An editable transfer needs explicit permission to copy whole selected originals and cropped assets.")
+        uses_donors = version in (1, 2, 4)
+        if uses_donors:
+            common = "version recipient expected_project_id expected_generation transfer_key include_whole_originals donors"
+            _fields(request, common + {1: "", 2: " decisions page_rebinds",
+                                       4: " returns page_rebinds resolutions"}[version])
+            if request["include_whole_originals"] is not True:
+                raise ValueError("An editable transfer needs explicit permission to copy whole selected originals and cropped assets.")
         archive_path(request["recipient"])
         _matches(request["expected_project_id"], r"[a-f0-9]{32}")
         _matches(request["expected_generation"], r"[A-Za-z0-9_.:-]{1,128}")
         _matches(request["transfer_key"], r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
+        if not uses_donors:
+            (_recovery if version == 3 else _local_figure_review)(request)
+            return request
         donors = request["donors"]
         if not isinstance(donors, list) or not (2 if version == 1 else 1) <= len(donors) <= 8:
             raise ValueError("Copy requires two to eight donors; reconcile allows one to eight.")
