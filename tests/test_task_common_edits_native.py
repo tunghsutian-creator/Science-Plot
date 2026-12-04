@@ -128,7 +128,7 @@ def test_native_legacy_legend_edit_keeps_vsz_and_shadow_science_authoritative(tm
         root = Path(opened["plot"])
         # Cold discovery attached a native editing view. Public reads and edits
         # on the same saved figure must still recognize its prepared authority.
-        reopened = service.open(project, figure_id=json.loads(created.stdout)["primary_figure_id"])
+        reopened = service.open(project, figure_id=opened["plot_id"])
         assert reopened["status"] == "current" and Path(reopened["plot"]) == root
         before = load_head(root)
         assert before["document"].get("plot_type", "LegacyPlot") == "LegacyPlot"

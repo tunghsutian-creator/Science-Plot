@@ -237,9 +237,8 @@ def test_registered_project_selects_legacy_or_managed_by_exact_figure_identity(t
     project, native = _old_project(tmp_path)
     store = FileProjectStore(project)
     store.snapshot(import_legacy=True)
-    source_parent = project / "source"
-    source_parent.mkdir()
-    request = request_for_source(source_parent)
+    # Supply the new original independently of the already sealed project.
+    request = request_for_source(tmp_path)
     # The read test uses a real store and attached Managed head, but a fake
     # renderer so authority routing is independent of GUI/runtime availability.
     service = PlotService(ManagedBackend(), read_only_legacy=True)
