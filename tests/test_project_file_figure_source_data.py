@@ -390,6 +390,7 @@ def test_historical_source_data_receipt_and_no_partial_publish_on_drift_or_outpu
     assert not list(tmp_path.glob(".sciplot-figure-*")) and not list(tmp_path.glob(".sciplot-render-*"))
 
 
+@pytest.mark.comprehensive
 @pytest.mark.parametrize("x_unit", ["°C", "K"])
 def test_semantic_ordinary_source_data_preserves_literal_units_after_archive_move(tmp_path, capfd, x_unit):
     from sciplot_core.cli import main

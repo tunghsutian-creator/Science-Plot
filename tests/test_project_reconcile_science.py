@@ -13,6 +13,7 @@ from sciplot_core.project_lifecycle.project_file_summary import project_file_fig
 from test_measured_peak_native import _annotation, _original_plot
 
 
+@pytest.mark.comprehensive
 def test_corrected_source_rejects_stale_peak_and_retains_independent_local_annotation(tmp_path):
     archive, spec, datasets, _, _ = _original_plot(tmp_path, descending=False)
     with project_file_figure(archive, None) as (_, _, local):

@@ -1,4 +1,6 @@
 """Original mechanical repeats join an existing frequency figure in one relocatable file."""
+import pytest
+
 import json
 import math
 import os
@@ -48,6 +50,7 @@ def evidence(path, plot_id):
         return resolve_provenance_value(owner.attachment.root,document,"replicate_evidence")
 
 
+@pytest.mark.comprehensive
 def test_raw_replicates_append_to_frequency_and_reopen_without_originals(tmp_path):
     root=tmp_path.resolve()
     project,freq,mech=mixed_archive(root)
@@ -83,6 +86,7 @@ def batch(root, project, request):
     return cli(root,"project","batch-data",project,"--request",src)
 
 
+@pytest.mark.comprehensive
 def test_correction_and_independent_batch_rebind_columns_and_scope(tmp_path):
     root=tmp_path.resolve()
     project,freq,mech=mixed_archive(root)
@@ -167,6 +171,7 @@ def test_correction_and_independent_batch_rebind_columns_and_scope(tmp_path):
         assert doc["scientific_hash"]==freq["scientific_hash"]
 
 
+@pytest.mark.comprehensive
 def test_batch_rejects_unselected_samples_conflicting_units_and_stale_bytes(tmp_path):
     import pytest
     from sciplot_core.project_lifecycle.batch_data import run_batch_data
@@ -195,6 +200,7 @@ def test_batch_rejects_unselected_samples_conflicting_units_and_stale_bytes(tmp_
     assert project.read_bytes()==snapshot
 
 
+@pytest.mark.comprehensive
 def test_new_batch_metadata_and_identity_follow_its_own_original(tmp_path):
     from sciplot_core.foundation.file_hashing import file_sha256
 
@@ -223,6 +229,7 @@ def test_new_batch_metadata_and_identity_follow_its_own_original(tmp_path):
     assert [(g["sample"],g["mean"]) for g in evidence(out,saved["plot_id"])["groups"]]==[("E5",28),("E6",23),("E7",34)]
 
 
+@pytest.mark.comprehensive
 def test_correction_keeps_custom_ticks_and_previews_unselected_cell_reassignment(tmp_path):
     from sciplot_core.plot_ir.figure_document import figure_spec
 

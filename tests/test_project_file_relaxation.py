@@ -147,6 +147,7 @@ def test_portable_relaxation_offline_native_and_selected_workbench(tmp_path, mon
     assert file_sha256(relocated) == archive_bytes and not source.exists()
 
 
+@pytest.mark.comprehensive
 def test_measured_relaxation_append_exact_identity_protocol_and_source(tmp_path, run):
     _, _, task = run
     source, archive = tmp_path / "Measured.csv", tmp_path / "Study.sciplot"

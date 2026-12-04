@@ -68,6 +68,7 @@ def _run_request(folder, archive, capsys, wire, *, ok=True):
     return result
 
 
+@pytest.mark.comprehensive
 def test_frequency_batch_retest_and_independent_new_batch(tmp_path, capsys):
     folder = tmp_path.resolve()
     raw, retest, archive = (folder / name for name in ("original.csv", "retest.csv", "thesis.sciplot"))
@@ -205,6 +206,7 @@ def test_frequency_batch_retest_and_independent_new_batch(tmp_path, capsys):
     assert [trace(new_file, added["plot_id"], k)["first"]["mapped"]["y"] for k in (0, 1)] == [500, 700]
 
 
+@pytest.mark.comprehensive
 @pytest.mark.parametrize("n_repeats", [1, 2])
 def test_frequency_batch_native_suite_and_fixed_tick_preview(tmp_path, capsys, n_repeats):
     folder = tmp_path.resolve()

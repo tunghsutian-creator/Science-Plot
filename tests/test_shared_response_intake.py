@@ -57,6 +57,7 @@ def _original(path, count, *, gap_row=None, spacer=False, alternative=None):
     return labels, values
 
 
+@pytest.mark.comprehensive
 @pytest.mark.parametrize("extension,count,gap_row,spacer", [
     ("csv", 2, 2, False), ("xlsx", 8, None, False), ("csv", 2, 0, True), ("xlsx", 2, 0, False),
 ])
