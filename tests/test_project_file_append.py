@@ -529,7 +529,7 @@ def test_saved_same_archive_assembly_exports_exact_native_figures(ordinary_archi
 
     from sciplot_core.cli import main
     from sciplot_core.mcp_server.server import Adapter
-    from sciplot_core.panel_assembly.schema import ARCHIVE_FIGURE_FIELDS
+    from sciplot_core.panel_assembly.schema import ARCHIVE_FIGURE_FIELDS, ARCHIVE_LAYOUT_MEMBER
 
     archive, first_id, incoming, request = ordinary_archive
     with closing(PlotService()) as service:
@@ -563,6 +563,8 @@ def test_saved_same_archive_assembly_exports_exact_native_figures(ordinary_archi
     with project_file.open_project_file(archive) as session:
         current_members = session.store.observe_members(projection=False).selected["files"]
         assert all(current_members[name] == entry for name, entry in original_members.items())
+        expected_page = {"project_id": session.project_id, "generation": session.opened_generation,
+                         "page_id": "default", "revision": 0, "member_sha256": current_members[ARCHIVE_LAYOUT_MEMBER]["sha256"]}
 
     # A path change must not invalidate plot sources belonging to this one file.
     moved = archive.rename(archive.with_name("Renamed.sciplot"))
@@ -576,7 +578,10 @@ def test_saved_same_archive_assembly_exports_exact_native_figures(ordinary_archi
     restored = anyio.run(reopened)
     assert restored["panels"] == saved["panels"] and restored["revision"] == 0
     assert moved.read_bytes() == saved_bytes
-    assert "sciplot-open-" not in json.dumps(restored) and "sha256" not in json.dumps(restored)
+    assert restored["page_token"] == expected_page
+    assert restored["generation"] == expected_page["generation"]
+    assert "sciplot-open-" not in json.dumps(restored)
+    assert "sha256" not in json.dumps({key: value for key, value in restored.items() if key != "page_token"})
     pdf_argv = ["compose", "archive-export-pdf", str(moved), "--expected-revision", "0", "--out"]
     from sciplot_core import native_process
 
