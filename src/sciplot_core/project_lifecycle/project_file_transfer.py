@@ -28,7 +28,8 @@ from .project_file_save_as_publication import _selected_page_member
 from .project_file_catalog import project_file_read_session, observe_project_file_revision, saved_project_file_figure
 from .project_file_transfer_contract import archive_path, parse_request, request_digest, transfer_command_key
 from .project_file_transfer_selection import select_donors
-from .project_file_review_previews import ReviewItem, figure_claim, native_claims, stage_review_previews
+from sciplot_core.task_paper_archive_evidence import PortfolioItem
+from .project_file_review_previews import figure_claim, native_claims, stage_review_previews
 
 _FAMILY = "archive-transfer-reviews"
 _KIND = "sciplot_private_archive_transfer"
@@ -58,7 +59,7 @@ def _stage_native(donors, stage):
     previews = []
     for donor in donors:
         pages = {pid: page for pid, _, page in donor.pages}
-        items: list[ReviewItem] = []
+        items: list[PortfolioItem] = []
         for item in donor.disclosure["items"]:
             label = item.get("destination_page_id", item.get("label"))
             common = {"kind": item["kind"], "label":label}

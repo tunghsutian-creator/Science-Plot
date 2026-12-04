@@ -119,7 +119,7 @@ def test_existing_intake_cannot_replace_competing_layout_and_cancel_never_saves(
     stage = root/"first-review"
     first = core.review({"project_file":str(target),"pages":_paper("main","first")},"first",{"first":member},stage)
     saved = core.approve(stage,first["review_id"])["result"]
-    entry = saved["figures"][0]["revision_token"]
+    assert saved["figures"][0]["revision_token"] == first["result"]["figures"][0]["revision_token"]
     group = {"project_file":str(target),"expected_project_id":saved["project_id"],
              "expected_generation":saved["generation"],"pages":_paper("si","second")}
     stage = root/"append-review"

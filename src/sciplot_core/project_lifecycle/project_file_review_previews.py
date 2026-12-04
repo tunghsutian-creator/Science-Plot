@@ -6,17 +6,13 @@ from typing import Any
 
 from sciplot_core.panel_assembly.archive import hold_selected_page
 from sciplot_core.panel_assembly.archive_review_storage import read_review_file, stage_review_bytes
-from sciplot_core.panel_assembly.archive_selection import PageFigureReader, PanelWitness, SelectedPage
+from sciplot_core.panel_assembly.archive_selection import PageFigureReader
+from sciplot_core.task_paper_archive_evidence import PortfolioItem
 
-from .attached_repository import AttachedProjectRepository
 from .contracts import RevisionToken
 from .project_file import ProjectFileSession
 
-ReviewItem = tuple[tuple[ProjectFileSession, AttachedProjectRepository, dict[str, Any]] | SelectedPage,
-                   PanelWitness | None, dict[str, Any]]
-
-
-def figure_claim(reader: PageFigureReader, revision: dict[str, Any], policy: str, label: str) -> ReviewItem:
+def figure_claim(reader: PageFigureReader, revision: dict[str, Any], policy: str, label: str) -> PortfolioItem:
     token = RevisionToken.from_payload(revision)
     witness = reader.selected_figure(token, policy)
     exact = witness if witness.ir_sha256 else reader.retained_witness(witness.owner, witness.envelope, token)
@@ -24,10 +20,10 @@ def figure_claim(reader: PageFigureReader, revision: dict[str, Any], policy: str
             {"kind": "figure", "label": label, "revision_token": revision})
 
 
-def native_claims(session: ProjectFileSession, result: dict[str, Any], *, generation: str | None = None) -> list[ReviewItem]:
+def native_claims(session: ProjectFileSession, result: dict[str, Any], *, generation: str | None = None) -> list[PortfolioItem]:
     """Select exact existing or already prepared private receiver views once."""
     reader = PageFigureReader(session)
-    claims: list[ReviewItem] = []
+    claims: list[PortfolioItem] = []
     for row in result["figures"]:
         local = row.get("before_revision") if generation is None else row["revision_token"]
         if local is None:
@@ -40,12 +36,12 @@ def native_claims(session: ProjectFileSession, result: dict[str, Any], *, genera
     return claims
 
 
-def stage_review_previews(session: ProjectFileSession, items: Sequence[ReviewItem], stage: Path) -> list[dict[str, Any]]:
+def stage_review_previews(session: ProjectFileSession, items: Sequence[PortfolioItem], stage: Path) -> list[dict[str, Any]]:
     from sciplot_core.task_paper_archive_evidence import stage_figure, stage_fresh_portfolio
 
     if not items:
         return []
-    selected = [(proof,historical,{**item,"stem":f"review-{number}","formats":["pdf"]})
+    selected: list[PortfolioItem] = [(proof,historical,{**item,"stem":f"review-{number}","formats":["pdf"]})
                 for number,(proof,historical,item) in enumerate(items)]
     with TemporaryDirectory(prefix="sciplot-transfer-preview-") as native:
         folder = Path(native).resolve()
