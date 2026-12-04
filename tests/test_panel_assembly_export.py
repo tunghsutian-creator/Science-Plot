@@ -600,7 +600,19 @@ def test_native_legacy_mixed_export_preserves_state_science_and_portable_sources
     document = add(new_document(rows=1, columns=2, width_mm=180, height_mm=85), selection, name="science")
     document = add(document, image, column=1, crop=[.5, 0, 1, 1])
     output = export_document(document, tmp_path / "mixed")
-    repeated = export_document(document, tmp_path / "mixed-repeated")
+    repeated = export_document(document, tmp_path / "科研图件")
+    for delivery in (output, repeated):
+        manifest = json.loads(Path(delivery["manifest"]).read_text())
+        evidence = manifest["panels"][0]["evidence"]
+        assert evidence == delivery["panels"][0]["evidence"]
+        package = Path(delivery["out"]) / "panels/001/native"
+        original_import, = evidence["portable_original"]["imports"]
+        reflowed_import, = evidence["portable_reflowed"]["imports"]
+        assert Path(original_import["source"]) == linked
+        assert Path(reflowed_import["source"]) == package / original_import["relative_path"]
+        for imported in (original_import, reflowed_import):
+            assert file_sha256(Path(imported["source"])) == imported["sha256"] == file_sha256(linked)
+            assert file_sha256(package / imported["relative_path"]) == imported["sha256"]
     assert file_sha256(Path(output["pdf"])) == file_sha256(Path(repeated["pdf"]))
     assert file_sha256(Path(output["tiff"])) == file_sha256(Path(repeated["tiff"]))
     scientific = output["panels"][0]["evidence"]

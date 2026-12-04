@@ -17,6 +17,7 @@ from typing import Any
 from sciplot_core.delivery.install import install_new_delivery
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.source_coverage.file_snapshots import stable_file_snapshot, _assert_snapshot_current
+from sciplot_core.studio_core.publication_candidates import relocate_candidate
 
 from .document import validate_and_resolve
 from .errors import AssemblyError
@@ -357,6 +358,9 @@ def export_document(document: dict[str, Any], out: str | Path, *, dpi: int = 300
                 else:
                     try:
                         evidence = _scientific(source, folder / "native", *panel["content_mm"][2:])
+                        # Reflow reads imports from the first portable copy inside this package.
+                        for imported in evidence.get("portable_reflowed", {}).get("imports", []):
+                            imported["source"] = relocate_candidate(imported["source"], {stage: destination})
                         evidence["physical_size"] = _place_scientific(page, folder / "native/panel.pdf", panel["content_mm"], panel["cell_mm"])
                     except AssemblyError as exc:
                         issues = [{**issue, "panel_id": panel["id"], "panel_label": panel["label"]} for issue in exc.issues]
@@ -379,9 +383,6 @@ def export_document(document: dict[str, Any], out: str | Path, *, dpi: int = 300
                    "layout_source_policy": "Frozen references require their original current source roots; replace explicitly after relocation.",
                    "native_editing_policy": "Original and reflowed portable VSZ/import packages support relocated manual native editing.",
                    "journal_acceptance_evaluated": False, "font_portability_evaluated": False}
-        # Strip private staging names from human-facing evidence; byte content
-        # seals remain separate from native source-state and science identities.
-        receipt = json.loads(json.dumps(receipt).replace(str(stage), str(destination)))
         receipt["files"] = {str(path.relative_to(stage)): file_sha256(path) for path in sorted(stage.rglob("*")) if path.is_file()}
         _json(stage / "manifest.json", receipt)
         install_new_delivery(stage, destination)
