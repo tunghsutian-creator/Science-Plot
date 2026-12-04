@@ -4,6 +4,7 @@ from pathlib import Path
 import re
 from typing import Any, NamedTuple
 
+from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.foundation.json_io import read_json_object
 from sciplot_core.panel_assembly.archive_assets import ASSET_PREFIX
 from sciplot_core.panel_assembly.schema import ARCHIVE_LAYOUT_MEMBER, ARCHIVE_PAGE_PREFIX
@@ -133,8 +134,8 @@ def _recorded_publication(owner: AttachedProjectRepository, entry: dict[str, Any
             or native != Path(binding["output"]) / "artifacts" / ir / "document.vsz"):
         return None
     files = record["artifact_files"]
-    seals = {"document.vsz": proof.get("document_sha256"), f"plot-ir-{ir}.json": proof.get("ir_sha256")}
-    if files.get(str(native)) != seals["document.vsz"] or files.get(binding["ir_path"]) != seals[f"plot-ir-{ir}.json"]:
+    seals = {"document.vsz": proof.get("document_sha256")}
+    if files.get(str(native)) != seals["document.vsz"] or not proof.get("ir_sha256") or files.get(binding["ir_path"]) != proof["ir_sha256"]:
         return None
     formats = {"pdf": "exports/document.pdf", "tiff_300": "exports/document_300dpi.tiff"}
     for row in exported["exports"]:
@@ -162,6 +163,7 @@ def _recorded_artifacts(session: ProjectFileSession, members: dict[str, str], ed
     try:
         build, intent = stored("build.json"), stored("compile-intent.json")
         ir_hash = edit.binding["ir_hash"]
+        compiler_ir = stored(f"plot-ir-{ir_hash}.json")
         if (build.get("ir_hash") != ir_hash or intent.get("ir_hash") != ir_hash
                 or intent.get("canonical_sha256") != edit.binding["canonical_sha256"]
                 or build.get("document_sha256") != members[prefix + "document.vsz"]
@@ -169,7 +171,8 @@ def _recorded_artifacts(session: ProjectFileSession, members: dict[str, str], ed
                 or build.get("compile_id") != intent.get("compile_id")
                 or not build.get("compiler_identity")
                 or build["compiler_identity"] != intent.get("compiler_identity")
-                or validate_ir(stored(f"plot-ir-{ir_hash}.json"))["ir_hash"] != ir_hash):
+                or validate_ir(compiler_ir)["ir_hash"] != ir_hash
+                or edit.exported is not None and canonical_json_sha256(compiler_ir, allow_nan=False) != members[prefix + f"plot-ir-{ir_hash}.json"]):
             return set()
         if edit.review is not None and any(build.get(key) != edit.review.get(key)
                                             for key in ("native_state_hash", "compiler_identity")):
