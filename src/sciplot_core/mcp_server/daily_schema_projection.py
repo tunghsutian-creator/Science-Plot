@@ -128,14 +128,14 @@ def _key(obj: dict[str, Any]) -> str:
     return canonical_json_sha256(obj)
 
 
-def advertised_spine(tool):
+def advertised_spine(tool: Tool) -> Tool | None:
     name = tool.name.removeprefix("sciplot_")
     fields = DAILY_SPINES.get(name)
     if fields is None:
         return None
     owner = tool.input_schema
     props = owner["properties"]
-    def shape(field, depth):
+    def shape(field: str, depth: int) -> dict[str, Any]:
         node = props[field]
         if name == "compose":
             return {"oneOf": [_spine(row, owner, 0) for row in _variants(node, owner)]}
@@ -148,6 +148,8 @@ def advertised_spine(tool):
     if definitions := _needed_definitions(schema, owner):
         schema["$defs"] = definitions
     metadata: dict[str, Any] = {"input_schema": compact_schema(schema)}
+    if not tool.description:
+        return tool.model_copy(update=metadata)
     guides = {
         "project_open": tool.description + ' To identify a named older figure in the selected .sciplot, use description.scope="history" with the project ID and exact current revision_token as expected_project_id and expected_revision; use its exact plot ID as figure_id. Read saved axis labels and units and copy the matching retained revision_token into the existing exact read or paper selection. Continue with next_before_revision before assuming uniqueness; ask if several labels match. This only reads history, never restores it.',
         "compose": "Review saved pages before approval. Schema: compose_capabilities; retained pins: exact_saved_bindings.",
@@ -229,10 +231,10 @@ def discovery_tool(tool: Tool) -> Tool:
 def _daily_tool(tool: Tool) -> Tool:
     if projected := advertised_spine(tool):
         return projected
-    if tool.name == "sciplot_task_edit":
+    if tool.name == "sciplot_task_edit" and tool.description:
         return tool.model_copy(update={"description": tool.description +
                                        " Preserve expected_saved_figure when supplied by exact continuation."})
-    if tool.name == "sciplot_plot_export":
+    if tool.name == "sciplot_plot_export" and tool.description:
         return tool.model_copy(update={
             "description": ("Export the selected figure without changing its project. For .sciplot use project_open's "
                             "exact revision token; for saved history use plot_resume's receipt. Eligible archived curves, including FTIR stacks, can "
@@ -281,7 +283,10 @@ def _daily_tool(tool: Tool) -> Tool:
                                 "same receipt; inspect or approve using the returned paper_dir and exact review ID."),
         "sciplot_project_file_append": "Append from explicitly bound original measurements to the exact current editable archive.",
     }
-    return tool.model_copy(update={"input_schema": schema, "description": day_labels.get(tool.name, tool.description)})
+    metadata: dict[str, Any] = {"input_schema": schema}
+    if tool.description and tool.name in day_labels:
+        metadata["description"] = day_labels[tool.name]
+    return tool.model_copy(update=metadata)
 
 
 @lru_cache(maxsize=1)
