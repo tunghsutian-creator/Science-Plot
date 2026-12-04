@@ -67,6 +67,10 @@ def pending_native_scenario(root: Path, project: Path, monkeypatch) -> None:
         exported = export_native_document_artifacts(moved.root / "studio/document.vsz", formats=["pdf", "tiff_300"])
         assert exported["standalone_export"]["export_ready"] is True
         assert exported["document_audit"]["status"] == "passed"
+        export_command = moved.query(exported["project_command"]["command_id"])
+        assert export_command["phase"] == "complete"
+        log_digest = export_command["draft"]["artifacts"]["native_export_stderr.log"]["sha256"]
+        assert file_sha256(moved.root / "studio/exports/logs/veusz_export_stderr.log") == log_digest
         assert file_sha256(moved.root / "studio/document.vsz") == frozen
         assert not project.exists() and not incoming.exists()
         assert (root / "incoming-offline.csv").read_bytes() == original_input
