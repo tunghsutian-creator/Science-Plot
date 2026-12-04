@@ -47,7 +47,8 @@ def native_publication_qa(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
             physical[path] = (view["id"], [(glyph.x_mm, glyph.y_mm) for glyph in selection.glyphs
                                             if glyph.representative.mark_id == mark["id"]])
     painted: dict[str, list[tuple[float, float]]] = {}
-    original_markers = utils.plotMarkers
+    if physical:
+        original_markers = utils.plotMarkers
 
     def observed_markers(painter, xs, ys, *args, **kwargs):
         result = original_markers(painter, xs, ys, *args, **kwargs)
