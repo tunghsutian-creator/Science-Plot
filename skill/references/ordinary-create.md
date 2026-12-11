@@ -43,6 +43,8 @@ not sent to the native route. Supported defaults include:
   distribution; the original blank unit cell stays blank. There is no
   inferred calibration from retention time or refractive-index signal.
 
+For manuscript SI layouts, follow the [supplementary-figure contract](supplementary-figures.md).
+
 ### DSC publication thermograms
 
 Confirm the source instrument's endotherm orientation from acquisition metadata
