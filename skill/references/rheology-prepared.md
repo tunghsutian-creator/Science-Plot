@@ -142,3 +142,33 @@ checkpoint, and inspect the original error; do not issue a blind resume. Guidanc
 validates evidence without saving/exporting or recovering by itself. Never delete
 the workspace or recreate saved VSZ files. Resume rejects changed bindings,
 uncertain native saves and unknown older partial workspaces.
+
+## van Gurp–Palmen plots
+
+Use the dedicated contract for prepared |G*| and phase-angle pairs, not the
+frequency-sweep plot or a generic line-only plot:
+
+```bash
+skill/scripts/sciplot rheology vgp /absolute/prepared-vgp.csv --out /absolute/new-output --json
+```
+
+The paired CSV repeats the following three rows for each sample; ragged series
+may have trailing empty pairs, but no missing observations inside a pair.
+
+```csv
+Complex modulus,Phase angle,Complex modulus,Phase angle
+Pa,°,Pa,°
+E0,E0,E2,E2
+1000,85,1000,70
+2000,82,2000,67
+```
+
+Supply positive |G*| in Pa and **δ in degrees**, not the dimensionless
+tan δ. From a loss-tangent column, prepare δ = arctan(tan δ) × 180/π;
+from G′ and G″, use atan2(G″, G′) × 180/π and |G*| = hypot(G′, G″).
+The command does not derive, sort, filter, or interpolate observations. It
+renders one 120 × 110 mm house point-line panel (2 pt markers) with a logarithmic
+modulus axis, twofold gutters beyond the measured extrema, a linear phase-angle
+axis fixed at 0–90°, and automatic legend placement. It exports the PDF and an
+editable Veusz document in the new output directory. Review any native QA
+issues before delivering.

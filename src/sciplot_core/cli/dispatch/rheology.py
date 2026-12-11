@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from sciplot_core.cli.value_io import _print_json
+from sciplot_core.cli.value_io import _print_json, _resolve_input
 
 
 def _requires_full_evidence(value: Any) -> bool:
@@ -77,6 +77,14 @@ def _compact_creation_result(result: dict[str, Any]) -> dict[str, Any]:
 def dispatch_rheology(args: Any) -> int | None:
     if args.command != "rheology":
         return None
+    if args.rheology_command == "vgp":
+        from sciplot_core.workflow.rheology_vgp import render_vgp
+
+        result = render_vgp(_resolve_input(args.input), output_dir=args.out.expanduser())
+        _print_json(result)
+        return int(any(issue["severity"] == "critical"
+                       for report in result["qa_reports"] for issue in report["issues"]))
+
     from sciplot_core.workflow.rheology_tts_suite import create_suite, export_suite
 
     if args.rheology_command == "plot":
