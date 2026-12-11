@@ -332,7 +332,7 @@ def _reference_guide_line_contracts(spec: dict[str, Any]) -> list[dict[str, Any]
 
     contracts: list[dict[str, Any]] = []
     options = spec.get("render_options") or {}
-    if options.get("dsc_source_endotherm") in ("up", "down") and options.get("dsc_arrow_placement") != "axis_title":
+    if options.get("dsc_source_endotherm") in ("up", "down") and options.get("dsc_arrow_placement") in (None, "margin"):
         # The outer right margin keeps the direction key clear of data and ticks.
         # Relative coordinates remain downward even when displayed values shift.
         contracts.append({

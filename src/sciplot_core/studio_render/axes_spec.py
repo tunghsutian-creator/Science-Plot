@@ -139,6 +139,43 @@ def _dsc_title_glyph(label: str, options: dict[str, Any]) -> str:
     return label
 
 
+def _dsc_gutter_label(
+    options: dict[str, Any], style: _VeuszStyleContract, width_mm: float,
+) -> list[dict[str, Any]]:
+    """A fixed physical left-gutter key, independent of the DSC data window."""
+
+    if options.get("dsc_source_endotherm") not in ("up", "down") or options.get("dsc_arrow_placement") != "gutter":
+        return []
+    plot_width_mm = width_mm - style.left_margin_mm - style.right_margin_mm
+    if plot_width_mm <= 0:
+        raise ValueError("DSC direction key needs a positive plot width.")
+    return [{
+        "name": "dsc_direction_key",
+        "label": "Exo ↓",
+        "positioning": "relative",
+        "x_axis": "x",
+        "y_axis": "y",
+        "x": (2.5 - style.left_margin_mm) / plot_width_mm,
+        "y": 0.86,
+        "align": "left",
+        "valign": "centre",
+        "angle_degrees": 0.0,
+        "margin_pt": 0.0,
+        "clip": False,
+        "text_size_pt": style.legend_font_size_pt,
+        "text_color": UNIFIED_FOREGROUND_COLOR,
+        "text_hide": False,
+        "background_color": "white",
+        "background_transparency": 0,
+        "background_hide": True,
+        "border_color": UNIFIED_FOREGROUND_COLOR,
+        "border_width_pt": style.axis_linewidth_pt,
+        "border_style": "solid",
+        "border_transparency": 0,
+        "border_hide": True,
+    }]
+
+
 def _veusz_axes_spec(
     *,
     render_options: dict[str, Any],

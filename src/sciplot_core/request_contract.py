@@ -158,8 +158,10 @@ def normalize_render_options(
     if polarity is not None and polarity not in ("up", "down"):
         raise ValueError("`dsc_source_endotherm` must be 'up' or 'down' as declared by the source.")
     arrow = selected.get(_DSC_ARROW_PLACEMENT)
-    if arrow is not None and (arrow not in ("margin", "axis_title") or polarity is None):
-        raise ValueError("DSC arrow placement needs declared source polarity and must be margin or axis_title.")
+    if arrow is not None and (arrow not in ("gutter", "margin", "axis_title") or polarity is None):
+        raise ValueError("DSC arrow placement needs declared source polarity and must be gutter, margin or axis_title.")
+    if polarity is not None and arrow is None:
+        selected[_DSC_ARROW_PLACEMENT] = "gutter"
     if "summary_statistic" in selected:
         selected["summary_statistic"] = normalize_categorical_summary(
             selected["summary_statistic"]

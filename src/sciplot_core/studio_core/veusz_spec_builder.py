@@ -18,6 +18,7 @@ from sciplot_core.policy import (
     resolve_palette_authority,
 )
 from sciplot_core.studio_render.axes_spec import (
+    _dsc_gutter_label,
     _reference_guides_contract,
     _veusz_axes_spec,
 )
@@ -99,6 +100,7 @@ def _build_veusz_plot_spec(
         categorical_contract=categorical,
         automatic_layout_version=active_direct_label_layout(request),
     )
+    direct_labels.extend(_dsc_gutter_label(render_options, style, width_mm))
     legend, factor_legend = build_veusz_legend_spec(
         series=series,
         template_id=template_id,

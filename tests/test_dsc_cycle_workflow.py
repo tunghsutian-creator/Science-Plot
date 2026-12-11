@@ -149,9 +149,8 @@ def test_dsc_declared_source_polarity_preserves_peak_heights_and_house_y_axis() 
                 [factor * (value - original.y_values[0]) for value in original.y_values]
             )
         output.append(displayed)
-        assert reference_guide_line_contracts(
-            {"render_options": options, "reference_guides": [], "axes": {"x": {}, "y": {}}}
-        )[0]["arrow_right"] == "linearrow"
+        assert options["dsc_arrow_placement"] == "gutter"
+        assert reference_guide_line_contracts({"render_options": options}) == []
         witness = _visual_data_transforms(
             template_id=template, render_options=options, series_count=len(source)
         )[0]
@@ -169,6 +168,27 @@ def test_dsc_declared_source_polarity_preserves_peak_heights_and_house_y_axis() 
         )
     with pytest.raises(ValueError, match="declared by the source"):
         normalize_render_options({"dsc_source_endotherm": "unknown"}, template=template)
+
+
+def test_dsc_gutter_key_preserves_physical_anchor_and_plain_title() -> None:
+    from sciplot_core.request_contract import normalize_render_options
+    from sciplot_core.studio_render.axes_spec import _dsc_gutter_label, _dsc_title_glyph
+    from sciplot_core.studio_render.models import _VeuszStyleContract
+
+    style = _VeuszStyleContract()
+    for direction in ("up", "down"):
+        opts = normalize_render_options({"dsc_source_endotherm": direction},
+                                        template="stacked_curve")
+        assert _dsc_title_glyph("Heat flow", opts) == "Heat flow"
+        for width in (60, 120, 180):
+            key, = _dsc_gutter_label(opts, style, width)
+            plot_width = width - style.left_margin_mm - style.right_margin_mm
+            assert style.left_margin_mm + key["x"] * plot_width == pytest.approx(2.5)
+            assert key["label"] == "Exo ↓" and key["y"] == 0.86
+            assert key["text_size_pt"] == style.legend_font_size_pt
+            assert key["clip"] is False and key["positioning"] == "relative"
+    assert _dsc_gutter_label({}, style, 60) == []
+    assert _dsc_gutter_label({"dsc_source_endotherm": "up", "dsc_arrow_placement": "margin"}, style, 60) == []
 
 
 def test_dsc_title_glyph_is_opt_in_and_replaces_the_margin_arrow() -> None:

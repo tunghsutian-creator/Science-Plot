@@ -73,6 +73,7 @@ from sciplot_core.studio_render.scalar_plot_spec import (
 )
 
 from sciplot_core.studio_render.axes_spec import (
+    _dsc_gutter_label,
     _reference_guides_contract,
     _veusz_axes_spec,
     _direct_label_contracts,
@@ -277,6 +278,7 @@ def derive_terminal_render_data_contract(
             categorical, axis_contract=axis_contract, style=style
         )
     )
+    direct_labels.extend(_dsc_gutter_label(render_options, style, width))
     categorical_groups = {
         str(group.get("y_name") or ""): group
         for group in (

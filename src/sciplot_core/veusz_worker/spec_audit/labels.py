@@ -72,6 +72,22 @@ def audit_legends_and_labels(
     if not isinstance(direct_labels, list):
         raise ValueError("Veusz specification has no direct-label inventory.")
 
+    from sciplot_core.studio_render.axes_spec import _dsc_gutter_label
+    from sciplot_core.studio_render.models import _VeuszStyleContract
+
+    options = spec.get("render_options") or {}
+    dsc_key = None
+    if options.get("dsc_arrow_placement") == "gutter":
+        style = spec["style"]
+        margins = style["margins_mm"]
+        expected = _dsc_gutter_label(options, _VeuszStyleContract(
+            left_margin_mm=float(margins["left"]),
+            right_margin_mm=float(margins["right"]),
+            legend_font_size_pt=float(style["legend_font_size_pt"]),
+            axis_linewidth_pt=float(style["axis_linewidth_pt"]),
+        ), float(spec["size_mm"][0]))
+        dsc_key, = expected
+
     expected_direct_labels: list[dict[str, Any]] = []
 
     seen_direct_label_names: set[str] = set()
@@ -103,6 +119,8 @@ def audit_legends_and_labels(
                 if 0 <= label_index < len(category_labels)
                 else None
             )
+        elif label_name == "dsc_direction_key" and raw_label == dsc_key:
+            expected_label = "Exo ↓"
         else:
             expected_label = None
         if (
@@ -119,6 +137,9 @@ def audit_legends_and_labels(
                 "literal_label": veusz_literal_text(raw_label.get("label")),
             }
         )
+
+    if dsc_key is not None and "dsc_direction_key" not in seen_direct_label_names:
+        raise ValueError("The DSC thermogram is missing its contracted direction key.")
 
     for raw_label in categorical_component_legend_label_contracts(spec):
         expected_direct_labels.append(
