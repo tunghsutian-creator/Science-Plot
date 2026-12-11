@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import math
 import unicodedata
 from typing import Any
 
 from sciplot_core.rendering_contract.native_key_budget import native_key_budget
 
 PT_MM = 25.4 / 72.0
+DECORATED_AXIS_POLICIES = ("decorated_secondary_sides_v1", "decorated_secondary_sides_v2")
 
 
 def text_width_mm(text: str, font_size_pt: float) -> float:
@@ -75,6 +77,35 @@ def decoration_budget(axes: list[dict[str, Any]], hidden: set[str], *, panel_lab
             budget["top"] = max(budget["top"], font * PT_MM + 1.5)
             budget["bottom"] = max(budget["bottom"], font * PT_MM + 1.5)
     return budget
+
+
+def compact_right_power10_budget(axis: dict[str, Any]) -> float | None:
+    """Budget the native %Ve spellings of exact decades, not fake decimal labels.
+
+    The deliberately narrow branch does not alter tick values, typography, or
+    other axis layouts. Native text bounds still gate publication.
+    """
+    if axis.get("tick_notation") != "power10" or not axis["ticks"]:
+        return None
+    exponents = []
+    for tick in axis["ticks"]:
+        if tick <= 0.0:
+            return None
+        log_tick = math.log10(tick)
+        exponent = round(log_tick)
+        if not math.isclose(log_tick, exponent, abs_tol=1e-11, rel_tol=0.0):
+            return None
+        exponents.append(exponent)
+    style = axis["style"]
+    em = float(style["font_size_pt"]) * PT_MM
+    # Two base digits plus the largest signed superscript exponent. These
+    # remain conservative glyph estimates; the renderer measures actual ink.
+    tick_width = em * (2 * 0.72 + 0.50 * max(len(str(exp)) for exp in exponents))
+    tick_length = float(style["tick_length_pt"]) * PT_MM if style["tick_direction"] == "out" else 0.0
+    padding = float(style.get("tick_label_padding_pt", 0.0)) * PT_MM
+    title_width = (1.20 * em + float(style.get("label_padding_pt", 0.0)) * PT_MM
+                   if axis["label_visible"] and axis["label"] else 0.0)
+    return tick_width + tick_length + padding + title_width + 2.0
 
 
 def guide_metrics(guide: dict[str, Any]) -> tuple[float, float, float]:

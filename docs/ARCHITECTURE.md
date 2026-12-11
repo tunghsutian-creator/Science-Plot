@@ -484,6 +484,10 @@ prescribed frame. Historical unbound revisions retain their previous compiler
 interpretation and are not automatically restyled.
 
 New semantic tasks explicitly select `axis_layout_policy=decorated_secondary_sides_v1`.
+A bound figure can opt in to `decorated_secondary_sides_v2` for a single right-hand
+axis with exact power-of-ten ticks. Its budget estimates the rendered mantissa,
+superscript and vertical-title width rather than generic decimal strings; native
+publication QA still checks the actual text against the full cell.
 It allocates conservative additional right/top decoration space before sealing
 PlotIR and records base versus resolved margins. Omitted policy retains the
 saved historical layout interpretation, including existing multi-axis figures.

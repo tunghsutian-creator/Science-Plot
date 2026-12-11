@@ -289,14 +289,15 @@ def _compile_projected(spec: dict[str, Any], datasets: dict[str, dict[str, Any]]
             **({"colorbar_right_reservation_mm": COLORBAR_RIGHT_MARGIN_MM} if scalar_grids else {})}
         additional = []
         assert panel_margins is not None  # A bound house layout has explicit physical margins.
-        for panel in layout["panels"] if spec.get("axis_layout_policy") == "decorated_secondary_sides_v1" else []:
+        layout_policy = spec.get("axis_layout_policy")
+        for panel in layout["panels"] if layout_policy is not None else []:
             cx, cy, cw, ch = panel["cell_mm"]
             px, py, pw, ph = panel["plot_mm"]
             margins = {"left": px - cx, "top": py - cy, "right": cx + cw - px - pw, "bottom": cy + ch - py - ph}
             if margins["right"] > panel_margins["right"] + 1e-9 or margins["top"] > panel_margins["top"] + 1e-9:
                 additional.append({"view_id": panel["view_id"], "margins_mm": margins})
         if additional:
-            resolver.trace["figure:additional_axis_layout"] = {"policy": "decorated_secondary_sides_v1",
+            resolver.trace["figure:additional_axis_layout"] = {"policy": layout_policy,
                 "source": "resolved axis decoration budgets", "base_margins_mm": panel_margins,
                 "panels": additional, "native_text_verified": False}
     # The seal owns the detached IR snapshot, including its scientific arrays.

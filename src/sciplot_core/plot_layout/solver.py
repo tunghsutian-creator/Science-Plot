@@ -8,7 +8,7 @@ from typing import Any
 from sciplot_core.plot_document.errors import fail
 from sciplot_core.plot_document.validation import validate_wire
 
-from .decorations import decoration_budget, guide_size, suppression
+from .decorations import DECORATED_AXIS_POLICIES, compact_right_power10_budget, decoration_budget, guide_size, suppression
 from .grid import validate_grid_cells
 from .schema import layout_schema, resolved_layout_schema
 
@@ -47,7 +47,7 @@ def solve_layout(layout: dict[str, Any], views: list[dict[str, Any]], axes: list
                  secondary_axis_policy: str | None = None) -> dict[str, Any]:
     """Resolve millimetres, top-left origin; no native coordinates are accepted."""
     del annotations  # Annotation scientific anchors are resolved by the semantic compiler.
-    if secondary_axis_policy not in {None, "decorated_secondary_sides_v1"}:
+    if secondary_axis_policy not in (None, *DECORATED_AXIS_POLICIES):
         fail("figure_layout_policy_invalid", "Unknown secondary-axis layout policy.",
              "/axis_layout_policy", "known_policy")
     # The public solver historically defaults omitted spans to one. Closed
@@ -75,7 +75,12 @@ def solve_layout(layout: dict[str, Any], views: list[dict[str, Any]], axes: list
                              and axis["visible"] and axis["id"] not in hidden
                              and (axis["ticks"] or axis["label_visible"] and axis["label"])]
                 if decorated:
-                    resolved[side] = max(resolved[side], panel_margins_mm[opposite], budget[side])
+                    required = budget[side]
+                    if secondary_axis_policy == "decorated_secondary_sides_v2" and side == "right" and len(decorated) == 1:
+                        compact = compact_right_power10_budget(decorated[0])
+                        if compact is not None:
+                            required = compact
+                    resolved[side] = max(resolved[side], panel_margins_mm[opposite], required)
             budgets[view_id] = resolved
     # Shared grid edges use the largest decoration in that row/column.
     horizontal = [{side: max((budgets[cell["view_id"]][side] for cell in layout["cells"]

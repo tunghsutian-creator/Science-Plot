@@ -5,6 +5,7 @@ from sciplot_core.plot_document.schema import DIGEST, IDENTIFIER, closed
 
 from sciplot_core.rendering_contract import HOUSE_CONTRACT_ID, binding_schema
 from sciplot_core.rendering_contract.registry import CURRENT_HOUSE_CONTRACT_ID
+from sciplot_core.plot_layout.decorations import DECORATED_AXIS_POLICIES
 from sciplot_core.plot_layout.schema import grid_schema
 from .domain_values import CURRENT_VIEW_VERSIONS
 from .styles import COLOR, MARK_TYPES, NUMBER, POSITIVE, scope_schema, style_schema
@@ -189,6 +190,6 @@ def figure_spec_schema() -> dict[str, Any]:
         "guides": {"type": "array", "items": guide_schema()}, "annotations": {"type": "array", "items": annotation_schema()},
         "rendering_contract": rendering_binding_schema(HOUSE_CONTRACT_ID, CURRENT_HOUSE_CONTRACT_ID),
         "composition_policy": rendering_binding_schema("sciplot-figure-composition-v1")}
-    fields["axis_layout_policy"] = {"const": "decorated_secondary_sides_v1"}
+    fields["axis_layout_policy"] = {"enum": list(DECORATED_AXIS_POLICIES)}
     fields["domain_semantics"] = {"enum": list(CURRENT_VIEW_VERSIONS)}
     return closed(fields, [key for key in fields if key not in {"domain_semantics", "rendering_contract", "composition_policy", "axis_layout_policy"}])
