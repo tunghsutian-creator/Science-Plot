@@ -74,8 +74,8 @@ def _apply_domain_render_defaults(
             raise ValueError("DSC polarity requires a curve or stacked curve with a DSC heat-flow response.")
         if updated.get("yscale", "linear") != "linear":
             raise ValueError("Endotherm-up DSC presentation requires a linear heat-flow axis.")
-        placement = updated.setdefault("dsc_arrow_placement", "gutter")
-        if placement not in ("gutter", "margin", "axis_title"):
+        placement = updated.setdefault("dsc_arrow_placement", "title_text")
+        if placement not in ("title_text", "gutter", "margin", "axis_title"):
             raise ValueError("Unsupported DSC direction-key placement.")
         updated["show_y_ticks"] = True
     category_positions = axis_info.get("category_positions")

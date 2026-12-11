@@ -149,7 +149,7 @@ def test_dsc_declared_source_polarity_preserves_peak_heights_and_house_y_axis() 
                 [factor * (value - original.y_values[0]) for value in original.y_values]
             )
         output.append(displayed)
-        assert options["dsc_arrow_placement"] == "gutter"
+        assert options["dsc_arrow_placement"] == "title_text"
         assert reference_guide_line_contracts({"render_options": options}) == []
         witness = _visual_data_transforms(
             template_id=template, render_options=options, series_count=len(source)
@@ -179,6 +179,9 @@ def test_dsc_gutter_key_preserves_physical_anchor_and_plain_title() -> None:
     for direction in ("up", "down"):
         opts = normalize_render_options({"dsc_source_endotherm": direction},
                                         template="stacked_curve")
+        assert _dsc_title_glyph("Heat flow", opts) == "Heat flow, Exo down"
+        assert _dsc_gutter_label(opts, style, 60) == []
+        opts["dsc_arrow_placement"] = "gutter"
         assert _dsc_title_glyph("Heat flow", opts) == "Heat flow"
         for width in (60, 120, 180):
             key, = _dsc_gutter_label(opts, style, width)

@@ -132,6 +132,9 @@ def _reference_guides_contract(render_options: dict[str, Any]) -> list[dict[str,
 
 def _dsc_title_glyph(label: str, options: dict[str, Any]) -> str:
     if (options.get("dsc_source_endotherm") in ("up", "down")
+            and options.get("dsc_arrow_placement") == "title_text"):
+        return f"{label}, Exo down"
+    if (options.get("dsc_source_endotherm") in ("up", "down")
             and options.get("dsc_arrow_placement") == "axis_title"):
         # The left axis reads bottom-to-top: a left-pointing glyph becomes
         # downward in the PDF, below the text. En spaces balance its advance.

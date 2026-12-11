@@ -58,13 +58,11 @@ skill/scripts/sciplot render SOURCE.csv --template stacked_curve \
 Use `"up"` if the source endotherm already points up. Use `curve` for a single
 non-offset trace. A source that reports endotherm down is sign-reversed only in
 the plot, before display offsets. Melting then points up and crystallization
-down. The publication default keeps the heat-flow title and unit clean and
-draws a single horizontal `Exo ↓` in the upper-left axis gutter, outside the
-data, in the house legend font. The anchor is 2.5 mm from the left panel edge
-at 86% of the plot height, measured from the bottom. It stays fixed across
-adjacent thermograms and plot widths. Keep numeric heat-flow Y ticks at the
-house density, including on offset stacks. Explicit legacy `margin` and
-`axis_title` placements still replay existing requests.
+down. The publication default includes the direction in the heat-flow axis
+title: `Heat flow (W g⁻¹), Exo down`. Use the same axis-title font and keep
+numeric heat-flow Y ticks at the house density, including on offset stacks.
+Do not add a second label or an arrow. The prior `gutter`, `margin`, and
+`axis_title` placements remain readable for explicitly saved requests.
 Label offsets in the caption when relevant; offsets do not change the per-curve height scale. Do not
 add invented peak markers. The signed source, calibrated units, measured
 differences and analysis inputs remain intact. Old saved plots don't silently
