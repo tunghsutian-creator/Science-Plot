@@ -59,8 +59,11 @@ Use `"up"` if the source endotherm already points up. Use `curve` for a single
 non-offset trace. A source that reports endotherm down is sign-reversed only in
 the plot, before display offsets. Melting then points up and crystallization
 down. Draw one small downward arrow without text and keep numeric heat-flow Y
-ticks at the house density, including on offset stacks. Label offsets in the
-caption when relevant; offsets do not change the per-curve height scale. Do not
+ticks at the house density, including on offset stacks. When the direction
+arrow belongs in the vertical heat-flow title, add
+`"dsc_arrow_placement":"axis_title"` to the same options. This replaces the
+margin arrow with one same-font glyph immediately below the centered title.
+Label offsets in the caption when relevant; offsets do not change the per-curve height scale. Do not
 add invented peak markers. The signed source, calibrated units, measured
 differences and analysis inputs remain intact. Old saved plots don't silently
 change on reopen; the standalone Managed source-only DSC route does not yet

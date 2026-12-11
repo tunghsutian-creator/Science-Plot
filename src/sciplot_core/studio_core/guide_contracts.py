@@ -331,7 +331,8 @@ def _reference_guide_line_contracts(spec: dict[str, Any]) -> list[dict[str, Any]
     """Derive the closed native point-to-point reference-line inventory."""
 
     contracts: list[dict[str, Any]] = []
-    if (spec.get("render_options") or {}).get("dsc_source_endotherm") in ("up", "down"):
+    options = spec.get("render_options") or {}
+    if options.get("dsc_source_endotherm") in ("up", "down") and options.get("dsc_arrow_placement") != "axis_title":
         # The outer right margin keeps the direction key clear of data and ticks.
         # Relative coordinates remain downward even when displayed values shift.
         contracts.append({

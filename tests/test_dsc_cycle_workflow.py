@@ -171,6 +171,27 @@ def test_dsc_declared_source_polarity_preserves_peak_heights_and_house_y_axis() 
         normalize_render_options({"dsc_source_endotherm": "unknown"}, template=template)
 
 
+def test_dsc_title_glyph_is_opt_in_and_replaces_the_margin_arrow() -> None:
+    from sciplot_core.request_contract import normalize_render_options
+    from sciplot_core.studio_core.guide_contracts import reference_guide_line_contracts
+    from sciplot_core.studio_render.axes_spec import _dsc_title_glyph
+
+    label = "Heat flow (W g⁻¹)"
+    default = {"dsc_source_endotherm": "down"}
+    assert _dsc_title_glyph(label, default) == label
+    assert len(reference_guide_line_contracts({"render_options": default})) == 1
+    options = normalize_render_options(
+        {**default, "dsc_arrow_placement": "axis_title"}, template="stacked_curve"
+    )
+    title = _dsc_title_glyph(label, options)
+    assert title.strip() == f"← {label}"
+    assert reference_guide_line_contracts({"render_options": options}) == []
+    with pytest.raises(ValueError, match="declared source polarity"):
+        normalize_render_options({"dsc_arrow_placement": "axis_title"}, template="stacked_curve")
+    with pytest.raises(ValueError, match="does not support"):
+        normalize_render_options(options, template="point_line")
+
+
 def test_dsc_analysis_metrics_remain_algorithmic_without_transition_identity(
     tmp_path: Path,
 ) -> None:

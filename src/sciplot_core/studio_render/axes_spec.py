@@ -130,6 +130,15 @@ def _reference_guides_contract(render_options: dict[str, Any]) -> list[dict[str,
     return guides
 
 
+def _dsc_title_glyph(label: str, options: dict[str, Any]) -> str:
+    if (options.get("dsc_source_endotherm") in ("up", "down")
+            and options.get("dsc_arrow_placement") == "axis_title"):
+        # The left axis reads bottom-to-top: a left-pointing glyph becomes
+        # downward in the PDF, below the text. En spaces balance its advance.
+        return f"← {label}   "
+    return label
+
+
 def _veusz_axes_spec(
     *,
     render_options: dict[str, Any],
@@ -182,7 +191,7 @@ def _veusz_axes_spec(
             "category_positions": list(axis_info.get("category_positions") or []),
         },
         "y": {
-            "label": axis_info["y_label"],
+            "label": _dsc_title_glyph(axis_info["y_label"], render_options),
             "scale": y_scale,
             "tick_format": str(
                 render_options.get("y_tick_format")
