@@ -43,6 +43,29 @@ not sent to the native route. Supported defaults include:
   distribution; the original blank unit cell stays blank. There is no
   inferred calibration from retention time or refractive-index signal.
 
+### DSC publication thermograms
+
+Confirm the source instrument's endotherm orientation from acquisition metadata
+or the user's identification before plotting; do not infer it from a peak shape,
+range, or scan direction. With verified polarity, use the explicit presentation
+route:
+
+```bash
+skill/scripts/sciplot render SOURCE.csv --template stacked_curve \
+  --options '{"dsc_source_endotherm":"down"}' --out FIGURE_DIR --json
+```
+
+Use `"up"` if the source endotherm already points up. Use `curve` for a single
+non-offset trace. A source that reports endotherm down is sign-reversed only in
+the plot, before display offsets. Melting then points up and crystallization
+down. Draw one small downward arrow without text and keep numeric heat-flow Y
+ticks at the house density, including on offset stacks. Label offsets in the
+caption when relevant; offsets do not change the per-curve height scale. Do not
+add invented peak markers. The signed source, calibrated units, measured
+differences and analysis inputs remain intact. Old saved plots don't silently
+change on reopen; the standalone Managed source-only DSC route does not yet
+take this optional source-sign declaration.
+
 Single-curve, FTIR and GPC task receipts and `task inspect` retain registered
 analysis values, units, status and reasons. Advanced `task_start` callers can
 use explicit coordinate intent for other verified views. The expert MCP

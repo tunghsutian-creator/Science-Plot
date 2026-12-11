@@ -119,6 +119,58 @@ def test_dsc_curve_no_longer_selects_full_peak_stacking_implicitly() -> None:
     assert "stack_full_peak_envelope_axis" in explicit_axis["_autofixes_applied"]
 
 
+def test_dsc_declared_source_polarity_preserves_peak_heights_and_house_y_axis() -> None:
+    from dataclasses import replace
+
+    from sciplot_core.request_contract import normalize_render_options
+    from sciplot_core.studio_core.guide_contracts import reference_guide_line_contracts
+    from sciplot_core.studio_core.semantic_validation import _visual_data_transforms
+    from sciplot_core.studio_render.domain_defaults import _apply_domain_render_defaults
+
+    template = "stacked_curve"
+    request = {"rule_id": "dsc_curve", "template": template}
+    axes = {"x_label": "Temperature", "y_label": "Heat flow (W/g)"}
+    source_up = _stack_source_series()
+    source_down = [replace(item, y_values=tuple(-y for y in item.y_values)) for item in source_up]
+    output = []
+    for polarity, source, factor in (("up", source_up, 1), ("down", source_down, -1)):
+        options = normalize_render_options(
+            {"dsc_source_endotherm": polarity, "show_y_ticks": False}, template=template
+        )
+        options = _apply_domain_render_defaults(options, request=request, axis_info=axes)
+        assert options["show_y_ticks"] is True
+        assert "y_ticks" not in options  # no substitute for house tick density
+        displayed = _apply_template_series_transforms(
+            source, request=request, render_options=options
+        )
+        for actual, original in zip(displayed, source, strict=True):
+            assert actual.x_values == original.x_values
+            assert [value - actual.y_values[0] for value in actual.y_values] == pytest.approx(
+                [factor * (value - original.y_values[0]) for value in original.y_values]
+            )
+        output.append(displayed)
+        assert reference_guide_line_contracts(
+            {"render_options": options, "reference_guides": [], "axes": {"x": {}, "y": {}}}
+        )[0]["arrow_right"] == "linearrow"
+        witness = _visual_data_transforms(
+            template_id=template, render_options=options, series_count=len(source)
+        )[0]
+        assert (witness["source_endotherm"], witness["display_endotherm"], witness["multiplier"]) == (
+            polarity, "up", factor
+        )
+    assert output[0] == output[1]
+    assert source_down[1].y_values == (1.0, -0.2, -5.0, -0.1)
+    assert reference_guide_line_contracts({"render_options": {}}) == []
+    with pytest.raises(ValueError, match="DSC polarity"):
+        _apply_domain_render_defaults(
+            {"dsc_source_endotherm": "down"},
+            request={"template": template, "rule_id": "ftir_spectrum"},
+            axis_info=axes,
+        )
+    with pytest.raises(ValueError, match="declared by the source"):
+        normalize_render_options({"dsc_source_endotherm": "unknown"}, template=template)
+
+
 def test_dsc_analysis_metrics_remain_algorithmic_without_transition_identity(
     tmp_path: Path,
 ) -> None:

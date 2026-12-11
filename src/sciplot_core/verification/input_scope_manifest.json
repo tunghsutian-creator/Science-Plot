@@ -1910,6 +1910,7 @@
         "tests/test_dsc_adapter_dispatch.py::test_dsc_plan_dispatches_through_the_shared_scientific_source_adapter",
         "tests/test_dsc_cycle_workflow.py::test_dsc_curve_no_longer_selects_full_peak_stacking_implicitly",
         "tests/test_dsc_cycle_workflow.py::test_dsc_curve_rejects_ambiguous_cycle_sheets_without_phase_projection",
+        "tests/test_dsc_cycle_workflow.py::test_dsc_declared_source_polarity_preserves_peak_heights_and_house_y_axis",
         "tests/test_dsc_figure_plan_activation.py::test_dsc_curve_rejects_cycle_workbooks_before_workflow_writes",
         "tests/test_dsc_figure_plan_activation.py::test_dsc_global_resolver_rejects_cycle_workbook_identity",
         "tests/test_durable_verification_runner.py::test_abrupt_pytest_process_exit_has_no_session_finish",

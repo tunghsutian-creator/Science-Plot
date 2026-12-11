@@ -26,7 +26,11 @@ from sciplot_core.style_contract import (
 )
 from sciplot_core.study_model import sync_study_model_samples
 
-_RENDER_PARAMETER_NAMES = RENDER_OPTION_KEYS
+# A source-sign declaration is explicit and outside the shared certified
+# rendering-options vocabulary. Ordinary ready-rule contracts never infer it.
+_DSC_POLARITY = "dsc_source_endotherm"
+_DSC_CURVE_TEMPLATES = {"curve", "stacked_curve"}
+_RENDER_PARAMETER_NAMES = RENDER_OPTION_KEYS | {_DSC_POLARITY}
 _TEMPLATE_GLOBAL_OPTION_KEYS = frozenset(
     {
         "fit_options",
@@ -94,12 +98,14 @@ def _validate_template_render_option_keys(
             f"Veusz template `{resolved_template}` is missing from the renderer contract."
         )
     spec = contract.templates[resolved_template]
+    family_options = {_DSC_POLARITY} if resolved_template in _DSC_CURVE_TEMPLATES else set()
     unsupported = sorted(
         key
         for key in keys
         if key not in spec.editable_options
         and key not in UNIFIED_HARD_OPTION_KEYS
         and key not in _TEMPLATE_GLOBAL_OPTION_KEYS
+        and key not in family_options
     )
     if unsupported:
         allowed = ", ".join(spec.editable_options)
@@ -147,6 +153,9 @@ def normalize_render_options(
         allowed = ", ".join(size_names)
         raise ValueError(f"Unsupported figure size `{size}`. Allowed sizes: {allowed}.")
 
+    polarity = selected.get(_DSC_POLARITY)
+    if polarity is not None and polarity not in ("up", "down"):
+        raise ValueError("`dsc_source_endotherm` must be 'up' or 'down' as declared by the source.")
     if "summary_statistic" in selected:
         selected["summary_statistic"] = normalize_categorical_summary(
             selected["summary_statistic"]

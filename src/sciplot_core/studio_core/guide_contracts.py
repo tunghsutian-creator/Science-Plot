@@ -330,19 +330,44 @@ def _categorical_line_contracts(spec: dict[str, Any]) -> list[dict[str, Any]]:
 def _reference_guide_line_contracts(spec: dict[str, Any]) -> list[dict[str, Any]]:
     """Derive the closed native point-to-point reference-line inventory."""
 
+    contracts: list[dict[str, Any]] = []
+    if (spec.get("render_options") or {}).get("dsc_source_endotherm") in ("up", "down"):
+        # The outer right margin keeps the direction key clear of data and ticks.
+        # Relative coordinates remain downward even when displayed values shift.
+        contracts.append({
+            "name": "dsc_direction_arrow",
+            "positioning": "relative",
+            "x_axis": "x",
+            "y_axis": "y",
+            "mode": "point-to-point",
+            "xPos": [1.035],
+            "yPos": [0.985],
+            "xPos2": [1.035],
+            "yPos2": [0.84],
+            "clip": False,
+            "hide": False,
+            "line_color": UNIFIED_FOREGROUND_COLOR,
+            "line_width_pt": UNIFIED_LINE_WIDTH_PT,
+            "line_style": "solid",
+            "line_transparency": 0,
+            "line_hide": False,
+            "arrow_left": "none",
+            "arrow_right": "linearrow",
+            "arrow_size_pt": 3.0,
+            "fill_hide": True,
+        })
     guides = spec.get("reference_guides")
     if not isinstance(guides, list):
-        return []
+        return contracts
     axes = spec["axes"]
     x_axis = axes["x"]
     y_axis = axes["y"]
     if any(x_axis.get(key) is None for key in ("min", "max")) or any(
         y_axis.get(key) is None for key in ("min", "max")
     ):
-        return []
+        return contracts
     x_min, x_max = float(x_axis["min"]), float(x_axis["max"])
     y_min, y_max = float(y_axis["min"]), float(y_axis["max"])
-    contracts: list[dict[str, Any]] = []
     for index, guide in enumerate(guides, start=1):
         if not isinstance(guide, dict) or str(guide.get("kind") or "band") != "line":
             continue

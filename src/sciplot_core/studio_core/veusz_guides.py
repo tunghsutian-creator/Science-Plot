@@ -52,5 +52,7 @@ def _add_veusz_reference_guides(interface: Any, spec: dict[str, Any]) -> None:
         interface.Set("Line/hide", contract["line_hide"])
         interface.Set("arrowleft", contract["arrow_left"])
         interface.Set("arrowright", contract["arrow_right"])
+        if "arrow_size_pt" in contract:
+            interface.Set("arrowSize", _pt(contract["arrow_size_pt"]))
         interface.Set("Fill/hide", contract["fill_hide"])
         interface.To("..")

@@ -232,6 +232,7 @@ def audit_overlay_inventory(
             "Line/hide",
             "arrowleft",
             "arrowright",
+            "arrowSize",
             "Fill/hide",
         ),
     )

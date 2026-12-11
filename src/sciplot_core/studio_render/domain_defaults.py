@@ -62,6 +62,19 @@ def _apply_domain_render_defaults(
     )
     declared_options = _explicit_render_options(request)
     template_id = _request_template(request)
+    polarity = updated.get("dsc_source_endotherm")
+    if polarity is not None:
+        # A caller must supply the source declaration; do not infer sign from
+        # peak shape, heating/cooling order, or the raw value at an extremum.
+        rule = request.get("rule_id")
+        response = re.sub(r"[\s_-]+", "", str(axis_info.get("y_label", "")).casefold())
+        if polarity not in ("up", "down") or template_id not in {"curve", "stacked_curve"} or (
+            rule != "dsc_curve" and (rule or not (response.startswith("heatflow") or "热流" in response))
+        ):
+            raise ValueError("DSC polarity requires a curve or stacked curve with a DSC heat-flow response.")
+        if updated.get("yscale", "linear") != "linear":
+            raise ValueError("Endotherm-up DSC presentation requires a linear heat-flow axis.")
+        updated["show_y_ticks"] = True
     category_positions = axis_info.get("category_positions")
     if template_id == "point_line":
         for key, value in POINT_LINE_RENDER_OPTIONS.items():

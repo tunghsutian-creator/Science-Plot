@@ -102,6 +102,16 @@ def _visual_data_transforms(
     series_count: int,
 ) -> list[dict[str, Any]]:
     transforms: list[dict[str, Any]] = []
+    polarity = render_options.get("dsc_source_endotherm")
+    if polarity is not None:
+        transforms.append({
+            "id": "dsc_heat_flow_display_polarity",
+            "source_endotherm": polarity,
+            "display_endotherm": "up",
+            "multiplier": -1 if polarity == "down" else 1,
+            "scientific_values_changed_in_visual_document": polarity == "down",
+            "purpose": "presentation only; terminal source retains its signed heat-flow values",
+        })
     baseline_mode = str(render_options.get("baseline") or "none").strip().casefold()
     if baseline_mode != "none":
         transforms.append(

@@ -187,6 +187,9 @@ def _line_record_matches_contract(
         and bool(bindings["Line/hide"]) is bool(expected["line_hide"])
         and str(bindings["arrowleft"]) == expected["arrow_left"]
         and str(bindings["arrowright"]) == expected["arrow_right"]
+        and ("arrow_size_pt" not in expected or _distance_matches_pt(
+            bindings["arrowSize"], expected["arrow_size_pt"]
+        ))
         and bool(bindings["Fill/hide"]) is bool(expected["fill_hide"])
     )
 

@@ -33,6 +33,13 @@ def _apply_template_series_transforms(
     render_options: dict[str, Any],
 ) -> list[StudioSeries]:
     transformed = series
+    if render_options.get("dsc_source_endotherm") == "down":
+        # The stored source remains untouched; apply the convention before
+        # finding each curve's display baseline and offset.
+        transformed = [
+            replace(item, y_values=tuple(-value for value in item.y_values))
+            for item in transformed
+        ]
     baseline_mode = str(render_options.get("baseline") or "none").strip().casefold()
     if baseline_mode != "none":
         transformed = [_baseline_correct_series(item) for item in transformed]
