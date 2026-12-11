@@ -167,8 +167,9 @@ Supply positive |G*| in Pa and **δ in degrees**, not the dimensionless
 tan δ. From a loss-tangent column, prepare δ = arctan(tan δ) × 180/π;
 from G′ and G″, use atan2(G″, G′) × 180/π and |G*| = hypot(G′, G″).
 The command does not derive, sort, filter, or interpolate observations. It
-renders one 120 × 110 mm house point-line panel (2 pt markers) with a logarithmic
+renders one 60 × 55 mm house point-line panel (2 pt markers) with a logarithmic
 modulus axis, twofold gutters beyond the measured extrema, a linear phase-angle
-axis fixed at 0–90°, and automatic legend placement. It exports the PDF and an
+axis numbered only from 0 to 90° (with unnumbered space above 90°), and
+automatic legend placement. It exports the PDF and an
 editable Veusz document in the new output directory. Review any native QA
 issues before delivering.

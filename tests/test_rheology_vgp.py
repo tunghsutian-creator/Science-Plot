@@ -23,10 +23,11 @@ def test_vgp_cli_uses_house_point_lines_with_locked_angle_and_log_gutters(
         assert output_dir == out
         assert template == "point_line"
         assert export_formats == ("pdf",)
-        assert options["size"] == "120x110"
+        assert options["size"] == "60x55"
         assert (options["xscale"], options["x_min"], options["x_max"]) == ("log", 50, 30000)
-        assert (options["yscale"], options["y_min"], options["y_max"]) == ("linear", 0, 90)
+        assert (options["yscale"], options["y_min"], options["y_max"]) == ("linear", 0, 102)
         assert options["y_ticks"] == [0, 15, 30, 45, 60, 75, 90]
+        assert options["y_minor_ticks"] == [5, 10, 20, 25, 35, 40, 50, 55, 65, 70, 80, 85]
         assert options["legend_position"] == "auto"
         assert "δ" not in options["x_label_override"] and "°" in options["y_label_override"]
         return {"qa_reports": [{"issues": []}]}

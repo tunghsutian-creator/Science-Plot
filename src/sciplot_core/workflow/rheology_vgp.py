@@ -70,14 +70,16 @@ def render_vgp(source: Path, *, output_dir: Path) -> dict[str, Any]:
         output_dir=output_dir,
         export_formats=("pdf",),
         options={
-            "size": "120x110",
+            "size": "60x55",
             "xscale": "log",
             "yscale": "linear",
             "x_min": low / 2,
             "x_max": high * 2,
             "y_min": 0,
-            "y_max": 90,
+            # Unlabeled headroom keeps the 90° tick and nearby 2 pt markers clear.
+            "y_max": 102,
             "y_ticks": [0, 15, 30, 45, 60, 75, 90],
+            "y_minor_ticks": [tick for tick in range(5, 90, 5) if tick % 15],
             "x_label_override": RHEOLOGY_METRIC_AXIS_LABELS["complex_modulus"],
             "y_label_override": "Phase angle \\delta (°)",
             "legend_position": "auto",
