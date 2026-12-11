@@ -9,8 +9,9 @@ from sciplot_core.workflow import rheology_vgp
 _HEADER = "Complex modulus,Phase angle,Complex modulus,Phase angle\nPa,°,Pa,deg\nE0,E0,E2,E2\n"
 
 
+@pytest.mark.parametrize("phase_min", [0, 15])
 def test_vgp_cli_uses_house_point_lines_with_locked_angle_and_log_gutters(
-    tmp_path, monkeypatch, capsys
+    tmp_path, monkeypatch, capsys, phase_min
 ):
     source = tmp_path / "vgp.csv"
     source.write_text(_HEADER + "1000,85,100,70\n15000,76,,\n", encoding="utf-8")
@@ -25,15 +26,20 @@ def test_vgp_cli_uses_house_point_lines_with_locked_angle_and_log_gutters(
         assert export_formats == ("pdf",)
         assert options["size"] == "60x55"
         assert (options["xscale"], options["x_min"], options["x_max"]) == ("log", 50, 30000)
-        assert (options["yscale"], options["y_min"], options["y_max"]) == ("linear", 0, 102)
-        assert options["y_ticks"] == [0, 15, 30, 45, 60, 75, 90]
-        assert options["y_minor_ticks"] == [5, 10, 20, 25, 35, 40, 50, 55, 65, 70, 80, 85]
+        assert (options["yscale"], options["y_min"], options["y_max"]) == ("linear", phase_min, 102)
+        assert options["y_ticks"] == list(range(phase_min, 91, 15))
+        assert options["y_minor_ticks"] == [
+            t for t in [5, 10, 20, 25, 35, 40, 50, 55, 65, 70, 80, 85] if t > phase_min
+        ]
         assert options["legend_position"] == "auto"
         assert "δ" not in options["x_label_override"] and "°" in options["y_label_override"]
         return {"qa_reports": [{"issues": []}]}
 
     monkeypatch.setattr(rheology_vgp, "render_to_dir", render)
-    assert main(["rheology", "vgp", str(source), "--out", str(out), "--json"]) == 0
+    arguments = ["rheology", "vgp", str(source), "--out", str(out), "--json"]
+    if phase_min:
+        arguments += ["--phase-min", str(phase_min)]
+    assert main(arguments) == 0
     assert "qa_reports" in capsys.readouterr().out
 
 

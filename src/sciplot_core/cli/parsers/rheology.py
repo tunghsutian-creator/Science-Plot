@@ -17,6 +17,8 @@ def register_rheology_commands(subparsers: Any) -> None:
     vgp = commands.add_parser("vgp", help="Plot prepared van Gurp–Palmen data with the fixed publication contract.")
     vgp.add_argument("input", type=Path, help="Paired CSV of |G*| (Pa) and phase angle (degrees), not tan delta.")
     vgp.add_argument("--out", type=Path, required=True, help="New directory for the PDF and editable Veusz project.")
+    vgp.add_argument("--phase-min", type=int, choices=(0, 15), default=0,
+                     help="Set the lower displayed phase angle in degrees (default: 0).")
     vgp.add_argument("--json", action="store_true")
     save = commands.add_parser("save-project", help="Save selected prepared TTS figures in one editable .sciplot file.")
     save.add_argument("--request", type=Path, required=True)

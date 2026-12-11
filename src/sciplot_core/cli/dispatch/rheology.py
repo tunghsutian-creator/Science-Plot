@@ -80,7 +80,9 @@ def dispatch_rheology(args: Any) -> int | None:
     if args.rheology_command == "vgp":
         from sciplot_core.workflow.rheology_vgp import render_vgp
 
-        result = render_vgp(_resolve_input(args.input), output_dir=args.out.expanduser())
+        result = render_vgp(
+            _resolve_input(args.input), output_dir=args.out.expanduser(), phase_min=args.phase_min,
+        )
         _print_json(result)
         return int(any(issue["severity"] == "critical"
                        for report in result["qa_reports"] for issue in report["issues"]))

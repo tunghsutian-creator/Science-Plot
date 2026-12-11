@@ -172,4 +172,5 @@ modulus axis, twofold gutters beyond the measured extrema, a linear phase-angle
 axis numbered only from 0 to 90° (with unnumbered space above 90°), and
 automatic legend placement. It exports the PDF and an
 editable Veusz document in the new output directory. Review any native QA
-issues before delivering.
+issues before delivering. For a specifically requested close-up, add
+`--phase-min 15`; the default remains 0° and neither option filters data.

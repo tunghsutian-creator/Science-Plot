@@ -60,7 +60,7 @@ def _modulus_extent(source: Path) -> tuple[float, float]:
     return low, high
 
 
-def render_vgp(source: Path, *, output_dir: Path) -> dict[str, Any]:
+def render_vgp(source: Path, *, output_dir: Path, phase_min: int = 0) -> dict[str, Any]:
     """Render observations in source order; this route never converts or filters data."""
     low, high = _modulus_extent(source)
     # The same multiplicative gutters as the reference frequency-sweep plots.
@@ -75,11 +75,11 @@ def render_vgp(source: Path, *, output_dir: Path) -> dict[str, Any]:
             "yscale": "linear",
             "x_min": low / 2,
             "x_max": high * 2,
-            "y_min": 0,
+            "y_min": phase_min,
             # Unlabeled headroom keeps the 90° tick and nearby 2 pt markers clear.
             "y_max": 102,
-            "y_ticks": [0, 15, 30, 45, 60, 75, 90],
-            "y_minor_ticks": [tick for tick in range(5, 90, 5) if tick % 15],
+            "y_ticks": list(range(phase_min, 91, 15)),
+            "y_minor_ticks": [tick for tick in range(phase_min + 5, 90, 5) if tick % 15],
             "x_label_override": RHEOLOGY_METRIC_AXIS_LABELS["complex_modulus"],
             "y_label_override": "Phase angle \\delta (°)",
             "legend_position": "auto",
