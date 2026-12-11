@@ -213,6 +213,17 @@ def test_original_duplicate_measurement_headers_are_visible_before_dataframe_man
         ["Test", "sample", "strength", "11", "MPa", "x"],
         ["Test", "sample", "elongation", "9", "%", "y"],
     ]
+    if suffix == "csv":
+        short = tmp_path / "short.csv"
+        with short.open("w", newline="") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(headers)
+            writer.writerows([index, *row] for index, row in enumerate(rows))
+        for exact in (False, True):
+            with pytest.raises(ValueError, match="header"):
+                _read_source_frame(short, exact_numeric=exact)
+        short.unlink()
+
     duplicate = pd.DataFrame([row + ["110" if i == 0 else "90"] for i, row in enumerate(rows)],
                              columns=headers + ["Value"])
     source = save_frame(tmp_path, duplicate, suffix)

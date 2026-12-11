@@ -136,7 +136,8 @@ def _format_cell(value: object) -> object:
     if isinstance(value, float):
         if math.isnan(value) or math.isinf(value):
             return ""
-        return format(value, ".15g")
+        compact = format(value, ".15g")
+        return compact if float(compact) == value else repr(value)
     return value
 
 

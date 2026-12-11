@@ -106,7 +106,8 @@ def apply_plan(interface: Any, ir: dict[str, Any]) -> None:
         from sciplot_core.plot_backends.scalar_grid import bind_scalar_grids
 
         bind_scalar_grids(interface, ir)
-    for node in drawing_plan(ir):
+    nodes = drawing_plan(ir)
+    for node in nodes:
         path = node["path"]
         if path != "/":
             parent, name = path.rsplit("/", 1)
@@ -118,3 +119,8 @@ def apply_plan(interface: Any, ir: dict[str, Any]) -> None:
                 interface.Set(setting, value)
             except Exception as exc:
                 raise ValueError(f"Unsupported managed native setting {path}/{setting}: {value!r}") from exc
+
+    if "rendering:inside_best_binding" in ir.get("style_provenance", {}):
+        from .house_guides import fit_scored_keys
+
+        fit_scored_keys(interface, ir["guides"], nodes)

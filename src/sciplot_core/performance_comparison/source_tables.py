@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 import pandas as pd
 from sciplot_core.foundation.text_files import decode_text
+from sciplot_core.source_tables.parsing import require_header_width
 from sciplot_core.performance_comparison.models import (
     PerformanceComparisonError,
 )
@@ -81,6 +82,7 @@ def _text_header(text: str, separator: str | None, *, skip_blank_lines: bool = T
 
 def _read_text_table(path: Path, *, exact_numeric: bool = False, literal_identity: bool = False) -> pd.DataFrame:
     text, separator = _text_source(path)
+    require_header_width(text, separator)
     headers = _text_header(text, separator, skip_blank_lines=not exact_numeric)
     # pandas mangles a second exact same-column header before analysis sees it.
     _canonical_header_map(headers)

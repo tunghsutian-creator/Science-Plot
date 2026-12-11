@@ -13,7 +13,7 @@ from sciplot_core.foundation.file_hashing import (
 from sciplot_core.foundation.text_files import decode_text
 from sciplot_core.source_tables.parsing import (
     DECIMAL_ROUND_TRIP_ENCODING, SOURCE_NUMERIC_ENCODING_KEY,
-    coerce_frame_numeric_series, coerce_legacy_numeric_series,
+    coerce_frame_numeric_series, coerce_legacy_numeric_series, require_header_width,
 )
 
 from sciplot_core.studio_render.models import (
@@ -176,6 +176,7 @@ def _read_table_cells(path: Path, *, sheet: str | int = 0, dtype: Any) -> pd.Dat
         if "Interval data:" in line:
             header = line.split("Interval data:", maxsplit=1)[1].lstrip("\t, ")
             table_text = "\n".join([header, *lines[index + 1 :]])
+            require_header_width(table_text, "\t")
             return pd.read_csv(StringIO(table_text), sep="\t", engine="python", dtype=dtype)
     tab_count = text.count("\t")
     comma_count = text.count(",")
@@ -185,6 +186,7 @@ def _read_table_cells(path: Path, *, sheet: str | int = 0, dtype: Any) -> pd.Dat
         separator = ","
     else:
         separator = None
+    require_header_width(text, separator)
     return pd.read_csv(StringIO(text), sep=separator, engine="python", dtype=dtype)
 
 

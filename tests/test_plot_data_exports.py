@@ -1,6 +1,8 @@
 """Delivered CSVs preserve all source measurements when imported again."""
 
 import csv
+import json
+import math
 
 import pytest
 from pathlib import Path
@@ -23,6 +25,16 @@ def test_single_header_delivery_roundtrip_preserves_first_measurements(tmp_path)
     assert (series.x_unit, series.y_unit) == ("s", "Pa")
     second = build_plot_data_exports({"processed_source": str(path)}, destination=tmp_path / "second")
     assert Path(second[0]["path"]).read_bytes() == path.read_bytes()
+
+    values = [math.nextafter(1.0, 2.0), -0.0, math.ulp(0.0), float.fromhex("0x1.fffffffffffffp+1023")]
+    spec = tmp_path / "spec.json"
+    spec.write_text(json.dumps({"series": [{"label": "paired", "x_values": values, "y_values": values[::-1]}]}))
+    record, = build_plot_data_exports({"veusz_spec": str(spec)}, destination=tmp_path / "from-spec")
+    with Path(record["path"]).open(newline="") as handle:
+        rows = list(csv.reader(handle))[3:]
+    assert [[float(cell).hex() for cell in row] for row in rows] == [
+        [x.hex(), y.hex()] for x, y in zip(values, reversed(values), strict=True)
+    ]
 
 
 def test_three_metadata_rows_are_preserved_including_dimensionless_units(tmp_path):

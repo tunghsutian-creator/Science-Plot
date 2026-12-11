@@ -4,6 +4,9 @@ from hashlib import sha256
 from typing import Any
 
 
+NATIVE_MEASUREMENT_DPI = 150
+
+
 def native_name(prefix: str, identity: str) -> str:
     return f"{prefix}_{sha256(identity.encode()).hexdigest()[:20]}"
 

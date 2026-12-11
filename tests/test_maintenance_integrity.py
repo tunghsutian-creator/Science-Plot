@@ -93,6 +93,14 @@ def test_studio_directory_read_fails_closed_on_one_unreadable_table(
     assert exc_info.value.reason_code == "source_table_read_failed"
     assert "broken.xlsx" in str(exc_info.value)
 
+    (tmp_path / "broken.xlsx").unlink()
+    short = tmp_path / "short.csv"
+    original = b"X,Y\n0,21,31\n1,22,32\n"
+    short.write_bytes(original)
+    with pytest.raises(StudioPreparationBlocked, match="short.csv"):
+        _read_source_frame_records(tmp_path)
+    assert short.read_bytes() == original
+
 
 def test_owner_widget_finds_nearest_path_ancestor_without_global_scan() -> None:
     widgets = {

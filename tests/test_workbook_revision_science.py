@@ -1,13 +1,13 @@
 from sciplot_core.mapping_contract.source_identity import source_view_id
 from sciplot_core.plot_engine.categorical_replicates import revise_replicate_binding
-from sciplot_core.plot_engine.managed_source_revision import workbook_revision_changes
+from sciplot_core.project_lifecycle.project_file_correction_inputs import proven_source_revision_changes
 
 
 def test_one_change_covers_two_regions_without_touching_old_bindings(tmp_path):
     old, new = tmp_path / "old.xlsx", tmp_path / "new.xlsx"
     sources = [{"source_id": k, "path": str(old), "sha256": "0"*64} for k in ["A", "B"]]
     document = {"scientific": {"data_sources": sources, "provenance": {"binding": {}}}}
-    change, = workbook_revision_changes(document, root=tmp_path, literal=old,
+    change, = proven_source_revision_changes(document, root=tmp_path, literal=old,
                                         replacement_literal=new, replacement_sha256="1"*64)
     assert change["value"]["replacement_path"] == str(new)
     assert set(change["value"]["bindings"]) == {"A", "B"}

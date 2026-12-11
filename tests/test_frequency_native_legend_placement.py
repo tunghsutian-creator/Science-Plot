@@ -128,6 +128,19 @@ def test_frequency_key_uses_the_existing_native_corner_only_when_needed(tmp_path
             facts = rejected.value.repair
             assert facts["native_stage"] == "publication_qa" and facts["scientific_audit_status"] == "passed"
             assert not facts["canonical_document_published"] and not unpublished.exists()
-            assert all(issue["code"] == "legend_outside_allowed_bounds" for issue in facts["issues"])
-            assert {issue["allowed_bounds_mm"][2] for issue in facts["issues"]} == {78.5}
+            # A glyph that leaves both the plot frame and the page has two
+            # independent QA findings. Compare their actual geometry.
+            issues = facts["issues"]
+            legend = [issue for issue in issues if issue["code"] == "legend_outside_allowed_bounds"]
+            canvas = [issue for issue in issues if issue["code"] == "text_outside_canvas"]
+            assert legend and len(legend) + len(canvas) == len(issues)
+            assert {issue["semantic_id"] for issue in issues} == {unfit["guides"][0]["id"]}
+            frame = unfit["layout"]["panels"][0]["plot_mm"]
+            assert frame[2] == 78.5
+            assert all(issue["allowed_bounds_mm"] == frame for issue in legend)
+            # This top-right key overflows to the left. Both comparisons use
+            # publication QA's 0.30 mm tolerance at the two physical edges.
+            assert all(issue["bounds_mm"][0] < frame[0] - 0.30 for issue in legend)
+            assert sorted(issue["bounds_mm"] for issue in canvas) == sorted(
+                issue["bounds_mm"] for issue in legend if issue["bounds_mm"][0] < -0.30)
     assert file_sha256(archive) == seal

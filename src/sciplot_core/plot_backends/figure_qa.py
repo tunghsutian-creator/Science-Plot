@@ -10,6 +10,7 @@ from weakref import ref
 from sciplot_core.plot_backends.figure_marks import coordinates, fraction, mark_path
 from sciplot_core.plot_backends.physical_markers import physical_marker_occurrence
 from sciplot_core.plot_backends.figure_plan import drawing_plan
+from sciplot_core.plot_backends.native_primitives import NATIVE_MEASUREMENT_DPI
 from sciplot_core.plot_grammar.mark_geometry import (
     Geometry, Point, mark_data_geometry, polygon_appearance, visible_mark,
 )
@@ -31,7 +32,7 @@ def native_publication_qa(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
     utils: Any = import_module("veusz.utils")
     original = utils.Renderer
     live_renderers: list[Any] = []
-    dpi = 150
+    dpi = NATIVE_MEASUREMENT_DPI
     physical = {}
     occurrences = {}
     for view in ir["views"]:

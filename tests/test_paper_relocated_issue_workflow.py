@@ -103,7 +103,7 @@ def build_cases(root, scale):
 @pytest.mark.parametrize("scale", [2,8])
 def test_two_or_three_moved_issues_make_one_reviewed_native_successor(scale,tmp_path,monkeypatch,capsys):
     from sciplot_core.cli import main
-    from sciplot_core import task_paper_archive
+    from sciplot_core import task_paper_archive_evidence
 
     build_start = monotonic()
     data, archive, request, expected, lots = build_cases(tmp_path,scale)
@@ -112,11 +112,11 @@ def test_two_or_three_moved_issues_make_one_reviewed_native_successor(scale,tmp_
     checkpoint = tmp_path/"Successor approval record"
     before = _archive_hash(archive)
     picked = []
-    fresh = task_paper_archive._stage_fresh_portfolio
-    def observe_fresh(stage,selected,dest,session):
+    fresh = task_paper_archive_evidence.stage_fresh_portfolio
+    def observe_fresh(stage, selected, dest, session, **kwargs):
         picked.extend(row[2]["label"] for row in selected)
-        return fresh(stage,selected,dest,session)
-    monkeypatch.setattr(task_paper_archive, "_stage_fresh_portfolio", observe_fresh)
+        return fresh(stage, selected, dest, session, **kwargs)
+    monkeypatch.setattr(task_paper_archive_evidence, "stage_fresh_portfolio", observe_fresh)
 
     original_roots = {alias:Path(v["delivery_dir"]) for alias,v in request["reuse_issues"].items()}
     def inventories():

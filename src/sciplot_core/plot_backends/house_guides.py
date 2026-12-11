@@ -4,10 +4,11 @@ This module consumes PlotIR only. House values, inheritance, membership and
 ordering are resolved upstream; no policy or template is loaded here.
 """
 
+from importlib import import_module
 from typing import Any
 
 from sciplot_core.plot_backends.figure_marks import graph_path, line_settings, scale_name
-from sciplot_core.plot_backends.native_primitives import _text, native_name, number_unit
+from sciplot_core.plot_backends.native_primitives import NATIVE_MEASUREMENT_DPI, _text, native_name, number_unit
 from sciplot_core.plot_layout.decorations import guide_metrics
 
 
@@ -179,3 +180,29 @@ def _symbol_provider(guide: dict[str, Any], entry: dict[str, Any], layer: dict[s
             })
     return {"type": "xy", "path": f"{parent}/{native_name('legend-symbol', guide['id'] + ':' + str(index))}",
             "settings": settings}
+
+
+def fit_scored_keys(interface: Any, guides: list[dict[str, Any]], nodes: list[dict[str, Any]]) -> None:
+    """Resolve only overflowing automatic anchors using Veusz's own measured key."""
+    locations = {guide["id"]: guide["location"] for guide in guides if "position_fraction" in guide}
+    document = interface.document
+    dpi = NATIVE_MEASUREMENT_DPI
+    for node in nodes:
+        location = locations.get(node.get("semantic_id", ""))
+        if location is None or node["type"] != "key" or node["settings"]["horzPosn"] != "manual":
+            continue
+        key = document.resolveWidgetPath(None, node["path"])
+        helper = import_module("veusz.document").PaintHelper(
+            document, document.pageSize(0, dpi=(dpi, dpi), integer=False), dpi=(dpi, dpi),
+        )
+        x, y, width, height = node["allowed_bounds_mm"]
+        frame = tuple(mm * dpi / 25.4 for mm in (x, y, x + width, y + height))
+        key.draw(frame, helper)
+        box, = helper.getControlGraph(key)
+        left, top = box.posn
+        box_width, box_height = box.dims
+        vertical, horizontal = location.split("-")
+        if left < frame[0] or left + box_width > frame[2]:
+            interface.Set(node["path"] + "/horzPosn", horizontal)
+        if top < frame[1] or top + box_height > frame[3]:
+            interface.Set(node["path"] + "/vertPosn", vertical)

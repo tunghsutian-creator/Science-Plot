@@ -600,7 +600,20 @@ def test_native_legacy_mixed_export_preserves_state_science_and_portable_sources
     document = add(new_document(rows=1, columns=2, width_mm=180, height_mm=85), selection, name="science")
     document = add(document, image, column=1, crop=[.5, 0, 1, 1])
     output = export_document(document, tmp_path / "mixed")
-    repeated = export_document(document, tmp_path / "mixed-repeated")
+    repeated = export_document(document, tmp_path / "混合面板")
+    for delivery in (output, repeated):
+        assert json.loads(Path(delivery["manifest"]).read_text())["panels"] == delivery["panels"]
+        panel = delivery["panels"][0]
+        folder = Path(delivery["out"]) / panel["package_path"] / "native"
+        evidence = panel["evidence"]
+        source_import, = evidence["portable_original"]["imports"]
+        reflow_import, = evidence["portable_reflowed"]["imports"]
+        original_copy = folder / source_import["relative_path"]
+        assert Path(source_import["source"]) == linked
+        assert Path(reflow_import["source"]) == original_copy
+        assert file_sha256(original_copy) == file_sha256(folder / reflow_import["relative_path"]) == file_sha256(linked)
+        for branch, subdir in (("portable_original", "original"), ("portable_reflowed", "reflowed")):
+            assert file_sha256(folder / subdir / "document.vsz") == evidence[branch]["portable_sha256"]
     assert file_sha256(Path(output["pdf"])) == file_sha256(Path(repeated["pdf"]))
     assert file_sha256(Path(output["tiff"])) == file_sha256(Path(repeated["tiff"]))
     scientific = output["panels"][0]["evidence"]

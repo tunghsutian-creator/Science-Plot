@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import csv
+from io import StringIO
 import math
 import re
 from typing import Any
@@ -14,6 +16,21 @@ DECIMAL_ROUND_TRIP_ENCODING_V2 = "decimal_float64_round_trip_v2"
 DECIMAL_ROUND_TRIP_ENCODING = DECIMAL_ROUND_TRIP_ENCODING_V2
 _DECIMAL = re.compile(r"[ \t\r\n\v\f]*([+-]?)([0-9]*)(?:\.([0-9]*))?(?:[eE]([ \t\r\n\v\f]*[+-]?[0-9]+))?[ \t\r\n\v\f]*\Z")
 _POWERS_OF_TEN = tuple(float(f"1e{index}") for index in range(309))
+
+
+def require_header_width(text: str, delimiter: str | None) -> None:
+    """Reject unnamed extra fields before pandas can promote them to an index."""
+    if delimiter is None:
+        return
+    rows = csv.reader(StringIO(text, newline=""), delimiter=delimiter)
+    width = None
+    for row in rows:
+        if not row or (len(row) == 1 and not row[0].strip()):
+            continue
+        if width is None:
+            width = len(row)
+        elif len(row) > width:
+            raise ValueError(f"Record ending at line {rows.line_num} has {len(row)} fields for a {width}-field header.")
 
 
 def normalize_cell(value: Any) -> str:
