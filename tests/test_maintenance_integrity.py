@@ -8,10 +8,8 @@ import pytest
 
 import sciplot_core.intake as intake
 from sciplot_core.intake import application
-from sciplot_core.studio import (
-    StudioPreparationBlocked,
-    _read_source_frame_records,
-)
+from sciplot_core.studio import StudioPreparationBlocked
+from sciplot_core.studio_render.table_io import _read_source_frame_records
 from sciplot_core.veusz_audit import _owner_widget
 
 

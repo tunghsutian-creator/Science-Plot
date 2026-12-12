@@ -1264,15 +1264,15 @@ def test_confirmation_replay_blocks_transient_raw_source_write(
 
 
 def test_external_model_call_guard_counts_and_blocks_the_production_adapter() -> None:
-    from sciplot_core.openai_provider.provider import OpenAIResponsesProvider
+    from http.client import HTTPConnection, HTTPSConnection
 
-    original_generate = OpenAIResponsesProvider.generate
+    original = HTTPConnection.request
     with _external_model_call_guard() as calls:
-        with pytest.raises(RuntimeError, match="external model call"):
-            OpenAIResponsesProvider.generate(None, None)  # type: ignore[arg-type]
-        assert calls() == 1
-
-    assert OpenAIResponsesProvider.generate is original_generate
+        for connection in (HTTPConnection, HTTPSConnection):
+            with pytest.raises(RuntimeError, match="HTTP request"):
+                connection("offline.invalid").request("GET", "/")
+        assert calls() == 2
+    assert HTTPConnection.request is original
 
 
 def test_rule_repair_replay_detects_an_injected_source_read(

@@ -30,9 +30,7 @@ TYPED_BEHAVIOR_PATHS = {
 }
 
 ASSISTANT_DISCLOSURE_TYPED_PATHS = (
-    "src/sciplot_core/assistant_provider/facts.py",
-    "src/sciplot_core/assistant_provider/disclosure.py",
-    "src/sciplot_core/openai_provider/observations.py",
+    "src/sciplot_core/assistant_history/facts.py",
 )
 ASSISTANT_DISCLOSURE_TARGETS = {
     "tests/test_assistant_disclosure_facts.py",
@@ -47,18 +45,18 @@ ASSISTANT_HISTORY_TARGETS = ASSISTANT_DISCLOSURE_TARGETS | {
     "tests/test_assistant_history.py", "tests/test_iso_timestamps.py",
 }
 # Retain each old consumer's responsibility, without restoring its GUI writer.
-# History builders/appenders are test fixtures; production history is read-only.
+# The archived input contains synthetic pre-retirement events.
 RETAINED_ASSISTANT_CONSUMERS = (
-    ("src/sciplot_gui/assistant_runtime.py", "src/sciplot_core/assistant_provider/progress.py"),
-    ("src/sciplot_gui/studio_assistant/dock.py", "src/sciplot_core/assistant_provider/provider.py"),
-    ("src/sciplot_gui/studio_assistant/request_context.py", "src/sciplot_core/assistant_provider/context_documents.py"),
-    ("src/sciplot_gui/studio_assistant/request_flow.py", "src/sciplot_core/assistant_provider/request.py"),
+    ("src/sciplot_gui/assistant_runtime.py", "tests/test_assistant_contract.py"),
+    ("src/sciplot_gui/studio_assistant/dock.py", "tests/test_assistant_contract.py"),
+    ("src/sciplot_gui/studio_assistant/request_context.py", "tests/test_assistant_contract.py"),
+    ("src/sciplot_gui/studio_assistant/request_flow.py", "tests/test_assistant_contract.py"),
     ("src/sciplot_gui/studio_assistant/context_history.py", "src/sciplot_core/assistant_history/storage.py"),
-    ("src/sciplot_gui/studio_assistant/rejection.py", "src/sciplot_core/assistant_provider/response.py"),
+    ("src/sciplot_gui/studio_assistant/rejection.py", "tests/test_assistant_contract.py"),
     ("src/sciplot_gui/studio_assistant_history/__init__.py", "src/sciplot_core/assistant_history/__init__.py"),
-    ("src/sciplot_gui/studio_assistant_history/builder.py", "tests/assistant_history_fixtures/builder.py"),
+    ("src/sciplot_gui/studio_assistant_history/builder.py", "tests/assistant_history_fixtures/legacy.jsonl"),
     ("src/sciplot_gui/studio_assistant_history/contracts.py", "src/sciplot_core/assistant_history/contracts.py"),
-    ("src/sciplot_gui/studio_assistant_history/operations.py", "tests/assistant_history_fixtures/operations.py"),
+    ("src/sciplot_gui/studio_assistant_history/operations.py", "tests/assistant_history_fixtures/legacy.jsonl"),
     ("src/sciplot_gui/studio_assistant_history/storage.py", "src/sciplot_core/assistant_history/storage.py"),
     ("src/sciplot_gui/studio_assistant_history/validation.py", "src/sciplot_core/assistant_history/validation.py"),
     ("src/sciplot_gui/studio_assistant_history/values.py", "src/sciplot_core/assistant_history/values.py"),
@@ -89,7 +87,9 @@ def _assert_retired_assistant_responsibility(path: str) -> None:
 
 
 @pytest.mark.parametrize("path", [
-    *ASSISTANT_DISCLOSURE_TYPED_PATHS,
+    "src/sciplot_core/assistant_provider/facts.py",
+    "src/sciplot_core/assistant_provider/disclosure.py",
+    "src/sciplot_core/openai_provider/observations.py",
     "src/sciplot_core/assistant_provider/__init__.py",
     "src/sciplot_core/assistant_provider/provider.py",
     "src/sciplot_core/assistant_provider/request.py",
@@ -105,7 +105,7 @@ def _assert_retired_assistant_responsibility(path: str) -> None:
 ])
 def test_assistant_provider_changes_select_core_disclosure_consumers(path):
     if path.startswith("src/"):
-        assert (REPO_ROOT / path).is_file()
+        assert not (REPO_ROOT / path).exists()
     plan = build_changed_verification_plan([path], repo_root=REPO_ROOT)
     assert plan["unowned_paths"] == []
     assert "openai_assistant_provider" in {owner["owner_id"] for owner in plan["owners"]}
@@ -135,10 +135,10 @@ def test_retired_assistant_consumers_keep_their_core_fact_and_history_evidence(r
         assert {p.relative_to(REPO_ROOT).as_posix()
                 for p in (REPO_ROOT / "src/sciplot_core/assistant_history").glob("*.py")} == {
             f"src/sciplot_core/assistant_history/{name}.py"
-            for name in ("__init__", "contracts", "storage", "validation", "values")}
+            for name in ("__init__", "contracts", "storage", "validation", "values", "facts")}
 
 
-def test_assistant_disclosure_adds_only_its_three_reviewed_strict_files():
+def test_historical_usage_facts_remain_strictly_typed():
     config = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text())["tool"]["mypy"]
     assert config["strict"] is True and config["warn_unreachable"] is True
     for path in ASSISTANT_DISCLOSURE_TYPED_PATHS:

@@ -337,17 +337,6 @@ def dispatch_diagnostics(args: Any, argv: list[str] | None) -> int | None:
             print(payload["artifacts"]["summary"])
         return 0 if payload["status"] == "passed" else 1
 
-    if args.command == "openai-provider-probe":
-        from sciplot_core.openai_provider_probe import run_openai_provider_probe
-
-        payload = run_openai_provider_probe(output_root=args.out)
-        if args.json:
-            _print_json(payload)
-        else:
-            print(f"SciPlot OpenAI provider probe: {payload['status']}")
-            print(payload["artifacts"]["summary"])
-        return 0 if payload["status"] == "passed" else 1
-
     if args.command == "data-mapping-probe":
         from sciplot_core.data_mapping_probe import run_data_mapping_probe
 

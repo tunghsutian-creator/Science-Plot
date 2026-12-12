@@ -40,7 +40,7 @@ def test_public_ordinary_curve_intent_cold_continuation_native_arrays_and_replay
                        '--task-dir', str(tmp_path / 'task'), '--curve-display', 'raw_overlay',
                        '--summary-statistic', 'raw_only', '--out', str(tmp_path / 'delivery')]
             if mode == 'same_file':
-                command += ['--x', 'molar_mass', '--x-header', 'Molar Mass', '--x-scale', 'log',
+                command += ['--rule', 'ordinary_xy', '--x', 'molar_mass', '--x-header', 'Molar Mass', '--x-scale', 'log',
                             '--y', 'differential_weight_fraction', '--y-header', 'Differential Weight Fraction',
                             '--y-scale', 'linear', '--y-min', '0', '--y-max', '.5',
                             '--source-block', 'source:0/table:0/block:0', '--source-block', 'source:0/table:0/block:1']

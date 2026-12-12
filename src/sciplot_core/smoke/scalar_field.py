@@ -28,7 +28,7 @@ def _scalar_field_render_probe(run_root: Path) -> dict[str, Any]:
     from sciplot_core.source_coverage import (
         verify_rendered_mapping_source_coverage,
     )
-    from sciplot_core.studio import _reference_guide_rect_contracts
+    from sciplot_core.studio_core.guide_contracts import _reference_guide_rect_contracts
 
     source = run_root / "scalar_field_contract" / "field_xyz.csv"
     source.parent.mkdir(parents=True, exist_ok=True)

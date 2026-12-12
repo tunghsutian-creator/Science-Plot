@@ -9,7 +9,6 @@ import pandas as pd
 
 # Existing imports retain the legacy metric entry; the analysis itself has one owner.
 from sciplot_core.materials_rules.stress_relaxation_metrics import (
-    _interpolated_threshold_time as _interpolated_threshold_time,
     _stress_relaxation_metrics as _stress_relaxation_metrics,
     stress_relaxation_analysis as stress_relaxation_analysis,
     stress_relaxation_legacy_metrics as stress_relaxation_legacy_metrics,

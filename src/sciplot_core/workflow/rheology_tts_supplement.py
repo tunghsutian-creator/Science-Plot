@@ -10,11 +10,9 @@ from sciplot_core.policy import DEFAULT_PALETTE_COLORS
 
 def supplemental_figures(analysis: dict) -> list[dict]:
     # Local helper imports avoid making the main plan and supplement cyclic.
-    from sciplot_core.workflow.rheology_tts_plot_helpers import curve, panel, frequency_panel
+    from sciplot_core.workflow.rheology_tts_plot_helpers import OMEGA, REDUCED, curve, panel, frequency_panel
 
     tts = analysis["tts_samples"]
-    omega = "Angular frequency, ω (rad s^{-1})"
-    reduced = "Reduced frequency, a_{T}ω (rad s^{-1})"
     figures = []
 
     def page(identifier, panels, columns=3):
@@ -48,13 +46,13 @@ def supplemental_figures(analysis: dict) -> list[dict]:
                 [math.degrees(math.atan2(p["loss_modulus_Pa"], p["storage_modulus_Pa"])) for p in block["points"]],
                 color, marker="none"))
         title = sample["sample_id"]
-        unshifted.append(panel(f"p{i}", title, omega, "G′, G″ (Pa)", raw_curves,
+        unshifted.append(panel(f"p{i}", title, OMEGA, "G′, G″ (Pa)", raw_curves,
             xscale="log", yscale="log", notes=[{"text": "Solid: G′   Dashed: G″", "x": .43, "y": .04}]))
         rms = sample["diagnostics"]["rms_log10_modulus"]
-        shifted.append(panel(f"p{i}", title, reduced, "G′, G″ (Pa)", master_curves, xscale="log", yscale="log",
+        shifted.append(panel(f"p{i}", title, REDUCED, "G′, G″ (Pa)", master_curves, xscale="log", yscale="log",
             notes=[{"text": f"Joint RMS: {rms:.3f} dex", "x": .43, "y": .04},
                    {"text": "Filled: G′; open: G″", "x": .43, "y": .09}]))
-        vgp.append(panel(f"p{i}", title, "Complex modulus, |G*| (Pa)", "Phase angle, δ (°)", phase_curves,
+        vgp.append(panel(f"p{i}", title, "|G*| (Pa)", "δ (°)", phase_curves,
             xscale="log", y_min=0, y_max=90, legend="lower_left"))
         rows = sample["shifts"]
         x = [1000 / (r["nominal_temperature_C"] + 273.15) for r in rows]
@@ -132,8 +130,8 @@ def separate_supplemental_figures(analysis: dict) -> list[dict]:
                 [math.degrees(math.atan2(p["loss_modulus_Pa"], p["storage_modulus_Pa"])) for p in block["points"]],
                 DEFAULT_PALETTE_COLORS[index % len(DEFAULT_PALETTE_COLORS)]))
         legend = "upper_left" if max(value for entry in phase for value in entry["y"]) < 50 else "lower_left"
-        item = panel("graph1", f"{title}: phase angle", "Complex modulus, |G*| (Pa)",
-                     "Phase angle, δ (°)", phase, xscale="log", y_min=0, y_max=90,
+        item = panel("graph1", f"{title}: phase angle", "|G*| (Pa)",
+                     "δ (°)", phase, xscale="log", y_min=0, y_max=90,
                      y_ticks=[0, 30, 60, 90], legend=legend)
         figures.append(independent_figure(f"SI_Van_Gurp_Palmen_{stem}", item, polymer,
                        "phase_angle_degrees", "original_temperature_acquisition"))

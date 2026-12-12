@@ -245,10 +245,17 @@ def _compose(state: dict[str, Any], records: list[dict[str, Any]], sources: list
     raw_curve = "display_stack" in raw_plan or raw_plan.get("mode") in {"verified_raw_curve", "verified_raw_uvvis_curve"}
     scales, axes, layers, slots = [], [], [], {}
     resolved_axes = state["semantic_plan"]["resolved_axes"]
-    ordinary = state["semantic_plan"]["resolved_rule_id"] == "ordinary_xy"
+    from sciplot_core.materials_rules.catalog import get_rule
+
+    rule_id = state["semantic_plan"]["resolved_rule_id"]
+    ordinary = rule_id == "ordinary_xy"
+    template_kind = None if ordinary else get_rule(rule_id).template
+    display = intent.get("display", {})
+    if not display and template_kind in {"curve", "stacked_curve"}:
+        display = {"line_only": True}
     has_log = any(axis.get("scale") == "log" for axis in resolved_axes.values())
     semantics = CURRENT_VIEW_V3 if has_log else CURRENT_VIEW_V2 if ordinary else CURRENT_VIEW_V1
-    physical_markers = intent.get("display", {}).get("marker_density") == "physical"
+    physical_markers = display.get("marker_density") == "physical"
     if physical_markers and (not ordinary or "secondary_y" in intent or raw_curve):
         _error("semantic_marker_density_unsupported",
                "Physical marker density requires an ordinary measured point–line with one shared pair of axes.")
@@ -271,7 +278,7 @@ def _compose(state: dict[str, Any], records: list[dict[str, Any]], sources: list
         role = "temperature" if temperature else "y"
         identifier = "layer:temperature" if temperature else f"layer:response:{index}"
         label = "Temperature" if temperature else (intent.get("labels", [])[index] if index < len(intent.get("labels", [])) else record.get("label", record["sample"]))
-        marks = curve_marks(identifier, intent.get("display", {}), temperature=temperature, raw=raw_curve)
+        marks = curve_marks(identifier, display, temperature=temperature, raw=raw_curve)
         layers.append({"id": identifier, "dataset_id": record["dataset_id"], "mappings": {"x": "x", "y": role},
                        "mapping_semantics": {"x": intent["x"]["quantity"], "y": "temperature" if temperature else record.get("quantities", {}).get("y", intent["y"]["quantity"])},
                        "x_scale": "scale:x", "y_scale": "scale:" + role, "marks": marks,
@@ -284,7 +291,7 @@ def _compose(state: dict[str, Any], records: list[dict[str, Any]], sources: list
     if "secondary_y" in intent:
         layer(next(record for record in records if record["source_id"] == temperature_source), len(records), temperature=True)
     legend_columns = 1
-    dma_temperature = state["semantic_plan"]["resolved_rule_id"] == "dma_temperature_sweep"
+    dma_temperature = rule_id == "dma_temperature_sweep"
     if dma_temperature:
         from sciplot_core.studio_render.legend_visibility import _legend_columns
 
@@ -326,6 +333,23 @@ def _compose(state: dict[str, Any], records: list[dict[str, Any]], sources: list
     if fitted is None:
         _error("semantic_layout_no_space", "No declared house size preset fits the confirmed axes and legend. Preserve scientific content and choose an explicit supported composition.", attempts=layout_attempts)
     figure = fitted
+    if template_kind == "point_line" and not raw_curve and not display and "secondary_y" not in intent:
+        from sciplot_core.plot_grammar.house import resolved_layout_input
+        from sciplot_core.studio_render.curve_markers import marker_stride
+
+        layout, margins = resolved_layout_input(figure)
+        assert margins is not None
+        width = layout["width_mm"] - margins["left"] - margins["right"]
+        x_scale = next(scale for scale in figure["scales"] if scale["dimension"] == "x")
+        marker_contract = figure["rendering_contract"]
+        for index, item in enumerate(figure["views"][0]["layers"]):
+            points = next(mark for mark in item["marks"] if mark["type"] == "point")
+            points["style"]["marker_thin_factor"] = marker_stride(
+                datasets[item["dataset_id"]]["columns"]["x"]["values"],
+                low=x_scale["domain"][0], high=x_scale["domain"][1], scale=x_scale["transform"],
+                width_mm=width, layer=index, size_pt=contract_value("marker.size_pt", marker_contract),
+                stroke_pt=contract_value("marker.line_width_pt", marker_contract),
+            )
     retained_intent = deepcopy(intent)
     if physical_markers:
         # The authored figure mark already owns this display choice. It must

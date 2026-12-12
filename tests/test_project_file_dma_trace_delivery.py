@@ -171,7 +171,7 @@ def test_moved_dma_trace_paper_source_and_independent_native_share_bound_coordin
     with pymupdf.open(files["pdf"]) as document, Image.open(files["tiff_300"]) as tiff:
         page, = document
         assert page.get_drawings() and not page.get_images()
-        assert "temperature (°c)" in page.get_text().casefold() and "storage modulus (mpa)" in page.get_text().casefold()
+        assert "temperature (°c)" in page.get_text().casefold() and "e′ (mpa)" in page.get_text().casefold()
         assert tiff.info["dpi"] == (300., 300.)
         assert [pixel * 72 / 300 for pixel in tiff.size] == pytest.approx((page.rect.width, page.rect.height), abs=1)
         if samples == 2:
@@ -197,7 +197,7 @@ def test_moved_dma_trace_paper_source_and_independent_native_share_bound_coordin
         assert gapped.shape == (points,) and np.flatnonzero(np.isnan(gapped)).tolist() == [points // 3]
         assert gapped[0] == 0 and gapped[-2] == pytest.approx(-.003611)
         y_axis, = [widget for widget in widgets if widget.typename == "axis"
-                   and "storage modulus" in widget.settings.label.casefold()]
+                   and widget.settings.label == "E′ (MPa)"]
         assert y_axis.settings.min < gapped[-2] < 0
     assert (archive.stat().st_ino, file_sha256(archive)) == before
 

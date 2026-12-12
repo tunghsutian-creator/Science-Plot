@@ -21,7 +21,6 @@ OVERSIZED_VALIDATION_HARNESSES = {
     "src/sciplot_core/analysis_contract_probe.py",
     "src/sciplot_core/automation_baseline_probe.py",
     "src/sciplot_core/data_mapping_probe.py",
-    "src/sciplot_core/openai_provider_probe.py",
     "src/sciplot_core/readiness_probe.py",
     "src/sciplot_core/semantic_contract_probe.py",
     "src/sciplot_core/smoke/runtime.py",

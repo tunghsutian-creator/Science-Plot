@@ -23,14 +23,16 @@ from sciplot_core.studio import (
     IMPACT_POINT_LINE_MARKER_KIND,
     IMPACT_POINT_LINE_RAW_KIND,
     IMPACT_POINT_LINE_SUMMARY_KIND,
-    _apply_domain_render_defaults,
-    _categorical_plot_contract,
-    _impact_condition_figure_request,
-    _impact_condition_figure_queue,
     _impact_point_line_series_from_source,
     _read_studio_figure_set,
     prepare_studio_document,
 )
+from sciplot_core.studio_core.figure_requests import (
+    _impact_condition_figure_request,
+    _impact_condition_figure_queue,
+)
+from sciplot_core.studio_render.categorical_plot_spec import _categorical_plot_contract
+from sciplot_core.studio_render.domain_defaults import _apply_domain_render_defaults
 from sciplot_core.studio_render.categorical_values import _veusz_axis_label
 from sciplot_core import workflow
 from sciplot_core.workflow import impact_bundle

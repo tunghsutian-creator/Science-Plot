@@ -446,11 +446,11 @@ def _held_typed_late_old_path(origin,moved,ticket,monkeypatch,*,reinspection):
     from contextlib import closing
 
     from sciplot_core.plot_engine.service import PlotService
-    from sciplot_core.project_lifecycle import project_file, project_file_draft_recovery
+    from sciplot_core.project_lifecycle import project_file, project_file_intent_receipt
     from sciplot_core.project_lifecycle.errors import EngineError
 
     if reinspection:
-        owner, attribute = project_file_draft_recovery, "read_review_preview"
+        owner, attribute = project_file_intent_receipt, "read_review_preview"
         action = {"mode":"recover","review_id":ticket["review"]["review_id"]}
     else:
         owner, attribute = project_file, "_preserve_finder_tags"

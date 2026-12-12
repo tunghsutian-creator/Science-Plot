@@ -136,12 +136,41 @@ def test_registered_coordinates_follow_the_catalog_without_overriding_explicit_a
     from sciplot_core.task_scientific_presentation import _require_curve_rule
     from sciplot_core.task_semantic_axes import resolve_coordinate
 
+    # Figure wording is reviewed separately from source metadata. The
+    # measured DMA temperature adapter converts Pa to MPa before display.
+    titles = {
+        "dsc_curve": ("Temperature (°C)", "Heat flow (W g⁻¹)"),
+        "dtg_curve": ("Temperature (°C)", "DTG (% °C⁻¹)"),
+        "tga_curve": ("Temperature (°C)", "Mass (%)"),
+        "dma_temperature_sweep": ("Temperature (°C)", "E′ (Pa)"),
+        "dma_frequency_sweep": ("ω (rad s⁻¹)", "E′ (Pa)"),
+        "rheology_temperature_sweep": ("Temperature (°C)", "G′ (Pa)"),
+        "rheology_frequency_sweep": ("ω (rad s⁻¹)", "G′ (Pa)"),
+        "rheology_stress_relaxation": ("Time (s)", "σ/σ₀"),
+        "rheology_strain_sweep": ("Strain (%)", "G′ (Pa)"),
+        "rheology_stress_sweep": ("Stress (Pa)", "G′ (Pa)"),
+        "rheology_time_sweep": ("Time (s)", "|G*| (Pa)"),
+        "rheology_creep": ("Time (s)", "Shear strain (%)"),
+        "compression_curve": ("Strain (%)", "Compressive stress (MPa)"),
+        "flexural_curve": ("Strain (%)", "Flexural stress (MPa)"),
+        "tensile_curve": ("Strain (%)", "Tensile stress (MPa)"),
+        "uvvis_spectrum": ("Wavelength (nm)", "Absorbance (a.u.)"),
+        "torque_curve": ("Time (s)", "Screw torque (N·m)"),
+        "xrd_pattern": ("Diffraction angle (°)", "Intensity (a.u.)"),
+        "saxs_profile": ("q (nm⁻¹)", "Intensity (a.u.)"),
+        "gpc_sec_chromatogram": ("Molar mass (g mol⁻¹)", "dW/dlog M"),
+        "ftir_spectrum": ("Wavenumber (cm⁻¹)", "Spectral response"),
+        "swelling_curve": ("Time (h)", "Swelling ratio"),
+        "impact_metric": ("Sample", "Impact strength (kJ m⁻²)"),
+    }
     for rule in iter_rules():
         pair = {}
         for role, axis in (("x", rule.x_axis), ("y", rule.y_axis)):
             coordinate = {"quantity": axis.canonical_label.casefold().replace(" ", "_")}
             pair[role] = coordinate
             resolved = resolve_coordinate(rule.rule_id, role, coordinate, axis.canonical_unit)
+            if rule.rule_id != "performance_comparison":  # Metrics selected at creation.
+                assert resolved["label"] == titles[rule.rule_id][role == "y"], rule.rule_id
             assert resolved["scale"] == axis.scale, rule.rule_id
             assert resolved["direction"] == ("descending" if axis.reverse else "ascending"), rule.rule_id
             explicit = dict(coordinate, direction="ascending", scale="linear")
@@ -154,3 +183,16 @@ def test_registered_coordinates_follow_the_catalog_without_overriding_explicit_a
     assert resolve_coordinate("ftir_spectrum", "x", {"quantity": "time"}, "s")["direction"] == "ascending"
     other = resolve_coordinate("dma_frequency_sweep", "secondary_y", {"quantity": "temperature"}, "C")
     assert other["scale"] == "linear"
+
+    from sciplot_core.studio_render.domain_defaults import _apply_domain_render_defaults
+
+    for rule_id, expected in (("dma_temperature_sweep", "E′ (MPa)"), ("dma_frequency_sweep", "E′ (Pa)"),
+                              ("saxs_profile", "Intensity (a.u.)"), ("rheology_time_sweep", r"|\italic{G}^{*}| (Pa)")):
+        options = {"y_label_override": "Author title"}
+        request = {"rule_id": rule_id, "template": "curve" if rule_id == "saxs_profile" else "point_line",
+                   "render_options": options}
+        for keys in (None, ["y_label_override"], []):
+            if keys is not None:
+                request["explicit_render_option_keys"] = keys
+            result = _apply_domain_render_defaults(options, request=request, axis_info={})
+            assert result["y_label_override"] == (expected if keys == [] else "Author title")

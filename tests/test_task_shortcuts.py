@@ -99,7 +99,7 @@ def test_create_preserves_profile_and_source_adjacent_default(ready, monkeypatch
     for family, header, units, expected_labels, expected_scales, width in (
         ("dsc_curve", "Temperature,Heat flow", "C,W/g", ["Temperature (°C)", "Heat flow (W g⁻¹)"], ["linear", "linear"], 60),
         ("tga_curve", "Temperature,Mass", "C,%", ["Temperature (°C)", "Mass (%)"], ["linear", "linear"], 60),
-        ("saxs_profile", "q,Intensity", "nm^-1,a.u.", ["q (nm⁻¹)", "Log intensity (a.u.)"], ["linear", "log"], 120),
+        ("saxs_profile", "q,Intensity", "nm^-1,a.u.", ["q (nm⁻¹)", "Intensity (a.u.)"], ["linear", "log"], 120),
         ("dtg_curve", "Temperature,Derivative mass", "C,%/C", ["Temperature (°C)", "DTG (% °C⁻¹)"], ["linear", "linear"], 60),
         ("xrd_pattern", "2theta,Intensity", "degree,a.u.", ["Diffraction angle (°)", "Intensity (a.u.)"], ["linear", "linear"], 60),
     ):

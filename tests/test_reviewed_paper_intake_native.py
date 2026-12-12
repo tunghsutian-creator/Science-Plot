@@ -14,6 +14,14 @@ from test_ftir_stack_archive_review import _source as _ftir_source
 from test_task_ordinary_categorical_native import _cli
 
 
+def strength_legend(samples):
+    """The eight-sample paper uses a shared condition key at its fixed size."""
+    if samples != 8:
+        return {}
+    return {"series_styles": [{"label": "Dry", "color": "#94B6EF"},
+                              {"label": "Wet", "color": "#4472C4"}]}
+
+
 def measured_fixture(root, samples):
     from openpyxl import Workbook
     root = root.resolve()
@@ -58,7 +66,7 @@ def measured_fixture(root, samples):
     secret.sheet_state = "hidden"
     book.save(workbook)
     book.close()
-    categorical = {"source_sha256":file_sha256(workbook),"mode":"mean_sample_sd_n",
+    categorical = {**strength_legend(samples), "source_sha256":file_sha256(workbook),"mode":"mean_sample_sd_n",
         "sample_column":0,"condition_column":1,"value_columns":[{"column_index":2}],
         "category_order":[f"{i+1:02}" for i in range(samples)],"condition_order":["Dry","Wet"],
         "table_selection":{"sheet":bars.title,"header_rows":[0],"data_start_row":1,

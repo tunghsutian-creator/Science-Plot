@@ -352,7 +352,7 @@ def run_runtime_smoke(
         )
 
         from sciplot_core.materials_rules import get_rule
-        from sciplot_core.studio import _apply_studio_request_overrides
+        from sciplot_core.studio_core.request_overrides import _apply_studio_request_overrides
 
         override_project = run_root / "explicit_rule_override"
         override_project.mkdir(parents=True, exist_ok=True)
@@ -442,26 +442,6 @@ def run_runtime_smoke(
                 "fail closed on missing metrics, and never imply a composite",
                 studio_figure_set_probe.get("status") == "passed",
                 detail=studio_figure_set_probe,
-            )
-        )
-        from sciplot_core.openai_provider_probe import run_openai_provider_probe
-
-        openai_provider_probe = run_openai_provider_probe(
-            output_root=run_root / "openai_provider",
-        )
-        checks.append(
-            _check(
-                "openai_responses_provider_boundary",
-                "The production Responses adapter streams strict structured output, "
-                "enforces the selected-object capability catalog, cancels safely, "
-                "and redacts credentials",
-                openai_provider_probe.get("status") == "passed",
-                detail={
-                    "status": openai_provider_probe.get("status"),
-                    "summary": openai_provider_probe.get("summary"),
-                    "artifacts": openai_provider_probe.get("artifacts"),
-                    "limitations": openai_provider_probe.get("limitations"),
-                },
             )
         )
         project_native_probe = _project_native_probe(project_dir)

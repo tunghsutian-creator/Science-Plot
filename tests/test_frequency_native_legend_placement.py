@@ -96,7 +96,13 @@ def test_frequency_key_uses_the_existing_native_corner_only_when_needed(tmp_path
                 return settings, spans
 
             guide, = baseline["guides"]
-            assert len(guide["entries"]) == 8 and "position_fraction" in guide
+            # Current log plots use the measured frame for an overflowing
+            # eight-entry key. V1 archives keep their original anchor.
+            assert len(guide["entries"]) == 8 and "position_fraction" not in guide
+            legacy = figure_spec(observed)
+            legacy["domain_semantics"] = "current_view_v1"
+            old = resolved_ir(root, store_spec(observed, legacy))
+            assert "position_fraction" in old["guides"][0]
             settings, _ = paint("default-eight", baseline)
             assert settings["horzPosn"] == ("left" if guide["location"].endswith("left") else "right")
             assert settings["vertPosn"] == ("top" if guide["location"].startswith("top") else "bottom")

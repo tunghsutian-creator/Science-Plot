@@ -14,6 +14,7 @@ _GENERIC_TERMINAL_PREPARATION_TESTS = (
     "tests/test_artifact_raster_visibility.py",
     "tests/test_publication_visual_artifact_ownership.py",
     "tests/test_generic_single_task_plan.py",
+    "tests/test_dsc_cycle_workflow.py",
     "tests/test_dsc_figure_plan_activation.py",
     "tests/test_dma_temperature_figure_plan_activation.py",
     "tests/test_impact_condition_figure_set.py",

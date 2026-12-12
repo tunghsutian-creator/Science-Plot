@@ -49,7 +49,6 @@ def build_parser(*, json_errors: bool = False) -> argparse.ArgumentParser:
     register_quality_publication_commands(subparsers)
     internal_commands = {
         "readiness-probe",
-        "openai-provider-probe",
         "data-mapping-probe",
         "automation-baseline",
         "batch",

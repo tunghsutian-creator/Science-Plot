@@ -54,6 +54,7 @@ ARCHIVE_PUBLICATION_TESTS = (
     "tests/test_archive_placement_qa.py",
     "tests/test_categorical_archive_editor.py",
     "tests/test_categorical_paper_revision.py",
+    "tests/test_reviewed_paper_intake_native.py",
     "tests/test_daily_private_paper_receipt.py",
     "tests/test_paper_prior_issue.py",
     "tests/test_paper_prior_issue_relocated_custody.py",
@@ -63,6 +64,8 @@ ARCHIVE_PUBLICATION_TESTS = (
 
 PROJECT_SOURCE_REVISION_TESTS = (
     "tests/test_comparison_refresh_product.py",
+    "tests/test_scalar_checkpoint_product.py",
+    "tests/test_corrected_acquisition_product.py",
     "tests/test_frequency_condition_markers.py",
     "tests/test_legacy_portable_conversion.py",
     "tests/test_r32_prior_issue_product.py",

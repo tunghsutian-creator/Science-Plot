@@ -39,7 +39,8 @@ EXTERNAL_AI_OWNERS = (
         owner_id="presentation_style_contract",
         path_prefixes=("src/sciplot_core/style_contract/",),
         exact_paths=frozenset({"src/sciplot_core/presentation_identity.py"}),
-        owned_test_paths=frozenset({"tests/test_compatibility_facades.py", "tests/test_publication_sample_style.py"}),
+        owned_test_paths=frozenset({"tests/test_compatibility_facades.py", "tests/test_publication_sample_style.py",
+                                    "tests/test_unified_style_contract.py"}),
         pytest_targets=(
             "tests/test_compatibility_facades.py",
             "tests/test_publication_sample_style.py",

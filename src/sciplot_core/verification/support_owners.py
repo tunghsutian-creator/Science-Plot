@@ -48,6 +48,7 @@ BOUND_SCALAR_HEATMAP_OWNER = ChangedOwner(
     exact_paths=frozenset({
         "skill/references/ordinary-heatmap.md",
         "src/sciplot_core/task_bound_heatmap.py",
+        "src/sciplot_core/smoke/scalar_field.py",
         "src/sciplot_core/source_tables/bound_heatmap_source.py",
         "third_party/veusz/veusz/dataimport/defn_twod.py",
         "third_party/veusz/veusz/dataimport/simpleread.py",

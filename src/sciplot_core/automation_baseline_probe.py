@@ -1346,22 +1346,18 @@ def _temporary_workspace(root: Path) -> Iterator[None]:
 
 @contextmanager
 def _external_model_call_guard() -> Iterator[Callable[[], int]]:
-    """Block the current production model adapter and count attempted calls."""
-
-    from sciplot_core.openai_provider.provider import OpenAIResponsesProvider
-    from sciplot_core.openai_provider.sse_client import _ResponsesSSEClient
+    """Reject in-process HTTP attempts during the offline automation check."""
+    from http.client import HTTPConnection
 
     count = 0
 
     def blocked(*_args: Any, **_kwargs: Any) -> Any:
         nonlocal count
         count += 1
-        raise RuntimeError("R0 automation baseline attempted an external model call.")
+        raise RuntimeError("Offline automation attempted an HTTP request.")
 
-    with patch.object(OpenAIResponsesProvider, "generate", blocked), patch.object(_ResponsesSSEClient, "stream", blocked):
+    with patch.object(HTTPConnection, "request", blocked):
         yield lambda: count
-
-
 
 
 def _outcome_vsz(plan: object) -> Path | None:

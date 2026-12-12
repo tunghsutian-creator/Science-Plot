@@ -24,15 +24,17 @@ def _semantic_parser_probe(run_root: Path) -> dict[str, Any]:
         StudioPreparationBlocked,
         StudioSeries,
         StudioSourceFrame,
-        _apply_series_options,
-        _apply_series_domain_contract_defaults,
-        _semantic_payload_with_exact_current_axes,
-        _semantic_payload_with_terminal_axes,
         derive_terminal_render_data_contract,
-        _series_from_frame_records,
-        _validate_log_domain_series,
-        _veusz_spec_path,
     )
+    from sciplot_core.studio_core.axis_identity import _semantic_payload_with_exact_current_axes
+    from sciplot_core.studio_core.registry_state import _veusz_spec_path
+    from sciplot_core.studio_core.semantic_payloads import _semantic_payload_with_terminal_axes
+    from sciplot_core.studio_render.frame_series import _series_from_frame_records
+    from sciplot_core.studio_render.series_domain import (
+        _apply_series_domain_contract_defaults,
+        _validate_log_domain_series,
+    )
+    from sciplot_core.studio_render.series_options import _apply_series_options
 
     contracts = run_root / "semantic_contracts"
 

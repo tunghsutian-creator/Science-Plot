@@ -192,16 +192,6 @@ def register_diagnostics_commands(subparsers: Any) -> None:
 
     readiness_probe_parser.add_argument("--json", action="store_true")
 
-    openai_provider_probe_parser = subparsers.add_parser(
-        "openai-provider-probe", help=argparse.SUPPRESS
-    )
-
-    openai_provider_probe_parser.add_argument(
-        "--out", type=Path, default=Path(".tmp_verify") / "openai_provider"
-    )
-
-    openai_provider_probe_parser.add_argument("--json", action="store_true")
-
     data_mapping_probe_parser = subparsers.add_parser(
         "data-mapping-probe", help=argparse.SUPPRESS
     )

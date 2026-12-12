@@ -149,6 +149,9 @@ def test_measured_dma_resolves_original_pairs_and_paints_native_gaps(tmp_path, s
             assert "position_fraction" not in guide
         assert [layer["label"] for layer in layers] == names
         for index, layer in enumerate(layers):
+            point, = [mark for mark in layer["marks"] if mark["type"] == "point"]
+            stride = point["style"]["marker_thin_factor"]
+            assert (stride > 1) if count == 501 else (stride == 1)
             xy = ir["datasets"][layer["dataset_id"]]["columns"]
             expect_x = [row[index * 2] - 273.15 if index % 2 == 0 else row[index * 2] for row in rows]
             expect_y = [None if row[index * 2 + 1] is None else
@@ -169,7 +172,8 @@ def test_measured_dma_resolves_original_pairs_and_paints_native_gaps(tmp_path, s
         with pymupdf.open(files["pdf"]) as pdf:
             page = pdf[0]
             assert page.get_drawings() and not page.get_images()
-            assert "MPa" in page.get_text() and "°C" in page.get_text()
+            assert "E′ (MPa)" in page.get_text() and "Temperature (°C)" in page.get_text()
+            assert "Storage modulus" not in page.get_text() and "italic" not in page.get_text()
             assert page.rect.width * 25.4 / 72 == pytest.approx(60 if samples == 2 else 120, abs=.1)
             if samples > 2:
                 assert all(name in page.get_text() for name in names)

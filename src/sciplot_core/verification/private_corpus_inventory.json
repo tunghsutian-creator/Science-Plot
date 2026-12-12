@@ -7,54 +7,15 @@
   "collection_audit": {
     "version": 1,
     "static_review_complete": true,
-    "nodeid_count": 11353,
-    "nodeids_sha256": "ae2067924cc4131cd419209960a0e38b9190d79a2d8c4f7b7639910e71ea544a",
-    "test_sources_sha256": "bb7deebbc1529d631704a2b1f843007fa5e0cb5057c0dfcb0dc409e21ee28196",
-    "test_source_count": 871,
+    "nodeid_count": 11265,
+    "nodeids_sha256": "18f1b0c11b96733a20b26d9f02abcbe7c7c2229026ddeb5cf12c1efb714f46c4",
+    "test_sources_sha256": "7fb74d6aaa483f36c9815371f4f1145fcca112f982924dc464413362cbdc55fa",
+    "test_source_count": 868,
     "candidate_nodeids": [
       "tests/test_evidence_reports.py::test_directory_fixture_requires_all_declared_fixture_members",
       "tests/test_intake_review_recovery.py::test_preview_does_not_turn_numeric_measurements_into_column_names",
       "tests/test_plot_template_native.py::test_legacy_paired_template_reauthored_as_managed_preserves_data_and_styles",
       "tests/test_plot_template_creation.py::test_public_explicit_legacy_creation_is_recovery_only",
-      "tests/test_ai_transport_lifecycle.py::test_actual_wire_size_bounds_are_unchanged_and_cleanup_still_runs[event]",
-      "tests/test_ai_transport_lifecycle.py::test_actual_wire_size_bounds_are_unchanged_and_cleanup_still_runs[line]",
-      "tests/test_ai_transport_lifecycle.py::test_actual_wire_size_bounds_are_unchanged_and_cleanup_still_runs[refusal]",
-      "tests/test_ai_transport_lifecycle.py::test_actual_wire_size_bounds_are_unchanged_and_cleanup_still_runs[text]",
-      "tests/test_ai_transport_lifecycle.py::test_cancel_before_send_does_not_invent_provider_identity_or_zero_usage",
-      "tests/test_ai_transport_lifecycle.py::test_cancel_from_final_text_callback_cannot_return_a_late_result",
-      "tests/test_ai_transport_lifecycle.py::test_cancellation_during_response_disposal_cannot_return_a_result",
-      "tests/test_ai_transport_lifecycle.py::test_cancellation_interrupts_only_its_active_socket_and_joins_monitor[connect]",
-      "tests/test_ai_transport_lifecycle.py::test_cancellation_interrupts_only_its_active_socket_and_joins_monitor[error_body]",
-      "tests/test_ai_transport_lifecycle.py::test_cancellation_interrupts_only_its_active_socket_and_joins_monitor[headers]",
-      "tests/test_ai_transport_lifecycle.py::test_cancellation_interrupts_only_its_active_socket_and_joins_monitor[read]",
-      "tests/test_ai_transport_lifecycle.py::test_cleanup_does_not_replace_original_protocol_or_cancellation_failure[False]",
-      "tests/test_ai_transport_lifecycle.py::test_cleanup_does_not_replace_original_protocol_or_cancellation_failure[True]",
-      "tests/test_ai_transport_lifecycle.py::test_cleanup_errors_keep_already_observed_usage_without_replacing_the_failure[both]",
-      "tests/test_ai_transport_lifecycle.py::test_cleanup_errors_keep_already_observed_usage_without_replacing_the_failure[connection]",
-      "tests/test_ai_transport_lifecycle.py::test_cleanup_errors_keep_already_observed_usage_without_replacing_the_failure[response]",
-      "tests/test_ai_transport_lifecycle.py::test_cleanup_failure_is_redacted_and_other_resource_still_closes[both]",
-      "tests/test_ai_transport_lifecycle.py::test_cleanup_failure_is_redacted_and_other_resource_still_closes[connection]",
-      "tests/test_ai_transport_lifecycle.py::test_cleanup_failure_is_redacted_and_other_resource_still_closes[response]",
-      "tests/test_ai_transport_lifecycle.py::test_detached_http_response_retains_its_connected_socket_for_cancellation",
-      "tests/test_ai_transport_lifecycle.py::test_failed_terminal_keeps_reported_facts_and_redacts_the_provider_message",
-      "tests/test_ai_transport_lifecycle.py::test_formatted_transport_traceback_cannot_expose_the_configured_credential[False]",
-      "tests/test_ai_transport_lifecycle.py::test_formatted_transport_traceback_cannot_expose_the_configured_credential[True]",
-      "tests/test_ai_transport_lifecycle.py::test_late_cancellation_keeps_terminal_usage_but_never_returns_a_result[response_disposal]",
-      "tests/test_ai_transport_lifecycle.py::test_late_cancellation_keeps_terminal_usage_but_never_returns_a_result[text_callback]",
-      "tests/test_ai_transport_lifecycle.py::test_monitor_start_failure_closes_connection_and_is_redacted",
-      "tests/test_ai_transport_lifecycle.py::test_non_cancelled_io_failure_remains_a_redacted_provider_error",
-      "tests/test_ai_transport_lifecycle.py::test_nonterminal_failure_keeps_created_identity_without_fabricating_usage[cancel]",
-      "tests/test_ai_transport_lifecycle.py::test_nonterminal_failure_keeps_created_identity_without_fabricating_usage[protocol]",
-      "tests/test_ai_transport_lifecycle.py::test_protocol_failures_keep_their_reason_and_close_all_resources[invalid-utf8]",
-      "tests/test_ai_transport_lifecycle.py::test_protocol_failures_keep_their_reason_and_close_all_resources[missing-terminal]",
-      "tests/test_ai_transport_lifecycle.py::test_protocol_failures_keep_their_reason_and_close_all_resources[nonobject-json]",
-      "tests/test_ai_transport_lifecycle.py::test_protocol_failures_keep_their_reason_and_close_all_resources[nontext-delta]",
-      "tests/test_ai_transport_lifecycle.py::test_stream_failure_redacts_configured_credential",
-      "tests/test_ai_transport_lifecycle.py::test_success_explicitly_closes_response_and_connection_once",
-      "tests/test_ai_transport_lifecycle.py::test_terminal_observations_are_kept_separate_from_the_stream_outcome[completed]",
-      "tests/test_ai_transport_lifecycle.py::test_terminal_observations_are_kept_separate_from_the_stream_outcome[incomplete]",
-      "tests/test_ai_transport_lifecycle.py::test_terminal_observations_are_kept_separate_from_the_stream_outcome[refusal]",
-      "tests/test_ai_transport_lifecycle.py::test_usage_encoding_recursion_is_observed_invalid_without_vetoing_completed_text",
       "tests/test_annotation_operations.py::test_source_update_annotation_admission_refuses_alias_before_directory_enumeration[existing-alias]",
       "tests/test_annotation_operations.py::test_source_update_annotation_admission_refuses_alias_before_directory_enumeration[replace-before-open]",
       "tests/test_annotation_operations.py::test_source_update_annotation_admission_uses_exact_current_specs_before_mapping[current-public]",
@@ -65,52 +26,7 @@
       "tests/test_annotation_operations.py::test_source_update_annotation_admission_uses_exact_current_specs_before_mapping[stale-snapshot]",
       "tests/test_architecture_boundaries.py::test_native_adoption_stays_above_read_witness_and_command_primitives",
       "tests/test_architecture_boundaries.py::test_process_wide_no_io_patches_end_before_test_teardown",
-      "tests/test_assistant_contract.py::test_any_provider_response_is_bound_to_the_same_catalog[another-provider]",
-      "tests/test_assistant_contract.py::test_any_provider_response_is_bound_to_the_same_catalog[openai]",
-      "tests/test_assistant_contract.py::test_expected_values_preserve_boolean_identity_and_numeric_equivalence[0-False-False]",
-      "tests/test_assistant_contract.py::test_expected_values_preserve_boolean_identity_and_numeric_equivalence[1.0-1-True]",
-      "tests/test_assistant_contract.py::test_expected_values_preserve_boolean_identity_and_numeric_equivalence[False-0-False]",
-      "tests/test_assistant_contract.py::test_expected_values_preserve_boolean_identity_and_numeric_equivalence[False-False-True]",
-      "tests/test_assistant_contract.py::test_expected_values_preserve_boolean_identity_and_numeric_equivalence[current2-expected2-False]",
-      "tests/test_assistant_contract.py::test_expected_values_preserve_boolean_identity_and_numeric_equivalence[current3-expected3-True]",
-      "tests/test_assistant_contract.py::test_legacy_context_remains_readable_but_cannot_authorize_bounded_edits",
-      "tests/test_assistant_contract.py::test_legacy_response_wire_omits_optional_provider_facts_and_keeps_local_identity",
-      "tests/test_assistant_contract.py::test_model_adapter_checks_duplicate_noops_before_filtering_and_preserves_noop_response",
-      "tests/test_assistant_contract.py::test_reported_provider_facts_cannot_authorize_a_bad_local_response[path]",
-      "tests/test_assistant_contract.py::test_reported_provider_facts_cannot_authorize_a_bad_local_response[request-digest]",
-      "tests/test_assistant_contract.py::test_reported_provider_facts_cannot_authorize_a_bad_local_response[revision]",
-      "tests/test_assistant_contract.py::test_reported_provider_facts_cannot_authorize_a_bad_local_response[target]",
-      "tests/test_assistant_contract.py::test_request_identity_alone_cannot_admit_an_out_of_scope_proposal[duplicate]",
-      "tests/test_assistant_contract.py::test_request_identity_alone_cannot_admit_an_out_of_scope_proposal[missing_expected]",
-      "tests/test_assistant_contract.py::test_request_identity_alone_cannot_admit_an_out_of_scope_proposal[path]",
-      "tests/test_assistant_contract.py::test_request_identity_alone_cannot_admit_an_out_of_scope_proposal[revision]",
-      "tests/test_assistant_contract.py::test_request_identity_alone_cannot_admit_an_out_of_scope_proposal[target]",
-      "tests/test_assistant_contract.py::test_request_identity_alone_cannot_admit_an_out_of_scope_proposal[wrong_expected]",
-      "tests/test_assistant_disclosure_facts.py::test_a_provider_echoing_the_configured_key_cannot_persist_it_as_metadata[model]",
-      "tests/test_assistant_disclosure_facts.py::test_a_provider_echoing_the_configured_key_cannot_persist_it_as_metadata[response-id]",
-      "tests/test_assistant_disclosure_facts.py::test_changed_provider_metadata_records_the_terminal_observation_without_vetoing_a_valid_edit",
-      "tests/test_assistant_disclosure_facts.py::test_completed_progress_callback_failure_keeps_facts_and_never_returns_a_proposal[cancelled]",
-      "tests/test_assistant_disclosure_facts.py::test_completed_progress_callback_failure_keeps_facts_and_never_returns_a_proposal[redacted-error]",
-      "tests/test_assistant_disclosure_facts.py::test_completed_progress_callback_failure_keeps_facts_and_never_returns_a_proposal[value-error]",
-      "tests/test_assistant_disclosure_facts.py::test_disclosure_refuses_unadvertised_modes[boolean]",
-      "tests/test_assistant_disclosure_facts.py::test_disclosure_refuses_unadvertised_modes[case]",
-      "tests/test_assistant_disclosure_facts.py::test_disclosure_refuses_unadvertised_modes[empty]",
-      "tests/test_assistant_disclosure_facts.py::test_disclosure_refuses_unadvertised_modes[null]",
-      "tests/test_assistant_disclosure_facts.py::test_disclosure_refuses_unadvertised_modes[object]",
-      "tests/test_assistant_disclosure_facts.py::test_disclosure_refuses_unadvertised_modes[unknown]",
-      "tests/test_assistant_disclosure_facts.py::test_legacy_request_wire_digest_and_png_are_unchanged_by_default_disclosure",
-      "tests/test_assistant_disclosure_facts.py::test_missing_or_invalid_usage_does_not_erase_a_valid_proposal_or_fill_zero[invalid]",
-      "tests/test_assistant_disclosure_facts.py::test_missing_or_invalid_usage_does_not_erase_a_valid_proposal_or_fill_zero[null]",
-      "tests/test_assistant_disclosure_facts.py::test_missing_or_invalid_usage_does_not_erase_a_valid_proposal_or_fill_zero[omitted]",
-      "tests/test_assistant_disclosure_facts.py::test_properties_sends_selected_properties_without_image_or_whole_document_context[local-selected-point]",
-      "tests/test_assistant_disclosure_facts.py::test_properties_sends_selected_properties_without_image_or_whole_document_context[object-only]",
       "tests/test_assistant_disclosure_facts.py::test_provider_facts_are_detached_and_external_identity_remains_external",
-      "tests/test_assistant_disclosure_facts.py::test_reported_facts_survive_provider_translation_without_authorizing_a_proposal[incomplete]",
-      "tests/test_assistant_disclosure_facts.py::test_reported_facts_survive_provider_translation_without_authorizing_a_proposal[malformed]",
-      "tests/test_assistant_disclosure_facts.py::test_reported_facts_survive_provider_translation_without_authorizing_a_proposal[out-of-scope]",
-      "tests/test_assistant_disclosure_facts.py::test_reported_facts_survive_provider_translation_without_authorizing_a_proposal[proposal]",
-      "tests/test_assistant_disclosure_facts.py::test_reported_facts_survive_provider_translation_without_authorizing_a_proposal[refusal]",
-      "tests/test_assistant_disclosure_facts.py::test_unreported_provider_identity_is_not_filled_from_local_uuid_or_configured_model",
       "tests/test_assistant_disclosure_facts.py::test_usage_preserves_only_observed_counts_without_inventing_zero[boolean]",
       "tests/test_assistant_disclosure_facts.py::test_usage_preserves_only_observed_counts_without_inventing_zero[missing]",
       "tests/test_assistant_disclosure_facts.py::test_usage_preserves_only_observed_counts_without_inventing_zero[negative]",
@@ -120,7 +36,6 @@
       "tests/test_assistant_disclosure_facts.py::test_usage_preserves_only_observed_counts_without_inventing_zero[reported-zero]",
       "tests/test_assistant_disclosure_facts.py::test_usage_preserves_only_observed_counts_without_inventing_zero[string]",
       "tests/test_assistant_disclosure_facts.py::test_usage_preserves_only_observed_counts_without_inventing_zero[unknown-string]",
-      "tests/test_assistant_disclosure_facts.py::test_visual_keeps_the_existing_complete_provider_body_and_image",
       "tests/test_assistant_history.py::test_history_retains_observed_facts_through_each_terminal_and_edit_state[applied]",
       "tests/test_assistant_history.py::test_history_retains_observed_facts_through_each_terminal_and_edit_state[applied_unverified]",
       "tests/test_assistant_history.py::test_history_retains_observed_facts_through_each_terminal_and_edit_state[apply_started]",
@@ -378,8 +293,6 @@
       "tests/test_changed_verification.py::test_scientific_transaction_type_owner_adds_mypy_once[src/sciplot_core/assistant_history/storage.py]",
       "tests/test_changed_verification.py::test_scientific_transaction_type_owner_adds_mypy_once[src/sciplot_core/assistant_history/validation.py]",
       "tests/test_changed_verification.py::test_scientific_transaction_type_owner_adds_mypy_once[src/sciplot_core/assistant_history/values.py]",
-      "tests/test_changed_verification.py::test_scientific_transaction_type_owner_adds_mypy_once[src/sciplot_core/assistant_provider/disclosure.py]",
-      "tests/test_changed_verification.py::test_scientific_transaction_type_owner_adds_mypy_once[src/sciplot_core/assistant_provider/facts.py]",
       "tests/test_changed_verification.py::test_scientific_transaction_type_owner_adds_mypy_once[src/sciplot_core/categorical_disclosure.py]",
       "tests/test_changed_verification.py::test_scientific_transaction_type_owner_adds_mypy_once[src/sciplot_core/categorical_plan.py]",
       "tests/test_changed_verification.py::test_scientific_transaction_type_owner_adds_mypy_once[src/sciplot_core/cli/dispatch/host.py]",
@@ -431,7 +344,6 @@
       "tests/test_changed_verification.py::test_scientific_transaction_type_owner_adds_mypy_once[src/sciplot_core/materials_rules/catalog.py]",
       "tests/test_changed_verification.py::test_scientific_transaction_type_owner_adds_mypy_once[src/sciplot_core/materials_rules/impact_presentation.py]",
       "tests/test_changed_verification.py::test_scientific_transaction_type_owner_adds_mypy_once[src/sciplot_core/materials_rules/mechanical_rules.py]",
-      "tests/test_changed_verification.py::test_scientific_transaction_type_owner_adds_mypy_once[src/sciplot_core/openai_provider/observations.py]",
       "tests/test_changed_verification.py::test_scientific_transaction_type_owner_adds_mypy_once[src/sciplot_core/performance_comparison/layout.py]",
       "tests/test_changed_verification.py::test_scientific_transaction_type_owner_adds_mypy_once[src/sciplot_core/performance_comparison/metadata.py]",
       "tests/test_changed_verification.py::test_scientific_transaction_type_owner_adds_mypy_once[src/sciplot_core/performance_comparison/models.py]",
@@ -1144,7 +1056,6 @@
       "tests/test_durable_verification_runner.py::test_standalone_finish_plugin_needs_no_request_and_cannot_mint_durable_completion",
       "tests/test_durable_verification_runner.py::test_wall_clock_jumps_preserve_monotonic_ages_and_invalid_relation_only_hides_progress",
       "tests/test_export_format_contract.py::test_native_filename_policy_is_outside_the_retained_rendering_closure",
-      "tests/test_external_ai_verification.py::test_assistant_disclosure_adds_only_its_three_reviewed_strict_files",
       "tests/test_external_ai_verification.py::test_assistant_provider_changes_select_core_disclosure_consumers[src/sciplot_core/assistant_provider/__init__.py]",
       "tests/test_external_ai_verification.py::test_assistant_provider_changes_select_core_disclosure_consumers[src/sciplot_core/assistant_provider/disclosure.py]",
       "tests/test_external_ai_verification.py::test_assistant_provider_changes_select_core_disclosure_consumers[src/sciplot_core/assistant_provider/facts.py]",
@@ -6675,7 +6586,15 @@
       "tests/test_explicit_ordinary_creation.py::test_mechanical_xy_cannot_claim_an_experiment_suite",
       "tests/test_explicit_ordinary_creation.py::test_registered_coordinates_follow_the_catalog_without_overriding_explicit_axes",
       "tests/test_generic_axis_policy.py::test_tiny_measurements_keep_distinct_ticks_and_frozen_log_domains",
-      "tests/test_generic_axis_policy.py::test_dense_inside_legend_uses_remaining_height_and_respects_the_original_span"
+      "tests/test_generic_axis_policy.py::test_dense_inside_legend_uses_remaining_height_and_respects_the_original_span",
+      "tests/test_ai_transport_lifecycle.py::test_hidden_provider_probe_cannot_load_a_client_or_create_output",
+      "tests/test_assistant_contract.py::test_embedded_model_execution_is_absent[assistant_operations.py]",
+      "tests/test_assistant_contract.py::test_embedded_model_execution_is_absent[assistant_provider]",
+      "tests/test_assistant_contract.py::test_embedded_model_execution_is_absent[assistant_selection.py]",
+      "tests/test_assistant_contract.py::test_embedded_model_execution_is_absent[openai_provider]",
+      "tests/test_assistant_contract.py::test_embedded_model_execution_is_absent[openai_provider_probe.py]",
+      "tests/test_changed_verification.py::test_scientific_transaction_type_owner_adds_mypy_once[src/sciplot_core/assistant_history/facts.py]",
+      "tests/test_external_ai_verification.py::test_historical_usage_facts_remain_strictly_typed"
     ],
     "synthetic_candidates": [
       {
@@ -6693,174 +6612,6 @@
       {
         "nodeid": "tests/test_plot_template_creation.py::test_public_explicit_legacy_creation_is_recovery_only",
         "reason": "Synthetic in-test UV-vis table and public service; denial precedes task allocation and native work, with no private data."
-      },
-      {
-        "nodeid": "tests/test_ai_transport_lifecycle.py::test_actual_wire_size_bounds_are_unchanged_and_cleanup_still_runs[event]",
-        "reason": "Generated in-memory SSE, fake connections and cancellation events exercise real transport limits, cleanup and dummy-secret redaction. No network, actual credential, model request, private corpus or golden is used."
-      },
-      {
-        "nodeid": "tests/test_ai_transport_lifecycle.py::test_actual_wire_size_bounds_are_unchanged_and_cleanup_still_runs[line]",
-        "reason": "Generated in-memory SSE, fake connections and cancellation events exercise real transport limits, cleanup and dummy-secret redaction. No network, actual credential, model request, private corpus or golden is used."
-      },
-      {
-        "nodeid": "tests/test_ai_transport_lifecycle.py::test_actual_wire_size_bounds_are_unchanged_and_cleanup_still_runs[refusal]",
-        "reason": "Generated in-memory SSE, fake connections and cancellation events exercise real transport limits, cleanup and dummy-secret redaction. No network, actual credential, model request, private corpus or golden is used."
-      },
-      {
-        "nodeid": "tests/test_ai_transport_lifecycle.py::test_actual_wire_size_bounds_are_unchanged_and_cleanup_still_runs[text]",
-        "reason": "Generated in-memory SSE, fake connections and cancellation events exercise real transport limits, cleanup and dummy-secret redaction. No network, actual credential, model request, private corpus or golden is used."
-      },
-      {
-        "nodeid": "tests/test_ai_transport_lifecycle.py::test_cancel_from_final_text_callback_cannot_return_a_late_result",
-        "reason": "Generated in-memory SSE, fake connections and cancellation events exercise real transport limits, cleanup and dummy-secret redaction. No network, actual credential, model request, private corpus or golden is used."
-      },
-      {
-        "nodeid": "tests/test_ai_transport_lifecycle.py::test_cancellation_during_response_disposal_cannot_return_a_result",
-        "reason": "Generated in-memory SSE, fake connections and cancellation events exercise real transport limits, cleanup and dummy-secret redaction. No network, actual credential, model request, private corpus or golden is used."
-      },
-      {
-        "nodeid": "tests/test_ai_transport_lifecycle.py::test_cancellation_interrupts_only_its_active_socket_and_joins_monitor[connect]",
-        "reason": "Generated in-memory SSE, fake connections and cancellation events exercise real transport limits, cleanup and dummy-secret redaction. No network, actual credential, model request, private corpus or golden is used."
-      },
-      {
-        "nodeid": "tests/test_ai_transport_lifecycle.py::test_cancellation_interrupts_only_its_active_socket_and_joins_monitor[error_body]",
-        "reason": "Generated in-memory SSE, fake connections and cancellation events exercise real transport limits, cleanup and dummy-secret redaction. No network, actual credential, model request, private corpus or golden is used."
-      },
-      {
-        "nodeid": "tests/test_ai_transport_lifecycle.py::test_cancellation_interrupts_only_its_active_socket_and_joins_monitor[headers]",
-        "reason": "Generated in-memory SSE, fake connections and cancellation events exercise real transport limits, cleanup and dummy-secret redaction. No network, actual credential, model request, private corpus or golden is used."
-      },
-      {
-        "nodeid": "tests/test_ai_transport_lifecycle.py::test_cancellation_interrupts_only_its_active_socket_and_joins_monitor[read]",
-        "reason": "Generated in-memory SSE, fake connections and cancellation events exercise real transport limits, cleanup and dummy-secret redaction. No network, actual credential, model request, private corpus or golden is used."
-      },
-      {
-        "nodeid": "tests/test_ai_transport_lifecycle.py::test_cleanup_does_not_replace_original_protocol_or_cancellation_failure[False]",
-        "reason": "Generated in-memory SSE, fake connections and cancellation events exercise real transport limits, cleanup and dummy-secret redaction. No network, actual credential, model request, private corpus or golden is used."
-      },
-      {
-        "nodeid": "tests/test_ai_transport_lifecycle.py::test_cleanup_does_not_replace_original_protocol_or_cancellation_failure[True]",
-        "reason": "Generated in-memory SSE, fake connections and cancellation events exercise real transport limits, cleanup and dummy-secret redaction. No network, actual credential, model request, private corpus or golden is used."
-      },
-      {
-        "nodeid": "tests/test_ai_transport_lifecycle.py::test_cleanup_failure_is_redacted_and_other_resource_still_closes[both]",
-        "reason": "Generated in-memory SSE, fake connections and cancellation events exercise real transport limits, cleanup and dummy-secret redaction. No network, actual credential, model request, private corpus or golden is used."
-      },
-      {
-        "nodeid": "tests/test_ai_transport_lifecycle.py::test_cleanup_failure_is_redacted_and_other_resource_still_closes[connection]",
-        "reason": "Generated in-memory SSE, fake connections and cancellation events exercise real transport limits, cleanup and dummy-secret redaction. No network, actual credential, model request, private corpus or golden is used."
-      },
-      {
-        "nodeid": "tests/test_ai_transport_lifecycle.py::test_cleanup_failure_is_redacted_and_other_resource_still_closes[response]",
-        "reason": "Generated in-memory SSE, fake connections and cancellation events exercise real transport limits, cleanup and dummy-secret redaction. No network, actual credential, model request, private corpus or golden is used."
-      },
-      {
-        "nodeid": "tests/test_ai_transport_lifecycle.py::test_detached_http_response_retains_its_connected_socket_for_cancellation",
-        "reason": "Generated in-memory SSE, fake connections and cancellation events exercise real transport limits, cleanup and dummy-secret redaction. No network, actual credential, model request, private corpus or golden is used."
-      },
-      {
-        "nodeid": "tests/test_ai_transport_lifecycle.py::test_formatted_transport_traceback_cannot_expose_the_configured_credential[False]",
-        "reason": "Generated in-memory SSE, fake connections and cancellation events exercise real transport limits, cleanup and dummy-secret redaction. No network, actual credential, model request, private corpus or golden is used."
-      },
-      {
-        "nodeid": "tests/test_ai_transport_lifecycle.py::test_formatted_transport_traceback_cannot_expose_the_configured_credential[True]",
-        "reason": "Generated in-memory SSE, fake connections and cancellation events exercise real transport limits, cleanup and dummy-secret redaction. No network, actual credential, model request, private corpus or golden is used."
-      },
-      {
-        "nodeid": "tests/test_ai_transport_lifecycle.py::test_monitor_start_failure_closes_connection_and_is_redacted",
-        "reason": "Generated in-memory SSE, fake connections and cancellation events exercise real transport limits, cleanup and dummy-secret redaction. No network, actual credential, model request, private corpus or golden is used."
-      },
-      {
-        "nodeid": "tests/test_ai_transport_lifecycle.py::test_non_cancelled_io_failure_remains_a_redacted_provider_error",
-        "reason": "Generated in-memory SSE, fake connections and cancellation events exercise real transport limits, cleanup and dummy-secret redaction. No network, actual credential, model request, private corpus or golden is used."
-      },
-      {
-        "nodeid": "tests/test_ai_transport_lifecycle.py::test_protocol_failures_keep_their_reason_and_close_all_resources[invalid-utf8]",
-        "reason": "Generated in-memory SSE, fake connections and cancellation events exercise real transport limits, cleanup and dummy-secret redaction. No network, actual credential, model request, private corpus or golden is used."
-      },
-      {
-        "nodeid": "tests/test_ai_transport_lifecycle.py::test_protocol_failures_keep_their_reason_and_close_all_resources[missing-terminal]",
-        "reason": "Generated in-memory SSE, fake connections and cancellation events exercise real transport limits, cleanup and dummy-secret redaction. No network, actual credential, model request, private corpus or golden is used."
-      },
-      {
-        "nodeid": "tests/test_ai_transport_lifecycle.py::test_protocol_failures_keep_their_reason_and_close_all_resources[nonobject-json]",
-        "reason": "Generated in-memory SSE, fake connections and cancellation events exercise real transport limits, cleanup and dummy-secret redaction. No network, actual credential, model request, private corpus or golden is used."
-      },
-      {
-        "nodeid": "tests/test_ai_transport_lifecycle.py::test_protocol_failures_keep_their_reason_and_close_all_resources[nontext-delta]",
-        "reason": "Generated in-memory SSE, fake connections and cancellation events exercise real transport limits, cleanup and dummy-secret redaction. No network, actual credential, model request, private corpus or golden is used."
-      },
-      {
-        "nodeid": "tests/test_ai_transport_lifecycle.py::test_stream_failure_redacts_configured_credential",
-        "reason": "Generated in-memory SSE, fake connections and cancellation events exercise real transport limits, cleanup and dummy-secret redaction. No network, actual credential, model request, private corpus or golden is used."
-      },
-      {
-        "nodeid": "tests/test_ai_transport_lifecycle.py::test_success_explicitly_closes_response_and_connection_once",
-        "reason": "Generated in-memory SSE, fake connections and cancellation events exercise real transport limits, cleanup and dummy-secret redaction. No network, actual credential, model request, private corpus or golden is used."
-      },
-      {
-        "nodeid": "tests/test_assistant_contract.py::test_any_provider_response_is_bound_to_the_same_catalog[another-provider]",
-        "reason": "Generated assistant requests and typed operation batches use fixed public string/number/boolean values. The existing provider probe supplies only an in-memory context; provider translation never calls transport. Qt worker controls emit local signals without native document mutation, and the invalid GUI batch is rejected before native validation. No source file, golden, private input, network model call or user service is used; original private cases remain unchanged."
-      },
-      {
-        "nodeid": "tests/test_assistant_contract.py::test_any_provider_response_is_bound_to_the_same_catalog[openai]",
-        "reason": "Generated assistant requests and typed operation batches use fixed public string/number/boolean values. The existing provider probe supplies only an in-memory context; provider translation never calls transport. Qt worker controls emit local signals without native document mutation, and the invalid GUI batch is rejected before native validation. No source file, golden, private input, network model call or user service is used; original private cases remain unchanged."
-      },
-      {
-        "nodeid": "tests/test_assistant_contract.py::test_expected_values_preserve_boolean_identity_and_numeric_equivalence[0-False-False]",
-        "reason": "Generated assistant requests and typed operation batches use fixed public string/number/boolean values. The existing provider probe supplies only an in-memory context; provider translation never calls transport. Qt worker controls emit local signals without native document mutation, and the invalid GUI batch is rejected before native validation. No source file, golden, private input, network model call or user service is used; original private cases remain unchanged."
-      },
-      {
-        "nodeid": "tests/test_assistant_contract.py::test_expected_values_preserve_boolean_identity_and_numeric_equivalence[1.0-1-True]",
-        "reason": "Generated assistant requests and typed operation batches use fixed public string/number/boolean values. The existing provider probe supplies only an in-memory context; provider translation never calls transport. Qt worker controls emit local signals without native document mutation, and the invalid GUI batch is rejected before native validation. No source file, golden, private input, network model call or user service is used; original private cases remain unchanged."
-      },
-      {
-        "nodeid": "tests/test_assistant_contract.py::test_expected_values_preserve_boolean_identity_and_numeric_equivalence[False-0-False]",
-        "reason": "Generated assistant requests and typed operation batches use fixed public string/number/boolean values. The existing provider probe supplies only an in-memory context; provider translation never calls transport. Qt worker controls emit local signals without native document mutation, and the invalid GUI batch is rejected before native validation. No source file, golden, private input, network model call or user service is used; original private cases remain unchanged."
-      },
-      {
-        "nodeid": "tests/test_assistant_contract.py::test_expected_values_preserve_boolean_identity_and_numeric_equivalence[False-False-True]",
-        "reason": "Generated assistant requests and typed operation batches use fixed public string/number/boolean values. The existing provider probe supplies only an in-memory context; provider translation never calls transport. Qt worker controls emit local signals without native document mutation, and the invalid GUI batch is rejected before native validation. No source file, golden, private input, network model call or user service is used; original private cases remain unchanged."
-      },
-      {
-        "nodeid": "tests/test_assistant_contract.py::test_expected_values_preserve_boolean_identity_and_numeric_equivalence[current2-expected2-False]",
-        "reason": "Generated assistant requests and typed operation batches use fixed public string/number/boolean values. The existing provider probe supplies only an in-memory context; provider translation never calls transport. Qt worker controls emit local signals without native document mutation, and the invalid GUI batch is rejected before native validation. No source file, golden, private input, network model call or user service is used; original private cases remain unchanged."
-      },
-      {
-        "nodeid": "tests/test_assistant_contract.py::test_expected_values_preserve_boolean_identity_and_numeric_equivalence[current3-expected3-True]",
-        "reason": "Generated assistant requests and typed operation batches use fixed public string/number/boolean values. The existing provider probe supplies only an in-memory context; provider translation never calls transport. Qt worker controls emit local signals without native document mutation, and the invalid GUI batch is rejected before native validation. No source file, golden, private input, network model call or user service is used; original private cases remain unchanged."
-      },
-      {
-        "nodeid": "tests/test_assistant_contract.py::test_legacy_context_remains_readable_but_cannot_authorize_bounded_edits",
-        "reason": "Generated assistant requests and typed operation batches use fixed public string/number/boolean values. The existing provider probe supplies only an in-memory context; provider translation never calls transport. Qt worker controls emit local signals without native document mutation, and the invalid GUI batch is rejected before native validation. No source file, golden, private input, network model call or user service is used; original private cases remain unchanged."
-      },
-      {
-        "nodeid": "tests/test_assistant_contract.py::test_model_adapter_checks_duplicate_noops_before_filtering_and_preserves_noop_response",
-        "reason": "Generated assistant requests and typed operation batches use fixed public string/number/boolean values. The existing provider probe supplies only an in-memory context; provider translation never calls transport. Qt worker controls emit local signals without native document mutation, and the invalid GUI batch is rejected before native validation. No source file, golden, private input, network model call or user service is used; original private cases remain unchanged."
-      },
-      {
-        "nodeid": "tests/test_assistant_contract.py::test_request_identity_alone_cannot_admit_an_out_of_scope_proposal[duplicate]",
-        "reason": "Generated assistant requests and typed operation batches use fixed public string/number/boolean values. The existing provider probe supplies only an in-memory context; provider translation never calls transport. Qt worker controls emit local signals without native document mutation, and the invalid GUI batch is rejected before native validation. No source file, golden, private input, network model call or user service is used; original private cases remain unchanged."
-      },
-      {
-        "nodeid": "tests/test_assistant_contract.py::test_request_identity_alone_cannot_admit_an_out_of_scope_proposal[missing_expected]",
-        "reason": "Generated assistant requests and typed operation batches use fixed public string/number/boolean values. The existing provider probe supplies only an in-memory context; provider translation never calls transport. Qt worker controls emit local signals without native document mutation, and the invalid GUI batch is rejected before native validation. No source file, golden, private input, network model call or user service is used; original private cases remain unchanged."
-      },
-      {
-        "nodeid": "tests/test_assistant_contract.py::test_request_identity_alone_cannot_admit_an_out_of_scope_proposal[path]",
-        "reason": "Generated assistant requests and typed operation batches use fixed public string/number/boolean values. The existing provider probe supplies only an in-memory context; provider translation never calls transport. Qt worker controls emit local signals without native document mutation, and the invalid GUI batch is rejected before native validation. No source file, golden, private input, network model call or user service is used; original private cases remain unchanged."
-      },
-      {
-        "nodeid": "tests/test_assistant_contract.py::test_request_identity_alone_cannot_admit_an_out_of_scope_proposal[revision]",
-        "reason": "Generated assistant requests and typed operation batches use fixed public string/number/boolean values. The existing provider probe supplies only an in-memory context; provider translation never calls transport. Qt worker controls emit local signals without native document mutation, and the invalid GUI batch is rejected before native validation. No source file, golden, private input, network model call or user service is used; original private cases remain unchanged."
-      },
-      {
-        "nodeid": "tests/test_assistant_contract.py::test_request_identity_alone_cannot_admit_an_out_of_scope_proposal[target]",
-        "reason": "Generated assistant requests and typed operation batches use fixed public string/number/boolean values. The existing provider probe supplies only an in-memory context; provider translation never calls transport. Qt worker controls emit local signals without native document mutation, and the invalid GUI batch is rejected before native validation. No source file, golden, private input, network model call or user service is used; original private cases remain unchanged."
-      },
-      {
-        "nodeid": "tests/test_assistant_contract.py::test_request_identity_alone_cannot_admit_an_out_of_scope_proposal[wrong_expected]",
-        "reason": "Generated assistant requests and typed operation batches use fixed public string/number/boolean values. The existing provider probe supplies only an in-memory context; provider translation never calls transport. Qt worker controls emit local signals without native document mutation, and the invalid GUI batch is rejected before native validation. No source file, golden, private input, network model call or user service is used; original private cases remain unchanged."
       },
       {
         "nodeid": "tests/test_bundled_runtime.py::test_selected_qt_keeps_real_python_framework_across_worker_gui_and_intake[None-False]",
@@ -25775,176 +25526,8 @@
         "reason": "Only pytest tmp_path/monkeypatch and generated A.bin/B.bin/JSON/Store history. Keeps all fresh reads/decoding/schema/history/object/permission checks while testing raw-byte-keyed pure canonical digest results, same-lease mutation/corruption/refusal ordering, numeric encoding and detached return values; no private fixtures/source/native/Qt/scientific data."
       },
       {
-        "nodeid": "tests/test_ai_transport_lifecycle.py::test_cancel_before_send_does_not_invent_provider_identity_or_zero_usage",
-        "reason": "Only module-local BytesIO Response/Connection/Socket fakes, cancellation Events and optional scoped monkeypatch; connection_factory is injected, no real network/private/science/native inputs. A pre-cancelled local token performs zero fake requests and invents no identity or zero usage."
-      },
-      {
-        "nodeid": "tests/test_ai_transport_lifecycle.py::test_cleanup_errors_keep_already_observed_usage_without_replacing_the_failure[both]",
-        "reason": "Only module-local BytesIO Response/Connection/Socket fakes, cancellation Events and optional scoped monkeypatch; connection_factory is injected, no real network/private/science/native inputs. Generated response/connection/both close failures retain facts and redaction while closing both fake resources."
-      },
-      {
-        "nodeid": "tests/test_ai_transport_lifecycle.py::test_cleanup_errors_keep_already_observed_usage_without_replacing_the_failure[connection]",
-        "reason": "Only module-local BytesIO Response/Connection/Socket fakes, cancellation Events and optional scoped monkeypatch; connection_factory is injected, no real network/private/science/native inputs. Generated response/connection/both close failures retain facts and redaction while closing both fake resources."
-      },
-      {
-        "nodeid": "tests/test_ai_transport_lifecycle.py::test_cleanup_errors_keep_already_observed_usage_without_replacing_the_failure[response]",
-        "reason": "Only module-local BytesIO Response/Connection/Socket fakes, cancellation Events and optional scoped monkeypatch; connection_factory is injected, no real network/private/science/native inputs. Generated response/connection/both close failures retain facts and redaction while closing both fake resources."
-      },
-      {
-        "nodeid": "tests/test_ai_transport_lifecycle.py::test_failed_terminal_keeps_reported_facts_and_redacts_the_provider_message",
-        "reason": "Only module-local BytesIO Response/Connection/Socket fakes, cancellation Events and optional scoped monkeypatch; connection_factory is injected, no real network/private/science/native inputs. Generated failed terminal retains observed facts without leaking the offline test key."
-      },
-      {
-        "nodeid": "tests/test_ai_transport_lifecycle.py::test_late_cancellation_keeps_terminal_usage_but_never_returns_a_result[response_disposal]",
-        "reason": "Only module-local BytesIO Response/Connection/Socket fakes, cancellation Events and optional scoped monkeypatch; connection_factory is injected, no real network/private/science/native inputs. Token cancellation at the fake text callback or response disposal preserves observed usage without returning a result."
-      },
-      {
-        "nodeid": "tests/test_ai_transport_lifecycle.py::test_late_cancellation_keeps_terminal_usage_but_never_returns_a_result[text_callback]",
-        "reason": "Only module-local BytesIO Response/Connection/Socket fakes, cancellation Events and optional scoped monkeypatch; connection_factory is injected, no real network/private/science/native inputs. Token cancellation at the fake text callback or response disposal preserves observed usage without returning a result."
-      },
-      {
-        "nodeid": "tests/test_ai_transport_lifecycle.py::test_nonterminal_failure_keeps_created_identity_without_fabricating_usage[cancel]",
-        "reason": "Only module-local BytesIO Response/Connection/Socket fakes, cancellation Events and optional scoped monkeypatch; connection_factory is injected, no real network/private/science/native inputs. Generated cancel/protocol failures retain only the created identity, never invented terminal usage."
-      },
-      {
-        "nodeid": "tests/test_ai_transport_lifecycle.py::test_nonterminal_failure_keeps_created_identity_without_fabricating_usage[protocol]",
-        "reason": "Only module-local BytesIO Response/Connection/Socket fakes, cancellation Events and optional scoped monkeypatch; connection_factory is injected, no real network/private/science/native inputs. Generated cancel/protocol failures retain only the created identity, never invented terminal usage."
-      },
-      {
-        "nodeid": "tests/test_ai_transport_lifecycle.py::test_terminal_observations_are_kept_separate_from_the_stream_outcome[completed]",
-        "reason": "Only module-local BytesIO Response/Connection/Socket fakes, cancellation Events and optional scoped monkeypatch; connection_factory is injected, no real network/private/science/native inputs. Generated completed/refusal/incomplete SSE events keep observed facts separate from the outcome."
-      },
-      {
-        "nodeid": "tests/test_ai_transport_lifecycle.py::test_terminal_observations_are_kept_separate_from_the_stream_outcome[incomplete]",
-        "reason": "Only module-local BytesIO Response/Connection/Socket fakes, cancellation Events and optional scoped monkeypatch; connection_factory is injected, no real network/private/science/native inputs. Generated completed/refusal/incomplete SSE events keep observed facts separate from the outcome."
-      },
-      {
-        "nodeid": "tests/test_ai_transport_lifecycle.py::test_terminal_observations_are_kept_separate_from_the_stream_outcome[refusal]",
-        "reason": "Only module-local BytesIO Response/Connection/Socket fakes, cancellation Events and optional scoped monkeypatch; connection_factory is injected, no real network/private/science/native inputs. Generated completed/refusal/incomplete SSE events keep observed facts separate from the outcome."
-      },
-      {
-        "nodeid": "tests/test_ai_transport_lifecycle.py::test_usage_encoding_recursion_is_observed_invalid_without_vetoing_completed_text",
-        "reason": "Only module-local BytesIO Response/Connection/Socket fakes, cancellation Events and optional scoped monkeypatch; connection_factory is injected, no real network/private/science/native inputs. A restored scoped monkeypatch injects optional-usage RecursionError; generated text remains valid with invalid, absent counters."
-      },
-      {
-        "nodeid": "tests/test_assistant_contract.py::test_legacy_response_wire_omits_optional_provider_facts_and_keeps_local_identity",
-        "reason": "Only _request_and_batch/_response plus openai_provider_probe._request/_context generated values; no private fixture/native/external IO. Generated request/batch/response objects preserve legacy wire bytes and separate local identity from provider facts."
-      },
-      {
-        "nodeid": "tests/test_assistant_contract.py::test_reported_provider_facts_cannot_authorize_a_bad_local_response[path]",
-        "reason": "Only _request_and_batch/_response plus openai_provider_probe._request/_context generated values; no private fixture/native/external IO. Generated target/path/revision/request-digest violations remain rejected despite reported provider metadata."
-      },
-      {
-        "nodeid": "tests/test_assistant_contract.py::test_reported_provider_facts_cannot_authorize_a_bad_local_response[request-digest]",
-        "reason": "Only _request_and_batch/_response plus openai_provider_probe._request/_context generated values; no private fixture/native/external IO. Generated target/path/revision/request-digest violations remain rejected despite reported provider metadata."
-      },
-      {
-        "nodeid": "tests/test_assistant_contract.py::test_reported_provider_facts_cannot_authorize_a_bad_local_response[revision]",
-        "reason": "Only _request_and_batch/_response plus openai_provider_probe._request/_context generated values; no private fixture/native/external IO. Generated target/path/revision/request-digest violations remain rejected despite reported provider metadata."
-      },
-      {
-        "nodeid": "tests/test_assistant_contract.py::test_reported_provider_facts_cannot_authorize_a_bad_local_response[target]",
-        "reason": "Only _request_and_batch/_response plus openai_provider_probe._request/_context generated values; no private fixture/native/external IO. Generated target/path/revision/request-digest violations remain rejected despite reported provider metadata."
-      },
-      {
-        "nodeid": "tests/test_assistant_disclosure_facts.py::test_a_provider_echoing_the_configured_key_cannot_persist_it_as_metadata[model]",
-        "reason": "Only literal data, generated probe context/2x1 PNG and module-local BytesIO connection_factory; request_payload calls construct data only and generate calls all use the fake factory. No private fixture/science/native/paid AI. The fake response-id/model credential echo is removed from metadata and repr."
-      },
-      {
-        "nodeid": "tests/test_assistant_disclosure_facts.py::test_a_provider_echoing_the_configured_key_cannot_persist_it_as_metadata[response-id]",
-        "reason": "Only literal data, generated probe context/2x1 PNG and module-local BytesIO connection_factory; request_payload calls construct data only and generate calls all use the fake factory. No private fixture/science/native/paid AI. The fake response-id/model credential echo is removed from metadata and repr."
-      },
-      {
-        "nodeid": "tests/test_assistant_disclosure_facts.py::test_changed_provider_metadata_records_the_terminal_observation_without_vetoing_a_valid_edit",
-        "reason": "Only literal data, generated probe context/2x1 PNG and module-local BytesIO connection_factory; request_payload calls construct data only and generate calls all use the fake factory. No private fixture/science/native/paid AI. Generated created/terminal observations remain facts, not authority over an otherwise valid selected edit."
-      },
-      {
-        "nodeid": "tests/test_assistant_disclosure_facts.py::test_completed_progress_callback_failure_keeps_facts_and_never_returns_a_proposal[cancelled]",
-        "reason": "Only literal data, generated probe context/2x1 PNG and module-local BytesIO connection_factory; request_payload calls construct data only and generate calls all use the fake factory. No private fixture/science/native/paid AI. Offline cancel/value/secret callback failures retain already observed facts and request immutability without returning a proposal."
-      },
-      {
-        "nodeid": "tests/test_assistant_disclosure_facts.py::test_completed_progress_callback_failure_keeps_facts_and_never_returns_a_proposal[redacted-error]",
-        "reason": "Only literal data, generated probe context/2x1 PNG and module-local BytesIO connection_factory; request_payload calls construct data only and generate calls all use the fake factory. No private fixture/science/native/paid AI. Offline cancel/value/secret callback failures retain already observed facts and request immutability without returning a proposal."
-      },
-      {
-        "nodeid": "tests/test_assistant_disclosure_facts.py::test_completed_progress_callback_failure_keeps_facts_and_never_returns_a_proposal[value-error]",
-        "reason": "Only literal data, generated probe context/2x1 PNG and module-local BytesIO connection_factory; request_payload calls construct data only and generate calls all use the fake factory. No private fixture/science/native/paid AI. Offline cancel/value/secret callback failures retain already observed facts and request immutability without returning a proposal."
-      },
-      {
-        "nodeid": "tests/test_assistant_disclosure_facts.py::test_disclosure_refuses_unadvertised_modes[boolean]",
-        "reason": "Only literal data, generated probe context/2x1 PNG and module-local BytesIO connection_factory; request_payload calls construct data only and generate calls all use the fake factory. No private fixture/science/native/paid AI. Six literal invalid disclosure values are refused without external calls."
-      },
-      {
-        "nodeid": "tests/test_assistant_disclosure_facts.py::test_disclosure_refuses_unadvertised_modes[case]",
-        "reason": "Only literal data, generated probe context/2x1 PNG and module-local BytesIO connection_factory; request_payload calls construct data only and generate calls all use the fake factory. No private fixture/science/native/paid AI. Six literal invalid disclosure values are refused without external calls."
-      },
-      {
-        "nodeid": "tests/test_assistant_disclosure_facts.py::test_disclosure_refuses_unadvertised_modes[empty]",
-        "reason": "Only literal data, generated probe context/2x1 PNG and module-local BytesIO connection_factory; request_payload calls construct data only and generate calls all use the fake factory. No private fixture/science/native/paid AI. Six literal invalid disclosure values are refused without external calls."
-      },
-      {
-        "nodeid": "tests/test_assistant_disclosure_facts.py::test_disclosure_refuses_unadvertised_modes[null]",
-        "reason": "Only literal data, generated probe context/2x1 PNG and module-local BytesIO connection_factory; request_payload calls construct data only and generate calls all use the fake factory. No private fixture/science/native/paid AI. Six literal invalid disclosure values are refused without external calls."
-      },
-      {
-        "nodeid": "tests/test_assistant_disclosure_facts.py::test_disclosure_refuses_unadvertised_modes[object]",
-        "reason": "Only literal data, generated probe context/2x1 PNG and module-local BytesIO connection_factory; request_payload calls construct data only and generate calls all use the fake factory. No private fixture/science/native/paid AI. Six literal invalid disclosure values are refused without external calls."
-      },
-      {
-        "nodeid": "tests/test_assistant_disclosure_facts.py::test_disclosure_refuses_unadvertised_modes[unknown]",
-        "reason": "Only literal data, generated probe context/2x1 PNG and module-local BytesIO connection_factory; request_payload calls construct data only and generate calls all use the fake factory. No private fixture/science/native/paid AI. Six literal invalid disclosure values are refused without external calls."
-      },
-      {
-        "nodeid": "tests/test_assistant_disclosure_facts.py::test_legacy_request_wire_digest_and_png_are_unchanged_by_default_disclosure",
-        "reason": "Only literal data, generated probe context/2x1 PNG and module-local BytesIO connection_factory; request_payload calls construct data only and generate calls all use the fake factory. No private fixture/science/native/paid AI. Generated context and synthetic PNG retain the legacy visual wire/digest; explicit properties mode changes only its declared request field."
-      },
-      {
-        "nodeid": "tests/test_assistant_disclosure_facts.py::test_missing_or_invalid_usage_does_not_erase_a_valid_proposal_or_fill_zero[invalid]",
-        "reason": "Only literal data, generated probe context/2x1 PNG and module-local BytesIO connection_factory; request_payload calls construct data only and generate calls all use the fake factory. No private fixture/science/native/paid AI. Fake omitted/null/invalid terminal usage never erases the generated valid proposal or fills missing counters."
-      },
-      {
-        "nodeid": "tests/test_assistant_disclosure_facts.py::test_missing_or_invalid_usage_does_not_erase_a_valid_proposal_or_fill_zero[null]",
-        "reason": "Only literal data, generated probe context/2x1 PNG and module-local BytesIO connection_factory; request_payload calls construct data only and generate calls all use the fake factory. No private fixture/science/native/paid AI. Fake omitted/null/invalid terminal usage never erases the generated valid proposal or fills missing counters."
-      },
-      {
-        "nodeid": "tests/test_assistant_disclosure_facts.py::test_missing_or_invalid_usage_does_not_erase_a_valid_proposal_or_fill_zero[omitted]",
-        "reason": "Only literal data, generated probe context/2x1 PNG and module-local BytesIO connection_factory; request_payload calls construct data only and generate calls all use the fake factory. No private fixture/science/native/paid AI. Fake omitted/null/invalid terminal usage never erases the generated valid proposal or fills missing counters."
-      },
-      {
-        "nodeid": "tests/test_assistant_disclosure_facts.py::test_properties_sends_selected_properties_without_image_or_whole_document_context[local-selected-point]",
-        "reason": "Only literal data, generated probe context/2x1 PNG and module-local BytesIO connection_factory; request_payload calls construct data only and generate calls all use the fake factory. No private fixture/science/native/paid AI. Generated object-only/local-point contexts omit PNG and whole-document sentinels from the properties payload without changing the local snapshot."
-      },
-      {
-        "nodeid": "tests/test_assistant_disclosure_facts.py::test_properties_sends_selected_properties_without_image_or_whole_document_context[object-only]",
-        "reason": "Only literal data, generated probe context/2x1 PNG and module-local BytesIO connection_factory; request_payload calls construct data only and generate calls all use the fake factory. No private fixture/science/native/paid AI. Generated object-only/local-point contexts omit PNG and whole-document sentinels from the properties payload without changing the local snapshot."
-      },
-      {
         "nodeid": "tests/test_assistant_disclosure_facts.py::test_provider_facts_are_detached_and_external_identity_remains_external",
         "reason": "Only literal data, generated probe context/2x1 PNG and module-local BytesIO connection_factory; request_payload calls construct data only and generate calls all use the fake factory. No private fixture/science/native/paid AI. Literal usage/facts values are detached and validate external identity without introducing local authorization."
-      },
-      {
-        "nodeid": "tests/test_assistant_disclosure_facts.py::test_reported_facts_survive_provider_translation_without_authorizing_a_proposal[incomplete]",
-        "reason": "Only literal data, generated probe context/2x1 PNG and module-local BytesIO connection_factory; request_payload calls construct data only and generate calls all use the fake factory. No private fixture/science/native/paid AI. Generated proposal/refusal/incomplete/malformed/out-of-scope SSE bytes retain observations while preserving edit admission."
-      },
-      {
-        "nodeid": "tests/test_assistant_disclosure_facts.py::test_reported_facts_survive_provider_translation_without_authorizing_a_proposal[malformed]",
-        "reason": "Only literal data, generated probe context/2x1 PNG and module-local BytesIO connection_factory; request_payload calls construct data only and generate calls all use the fake factory. No private fixture/science/native/paid AI. Generated proposal/refusal/incomplete/malformed/out-of-scope SSE bytes retain observations while preserving edit admission."
-      },
-      {
-        "nodeid": "tests/test_assistant_disclosure_facts.py::test_reported_facts_survive_provider_translation_without_authorizing_a_proposal[out-of-scope]",
-        "reason": "Only literal data, generated probe context/2x1 PNG and module-local BytesIO connection_factory; request_payload calls construct data only and generate calls all use the fake factory. No private fixture/science/native/paid AI. Generated proposal/refusal/incomplete/malformed/out-of-scope SSE bytes retain observations while preserving edit admission."
-      },
-      {
-        "nodeid": "tests/test_assistant_disclosure_facts.py::test_reported_facts_survive_provider_translation_without_authorizing_a_proposal[proposal]",
-        "reason": "Only literal data, generated probe context/2x1 PNG and module-local BytesIO connection_factory; request_payload calls construct data only and generate calls all use the fake factory. No private fixture/science/native/paid AI. Generated proposal/refusal/incomplete/malformed/out-of-scope SSE bytes retain observations while preserving edit admission."
-      },
-      {
-        "nodeid": "tests/test_assistant_disclosure_facts.py::test_reported_facts_survive_provider_translation_without_authorizing_a_proposal[refusal]",
-        "reason": "Only literal data, generated probe context/2x1 PNG and module-local BytesIO connection_factory; request_payload calls construct data only and generate calls all use the fake factory. No private fixture/science/native/paid AI. Generated proposal/refusal/incomplete/malformed/out-of-scope SSE bytes retain observations while preserving edit admission."
-      },
-      {
-        "nodeid": "tests/test_assistant_disclosure_facts.py::test_unreported_provider_identity_is_not_filled_from_local_uuid_or_configured_model",
-        "reason": "Only literal data, generated probe context/2x1 PNG and module-local BytesIO connection_factory; request_payload calls construct data only and generate calls all use the fake factory. No private fixture/science/native/paid AI. Fake identity-free terminal data cannot borrow the local UUID/configured model."
       },
       {
         "nodeid": "tests/test_assistant_disclosure_facts.py::test_usage_preserves_only_observed_counts_without_inventing_zero[boolean]",
@@ -25981,26 +25564,6 @@
       {
         "nodeid": "tests/test_assistant_disclosure_facts.py::test_usage_preserves_only_observed_counts_without_inventing_zero[unknown-string]",
         "reason": "Only literal data, generated probe context/2x1 PNG and module-local BytesIO connection_factory; request_payload calls construct data only and generate calls all use the fake factory. No private fixture/science/native/paid AI. Nine literal missing/partial/zero/total/invalid usage matrices preserve only actually reported counts."
-      },
-      {
-        "nodeid": "tests/test_assistant_disclosure_facts.py::test_visual_keeps_the_existing_complete_provider_body_and_image",
-        "reason": "Only literal data, generated probe context/2x1 PNG and module-local BytesIO connection_factory; request_payload calls construct data only and generate calls all use the fake factory. No private fixture/science/native/paid AI. Payload construction only preserves the existing generated context and image in visual mode."
-      },
-      {
-        "nodeid": "tests/test_changed_verification.py::test_scientific_transaction_type_owner_adds_mypy_once[src/sciplot_core/assistant_provider/disclosure.py]",
-        "reason": "Only current repository source path/configuration arguments and build_changed_verification_plan; checks are represented as strings, not executed. No private fixture/science/native/model call. Each new configured facts/disclosure/observations source path is a pure existing planner argument; the test inspects command construction and never executes mypy or behavior targets."
-      },
-      {
-        "nodeid": "tests/test_changed_verification.py::test_scientific_transaction_type_owner_adds_mypy_once[src/sciplot_core/assistant_provider/facts.py]",
-        "reason": "Only current repository source path/configuration arguments and build_changed_verification_plan; checks are represented as strings, not executed. No private fixture/science/native/model call. Each new configured facts/disclosure/observations source path is a pure existing planner argument; the test inspects command construction and never executes mypy or behavior targets."
-      },
-      {
-        "nodeid": "tests/test_changed_verification.py::test_scientific_transaction_type_owner_adds_mypy_once[src/sciplot_core/openai_provider/observations.py]",
-        "reason": "Only current repository source path/configuration arguments and build_changed_verification_plan; checks are represented as strings, not executed. No private fixture/science/native/model call. Each new configured facts/disclosure/observations source path is a pure existing planner argument; the test inspects command construction and never executes mypy or behavior targets."
-      },
-      {
-        "nodeid": "tests/test_external_ai_verification.py::test_assistant_disclosure_adds_only_its_three_reviewed_strict_files",
-        "reason": "Only existing repository Python/TOML reads and pure owner planner outputs; no selected behavior/type command executes and no private fixture/science/native/model access. Repository TOML and pure planner checks retain strictness, the exact three additions, one type command and fail-closed unknown adjacent GUI paths."
       },
       {
         "nodeid": "tests/test_assistant_history.py::test_history_retains_observed_facts_through_each_terminal_and_edit_state[applied]",
@@ -32673,6 +32236,38 @@
       {
         "nodeid": "tests/test_generic_axis_policy.py::test_dense_inside_legend_uses_remaining_height_and_respects_the_original_span",
         "reason": "Pure axis calculations with in-memory synthetic quantities or literal numeric arrays and the built-in catalog. No file inputs."
+      },
+      {
+        "nodeid": "tests/test_ai_transport_lifecycle.py::test_hidden_provider_probe_cannot_load_a_client_or_create_output",
+        "reason": "Repository source and verification scope checks or isolated CLI parsing without a scientific source or external client."
+      },
+      {
+        "nodeid": "tests/test_assistant_contract.py::test_embedded_model_execution_is_absent[assistant_operations.py]",
+        "reason": "Repository source and verification scope checks or isolated CLI parsing without a scientific source or external client."
+      },
+      {
+        "nodeid": "tests/test_assistant_contract.py::test_embedded_model_execution_is_absent[assistant_provider]",
+        "reason": "Repository source and verification scope checks or isolated CLI parsing without a scientific source or external client."
+      },
+      {
+        "nodeid": "tests/test_assistant_contract.py::test_embedded_model_execution_is_absent[assistant_selection.py]",
+        "reason": "Repository source and verification scope checks or isolated CLI parsing without a scientific source or external client."
+      },
+      {
+        "nodeid": "tests/test_assistant_contract.py::test_embedded_model_execution_is_absent[openai_provider]",
+        "reason": "Repository source and verification scope checks or isolated CLI parsing without a scientific source or external client."
+      },
+      {
+        "nodeid": "tests/test_assistant_contract.py::test_embedded_model_execution_is_absent[openai_provider_probe.py]",
+        "reason": "Repository source and verification scope checks or isolated CLI parsing without a scientific source or external client."
+      },
+      {
+        "nodeid": "tests/test_changed_verification.py::test_scientific_transaction_type_owner_adds_mypy_once[src/sciplot_core/assistant_history/facts.py]",
+        "reason": "Repository source and verification scope checks or isolated CLI parsing without a scientific source or external client."
+      },
+      {
+        "nodeid": "tests/test_external_ai_verification.py::test_historical_usage_facts_remain_strictly_typed",
+        "reason": "Repository source and verification scope checks or isolated CLI parsing without a scientific source or external client."
       }
     ],
     "review_method": "2026-11-10: actual unfiltered collect-only confirmed 10236 unique nodes, 9740 focused and 496 comprehensive, zero test reports and unchanged Python inputs. Thirty-six added storage lifecycle and changed-runner controls use generated data only and are public-focused. Eighteen unchanged registered Python fixture helpers were adopted by original SHA; no raw or golden data was copied. All 165 private cases, 210 dependencies, 23 directory roles, 111 historical duties and remaining full/scientific access obligations are retained. Static disposition is not full execution or scientific acceptance. 2026-11-10 storage closure: actual zero-body unfiltered10342-node collection,81 additive generated public-focused cases, original tiers/private dependencies/duties retained. Synthetic host providers isolate unit paths; production has no test-environment placement exemption. Static review is not full/private scientific acceptance. 2026-11-10 CI workspace correction: original10342 full collection plus complete11-node policy-module collection gives10345, three additive generated focused allocator controls. The actual unchanged12-node staged native preflight must freshly confirm full scope before any body; no historical node, tier or scientific duty removed. 2026-11-10 callback migration closure: complete50-node collection for four consumer modules remains exact (49 original focused bodies PASS,one original comprehensive deselected). Five test doubles explicitly accept their real namespace parameter and check containment; no production code,scientific assertion,node,tier,dependency or duty change. Only current test-byte binding changes; earlier c29112-node receipt remains historical under its own SHA. 2026-11-10 public capture carrier consumer: the actual guarded child now receives build_check_spec prepared environment; dropping only the workspace carrier is explicitly refused in the same original node. Thirty unchanged module node IDs, no production guard,scientific assertion,scope classification or dependency change. Previous5299705 successful bodies and one failure remain historical,not a new-SHA pass. 2026-11-11 targeted correctness remediation: actual unfiltered 10370-node collection, zero executed bodies, 25 additive generated public-focused controls. Original private cases, dependencies, tiers, and responsibilities remain unchanged. Static test-byte binding only; no new full-suite or scientific acceptance claim. 2026-11-16: unfiltered collect-only confirmed 10372 nodes, zero bodies, two new generated public-focused worksheet controls. Existing tiers, private dependencies and scientific responsibilities unchanged. 2026-12-02 E operations audit: actual unfiltered collect-only confirmed 10616 unique nodes with two generated public-focused controls for Mac dependency constraints and archive extraction cleanup. All baseline node IDs, tiers and private dependencies remain unchanged; no release or private access claim. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 3 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 0 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 17 fixture-scoped public cases; old declarations and private data duties retained. Core plotting 2026-12-02 unfiltered collect-only: 9 synthetic public tests added; 10 nodes exclusive to retired preview removed, private declarations unchanged. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 1 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 2 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 3 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 15 fixture-scoped public cases; old declarations and private data duties retained. Retired the disconnected direct-writer stub test; equivalent no-legacy-write invariant is covered in test_cold_decision_and_reply_loss_never_repeat_native alongside the active publication path. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 2 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 5 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 2 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 0 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 0 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 5 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 2 fixture-scoped public cases; old declarations and private data duties retained. Reviewed the 40a3b837 baseline against the 870 tracked test/helper sources. The former macOS copy-policy case is exercised for ordinary, build and checkout.egg-info ancestors. Public additions have owned fixture dispositions. Full private-access capture remains outstanding. The integrated macOS delta uses synthetic tables, axes, marks and recovery transactions. This is a static review, with no new private-access capture.",
@@ -32684,9 +32279,9 @@
     ],
     "remaining_proof": "Full-suite bounded Python access capture with native-child propagation, zero capture drops, exact inventory/source/collection bindings, and zero unmapped private reads. Failed native golden branches retain their static profile manifest dependencies.",
     "with_native_profiles": {
-      "source_checkout_sha256": "bb7deebbc1529d631704a2b1f843007fa5e0cb5057c0dfcb0dc409e21ee28196",
-      "test_sources_sha256": "fe3f20693dfe31c2b297d7bfa530097c1ae6ef396bfa190df40d68adefdca451",
-      "test_source_count": 889
+      "source_checkout_sha256": "7fb74d6aaa483f36c9815371f4f1145fcca112f982924dc464413362cbdc55fa",
+      "test_sources_sha256": "6f2314781507cdd2ce108de1b3b80fe8c7edd002b0dda0c3146bef4366fc487c",
+      "test_source_count": 886
     }
   },
   "cases": [

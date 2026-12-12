@@ -144,6 +144,10 @@ def _build_veusz_plot_spec(
         categorical_contract=categorical,
         style=style,
     )
+    if template_id == "point_line" and categorical is None:
+        from sciplot_core.studio_render.curve_markers import space_curve_markers
+
+        space_curve_markers(series_specs, axes["x"], width_mm - style.left_margin_mm - style.right_margin_mm)
     return {
         "kind": "sciplot_veusz_plot_spec",
         "version": 1,

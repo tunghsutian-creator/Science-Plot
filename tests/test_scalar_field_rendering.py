@@ -6,11 +6,9 @@ import pandas as pd
 import pytest
 
 from sciplot_core.render import render_to_dir
-from sciplot_core.studio import (
-    _reference_guides_contract,
-    _scalar_field_from_frames,
-    _scalar_field_plot_contract,
-)
+from sciplot_core.studio_render.axes_spec import _reference_guides_contract
+from sciplot_core.studio_render.scalar_plot_spec import _scalar_field_plot_contract
+from sciplot_core.studio_render.scalar_series import _scalar_field_from_frames
 
 
 def test_scalar_field_contract_preserves_xy_orientation_and_zero_transparency() -> None:

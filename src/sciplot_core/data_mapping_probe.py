@@ -1004,20 +1004,16 @@ def run_data_mapping_probe(
         for step in merged_ledger.get("steps", [])
         if isinstance(step, dict)
     ]
-    from sciplot_core.studio import (
-        StudioSeries,
-        _apply_series_options,
-        _coerced_numeric_frame,
-        _mapping_series_coverage,
-        _read_source_frame_records,
-        _save_veusz_document_from_spec,
-        _series_label_from_column,
-        _series_from_frame_records,
-        _series_from_request,
-        _studio_export_semantic_payload,
-        _studio_snapshot_sources,
-        _write_veusz_document,
-    )
+    from sciplot_core.studio import StudioSeries
+    from sciplot_core.studio_core.semantic_payloads import _studio_export_semantic_payload
+    from sciplot_core.studio_core.series_request import _mapping_series_coverage, _series_from_request
+    from sciplot_core.studio_core.source_snapshots import _studio_snapshot_sources
+    from sciplot_core.studio_core.veusz_document import _write_veusz_document
+    from sciplot_core.studio_core.veusz_save import _save_veusz_document_from_spec
+    from sciplot_core.studio_render.frame_series import _series_from_frame_records
+    from sciplot_core.studio_render.metric_columns import _series_label_from_column
+    from sciplot_core.studio_render.series_options import _apply_series_options
+    from sciplot_core.studio_render.table_io import _coerced_numeric_frame, _read_source_frame_records
     from sciplot_core.source_coverage import (
         verify_rendered_mapping_source_coverage,
     )

@@ -251,6 +251,10 @@ def _compile_panel(
             entry["legend_key"] = ""
         if governed:
             finalize_tts_encoding(entry, raw)
+    if governed and template_id == "point_line":
+        from sciplot_core.studio_render.curve_markers import space_curve_markers
+
+        space_curve_markers(series, axis_specs["x"], panel_width - style.left_margin_mm - style.right_margin_mm)
     ticks = panel.get("x_tick_labels", [])
     if ticks and len(ticks) != len(options.get("x_ticks", [])):
         raise ValueError(

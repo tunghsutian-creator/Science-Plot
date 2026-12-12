@@ -393,7 +393,7 @@ def test_other_spectral_rules_keep_quantitative_native_axes(tmp_path, rule):
     _assert_axis(captured, show_y=True, log_y=rule == "saxs_profile")
     spec = _assert_source_data(document, captured, source, points, rule, input_binding=binding)
     assert spec["axes"]["y"]["label"] == (
-        "Absorbance (a.u.)" if rule == "uvvis_spectrum" else "Log intensity (a.u.)"
+        "Absorbance (a.u.)" if rule == "uvvis_spectrum" else "Intensity (a.u.)"
     )
     assert source.read_bytes() == original
 

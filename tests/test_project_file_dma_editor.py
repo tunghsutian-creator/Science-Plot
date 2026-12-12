@@ -221,4 +221,4 @@ def test_native_dma_workbench_approves_exact_pairs_then_daily_and_cli_observe_of
     with pymupdf.open(pdf_path) as pdf:
         [page] = pdf
         assert page.get_drawings() and not page.get_images()
-        assert "Temperature (°C)" in page.get_text() and "Storage Modulus (MPa)" in page.get_text()
+        assert "Temperature (°C)" in page.get_text() and "E′ (MPa)" in page.get_text()

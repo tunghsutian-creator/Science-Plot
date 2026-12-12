@@ -15,8 +15,7 @@ from sciplot_core.project_commands.resources import FigureReadWitness
 from sciplot_core.project_commands.read_projections import projection_digest
 from sciplot_core.project_store import FileProjectStore
 from sciplot_core.project_host_factory import (
-    _admitted_project as _admitted_project, _admitted_request as _admitted_request,
-    _run_output_capability as _run_output_capability, project_store as project_store,
+    _admitted_request as _admitted_request, project_store as project_store,
 )
 from sciplot_core.project_store.runtime import project_runtime, resolve_runtime_path
 from sciplot_core.source_coverage.managed_documents import source_records

@@ -6,8 +6,8 @@ from sciplot_core.policy import DEFAULT_FIGURE_SIZE, DEFAULT_PALETTE_COLORS, WID
 from sciplot_core.studio_render.value_parsing import _size_mm
 
 COLORS = dict(zip((0, 2, 4, 6), DEFAULT_PALETTE_COLORS[:4], strict=True))
-OMEGA = "Angular frequency, ω (rad s^{-1})"
-REDUCED = "Reduced frequency, a_{T}ω (rad s^{-1})"
+OMEGA = "ω (rad s^{-1})"
+REDUCED = "a_{T}ω (rad s^{-1})"
 INV_T = "1000/T (K^{-1})"
 
 
@@ -47,7 +47,7 @@ def frequency_panel(samples: list, polymer: str, identifier: str, *, viscosity=F
             curves.append(curve(label if style == "solid" else "", x, [p[metric] for p in points],
                                 _color(sample), line_style=style, marker="none"))
     return panel(identifier, f'{identifier}  {polymer}, 210 °C', OMEGA,
-        "Complex viscosity, η* (Pa s)" if viscosity else "G′, G″ (Pa)", curves,
+        "|η*| (Pa·s)" if viscosity else "G′, G″ (Pa)", curves,
         xscale="log", yscale="log",
         notes=[] if viscosity else [{"text": "Solid: G′   Dashed: G″", "x": .04, "y": .04}])
 

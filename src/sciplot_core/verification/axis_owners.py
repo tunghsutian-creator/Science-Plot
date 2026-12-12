@@ -49,6 +49,7 @@ GENERIC_AXIS_OWNERS = (
                 "src/sciplot_core/studio_render/axis_extent.py",
                 "src/sciplot_core/studio_render/axis_limits.py",
                 "src/sciplot_core/studio_render/axis_projection.py",
+                "src/sciplot_core/studio_render/curve_markers.py",
                 "src/sciplot_core/studio_render/domain_defaults.py",
                 "src/sciplot_core/studio_render/template_resolution.py",
                 "src/sciplot_core/studio_render/series_option_context.py",
@@ -63,6 +64,7 @@ GENERIC_AXIS_OWNERS = (
                 "src/sciplot_core/veusz_worker/axis_matchers.py",
                 "src/sciplot_core/studio_render/readability_defaults.py",
                 "src/sciplot_core/policy/axis_defaults.py",
+                "src/sciplot_core/policy/curve_titles.py",
                 "src/sciplot_core/studio_render/legend_placement.py",
             }
         ),

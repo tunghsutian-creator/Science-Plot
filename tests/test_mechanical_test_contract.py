@@ -8,7 +8,7 @@ from sciplot_core.figure_plan import resolve_figure_plan
 from sciplot_core.materials_rules import get_rule, semantic_payload_from_rule
 from sciplot_core.policy import DEFAULT_PALETTE_COLORS, mechanical_axis_labels
 from sciplot_core.semantic import prepare_semantic_source
-from sciplot_core.studio import _apply_domain_render_defaults
+from sciplot_core.studio_render.domain_defaults import _apply_domain_render_defaults
 from sciplot_core.study_model import experiment_recommendation_payload
 from sciplot_core.mechanical_task_sources import build_mechanical_task_sources
 from sciplot_core.semantic_sources.mechanical_fact_models import MechanicalSourceFacts

@@ -427,9 +427,7 @@ CI_FEEDBACK_STRICT_ADDITIONS = frozenset(
 )
 ASSISTANT_DISCLOSURE_STRICT_ADDITIONS = frozenset(
     {
-        "src/sciplot_core/assistant_provider/facts.py",
-        "src/sciplot_core/assistant_provider/disclosure.py",
-        "src/sciplot_core/openai_provider/observations.py",
+        "src/sciplot_core/assistant_history/facts.py",
     }
 )
 ARCHIVE_ASSEMBLY_STRICT_ADDITIONS = frozenset({"src/sciplot_core/panel_assembly/archive.py"})

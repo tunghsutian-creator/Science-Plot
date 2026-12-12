@@ -265,6 +265,12 @@ def _apply_domain_render_defaults(
             if "y_label_override" not in recorded_options and metric_label is not None:
                 updated["y_label_override"] = metric_label
     rule_id = str(request.get("rule_id") or "").strip()
+    if "y_label_override" not in declared_options:
+        from sciplot_core.policy.curve_titles import native_curve_title
+
+        title = native_curve_title(rule_id, request.get("y_metric"))
+        if title:
+            updated["y_label_override"] = title
     if rule_id == "rheology_temperature_sweep":
         metric_pair = _preferred_metric_pair(request)
         if metric_pair is not None and "y_label_override" not in declared_options:

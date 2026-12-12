@@ -24,7 +24,9 @@ def frequency_coordinate(role: str, coordinate: dict[str, Any], unit: str) -> di
     if role == "x" and quantity == "angular_frequency":
         label = RHEOLOGY_FREQUENCY_X_LABEL if unit == "rad/s" else "f (Hz)" if unit == "Hz" else f"Angular Frequency ({format_unit_label(unit)})"
     else:
-        label = normalize_label(quantity.replace("_", " "))
+        from sciplot_core.policy.curve_titles import RHEOLOGY_SYMBOLS
+
+        label = RHEOLOGY_SYMBOLS.get(quantity) or normalize_label(quantity.replace("_", " "))
         if unit and unit != "1":
             label += " (" + format_unit_label(unit) + ")"
     return {**coordinate, "scale": coordinate.get("scale", "linear" if quantity in {"loss_factor", "temperature"} else "log"),
@@ -45,6 +47,14 @@ def resolve_coordinate(rule_id: str, role: str, coordinate: dict[str, Any], unit
         if axis.matches_quantity(coordinate["quantity"]):
             scale = axis.scale
             direction = "descending" if axis.reverse else "ascending"
+            from sciplot_core.policy.curve_titles import plain_axis_title
+
+            if role == "x" and coordinate["quantity"] == "angular_frequency":
+                resolved["label"] = frequency_coordinate(role, resolved, unit)["label"]
+            elif unit == axis.canonical_unit or (
+                role == "y" and (rule_id.startswith("dma_") or rule_id.startswith("rheology_"))
+            ):
+                resolved["label"] = plain_axis_title(rule_id, role, axis, unit)
     resolved.setdefault("scale", scale)
     resolved.setdefault("direction", direction)
     return resolved

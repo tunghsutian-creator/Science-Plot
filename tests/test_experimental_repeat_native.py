@@ -8,7 +8,7 @@ from statistics import mean, stdev
 import pytest
 
 from sciplot_core.foundation.file_hashing import file_sha256
-from test_reviewed_paper_intake_native import guide_items, measured_fixture, wire
+from test_reviewed_paper_intake_native import guide_items, measured_fixture, strength_legend, wire
 from test_task_ordinary_categorical_native import _cli
 
 
@@ -103,7 +103,7 @@ def independent_cohort(root, samples, *, visit):
     secret.sheet_state="veryHidden"
     book.save(workbook)
     book.close()
-    categorical={"source_sha256":file_sha256(workbook),"mode":"mean_sample_sd_n","sample_column":3,
+    categorical={**strength_legend(samples),"source_sha256":file_sha256(workbook),"mode":"mean_sample_sd_n","sample_column":3,
         "condition_column":0,"value_columns":[{"column_index":2}],
         "category_order":[f"{i+1:02}" for i in range(samples)],"condition_order":["Dry","Wet"],
         "table_selection":{"sheet":bars.title,"header_rows":[0],"data_start_row":1,"data_end_row":1+samples*2*n}}

@@ -4,7 +4,6 @@ from pathlib import Path
 from typing import Any
 
 from .document import (
-    _AssemblyDocument as _AssemblyDocument,
     apply_operations,
     new_document,
     operation_capabilities,

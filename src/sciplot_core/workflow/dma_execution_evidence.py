@@ -15,9 +15,9 @@ from sciplot_core.dma_temperature_contract import (
     DMA_TEMPERATURE_TEMPLATE,
     DMA_TEMPERATURE_X_LABEL,
     DMA_TEMPERATURE_X_METRIC,
-    DMA_TEMPERATURE_Y_LABEL,
     DMA_TEMPERATURE_Y_METRIC,
 )
+from sciplot_core.policy.curve_titles import DMA_TEMPERATURE_TITLE
 from sciplot_core.figure_plan import FigureTask, ResolvedFigurePlan
 from sciplot_core.figure_plan.dma_temperature_resolution import (
     DmaTemperatureSourceFacts,
@@ -51,7 +51,7 @@ def build_dma_temperature_execution_evidence(
     y_axis = _object(axes.get("y"), label="axes.y")
     if x_axis.get("label") != DMA_TEMPERATURE_X_LABEL:
         _fail("temperature display unit")
-    if y_axis.get("label") != DMA_TEMPERATURE_Y_LABEL:
+    if y_axis.get("label") != DMA_TEMPERATURE_TITLE:
         _fail("storage-modulus display unit")
 
     series = _series_projection(spec.get("series"))

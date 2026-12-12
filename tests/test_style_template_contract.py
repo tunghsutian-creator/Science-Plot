@@ -47,26 +47,24 @@ from sciplot_core.request_contract import (
     apply_request_patch,
     normalize_render_options,
 )
-from sciplot_core.studio import (
-    StudioSeries,
-    _VeuszAxisContract,
-    _VeuszStyleContract,
-    _apply_domain_render_defaults,
-    _apply_readability_render_defaults,
-    _categorical_axis_label_contracts,
+from sciplot_core.studio import StudioSeries
+from sciplot_core.studio_core.guide_contracts import _categorical_line_contracts
+from sciplot_core.studio_core.legend_contracts import (
     _categorical_grouped_bar_fill_rect_contracts,
-    _categorical_line_contracts,
     _curve_factor_legend_condition_rect_contracts,
     _curve_factor_legend_label_contracts,
     _curve_factor_legend_line_contracts,
-    _deterministic_category_positions,
-    _expand_axis_for_visual_extents,
-    _looks_like_frequency_axis,
-    _marker_thin_factor,
-    _request_template,
-    _resolved_domain_render_options,
-    _veusz_axis_contract,
 )
+from sciplot_core.studio_core.series_request import _marker_thin_factor
+from sciplot_core.studio_render.axes_spec import _categorical_axis_label_contracts
+from sciplot_core.studio_render.axis_contract import _veusz_axis_contract
+from sciplot_core.studio_render.axis_extent import _expand_axis_for_visual_extents
+from sciplot_core.studio_render.categorical_values import _deterministic_category_positions
+from sciplot_core.studio_render.domain_defaults import _apply_domain_render_defaults
+from sciplot_core.studio_render.models import _VeuszAxisContract, _VeuszStyleContract
+from sciplot_core.studio_render.readability_defaults import _apply_readability_render_defaults
+from sciplot_core.studio_render.series_domain import _resolved_domain_render_options
+from sciplot_core.studio_render.template_resolution import _looks_like_frequency_axis, _request_template
 from sciplot_core.style_contract import (
     VEUSZ_IMPLEMENTED_TEMPLATE_IDS,
     VEUSZ_TEMPLATE_COLOR_OPTIONS,
@@ -437,6 +435,16 @@ def test_point_line_marker_density_keeps_every_measured_point() -> None:
 
     assert _marker_thin_factor(series, template_id="point_line") == 1
     assert _marker_thin_factor(series, template_id="curve") == 1
+
+    from sciplot_core.studio_render.curve_markers import marker_stride
+
+    def stride(xs, width, scale="linear"):
+        return marker_stride(xs, low=1, high=121, scale=scale, width_mm=width, size_pt=1.6, stroke_pt=.5)
+
+    assert stride([1, 10, 100], 40, "log") == 1
+    assert stride(range(1, 122), 40) > stride(range(1, 122), 100) > 1
+    assert stride(range(1, 22), 40) > stride(range(1, 122, 6), 40)
+    assert stride([None, 1, 1, 1], 40) == 1
 
 
 def test_categorical_geometry_balances_categories_replicates_and_box_width() -> None:

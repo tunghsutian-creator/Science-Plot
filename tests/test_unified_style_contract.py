@@ -15,11 +15,9 @@ from sciplot_core.policy import (
     UNIFIED_PANEL_LABEL_SIZE_PT,
     UNIFIED_TICK_WIDTH_PT,
 )
-from sciplot_core.studio import (
-    StudioSeries,
-    _apply_series_options,
-    _veusz_style_contract,
-)
+from sciplot_core.studio import StudioSeries
+from sciplot_core.studio_render.series_options import _apply_series_options
+from sciplot_core.studio_render.style_contract import _veusz_style_contract
 from sciplot_core.request_contract import normalize_render_options
 
 

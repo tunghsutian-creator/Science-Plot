@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from typing import Any, cast
-from sciplot_core.assistant_provider.facts import ProviderFacts
+from sciplot_core.assistant_history.facts import ProviderFacts
 
 from sciplot_core.foundation.iso_timestamps import (
     require_zoned_iso_timestamp as _timestamp,

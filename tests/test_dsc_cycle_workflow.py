@@ -8,7 +8,8 @@ import pytest
 from sciplot_core._paths import resolve_fixture_path
 from sciplot_core.materials_rules import compute_analysis_metrics, get_rule
 from sciplot_core.semantic import prepare_semantic_source
-from sciplot_core.studio import StudioSeries, _apply_readability_render_defaults
+from sciplot_core.studio import StudioSeries
+from sciplot_core.studio_render.readability_defaults import _apply_readability_render_defaults
 from sciplot_core.studio_render.series_transforms import (
     _apply_template_series_transforms,
 )

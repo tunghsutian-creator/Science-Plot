@@ -1531,8 +1531,6 @@ research-plots/
       veusz_worker/            worker protocol and spec audit
       veusz_audit/             exact-current VSZ audit
       intake/                  source-bound confirmation and project construction
-      assistant_provider/      provider-neutral assistant contract
-      openai_provider/         OpenAI transport adapter
       *_probe.py               linear black-box evidence
       assistant_history/       strict read-only historical record compatibility
     sciplot_recipes/
@@ -1747,44 +1745,14 @@ structure separately from immutable seed and numerical inputs. It reuses the
 selected resolver's exact namespace admission. Current requests remain guarded
 by ordinary publisher preimage/CAS checks; an imported historical execution does
 not claim that its obsolete external destination is still physically present.
-Provider-neutral capability admission owns AI command scope. GUI
-changeset/native selection/Undo remains a separate identity domain. Adapters may
-resolve intent into those contracts but cannot mint a competing state authority.
 
-`openai_provider/transport_helpers.py` owns one request's response, connection and
-cancellation monitor. SSE parsing stays in `sse_client.py`; I/O interruption does
-not race response disposal. Secondary cleanup errors preserve an existing failure;
-standalone cleanup errors surface through the redacted provider boundary.
-
-`assistant_provider/disclosure.py` owns the outbound projection of a validated
-local request. An absent disclosure field retains the visual route. Explicit
-properties-only requests omit the PNG and document-wide inventory/review/QA,
-locators and selected-point data; the local request and preview remain intact.
-The GUI states that choice before submission. It does not infer disclosure from
-free-form intent, and disclosure is never a host grant or edit capability.
-The existing provider descriptor advertises `properties_disclosure`. Both the
-submission and the stable worker-entry boundary use the same support admission
-before calling `generate`; older providers retain visual behavior and cannot
-silently receive a properties request as a full visual request. This is an
-implementation-support contract, not a sandbox for configured provider code.
-
-`assistant_provider/facts.py` owns detached optional `ProviderFacts`, containing
-provider response ID, model, numeric usage, observation status and terminal
-status. These are provider observations, not the local response UUID, a fee
-calculation or an admission proof. `openai_provider/observations.py` samples
-bounded metadata within the current SSE call before content callbacks can cancel
-it. Invalid counters retain an explicit unavailable state, without retaining the
-untrusted content or vetoing an otherwise valid proposal. Transport cleanup,
-cancellation, typed result and the GUI's original in-flight request carry these
-facts into the existing allowlisted Assistant history. There is no new registry
-or telemetry writer. Closing a window can deliver already queued calls to that
-runner only after its worker thread actually exits; timeout does not manufacture
-a terminal fact or apply a late proposal.
-
-Old request/response/history values without these optional fields remain
-readable and retain their previous serialized fields and hashes. Newly observed
-facts bind the new response/history payload; they do not change scientific
-identities, source bytes, native state, command admission or the generation writer.
+AI runs in the external client. The local CLI and optional MCP server only
+admit explicit SciPlot requests. They have no embedded model, credentials,
+outbound assistant request, selection proposal or assistant history writer.
+`assistant_history/` validates historical JSONL and optional reported usage
+without changing the records. These facts cannot authorize an edit. The
+offline automation probe rejects in-process HTTP requests during its scoped
+measurements. This check cannot observe calls made by an external client.
 
 `plot_engine/edit_entry.py` admits and leases style/common edit checkpoint paths.
 A checkpoint retains the original literal request, not transaction stages. Replay
@@ -1978,7 +1946,7 @@ roles refuse; opaque metadata confers no access.
 | Studio publication rule readiness | `studio_core/rule_readiness.py` | Leaf owner combines canonical request identity, strict persisted review evidence, exactly one current catalog lookup, current certification, and prepare-time binding into one immutable publication snapshot. Inventory, semantics, finalization, registry, and native status project that snapshot; they do not resolve competing rule identities. |
 | Material performance data | `performance_comparison/` | Validate tidy values and declared bounds; never infer missing science. |
 | Material performance objects | `performance_veusz/` | Native editable scatter/radar objects and index geometry. |
-| Provider contracts and historical assistant evidence | `assistant_provider/`, `openai_provider/`, `assistant_history/` | Pure request/response, disclosure, cancellation and factual usage contracts are separate from the external client and local edit authorization. Historical JSONL is read-only; Qt selection/status/proposal/history-writer orchestration is retired. |
+| Historical assistant records | `assistant_history/` | Read-only validation of old events and optional usage. |
 | QA and delivery | `qa/`, `readiness/`, `delivery/`, evidence packages | Inspect and package artifacts without changing content. |
 | Current managed export | `studio_core/project_export.py` | CLI and Intake share one export-and-publish use case. It consumes saved canonical state once and returns an immutable JSON snapshot; Intake does not rerun Workflow after Studio preparation. |
 | Managed scientific audit | `source_coverage/managed_documents.py`, `veusz_worker/spec_audit/` | Every managed publication compares all current documents against source-derived scientific expectations before QA and delivery. Strict generated audits additionally enforce generated styling; current-document audits permit ordinary styling changes while retaining data, bindings, units, identities, and visible scientific geometry. |
