@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
-from sciplot_core.studio_render.source_artifacts import literal_source_artifact
-
+from dataclasses import replace
 from typing import Any
+
+from sciplot_core.policy.current_categorical_geometry import categorical_bar_slot_scale
+from sciplot_core.studio_render.source_artifacts import literal_source_artifact
 
 from sciplot_core.dma_temperature_contract import DMA_TEMPERATURE_RULE_ID
 
@@ -246,6 +248,11 @@ def _series_from_frame_records(
         axis_info=axis_info,
         series=styled,
     )
+    if axis_info.get("presentation_kind") == "categorical_grouped_replicates":
+        # Render-only pair spacing. Source-bound archive coordinates keep their saved layout.
+        slot_scale = categorical_bar_slot_scale(len(axis_info["category_positions"]))
+        if slot_scale < 1.0:
+            styled = [_compact_grouped_bar_position(item, slot_scale) for item in styled]
     if axis_info.get("source_bindings") and axis_info.get("presentation_kind") == "categorical_replicates":
         styled = _reindex_categorical_series(styled, source_bindings=axis_info["source_bindings"], render_options=render_options)
         categories = list(dict.fromkeys(axis_info["source_bindings"][item.x_name]["category"] for item in styled))
@@ -276,3 +283,10 @@ def _series_from_frame_records(
         render_options.get("y_label_override") or axis_info["y_label"]
     )
     return styled, axis_info
+
+
+def _compact_grouped_bar_position(item: StudioSeries, slot_scale: float) -> StudioSeries:
+    position = float(item.x_values[0])
+    center = round(position)
+    position = center + (position - center) * slot_scale
+    return replace(item, category_position=position, x_values=(position,) * len(item.x_values))

@@ -101,7 +101,22 @@ def test_welcome_resumes_exact_current_or_read_only_historical_native_view(tmp_p
         monkeypatch.setattr(QtWidgets.QInputDialog, "getItem", cancel_ambiguity)
         resume_from_data(parent, current)
         assert len(choices) == 2 and not selected and scanned == [(projects,)]
-        second.unlink()
+        # A scan can stop before the second archive even when the visible list fits.
+        hidden = projects / "A/B/C/D/E"
+        hidden.mkdir(parents=True)
+        second.rename(hidden / second.name)
+        prompts = []
+
+        def cancel_partial(_parent, title, label, rows, **_options):
+            assert "匹配的项目" in title and "未完成" in label
+            assert len(rows) == 1 and str(archive) in rows[0]
+            prompts.append(rows)
+            return "", False
+
+        monkeypatch.setattr(QtWidgets.QInputDialog, "getItem", cancel_partial)
+        resume_from_data(parent, current)
+        assert len(prompts) == 1 and not selected
+        (projects / "A").rename(tmp_path / "outside search")
         resume_from_data(parent, current)
         [current_view] = selected
         assert current_view[0]["revision"] == 1 and current_view[0]["plot_id"] == plot
@@ -193,7 +208,8 @@ def test_resume_refuses_a_figure_changed_or_made_pending_during_selection(tmp_pa
     monkeypatch.setattr(QtWidgets.QInputDialog, "getText", lambda *a: (str(tmp_path / "source.csv"), True))
     monkeypatch.setattr(QtWidgets.QFileDialog, "getExistingDirectory", lambda *a: str(tmp_path))
     monkeypatch.setattr(QtWidgets.QInputDialog, "getItem", lambda *_a, **_kw: (_a[3][0], True))
-    monkeypatch.setattr(resume, "find_saved_work", lambda *_a, **_kw: {"matches": [match], "has_more_matches": False})
+    monkeypatch.setattr(resume, "find_saved_work", lambda *_a, **_kw: {
+        "matches": [match], "has_more_matches": False, "selection_required": False, "scan_complete": True})
     monkeypatch.setattr(resume, "continue_saved_work", lambda *_a, **_kw: next(answers))
     monkeypatch.setattr(resume, "_show_history", lambda *_a: pytest.fail("Not safe to open an altered/pending choice."))
     try:

@@ -22,7 +22,7 @@ from sciplot_core.studio_render.models import (
 from sciplot_core.studio_render.value_parsing import _optional_float
 
 from sciplot_core.studio_core.context import _normalize_optional_string
-from sciplot_core.studio_core.legend_specs import (
+from sciplot_core.studio_render.factor_legend import (
     _curve_factor_legend_spec,
 )
 
@@ -72,11 +72,18 @@ def build_veusz_legend_spec(
     """Build one native, segmented, or factorized legend contract."""
 
     component_labels = _component_legend_labels(categorical_contract)
+    placement_diagnostics = render_options.get("_legend_placement_diagnostics")
+    offset = (0.0, 0.0)
+    if isinstance(placement_diagnostics, dict) and "factor_legend_origin" in placement_diagnostics:
+        origin = placement_diagnostics["factor_legend_origin"]
+        anchor = placement_diagnostics["candidates"][legend_mode]["rectangle_fraction"]
+        offset = (anchor[0] - origin[0], anchor[2] - origin[1])
     factor_legend = None if source_bindings else _curve_factor_legend_spec(
         series,
         template_id=template_id,
         style=style,
         mode=legend_mode,
+        offset=offset,
     )
     factor_labels = _factor_legend_labels(factor_legend)
     label_load = _resolved_label_load(
@@ -111,7 +118,6 @@ def build_veusz_legend_spec(
         legend_spec.update(component_legend)
     if factor_legend is not None:
         legend_spec.update(factor_legend)
-    placement_diagnostics = render_options.get("_legend_placement_diagnostics")
     if isinstance(placement_diagnostics, dict):
         legend_spec["placement_diagnostics"] = json_safe(placement_diagnostics)
     if show_key:

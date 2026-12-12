@@ -4,12 +4,11 @@ from __future__ import annotations
 
 import math
 from typing import Any
+from sciplot_core.policy.current_categorical_geometry import CATEGORICAL_BOX_FILL_FRACTION, categorical_bar_slot_scale
 from sciplot_core.policy import DEFAULT_PALETTE_PRESET, UNIFIED_LINE_WIDTH_PT, UNIFIED_MARKER_SIZE_PT
 from sciplot_core.policy.categorical import (
     CATEGORICAL_BAR_FILL_TRANSPARENCY,
     CATEGORICAL_BAR_LINE_WIDTH_PT,
-    CATEGORICAL_BAR_WIDTH_FRACTION,
-    CATEGORICAL_BOX_FILL_FRACTION,
     CATEGORICAL_BOX_FILL_TRANSPARENCY,
     CATEGORICAL_BOX_LINE_WIDTH_PT,
     CATEGORICAL_ERROR_CAP_TO_BAR_RATIO,
@@ -95,7 +94,6 @@ def _replicate_distribution_contract(
         render_options.get("_categorical_box_native_fill_scale")
         or categorical_box_native_fill_scale(category_count=len(categorical))
     )
-    box_aspect_constraint = render_options.get("_categorical_box_aspect_constraint")
     marker_diameter_mm = 2.0 * UNIFIED_MARKER_SIZE_PT * 25.4 / 72.0
     groups: list[dict[str, Any]] = []
     for index, item in enumerate(categorical, start=1):
@@ -157,15 +155,15 @@ def _replicate_distribution_contract(
                 "color": item.color,
                 "fill_color": (
                     item.color
-                    if grouped_bar and "line.color" in item.encoding_provenance.request_bound_fields
+                    if template_id == "bar" and "line.color" in item.encoding_provenance.request_bound_fields
                     else categorical_component_fill_color(
                         item.color,
                         component_index=(
-                            len(grouped_condition_labels) - 1 - condition_index
+                            len(grouped_condition_labels) - 1 - condition_index if grouped_bar else 1
                         ),
-                        component_count=len(grouped_condition_labels),
+                        component_count=len(grouped_condition_labels) if grouped_bar else 2,
                     )
-                    if grouped_bar
+                    if template_id == "bar"
                     else categorical_fill_color(item.color)
                 ),
                 "keyline_color": categorical_keyline_color(item.color),
@@ -210,6 +208,19 @@ def _replicate_distribution_contract(
                 ),
             }
         )
+    categories = {
+        group["source_binding"]["category"] if source_bindings else group["sample_label"]
+        for group in groups
+    }
+    bar_width = group_width if group_width is not None else (
+        CATEGORICAL_GROUPED_BAR_WIDTH_FRACTION / max(len(grouped_condition_labels) - 1, 1)
+    )
+    bar_width *= categorical_bar_slot_scale(len(categories))
+    if template_id == "bar" and not grouped_bar and group_width is None:
+        lower, upper = render_options.get("x_min"), render_options.get("x_max")
+        if lower is not None and upper is not None:
+            # Trim outer whitespace without widening the bars when the category axis is cropped.
+            bar_width *= min(1.0, (float(upper) - float(lower)) / len(categories))
     return {
         "kind": "sciplot_categorical_replicate_contract",
         "version": 2,
@@ -230,11 +241,6 @@ def _replicate_distribution_contract(
         "quartile_method": None if raw_only else "linear_interpolation_at_(n_minus_1)_times_p",
         "box_definition": None if raw_only else "q1_to_q3_middle_50_percent_interval",
         "box_whisker_mode": None if raw_only else "1.5IQR",
-        "box_aspect_constraint": (
-            dict(box_aspect_constraint)
-            if isinstance(box_aspect_constraint, dict)
-            else None
-        ),
         "mean_marker_visible": False,
         **({"bar_error_statistic": "sd"} if template_id == "bar" else {}),
         "condition_labels": grouped_condition_labels,
@@ -252,7 +258,7 @@ def _replicate_distribution_contract(
             "palette_policy": (
                 "sample_roots_with_condition_tones"
                 if grouped_bar
-                else "relaxed_multi_category"
+                else "light_sample_tones" if template_id == "bar" else "relaxed_multi_category"
             ),
             "palette_preset": str(
                 render_options.get("palette_preset") or DEFAULT_PALETTE_PRESET
@@ -261,10 +267,8 @@ def _replicate_distribution_contract(
             "box_fill_transparency": CATEGORICAL_BOX_FILL_TRANSPARENCY,
             "box_fill_fraction": box_fill_fraction,
             "box_native_fill_scale": box_native_fill_scale,
-            "box_width_policy": (
-                "min(categorical_bar_width_times_4_over_3,data_iqr_physical_aspect_cap)"
-            ),
-            "category_count": len({group["source_binding"]["category"] for group in groups}) if source_bindings else len(groups),
+            "box_width_policy": "fixed_fraction_of_category_slot",
+            "category_count": len(categories),
             "category_slot_width_mm": category_slot_width_mm,
             "box_width_mm": box_width_mm,
             "raw_marker_diameter_mm": marker_diameter_mm,
@@ -279,13 +283,9 @@ def _replicate_distribution_contract(
             "raw_point_color_mode": "series_color",
             "raw_point_alpha": float(render_options.get("marker_alpha", 0.80)),
             "box_line_width_pt": CATEGORICAL_BOX_LINE_WIDTH_PT,
-            "bar_width_fraction": (
-                group_width if group_width is not None else
-                CATEGORICAL_GROUPED_BAR_WIDTH_FRACTION
-                if grouped_bar
-                else CATEGORICAL_BAR_WIDTH_FRACTION
-            ),
-            "native_barfill": (1.0 if grouped_bar else group_width if group_width is not None else CATEGORICAL_BAR_WIDTH_FRACTION),
+            "bar_width_fraction": bar_width,
+            "bar_outline_visible": False,
+            "native_barfill": 1.0 if grouped_bar else bar_width,
             "bar_fill_transparency": CATEGORICAL_BAR_FILL_TRANSPARENCY,
             "bar_line_width_pt": CATEGORICAL_BAR_LINE_WIDTH_PT,
             "error_cap_to_bar_ratio": CATEGORICAL_ERROR_CAP_TO_BAR_RATIO,

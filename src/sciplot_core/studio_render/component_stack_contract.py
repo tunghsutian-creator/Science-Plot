@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import math
 from typing import Any
+
+from sciplot_core.policy.current_categorical_geometry import categorical_bar_slot_scale
 from sciplot_core.policy import (
     CATEGORICAL_BAR_FILL_TRANSPARENCY,
     CATEGORICAL_BAR_LINE_WIDTH_PT,
@@ -121,7 +123,8 @@ def _component_stack_contract(
                     render_options.get("palette_preset") or DEFAULT_PALETTE_PRESET
                 ),
                 "bar_fill_transparency": CATEGORICAL_BAR_FILL_TRANSPARENCY,
-                "bar_width_fraction": CATEGORICAL_BAR_WIDTH_FRACTION,
+                "bar_width_fraction": CATEGORICAL_BAR_WIDTH_FRACTION * categorical_bar_slot_scale(len(groups)),
+                "bar_outline_visible": False,
                 "bar_line_width_pt": CATEGORICAL_BAR_LINE_WIDTH_PT,
                 "component_tone_mode": "opaque_same_hue_lightness",
                 "component_lighten_fraction_max": (

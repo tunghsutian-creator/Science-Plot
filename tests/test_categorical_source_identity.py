@@ -96,9 +96,9 @@ def test_current_categorical_literal_factors_replay_without_label_parsing(tmp_pa
         labels = categorical_series_labels(spec, {g["y_name"]: g for g in spec["categorical"]["groups"]},
             {s["y_name"]: s for s in spec["series"]}, "grouped_bar_error")
         assert labels == spec["axes"]["x"]["category_labels"]
-        assert [g["position"] for g in spec["categorical"]["groups"]] == [.84, 1.16, 1.84, 2.16]
+        assert [g["position"] for g in spec["categorical"]["groups"]] == pytest.approx([.92, 1.08, 1.92, 2.08])
         assert [g["bar_mean"] for g in spec["categorical"]["groups"]] == [1.5, 3.5, 11.5, 13.5]
-        assert spec["categorical"]["visual_style"]["bar_width_fraction"] < .32
+        assert spec["categorical"]["visual_style"]["bar_width_fraction"] == pytest.approx(.13)
     assert _verify_prepared_data(spec, snapshots(spec))["status"] == "passed"
     assert written(json.loads(json.dumps(request)), tmp_path, monkeypatch, "reopened")["series"] == spec["series"]
     terminal = authoritative_terminal_render_request(request)

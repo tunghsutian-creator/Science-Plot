@@ -107,7 +107,7 @@ def test_sealed_v1_numeric_grammar_replays_without_downgrading_v2(tmp_path):
 @pytest.mark.parametrize("template", ["box", "box_strip"])
 def test_raw_only_is_bound_through_verified_plan_and_skips_summary_calculators(tmp_path, monkeypatch, template):
     from sciplot_core.plan_preview import build_plan_preview, verify_expected_plan
-    from sciplot_core.studio_render import categorical_layout, replicate_distribution_contract
+    from sciplot_core.studio_render import replicate_distribution_contract
     from sciplot_core.studio_render.models import StudioSeries
     from sciplot_core.materials_rules import analysis
     from sciplot_core.task_scientific_presentation import scientific_presentation, presentation_blocker
@@ -129,7 +129,6 @@ def test_raw_only_is_bound_through_verified_plan_and_skips_summary_calculators(t
 
     monkeypatch.setattr(replicate_distribution_contract, "_quantile", no_summary)
     monkeypatch.setattr(replicate_distribution_contract, "_mean_and_sample_sd", no_summary)
-    monkeypatch.setattr(categorical_layout, "_quantile", no_summary)
     monkeypatch.setattr(analysis, "_impact_metrics", no_summary)
     series = [StudioSeries(label="B", x_name="x", y_name="y", x_values=(1.,) * 5,
                            y_values=(8.,) * 5, color="#222222", presentation_kind="categorical_replicates")]
@@ -143,9 +142,6 @@ def test_raw_only_is_bound_through_verified_plan_and_skips_summary_calculators(t
     assert contract["groups"][0]["boxplot_eligible"] is False
     assert contract["groups"][0]["raw_points_visible"] is True
     assert "descriptive_statistics" not in contract["groups"][0]
-    # The raw-only guard precedes even axis/aspect accesses.
-    assert categorical_layout._apply_categorical_box_aspect_width(
-        {"summary_statistic": "raw_only"}, series, axis_contract=None, template_id=template) == {"summary_statistic": "raw_only"}
     assert analysis.compute_analysis_metrics(source_path=source, processed_source=source,
         semantic={"rule_id": "impact_metric"}, output_dir=tmp_path / "analysis", summary_statistic="raw_only") == []
     assert source.read_bytes() == original

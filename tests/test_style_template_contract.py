@@ -7,6 +7,7 @@ import pandas as pd
 import pytest
 import sciplot_core.workflow as workflow
 
+from sciplot_core.policy.current_categorical_geometry import CATEGORICAL_BOX_FILL_FRACTION, categorical_box_width_mm
 from sciplot_core.materials_rules.unit_data import (
     NORMALIZED_STRESS_RATIO_DISPLAY_LABEL,
 )
@@ -17,12 +18,9 @@ from sciplot_core.policy import (
     CATEGORICAL_BAR_MAX_ERROR_FRACTION,
     CATEGORICAL_BAR_TARGET_MEAN_FRACTION,
     CATEGORICAL_BAR_WIDTH_FRACTION,
-    CATEGORICAL_BOX_FILL_FRACTION,
+    CATEGORICAL_GROUPED_BAR_WIDTH_FRACTION,
     CATEGORICAL_BOX_FILL_TRANSPARENCY,
     CATEGORICAL_BOX_LINE_WIDTH_PT,
-    CATEGORICAL_BOX_MIN_MARKER_DIAMETERS,
-    CATEGORICAL_BOX_MIN_PHYSICAL_ASPECT_RATIO,
-    CATEGORICAL_BOX_TO_BAR_WIDTH_RATIO,
     CATEGORICAL_ERROR_CAP_TO_BAR_RATIO,
     CONTROL_FIRST_BRIGHT_COLORS,
     CONTROL_FIRST_BRIGHT_PALETTE_ID,
@@ -39,9 +37,7 @@ from sciplot_core.policy import (
     UNIFIED_MARKER_SIZE_PT,
     UNIFIED_RIGHT_MARGIN_MM,
     categorical_box_native_fill_scale,
-    categorical_box_width_mm,
     categorical_component_fill_color,
-    categorical_fill_color,
     categorical_keyline_color,
     categorical_raw_point_half_spread,
     categorical_slot_width_mm,
@@ -55,7 +51,6 @@ from sciplot_core.studio import (
     StudioSeries,
     _VeuszAxisContract,
     _VeuszStyleContract,
-    _apply_categorical_box_aspect_width,
     _apply_domain_render_defaults,
     _apply_readability_render_defaults,
     _categorical_axis_label_contracts,
@@ -207,6 +202,41 @@ def test_curve_template_materializes_independent_condition_and_formula_legends(
     assert text.count("Add('label', name='curve_factor_legend_") == 7
     assert text.count("Add('line', name='curve_factor_legend_") == 4
     assert text.count("Add('rect', name='curve_factor_legend_condition_segment_") == 8
+
+
+
+@pytest.mark.comprehensive
+@pytest.mark.parametrize("upward", [True, False])
+def test_factor_curve_key_uses_the_measured_corner_and_original_stress_scale(tmp_path: Path, upward: bool) -> None:
+    from sciplot_core.studio_render.factor_legend import factor_legend_bounds
+
+    source = tmp_path / "curves.csv"
+    labels = [f"{name} || {fraction}% weight reduction"
+              for name in ("A", "m-A") for fraction in (33, 50)]
+    rows: list[list[object]] = [
+        ["Strain", "Stress"] * 4, ["%", "MPa"] * 4,
+        [item for label in labels for item in (label, label)],
+    ]
+    for x in range(21):
+        row: list[object] = []
+        for i in range(4):
+            stress = min(9. * x, 40. + 2 * i)
+            row.extend((x, stress if upward else 48. - stress))
+        rows.append(row)
+    pd.DataFrame(rows).to_csv(source, header=False, index=False)
+    result = render_to_dir(source, template="curve", output_dir=tmp_path / "figure",
+                           options={"size": "60x55"}, export_formats=("pdf",))
+    spec = json.loads(Path(result["veusz_specs"][0]).read_text())
+    legend = spec["legend"]
+    placement = legend["placement_diagnostics"]
+    assert placement["method"] == "factorized_curve_physical_clearance_v1"
+    assert "axis_reserve" not in placement
+    assert placement["clearance_status"] == "safe"
+    assert placement["position"] == ("lower_right" if upward else "upper_right")
+    assert factor_legend_bounds(legend, placement["footprint"]) == pytest.approx(
+        placement["candidates"][placement["position"]]["rectangle_fraction"], abs=1e-5)
+    assert spec["axes"]["y"]["max"] <= 55
+    assert result["qa_reports"][0]["issues"] == []
 
 
 def test_frequency_axis_detection_ignores_runtime_path_substrings() -> None:
@@ -421,8 +451,8 @@ def test_categorical_geometry_balances_categories_replicates_and_box_width() -> 
 
     assert two_category_slot == pytest.approx(20.75)
     assert four_category_slot == pytest.approx(10.375)
-    assert two_category_box == pytest.approx(8.853333333)
-    assert four_category_box == pytest.approx(4.426666667)
+    assert two_category_box == pytest.approx(6.64)
+    assert four_category_box == pytest.approx(3.32)
     assert two_category_box / two_category_slot == pytest.approx(
         CATEGORICAL_BOX_FILL_FRACTION
     )
@@ -430,7 +460,7 @@ def test_categorical_geometry_balances_categories_replicates_and_box_width() -> 
         CATEGORICAL_BOX_FILL_FRACTION
     )
     assert CATEGORICAL_BOX_FILL_FRACTION == pytest.approx(
-        CATEGORICAL_BAR_WIDTH_FRACTION * CATEGORICAL_BOX_TO_BAR_WIDTH_RATIO
+        CATEGORICAL_BAR_WIDTH_FRACTION
     )
     assert categorical_box_native_fill_scale(category_count=2) == 1.0
     assert categorical_box_native_fill_scale(category_count=4) == 0.5
@@ -452,8 +482,8 @@ def test_categorical_geometry_balances_categories_replicates_and_box_width() -> 
         )
         * four_category_slot
     )
-    assert two_category_ten_replicate_band == pytest.approx(7.442222222)
-    assert four_category_five_replicate_band == pytest.approx(3.015555556)
+    assert two_category_ten_replicate_band == pytest.approx(5.228888889)
+    assert four_category_five_replicate_band == pytest.approx(1.908888889)
     assert two_category_ten_replicate_band < two_category_box
     assert four_category_five_replicate_band < four_category_box
     assert (
@@ -501,67 +531,20 @@ def test_categorical_positions_are_symmetric_and_not_row_ordered_linear() -> Non
     )
 
 
-def test_categorical_box_aspect_constraint_narrows_width_not_y_axis() -> None:
-    series = [
-        StudioSeries(
-            label="A",
-            x_name="sample",
-            y_name="impact_strength",
-            x_values=tuple(1.0 for _ in range(10)),
-            y_values=(38.2, 39.0, 39.5, 40.0, 40.5, 40.9, 41.3, 41.8, 42.4, 43.1),
-            color="#222222",
-            marker="circle",
-            presentation_kind="categorical_replicates",
-            category_position=1.0,
-        ),
-        StudioSeries(
-            label="B",
-            x_name="sample",
-            y_name="impact_strength",
-            x_values=tuple(2.0 for _ in range(10)),
-            y_values=(45.3, 46.0, 46.4, 47.0, 47.6, 48.0, 48.5, 49.2, 49.8, 50.4),
-            color="#3568C0",
-            marker="circle",
-            presentation_kind="categorical_replicates",
-            category_position=2.0,
-        ),
-    ]
-    options = _apply_categorical_box_aspect_width(
-        {
-            "size": "60x55",
-            "_categorical_box_fill_fraction": CATEGORICAL_BOX_FILL_FRACTION,
-            "_categorical_box_width_mm": categorical_box_width_mm(
-                category_count=2,
-                figure_width_mm=60.0,
-            ),
-        },
-        series,
-        axis_contract=_VeuszAxisContract(
-            x_min=0.5,
-            x_max=2.5,
-            y_min=34.0,
-            y_max=56.0,
-            x_ticks=(1.0, 2.0),
-            y_ticks=(35.0, 40.0, 45.0, 50.0, 55.0),
-        ),
-        template_id="box_strip",
-    )
-
-    constraint = options["_categorical_box_aspect_constraint"]
-    marker_diameter_mm = 2.0 * UNIFIED_MARKER_SIZE_PT * 25.4 / 72.0
-    assert "y_min" not in options
-    assert "y_max" not in options
-    assert constraint["y_axis_modified"] is False
-    assert constraint["statistics_modified"] is False
-    assert constraint["box_width_narrowed"] is True
-    assert options["_categorical_box_fill_fraction"] < CATEGORICAL_BOX_FILL_FRACTION
-    assert constraint["resolved_height_to_width_ratio"] == pytest.approx(
-        CATEGORICAL_BOX_MIN_PHYSICAL_ASPECT_RATIO
-    )
-    assert constraint["marker_capacity_floor_mm"] == pytest.approx(
-        CATEGORICAL_BOX_MIN_MARKER_DIAMETERS * marker_diameter_mm
-    )
-    assert constraint["resolved_box_width_mm"] >= constraint["marker_capacity_floor_mm"]
+@pytest.mark.comprehensive
+def test_categorical_box_width_is_independent_of_iqr(tmp_path: Path) -> None:
+    for name, values in (("narrow", (1., 4.99, 5., 5.01, 9.)), ("wide", (1., 2., 5., 8., 9.))):
+        source = tmp_path / f"{name}.csv"
+        rows = [["Strength", "Strength"], ["MPa", "MPa"], ["A", "B"]]
+        rows.extend([[str(value), str(value + 1.)] for value in values])
+        pd.DataFrame(rows).to_csv(source, header=False, index=False)
+        result = render_to_dir(source, template="box_strip", output_dir=tmp_path / name,
+                               options={"size": "60x55", "y_min": 0., "y_max": 11.},
+                               export_formats=("pdf",))
+        spec = json.loads(Path(result["veusz_specs"][0]).read_text())
+        group = spec["categorical"]["groups"][0]
+        assert (group["descriptive_statistics"]["q1"], group["descriptive_statistics"]["q3"]) == values[1::2]
+        assert spec["categorical"]["visual_style"]["box_width_mm"] == pytest.approx(6.64)
 
 
 def test_categorical_bar_headroom_targets_mean_and_error_extent() -> None:
@@ -1308,14 +1291,16 @@ def test_each_production_template_materializes_its_declared_veusz_semantics(
         text = document.read_text(encoding="utf-8")
         assert text.count("Add('bar', name='categorical_bar'") == 1
         assert "Set('mode', 'stacked')" in text
-        assert f"Set('barfill', {CATEGORICAL_BAR_WIDTH_FRACTION})" in text
+        expected_bar_width = CATEGORICAL_GROUPED_BAR_WIDTH_FRACTION * min(len(spec["axes"]["x"]["category_labels"]), 4) / 4
+        assert spec["categorical"]["visual_style"]["bar_width_fraction"] == expected_bar_width
+        assert f"Set('barfill', {expected_bar_width})" in text
         assert (
-            f"('solid', '{categorical_fill_color('#222222')}', False, "
+            "('solid', '#6F6F6F', False, "
             f"{CATEGORICAL_BAR_FILL_TRANSPARENCY}, '0.5pt', 'solid', "
             "'5pt', 'white', 0, True)"
         ) in text
         cap_half_width = (
-            CATEGORICAL_BAR_WIDTH_FRACTION * CATEGORICAL_ERROR_CAP_TO_BAR_RATIO / 2.0
+            expected_bar_width * CATEGORICAL_ERROR_CAP_TO_BAR_RATIO / 2.0
         )
         assert f"Set('xPos', [{1.0 - cap_half_width}])" in text
         assert f"Set('xPos2', [{1.0 + cap_half_width}])" in text
@@ -1339,6 +1324,7 @@ def test_each_production_template_materializes_its_declared_veusz_semantics(
             assert len(chunks) == 3
             for chunk in chunks:
                 outline_chunk = chunk.split("To('..')", 1)[0]
+                assert "Set('Line/hide', True)" in outline_chunk
                 assert f"Set('Line/color', '{group['keyline_color']}')" in outline_chunk
                 assert (
                     f"Set('Line/width', '{CATEGORICAL_BAR_LINE_WIDTH_PT}pt')"
@@ -1381,19 +1367,14 @@ def test_each_production_template_materializes_its_declared_veusz_semantics(
         assert spec["categorical"]["visual_style"]["raw_point_layout"] == "adaptive"
         assert (
             spec["categorical"]["visual_style"]["box_width_policy"]
-            == "min(categorical_bar_width_times_4_over_3,"
-            "data_iqr_physical_aspect_cap)"
+            == "fixed_fraction_of_category_slot"
         )
         assert (
             spec["categorical"]["visual_style"]["raw_point_position_policy"]
             == "stable_hash_shuffled_even_slots"
         )
         assert spec["categorical"]["visual_style"]["box_width_mm"] == pytest.approx(
-            spec["categorical"]["box_aspect_constraint"]["resolved_box_width_mm"]
-        )
-        assert spec["categorical"]["box_aspect_constraint"]["y_axis_modified"] is False
-        assert (
-            spec["categorical"]["box_aspect_constraint"]["statistics_modified"] is False
+            spec["categorical"]["visual_style"]["category_slot_width_mm"] * CATEGORICAL_BAR_WIDTH_FRACTION
         )
         assert all(
             group["raw_points_within_box_width"]

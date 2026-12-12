@@ -96,6 +96,8 @@ def compile_plot_ir(ir_path: Path, document: Path, preview: Path | None) -> dict
         with _audited_candidate(ir, candidate) as (loaded, result, audited_hash):
             image = _preview(loaded, candidate_preview) if preview is not None else None
         if file_sha256(candidate) != audited_hash:
+            if image is not None:
+                raise ValueError("Managed native document changed between its compilation audit and preview.")
             raise ValueError("Managed native document changed after its compilation audit.")
         with candidate.open("rb") as saved:
             os.fsync(saved.fileno())
@@ -113,7 +115,6 @@ def compile_plot_ir(ir_path: Path, document: Path, preview: Path | None) -> dict
             image = {**image, "path": str(preview)}
     return {"kind": "sciplot_managed_compile", "document": str(document),
             "document_sha256": audited_hash, "ir_path": str(ir_path), "ir_sha256": ir_sha256,
-            **({"document_sha256": audited_hash} if document is not None else {}),
             "ir_hash": ir["ir_hash"], "scientific_hash": ir["scientific_hash"],
             "native_state_hash": result["expected_native_state_hash"], "scientific_audit": result["scientific_audit"],
             **({"preview": image} if image is not None else {}),

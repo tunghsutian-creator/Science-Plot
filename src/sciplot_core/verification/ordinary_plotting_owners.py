@@ -190,6 +190,7 @@ CATEGORICAL_SOURCE_OWNER = ChangedOwner(
     owner_id="ordinary_categorical_sources",
     exact_paths=frozenset(
         {
+            "src/sciplot_core/policy/current_categorical_geometry.py",
             "src/sciplot_core/mapping_contract/categorical_identity.py",
             "src/sciplot_core/studio_render/categorical_source_identity.py",
             "src/sciplot_core/veusz_worker/spec_audit/categorical_identity.py",
@@ -211,6 +212,7 @@ CATEGORICAL_SOURCE_OWNER = ChangedOwner(
             "src/sciplot_core/veusz_audit/document.py",
             "src/sciplot_core/studio_core/current_layout_review.py",
             "src/sciplot_core/studio_core/legend_specs.py",
+            "src/sciplot_core/studio_render/factor_legend.py",
             "src/sciplot_core/studio_core/legend_contracts.py",
             "src/sciplot_core/studio_core/veusz_bar_error.py",
             "src/sciplot_core/studio_core/review_artifacts.py",

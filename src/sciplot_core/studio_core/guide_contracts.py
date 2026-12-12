@@ -179,7 +179,8 @@ def _categorical_line_contracts(spec: dict[str, Any]) -> list[dict[str, Any]]:
                 "line_width_pt": width_pt,
                 "line_style": "solid",
                 "line_transparency": 0,
-                "line_hide": False,
+                "line_hide": not style.get("bar_outline_visible", True)
+                and name.startswith(("categorical_bar_outline_", "categorical_stack_outline_")),
                 "arrow_left": "none",
                 "arrow_right": "none",
                 "fill_hide": True,

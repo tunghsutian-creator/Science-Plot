@@ -13,7 +13,6 @@ from sciplot_core.policy import (
     DEFAULT_PALETTE_COLORS,
     UNIFIED_FOREGROUND_COLOR,
     UNIFIED_LINE_WIDTH_PT,
-    categorical_fill_color,
     categorical_keyline_color,
 )
 
@@ -63,6 +62,7 @@ def add_veusz_error_bars(
             bar_style.get("bar_line_width_pt", CATEGORICAL_BAR_LINE_WIDTH_PT)
         ),
         line_colors=line_colors,
+        line_hide=not bar_style.get("bar_outline_visible", True),
     )
     grouped_bar = categorical.get("presentation_kind") == "grouped_bar_error"
     _add_native_bars(
@@ -163,7 +163,8 @@ def _bar_colors(
         for index, group in enumerate(bar_groups)
     ]
     fill_colors = [
-        str(group.get("fill_color") or categorical_fill_color(line_colors[index]))
+        str(group.get("fill_color") or group.get("color")
+            or DEFAULT_PALETTE_COLORS[index % len(DEFAULT_PALETTE_COLORS)])
         for index, group in enumerate(bar_groups)
     ]
     return line_colors, fill_colors
@@ -176,6 +177,7 @@ def _add_bar_outlines(
     bar_width: float,
     bar_line_width: float,
     line_colors: list[str],
+    line_hide: bool,
 ) -> None:
     for bar_index, group in enumerate(bar_groups, start=1):
         position = float(group["position"])
@@ -199,6 +201,7 @@ def _add_bar_outlines(
                 y_pos_2=segment[3],
                 color=line_colors[bar_index - 1],
                 width_pt=bar_line_width,
+                line_hide=line_hide,
             )
 
 

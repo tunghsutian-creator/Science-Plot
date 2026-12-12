@@ -28,6 +28,7 @@ from sciplot_core.studio_render.label_density import (
     _wide_size_for_dense_legend,
 )
 
+from sciplot_core.studio_render.factor_legend import curve_legend_placement
 from sciplot_core.studio_render.legend_placement import (
     _auto_inside_legend_placement, manual_anchor_fraction,
 )
@@ -304,7 +305,8 @@ def _apply_readability_render_defaults(
 
             placement = categorical_legend_placement(series, updated, request=request, template_id=template_id)
         else:
-            placement = _auto_inside_legend_placement(series, updated, template_id=template_id)
+            placement = curve_legend_placement(series, updated, template_id=template_id,
+                factor_labels=not axis_info.get("source_bindings"))
         updated, placement = _reserve_vertical_legend_clearance(
             updated,
             request=request,

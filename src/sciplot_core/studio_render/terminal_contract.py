@@ -52,9 +52,6 @@ from sciplot_core.studio_render.label_density import (
     _compact_replicate_series_labels,
 )
 
-from sciplot_core.studio_render.categorical_layout import (
-    _apply_categorical_box_aspect_width,
-)
 
 from sciplot_core.studio_render.readability_defaults import (
     _apply_readability_render_defaults,
@@ -178,6 +175,12 @@ def derive_terminal_render_data_contract(
         series=series,
         template_id=template_id,
     )
+    if template_id in {"box", "box_strip"}:
+        series = _reindex_categorical_series(
+            series,
+            render_options=render_options,
+            source_bindings=axis_info.get("source_bindings"),
+        )
     categorical = _categorical_plot_contract(
         series,
         template_id=template_id,
@@ -205,35 +208,6 @@ def derive_terminal_render_data_contract(
         explicit_render_options=_explicit_render_options(request),
     )
     width, height = _size_mm(str(render_options.get("size") or "60x55"))
-    axis_contract, _visual_extent_diagnostics = _expand_axis_for_visual_extents(
-        base_axis_contract,
-        request=request,
-        render_options=render_options,
-        template_id=template_id,
-        series=series,
-        categorical_contract=categorical,
-        style=style,
-        width_mm=width,
-        height_mm=height,
-    )
-    render_options = _apply_categorical_box_aspect_width(
-        render_options,
-        series,
-        axis_contract=axis_contract,
-        template_id=template_id,
-    )
-    if template_id in {"box", "box_strip"}:
-        series = _reindex_categorical_series(
-            series,
-            render_options=render_options,
-            source_bindings=axis_info.get("source_bindings"),
-        )
-    categorical = _categorical_plot_contract(
-        series,
-        template_id=template_id,
-        render_options=render_options,
-        source_bindings=axis_info.get("source_bindings"),
-    )
     axis_contract, _visual_extent_diagnostics = _expand_axis_for_visual_extents(
         base_axis_contract,
         request=request,

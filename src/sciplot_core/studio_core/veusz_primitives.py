@@ -98,6 +98,7 @@ def _add_veusz_axis_line(
     y_pos_2: float,
     color: str,
     width_pt: float,
+    line_hide: bool = False,
 ) -> None:
     interface.Add("line", name=name, autoadd=False)
     interface.To(name)
@@ -115,7 +116,7 @@ def _add_veusz_axis_line(
     interface.Set("Line/width", _pt(width_pt))
     interface.Set("Line/style", "solid")
     interface.Set("Line/transparency", 0)
-    interface.Set("Line/hide", False)
+    interface.Set("Line/hide", line_hide)
     interface.Set("arrowleft", "none")
     interface.Set("arrowright", "none")
     interface.Set("Fill/hide", True)

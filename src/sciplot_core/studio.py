@@ -15,9 +15,6 @@ from sciplot_core.studio_render.models import (
     _VeuszAxisContract as _VeuszAxisContract,
     _VeuszStyleContract as _VeuszStyleContract,
 )
-from sciplot_core.studio_render.categorical_layout import (
-    _apply_categorical_box_aspect_width as _apply_categorical_box_aspect_width,
-)
 from sciplot_core.studio_render.domain_defaults import (
     _apply_domain_render_defaults as _apply_domain_render_defaults,
 )

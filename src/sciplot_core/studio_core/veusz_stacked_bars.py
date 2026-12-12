@@ -44,6 +44,7 @@ def add_veusz_stacked_bars(
         bar_groups=bar_groups,
         bar_width=bar_width,
         bar_line_width=bar_line_width,
+        line_hide=not bar_style.get("bar_outline_visible", True),
     )
     interface.Add("bar", name="categorical_bar", autoadd=False)
     interface.To("categorical_bar")
@@ -105,6 +106,7 @@ def _add_component_outlines(
     bar_groups: list[dict[str, Any]],
     bar_width: float,
     bar_line_width: float,
+    line_hide: bool,
 ) -> list[tuple[int, int, dict[str, Any]]]:
     flattened: list[tuple[int, int, dict[str, Any]]] = []
     for group_index, group in enumerate(bar_groups, start=1):
@@ -140,5 +142,6 @@ def _add_component_outlines(
                     y_pos_2=segment[3],
                     color=str(component["keyline_color"]),
                     width_pt=bar_line_width,
+                    line_hide=line_hide,
                 )
     return flattened

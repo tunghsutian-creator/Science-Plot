@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import re
 from typing import Any
+from sciplot_core.policy.current_categorical_geometry import CATEGORICAL_BOX_FILL_FRACTION, categorical_box_width_mm
 from sciplot_core.materials_rules.unit_data import (
     NORMALIZED_STRESS_RATIO_DISPLAY_LABEL,
 )
 from sciplot_core.policy import (
-    CATEGORICAL_BOX_FILL_FRACTION,
     CATEGORICAL_DISTRIBUTION_RENDER_OPTIONS,
     DEFAULT_CATEGORICAL_SUMMARY,
     DEFAULT_FIGURE_SIZE,
@@ -19,7 +19,6 @@ from sciplot_core.policy import (
     TENSILE_X_AXIS_LABEL,
     TENSILE_Y_AXIS_LABEL,
     categorical_box_native_fill_scale,
-    categorical_box_width_mm,
     categorical_slot_width_mm,
     mechanical_axis_labels,
     normalize_categorical_summary,

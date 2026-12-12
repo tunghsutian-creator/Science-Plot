@@ -86,6 +86,7 @@ Managed Template/Binding/Theme creation uses document authority. FigureTemplate 
 Saving a .sciplot project does not create a directory handoff. In Daily MCP, retain the authorized `project_file` or `append_to` on every create retry. Supply `out` only for an authorized directory delivery; a source-only create will not deliver. Historical source-only CLI/Expert workflows retain their prior behavior.
 Do not put user plotting deliveries inside the SciPlot repository or its `outputs/`.
 Development evidence belongs under ignored `.tmp_verify/`; its name never authorizes deletion (see Development).
+For CLI directory deliveries, omit `--out` by default to save beside the source.
 For directory packages, reuse Doctor `status=ready` before handing off plotting CSVs, PDF/TIFF and editable VSZ. Portable archive export uses its own native checks; do not add a separate Doctor call. Continue changes through the current AI task/document commands; do not launch the retired browser editor. Keep PDF review marks on a separate copy. Use the registered-project PDF reference route for a trusted current binding; a standalone parser result or an unknown PDF is not such a binding.
 
 ## Authority

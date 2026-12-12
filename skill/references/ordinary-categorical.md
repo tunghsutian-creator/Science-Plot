@@ -56,6 +56,8 @@ display tick labels while keeping original IDs in source and statistical
 evidence; aliases must remain unique. Long-form summaries currently reuse the
 existing layout for one to three conditions.
 
+New single-condition bars use the lighter tone of each sample color. Bar bodies have no visible stroke; sample SD error bars and caps retain their own stroke.
+
 `series_styles` accepts an existing series label, or a long-form summary's
 condition label. Given-value point-lines support hex `color`, `marker` and
 `marker_fill_mode` (`filled` or `open`). Repeated-measurement bars support

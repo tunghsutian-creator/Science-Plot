@@ -7,12 +7,13 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any, TYPE_CHECKING
 
+from sciplot_core.policy.current_categorical_geometry import CATEGORICAL_BOX_FILL_FRACTION
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.mechanical_figure_contract import mechanical_figure_contract, mechanical_statistics_method
 from sciplot_core.plot_document.flexural import FIGURE_IDS, RULE, layer_id, source_id
 from sciplot_core.plot_grammar.boxplots import box_summary
 from sciplot_core.policy import (
-    CATEGORICAL_BOX_FILL_FRACTION, CATEGORICAL_BOX_LINE_WIDTH_PT, UNIFIED_FOREGROUND_COLOR,
+    CATEGORICAL_BOX_LINE_WIDTH_PT, UNIFIED_FOREGROUND_COLOR,
     TENSILE_AXIS_PADDING_FRACTION, UNIFIED_MARKER_SIZE_PT, categorical_fill_color, categorical_keyline_color,
     categorical_raw_point_half_spread, categorical_slot_width_mm,
 )

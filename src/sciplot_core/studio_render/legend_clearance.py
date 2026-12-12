@@ -18,9 +18,7 @@ from sciplot_core.studio_render.domain_defaults import (
     _explicit_render_options,
 )
 
-from sciplot_core.studio_render.legend_placement import (
-    _auto_inside_legend_placement,
-)
+from sciplot_core.studio_render.factor_legend import curve_legend_placement
 
 from sciplot_core.studio_render.axis_scale import (
     _axis_scale,
@@ -178,7 +176,8 @@ def _reserve_vertical_legend_clearance(
                 measured = categorical_legend_placement(series, updated, request=request,
                     template_id=template_id, position=fixed_position)
         else:
-            measured = _auto_inside_legend_placement(series, updated, template_id=template_id)
+            measured = curve_legend_placement(series, updated, template_id=template_id,
+                factor_labels="factor_legend_origin" in placement)
         candidate = measured if fixed_position else _legend_placement_on_vertical_side(measured, lower=lower)
         actual_total = None
         if isinstance(categorical, dict):

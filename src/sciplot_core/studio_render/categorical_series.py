@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
+from sciplot_core.policy.current_categorical_geometry import CATEGORICAL_BOX_FILL_FRACTION
 from sciplot_core.studio_render.source_artifacts import literal_source_artifact
 
 import re
 from dataclasses import replace
 from typing import Any
 from sciplot_core.policy.categorical import (
-    CATEGORICAL_BOX_FILL_FRACTION,
     DEFAULT_RAW_POINT_JITTER_FRACTION,
     categorical_raw_point_half_spread,
 )
