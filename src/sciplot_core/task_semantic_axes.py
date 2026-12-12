@@ -54,7 +54,7 @@ def resolve_coordinate(rule_id: str, role: str, coordinate: dict[str, Any], unit
             elif unit == axis.canonical_unit or (
                 role == "y" and (rule_id.startswith("dma_") or rule_id.startswith("rheology_"))
             ):
-                resolved["label"] = plain_axis_title(rule_id, role, axis, unit)
+                resolved["label"] = plain_axis_title(rule_id, role, axis.canonical_label, axis.display_label, unit)
     resolved.setdefault("scale", scale)
     resolved.setdefault("direction", direction)
     return resolved

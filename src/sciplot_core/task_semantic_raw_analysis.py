@@ -245,7 +245,10 @@ def _admit_verified_curve(state: dict[str, Any], plan: dict[str, Any], source: P
         presentation["show_y_ticks"] = display["render_options"]["show_y_ticks"]
     from sciplot_core.policy.curve_titles import plain_axis_title
 
-    axis_labels = {role: plain_axis_title(rule_id, role, axis, axis.canonical_unit) for role, _, axis in coordinates}
+    axis_labels = {
+        role: plain_axis_title(rule_id, role, axis.canonical_label, axis.display_label, axis.canonical_unit)
+        for role, _, axis in coordinates
+    }
     if ftir:
         axis_labels["y"] = "Transmittance (%)" if ftir_mode == "transmittance" else "Absorbance (a.u.)"
     return _freeze_raw(state, plan, source, observed, intent, semantic, (size.width_mm, size.height_mm), axis_labels, presentation,
