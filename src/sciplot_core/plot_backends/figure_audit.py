@@ -21,7 +21,6 @@ def _same(actual: Any, expected: Any) -> bool:
 def scientific_audit(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
     from sciplot_core.foundation.json_hashing import canonical_json_sha256 as content_hash
 
-    loaded._sciplot_exact_1d = True
     arrays = native_datasets(ir)
     grids = ir.get("scalar_grids", {})
     if grids:

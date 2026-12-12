@@ -1,0 +1,81 @@
+"""Produce the portable core only. No checkout tests, launcher probes or runtime are bundled."""
+
+from __future__ import annotations
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from zipfile import ZipFile
+import shutil
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def build():
+    output = ROOT / "dist"
+    output.mkdir(exist_ok=True)
+    with TemporaryDirectory(dir=output) as tmp:
+        scratch = Path(tmp)
+        shutil.copytree(
+            ROOT / "src",
+            scratch / "src",
+            ignore=shutil.ignore_patterns("__pycache__", "*.egg-info", "*.pyc"),
+        )
+        for filename in ("pyproject.toml", "LICENSE", "README.md"):
+            shutil.copyfile(ROOT / filename, scratch / filename)
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                "-c",
+                "from setuptools.build_meta import build_wheel; print(build_wheel('wheel'))",
+            ],
+            cwd=scratch,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=25,
+        )
+        if result.returncode:
+            raise RuntimeError(result.stderr[-2000:])
+        (wheel,) = (scratch / "wheel").glob("*.whl")
+        with ZipFile(wheel) as bundle:
+            members = set(bundle.namelist())
+            required = {
+                "sciplot_core/rendering_contract/rules.json",
+                "sciplot_core/rendering_contract/styles/sciplot-house-style-v2.json",
+                "sciplot_core/cli/__main__.py",
+            }
+            if not required <= members or any(
+                set(name.split("/"))
+                & {
+                    "tests",
+                    "mcp_server",
+                    "visual_review",
+                    "task_review_assets",
+                    "plot_editor.py",
+                    "review.py",
+                    "verification",
+                    "smoke",
+                    "acceptance",
+                    "checks",
+                    "development",
+                    "project_store",
+                    "project_lifecycle",
+                    "workflow",
+                    "semantic_sources",
+                    "materials_rules",
+                }
+                or name.endswith("_probe.py")
+                for name in members
+            ):
+                raise RuntimeError("Incorrect daily package boundary.")
+            assert bundle.testzip() is None
+        dest = output / wheel.name
+        wheel.replace(dest)
+    print(dest, len(members), "files", dest.stat().st_size, "bytes")
+    return dest
+
+
+if __name__ == "__main__":
+    build()

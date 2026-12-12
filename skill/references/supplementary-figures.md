@@ -1,9 +1,0 @@
-# Supplementary figures for manuscripts
-
-Render plot panels with SciPlot; use their editable projects and vector PDFs as assembly inputs. Use 60 × 55 mm for ordinary small panels, consistent font and stroke settings, and the paper's sample-to-colour and marker mapping. Leave panel labels out of individual plot files. Apply bold lowercase letters in reading order in the assembled Illustrator file, and use Adobe Illustrator to embed the panel vectors and actual photo files. Deliver both the editable assembly and its PDF. Check the assembly, not only the standalone panels, for raster box clipping, dense vector-path failures, legibility and label collisions.
-
-Preserve the reported sample identities, units, test conditions and instrument-exported mechanical values. Do not silently correct a fixture span or recompute reported stresses or moduli. If a renderer or vector importer needs a shorter display path, take a documented subset of measured coordinates, retaining extrema and ends, and preserve the full data separately. Missing tests stay blank with a note; a reference density is not a measured replicate. Use thin, subdued same-shape unconnected markers for explicitly instrument-flagged points when appropriate; do not invent a cause from the flag alone.
-
-Use original micrographs and macrographs, without removing or adjusting features or shading. Panel annotations are separate editable artwork. Add a scale bar only with documented specimen-specific calibration; preserve existing SEM bars. Distinguish matched records from a tentative visual assignment, and distinguish a molded-specimen view from a confirmed post-fracture view.
-
-For DSC, follow the ordinary-create polarity contract: label the heat-flow axis with `Exo down` and no direction arrow. Give residuals their own units and identify model-sensitivity ranges as such, not as measurement uncertainty.

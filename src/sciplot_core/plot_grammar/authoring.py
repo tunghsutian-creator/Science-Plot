@@ -5,10 +5,10 @@ binding and fully materialized geometry stored on their input documents.
 """
 
 from collections.abc import Iterable
-from copy import deepcopy
 from typing import Any
 
 from sciplot_core.rendering_contract.registry import writer_binding
+from .domain_values import CURRENT_VIEW_V3
 
 _MAIN_VIEW = "view:main"
 
@@ -22,7 +22,7 @@ def view_legend(*, view_id: str = _MAIN_VIEW, visible: bool = True,
 
 def single_view_figure(*, scales: Iterable[dict[str, Any]], axes: Iterable[dict[str, Any]],
                        layers: list[dict[str, Any]], guides: list[dict[str, Any]],
-                       layout: dict[str, Any] | None = None, domain_semantics: str | None = None,
+                       layout: dict[str, Any] | None = None, domain_semantics: str = CURRENT_VIEW_V3,
                        view_id: str = _MAIN_VIEW, figure_id: str = "figure:main",
                        binding: dict[str, str] | None = None) -> dict[str, Any]:
     """Take ownership of the authored layers. Omitted domain semantics stay absent."""
@@ -31,7 +31,7 @@ def single_view_figure(*, scales: Iterable[dict[str, Any]], axes: Iterable[dict[
     return {
         "kind": "sciplot_figure_spec", "schema_version": 2, "id": figure_id,
         "rendering_contract": writer_binding() if binding is None else binding,
-        **({"domain_semantics": domain_semantics} if domain_semantics is not None else {}),
+        "domain_semantics":domain_semantics,
         "scales": list(scales), "views": [view],
         "composition": {"kind": "single", "rows": 1, "columns": 1, "cells": [cell],
                         "column_weights": [1], "row_weights": [1], "resolve": []},
@@ -40,26 +40,15 @@ def single_view_figure(*, scales: Iterable[dict[str, Any]], axes: Iterable[dict[
     }
 
 
-def curve_marks(identifier: str, display: dict[str, Any], *, temperature: bool, raw: bool) -> list[dict[str, Any]]:
+def curve_marks(identifier: str, display: dict[str, Any], *, raw: bool) -> list[dict[str, Any]]:
     """Project an already admitted curve display onto its native line and point marks."""
-    secondary_color = "#888888"
-    style = {"line_color": secondary_color, "line_style": "dash"} if temperature else {}
+    style: dict[str,Any] = {}
     line: dict[str, Any] = {"id": identifier + ":line", "type": "line", "style": style}
     if "line_width_pt" in display:
         style["line_width_pt"] = display["line_width_pt"]
-    if not temperature and display.get("interpolation"):
-        line["interpolation"] = deepcopy(display["interpolation"])
     if raw or display.get("line_only"):
         return [line]
     marker = {"marker_thin_factor": display.get("marker_every", 1)}
-    if temperature:
-        marker["marker_color"] = secondary_color
     if display.get("marker_density") == "physical":
         marker["marker_density"] = "physical"
     return [line, {"id": identifier + ":points", "type": "point", "style": marker}]
-
-
-def summary_marks(index: int, *, width: float, color: str) -> list[dict[str, Any]]:
-    return [{"id": f"bar:{index}", "type": "bar", "width_data": width, "baseline": 0.,
-             "style": {"fill_color": color, "border_width_pt": 0.0}},
-            {"id": f"error:{index}", "type": "errorbar", "style": {}}]

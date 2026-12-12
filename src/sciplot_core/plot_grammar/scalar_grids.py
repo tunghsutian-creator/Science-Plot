@@ -5,10 +5,11 @@ from math import isfinite
 from typing import Any
 
 from sciplot_core.plot_document.errors import fail
+from sciplot_core.rendering_contract.quantities import normalize_label
 from sciplot_core.policy import DEFAULT_SCALAR_FIELD_COLORMAP_ID, DEFAULT_SCALAR_FIELD_COLORS
 
 
-COLORBAR_RIGHT_MARGIN_MM = 16.0
+COLORBAR_RIGHT_MARGIN_MM = 15.0
 
 
 def scalar_grid_edges(centres: list[float]) -> tuple[float, float]:
@@ -62,7 +63,7 @@ def resolve_scalar_grids(views: list[dict[str, Any]], datasets: dict[str, dict[s
                     fail("figure_scalar_grid_data", str(exc), "/views/layers/marks/grid", "bound_scalar_grid")
                 z = columns[layer["mappings"]["z"]]
                 result[mark["id"]] = {key: grid[key] for key in ("x_values", "y_values", "z_values", "grid_shape")}
-                result[mark["id"]].update(z_label=z["label"], z_unit=z["unit"],
+                result[mark["id"]].update(z_label=normalize_label(z["label"] or "Z", unit=z["unit"]), z_unit=z["unit"],
                                           color_range=mark["color_range"], colormap_name=DEFAULT_SCALAR_FIELD_COLORMAP_ID,
                                           colormap_colors=list(DEFAULT_SCALAR_FIELD_COLORS))
     return result

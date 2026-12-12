@@ -9,7 +9,6 @@ import math
 from typing import Any
 
 from sciplot_core.foundation.rectangle_geometry import clip_segment, segment_box_distance
-from sciplot_core.plot_transforms.display import interpolate_display
 from sciplot_core.style_values import marker_transparency
 
 Point = tuple[float, float]
@@ -115,10 +114,7 @@ def mark_data_geometry(data: dict[str, list[Any]], mark: dict[str, Any], *,
     elif kind == "boxplot":
         from .boxplots import box_summary
 
-        values = [y for x, y in zip(data["x"], data["y"], strict=True) if x is not None and y is not None]
-        if len(values) < 2:
-            return []
-        box = box_summary(values)
+        box = box_summary(mark)
         center, half = mark["position"], mark["width_data"] / 2
         rectangle = ((center-half, box.q1), (center+half, box.q1),
                      (center+half, box.q3), (center-half, box.q3))
@@ -129,8 +125,6 @@ def mark_data_geometry(data: dict[str, list[Any]], mark: dict[str, Any], *,
         result.extend(Geometry("path", path, mark.get("id")) for path in paths)
     elif kind == "line":
         x, y = data["x"], data["y"]
-        if display is None and "interpolation" in mark:
-            display = interpolate_display(x, y, **mark["interpolation"])
         if display is not None:
             x, y = display["x"], display["y"]
         result.extend(Geometry("path", tuple(run), mark.get("id")) for run in _runs(zip(x, y, strict=True)) if len(run) >= 2)

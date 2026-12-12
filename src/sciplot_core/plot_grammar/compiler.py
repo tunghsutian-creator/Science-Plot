@@ -7,13 +7,11 @@ from sciplot_core.plot_document.errors import fail
 from sciplot_core.rendering_contract import contract_value, require_binding
 from sciplot_core.plot_layout import resolve_axis_text, resolve_guides, solve_layout, structural_publication_qa
 
-from .capabilities import require_capabilities
-from .styles import MARK_TYPES
 from .house_legends import resolve_house_legends
 from .house import StyleResolver, axis_flow, resolved_layout_input
 from .validation import validate_bound_data, validate_figure_spec
 from .display import resolve_display_curves, stack_labels
-from .current_view import _apply_domains, _geometries, _viewport_warnings, is_current_view
+from .current_view import _apply_domains, _geometries, _viewport_warnings
 from .mark_geometry import Geometry
 from .peak_annotations import peak_positions, peak_text_alignment
 from .scalar_grids import COLORBAR_RIGHT_MARGIN_MM, resolve_scalar_grids
@@ -83,90 +81,45 @@ def _guides(spec: dict[str, Any], views: list[dict[str, Any]], scopes: list[dict
     return guides
 
 
-def _data_qa(spec: dict[str, Any], datasets: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
-    scales = {scale["id"]: scale for scale in spec["scales"]}
-    warnings = []
-    for view in spec["views"]:
-        for layer in view["layers"]:
-            if not layer.get("visible", True):
-                continue
-            if "y" not in layer["mappings"] or layer["marks"][0]["type"] == "scalar_grid":
-                from .mark_geometry import layer_geometry, window_intersects
-
-                geometry = layer_geometry(layer, datasets)
-                inside = [window_intersects(mark, scales[layer["x_scale"]], scales[layer["y_scale"]]) for mark in geometry]
-                if not any(inside):
-                    fail("figure_empty_visible_layer", "The visible mark does not intersect its current window.",
-                         "/views/layers", "visible_data", layer_id=layer["id"])
-                if not all(inside):
-                    warnings.append({"code": "geometry_outside_current_domain", "semantic_id": layer["id"],
-                                     "primitive_count": inside.count(False)})
-                continue
-            columns = datasets[layer["dataset_id"]]["columns"]
-            xs, ys = (columns[layer["mappings"][axis]]["values"] for axis in ("x", "y"))
-            x_domain, y_domain = (scales[layer[axis + "_scale"]]["domain"] for axis in ("x", "y"))
-            pairs = [(x, y) for x, y in zip(xs, ys, strict=True) if x is not None and y is not None]
-            visible = [(x, y) for x, y in pairs if x_domain[0] <= x <= x_domain[1] and y_domain[0] <= y <= y_domain[1]]
-            if not visible:
-                fail("figure_empty_visible_layer", "Every layer must have at least one visible paired measurement.",
-                    "/views/layers", "visible_data", layer_id=layer["id"])
-            if len(visible) < len(pairs):
-                warnings.append({"code": "data_outside_explicit_domain", "semantic_id": layer["id"],
-                                 "point_count": len(pairs) - len(visible)})
-            for mark in layer["marks"]:
-                if mark["type"] == "bar" and not y_domain[0] <= mark["baseline"] <= y_domain[1]:
-                    fail("figure_bar_baseline_domain", "A bar baseline must lie within its explicit y scale domain.", "/views/layers/marks", "baseline_domain")
-    return warnings
-
-
 def compile_figure(spec: Any, datasets: dict[str, dict[str, Any]], *, scientific_hash: str,
-                   presentation_hash: str, capabilities: dict[str, Any] | None = None) -> dict[str, Any]:
+                   presentation_hash: str) -> dict[str, Any]:
     """Resolve supplied datasets and verify pinned rendering resources/algorithms.
 
     No user-source/native file reads, scientific algorithm execution, native
     object paths, clocks or implicit backend style defaults enter this boundary.
     """
     spec = validate_figure_spec(spec)
-    _require_backend(spec, capabilities)
     validate_bound_data(spec, datasets)
     display, geometry = _project(spec, datasets)
-    if is_current_view(spec) and _apply_domains(deepcopy(spec), geometry) != spec:
+    if _apply_domains(deepcopy(spec), geometry) != spec:
         fail("figure_stale_domain_projection", "Resolve the current endpoint rules and automatic ticks before sealing or compiling this document.",
              "/scales/domain", "current_projection")
-    warnings = _viewport_warnings(spec, geometry) if is_current_view(spec) else _data_qa(spec, datasets)
+    warnings = _viewport_warnings(spec, geometry)
     return _compile_projected(spec, datasets, display, geometry, warnings, scientific_hash=scientific_hash,
                               presentation_hash=presentation_hash)
 
 
-def _require_backend(spec: dict[str, Any], capabilities: dict[str, Any] | None) -> None:
-    require_capabilities(spec, capabilities if capabilities is not None else {
-        "marks": list(MARK_TYPES), "scale_transforms": ["linear", "log"], "multi_view": True, "multiple_scales": True})
-
-
 def _project(spec: dict[str, Any], datasets: dict[str, dict[str, Any]]) -> tuple[dict[str, Any], dict[str, list[Geometry]]]:
     display = resolve_display_curves(spec["views"], datasets)
-    return display, _geometries(spec, datasets, display) if is_current_view(spec) else {}
+    return display, _geometries(spec, datasets, display)
 
 
 def fit_figure_width(
-    spec: dict[str, Any], datasets: dict[str, dict[str, Any]], widths: list[float], *,
-    native_legend_corner: bool = False,
+    spec: dict[str, Any], datasets: dict[str, dict[str, Any]], widths: list[float],
 ) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
     """Project one creation candidate once, then try only its physical widths."""
     spec = validate_figure_spec(spec, pending_domains=True)
-    _require_backend(spec, None)
     validate_bound_data(spec, datasets)
     display, geometry = _project(spec, datasets)
-    if is_current_view(spec):
-        spec = _apply_domains(spec, geometry)
-    warnings = _viewport_warnings(spec, geometry) if is_current_view(spec) else _data_qa(spec, datasets)
+    spec = _apply_domains(spec, geometry)
+    warnings = _viewport_warnings(spec, geometry)
     attempts = []
     for width in widths:
         spec["layout"]["width_mm"] = width
         candidate = validate_figure_spec(spec)
         try:
-            projected = _compile_projected(candidate, datasets, display, geometry, warnings,
-                                           scientific_hash="0" * 64, presentation_hash="0" * 64)
+            _compile_projected(candidate, datasets, display, geometry, warnings,
+                               scientific_hash="0" * 64, presentation_hash="0" * 64)
         except ValueError as exc:
             code = getattr(exc, "reason_code", "")
             if code not in {"figure_layout_legend_no_space", "layout_insufficient_plot_space", "layout_invalid_plot_extent"}:
@@ -174,14 +127,6 @@ def fit_figure_width(
             attempts.append({"width_mm": width, "status": "no_space", "reason_code": code})
         else:
             attempts.append({"width_mm": width, "status": "fit"})
-            if native_legend_corner:
-                # Retain the data-scored corner, but let the native key align its
-                # measured extent instead of pinning an estimated left edge.
-                corners = {guide["id"]: guide["location"] for guide in projected["guides"]
-                           if guide.get("text_layout") == "legend-metric-flow"}
-                for guide in candidate["guides"]:
-                    if guide["location"] == "inside-best" and guide["id"] in corners:
-                        guide["location"] = corners[guide["id"]]
             return candidate, attempts
     return None, attempts
 

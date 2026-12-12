@@ -8,10 +8,9 @@ from sciplot_core.plot_transforms.datasets import validate_dataset
 from sciplot_core.plot_layout.grid import validate_grid_cells
 
 from .domain_values import CURRENT_VIEW_VERSIONS
-from .schema import figure_spec_schema, figure_layout_schema
+from .schema import figure_spec_schema
 from .scalar_grids import validate_scalar_scope
 from .peak_annotations import peak_layer
-from .styles import STYLE_FIELDS
 
 
 def _check(condition: bool, code: str, message: str, path: str) -> None:
@@ -191,32 +190,6 @@ def validate_figure_spec(value: Any, *, pending_domains: bool = False) -> dict[s
             require_binding(spec[field])
     _check("composition_policy" not in spec or "rendering_contract" in spec and spec["composition"]["kind"] != "single",
         "figure_composition_policy_scope", "Composition policy requires a managed house multi-panel figure.", "/composition_policy")
-    if "rendering_contract" not in spec:
-        layout_schema = figure_layout_schema()
-        layout_schema["required"] = list(layout_schema["properties"])
-        validate_wire(spec["layout"], layout_schema, code="figure_legacy_layout_invalid")
-        def scope(value: dict[str, Any]) -> None:
-            for kind, item in value.items():
-                if kind in STYLE_FIELDS:
-                    _check(set(item) <= set(STYLE_FIELDS[kind]), "figure_contract_required",
-                           "Extended scoped visual settings require a pinned rendering contract.", "/style")
-        for theme_scope in ("project", "figure"):
-            scope(spec["theme"][theme_scope])
-        def styles(value: Any) -> None:
-            if isinstance(value, dict):
-                if "style" in value and isinstance(value["style"], dict):
-                    kind = value.get("type", "axis" if "scale_id" in value else "annotation" if "space" in value else None)
-                    if kind in STYLE_FIELDS:
-                        _check(set(value["style"]) <= set(STYLE_FIELDS[kind]), "figure_contract_required",
-                               "Extended visual settings require a pinned rendering contract.", "/style")
-                    else:
-                        scope(value["style"])
-                for item in value.values():
-                    styles(item)
-            elif isinstance(value, list):
-                for item in value:
-                    styles(item)
-        styles(spec)
     _identities(spec)
     validate_scalar_scope(spec)
     scales = {scale["id"]: scale for scale in spec["scales"]}
@@ -317,7 +290,7 @@ def validate_bound_data(spec: dict[str, Any], datasets: dict[str, dict[str, Any]
                     x_scale = scales[layer["x_scale"]]
                     _check(x_scale["transform"] == "linear" and x_scale["quantity"] == "category",
                            "figure_box_category_required", "Box widths use a linear category axis.", "/views/layers/marks")
-                    _check(sum(x is not None and y is not None for x, y in zip(xs, ys, strict=True)) >= 2,
+                    _check(sum(x == mark["position"] and y is not None for x, y in zip(xs, ys, strict=True)) >= 2,
                            "figure_box_sample_required", "A box requires two valid specimens.", "/views/layers/marks")
                 if mark["type"] == "bar" and scales[layer["y_scale"]]["transform"] == "log":
                     _check(mark["baseline"] > 0, "figure_log_bar_baseline",

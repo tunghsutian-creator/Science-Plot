@@ -1,74 +1,142 @@
-"""Parse arguments, dispatch one command, and normalize CLI failures."""
+"""Small local control surface; no service or prior task directory required."""
 
 from __future__ import annotations
 
+import argparse
+import json
+from pathlib import Path
 import sys
 
-from sciplot_core.cli.value_io import (
-    _RECOGNITION_ERROR_MARKERS,
-    _cli_runtime_error_payload,
-    _print_json,
-    _recovery_hint,
-)
-from sciplot_core.cli.dispatch import (
-    dispatch_diagnostics,
-    dispatch_governance,
-    dispatch_interfaces,
-    dispatch_rendering,
-)
-from sciplot_core.cli.parsers import build_parser
-from sciplot_core.cli.parser_errors import ArgumentParseError, requests_json
-from sciplot_core.cli.dispatch.rheology import dispatch_rheology
-from sciplot_core.cli.dispatch.plots import dispatch_plot
-from sciplot_core.cli.dispatch.composition import dispatch_composition
-from sciplot_core.cli.dispatch.host import dispatch_host
-from sciplot_core.cli.dispatch.intake import dispatch_intake
+from sciplot_core.current import service
+from sciplot_core.rendering_contract.quantities import catalog
+from sciplot_core.foundation.strict_json import decode_json
 
 
-def main(argv: list[str] | None = None) -> int:
-    arguments = sys.argv[1:] if argv is None else argv
-    parser = build_parser(json_errors=requests_json(arguments))
-    try:
-        args = parser.parse_args(arguments)
-    except ArgumentParseError as exc:
-        _print_json(_cli_runtime_error_payload(exc))
-        return 2
-    try:
-        handlers = (
-            lambda: dispatch_host(args),
-            lambda: dispatch_intake(args),
-            lambda: dispatch_composition(args),
-            lambda: dispatch_plot(args, arguments),
-            lambda: dispatch_rheology(args),
-            lambda: dispatch_diagnostics(args, argv),
-            lambda: dispatch_rendering(args),
-            lambda: dispatch_governance(args, argv),
-            lambda: dispatch_interfaces(
-                args,
-                argv,
-            ),
+def commands():
+    parser = argparse.ArgumentParser(prog="sciplot", allow_abbrev=False)
+    cmds = parser.add_subparsers(dest="action", required=True)
+
+    def sub(name):
+        return cmds.add_parser(
+            name, allow_abbrev=False, argument_default=argparse.SUPPRESS
         )
-        for handler in handlers:
-            result = handler()
-            if result is not None:
-                return result
+
+    sub("rules")
+    sub("doctor")
+    create = sub("create")
+    create.add_argument("source", nargs="?")
+    create.add_argument("--rule", "--rule-id", dest="rule_id")
+    for key in (
+        "request",
+        "project-file",
+        "append-to",
+        "expected-generation",
+        "sheet",
+        "x",
+        "y",
+        "z",
+        "low",
+        "high",
+        "x-quantity",
+        "y-quantity",
+        "x-unit",
+        "y-unit",
+        "z-unit",
+        "x-label",
+        "y-label",
+        "x-scale",
+        "y-scale",
+        "label",
+        "name",
+        "script",
+        "sha256",
+        "marks",
+        "endotherm",
+    ):
+        create.add_argument("--" + key)
+    for key in ("unit-row", "sample-row", "legend-columns", "marker-every"):
+        create.add_argument("--" + key, type=int)
+    create.add_argument("--line-width-pt", type=float)
+    for key in ("line-only", "legend", "stack"):
+        create.add_argument("--" + key, action=argparse.BooleanOptionalAction)
+
+    def project_action(action):
+        cmd = sub(action)
+        cmd.add_argument("path")
+        cmd.add_argument("--plot-id", "--figure", "--figure-id", dest="plot_id")
+        return cmd
+
+    project_action("open").add_argument("--scope", choices=["summary", "full"])
+    edit = sub("intent")
+    edit.add_argument("path")
+    edit.add_argument("--request", required=True)
+    export = project_action("export")
+    export.add_argument("--revision", type=int)
+    export.add_argument("--expected-generation")
+    export.add_argument("--output-dir", required=True)
+    export.add_argument("--tiff", action="store_true")
+    return parser
+
+
+def request_data(source):
+    obj = decode_json(
+        sys.stdin.buffer.read()
+        if source == "-"
+        else Path(source).expanduser().read_bytes()
+    )
+    if not isinstance(obj, dict):
+        raise ValueError("A request must be a JSON object.")
+    return obj
+
+
+def run(action, opts):
+    if action == "rules":
+        return catalog()
+    if action == "doctor":
+        from sciplot_core.current.runtime import doctor
+
+        return doctor()
+    if action == "create":
+        if "request" in opts:
+            payload = request_data(opts.pop("request"))
+            if set(opts) & set(payload):
+                raise ValueError("Specify each option only once.")
+            opts.update(payload)
+        if "source" in opts and not {"project_file", "append_to"} & opts.keys():
+            opts["project_file"] = str(Path(opts["source"]).with_suffix(".sciplot"))
+        return service.create(opts)
+    if action == "open":
+        full = opts.pop("scope", "summary") == "full"
+        return service.inspect(**opts, full=full)
+    if action == "intent":
+        return service.intent(opts["path"], request_data(opts["request"]))
+    if action == "export":
+        return service.export(**opts)
+    raise ValueError("Unsupported action.")
+
+
+def main(argv=None):
+    args = list(sys.argv[1:] if argv is None else argv)
+    if "--json" in args:
+        args.remove("--json")
+    if args[:1] in (["task"], ["plot"]):
+        args = args[1:]
+    opts = vars(commands().parse_args(args))
+    try:
+        result = run(opts.pop("action"), opts)
+        print(json.dumps({"ok": True, **result}, ensure_ascii=False, allow_nan=False))
+        return 0
     except Exception as exc:
-        recovery_hint = None
-        if args.command in {"inspect", "render", "recipe"} and any(
-            marker in str(exc).casefold() for marker in _RECOGNITION_ERROR_MARKERS
-        ):
-            recovery_hint = _recovery_hint(getattr(args, "input", None))
-        if getattr(args, "json", False):
-            _print_json(
-                _cli_runtime_error_payload(
-                    exc,
-                    recovery_hint=recovery_hint,
-                )
+        print(
+            json.dumps(
+                {
+                    "ok": False,
+                    "reason_code": getattr(exc, "reason_code", "request_failed"),
+                    "message": str(exc),
+                    "issues": getattr(exc, "issues", []),
+                },
+                ensure_ascii=False,
+                default=str,
             )
-            return 1
-        print(f"Error: {exc}", file=sys.stderr)
-        if recovery_hint is not None:
-            print(recovery_hint, file=sys.stderr)
+        )
         return 1
-    parser.error(f"Unsupported command: {args.command}")
-    return 2

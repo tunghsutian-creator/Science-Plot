@@ -1,6 +1,7 @@
 """Private native naming, numeric arrays and literal text shared by IR versions."""
 
 from hashlib import sha256
+import re
 from typing import Any
 
 
@@ -25,9 +26,9 @@ def number_unit(value: float, unit: str) -> str:
 
 def _text(value: str) -> str:
     # Literal labels, never Veusz expression/format instructions.
-    from sciplot_core.studio_core.series_request import veusz_literal_text
-
-    return veusz_literal_text(value)
+    text = str(value).replace("\\", "\ue000")
+    text = re.sub(r"([_\^\[\]\{\}])", r"\\\1", text)
+    return text.replace("\ue000", "{\\backslash}")
 
 
 def native_datasets(ir: dict[str, Any]) -> dict[str, list[float]]:
@@ -63,5 +64,3 @@ def native_datasets(ir: dict[str, Any]) -> dict[str, list[float]]:
                             [float(data[channel][i]) for i in indices] if indices else [float("nan")]
                         )
     return result
-
-

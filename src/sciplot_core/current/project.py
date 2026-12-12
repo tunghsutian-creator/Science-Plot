@@ -1,0 +1,201 @@
+"""Single-current-snapshot files. No command journal, ancestor files or executable input."""
+
+from __future__ import annotations
+
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+import tempfile
+import zlib
+from contextlib import contextmanager
+from uuid import uuid4
+
+from sciplot_core.foundation.strict_json import decode_json
+
+MAGIC = b"SciPlot\x00v1\n"
+MAX_BYTES = 256 * 1024 * 1024
+
+
+class Conflict(ValueError):
+    reason_code = "project_conflict"
+
+
+def encode(value):
+    return json.dumps(
+        value,
+        ensure_ascii=False,
+        sort_keys=True,
+        allow_nan=False,
+        separators=(",", ":"),
+    ).encode("utf-8")
+
+
+def digest(value):
+    return hashlib.sha256(encode(value)).hexdigest()
+
+
+def new():
+    return {"project_id": uuid4().hex, "figures": [], "scripts": {}}
+
+
+def project_path(value):
+    path = Path(value).expanduser().absolute()
+    if path.suffix.lower() != ".sciplot" or path.is_symlink():
+        raise ValueError("Select a regular .sciplot file, without a symbolic link.")
+    return path.parent.resolve() / path.name
+
+
+def pack(project):
+    raw = encode(project)
+    if len(raw) > MAX_BYTES:
+        raise ValueError("Project exceeds the 256 MiB uncompressed limit.")
+    seal = hashlib.sha256(raw).digest()
+    return MAGIC + seal + zlib.compress(raw, 6), seal.hex()
+
+
+def unpack(blob):
+    if not blob.startswith(MAGIC):
+        raise ValueError(
+            "Unsupported project. Create a current .sciplot from prepared data."
+        )
+    start = len(MAGIC)
+    checksum = blob[start : start + 32]
+    reader = zlib.decompressobj()
+    try:
+        raw = reader.decompress(blob[start + 32 :], MAX_BYTES + 1)
+    except zlib.error as err:
+        raise ValueError("Corrupt project data.") from err
+    if (
+        not reader.eof
+        or reader.unused_data
+        or len(raw) > MAX_BYTES
+        or hashlib.sha256(raw).digest() != checksum
+    ):
+        raise ValueError("Project size, completeness or checksum is invalid.")
+    project = decode_json(raw)
+    if (
+        not isinstance(project, dict)
+        or set(project) != {"project_id", "figures", "scripts"}
+        or not isinstance(project["figures"], list)
+        or not project["figures"]
+        or not isinstance(project["scripts"], dict)
+    ):
+        raise ValueError("Invalid project payload.")
+    if not isinstance(project["project_id"], str) or len(project["project_id"]) != 32:
+        raise ValueError("Missing project identity.")
+    required = {
+        "plot_id",
+        "revision",
+        "rule_id",
+        "datasets",
+        "script",
+        "sources",
+        "spec",
+        "min_width",
+        "name",
+    }
+    scripts = project["scripts"]
+    used = set()
+    ids = []
+    for fig in project["figures"]:
+        if (
+            not isinstance(fig, dict)
+            or set(fig) != required
+            or not isinstance(fig["plot_id"], str)
+            or not fig["plot_id"].startswith("plot:")
+            or type(fig["revision"]) is not int
+            or fig["revision"] < 0
+            or not isinstance(fig["datasets"], dict)
+            or not fig["datasets"]
+            or not isinstance(fig["spec"], dict)
+            or not isinstance(fig["sources"], list)
+        ):
+            raise ValueError("Invalid figure snapshot.")
+        ids.append(fig["plot_id"])
+        if fig["script"] is not None:
+            used.add(fig["script"])
+    if used != scripts.keys() or any(
+        not isinstance(item, dict)
+        or set(item) != {"name", "text"}
+        or not isinstance(item["text"], str)
+        or hashlib.sha256(item["text"].encode()).hexdigest() != key
+        for key, item in scripts.items()
+    ):
+        raise ValueError("Preprocessing script references or content are invalid.")
+    if len(ids) != len(set(ids)):
+        raise ValueError("Duplicate figure identity.")
+    return project, checksum.hex()
+
+
+def read(path):
+    path = project_path(path)
+    with os.fdopen(
+        os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb"
+    ) as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_BYTES + 1024 * 1024:
+            raise ValueError(
+                "Expected a regular SciPlot project within the size limit."
+            )
+        return unpack(stream.read(info.st_size + 1))
+
+
+@contextmanager
+def directory_lock(parent):
+    fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def save(path, project, expected=None):
+    """Check a staged snapshot, then compare and swap under a short directory lease."""
+    path = project_path(path)
+    blob, generation = pack(project)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, candidate = tempfile.mkstemp(dir=path.parent, prefix=".sciplot-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            if stream.write(blob) != len(blob):
+                raise OSError("Incomplete project write.")
+            stream.flush()
+            os.fsync(stream.fileno())
+        if unpack(Path(candidate).read_bytes())[1] != generation:
+            raise OSError("The staged project changed before installation.")
+        with directory_lock(path.parent) as parent_fd:
+            if expected is None:
+                try:
+                    os.link(candidate, path)
+                except FileExistsError as e:
+                    raise Conflict(
+                        "Project already exists. Use --append-to with its current generation."
+                    ) from e
+            else:
+                original, current = read(path)
+                if (
+                    current != expected
+                    or original["project_id"] != project["project_id"]
+                ):
+                    raise Conflict(
+                        "Project changed. Reopen it and review the current figure."
+                    )
+                os.replace(candidate, path)
+            os.fsync(parent_fd)
+        return generation
+    finally:
+        Path(candidate).unlink(missing_ok=True)
+
+
+def select(project, figure_id=None):
+    figures = project["figures"]
+    if not figure_id and len(figures) == 1:
+        return figures[0]
+    for figure in figures:
+        if figure["plot_id"] == figure_id:
+            return figure
+    raise ValueError("Select an exact plot_id from the current project's figure list.")

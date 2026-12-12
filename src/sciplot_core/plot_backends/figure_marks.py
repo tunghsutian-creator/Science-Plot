@@ -1,6 +1,5 @@
 """Generic resolved mark lowering; scientific names never select native behavior."""
 
-from statistics import fmean
 from typing import Any
 
 from sciplot_core.plot_backends.native_primitives import dataset_name, display_dataset_name, native_name, number_unit, _text
@@ -30,7 +29,7 @@ def mark_geometry(ir: dict[str, Any], view: dict[str, Any], layer: dict[str, Any
     kind = mark["type"]
     if kind == "point" and mark["style"].get("marker_density") == "physical":
         return [{role + "Data": display_dataset_name(mark["id"], role) for role in ("x", "y")}]
-    if kind == "line" and ("interpolation" in mark or mark["id"] in ir.get("display_curves", {})):
+    if kind == "line" and mark["id"] in ir.get("display_curves", {}):
         return [{"xData": display_dataset_name(mark["id"], "x"), "yData": display_dataset_name(mark["id"], "y")}]
     if kind in {"line", "point"}:
         return [{"xData": dataset_name(layer["dataset_id"], layer["mappings"]["x"]),
@@ -41,13 +40,12 @@ def mark_geometry(ir: dict[str, Any], view: dict[str, Any], layer: dict[str, Any
     if kind == "boxplot":
         from sciplot_core.plot_grammar.boxplots import box_summary
 
-        values = [y for x, y in zip(data["x"], data["y"], strict=True) if x is not None and y is not None]
-        box = box_summary(values)
+        box = box_summary(mark)
         low, high = x_scale["domain"]
         # A single native artist uses half the plot width as its reference slot.
         return [{"calculate": False, "direction": "vertical", "posn": [mark["position"]],
                  "fillfraction": 2 * mark["width_data"] / (high - low), "median": [box.median],
-                 "mean": [fmean(values)], "boxmin": [box.q1], "boxmax": [box.q3],
+                 "mean": [box.mean], "boxmin": [box.q1], "boxmax": [box.q3],
                  "whiskermin": [box.whisker_low], "whiskermax": [box.whisker_high]}]
     result: list[dict[str, Any]] = []
     for item in mark_data_geometry(data, mark):

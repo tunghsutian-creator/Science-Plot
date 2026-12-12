@@ -4,6 +4,9 @@ from dataclasses import dataclass
 from math import floor, hypot, isfinite
 from typing import Any
 
+from sciplot_core.policy.frame_export import (
+    BETWEEN_SERIES_SEPARATION_DIAMETERS, MARKER_SEPARATION_DIAMETERS,
+)
 from .mark_geometry import data_coordinates, fraction, measured_pair_runs, visible_mark
 
 
@@ -76,12 +79,6 @@ class _Candidate:
     manual: bool
 
 
-# Circle clearance uses the real native outer footprint, not figure units,
-# rows, pixels, an inflated bounding-box diagonal, or viewport zoom. Leave
-# a quarter of each footprint as breathing room after the strokes separate.
-_BREATHING = 1.25
-
-
 def _candidates(ir: dict[str, Any], view: dict[str, Any], plot_mm: Sequence[float],
                 footprint: Callable[[dict[str, Any]], float]) -> Iterator[_Candidate]:
     scales = {scale["id"]: scale for scale in ir["scales"]}
@@ -148,7 +145,7 @@ def marker_occurrence(ir: dict[str, Any], view: dict[str, Any], *,
     # A spatial bin has the maximum possible pair clearance as its side;
     # only its immediate neighbors can block it. A finite-run endpoint isn't
     # sacrificed for a greedy optional marker placed earlier in the series.
-    side = 2*_BREATHING*max(m.radius for m in candidates)
+    side = 2*max(MARKER_SEPARATION_DIAMETERS,BETWEEN_SERIES_SEPARATION_DIAMETERS)*max(m.radius for m in candidates)
     cells: dict[tuple[int,int],list[tuple[MarkerGlyph,bool]]] = {}
     glyphs: list[MarkerGlyph] = []
     collisions: list[dict[str, Any]] = []
@@ -162,7 +159,10 @@ def marker_occurrence(ir: dict[str, Any], view: dict[str, Any], *,
                         distance = hypot(glyph.x_mm-other.x_mm,glyph.y_mm-other.y_mm)
                         if distance == 0 and manual and other_manual:
                             continue
-                        required = _BREATHING*(glyph.radius_mm+other.radius_mm)
+                        # Crossings should not deprive a second trace of its markers.
+                        same = glyph.representative.layer_id == other.representative.layer_id
+                        pitch = MARKER_SEPARATION_DIAMETERS if same else BETWEEN_SERIES_SEPARATION_DIAMETERS
+                        required = pitch*(glyph.radius_mm+other.radius_mm)
                         if distance < required:
                             obstructed.append((other,distance,required))
             if obstructed and not (glyph.landmark or manual):

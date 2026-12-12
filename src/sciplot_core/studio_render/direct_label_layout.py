@@ -1,4 +1,4 @@
-"""Versioned new-creation direct labels; old requests keep legacy anchors.
+"""Place stacked spectra labels within the current physical frame.
 
 Planning reserves conservative text rectangles against complete clipped segments.
 The native audit must independently establish actual painted clearance: this
@@ -6,48 +6,14 @@ estimate is never native evidence, and an infeasible fixed frame is a blocker.
 """
 from __future__ import annotations
 
-from copy import deepcopy
 import math
-from typing import Any, cast
+from typing import cast
 
 from sciplot_core.foundation.rectangle_geometry import clip_segment, rectangle_distance
 from sciplot_core.plot_layout.decorations import PT_MM, text_width_mm
 from sciplot_core.policy.frame_export import DEFAULT_LEGEND_CURVE_CLEARANCE_MM
-from sciplot_core.studio_render.models import StudioPreparationBlocked, StudioSeries, _VeuszAxisContract, _VeuszStyleContract
-from sciplot_core.studio_render.template_resolution import _explicit_render_options
-from sciplot_core.studio_render.value_parsing import _size_mm
-
-DIRECT_LABEL_LAYOUT_VERSION = "physical-clearance-v1"
-DIRECT_LABEL_LAYOUT_KEY = "direct_label_layout_version"
-_PLACEMENT_OPTIONS = {"series_label_side", "series_label_offset_fraction", "series_label_vertical_align"}
-# Deterministic planning edge padding; actual glyph paths establish delivery QA.
+from sciplot_core.studio_render.models import StudioPreparationBlocked, StudioSeries
 DIRECT_LABEL_EDGE_PADDING_MM = 0.25
-
-
-def freeze_new_direct_label_layout(request: dict[str, Any], *, template: str) -> dict[str, Any]:
-    """Only the actual new-creation gateway selects a new persistent default."""
-    result = deepcopy(request)
-    if "intent" in request or template != "stacked_curve" or DIRECT_LABEL_LAYOUT_KEY in request:
-        return result
-    options = request.get("render_options") or {}
-    explicit = _explicit_render_options(request)
-    if (_PLACEMENT_OPTIONS.intersection(explicit)
-            or options.get("series_label_mode", "auto") not in {"auto", "inline", "edge"}):
-        return result
-    result[DIRECT_LABEL_LAYOUT_KEY] = DIRECT_LABEL_LAYOUT_VERSION
-    return result
-
-
-def active_direct_label_layout(request: dict[str, Any]) -> str | None:
-    """The recorded version selects defaults; declared placements retain priority."""
-    if DIRECT_LABEL_LAYOUT_KEY not in request:
-        return None
-    version = request[DIRECT_LABEL_LAYOUT_KEY]
-    if version != DIRECT_LABEL_LAYOUT_VERSION:
-        raise ValueError("Unknown persisted direct-label layout version.")
-    if _PLACEMENT_OPTIONS.intersection(_explicit_render_options(request)):
-        return None
-    return DIRECT_LABEL_LAYOUT_VERSION
 
 
 def _text_width(text: str, font_size_pt: float) -> float:
@@ -57,20 +23,9 @@ def _text_width(text: str, font_size_pt: float) -> float:
     return text_width_mm(text, font_size_pt) + sum(char in "MW@%" for char in text)*font_size_pt*PT_MM*.30
 
 
-def automatic_label_boxes(series: list[StudioSeries], *, render_options: dict[str, Any],
-                          axis: _VeuszAxisContract, style: _VeuszStyleContract,
-                          side: str) -> list[tuple[float, float]]:
-    """Return deterministic axes anchors for whole-label, fixed-frame clearance."""
-    figure_width, figure_height = _size_mm(str(render_options.get("size") or "60x55"))
-    return automatic_label_boxes_for_frame(series, bounds=(axis.x_min, axis.x_max, axis.y_min, axis.y_max),
-        xlog=render_options.get("xscale") == "log", ylog=render_options.get("yscale") == "log",
-        width=figure_width - style.left_margin_mm - style.right_margin_mm,
-        height=figure_height - style.top_margin_mm - style.bottom_margin_mm, style=style, side=side)
-
-
 def automatic_label_boxes_for_frame(
     series: list[StudioSeries], *, bounds: tuple[float | None, float | None, float | None, float | None],
-    width: float, height: float, style: _VeuszStyleContract, side: str, xlog: bool = False, ylog: bool = False,
+    width: float, height: float, font_size_pt: float, side: str, xlog: bool = False, ylog: bool = False,
 ) -> list[tuple[float, float]]:
     """Use the same full-label clearance solver against resolved physical dimensions."""
     if any(value is None or not math.isfinite(value) for value in bounds):
@@ -97,21 +52,13 @@ def automatic_label_boxes_for_frame(
     for item in series:
         previous = None
         points = []
-        radius = math.sqrt(2) * (item.line_width or style.line_width_pt) * PT_MM/2
-        marker_radius = 0.0
-        if item.marker not in {None, False, "none"}:
-            # Conservative planning only. The independent native audit measures
-            # the actual marker path, equal-area scaling and stroked envelope.
-            marker_radius = (2*(item.marker_size or style.marker_size_pt)
-                             + 4*(item.marker_line_width or style.marker_line_width_pt))*PT_MM
+        radius = math.sqrt(2) * item.line_width * PT_MM/2
         for x, y in zip(item.x_values, item.y_values, strict=True):
             if not (math.isfinite(x) and math.isfinite(y)) or (xlog and x <= 0) or (ylog and y <= 0):
                 previous = None
                 continue
             point = project(x, y)
             points.append(point)
-            if marker_radius and -marker_radius <= point[0] <= width+marker_radius and -marker_radius <= point[1] <= height+marker_radius:
-                segments.append((point, point, marker_radius))
             if previous is not None and item.line_style != "none":
                 clipped = clip_segment(previous, point, [-radius, -radius, width+radius, height+radius])
                 if clipped is not None:
@@ -127,8 +74,8 @@ def automatic_label_boxes_for_frame(
     anchors = []
     for item, points in zip(series, anchor_points, strict=True):
         lines = str(item.label).splitlines() or [""]
-        label_width = max(_text_width(line, style.font_size_pt) for line in lines) + 2*edge
-        label_height = style.font_size_pt*PT_MM*1.8*len(lines) + 2*edge
+        label_width = max(_text_width(line, font_size_pt) for line in lines) + 2*edge
+        label_height = font_size_pt*PT_MM*1.8*len(lines) + 2*edge
         limit_x, limit_y = width-edge-label_width, height-edge-label_height
         if limit_x < edge or limit_y < edge:
             raise StudioPreparationBlocked("direct_label_layout_infeasible", "A complete inline label cannot fit inside the fixed frame; use an explicit legend or a larger figure.")

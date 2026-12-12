@@ -9,13 +9,9 @@ from typing import Any
 from sciplot_core.plot_document.errors import fail
 
 from .display import resolve_display_curves
-from .domain_values import CURRENT_VIEW_V1, CURRENT_VIEW_V3, CURRENT_VIEW_VERSIONS, nonnegative_minimum, numeric_axis
+from .domain_values import nonnegative_minimum, numeric_axis
 from .mark_geometry import Geometry, extent_values, layer_geometry, window_intersects
 from .validation import validate_bound_data, validate_figure_spec
-
-
-def is_current_view(spec: dict[str, Any]) -> bool:
-    return spec.get("domain_semantics") in CURRENT_VIEW_VERSIONS
 
 
 def _geometries(spec: dict[str, Any], datasets: dict[str, dict[str, Any]],
@@ -41,8 +37,6 @@ def resolve_current_view(value: Any, datasets: dict[str, dict[str, Any]]) -> dic
     Fixed tick conflicts reject the whole candidate; no user tick is discarded.
     """
     spec = validate_figure_spec(value, pending_domains=True)
-    if not is_current_view(spec):
-        return spec
     validate_bound_data(spec, datasets)
     display = resolve_display_curves(spec["views"], datasets)
     return _apply_domains(spec, _geometries(spec, datasets, display))
@@ -50,9 +44,6 @@ def resolve_current_view(value: Any, datasets: dict[str, dict[str, Any]]) -> dic
 
 def _apply_domains(spec: dict[str, Any], geometries: dict[str, list[Geometry]]) -> dict[str, Any]:
     ticks_by_scale = {}
-    stack_x_scales = {layer["x_scale"] for view in spec["views"] if "display_stack" in view for layer in view["layers"]}
-    auto_ticks = {axis["scale_id"] for view in spec["views"] for axis in view["axes"]
-                  if axis["ticks_mode"] == "automatic"}
     for scale in spec["scales"]:
         dimension = scale["dimension"]
         values = [value for view in spec["views"] for layer in view["layers"]
@@ -67,21 +58,10 @@ def _apply_domains(spec: dict[str, Any], geometries: dict[str, list[Geometry]]) 
         if rule["minimum"]["mode"] == "auto_zero_if_nonnegative":
             endpoints["minimum"] = nonnegative_minimum(values)
         try:
-            if scale["id"] in stack_x_scales and scale["transform"] == "linear" and all(
-                rule[name]["mode"] == "auto" for name in ("minimum", "maximum")
-            ):
-                from sciplot_core.studio_render.axis_limits import _solve_linear_axis_policy
-
-                policy = _solve_linear_axis_policy(min(values), max(values))
-                domain = list(policy.display_bounds)
-                ticks = sorted(policy.major_ticks, reverse=scale["direction"] == "descending")
-            else:
-                domain, ticks = numeric_axis(values or [endpoints["minimum"], endpoints["maximum"]],
-                    quantity=scale["quantity"], transform=scale["transform"], dimension=dimension,
-                    relative_constant_span=spec["domain_semantics"] != CURRENT_VIEW_V1,
-                    legacy_log=spec["domain_semantics"] != CURRENT_VIEW_V3,
-                    extend_empty_log_ticks=(rule.get("empty_log_ticks") == "extend_to_anchors_v1" and scale["id"] in auto_ticks),
-                    **endpoints)
+            domain, ticks = numeric_axis(
+                values or [endpoints["minimum"], endpoints["maximum"]],
+                transform=scale["transform"], dimension=dimension, **endpoints,
+            )
         except (ValueError, OverflowError) as exc:
             fail("figure_current_view_domain", str(exc), "/scales/domain_rule", "resolved_endpoints", scale_id=scale["id"])
         scale["domain"] = domain

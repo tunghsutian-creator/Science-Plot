@@ -4,8 +4,9 @@ from typing import Any
 
 from sciplot_core.plot_backends.native_primitives import native_name
 from sciplot_core.scalar_visual import opaque_color_to_veusz_rgba
-from sciplot_core.studio_core.veusz_primitives import scalar_colorbar_settings, scalar_image_settings
-from sciplot_core.studio_render.scalar_plot_spec import _scalar_field_plot_contract
+from .house_guides import native_axis_style
+from .scientific_labels import native_label
+
 
 COLORBAR_WIDTH_MM = 2.4
 COLORBAR_HEIGHT_MM = 31.0
@@ -22,28 +23,24 @@ def scalar_nodes(ir: dict[str, Any], view: dict[str, Any],
     panel = next(p for p in ir["layout"]["panels"] if p["view_id"] == view["id"])
     left, _, width, height = panel["plot_mm"]
     lo, hi = grid["color_range"]
-    label = grid["z_label"] or "Z"
-    if grid["z_unit"] and not label.endswith(f'({grid["z_unit"]})'):
-        label += f' ({grid["z_unit"]})'
     bar_height = max(5.0, min(height, COLORBAR_HEIGHT_MM))
-    scalar = _scalar_field_plot_contract(
-        {"scalar_field": {"data_name": grid_dataset_name(mark["id"]), "z_label": label,
-                          "z_data_min": lo, "z_data_max": hi}},
-        render_options={"colormap_name": grid["colormap_name"], "colormap_colors": grid["colormap_colors"],
-                        "colorbar_direction": "vertical", "colorbar_width_mm": COLORBAR_WIDTH_MM,
-                        "colorbar_height_mm": bar_height},
-        template_id="heatmap",
-    )
-    assert scalar is not None
-    colorbar = scalar_colorbar_settings(scalar, image_name=path.rsplit("/", 1)[1])
+    style = view["axes"][0]["style"]
+    colorbar = {
+        "widgetName":path.rsplit("/",1)[1],"min":lo,"max":hi,"direction":"vertical",
+        "horzPosn":"manual","vertPosn":"manual","width":f"{COLORBAR_WIDTH_MM:g}mm",
+        "height":f"{bar_height:g}mm","label":native_label(grid["z_label"]),"autoMirror":False,
+        **native_axis_style(style),
+        "Border/width":f'{style["line_width_pt"]:g}pt', "Border/color":style["color"],
+        "Border/hide":False, "Border/transparency":0, "MajorTicks/hide":False,
+        "TickLabels/format":"Auto", "TickLabels/hide":False, "Label/hide":False,
+    }
     # The outward scale belongs on the right edge of the bar. Left-facing
     # labels can overlap the field as the printed tick strings get wider.
     colorbar.update(horzManual=1 + COLORBAR_GAP_MM / width, vertManual=(height - bar_height) / (2 * height),
                     otherPosition=1.0, reflect=False)
-    if view["axes"]:
-        font = view["axes"][0]["style"]["font_family"]
-        colorbar.update({"Label/font": font, "TickLabels/font": font})
-    image = {**scalar_image_settings(scalar), "xAxis": x_axis, "yAxis": y_axis}
+    image = {"data":grid_dataset_name(mark["id"]), "min":lo,"max":hi,"colorScaling":"linear",
+             "colorMap":grid["colormap_name"],"colorInvert":False,"mapping":"bounds",
+             "drawMode":"rectangles","transparency":0, "xAxis":x_axis,"yAxis":y_axis}
     # Colorbar precedes image in the native tree, which paints in reverse.
     cell_left, cell_top, cell_width, cell_height = panel["cell_mm"]
     plot_right = left + width

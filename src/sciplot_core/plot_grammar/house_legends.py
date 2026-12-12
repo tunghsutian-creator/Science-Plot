@@ -7,8 +7,7 @@ from sciplot_core.plot_layout.decorations import guide_metrics
 from sciplot_core.rendering_contract import contract_value
 from sciplot_core.style_values import marker_transparency
 
-from .domain_values import CURRENT_VIEW_V2, CURRENT_VIEW_V3
-from .house import StyleResolver, require_legacy_semantics
+from .house import StyleResolver
 from .mark_geometry import (
     Geometry, Point, error_caps, fraction, geometry_intersects_box, layer_geometry, polygon_appearance, visible_mark,
 )
@@ -20,8 +19,6 @@ _FOOTPRINT_MARKS = {"bar", "band", "errorbar"}
 def resolve_house_legends(spec: dict[str, Any], guides: list[dict[str, Any]], datasets: dict[str, Any],
                           layout: dict[str, Any], resolver: StyleResolver, geometry: dict[str, list[Geometry]],
                           resolved_views: list[dict[str, Any]]) -> None:
-    if not resolver.current:
-        require_legacy_semantics(spec["rendering_contract"])
 
     views = {view["id"]: view for view in resolved_views}
     scales = {scale["id"]: scale for scale in spec["scales"]}
@@ -41,10 +38,9 @@ def resolve_house_legends(spec: dict[str, Any], guides: list[dict[str, Any]], da
             if not selected:
                 guide["location"] = "bottom-right"
                 continue
-            current = resolver.current and spec.get("domain_semantics") in (CURRENT_VIEW_V2, CURRENT_VIEW_V3)
             footprint_types = {mark["type"] for layer in view["layers"] if layer.get("visible", True)
                                for mark in layer["marks"] if mark["type"] in _FOOTPRINT_MARKS
-                               and visible_mark(mark["type"], mark["style"])} if current else set()
+                               and visible_mark(mark["type"], mark["style"])}
             if footprint_types:
                 # A drawn area stays an obstacle even when omitted from the
                 # key. Use the active guide's own corner budget.
@@ -63,7 +59,7 @@ def resolve_house_legends(spec: dict[str, Any], guides: list[dict[str, Any]], da
                 options.update({dimension + "_min": scale["domain"][0], dimension + "_max": scale["domain"][1],
                                 dimension + "scale": scale["transform"], "reverse_" + dimension: scale["direction"] == "descending"})
             paths = None
-            if current and all(
+            if all(
                 mark["type"] in {"line", "point"} for layer in selected for mark in layer["marks"]
             ):
                 # Layout shares the exact line runs and point anchors already
@@ -81,7 +77,7 @@ def resolve_house_legends(spec: dict[str, Any], guides: list[dict[str, Any]], da
                     pairs = [point for mark in layer_geometry(layer, datasets) for point in mark.points]
                 curves.append((entry["label"], pairs))
             native_frame = None
-            if current and guide.get("text_layout") == "legend-metric-flow":
+            if guide.get("text_layout") == "legend-metric-flow":
                 _, _, width, height = next(panel["plot_mm"] for panel in layout["panels"]
                                            if panel["view_id"] == guide["view_id"])
                 native_frame = guide, width, height
@@ -136,57 +132,45 @@ def _placement(curves: list[tuple[str, list[Point]]], options: dict[str, Any],
                resolver: StyleResolver, *, paths: list[tuple[Point, ...]] | None,
                native_frame: tuple[dict[str, Any], float, float] | None = None
                ) -> tuple[dict[str, Any], list[float] | None]:
-    if resolver.current:
-        from sciplot_core.rendering_contract.current_inside_best import (
-            anchor_fraction, inside_best_geometry, score_inside_best,
-        )
-
-        binding = resolver.binding
-        geometry = inside_best_geometry(curves, options,
-            margins_mm={side: float(contract_value("frame." + side + "_mm", binding))
-                        for side in ("left", "right", "top", "bottom")},
-            font_size_pt=float(contract_value("legend.font_size_pt", binding)),
-            key_length_mm=float(contract_value("legend.key_length_mm", binding)),
-            frame_visible=bool(contract_value("legend.frame_visible", binding)), paths=paths)
-        if geometry is not None:
-            samples, footprint = geometry
-            padding = float(contract_value("legend.edge_padding_mm", binding))
-            clearance = float(contract_value("legend.curve_clearance_mm", binding))
-            placement = score_inside_best(samples, footprint, edge_padding_mm=padding, clearance_mm=clearance)
-            anchor = anchor_fraction(placement)
-            native_anchor = False
-            if native_frame is not None:
-                guide, width, height = native_frame
-                # The legacy scorer guesses a column count. For a genuinely
-                # overflowing authored key, score its actual row packing in the
-                # resolved graph, and let Veusz anchor its measured glyphs.
-                # Leave existing valid fractions and explicit corners alone.
-                if footprint["columns"] != guide["columns"]:
-                    body_width, body_height, inset = guide_metrics(guide)
-                    if ((1 - anchor[0]) * width < body_width or (1 - anchor[1]) * height < body_height):
-                        columns = guide["columns"]
-                        placement = score_inside_best(samples, {
-                            **footprint, "columns": columns,
-                            "rows": (len(guide["entries"]) + columns - 1) // columns,
-                            "box_width_mm": body_width, "box_height_mm": body_height,
-                            "graph_width_mm": width, "graph_height_mm": height,
-                            "font_height_mm": inset,
-                        }, edge_padding_mm=padding, clearance_mm=clearance)
-                        native_anchor = True
-            resolver.trace["rendering:inside_best_binding"] = {
-                "algorithm_id": contract_value("legend.inside_best_algorithm", binding),
-                "rendering_contract": binding,
-                **({"geometry_policy": "display_paths_v1"} if paths is not None else {}),
-            }
-            return placement, None if native_anchor else anchor
-        if "rendering:legacy_legend_binding" not in resolver.trace:
-            from sciplot_core.rendering_contract import contract_binding
-
-            resolver.trace["rendering:legacy_legend_binding"] = require_legacy_semantics(contract_binding())
-
-    from sciplot_core.rendering_contract.legacy_algorithms import StudioSeries, auto_inside_legend_placement, manual_anchor_fraction
-
-    series = [StudioSeries(label, "x", "y", tuple(x for x, _ in pairs), tuple(y for _, y in pairs), "#000000")
-              for label, pairs in curves]
-    placement = auto_inside_legend_placement(series, options, template_id="curve")
-    return placement, manual_anchor_fraction(placement)
+    from sciplot_core.rendering_contract.current_inside_best import (
+        anchor_fraction, inside_best_geometry, score_inside_best,
+    )
+    binding = resolver.binding
+    geometry = inside_best_geometry(curves, options,
+        margins_mm={side: float(contract_value("frame." + side + "_mm", binding))
+                    for side in ("left", "right", "top", "bottom")},
+        font_size_pt=float(contract_value("legend.font_size_pt", binding)),
+        key_length_mm=float(contract_value("legend.key_length_mm", binding)),
+        frame_visible=bool(contract_value("legend.frame_visible", binding)), paths=paths)
+    if geometry is not None:
+        samples, footprint = geometry
+        padding = float(contract_value("legend.edge_padding_mm", binding))
+        clearance = float(contract_value("legend.curve_clearance_mm", binding))
+        placement = score_inside_best(samples, footprint, edge_padding_mm=padding, clearance_mm=clearance)
+        anchor = anchor_fraction(placement)
+        native_anchor = False
+        if native_frame is not None:
+            guide, width, height = native_frame
+            # The legacy scorer guesses a column count. For a genuinely
+            # overflowing authored key, score its actual row packing in the
+            # resolved graph, and let Veusz anchor its measured glyphs.
+            # Leave existing valid fractions and explicit corners alone.
+            if footprint["columns"] != guide["columns"]:
+                body_width, body_height, inset = guide_metrics(guide)
+                if ((1 - anchor[0]) * width < body_width or (1 - anchor[1]) * height < body_height):
+                    columns = guide["columns"]
+                    placement = score_inside_best(samples, {
+                        **footprint, "columns": columns,
+                        "rows": (len(guide["entries"]) + columns - 1) // columns,
+                        "box_width_mm": body_width, "box_height_mm": body_height,
+                        "graph_width_mm": width, "graph_height_mm": height,
+                        "font_height_mm": inset,
+                    }, edge_padding_mm=padding, clearance_mm=clearance)
+                    native_anchor = True
+        resolver.trace["rendering:inside_best_binding"] = {
+            "algorithm_id": contract_value("legend.inside_best_algorithm", binding),
+            "rendering_contract": binding,
+            **({"geometry_policy": "display_paths_v1"} if paths is not None else {}),
+        }
+        return placement, None if native_anchor else anchor
+    raise ValueError("Select a corner for a legend on an almost constant axis.")

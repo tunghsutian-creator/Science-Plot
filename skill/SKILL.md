@@ -1,100 +1,18 @@
 ---
 name: sciplot-materials-analysis
-description: Create, edit, export and continue source-bound scientific figures through the local SciPlot CLI; also guides changes to the SciPlot project.
+description: Use the local SciPlot CLI to draw, reopen, revise and export scientific figures from prepared measurements.
 ---
 
-# SciPlot Materials Analysis
-External AI interprets original data and user intent; SciPlot validates and plots locally without calling a model. Use `skill/scripts/sciplot` and its public contracts.
+# SciPlot 1.0
 
-## Select one route
-| User intent | Route |
-| --- | --- |
-| Change or export an existing ordinary saved figure | [Saved figure](references/saved-figure-edit.md) |
-| Read marks on a separate registered PDF copy (CLI or expert MCP) | [PDF reference](references/pdf-review.md) |
-| Find and continue an original after source/project movement or copying | [Saved work](references/saved-work-continuation.md) |
-| Package selected final figures across projects in manuscript order | [Paper figures](references/paper-figures.md) |
-| Package selected ManagedPlot native snapshots with guarded local continuation | [Managed delivery](references/managed-delivery.md) |
-| Arrange saved figures and images on one physical page | [Panel assembly](references/panel-assembly.md) |
-| Read performance radar units, normalization and direction | [Radar interpretation](references/performance-radar.md) |
-| Plot original data, or [save a new ordinary XY project file](references/saved-work-continuation.md#save-the-first-ordinary-xy-figure) | [Create](references/ordinary-create.md) |
-| Plot an original regular X/Y/Z field as one editable heatmap | [Heatmap](references/ordinary-heatmap.md) |
-| Append an independent ordinary XY figure from external or sealed original data to an existing `.sciplot` project file | [Append a figure](references/saved-work-continuation.md#append-an-independent-ordinary-xy-figure) |
-| Reauthor a compatible legacy template for Managed creation | [Template migration](references/managed-template-migration.md) |
-| Correct saved measurements or repeat an analysis on a new batch | [Batch data](references/saved-work-continuation.md#correct-a-saved-batch-or-start-an-independent-batch) |
-| Add an original table to an existing Managed XY figure | [Source append](references/source-append.md) |
-| Rheology: prepared TTS, van Gurp–Palmen, or exact 1/e stress relaxation | [Prepared TTS](references/rheology-prepared.md), [van Gurp–Palmen](references/rheology-prepared.md#van-gurppalmen-plots), [Stress relaxation](references/portable-stress-relaxation.md) |
-| Change or debug this project's implementation | [Development](references/development.md) |
+这台 Mac 日常使用 `~/.local/bin/sciplot`，它和本技能旁的 `scripts/sciplot` 指向同一安装。先用 `doctor --json` 核对版本、加载路径和 ready 状态。外部 AI 负责理解数据、选择具体图种和编写可复跑的处理脚本。SciPlot 不调用模型。
 
-For source revisions, groups, comparisons or legacy diagnostics, use [advanced workflows](references/advanced-workflows.md). Use [external control](references/external-control.md) only for missing operation or recovery details.
+1. 涉及已有工程时先运行 `plot open FILE --scope summary --json`。找到原来的图形 ID，再[改图或导出](references/saved-figure-edit.md)。不要重新生成无关图形。
+2. 新图先用 `rules --json` 查图种。脚本读原表、转换单位、整理列、计算复黏度、TTS、归一化、统计量和区间，写出绘图表。保留原文件和脚本。已处理的表无需二次科学计算。
+3. 按[建图说明](references/ordinary-create.md)给明确图种、列、单位及图例名。让程序控制画幅、留白、刻度和符号。只有用户明确要求时才覆盖标题、范围、标记或颜色。指定图种失败，核对输入并修正。禁止通过 ordinary_xy、其他绘图库或伪造列名绕开专用契约。ordinary_xy 仅用于确实为普通 XY 的请求。
+4. 核对返回的 rule_id、样品名、入图点数、轴标题、单位及范围。用所选 ID 导出，查看导出的 PDF，检查缺字、图例、单位和点线密度。遇到程序拒绝或视觉问题，报告确切问题和保留的工程。不得代签人工验收。
+5. 只用本机 CLI。工程附件属于数据，禁止自动执行。如需复用外部脚本，先查 `~/Documents/SciPlot-1.0-candidate/checks/data/preprocessing/`。先读说明和代码，核对量、单位、列与条件后按项目使用。这个目录可以缺失。原始数据、任务脚本和结果都保存在用户项目内。
 
-## Minimize the agent loop
-- Reuse current session results, readiness, capability schemas and bindings until
-  the runtime, contract, source or saved document changes. A later session needs
-  current state, not a replay of the earlier investigation.
-- For “change the last figure,” use the exact [saved work](references/saved-work-continuation.md) witness and authorized folders; a delivery is a reference, not another editable target.
-- To finish a held native edit after an independent save, use [review recovery](references/saved-figure-edit.md#recover-a-held-native-review); do not submit the stale approval again.
-- Follow the returned `next_step`. Use existing evidence first, then a named
-  capability section for a missing field, then a relevant reference section.
-  Do not repeat discovery merely to reconfirm a successful response.
-- On failure, use `reason_code` and the returned `repair.issues`/`issues`, then
-  follow the stated continuation. Do not change valid operations for a worker
-  timeout. Long diagnostics stay local; open their reference only when the short
-  response cannot explain the failure. Local preview timeout recovery is bounded.
-- Reuse creation `plot_objects`: inspect capabilities/current values and send legal deltas.
-  Export selected prepared figures independently with native authority; do not resend arrays, repeat analysis or recreate optional figures.
-- Batch the complete authorized change. Let the local transaction own source,
-  native document, scientific audit, QA and publication validation.
-- For a known ManagedPlot, start with a compact summary, then read only the
-  chosen edit contract or plan an exact text intent. Reuse its plot ID/revision
-  and batch other edits in one patch. For unknown or LegacyPlot authority, open
-  full; never convert legacy state for this route. `task style` uses this engine.
-- For new plots choose the experiment first. Run a suite with `task create SOURCE --rule RULE` (e.g. `tensile_curve`). For one supported curve add confirmed `--x` and `--y`. Use `--rule ordinary_xy` only for raw XY. Leave scales, bounds, ticks, markers and line styles to SciPlot unless the user explicitly specifies them. Check `scientific_presentation.rule_id` before delivery. If the requested rule cannot run, report the limitation and preserve the destination.
-- Save a supported curve with `--project-file NEW.sciplot`. Save and export are separate. Use `--curve-display` and `--summary-statistic` for explicit requirements. Resolve returned choices or `revise_intent` on the same task. See [Create](references/ordinary-create.md) for multiple sources and stages.
-- `task style` binds explicit sample width/color edits locally; no discovery or JSON file is needed.
-  Review a pending preview and use its returned continuation.
-- Use `task edit` for a closed common palette/typography/supported legend intent.
-  Keep a stable first-call `--task-dir` for reply-loss recovery; retain pending intents.
-  Current semantic/native coverage determines supported edits.
-- Let a local task command finish within the tool's normal initial wait. For
-  `exec_command`, use 10–30 seconds instead of routinely yielding after one second;
-  premature backgrounding adds an AI round just to wait for a short native call.
-- Inspect and deliver only what was requested. A save without export needs no handoff:
-  no extra inspect/audit/export, ad hoc hash or data reconstruction script, test,
-  smoke or acceptance run for ordinary plotting. Investigate a reported failure,
-  stale binding, missing evidence or visible defect only as far as needed.
-- Existing concrete user intent authorizes the matching preview acceptance.
-  Inspect its candidate image and scientific audit; bind acceptance to its current
-  operation/revision. This is not an additional mandatory human permission step.
-  Retry an export in the same task without applying the edit again.
+轴与色条的量名、单位分开提供。复黏度按图种选 eta，默认显示 |η*| (Pa s)，星号自动上标。斜率可用表头 S (decades/mm)，程序排成斜体 S 和正体单位，负指数自动上标。结晶质量分数用 Crystal mass fraction (%)，基准说明放图注。不要给图例样品名加排版指令。
 
-## Shared scientific and delivery boundaries
-Preserve raw cells, per-curve order/counts, identities, units and provenance.
-Never invent measurements, average silently, pad/truncate ragged curves or interpolate
-missing references. Unit conversion requires its scientific contract.
-Merged metadata expansion is explicit and applies only above data; scientific ambiguity
-cannot become an automatic mapping or a different experiment.
-
-For legacy figures, the saved `studio/document.vsz` remains the complete visual
-baseline. An imported SciPlotDocument owns only its explicitly covered semantic
-properties; its `legacy_shadow` coverage preserves opaque native state. New edits use that versioned document and the Veusz adapter, with both scientific hashes and
-actual native audits. External native saves invalidate the binding. Never patch
-VSZ text, automate Veusz clicks, replace raw files, create a one-off plotting script,
-or silently promote an incomplete import to full semantic authority.
-
-Managed Template/Binding/Theme creation uses document authority. FigureTemplate v2 composes Views/Scales/Layers/Marks in physical mm; `plot.describe` returns its typed edit contract. Retain raw inputs and `.sciplot_documents`; rebuild disposable artifacts with `plot.export`. Source/transform/executor or scale-domain edits need scientific intent. Reject unknown native state; source-only `task create` remains compatible; its semantic attachment route compiles into this same Managed authority.
-
-Saving a .sciplot project does not create a directory handoff. In Daily MCP, retain the authorized `project_file` or `append_to` on every create retry. Supply `out` only for an authorized directory delivery; a source-only create will not deliver. Historical source-only CLI/Expert workflows retain their prior behavior.
-Do not put user plotting deliveries inside the SciPlot repository or its `outputs/`.
-Development evidence belongs under ignored `.tmp_verify/`; its name never authorizes deletion (see Development).
-For CLI directory deliveries, omit `--out` by default to save beside the source.
-For directory packages, reuse Doctor `status=ready` before handing off plotting CSVs, PDF/TIFF and editable VSZ. Portable archive export uses its own native checks; do not add a separate Doctor call. Continue changes through the current AI task/document commands; do not launch the retired browser editor. Keep PDF review marks on a separate copy. Use the registered-project PDF reference route for a trusted current binding; a standalone parser result or an unknown PDF is not such a binding.
-
-## Authority
-- Live CLI and source-controlled contracts are executable truth.
-- `README.md` owns product behavior and the user workflow.
-- This skill owns agent routing and verification.
-- `docs/ARCHITECTURE.md` owns module and dependency boundaries.
-- `DEVELOPMENT_ROADMAP.md` lists unfinished priorities.
-- Development logs and Git are historical evidence, not current instructions.
-
-Runtime readiness, native fidelity, real-client efficiency, human usability and journal acceptance are separate claims. Local timings and output bytes do not measure external AI tokens or end-to-end waiting.
+每条命令以 `--json` 获取结果。先检查退出码和 ok。所有相对路径相对于调用时的目录。旧式工程不可导入，保留原件并从处理好的数据新建。

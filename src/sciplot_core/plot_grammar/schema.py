@@ -3,7 +3,7 @@ from typing import Any
 
 from sciplot_core.plot_document.schema import DIGEST, IDENTIFIER, closed
 
-from sciplot_core.rendering_contract import HOUSE_CONTRACT_ID, binding_schema
+from sciplot_core.rendering_contract import binding_schema
 from sciplot_core.rendering_contract.registry import CURRENT_HOUSE_CONTRACT_ID
 from sciplot_core.plot_layout.decorations import DECORATED_AXIS_POLICIES
 from sciplot_core.plot_layout.schema import grid_schema
@@ -32,8 +32,7 @@ def domain_rule_schema() -> dict[str, Any]:
                            closed({"mode": {"const": "fixed"}, "value": NUMBER})]}
     minimum = {"oneOf": [*endpoint["oneOf"], closed({"mode": {"const": "auto_zero_if_nonnegative",
         "description": "Linear minimum: zero when all visible drawable values are nonnegative; otherwise automatic."}})]}
-    return closed({"minimum": minimum, "maximum": endpoint, "empty_log_ticks": {"const": "extend_to_anchors_v1"}},
-                  ["minimum", "maximum"])
+    return closed({"minimum": minimum, "maximum": endpoint})
 
 
 def scale_schema(*, resolved: bool = False) -> dict[str, Any]:
@@ -58,19 +57,17 @@ def mark_schema(*, resolved: bool = False) -> dict[str, Any]:
         if kind == "bar":
             fields.update(baseline=NUMBER, width_data=POSITIVE)
         elif kind == "boxplot":
-            fields.update(position=NUMBER, width_data=POSITIVE)
-        elif kind == "line":
-            fields["interpolation"] = closed({"method": {"const": "pchip"},
-                "subdivisions": {"type": "integer", "minimum": 1, "maximum": 32},
-                "purpose": {"const": "display"}, "boundary": {"const": "preserve_gaps"}})
+            fields.update(position=NUMBER, width_data=POSITIVE,
+                          summary=closed({key:NUMBER for key in ("whisker_low","q1","median","q3","whisker_high","mean")}))
         elif kind == "rule":
             fields["orientation"] = {"enum": ["vertical", "horizontal"]}
         elif kind == "scalar_grid":
             fields["grid"] = scalar_centres_schema()
+            fields["automatic_color_range"] = {"type": "boolean"}
             fields["color_range"] = PAIR
         elif kind == "text":
             fields["text"] = {"type": "string", "minLength": 1, "maxLength": 500}
-        branches.append(closed(fields, [key for key in fields if key != "interpolation"]))
+        branches.append(closed(fields))
     return {"oneOf": branches}
 
 
@@ -188,8 +185,8 @@ def figure_spec_schema() -> dict[str, Any]:
         "views": {"type": "array", "minItems": 1, "maxItems": 64, "items": view},
         "composition": composition_schema(), "layout": figure_layout_schema(), "theme": theme,
         "guides": {"type": "array", "items": guide_schema()}, "annotations": {"type": "array", "items": annotation_schema()},
-        "rendering_contract": rendering_binding_schema(HOUSE_CONTRACT_ID, CURRENT_HOUSE_CONTRACT_ID),
+        "rendering_contract": rendering_binding_schema(CURRENT_HOUSE_CONTRACT_ID),
         "composition_policy": rendering_binding_schema("sciplot-figure-composition-v1")}
     fields["axis_layout_policy"] = {"enum": list(DECORATED_AXIS_POLICIES)}
     fields["domain_semantics"] = {"enum": list(CURRENT_VIEW_VERSIONS)}
-    return closed(fields, [key for key in fields if key not in {"domain_semantics", "rendering_contract", "composition_policy", "axis_layout_policy"}])
+    return closed(fields, [key for key in fields if key not in {"composition_policy", "axis_layout_policy"}])

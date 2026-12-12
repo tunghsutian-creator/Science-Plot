@@ -1,5 +1,6 @@
 """Pinned house style resolution and trace; historical unbound revisions stay stable."""
 from copy import deepcopy
+import math
 from typing import Any
 
 from sciplot_core.rendering_contract import contract_value, require_binding, resolved_style_defaults, resolved_style_provenance, load_contract
@@ -16,10 +17,11 @@ class StyleResolver:
         if self.binding is not None:
             snapshot = require_binding(self.binding)
             self.current = snapshot["contract_id"] == CURRENT_HOUSE_CONTRACT_ID
-            self.trace["rendering:algorithm_binding"] = (
-                {"algorithm_id": snapshot["properties"]["axis.log_minor_algorithm"]["value"],
-                 "rendering_contract": self.binding, "source": "current house minor-tick contract"}
-                if self.current else require_legacy_semantics(self.binding))
+            if not self.current:
+                raise ValueError("Select a current rendering style.")
+            self.trace["rendering:algorithm_binding"] = {
+                "algorithm_id": snapshot["properties"]["axis.log_minor_algorithm"]["value"],
+                "rendering_contract": self.binding, "source": "current house minor-tick contract"}
 
     def resolve(self, identity: str, kind: str, scopes: list[dict[str, Any]], override: dict[str, Any],
                 *, index: int = 0, scope_names: list[str] | None = None) -> dict[str, Any]:
@@ -73,30 +75,18 @@ def resolved_layout_input(spec: dict[str, Any]) -> tuple[dict[str, Any], dict[st
     return defaults, margins
 
 
-def require_legacy_semantics(binding: dict[str, Any]) -> dict[str, Any]:
-    from sciplot_core.rendering_contract.legacy_algorithms import require_legacy_algorithms
-
-    try:
-        return require_legacy_algorithms(binding)
-    except ValueError as exc:
-        fail("rendering_contract_algorithm_drift", "The pinned rendering algorithm or its policy changed; restore its reviewed runtime.",
-             "/rendering_contract", "algorithm_content_identity", detail=str(exc)[:500])
-
-
 def axis_flow(axis: dict[str, Any], scale: dict[str, Any], resolver: StyleResolver, *, explicit_labels: bool = False) -> None:
     assert resolver.binding is not None
     major_ticks = tuple(axis["ticks"])
-    if resolver.current:
-        from sciplot_core.rendering_contract.current_ticks import log_minor_ticks as current_minor_ticks
+    from sciplot_core.rendering_contract.current_ticks import log_minor_ticks
 
-        minors = current_minor_ticks(*scale["domain"], scale=scale["transform"], major_ticks=major_ticks,
-                                     multipliers=tuple(contract_value("axis.log_minor_multipliers", resolver.binding)))
-    else:
-        from sciplot_core.rendering_contract.legacy_algorithms import log_minor_ticks
-
-        minors = log_minor_ticks(*scale["domain"], scale=scale["transform"], major_ticks=major_ticks)
+    minors = log_minor_ticks(*scale["domain"], scale=scale["transform"], major_ticks=major_ticks,
+                             multipliers=tuple(contract_value("axis.log_minor_multipliers", resolver.binding)))
+    decades = scale["transform"]=="log" and all(
+        value>0 and math.isclose(math.log10(value),round(math.log10(value)),abs_tol=1e-10)
+        for value in major_ticks)
     axis.update(text_layout="axis-metric-flow", tick_notation=axis["style"].get(
-        "tick_notation", "power10" if scale["transform"] == "log" else "general"), minor_ticks=minors)
+        "tick_notation", "power10" if decades else "general"), minor_ticks=minors)
     if explicit_labels:
         axis["tick_notation"] = "labels"
         resolver.trace[axis["id"] + ":tick_labels"] = {"value": axis["tick_labels"], "source": "object override"}

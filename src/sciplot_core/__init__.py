@@ -1,6 +1,3 @@
-"""SciPlot core business, rendering, and workflow package."""
+"""Prepared scientific measurements to editable, audited figures."""
 
-from __future__ import annotations
-
-
-__all__: list[str] = []
+__version__ = "1.0.1"
