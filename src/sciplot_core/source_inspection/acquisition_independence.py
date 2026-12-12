@@ -7,6 +7,7 @@ from itertools import groupby
 import re
 from typing import Any
 
+from sciplot_core.foundation.iso_timestamps import parse_zoned_iso_timestamp
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
 
 
@@ -90,7 +91,7 @@ def _literal(value):
 def _timestamp(value: str) -> datetime:
     if _UTC.fullmatch(value) is not None:
         try:
-            return datetime.fromisoformat(value[:-1] + "+00:00")
+            return parse_zoned_iso_timestamp(value, "Acquisition timestamp")
         except ValueError:
             pass
     _reject("timestamp_invalid", "Use instrument-recorded ISO 8601 UTC timestamps ending in Z.")
@@ -162,19 +163,19 @@ def prove_acquisition_independence(reference_rows, observed_rows, acquisition, *
             _reject("metadata_inconsistent", "One declared acquisition must have consistent recorded run, record and protocol on every selected row.")
         proof[side] = {"run_id": run, "record_kind": record_kind, "record": literal, "protocol_id": protocol,
                        "regions": regions}
-    l, r = proof["reference"], proof["observed"]
-    if l["protocol_id"] != r["protocol_id"]:
+    reference, observed = proof["reference"], proof["observed"]
+    if reference["protocol_id"] != observed["protocol_id"]:
         _reject("protocol_mismatch", "Recorded protocol identities differ; leave these measurements separate.")
-    if l["record_kind"] != r["record_kind"]:
+    if reference["record_kind"] != observed["record_kind"]:
         _reject("record_kind_mismatch", "Use the same recorded timestamp or batch authority on both sides.")
-    same_record = (_timestamp(l["record"]) == _timestamp(r["record"]) if l["record_kind"] == "timestamp"
-                   else l["record"].casefold() == r["record"].casefold())
-    if l["run_id"].casefold() == r["run_id"].casefold() or same_record:
+    same_record = (_timestamp(reference["record"]) == _timestamp(observed["record"]) if reference["record_kind"] == "timestamp"
+                   else reference["record"].casefold() == observed["record"].casefold())
+    if reference["run_id"].casefold() == observed["run_id"].casefold() or same_record:
         _reject("not_independent", "Separate acquisition requires distinct recorded run IDs and acquisition records.")
     return {"authority": "original_recorded_disjoint_measured_cells", "index_basis": "zero_based_end_exclusive", **proof}
 
 
-def measured_pair_fields():
+def measured_pair_fields() -> dict[str, object]:
     from sciplot_core.plot_document.schema import closed
 
     text = {"type": "string", "minLength": 1, "maxLength": 128}

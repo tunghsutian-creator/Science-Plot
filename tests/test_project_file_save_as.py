@@ -183,6 +183,71 @@ def test_native_saved_edits_can_be_forked_without_copying_exact_review_artifacts
             assert not refused.exists() and file_sha256(original) == old_hash
 
 
+    _check_fork_after_transform_edit(folder / "changed transform")
+
+
+def _check_fork_after_transform_edit(folder):
+    from contextlib import closing
+    from sciplot_core.plot_engine.service import PlotService
+    from sciplot_core.plot_transforms import builtin_executor
+    from sciplot_core.project_lifecycle.relocation import export_project_bundle
+    from sciplot_core.project_store import FileProjectStore
+    from test_figure_document import request_for_figure
+
+    folder.mkdir()
+    root = folder / "project"
+    root.mkdir()
+    store = FileProjectStore(root)
+    store.snapshot(import_legacy=True)
+    request = request_for_figure(folder)
+    binding = request["data_binding"]
+    binding["transforms"] = [{"id": "scale", "kind": "scale", "inputs": ["raw:A"], "output": "scaled",
+                              "parameters": {"columns": ["column:1"], "factor": 1},
+                              "executor": builtin_executor("scale"), "determinism": "deterministic"}]
+    for side in ("x", "y"):
+        binding["slots"]["modulus"][side]["source_id"] = "scaled"
+    for layer in request["template_definition"]["figure_spec"]["views"][0]["layers"]:
+        layer["dataset_id"] = "scaled"
+    with closing(PlotService()) as service:
+        created = service.create(request, project=root)
+        plot_id = created["plot_id"]
+        revised = service.patch(Path(created["plot"]), {"plot_id": plot_id, "base_revision": 0,
+            "intent_class": "scientific", "idempotency_key": "double-selected-column",
+            "changes": [{"op": "set", "target": ["transform:scale"], "property": "transform.parameters",
+                         "value": {"columns": ["column:1"], "factor": 2}}]})
+        assert revised["revision"] == 1 and revised["scientific_hash"] != created["scientific_hash"]
+        archive = folder / "saved.sciplot"
+        export_project_bundle(root, archive, single_file=True)
+        before = archive.read_bytes()
+        opened = service.open(archive, plot_id, description={"scope": "summary"})
+        out = folder / "revised.sciplot"
+        args = {**_save_as_target(archive), "selection": {"revisions": [opened["revision_token"]]}}
+        plan = save_project_file_as(archive, out, **args)
+        assert not out.exists()
+        copied = save_project_file_as(archive, out, approve_plan=plan["plan_id"], **args)
+        with project_file_figure(out, copied["figures"][0]["plot_id"]) as (_, owner, doc):
+            assert doc["revision"] == 0 and doc["scientific_hash"] == revised["scientific_hash"]
+            assert _coordinates(owner, doc)["y"] == [2., 10., 30.]
+        whole = folder / "whole.sciplot"
+        result = save_project_file_as(archive, whole, **_save_as_target(archive))
+        with project_file_figure(whole, result["figures"][0]["plot_id"]) as (_, owner, doc):
+            assert doc["scientific_hash"] == revised["scientific_hash"]
+            assert _coordinates(owner, doc)["y"] == [2., 10., 30.]
+        altered = folder / "changed old preview.sciplot"
+        altered.write_bytes(before)
+        with project_file_figure(altered, plot_id) as (session, owner, _):
+            old_ir = owner.load_revision(owner.attachment.root, 0)["binding"]["ir_hash"]
+            member, = [name for name in session.opened_member_hashes() if name.endswith(f"/artifacts/{old_ir}/preview.png")]
+            (session.store.root / ".sciplot_store" / member).write_bytes(b"changed preview")
+            session.save(expected_generation=session.opened_generation)
+        unchanged = altered.read_bytes()
+        refused = folder / "refused.sciplot"
+        with pytest.raises(EngineError) as rejected:
+            save_project_file_as(altered, refused, **_save_as_target(altered))
+        assert rejected.value.reason_code == "project_file_save_as_unsupported"
+        assert not refused.exists() and altered.read_bytes() == unchanged and archive.read_bytes() == before
+
+
 def test_save_as_reports_unconfirmed_directory_sync_without_republishing(tmp_path, monkeypatch, capsys):
     from sciplot_core.cli import main
     from sciplot_core.project_lifecycle import project_file
@@ -596,8 +661,9 @@ def test_page_fork_captures_distinct_sealed_revisions_and_reuses_exact_duplicate
     from sciplot_core.panel_assembly.archive import read_selected_page
     from sciplot_core.panel_assembly.service import compose
     from sciplot_core.plot_engine.service import PlotService
-    from sciplot_core.project_lifecycle.project_file_fork_members import capture_page_fork_members, _copy_sources
-    from sciplot_core.project_lifecycle.save_as import prepare_forked_member
+    from sciplot_core.project_lifecycle.project_file_fork_members import (
+        _copy_sources, capture_page_fork_members, prepare_forked_member,
+    )
     from sciplot_core.project_store.repository import FileProjectStore
     from test_archive_saved_page_selection import _page, _read
 

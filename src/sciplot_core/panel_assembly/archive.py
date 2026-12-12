@@ -14,19 +14,23 @@ from sciplot_core.project_commands import PreparedMutation, ProjectCommand, Proj
 from sciplot_core.project_lifecycle.attached_repository import AttachedProjectRepository
 from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.project_lifecycle.project_file import ProjectFileSaveUnconfirmed, ProjectFileSession
-from sciplot_core.project_lifecycle.project_file_summary import (
+from sciplot_core.project_lifecycle.project_file_catalog import (
     project_file_read_session,
     saved_project_file_entries,
     saved_project_file_figure,
 )
-from sciplot_core.project_store.errors import ProjectConflict, ProjectStoreError
+from sciplot_core.project_store.errors import ProjectConflict
 
 from .archive_assets import asset_issues, prepare_assets, stored_asset_names
-from .archive_render import render_archive_page as _export
-from .archive_selection import CURRENT, EXACT_SAVED, PageFigureReader, SelectedPage, SelectedPanel, stale_figure_issue
+from . import archive_render
+from .archive_selection import (
+    CURRENT, EXACT_SAVED, PageFigureReader, SelectedPage, SelectedPanel, require_current, select_saved_layout, stale_figure_issue,
+)
 from .document import archive_figure_binding, validate_and_resolve
 from .errors import AssemblyError
-from .archive_pages import PANEL_DEFAULTS, decode_page, encode_page, new_archive_layout, page_member, page_members
+from .archive_pages import (
+    PANEL_DEFAULTS, _page_token as _page_token, encode_page, load_pages, new_archive_layout, page_member, page_members, page_source_issues,
+)
 from .operations import apply_batch
 
 
@@ -59,17 +63,6 @@ def _selections(session: ProjectFileSession, panels: list[dict[str, Any]], *,
         if current != bound:
             mismatches.append(stale_figure_issue(panel["id"], bound, current))
     return selected, mismatches
-
-
-def _require_current(mismatches: list[dict[str, Any]]) -> None:
-    if mismatches:
-        from sciplot_core.project_lifecycle.project_file_comparison_dependencies import MESSAGE, PENDING
-
-        if any(issue["code"] == PENDING for issue in mismatches):
-            raise AssemblyError(PENDING, MESSAGE, issues=mismatches)
-        raise AssemblyError("assembly_archive_source_stale",
-                            "A panel no longer matches its saved source. Review its exact current binding or select the retained historical page explicitly.",
-                            issues=mismatches)
 
 
 def stage_page(session: ProjectFileSession, document: dict[str, Any], files: dict[str, Any],
@@ -116,13 +109,6 @@ def _write_layout(session: ProjectFileSession, document: dict[str, Any], files: 
                             "The project file changed while saving. Inspect its saved layout before retrying.") from exc
     except (OSError, ValueError, KeyError) as exc:
         raise AssemblyError("assembly_archive_save_failed", "The layout could not be saved to this project file.") from exc
-
-
-def _page_source_issues(issues: list[dict[str, Any]], name: str,
-                        page_token: dict[str, Any]) -> list[dict[str, Any]]:
-    """Describe one exact existing page without choosing a new binding for it."""
-    return [{**issue,"page_id":page_token["page_id"],"page_name":name,
-             "expected_page":page_token} for issue in issues]
 
 
 def _summary(session: ProjectFileSession, document: dict[str, Any], solved: dict[str, Any], *,
@@ -186,38 +172,23 @@ def _apply_layout(session: ProjectFileSession, before: dict[str, Any] | None, na
     return name, document
 
 
-def _load_pages(session: ProjectFileSession, members: dict[str, str]) -> dict[
-    str, tuple[str, dict[str, Any], dict[str, Any]],
-]:
-    if not members:
-        return {}
-    observed = session.store.observe_members(tuple(members.values()), generation=session.opened_generation,
-                                             projection=False).members
-    pages = {}
-    for key, member in members.items():
-        raw = observed[member].data
-        if raw is None:
-            raise AssemblyError("assembly_archive_layout_invalid", "A saved page is not a file.")
-        pages[key] = decode_page(raw, key)
-    return pages
-
-
 def _page_listing(
     session: ProjectFileSession, pages: dict[str, tuple[str, dict[str, Any], dict[str, Any]]], files: dict[str, Any],
-) -> tuple[dict[str, Any], dict[str, list[dict[str, Any]]]]:
+) -> tuple[dict[str, Any], dict[str, tuple[dict[str, Any], list[dict[str, Any]]]]]:
     reader = PageFigureReader(session)
-    checked = {key: reader.figures(document["panels"])[1]
-               for key, (_, document, _) in pages.items()}
+    checked = {key: reader.figures(document["panels"])[1] for key, (_, document, _) in pages.items()}
     rows = []
-    for key,(name,document,_) in pages.items():
-        token = _page_token(session,key,document,files[page_member(key)]["sha256"])
-        checked[key] = _page_source_issues(checked[key],name,token)
+    observations = {}
+    for key, (name, document, _) in pages.items():
+        token = _page_token(session, key, document, files[page_member(key)]["sha256"])
+        issues = page_source_issues(checked[key], name, token)
+        observations[key] = (token, issues)
         rows.append({"page_id":key,"name":name,"revision":document["revision"],
                      "panel_count":len(document["panels"]),"page_token":token,
-                     "figure_pins":"stale" if checked[key] else "current"})
+                     "figure_pins":"stale" if issues else "current"})
     return ({"kind": "sciplot_project_file_assembly_pages", "version": 1, "status": "ready",
              "project_file": str(session.path), "project_id": session.project_id, "generation": session.opened_generation,
-             "pages":rows,"source_issues":[issue for issues in checked.values() for issue in issues]},checked)
+             "pages":rows,"source_issues":[issue for _, issues in observations.values() for issue in issues]}, observations)
 
 
 def _archive_page_inventory(session: ProjectFileSession, expected_project_id: str | None) -> tuple[
@@ -235,66 +206,29 @@ def read_archive_page_workspace(path: Path, *, expected_project_id: str, page_id
     with project_file_read_session(path, logical=True) as session, session.store._validation_window():
         files, members = _archive_page_inventory(session, expected_project_id)
         generation = session.opened_generation
-        listing, checked = None, {}
-        if known_generation == generation and page_id in members:
-            pages = _load_pages(session, {page_id: members[page_id]})
+        listing = None
+        checked: dict[str, tuple[dict[str, Any], list[dict[str, Any]]]] = {}
+        if known_generation == generation and page_id is not None and page_id in members:
+            pages = load_pages(session, {page_id: members[page_id]})
         else:
-            pages = _load_pages(session, members)
+            pages = load_pages(session, members)
             listing, checked = _page_listing(session, pages, files)
             page_id = page_id if page_id in pages else next(iter(pages), None)
         summary = None
         if page_id is not None:
             name, document, solved = pages[page_id]
-            mismatches = checked[page_id] if page_id in checked else PageFigureReader(session).figures(document["panels"])[1]
+            if page_id in checked:
+                token, mismatches = checked[page_id]
+            else:
+                mismatches = PageFigureReader(session).figures(document["panels"])[1]
+                token = _page_token(session, page_id, document, files[page_member(page_id)]["sha256"])
+                mismatches = page_source_issues(mismatches, name, token)
             assets = asset_issues(session.store, document["panels"], files, {}, generation=generation)
-            token = _page_token(session,page_id,document,files[page_member(page_id)]["sha256"])
             summary = _summary(session, document, solved, status="ready",
-                               mismatches=_page_source_issues([*mismatches,*assets],name,token),
+                               mismatches=[*mismatches, *page_source_issues(assets, name, token)],
                                page_id=page_id, name=name)
             summary["page_token"] = token
         return {"generation": generation, "listing": listing, "selected": summary}
-
-
-def _page_token(session: ProjectFileSession, page_id: str, document: dict[str, Any], member_sha256: str) -> dict[str, Any]:
-    return {"project_id": session.project_id, "generation": session.opened_generation,
-            "page_id": page_id, "revision": document["revision"], "member_sha256": member_sha256}
-
-
-def _select_saved_layout(session: ProjectFileSession, page_id: str, *, generation: str, revision: int,
-                         member_sha256: str | None, source_policy: str, reader: PageFigureReader,
-                         panel_id: str | None = None) -> SelectedPage:
-    member = page_member(page_id)
-    try:
-        observation = session.store.observe_members((member,), generation=generation, projection=False)
-    except ProjectStoreError as exc:
-        raise AssemblyError("assembly_revision_conflict", "The saved page generation is not available.") from exc
-    files = observation.selected["files"]
-    if member not in files:
-        raise AssemblyError("assembly_archive_layout_not_found", "This generation has no such saved layout.")
-    raw = observation.members[member].data
-    if raw is None:
-        raise AssemblyError("assembly_revision_conflict", "The saved page bytes differ from the selected layout.")
-    name, document, solved = decode_page(raw,page_id)
-    token = {**_page_token(session,page_id,document,files[member]["sha256"]),"generation":generation}
-    if (member_sha256 is not None and token["member_sha256"]!=member_sha256) or document["revision"]!=revision:
-        issues = ([] if source_policy==EXACT_SAVED else _page_source_issues(
-            [{"code":"assembly_revision_conflict","bound_revision":revision}],name,token))
-        raise AssemblyError("assembly_revision_conflict", "The selected layout changed. Review the intended saved page again.",issues=issues)
-    if not document["panels"]:
-        raise AssemblyError("assembly_empty", "Add at least one panel before using this saved page.")
-    panels = document["panels"]
-    if panel_id is not None:
-        panels = [panel for panel in panels if panel["id"] == panel_id]
-        if not panels:
-            raise AssemblyError("assembly_panel_not_found", "Choose an exact panel ID in this saved page.",
-                                issues=_page_source_issues([{"code":"assembly_panel_not_found","panel_id":panel_id}],name,token))
-    # Keep the actual whole page solution (including original auto labels),
-    # while admitting exactly the requested occurrence's source when scoped.
-    selected, mismatches = reader.figures(panels, source_policy)
-    assets: dict[str, bytes] = {}
-    mismatches.extend(asset_issues(session.store, panels, files, {}, generation=generation, verified=assets))
-    _require_current(_page_source_issues(mismatches,name,token))
-    return SelectedPage(page_id, name, document, solved, selected, assets, source_policy)
 
 
 def _hold_saved_layout(session: ProjectFileSession, expected_page: dict[str, Any], *, policy: str,
@@ -306,7 +240,7 @@ def _hold_saved_layout(session: ProjectFileSession, expected_page: dict[str, Any
     if reader is None:
         reader = PageFigureReader(session)
     with session.store._validation_window():
-        return _select_saved_layout(session, expected_page["page_id"],
+        return select_saved_layout(session, expected_page["page_id"],
             generation=session.opened_generation if policy == CURRENT else expected_page["generation"],
             revision=expected_page["revision"], member_sha256=expected_page["member_sha256"],
             source_policy=CURRENT if policy == CURRENT else EXACT_SAVED, reader=reader, panel_id=panel_id)
@@ -325,7 +259,7 @@ def hold_selected_panel(session: ProjectFileSession, expected_page: dict[str, An
         raise AssemblyError("assembly_request_invalid", "Choose one exact panel ID in the selected saved page.")
     page = _hold_saved_layout(session, expected_page, panel_id=panel_id, policy=policy, reader=reader)
     generation = session.opened_generation if policy == CURRENT else expected_page["generation"]
-    token = {**_page_token(session, page.page_id, page.document, expected_page["member_sha256"]), "generation": generation}
+    token = _page_token(session, page.page_id, page.document, expected_page["member_sha256"], generation=generation)
     panel, = (item for item in page.document["panels"] if item["id"] == panel_id)
     solved_panel, = (item for item in page.solved["panels"] if item["id"] == panel_id)
     return SelectedPanel(page, panel, solved_panel, token)
@@ -346,7 +280,7 @@ def read_selected_page(request: dict[str, Any]) -> Iterator[tuple[ProjectFileSes
                 raise AssemblyError("project_file_identity_conflict", "This path no longer contains the original project file.")
             if request.get("expected_generation", generation) != generation:
                 raise AssemblyError("assembly_revision_conflict", "The project generation differs. Inspect the selected page again.")
-            page = _select_saved_layout(session, page_id, generation=generation, revision=request["expected_revision"],
+            page = select_saved_layout(session, page_id, generation=generation, revision=request["expected_revision"],
                                         member_sha256=None, source_policy=policy, reader=PageFigureReader(session))
         if not session.matches_path(session.path, exact=True):
             raise AssemblyError("assembly_archive_changed", "The project file changed. Inspect the selected page again.")
@@ -376,7 +310,7 @@ def _fork_saved_page(session: ProjectFileSession, page_id: str, operation: dict[
     name = operation["name"].strip()
     if not name:
         raise AssemblyError("assembly_request_invalid", "A duplicate page needs a visible name.")
-    _, saved, _ = _load_pages(session, {source: members[source]})[source]
+    _, saved, _ = load_pages(session, {source: members[source]})[source]
     revision = saved["revision"]
     if revision != operation["source_revision"]:
         raise AssemblyError("assembly_revision_conflict", "The original page changed. Reselect its exact saved revision.")
@@ -417,10 +351,10 @@ def prepare_archive_page(session: ProjectFileSession, request: dict[str, Any], f
     verified: dict[str, bytes] = {}
     bad_assets = asset_issues(session.store, document["panels"], files, assets, generation=session.opened_generation,
                               verified=verified if review else None)
-    _require_current(mismatches + bad_assets if full or review else bad_assets)
+    require_current(mismatches + bad_assets if full or review else bad_assets)
     removed = stored_asset_names(before["panels"]) - stored_asset_names(document["panels"]) if before and not plan_only else set()
     if removed:
-        others = _load_pages(session, {key: value for key, value in members.items() if key != page_id})
+        others = load_pages(session, {key: value for key, value in members.items() if key != page_id})
         for _, other, _ in others.values():
             removed.difference_update(stored_asset_names(other["panels"]))
     return PreparedPage(name, document, solved, selected, assets, verified, removed, mismatches, forked_from)
@@ -432,14 +366,14 @@ def compose_archive(request: dict[str, Any]) -> dict[str, Any]:
         from .archive_source_data import publish_saved_page
 
         with read_selected_page(request) as (session, page):
-            return publish_saved_page(session, page, request, render_native=_export)
+            return publish_saved_page(session, page, request, render_native=archive_render.render_archive_page)
     page_id = request.get("page_id", "default")
     logical = action in {"archive-list", "archive-inspect"}
     with project_file_read_session(Path(request["project_file"]), logical=logical) as session, session.archive_read_scope():
         files, members = _archive_page_inventory(session, request.get("expected_project_id"))
         generation = session.opened_generation
         all_pages = action == "archive-list"
-        pages = _load_pages(session, members if all_pages else
+        pages = load_pages(session, members if all_pages else
                             {page_id: members[page_id]} if page_id in members else {})
         if all_pages:
             return _page_listing(session, pages, files)[0]

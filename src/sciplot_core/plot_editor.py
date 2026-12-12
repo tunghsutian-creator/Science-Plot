@@ -9,35 +9,30 @@ from typing import Any
 
 from PyQt6 import QtCore, QtGui, QtWidgets
 
-from sciplot_core.archive_plot_view import ArchiveNativeView, archive_plot_view, editor_target_path
-from sciplot_core.panel_assembly.archive_selection import PageFigureReader
-from sciplot_core.plot_editor_presentation_notes import draft_recovery_notes
+from sciplot_core.archive_plot_view import archive_plot_view, editor_target_path
 from sciplot_core.plot_editor_catalog import catalog_button
 from sciplot_core.plot_editor_dialogs import (
     approve_edit, archive_export_actions, build_plot_editor_controls,
-    editor_tick_text, editor_ticks_value, review_native_decision, update_archive_figure_choices,
+    editor_tick_text, editor_ticks_value, update_archive_figure_choices,
 )
 from sciplot_core.plot_editor_history import archive_history_action
-from sciplot_core.plot_editor_hit_inspector import HitInspector, install_hit_inspector
-from sciplot_core.plot_editor_native_hit import native_hits
+from sciplot_core.plot_editor_hit_inspector import HitInspector, install_archive_inspector
 from sciplot_core.plot_editor_native_view import open_plot_view
 from sciplot_core.plot_editor_pages import paper_pages_button
 from sciplot_core.plot_editor_peaks import archive_peak_action
 from sciplot_core.plot_editor_presentation import (
     ArchivePresentationDraft, create_presentation_editor, editor_intent_address,
-    has_presentation_styles, release_native_approval, review_archive_edit, show_archive_apply_error,
+    has_presentation_styles,
 )
-from sciplot_core.plot_editor_save_confirmation import complete_archive_confirmation, receipt_summary
+from sciplot_core.plot_editor_save_confirmation import (
+    complete_archive_confirmation, receipt_summary, review_editor_draft, review_managed_edit, submit_archive_edit,
+)
 from sciplot_core.plot_editor_sources import source_workbench_button
 from sciplot_core.plot_engine.service import public_plot_service
 from sciplot_core.plot_protocol.client import call
-from sciplot_core.plot_protocol.paths import TransportError
-from sciplot_core.project_lifecycle.contracts import RevisionToken
-from sciplot_core.project_lifecycle.errors import EngineError
-from sciplot_core.project_lifecycle.project_file_mark_evidence import read_mark_evidence
 from sciplot_core.project_lifecycle.paths import is_standalone_project
 from sciplot_core.project_lifecycle.project_file import ProjectFileSession
-from sciplot_core.project_lifecycle.project_file_summary import project_file_read_session
+from sciplot_core.project_lifecycle.project_file_catalog import project_file_read_session
 from sciplot_core.studio_core.qt_compat import ensure_veusz_qsettings_compat
 from sciplot_core.studio_core.runtime import ensure_veusz_runtime_path
 
@@ -103,7 +98,7 @@ class PlotEditor(QtWidgets.QMainWindow):
                 self._archive_service.close()
             raise
 
-    def _call(self, method: str, **params: Any) -> dict[str, Any]:
+    def _call(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
         return call(method, {"plot": str(self.plot), **params},
                     socket_path=self.socket_path, timeout=self.timeout)
 
@@ -119,7 +114,7 @@ class PlotEditor(QtWidgets.QMainWindow):
         if enabled and ticks:
             try:
                 text = editor_tick_text(self.summary, target, archive=self.archive,
-                                        describe=lambda query: self._call("plot.describe", description=query))
+                                        describe=lambda query: self._call("plot.describe", {"description": query}))
                 self.label.setText(text)
                 self.label.setPlaceholderText("留空恢复自动刻度" if self.summary.get("domain_semantics")
                                               else "留空隐藏主刻度")
@@ -175,7 +170,7 @@ class PlotEditor(QtWidgets.QMainWindow):
         if self.archive:
             self._load_archive()
             return
-        summary = self._call("plot.describe", description={"scope": "summary"})
+        summary = self._call("plot.describe", {"description": {"scope": "summary"}})
         if (summary.get("plot_type"), summary.get("plot_ir_version"), summary.get("plot")) != (
                 "ManagedPlot", 2, str(self.plot)):
             raise ValueError("请提供一个现有 Managed v2 图的精确路径，不是项目目录、原始数据或 VSZ。")
@@ -277,50 +272,16 @@ class PlotEditor(QtWidgets.QMainWindow):
         if native is not None:
             assert seal is not None
             self._view(native, seal, exact_scalar_grid=summary.get("exact_scalar_grid", False))
-            self._inspect_native_view(summary["native_export_view"], summary["revision_token"])
+            self._hit_inspector = install_archive_inspector(
+                self.viewer, summary["native_export_view"], summary["revision_token"], plot=self.plot,
+                parent=self, has_draft=self._has_archive_draft, annotate=self._mark_annotate)
+            self.inspect_marks.setEnabled(True)
+            self._hit_inspector.set_enabled(self.inspect_marks.isChecked())
         return summary, native is not None
 
     def _toggle_inspection(self, enabled: bool) -> None:
         if self._hit_inspector is not None:
             self._hit_inspector.set_enabled(enabled)
-
-    def _inspect_native_view(self, view: ArchiveNativeView, token: RevisionToken) -> None:
-        session = view.session
-        reader = PageFigureReader(session)
-        witness = None
-
-        def check() -> None:
-            view.require_current_observation(self.plot, session.project_id, token)
-
-        def locate(viewer, position):
-            nonlocal witness
-            check()
-            if witness is None:
-                with session.archive_read_scope():
-                    head = reader.selected_figure(token, "current")
-                    witness = reader.retained_witness(head.owner, head.envelope, token)
-            return native_hits(viewer, witness.ir, position)
-
-        def observe(reference: dict[str, Any]) -> dict[str, Any]:
-            check()
-            assert witness is not None
-            with session.archive_read_scope():
-                result = read_mark_evidence(session, witness, reference)
-            check()
-            return result
-
-        def can_annotate(reference: dict[str, Any], receipt: dict[str, Any]) -> bool:
-            from sciplot_core.plot_ir.figure_document import figure_spec
-            from sciplot_core.project_lifecycle.project_file_observed_peaks import observed_peak_targets
-
-            return (not self._has_archive_draft() and reference["family"] == "curve"
-                    and reference["layer_id"] in observed_peak_targets(view.document, figure_spec(view.document)))
-
-        self._hit_inspector = install_hit_inspector(
-            self.viewer, locate, observe, parent=self, annotate=self._mark_annotate,
-            can_annotate=can_annotate)
-        self.inspect_marks.setEnabled(True)
-        self._toggle_inspection(self.inspect_marks.isChecked())
 
     def _view(self, path: Path, expected_sha: str, *, exact_scalar_grid: bool = False) -> None:
         viewer = open_plot_view(self, path, expected_sha, exact_scalar_grid=exact_scalar_grid)
@@ -370,95 +331,23 @@ class PlotEditor(QtWidgets.QMainWindow):
         if self.archive:
             self._edit_archive(request)
             return
-        applying = False
-        try:
-            plan = self._call("plot.intent", request={**request, "mode": "plan"})
-            if not approve_edit(self, self.status, plan):
-                return
-            applying = True
-            result = self._call("plot.intent", request={**request, "mode": "apply"})
-            if result["status"] == "needs_review":
-                result = self._call("plot.decide", request=review_native_decision(self, result))
-        except TransportError as exc:
-            self._disable_editing()
-            if applying and (exc.repair or {}).get("request_sent"):
-                key = (exc.repair or {}).get("idempotency_key", request["idempotency_key"])
-                self.unconfirmed = self.summary["revision"], key
-                self.status.setText(f"写入结果未确认。请读取最新版本；用原操作编号 {key} 恢复，不要再提交。")
-            else:
-                self.status.setText(f"未发出写入：{exc} 请先读取最新版本。")
-            return
-        except (OSError, ValueError, RuntimeError, KeyError) as exc:
-            self._disable_editing()
-            self.status.setText(f"无法确认保存：{exc} 请先读取最新版本。")
-            return
-        if result["commit_status"] == "committed":
-            if result["ready_to_use"]:
-                self._refresh(saved_revision=result["revision"])
-            else:
-                self._disable_editing()
-                self.status.setText(f"修订 {result['revision']} 已保存，但交付未完成。"
-                                    "请使用 plot export 补导出，不要再提交同一修改。")
-        elif result["status"] != "rejected":
-            self._disable_editing()
-            self.status.setText("操作尚未确认保存。请读取最新版本并按现有项目的继续提示操作。")
+        def unconfirmed(key: str) -> None:
+            self.unconfirmed = self.summary["revision"], key
+
+        review_managed_edit(self, self.status, request, call=self._call, approve=approve_edit,
+                            unconfirmed=unconfirmed, disable_editing=self._disable_editing,
+                            refresh=lambda revision: self._refresh(saved_revision=revision))
 
     def _edit_archive(self, request: dict[str, Any]) -> bool:
         assert self._archive_service is not None
         if self.archive_request is not None:
             return False  # The existing unresolved receipt owns this editor.
-        baseline = self._archive_session
-        try:
-            changed = baseline is not None and not baseline.matches_path(self.plot)
-        except OSError as exc:
-            self.status.setText(f"未保存；草稿仍在。不能读取磁盘上的项目：{exc}")
-            return False
-        if changed and baseline is not None:
-            return self._review_archive_draft_recovery(request, baseline)
-        return review_archive_edit(
+        guidance = ("可移除冲突项后重新核对，或取消草稿后再读取新版。" if self._presentation_draft is not None
+                    else f"已保留输入。要放弃这次输入，请选择“{self.refresh.text()}”。")
+        return review_editor_draft(
             self._presentation_draft or self, self.status, request, service=self._archive_service,
-            plot=self.plot, summary=self.summary, preview_session=baseline,
-            approve=approve_edit, save=self._save_archive, disable_editing=self._disable_editing,
-        )
-
-    def _review_archive_draft_recovery(self, request: dict[str, Any],
-                                       baseline: ProjectFileSession) -> bool:
-        from sciplot_core.plot_engine.typed_intent import intent_edits
-        from sciplot_core.project_lifecycle.contracts import RevisionToken
-        from sciplot_core.project_lifecycle.project_file_draft_recovery import prepare_draft_recovery
-
-        assert self._archive_service is not None
-        draft = self._presentation_draft or self
-        try:
-            with project_file_read_session(self.plot) as latest:
-                recovery = prepare_draft_recovery(
-                    self.plot, baseline_session=baseline, baseline_token=self.summary["revision_token"],
-                    edits=[{key: edit[key] for key in ("property", "target_id", "value")}
-                           for edit in intent_edits(request)], current_session=latest)
-                if recovery["status"] == "conflict":
-                    self.status.setText("这组草稿未保存。可移除冲突项后重新核对，或取消草稿后再读取新版。\n"
-                                        + "\n".join(draft_recovery_notes(recovery)))
-                    return False
-                if recovery["status"] == "no_change":
-                    self.status.setText("磁盘上的版本已包含这些值，没有再次保存。")
-                    return False
-                def save(pending: dict[str, Any]) -> bool:
-                    if not latest.matches_path(self.plot, exact=True):
-                        release_native_approval(pending)
-                        self.status.setText("未保存；核对期间磁盘版本又变了。草稿仍在，请重新核对。")
-                        return False
-                    return self._save_archive(pending)
-
-                return review_archive_edit(
-                    draft, self.status, recovery["plan_request"], service=self._archive_service,
-                    plot=self.plot, summary={"project_id": recovery["expected_project_id"],
-                                            "revision_token": RevisionToken.from_payload(recovery["current_revision"])},
-                    preview_session=latest, approve=approve_edit, save=save,
-                    disable_editing=self._disable_editing, draft_recovery=recovery,
-                )
-        except (OSError, ValueError, RuntimeError, KeyError) as exc:
-            self.status.setText(f"未保存；草稿仍在。无法核对磁盘上的版本：{exc}")
-            return False
+            plot=self.plot, summary=self.summary, baseline=self._archive_session, conflict_guidance=guidance,
+            approve=approve_edit, save=self._save_archive, disable_editing=self._disable_editing)
 
     def _confirm_archive(self, *, leave: bool = False) -> None:
         if self.archive_request is not None:
@@ -477,22 +366,9 @@ class PlotEditor(QtWidgets.QMainWindow):
     def _save_archive(self, pending: dict[str, Any]) -> bool:
         """Close the draft only after a save or handoff to receipt recovery."""
         assert self._archive_service is not None
-        try:
-            receipt = (self._archive_service.rollback if "expected_target_revision" in pending else self._archive_service.intent)(self.plot, pending)
-        except EngineError as exc:
-            if exc.reason_code == "project_file_save_unconfirmed":
-                self._show_archive_unconfirmed(pending)
-                return True
-            show_archive_apply_error(self.status, exc, self._disable_editing)
-            return False
-        except (OSError, ValueError, RuntimeError, KeyError, SubprocessError):
-            self._show_archive_unconfirmed(pending)
-            return True
-        if not (receipt.get("saved") is True and receipt.get("idempotency_key") == pending["idempotency_key"]):
-            self._show_archive_unconfirmed(pending)
-            return True
-        self._archive_saved(receipt)
-        return True
+        return submit_archive_edit(self._archive_service, self.plot, pending, self.status,
+                                   saved=self._archive_saved, unconfirmed=self._show_archive_unconfirmed,
+                                   disable_editing=self._disable_editing)
 
     def _archive_saved(self, receipt: dict[str, Any] | None) -> None:
         self.archive_request = None

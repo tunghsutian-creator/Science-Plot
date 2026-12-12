@@ -411,7 +411,7 @@ def test_weighted_archived_manuscript_page_uses_one_native_physical_grid(tmp_pat
     assert archived.read_bytes() == before
     left, right, span = report["panels"]
     for panel, box in zip((left, right, span),
-                          ([0, 0, 131.3, 91.2], [137.3, 0, 70.7, 91.2], [0, 97.2, 208, 60.8])):
+                          ([0, 0, 131.3, 91.2], [137.3, 0, 70.7, 91.2], [0, 97.2, 208, 60.8]), strict=True):
         assert panel["cell_mm"] == pytest.approx(box)
     for panel, expected_width in ((left, 127.3), (right, 66.7)):
         evidence = panel["evidence"]

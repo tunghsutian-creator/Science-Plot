@@ -6,13 +6,14 @@ import pytest
 
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.task_contract import TaskControlError
-from sciplot_core.task_paper_archive import ARCHIVE_PAPER, _directory_identity
+from sciplot_core.task_paper_contract import ARCHIVE_PAPER
+from sciplot_core.foundation.canonical_paths import directory_identity
 from sciplot_core.task_paper_contract import PAPER_PAGE_TRIO, archive_paper_artifact_name
 from sciplot_core.task_paper_prior_issue import copy_prior_item, issued_inventory, select_prior_items
 
 
 def test_two_relocated_receipts_select_same_label_independently(tmp_path, monkeypatch):
-    from sciplot_core import task_papers
+    from sciplot_core import task_storage
 
     token = {"project_id": "paper", "page_id": "main", "revision": 0, "member_sha256": "f" * 64}
     saved = {}
@@ -41,7 +42,7 @@ def test_two_relocated_receipts_select_same_label_independently(tmp_path, monkey
         if panel:
             item["history_role"] = "superseded"
         wire = {"mode": "review", "out": str(recorded)}
-        publication = {"directory_identity": _directory_identity(recorded), "files": inventory, "path": str(recorded),
+        publication = {"directory_identity": directory_identity(recorded), "files": inventory, "path": str(recorded),
                        "result": {"path": str(recorded), "project_id": "paper", "items": [item]}}
         review = canonical_json_sha256([wire, publication])
         saved[checkpoint] = {"kind": ARCHIVE_PAPER, "status": "complete", "review_id": review, "request": wire, "publication": publication}
@@ -54,7 +55,7 @@ def test_two_relocated_receipts_select_same_label_independently(tmp_path, monkey
         return {"paper_dir": str(checkpoint), "review_id": review, "delivery_dir": str(moved)}, current
     alpha, page = issue("alpha", panel=False)
     beta, panel = issue("beta", panel=True)
-    monkeypatch.setattr(task_papers, "_load", lambda checkpoint, *, issued: saved[checkpoint])
+    monkeypatch.setattr(task_storage, "load_paper_checkpoint", lambda checkpoint, *, issued: saved[checkpoint])
     [inventory_item] = issued_inventory(Path(beta["paper_dir"]), Path(beta["delivery_dir"]), "paper")["items"]
     assert inventory_item["kind"] == "panel" and inventory_item["history_role"] == "superseded"
     stage = tmp_path/"stage"

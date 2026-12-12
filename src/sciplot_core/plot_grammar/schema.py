@@ -130,7 +130,7 @@ def guide_schema(*, resolved: bool = False) -> dict[str, Any]:
 
 
 def annotation_schema(*, resolved: bool = False) -> dict[str, Any]:
-    common = {"id": IDENTIFIER, "x": NUMBER, "y": NUMBER, "text": {"type": "string", "minLength": 1, "maxLength": 500},
+    common: dict[str, dict[str, Any]] = {"id": IDENTIFIER, "x": NUMBER, "y": NUMBER, "text": {"type": "string", "minLength": 1, "maxLength": 500},
         "visible": BOOL, "style": style_schema("annotation", resolved=resolved)}
     if resolved:
         common["position_mm"] = PAIR

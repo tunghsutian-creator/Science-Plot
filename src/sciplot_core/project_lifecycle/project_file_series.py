@@ -19,7 +19,7 @@ from sciplot_core.project_store.runtime import project_runtime
 from sciplot_core.source_tables.read_session import with_table_reads
 
 from .admission import admitted
-from .attachment_admission import incoming_table_observation, live_series_source_sha, scientific_sources
+from .attachment_admission import incoming_table_observation, scientific_sources
 from .context import repository_scope, transaction_path
 from .contracts import RevisionToken
 from .errors import EngineError
@@ -29,6 +29,7 @@ from .patch_execution import execute_patch
 from .ports import ProjectRepository
 from .project_file import ProjectFileSaveUnconfirmed, ProjectFileSession
 from .project_file_sources import archived_source
+from .project_file_correction_inputs import verify_series_source
 from .project_file_page_pins import page_rebinds_schema
 from .project_file_summary import project_file_figure
 from .repository_router import ComposedProjectRepository
@@ -124,18 +125,6 @@ def _series_source(session: ProjectFileSession, owner: Any, request: dict[str, A
         path = Path(request["source"])
         with incoming_table_observation(owner, path, expected_sha256=request.get("source_sha256")):
             yield path, None
-
-
-def verify_series_source(session: ProjectFileSession, request: dict[str, Any], expected_sha256: str) -> None:
-    """Check the same source authority again at the final reviewed save boundary."""
-    if "archived_source" not in request:
-        live_series_source_sha(Path(request["source"]), expected_sha256=expected_sha256)
-        return
-    selector = request["archived_source"]
-    if selector["sha256"] != expected_sha256:
-        raise EngineError("managed_append_source_changed", "Read the same exact saved original version again.")
-    with archived_source(session, selector["source_id"], expected_sha256):
-        return
 
 
 def _patch(request: dict[str, Any], document: dict[str, Any], root: Path,

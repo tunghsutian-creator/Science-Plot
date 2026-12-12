@@ -21,6 +21,7 @@ def test_qt_donor_proof_daily_approval_and_cli_after_offline_move(tmp_path, capf
 
     from sciplot_core.plot_editor_dialogs import NativePairReview
     from sciplot_core.plot_editor_pages import PaperPages
+    from test_archive_historical_page_publication import _triplet
     from test_mcp_stdio import _call, _parameters
     from test_project_transfer_native_portfolio import transfer_fixture
 
@@ -120,6 +121,15 @@ def test_qt_donor_proof_daily_approval_and_cli_after_offline_move(tmp_path, capf
     assert lookup["review_id"] == replay["review_id"] == ticket["review_id"] and lookup["result"] == replay["result"]
     assert {item["page_token"]["page_id"] for item in lookup["result"]["pages"]} == {"main-a", "main-b"}
     assert len(lookup["result"]["figures"]) == 4 and fingerprint(moved) == installed
+    selected, = [row["page_token"] for row in lookup["result"]["pages"] if row["page_token"]["page_id"] == "main-b"]
+    published = fixture["page_export"](moved, selected, tmp_path / "selected-offline-b")
+    rows, scene = _triplet(published)
+    original_rows, original_scene = _triplet(fixture["b_baseline"])
+    assert scene == original_scene
+    fields = ("record", "source_sha256", "sheet", "row_0", "column_0", "raw_value", "raw_unit")
+    assert [tuple(r[k] for k in fields) for r in rows] == [tuple(r[k] for k in fields) for r in original_rows]
+    assert {r["source_sha256"] for r in rows if r["record"] == "replicate"} == {fixture["sb"]}
+    assert fingerprint(moved) == installed
     print(json.dumps({"samples": samples, "native_seed_seconds": built-start,
                       "qt_review_seconds": reviewed-built, "daily_restart_approve_seconds": approved-reviewed,
                       "moved_offline_cli_lookup_replay_seconds": monotonic()-approved}))

@@ -47,7 +47,7 @@ def _plan(source: dict[str, Any]) -> dict[str, Any]:
 
 
 def _check_axis_identity(figure: dict[str, Any], panel: dict[str, Any]) -> None:
-    from sciplot_core.source_inspection.semantic_evidence import _quantity
+    from sciplot_core.source_inspection.header_matching import quantity as _quantity
 
     roles = {item.get("role") for item in panel["series"]}
     if len(roles) != 1 or not roles.issubset(PREPARED_TTS_ROLES):
@@ -209,7 +209,7 @@ def _flat_measurements(table: pd.DataFrame, record: dict[str, Any], rows: list[i
 def _instrument_measurements(
         table: pd.DataFrame, source: dict[str, Any], record: dict[str, Any], rows: list[int], regions: list[dict[str, Any]],
 ) -> tuple[dict[str, int], dict[str, str], dict[str, list[float]], dict[str, Any], dict[str, Any]]:
-    from sciplot_core.source_inspection.semantic_evidence import _quantity
+    from sciplot_core.source_inspection.header_matching import quantity as _quantity
 
     instrument = record["instrument"]
     if not isinstance(instrument, dict) or set(instrument) != {"header_row", "unit_row", "columns"}:

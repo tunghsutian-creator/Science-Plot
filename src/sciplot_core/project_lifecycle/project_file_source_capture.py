@@ -1,10 +1,11 @@
 """Explicit capture of complete originals into an existing standalone project."""
 
+from collections.abc import Callable
 from contextlib import closing
 from io import BytesIO
 from pathlib import Path
 from stat import S_IMODE, S_ISREG
-from typing import Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple, Protocol, runtime_checkable
 from zipfile import BadZipFile
 
 from sciplot_core.foundation.text_decoding import smart_decode
@@ -18,7 +19,18 @@ from sciplot_core.source_coverage.file_snapshots import _physical_file_snapshot,
 from .context import digest
 from .errors import EngineError
 from .project_file import ProjectFileSaveUnconfirmed, ProjectFileSession
-from .project_file_summary import project_file_read_session
+from .project_file_catalog import project_file_read_session
+
+if TYPE_CHECKING:
+    from openpyxl.packaging.manifest import Manifest
+
+
+@runtime_checkable
+class _WorkbookPartLookup(Protocol):
+    """The pinned Excel reader selects one manifest part before reading its bytes."""
+
+    def _find_workbook_part(self, package: "Manifest", /) -> object: ...
+
 
 _SOURCE = {"type": "string", "pattern": "^/[^\\x00]+$", "maxLength": 4096}
 _FORMATS = ("csv", "tsv", "xlsx")
@@ -62,10 +74,12 @@ def _workbook_sheets(data: bytes) -> list[dict[str, str]]:
     # Use the same Excel reader's workbook/relationship metadata, but never
     # call read_strings/read_worksheets or obtain any cell values for consent.
     from openpyxl.packaging.relationship import get_rels_path
-    from openpyxl.reader.excel import ExcelReader, _find_workbook_part
+    from openpyxl.reader import excel
+    from openpyxl.packaging.manifest import Override
     from openpyxl.xml.constants import XLSX
 
-    reader = ExcelReader(BytesIO(data), read_only=True, keep_links=False)
+    relationship_path: Callable[[str], str] = get_rels_path
+    reader = excel.ExcelReader(BytesIO(data), read_only=True, keep_links=False)
     with closing(reader.archive) as workbook:
         def bound_part(name: str) -> None:
             if workbook.getinfo(name).file_size > _MAX_METADATA or workbook.namelist().count(name) != 1:
@@ -73,12 +87,14 @@ def _workbook_sheets(data: bytes) -> list[dict[str, str]]:
 
         bound_part("[Content_Types].xml")
         reader.read_manifest()
-        part = _find_workbook_part(reader.package)
-        if part.ContentType != XLSX:
+        if not isinstance(excel, _WorkbookPartLookup) or not callable(excel._find_workbook_part):
+            raise ValueError("The workbook reader does not provide its manifest part lookup.")
+        part = excel._find_workbook_part(reader.package)
+        if not isinstance(part, Override) or part.ContentType != XLSX:
             raise ValueError("Only a standard .xlsx workbook can be captured through this action.")
         locator = part.PartName[1:]
         bound_part(locator)
-        bound_part(get_rels_path(locator))
+        bound_part(relationship_path(locator))
         reader.read_workbook()
         listed = list(reader.parser.find_sheets())
         if not listed or len(listed) != len(reader.parser.sheets):

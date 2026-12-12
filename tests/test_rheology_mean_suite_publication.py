@@ -1,6 +1,7 @@
 """An isolated, real generation publishes a whole Managed frequency candidate."""
 from dataclasses import replace
 from pathlib import Path
+import json
 import shutil
 
 import pytest
@@ -10,9 +11,10 @@ from sciplot_core.plot_engine.managed_backend import native_build_record
 from sciplot_core.plot_engine.managed_resolution import resolve_science, resolved_metadata
 from sciplot_core.plot_engine.managed_state import prepare_binding
 from sciplot_core.plot_ir import create_managed_document
-from sciplot_core.project_commands import ProjectCommands, SourceTreeRead
+from sciplot_core.project_commands import ProjectCommand, ProjectCommands, SourceTreeRead
 from sciplot_core.project_lifecycle.attached_repository import AttachedProjectRepository
 from sciplot_core.project_lifecycle.attachment_group import PreparedFigure, publish_attachment_group, resume_attachment_group
+from sciplot_core.project_lifecycle.attachment_group_prepare import GroupPreparation
 from sciplot_core.project_lifecycle.attachment_import import entry_for
 from sciplot_core.project_lifecycle.attachment_index import Attachment, encode, read_index
 from sciplot_core.project_lifecycle.capabilities import COMPATIBILITY_CAPABILITIES
@@ -169,6 +171,27 @@ def test_frequency_mean_suite_publishes_real_managed_heads_and_analysis_as_one_g
     assert ProjectCommands(store).query(key) is None
 
     first, second, *others = candidates
+    head_name = first.attachment.entry["namespace"] + "/head.json"
+    head = json.loads(first.members[head_name])
+    assert type(head["revision"]) is int and head["revision"] == 0
+    for invalid_revision in (False, 0.0):
+        invalid = replace(first, members={**first.members, head_name: encode({**head, "revision": invalid_revision})})
+        if type(invalid_revision) is float:
+            # Recover a consistently sealed figure from private staging before publication.
+            stage = tmp_path / "prepared-pointer"
+            stage.mkdir()
+            figure_id = first.attachment.entry["figure_id"]
+            command = ProjectCommand.create("semantic_record", key, project_id=before["project_id"],
+                expected_generation=before["generation"], read_set={}, write_set=[], request={})
+            GroupPreparation(store, stage, command, {figure_id: key}).figure(figure_id, lambda _, prepared=invalid: prepared)
+            reopened = GroupPreparation(store, stage, command, {figure_id: key})
+            invalid = reopened.figure(figure_id, lambda _: pytest.fail("sealed figure was regenerated"))
+            assert invalid.members[head_name] == encode({**head, "revision": invalid_revision})
+        with pytest.raises(ValueError, match="exact new Managed revision"):
+            publish_attachment_group(store, before, figures=(invalid, second, *others), **args)
+        assert ProjectCommands(store).query(key) is None
+        assert store.snapshot()["generation"] == before["generation"]
+        assert store.snapshot()["files"] == before["files"]
     a_pdf = next(path for path in first.assets if path.endswith(".pdf"))
     b_pdf = next(path for path in second.assets if path.endswith(".pdf"))
     a_tiff = next(path for path in first.assets if path.endswith(".tiff"))

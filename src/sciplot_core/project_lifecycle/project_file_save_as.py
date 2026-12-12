@@ -13,7 +13,7 @@ from sciplot_core.panel_assembly.archive_pages import decode_page, page_member, 
 from sciplot_core.panel_assembly.document import archive_figure_binding
 from sciplot_core.plot_document.schema import DIGEST, closed, project_file_revision_schema
 from sciplot_core.plot_document.validation import validate_wire
-from sciplot_core.plot_engine.content_store import capture_document_content
+from sciplot_core.plot_engine.content_store import capture_document_content, referenced_files, resolve_provenance_value
 
 from .attached_repository import AttachedProjectRepository
 from .attachment_index import Attachment, INDEX, OWNER, read_index
@@ -21,15 +21,16 @@ from .context import digest, repository_scope
 from .contracts import RevisionToken
 from .errors import EngineError
 from .head_observation import observe_plot_head
-from .project_file import ProjectFileSession, _path
+from .project_file import ProjectFileSession
+from .project_file_metadata import _path
 from .project_file_page_fork import page_fork_disclosure, page_fork_selection_schema
 from .project_file_save_as_publication import _install_fork
-from .project_file_summary import project_file_read_session
+from .project_file_catalog import project_file_read_session
 from .project_file_fork_members import (
+    CapturedForkMember,
     _require_forkable_document, _require_forkable_entry, _require_terminal_member, _unsupported,
 )
-from .project_file_edit_evidence import _RecordedEdit, _recorded_before_edit, _recorded_edit, archive_inventory_recognized
-from .save_as import _Captured
+from .project_file_edit_evidence import _RecordedEdit, _recorded_before_edit, _recorded_edit, _recorded_publication, archive_inventory_recognized
 
 _TERMINAL = {"complete", "rejected"}
 _BUILTIN_CACHE = re.compile(r"transform-cache/([a-f0-9]{64})\.(result|started)\.json")
@@ -42,15 +43,38 @@ def file_fork_selection_schema() -> dict[str, Any]:
                       page_fork_selection_schema()]}
 
 
+def _recognize_revision_cache(root: Path, document: dict[str, Any],
+                              cache: dict[str, dict[str, Any]]) -> None:
+    nodes = {node["id"]: node for node in document["scientific"]["transforms"]}
+    for step in resolve_provenance_value(root, document, "transform_execution") or ():
+        key = step["cache_key"]
+        if key not in cache:
+            continue
+        node = nodes.get(step["node_id"])
+        pair = cache[key]
+        started, result = pair.get("started"), pair.get("result")
+        if (node is None or node["executor"]["kind"] != "builtin" or step["status"] != "complete"
+                or digest({"node": node, "inputs": step["input_hashes"]}) != key
+                or not isinstance(started, dict) or digest(started) != digest({"key": key, "node": node, "status": "started"})
+                or not isinstance(result, dict) or set(result) != {"key", "dataset", "sha256", "status"}
+                or result["status"] != "complete" or result["key"] != key
+                or result["sha256"] != step["content_hash"] or digest(result["dataset"]) != step["content_hash"]):
+            raise _unsupported("A transform cache entry differs from its sealed revision.")
+        del cache[key]
+
+
 def _require_known_members(session: ProjectFileSession, entry: dict[str, Any], members: list[str],
                            content: dict[str, bytes], document: dict[str, Any],
-                           recorded_edits: list[_RecordedEdit], owner: AttachedProjectRepository) -> None:
+                           recorded_edits: list[_RecordedEdit], owner: AttachedProjectRepository, *, whole: bool) -> None:
     prefix = entry["namespace"] + "/"
     cache: dict[str, dict[str, Any]] = defaultdict(dict)
+    other_content: set[str] = set()
     for name in members:
         if name in {OWNER, "head.json", "active.json"}:
             continue
-        if name.startswith("content/") and name.removeprefix("content/") in content:
+        if name.startswith("content/"):
+            if name.removeprefix("content/") not in content:
+                other_content.add(name)
             continue
         if match := _BUILTIN_CACHE.fullmatch(name):
             key, phase = match.groups()
@@ -68,25 +92,40 @@ def _require_known_members(session: ProjectFileSession, entry: dict[str, Any], m
         if name.startswith("transactions/"):
             if record.get("phase") not in _TERMINAL:
                 raise _unsupported("Finish or reject the figure's pending change before copying.")
-            if edit := _recorded_edit(entry, name, record):
-                recorded_edits.append(edit)
-                if record["normalized_command"]["kind"] == "patch":
-                    if before := _recorded_before_edit(owner, entry, record, edit):
-                        recorded_edits.append(before)
+            deferred = record.get("export_deferred") is True
+            if whole or deferred:
+                edit = _recorded_edit(entry, name, record)
+                publication = _recorded_publication(owner, entry, name, record, edit) if whole else None
+                if publication:
+                    recorded_edits.append(publication)
+                if edit and (deferred or publication):
+                    recorded_edits.append(edit)
+                    if record["normalized_command"]["kind"] == "patch":
+                        if before := _recorded_before_edit(owner, entry, record, edit):
+                            recorded_edits.append(before)
 
-    # Only the owner's complete builtin cache is disposable: the independent
-    # baseline retains the sealed inputs, nodes and current scientific content.
-    for key, checkpoint in cache.items():
-        started, result = checkpoint.get("started", {}), checkpoint.get("result", {})
-        if (set(started) != {"key", "node", "status"} or started["status"] != "started" or started["key"] != key
-                or started["node"] not in document["scientific"]["transforms"]
-                or set(result) != {"key", "dataset", "sha256", "status"} or result["status"] != "complete"
-                or result["key"] != key or result["sha256"] != digest(result["dataset"])):
-            raise _unsupported("A transform cache entry is not a known complete builtin result.")
+    # Only the chosen document is copied. Discard old cache members only once
+    # an authenticated revision independently accounts for their exact seals.
+    root = owner.attachment.root
+    with repository_scope(owner):
+        if cache:
+            _recognize_revision_cache(root, document, cache)
+        for revision in range(document["revision"] - 1, -1, -1):
+            if not cache and not other_content:
+                break
+            prior = owner.load_revision(root, revision)["document"]
+            if prior["plot_id"] != document["plot_id"]:
+                raise _unsupported("An archived revision belongs to another figure.")
+            if cache:
+                _recognize_revision_cache(root, prior, cache)
+            other_content.difference_update(
+                Path(path).relative_to(root).as_posix() for path in referenced_files(root, prior))
+    if cache or other_content:
+        raise _unsupported("An archived cache or content member has no sealed figure revision.")
 
 
 def _capture_member(session: ProjectFileSession, entry: dict[str, Any], names: list[str],
-                    recorded_edits: list[_RecordedEdit], *, expected: RevisionToken | None = None) -> _Captured:
+                    recorded_edits: list[_RecordedEdit], *, expected: RevisionToken | None = None) -> CapturedForkMember:
     _require_forkable_entry(entry)
     owner = AttachedProjectRepository(Attachment(session.store, entry))
     root = owner.attachment.root
@@ -101,14 +140,14 @@ def _capture_member(session: ProjectFileSession, entry: dict[str, Any], names: l
         content = capture_document_content(root, document)
         pending = owner.active(root)
     _require_terminal_member(pending)
-    _require_known_members(session, entry, names, content, document, recorded_edits, owner)
-    return _Captured(RevisionToken.of(document), document, head["binding"]["ir_hash"],
+    _require_known_members(session, entry, names, content, document, recorded_edits, owner, whole=expected is None)
+    return CapturedForkMember(RevisionToken.of(document), document, head["binding"]["ir_hash"],
                      session.project_id, content, ())
 
 
 def _read_members(session: ProjectFileSession, snapshot: dict[str, Any], index: dict[str, Any],
                   recorded_edits: list[_RecordedEdit], assets: dict[str, bytes], layout_members: set[str],
-                  commands: tuple[dict[str, Any], ...]) -> list[tuple[dict[str, Any], _Captured]]:
+                  commands: tuple[dict[str, Any], ...]) -> list[tuple[dict[str, Any], CapturedForkMember]]:
     if (not index["attachments"] or session.store.locations or set(snapshot["locators"]) != {""}
             or any(snapshot.get(key) for key in ("history_resources", "input_resources", "retired_namespace_prefixes"))
             or any(record["phase"] not in _TERMINAL or record.get("artifact_paths") or record.get("native_workspace")
@@ -155,7 +194,7 @@ def _read_layouts(source: ProjectFileSession, snapshot: dict[str, Any]
 
 def _selected_closure(session: ProjectFileSession, old: dict[str, Any], index: dict[str, Any],
                       revisions: list[RevisionToken]) -> tuple[
-                          list[tuple[dict[str, Any], _Captured]], dict[tuple[str, str], set[str]], list[dict[str, Any]]]:
+                          list[tuple[dict[str, Any], CapturedForkMember]], dict[tuple[str, str], set[str]], list[dict[str, Any]]]:
     entries = {entry["plot_id"]: entry for entry in index["attachments"].values()}
     if len(entries) != len(index["attachments"]):
         raise _unsupported("The archive does not give each figure an unambiguous identity.")
@@ -172,7 +211,7 @@ def _selected_closure(session: ProjectFileSession, old: dict[str, Any], index: d
     return members, selected, originals
 
 
-def _originals_for_members(old: dict[str, Any], members: list[tuple[dict[str, Any], _Captured]], *,
+def _originals_for_members(old: dict[str, Any], members: list[tuple[dict[str, Any], CapturedForkMember]], *,
                           exact_revisions: bool = False) -> tuple[dict[tuple[str, str], set[str]], list[dict[str, Any]]]:
     """Resolve physical originals by exact admitted locator/alias/SHA, never labels."""
     from .project_file_fork_members import source_custody_identity

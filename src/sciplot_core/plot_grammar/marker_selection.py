@@ -2,12 +2,13 @@
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from math import floor, hypot, isfinite
-from typing import Any, NamedTuple
+from typing import Any
 
 from .mark_geometry import data_coordinates, fraction, measured_pair_runs, visible_mark
 
 
-class PairedMarkerCenter(NamedTuple):
+@dataclass(frozen=True, slots=True)
+class PairedMarkerCenter:
     index: int
     run_index: int
     x_mm: float
@@ -151,9 +152,9 @@ def marker_occurrence(ir: dict[str, Any], view: dict[str, Any], *,
     cells: dict[tuple[int,int],list[tuple[MarkerGlyph,bool]]] = {}
     glyphs: list[MarkerGlyph] = []
     collisions: list[dict[str, Any]] = []
-    for glyph, manual, adaptive in (*fixed_seeds,*seeds,*fills):
+    for glyph, manual, has_adaptive in (*fixed_seeds,*seeds,*fills):
         gx,gy = floor(glyph.x_mm/side),floor(glyph.y_mm/side)
-        if adaptive or glyph.landmark:
+        if has_adaptive or glyph.landmark:
             obstructed = []
             for bx in range(gx-1,gx+2):
                 for by in range(gy-1,gy+2):

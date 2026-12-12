@@ -131,7 +131,7 @@ def _coordinate_decisions(sources: list[dict[str, Any]], intent: dict[str, Any],
                             {"quantity": quantity, "unit": column["unit"]}, quantity) for quantity, column in inputs.items()}}
                         bindings[index]["coordinates"][role] = {"quantity": coordinate["quantity"], "unit": target,
                             "derivation": resolved_derived}
-                    groups.append({"source_id": _source["source_id"], "table_id": candidate["candidate_id"],
+                    groups.append({"source_id": _source.get("attachment_id", _source["source_id"]), "table_id": candidate["candidate_id"],
                                    "block_id": block["block_id"], "columns": eligible,
                                    "table_selection": block["table_selection"],
                                    "available_columns": [{key: column[key] for key in ("column_id", "header", "quantity", "unit", "numeric")

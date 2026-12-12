@@ -46,6 +46,7 @@ def _figure(selection: dict[str, Any]) -> dict[str, Any]:
         axis_spec("x", {"quantity": "time", "label": "Time (s)", "scale": selection["xscale"]},
                   "bottom", "s", [1.0, 10.0], {}),
         axis_spec("y", {"quantity": "normalized_stress", "label": "Normalized stress"}, "left", "", [0.0, 1.0], {}),
+        strict=True,
     )
     layers = []
     names = [item["sample"] for item in selection["series"]]

@@ -7,12 +7,18 @@ from dataclasses import dataclass
 from hashlib import sha256
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, NotRequired, TypedDict
 
 from sciplot_core.mcp_server.errors import AdapterError
 
 
 REVIEW_VISUAL = "application/vnd.sciplot.review-visual+json"
+
+
+class PreviewArtifact(TypedDict):
+    preview: dict[str, Any]
+    plot_id: NotRequired[str]
+    scope: NotRequired[str]
 
 
 @dataclass(frozen=True)

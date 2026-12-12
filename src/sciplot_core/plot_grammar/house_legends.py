@@ -154,6 +154,7 @@ def _placement(curves: list[tuple[str, list[Point]]], options: dict[str, Any],
             clearance = float(contract_value("legend.curve_clearance_mm", binding))
             placement = score_inside_best(samples, footprint, edge_padding_mm=padding, clearance_mm=clearance)
             anchor = anchor_fraction(placement)
+            native_anchor = False
             if native_frame is not None:
                 guide, width, height = native_frame
                 # The legacy scorer guesses a column count. For a genuinely
@@ -171,13 +172,13 @@ def _placement(curves: list[tuple[str, list[Point]]], options: dict[str, Any],
                             "graph_width_mm": width, "graph_height_mm": height,
                             "font_height_mm": inset,
                         }, edge_padding_mm=padding, clearance_mm=clearance)
-                        anchor = None
+                        native_anchor = True
             resolver.trace["rendering:inside_best_binding"] = {
                 "algorithm_id": contract_value("legend.inside_best_algorithm", binding),
                 "rendering_contract": binding,
                 **({"geometry_policy": "display_paths_v1"} if paths is not None else {}),
             }
-            return placement, anchor
+            return placement, None if native_anchor else anchor
         if "rendering:legacy_legend_binding" not in resolver.trace:
             from sciplot_core.rendering_contract import contract_binding
 

@@ -13,7 +13,7 @@ from sciplot_core.foundation.file_hashing import file_sha256
 from test_archive_historical_page_publication import _triplet
 from test_project_transfer_native_portfolio import _bar_source, _line_source
 from test_project_transfer_reconcile_native import (
-    _apply_intent, _correct_group, _make_v2, _page_geometry, _physical_csv, _replace_curve,
+    _apply_intent, _correct_group, _make_v2, _physical_csv, _replace_curve,
     prepare_reconciliation,
 )
 
@@ -138,9 +138,11 @@ def prepare_after_reconciled(f,samples,joined,base_transfer_key):
     original_sheet=book["Strength observations"]
     original_sheet["C2"]=0.31
     original_sheet["C3"]=1.40
-    book.save(bad_book); book.close()
+    book.save(bad_book)
+    book.close()
     bad_b=_correct_group({**f,"sb":good_b_sha},recv,good_b,bad_book)
-    bad_a_sha=file_sha256(a_path); bad_b_sha=file_sha256(bad_book)
+    bad_a_sha=file_sha256(a_path)
+    bad_b_sha=file_sha256(bad_book)
     assert bad_a["scientific_hash"]!=original_a["scientific_hash"] and bad_b["scientific_hash"]!=good_b["scientific_hash"]
     # This local style is good and must survive the correction; the historical
     # reference manifest still identifies earlier valid data and exact layout.
@@ -170,7 +172,8 @@ def prepare_after_reconciled(f,samples,joined,base_transfer_key):
     later_page=page(recv,"new-evidence")
     for raw in (local_book,trusted_art,a_path,bad_book,control_input,new_input):
         raw.unlink()
-    a.rename(a.with_suffix(".offline")); b.rename(b.with_suffix(".offline"))
+    a.rename(a.with_suffix(".offline"))
+    b.rename(b.with_suffix(".offline"))
     recv=recv.rename(root/"Manuscript awaiting exact recovery.sciplot")
     return {**f,**locals()}
 

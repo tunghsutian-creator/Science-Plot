@@ -1,4 +1,5 @@
 """Public owners consume the same absence proof without mutating their sources."""
+import os
 from pathlib import Path
 import subprocess
 
@@ -65,8 +66,41 @@ def execute(owner, project, tmp_path):
     return export_project_document(project_dir=project, formats=["pdf"]).run_payload
 
 
+def _regenerate_selected_with_stderr(project, tmp_path, store, original, monkeypatch):
+    from sciplot_core.studio_core import native_export_adapter
+
+    relative_log = "studio/exports/logs/veusz_export_stderr.log"
+    artifact = "native_export_stderr.log"
+    published = project / relative_log
+    quiet = store.query(original["project_command"]["command_id"])
+    assert quiet["phase"] == "complete" and not os.path.lexists(published)
+    assert relative_log not in quiet["draft"]["writes"]
+    assert artifact not in quiet["draft"]["artifacts"] and artifact not in quiet["artifact_paths"]
+
+    diagnostic = b"diagnostic from the replacement render\n"
+    render = native_export_adapter.export_studio_document
+
+    def render_with_log(document, **kwargs):
+        candidate = render(document, **kwargs)
+        staged = kwargs["output_dir"] / "logs/veusz_export_stderr.log"
+        staged.parent.mkdir()
+        staged.write_bytes(diagnostic)
+        candidate["stderr_log"] = str(staged)
+        return candidate
+
+    with monkeypatch.context() as replacement:
+        replacement.setattr(native_export_adapter, "export_studio_document", render_with_log)
+        fresh = execute("selected", project, tmp_path)
+    record = store.query(fresh["project_command"]["command_id"])
+    assert record["phase"] == "complete"
+    assert published.read_bytes() == Path(record["artifact_paths"][artifact]).read_bytes() == diagnostic
+    digest = file_sha256(published)
+    assert record["draft"]["artifacts"][artifact]["sha256"] == record["draft"]["writes"][relative_log]["sha256"] == digest
+    return fresh
+
+
 @pytest.mark.parametrize("owner", ["selected", "standalone", "whole"])
-def test_public_export_regenerates_fresh_missing_output_and_keeps_original_history(rendered, tmp_path, owner):
+def test_public_export_regenerates_fresh_missing_output_and_keeps_original_history(rendered, tmp_path, owner, monkeypatch):
     project, calls = rendered
     scientific = {str(path): path.read_bytes() for path in [project / "studio/document.vsz",
         project / "studio/spec.json", project / "source/data.csv", project / "plot_request.json"]}
@@ -77,7 +111,10 @@ def test_public_export_regenerates_fresh_missing_output_and_keeps_original_histo
     first = store.commands()
     source_head = (project / ".sciplot_store/head.json").read_bytes() if (project / ".sciplot_store/head.json").exists() else None
     output.unlink()
-    fresh = execute(owner, project, tmp_path)
+    if owner == "selected":
+        fresh = _regenerate_selected_with_stderr(project, tmp_path, store, original, monkeypatch)
+    else:
+        fresh = execute(owner, project, tmp_path)
     assert output.read_bytes() != before_bytes and len(calls) == 2
     assert fresh["exports"][0]["sha256"] == file_sha256(output)
     if owner == "whole":

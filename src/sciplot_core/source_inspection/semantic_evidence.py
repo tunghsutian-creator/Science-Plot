@@ -20,7 +20,7 @@ from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.semantic_sources.numeric_separators import (
     column_decimal_comma, numeric_cell_syntax, parse_numeric_cell,
 )
-from sciplot_core.semantic_sources.paired_curve_table_metadata import explicit_header_unit, header_quantity_text, looks_like_unit
+from sciplot_core.semantic_sources.paired_curve_table_metadata import explicit_header_unit, looks_like_unit
 from sciplot_core.source_inspection.header_matching import cell_text, quantity as _quantity
 from sciplot_core.source_inspection.header_matching import empty_shared_spacers, shared_response_headers, shared_response_stripe
 from sciplot_core.source_inspection.input_errors import SourceInputError, require_source_file

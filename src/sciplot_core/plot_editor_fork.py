@@ -9,7 +9,7 @@ from sciplot_core.plot_editor_dialogs import confirm
 from sciplot_core.project_lifecycle.contracts import RevisionToken
 from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.project_lifecycle.project_file_save_as import save_project_file_as
-from sciplot_core.project_lifecycle.project_file_summary import project_file_read_session, saved_project_file_entries, saved_project_file_figure
+from sciplot_core.project_lifecycle.project_file_catalog import project_file_read_session, saved_project_file_entries, saved_project_file_figure
 
 
 def save_selected_project(parent: QtWidgets.QWidget, source: Path, *, project_id: str, generation: str,

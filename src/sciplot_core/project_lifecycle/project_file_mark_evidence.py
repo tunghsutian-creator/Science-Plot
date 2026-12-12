@@ -11,6 +11,7 @@ from sciplot_core.plot_document.schema import MARK_POSITION_FIELDS
 from sciplot_core.plot_grammar.scalar_grids import scalar_grid_edges
 from sciplot_core.plot_ir.figure_document import figure_spec
 
+from .attached_repository import AttachedProjectRepository
 from .contracts import RevisionToken
 from .errors import EngineError
 from .project_file import ProjectFileSession
@@ -18,7 +19,7 @@ from .project_file_curve_trace import read_curve_trace
 from .project_file_grouped_replicates import _cells
 from .project_file_replicate_evidence import read_replicate_evidence
 from .project_file_scalar_cells import read_scalar_witness
-from .project_file_summary import project_file_read_session
+from .project_file_catalog import project_file_read_session
 
 
 _ID = r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}"
@@ -31,7 +32,7 @@ def _invalid(message: str, *, code: str = "invalid") -> EngineError:
     return EngineError("project_file_mark_evidence_" + code, message, action="inspect_project_file")
 
 
-def _mark(document: dict, reference: dict) -> tuple[dict, dict]:
+def _mark(document: dict[str, Any], reference: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
     family = reference.get("family") if isinstance(reference, dict) else None
     if (not isinstance(family, str) or family not in MARK_POSITION_FIELDS
             or set(reference) != {"family", *_LOCATORS, *MARK_POSITION_FIELDS[family]}
@@ -52,7 +53,8 @@ def _mark(document: dict, reference: dict) -> tuple[dict, dict]:
     raise _invalid("This exact visible measurement mark is not in the selected saved view.", code="target_not_found")
 
 
-def _curve(session, owner, document, ref):
+def _curve(session: ProjectFileSession, owner: AttachedProjectRepository,
+           document: dict[str, Any], ref: dict[str, Any]) -> dict[str, Any]:
     index = ref["index"]
     trace = read_curve_trace(session, owner, document,
                              {"target": ref["layer_id"], "point_start": index, "point_end": index+1})
@@ -66,7 +68,8 @@ def _curve(session, owner, document, ref):
             "point": {**raw, "displayed": displayed}}
 
 
-def _replicate(session, owner, document, spec, ref):
+def _replicate(session: ProjectFileSession, owner: AttachedProjectRepository,
+               document: dict[str, Any], spec: dict[str, Any], ref: dict[str, Any]) -> dict[str, Any]:
     selected = read_replicate_evidence(session, owner, document, spec, layer_ids=(ref["layer_id"],))
     (entry,) = selected.groups
     group = entry.group
@@ -80,13 +83,14 @@ def _replicate(session, owner, document, spec, ref):
                        for i, (row, column, value, status) in enumerate(_cells(group))]}
 
 
-def _cell_edges(centres, index):
+def _cell_edges(centres: list[float], index: int) -> list[float]:
     lo, hi = scalar_grid_edges(centres)
     return [lo if index == 0 else 0.5*(centres[index-1] + centres[index]),
             hi if index == len(centres)-1 else 0.5*(centres[index] + centres[index+1])]
 
 
-def _scalar(session, witness, document, mark, ref):
+def _scalar(session: ProjectFileSession, witness: PanelWitness, document: dict[str, Any],
+            mark: dict[str, Any], ref: dict[str, Any]) -> dict[str, Any]:
     selected = read_scalar_witness(session, witness.owner, document, envelope=witness.envelope)
     row, column = ref["row"], ref["column"]
     ny, nx = selected.grid_shape
@@ -117,7 +121,8 @@ def read_mark_evidence(session: ProjectFileSession, witness: PanelWitness, refer
             "revision_token": revision.to_payload(), "reference": dict(reference), "evidence": facts}
 
 
-def _held_panel_mark(session, reader, token, panel, policy):
+def _held_panel_mark(session: ProjectFileSession, reader: PageFigureReader, token: RevisionToken,
+                     panel: dict[str, Any], policy: str) -> tuple[PanelWitness, dict[str, Any]]:
     # archive itself uses the saved-figure summary owner.
     from sciplot_core.panel_assembly.archive import hold_selected_panel
 

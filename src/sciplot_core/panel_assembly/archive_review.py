@@ -9,19 +9,21 @@ from tempfile import TemporaryDirectory
 from typing import Any
 from uuid import uuid4
 
-from sciplot_core.delivery import native_snapshot
+from sciplot_core.delivery.file_set_validation import installed_snapshot_matches
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.foundation.json_io import atomic_write_json
-from sciplot_core.foundation.canonical_paths import canonical_path
+from sciplot_core.foundation.canonical_paths import canonical_path, directory_identity
 from sciplot_core.native_process import verified_runtime_identity, runtime_proof_scope
 from sciplot_core.project_commands import ProjectCommands
-from sciplot_core.project_lifecycle.project_file_summary import project_file_read_session
+from sciplot_core.project_lifecycle.project_file_catalog import project_file_read_session
 
-from . import archive
+from .archive_pages import load_pages
+from .archive_selection import require_current
+from . import archive, archive_render
 from .archive_assets import ASSET_PREFIX, asset_issues
 from .archive_pages import encode_page, page_member
 from .archive_review_storage import (
-    directory_identity, expire_reviews, held_review, read_record, read_review_file, review_digest, review_root,
+    expire_reviews, held_review, read_record, read_review_file, review_digest, review_root,
 )
 from .archive_source_data import PAGE_ARTIFACTS, publish_reviewed_page, stage_page_source_data
 from .errors import AssemblyError
@@ -48,7 +50,7 @@ def review_archive_page(request: dict[str, Any]) -> dict[str, Any]:
         files, members = archive._archive_page_inventory(session, request["expected_project_id"])
         if session.opened_generation != request["expected_generation"]:
             raise AssemblyError("assembly_revision_conflict", "The project changed since selecting the draft. Inspect the current page.")
-        current = archive._load_pages(session, {page_id: members[page_id]} if page_id in members else {})
+        current = load_pages(session, {page_id: members[page_id]} if page_id in members else {})
         name, before, _ = current.get(page_id, ("Default", None, None))
         candidate = archive.prepare_archive_page(session, edit, files, members, name, before, review=True)
         owner = review_root(create=True)
@@ -59,7 +61,7 @@ def review_archive_page(request: dict[str, Any]) -> dict[str, Any]:
             runtime = verified_runtime_identity()
             formats = request["formats"]
             display_curves = {} if "source_data" in formats else None
-            native = archive._export(session, candidate.document, candidate.solved, candidate.selected, str(pdf),
+            native = archive_render.render_archive_page(session, candidate.document, candidate.solved, candidate.selected, str(pdf),
                                      assets=candidate.verified_assets, display_curves=display_curves)
             native.pop("pdf")
             digest = file_sha256(pdf)
@@ -132,7 +134,7 @@ def _save_page(session: Any, stage: Path, record: dict[str, Any], review_id: str
     _verify_artifacts(stage, record)
     files, members = archive._archive_page_inventory(session, record["project_id"])
     page_id, name, document = record["page_id"], record["name"], record["document"]
-    current = archive._load_pages(session, {page_id: members[page_id]} if page_id in members else {})
+    current = load_pages(session, {page_id: members[page_id]} if page_id in members else {})
     before = current.get(page_id, (None, None, None))[1]
     if (before["revision"] if before is not None else None) != record["base_revision"]:
         raise AssemblyError("assembly_revision_conflict", "The selected page changed after review.")
@@ -149,7 +151,7 @@ def _save_page(session: Any, stage: Path, record: dict[str, Any], review_id: str
         assets[member] = read_review_file(stage / (digest + ".asset"), expected=digest, contents=True)
     _, mismatches = archive._selections(session, document["panels"])
     mismatches.extend(asset_issues(session.store, document["panels"], files, assets, generation=session.opened_generation))
-    archive._require_current(mismatches)
+    require_current(mismatches)
     _verify_artifacts(stage, record, runtime=False)
     _archive_unchanged(session)
     proof = _proof_receipt(record, review_id)
@@ -171,7 +173,7 @@ def _prior_delivery(stage: Path, record: dict[str, Any]) -> tuple[dict[str, Any]
         raise AssemblyError("assembly_review_changed", "The recorded delivery no longer matches this review.")
     output = Path(witness["out"])
     try:
-        current = (directory_identity(output) == witness["identity"] and native_snapshot.installed_snapshot_matches(
+        current = (directory_identity(output, error="Not the original review or delivery directory.") == witness["identity"] and installed_snapshot_matches(
             output, witness["files"], pending_candidate=Path(witness["candidate"])))
     except (OSError, ValueError):
         current = False
@@ -188,12 +190,12 @@ def _deliver(session: Any, stage: Path, record: dict[str, Any], saved: dict[str,
         raise AssemblyError("assembly_revision_conflict", "This reviewed page is no longer the current saved page.")
     _, mismatches = archive._selections(session, record["document"]["panels"])
     mismatches.extend(asset_issues(session.store, record["document"]["panels"], files, {}, generation=session.opened_generation))
-    archive._require_current(mismatches)
+    require_current(mismatches)
     _verify_artifacts(stage, record)
 
     def freeze(candidate: Path, destination: Path, members: dict[str, str], result: dict[str, Any]) -> None:
         atomic_write_json(stage / "publication.json", {"review_id": stage.name, "candidate": str(candidate), "out": str(destination),
-                          "identity": directory_identity(candidate), "files": members, "result": result})
+                          "identity": directory_identity(candidate, error="Not the original review or delivery directory."), "files": members, "result": result})
 
     def validate() -> None:
         _archive_unchanged(session)

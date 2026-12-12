@@ -11,6 +11,7 @@ from sciplot_core.panel_assembly.errors import AssemblyError
 from sciplot_core.panel_assembly.export import POINTS_PER_MM, rasterize_page_tiff
 
 
+@pytest.mark.comprehensive
 def test_occurrence_isolates_resources_preserves_label_crop_and_physical_cell(tmp_path):
     import pymupdf
     from PIL import Image

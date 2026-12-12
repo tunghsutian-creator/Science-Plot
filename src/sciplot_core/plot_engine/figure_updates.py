@@ -140,11 +140,11 @@ def prepare_figure_update(document: dict[str, Any], request: dict[str, Any], *,
             raise EngineError("plot_intent_invalid_value", "Review a single categorical display per figure.")
         change, = request["changes"]
         target, = change["target"]
-        before, after = categorical_change(document, spec, target, change["value"], root=root)
-        if before == after:
+        categorical_before, categorical_after = categorical_change(document, spec, target, change["value"], root=root)
+        if categorical_before == categorical_after:
             return document, [], "presentation", False
         return store_spec(document, spec), [{"target": target, "property": CATEGORICAL_EDIT,
-            "before": before, "after": after, "risk": "presentation"}], "presentation", False
+            "before": categorical_before, "after": categorical_after, "risk": "presentation"}], "presentation", False
     peak_changes = [change for change in request["changes"] if change["property"] == PEAK_EDIT]
     if peak_changes:
         if len(request["changes"]) != 1:

@@ -1,22 +1,23 @@
 """Prove recipient and donor ancestry before preparing any reconciliation."""
 
+from collections.abc import Iterator
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, TypedDict
 
 from sciplot_core.panel_assembly.archive_pages import decode_page, page_member
 from sciplot_core.panel_assembly.archive_selection import PageFigureReader, PanelWitness
-from sciplot_core.panel_assembly.document import archive_figure_binding
+from sciplot_core.panel_assembly.document import archive_figure_binding, page_pin_fact
 from sciplot_core.project_store.errors import ProjectStoreError
 from sciplot_core.project_store.save_as_sources import FILE_TRANSFER_ADAPTER
 
 from .contracts import RevisionToken
 from .errors import EngineError
+from .project_file_transfer_contract import transfer_command_key
 from .project_file import ProjectFileSession
-from .project_file_fork_members import source_custody_identity
+from .project_file_fork_members import CapturedForkMember, source_custody_identity
 from .project_file_reconcile_members import data_science
-from .project_file_source_usage import _page_figure_bindings, page_pin_fact
+from .project_file_source_usage import _page_figure_bindings
 from .project_file_transfer_selection import SelectedDonor
-from .save_as import _Captured
 
 
 @dataclass(frozen=True)
@@ -24,7 +25,7 @@ class ReconcileDecision:
     action: str
     donor: SelectedDonor
     donor_entry: dict[str, Any]
-    proposed: _Captured
+    proposed: CapturedForkMember
     recipient_witness: PanelWitness | None
     original_revision: RevisionToken | None
     imported_revision: RevisionToken | None
@@ -39,30 +40,49 @@ class ReconcileSelection:
     page_rebinds: tuple[dict[str, Any], ...]
 
     @property
-    def reports(self):
-        return [decision.report for decision in self.decisions]
+    def report(self) -> dict[str, object]:
+        return {"decisions": [decision.report for decision in self.decisions], "impact": self.impact}
 
 
-def _blocked(code, text, **facts):
+def _blocked(code: str, text: str, **facts: str) -> EngineError:
     return EngineError("transfer_reconcile_" + code, text, **facts)
 
 
-def _key(transfer):
-    return "archive-selected-transfer:" + transfer
+class _TransferredFigure(TypedDict):
+    origin_project_id: str
+    origin_revision: dict[str, object]
+    revision_token: dict[str, object]
+    origin_ir_sha256: str
 
 
-def _committed_result(session, key):
-    receipt = session.store.observe_command(_key(key))
+class _TransferredOriginal(TypedDict):
+    donor_project_id: str
+    locator: str
+    sha256: str
+    original_aliases: list[str]
+    receiver_source_id: str
+
+
+class _CommittedTransfer(TypedDict):
+    transfer_key: str
+    recipient_project_id: str
+    figures: list[_TransferredFigure]
+    originals: list[_TransferredOriginal]
+
+
+def _committed_result(session: ProjectFileSession, key: str) -> _CommittedTransfer:
+    receipt = session.store.observe_command(transfer_command_key(key))
     if (receipt is None or receipt["phase"] != "complete"
             or receipt["metadata"]["request"].get("adapter") != FILE_TRANSFER_ADAPTER):
         raise _blocked("base_missing", "Select a completed transfer receipt from this recipient.", base_transfer_key=key)
-    result = receipt["result"]
+    result: _CommittedTransfer = receipt["result"]
     if result.get("transfer_key") != key or result.get("recipient_project_id") != session.project_id:
         raise _blocked("base_mismatch", "This receipt does not establish a local receiving lineage.", base_transfer_key=key)
     return result
 
 
-def _auth_base(receipt, donor, proposed, local, key):
+def _auth_base(receipt: _CommittedTransfer, donor: SelectedDonor, proposed: CapturedForkMember,
+               local: RevisionToken, key: str) -> _TransferredFigure:
     matches = [row for row in receipt["figures"]
                if row["origin_project_id"] == donor.session.project_id
                and row["origin_revision"]["plot_id"] == proposed.revision.plot_id
@@ -73,7 +93,8 @@ def _auth_base(receipt, donor, proposed, local, key):
     return matches[0]
 
 
-def _base_source_custody(receipt, donor, donor_base, local_base):
+def _base_source_custody(receipt: _CommittedTransfer, donor: SelectedDonor, donor_base: PanelWitness,
+                         local_base: PanelWitness) -> None:
     base_document = local_base.envelope["document"]
     entry = local_base.owner.attachment.entry
     local_sources = {(item["path"], item["sha256"], item["source_id"])
@@ -89,11 +110,11 @@ def _base_source_custody(receipt, donor, donor_base, local_base):
                            source_alias=alias, sha256=digest)
 
 
-def _data_anchors(document):
-    return document["scientific"]["provenance"]["figure_spec"]["data_annotations"]
+def _data_anchors(witness: PanelWitness) -> object:
+    return witness.envelope["document"]["scientific"]["provenance"]["figure_spec"]["data_annotations"]
 
 
-def _decisions(session, request, donors):
+def _decisions(session: ProjectFileSession, request: dict[str, Any], donors: tuple[SelectedDonor, ...]) -> Iterator[ReconcileDecision]:
     selected = {(donor.session.project_id, captured.revision):(donor,entry,captured)
                 for donor in donors for entry,captured in donor.members}
     reader = PageFigureReader(session, authenticate_native=False)
@@ -150,7 +171,7 @@ def _decisions(session, request, donors):
         report.update(action=action,base_transfer_key=key,base_donor_revision=origin.to_payload(),
                       base_recipient_revision=imported.to_payload(),recipient_revision=local.to_payload(),
                       local_science_changed=local_science,donor_science_changed=donor_science,
-                      local_data_anchors_changed=_data_anchors(local_doc) != _data_anchors(base_doc),
+                      local_data_anchors_changed=_data_anchors(actual) != _data_anchors(local_base),
                       **({"presentation_policy":"preserve_compatible_local"} if action=="advance" else {}),
                       local_presentation_changed=local.presentation_hash!=imported.presentation_hash,
                       donor_presentation_changed=incoming.presentation_hash!=origin.presentation_hash)
@@ -159,7 +180,8 @@ def _decisions(session, request, donors):
         raise _blocked("incomplete_decisions", "Every donor figure selected for reconciliation needs an explicit decision.")
 
 
-def _targets_and_impact(session, request, decisions):
+def _targets_and_impact(session: ProjectFileSession, request: dict[str, Any], decisions: tuple[ReconcileDecision, ...]
+                        ) -> tuple[list[dict[str, Any]], tuple[dict[str, Any], ...]]:
     chosen = {d.recipient_witness.envelope["document"]["plot_id"]:d for d in decisions if d.recipient_witness}
     if not chosen and not request.get("page_rebinds"):
         return [], ()
@@ -213,7 +235,9 @@ def _targets_and_impact(session, request, decisions):
         decision = chosen.get(row.binding["plot_id"])
         if decision is None:
             continue
-        actual = archive_figure_binding(session.project_id,decision.recipient_witness.envelope["document"])
+        witness = decision.recipient_witness
+        assert witness is not None  # Only witnessed decisions enter the page binding index.
+        actual = archive_figure_binding(session.project_id, witness.envelope["document"])
         selection = (row.page_id,row.panel_id) in rebindings
         result.append({"page_id":row.page_id,"page_name":row.name,"panel_id":row.panel_id,
                        **page_pin_fact(row.binding,actual),

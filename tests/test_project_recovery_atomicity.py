@@ -72,7 +72,8 @@ def test_compensating_save_rejects_a_stale_page_and_recovers_an_actual_lost_rena
     assert annotated_measurement["coordinates"] == original_measurement["coordinates"]
     assert [x["y"] for x in annotated_measurement["candidates"]] == [peak["y"]]
     current_generation = cli("project","catalog",archive)["generation"]
-    first.unlink();bad.unlink()
+    first.unlink()
+    bad.unlink()
     request={"version":3,"recipient":str(archive),"expected_project_id":made["project_id"],
         "expected_generation":current_generation,"transfer_key":"correct-exact-science",
         "figures":[{"label":"Original","current":annotated,"restore":good,"appearance":"exact_old"}],
@@ -83,7 +84,7 @@ def test_compensating_save_rejects_a_stale_page_and_recovers_an_actual_lost_rena
     with pytest.raises(EngineError):
         project_file_transfer.review(forged,tmp_path/"Wrong")
     assert fence(archive)==saved_fence and not (tmp_path/"Wrong").exists()
-    stage_native=project_file_transfer._native_previews
+    stage_native=project_file_transfer.stage_review_previews
     emitted=[]
     def last_fails(session,items,stage):
         emitted.append(len(items))
@@ -91,7 +92,7 @@ def test_compensating_save_rejects_a_stale_page_and_recovers_an_actual_lost_rena
             raise EngineError("synthetic_last_native_failure","Injected failure in the final reviewed figures/pages.")
         return stage_native(session,items,stage)
     with monkeypatch.context() as hook:
-        hook.setattr(project_file_transfer,"_native_previews",last_fails)
+        hook.setattr(project_file_transfer,"stage_review_previews",last_fails)
         with pytest.raises(EngineError,match="Injected failure"):
             project_file_transfer.review(request,tmp_path/"Failed")
     assert emitted==[2,2] and fence(archive)==saved_fence and not (tmp_path/"Failed").exists()
@@ -114,14 +115,15 @@ def test_compensating_save_rejects_a_stale_page_and_recovers_an_actual_lost_rena
     with pytest.raises(EngineError,match="receiving project changed"):
         project_file_transfer.approve(ticket,key)
     assert fence(archive)==competing
-    archive.unlink();prior.rename(archive)  # Only this isolated test fixture.
+    archive.unlink()
+    prior.rename(archive)  # Only this isolated test fixture.
     replace=project_file._publish
     observed=[]
-    def lost(path,stage,candidate,baseline):
+    def lost(path,stage,candidate,baseline,*,before_replace=None):
         observed.append(path)
-        replace(path,stage,candidate,baseline)
+        replace(path,stage,candidate,baseline,before_replace=before_replace)
         raise project_file.ProjectFileSaveUnconfirmed(candidate.receipt)
-    def denied(*_args):
+    def denied(path,stage,candidate,baseline,*,before_replace=None):
         raise OSError("Synthetic fencing error before rename.")
     with monkeypatch.context() as hook:
         hook.setattr(project_file,"_publish",denied)

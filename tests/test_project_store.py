@@ -186,6 +186,14 @@ def test_complete_portable_bundle_preserves_ids_native_history_and_source_versio
         relocated.resolve_locator(str(tmp_path / "same.csv"), source_id=original_source_id, version=version)
     with pytest.raises(ProjectStoreError):
         relocated.resolve_source(uuid4().hex, version)
+    # A JSON boolean is not the historical integer envelope version.
+    header = bundle / "bundle.json"
+    corrupt = json.dumps({**json.loads(header.read_bytes()), "version": True}).encode()
+    header.write_bytes(corrupt)
+    with pytest.raises(ProjectStoreError, match="bundle manifest"):
+        FileProjectStore.import_bundle(bundle, refused)
+    assert not refused.exists() and header.read_bytes() == corrupt
+    assert relocated.snapshot()["generation"] == exported["generation"]
 
 
 def test_finite_zip_resource_never_imports_or_admits_sibling_files(tmp_path, monkeypatch):
@@ -220,6 +228,14 @@ def test_finite_zip_resource_never_imports_or_admits_sibling_files(tmp_path, mon
     assert reopened.read_bytes("@snapshot/project.zip") == b"synthetic archive"
     with pytest.raises(ProjectStoreError):
         reopened.logical_path(cold.root / ".sciplot_resources/snapshot/same-name-private.csv")
+
+    # Persisted finite grants cannot turn a string into a list of single-file grants.
+    grant = cold.root / ".sciplot_store/local_locations.json"
+    corrupt = b'{"ids":["snapshot"],"members":{"snapshot":"abc"}}'
+    grant.write_bytes(corrupt)
+    with pytest.raises(ProjectStoreError, match="resource inventory"):
+        FileProjectStore(cold.root)
+    assert grant.read_bytes() == corrupt
 
 
 def test_selected_external_source_rechecked_at_accept_and_immediately_before_head(tmp_path, monkeypatch):

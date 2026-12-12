@@ -11,15 +11,47 @@ from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.foundation.json_io import atomic_write_json
 from sciplot_core.output_contract import resolve_user_output_layout
 from sciplot_core.project_lifecycle.figure_observation import resolve_project_path
-from sciplot_core.foundation.canonical_paths import canonical_path
+from sciplot_core.foundation.canonical_paths import canonical_path, paths_overlap
 from sciplot_core.task_contract import TaskControlError
-from sciplot_core.task_group_contract import group_request_schema, validate_shape
+from sciplot_core.task_group_contract import group_request_schema, reviewed_child_request, validate_shape
 from sciplot_core.task_storage import load_task, task_location
 
 
 def group_path(path: Path) -> Path:
     path = canonical_path(path)
     return path.parent if path.name == "group.json" else path
+
+
+def original_paths(task: dict[str, Any]) -> tuple[str, ...]:
+    return tuple(task["sources"]) if "sources" in task else (task["source"],)
+
+
+def admit_reviewed_tasks(root: Path, request: dict[str, Any]) -> list[dict[str, Any]]:
+    """Check the receiving archive and admit every child before capturing its originals."""
+    from sciplot_core.foundation.research_destination import require_data_destination
+    from sciplot_core.project_lifecycle.project_file_catalog import project_file_read_session
+
+    archive = request["archive_review"]
+    target = Path(archive["project_file"])
+    if paths_overlap(root, target):
+        raise TaskControlError("group_archive_path_overlap", "Use separate locations for intake state and saved archive.")
+    if "expected_project_id" in archive:
+        with project_file_read_session(target, logical=True) as opened:
+            if (opened.project_id, opened.opened_generation) != (archive["expected_project_id"], archive["expected_generation"]):
+                raise TaskControlError("group_archive_generation_conflict", "Open the exact existing receiving archive before planning.")
+    else:
+        require_data_destination(target)
+        if target.exists() or target.is_symlink():
+            raise TaskControlError("group_archive_destination_exists", "Choose a fresh .sciplot path; no existing archive is replaced.")
+
+    tasks = []
+    for item in request["items"]:
+        task = reviewed_child_request(item["request"], archive)
+        task_location(task, root)
+        if any(paths_overlap(target, Path(origin)) for origin in original_paths(task)):
+            raise TaskControlError("group_archive_source_overlap", "Keep the archive separate from every selected original.")
+        tasks.append(task)
+    return tasks
 
 
 def validate_group_location(root: Path, request: dict[str, Any], *, archive_batch: bool = False) -> None:
@@ -29,7 +61,7 @@ def validate_group_location(root: Path, request: dict[str, Any], *, archive_batc
         task = item["request"]
         task_location(task, root)  # Includes original source/project/delivery boundaries.
         if task["action"] == "create":
-            inputs = [Path(value) for value in task["sources"]] if "sources" in task else [Path(task["source"])]
+            inputs = [Path(value) for value in original_paths(task)]
             sources.extend(inputs)
             if archive_batch:
                 continue  # A shared archive publishes no source-relative output.
@@ -42,10 +74,10 @@ def validate_group_location(root: Path, request: dict[str, Any], *, archive_batc
             destinations.append((item["id"], resolve_project_path(Path(task["project"]))))
     for index, (identifier, path) in enumerate(destinations):
         for other_id, other in destinations[:index]:
-            if identifier != other_id and (path == other or path.is_relative_to(other) or other.is_relative_to(path)):
+            if identifier != other_id and paths_overlap(path, other):
                 raise TaskControlError("group_output_overlap", "不同实验需要独立项目和输出目录。")
         for source in sources:
-            if path == source or path.is_relative_to(source) or source.is_relative_to(path):
+            if paths_overlap(path, source):
                 raise TaskControlError("group_source_overlap", "成图目录不能与实验组的任何原始输入重叠。")
 
 

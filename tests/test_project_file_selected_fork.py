@@ -191,6 +191,7 @@ def test_qt_selected_save_as_discloses_before_local_copy(shared_study, monkeypat
     assert qapp is not None
 
 
+@pytest.mark.comprehensive
 def test_selected_fork_refuses_stale_and_unknown_selected_dependencies(shared_study):
     from sciplot_core.project_lifecycle.attachment_index import read_index
 

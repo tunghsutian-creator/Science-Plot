@@ -4,7 +4,8 @@ import pytest
 from jsonschema import Draft202012Validator
 
 from sciplot_core import task_papers
-from sciplot_core.mcp_server.schemas import discovery_tool, tool_definitions
+from sciplot_core.mcp_server.daily_schema_projection import discovery_tool
+from sciplot_core.mcp_server.schemas import tool_definitions
 from sciplot_core.mcp_server.services import invoke_owner
 from sciplot_core.task_contract import TaskControlError
 

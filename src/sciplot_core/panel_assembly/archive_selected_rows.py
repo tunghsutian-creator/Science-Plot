@@ -1,7 +1,7 @@
 """Choose the existing extended evidence row projection for one saved figure."""
 
 from collections.abc import Iterator
-from typing import Any
+from typing import Any, NamedTuple
 
 from sciplot_core.dma_temperature_contract import dma_temperature_curve_targets
 from sciplot_core.plot_document.errors import DocumentError
@@ -11,7 +11,17 @@ from sciplot_core.project_lifecycle.project_file_curve_trace import read_ftir_st
 from sciplot_core.project_lifecycle.project_file_replicate_evidence import replicate_source_targets as replicate_source_targets
 from sciplot_core.plot_transforms.unit_relations import resolve_unit_relation
 
-from .archive_curve_rows import _curve_rows
+from sciplot_core.plot_document.replicates import RULE as REPLICATES, VALUES_RULE
+from sciplot_core.plot_document.stress_relaxation import RULE as RELAXATION
+from sciplot_core.plot_engine.content_store import resolve_provenance_value
+from sciplot_core.plot_ir.figure_document import figure_spec
+from sciplot_core.project_lifecycle.context import repository_scope
+from sciplot_core.project_lifecycle.project_file_curve_trace import read_curve_trace
+from sciplot_core.project_lifecycle.project_file_frequency_trace import frequency_trace_targets
+
+from .archive_comparison_rows import is_measured_comparison, measured_comparison_rows
+from .archive_scalar_rows import figure_scalar_rows, scalar_figure
+from .archive_curve_rows import _curve_rows, _interpolated_rows
 from .archive_flexural_rows import FLEXURAL_FIELDS, figure_flexural_rows, flexural_source_role as flexural_source_role
 from .archive_replicate_rows import REPLICATE_FIELDS, figure_replicate_rows
 from .archive_frequency_rows import FREQUENCY_FIELDS, figure_frequency_rows, frequency_source_metric as frequency_source_metric
@@ -157,3 +167,93 @@ def selected_figure_evidence(session: Any, owner: Any, document: dict[str, Any],
     if (metric := frequency_source_metric(document, spec, layers)) is not None:
         return FREQUENCY_FIELDS, figure_frequency_rows(session, owner, document, layers, metric)
     return None
+
+
+class FigureRowSelection(NamedTuple):
+    spec: dict[str, Any]
+    layers: list[dict[str, Any]]
+    scalar: bool
+
+
+def visible_layers(spec: dict[str, Any]) -> list[dict[str, Any]]:
+    return [layer for view in spec["views"] for layer in view["layers"] if layer.get("visible", True)]
+
+
+def select_figure_rows(document: dict[str, Any]) -> FigureRowSelection:
+    spec = figure_spec(document)
+    scalar = scalar_figure(document, spec)
+    return FigureRowSelection(spec, visible_layers(spec), scalar)
+
+
+def _figure_rows(session: Any, owner: Any, document: dict[str, Any], display_curves: dict[str, Any], *,
+                 envelope: dict[str, Any] | None = None, selection: FigureRowSelection | None = None) -> Iterator[dict[str, Any]]:
+    if is_measured_comparison(document):
+        yield from measured_comparison_rows(session, owner, document)
+        return
+    spec, layers, scalar = selection or select_figure_rows(document)
+    if scalar:
+        yield from figure_scalar_rows(session, owner, document, envelope=envelope)
+        return
+    if not layers:
+        yield {"record": "no_visible_layers"}
+        return
+    if ftir_stack_layers(document, spec):
+        yield from figure_ftir_rows(session, owner, document, layers, displayed=display_curves)
+        return
+    if document["scientific"]["provenance"]["managed"].get("rule_id") == RELAXATION:
+        from sciplot_core.project_lifecycle.project_file_relaxation_evidence import (
+            project_relaxation_curve_trace, read_stress_relaxation_report,
+        )
+
+        stored = read_stress_relaxation_report(session, owner, document,
+            layers=[layer["id"] for layer in layers], include_observations=True)
+        for layer, curve, metric in zip(layers, stored["curves"], stored["series"], strict=True):
+            relaxation_trace = project_relaxation_curve_trace(session, document, {"target": layer["id"]}, curve, metric, all_points=True)
+            for row in _curve_rows(relaxation_trace, None, False):
+                yield {"layer_id": layer["id"], "series_label": layer["label"], **row}
+        return
+    if document["scientific"]["provenance"]["managed"].get("rule_id") == VALUES_RULE:
+        root = owner.attachment.root
+        with repository_scope(owner), owner.query_scope(root):
+            evidence = resolve_provenance_value(root, document, "categorical_value_evidence")
+        by_dataset = {item["dataset_id"]: item for item in evidence["members"]}
+        for layer in layers:
+            member = by_dataset[layer["dataset_id"]]
+            for index, cell in enumerate(member["observations"]):
+                value = cell["value"]
+                yield {"layer_id": layer["id"], "series_label": layer["label"], "record": "coordinate",
+                       "quantity": member["quantity"], "point_index": index, "sample": cell["sample"],
+                       "condition": cell["condition"], "source_sha256": evidence["sha256"], "sheet": evidence["sheet"],
+                       "row_0": cell["row_index"], "column_0": cell["column_index"], "source_label": member["quantity"],
+                       "raw_value": value, "mapped_value": value, "plotted_value": value,
+                       "raw_unit": member["unit"], "mapped_unit": member["mapped_unit"], "plotted_unit": member["mapped_unit"],
+                       "notes": "Original missing value; line remains broken." if value is None else ""}
+        return
+    if document["scientific"]["provenance"]["managed"].get("rule_id") == REPLICATES:
+        yield from figure_replicate_rows(session, owner, document, spec, layers)
+        return
+    frequency_targets = frequency_trace_targets(document, spec)
+    reconstructed = saved_coordinate_note(owner,document)
+    for layer in layers:
+        target = layer["id"]
+        curves = display_curves.get(target, ())
+        stack = next((curve for curve in curves if curve["stack"] is not None), None)
+        interpolations = [curve for curve in curves if curve["interpolation"] is not None]
+        context = {"layer_id": target, "series_label": layer["label"]}
+        try:
+            trace = None if target in frequency_targets else read_curve_trace(session, owner, document, {"target": target}, all_points=True)
+        except EngineError as exc:
+            if exc.reason_code not in {"project_file_curve_trace_unsupported", "project_file_frequency_trace_unavailable"}:
+                raise
+            trace = None
+        if trace is None:
+            yield {**context, "record": "missing_source_data",
+                   "display_policy": stack["stack"] if stack is not None else "pchip" if interpolations else None,
+                   "notes": "No exact stored constituent-observation trace for this layer."}
+        else:
+            for row in _curve_rows(trace, stack, bool(interpolations)):
+                yield {**context, **annotate_saved_coordinate(row,trace,reconstructed)}
+        if interpolations:
+            sample = document["scientific"]["mappings"][layer["id"]]["sample"]
+            for projection in interpolations:
+                yield from _interpolated_rows({**context, "sample": sample}, projection)

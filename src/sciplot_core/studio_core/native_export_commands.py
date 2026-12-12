@@ -61,10 +61,11 @@ def export_saved_native(document: Path, *, formats: list[str], audit_spec_path: 
                 export_document_sha256=candidate["document_sha256"])
         from sciplot_core.studio_core.publication_candidates import _stage_tree, relocate_candidate
 
+        # Freeze stderr from this render before its public paths are projected.
+        log = payload.pop("stderr_log", None)
         payload = relocate_candidate(payload, {private: destination})
         _stage_tree(private, repository.logical_path(destination), writes, {private: destination})
         artifacts = {}
-        log = payload.pop("stderr_log", None)
         if log is not None:
             artifacts["native_export_stderr.log"] = Path(log)
         command = command_for_binding(repository, binding, kind="native_export", key=key,

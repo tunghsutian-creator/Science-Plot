@@ -57,7 +57,7 @@ def test_catalogue_group_titles_and_qt_cli_mcp_share_exact_order_without_figure_
     from sciplot_core.panel_assembly.service import compose
     from sciplot_core.plot_editor import PlotEditor
     from sciplot_core.plot_editor_catalog import CatalogDialog
-    from sciplot_core.project_lifecycle import project_file_summary
+    from sciplot_core.project_lifecycle import project_file_catalog as catalog_reader
     from sciplot_core.project_lifecycle.project_file import ProjectFileSession
     from test_mcp_stdio import _parameters
 
@@ -110,13 +110,13 @@ def test_catalogue_group_titles_and_qt_cli_mcp_share_exact_order_without_figure_
         path.unlink()
     immutable = _seal(moved)
 
-    head_reads, real_read = [], project_file_summary._read_saved_project_file_figure
+    head_reads, real_read = [], catalog_reader._read_saved_project_file_figure
     def read_figure(session, entry, *, logical):
         assert logical
         head_reads.append(entry["plot_id"])
         return real_read(session, entry, logical=logical)
     with monkeypatch.context() as measure:
-        measure.setattr(project_file_summary, "_read_saved_project_file_figure", read_figure)
+        measure.setattr(catalog_reader, "_read_saved_project_file_figure", read_figure)
         opened = cli("project", "catalog", moved)
     assert [row["plot_id"] for row in opened["items"]] == existing + imported
     assert [row["name"] for row in opened["items"][-6:]] == [f"测量循环 {i}" for i in range(6)]

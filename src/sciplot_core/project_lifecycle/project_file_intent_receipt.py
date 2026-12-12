@@ -3,10 +3,12 @@
 from pathlib import Path
 from typing import Any
 
+from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.foundation.writer_lease import WriterLeaseBusy, WriterLeaseChanged
 from sciplot_core.plot_engine.contracts import archive_intent_lookup_request, validate_resume
 from sciplot_core.project_store.errors import ProjectConflict
 
+from .archive_native_review import archive_review_scope, read_review_preview, verify_review_assets
 from .attached_repository import AttachedProjectRepository
 from .context import repository_scope, transaction_path
 from .contracts import RevisionToken
@@ -14,7 +16,7 @@ from .errors import EngineError
 from .journal_identity import saved_command
 from .project_file import ProjectFileSaveUnconfirmed, ProjectFileSession
 from .project_file_intent_delivery import inspect_intent_delivery
-from .project_file_summary import project_file_read_session, saved_project_file_figure
+from .project_file_catalog import project_file_read_session, saved_project_file_figure
 
 
 def _published_intent(
@@ -130,3 +132,73 @@ def publish_archive_edit(session: ProjectFileSession, generation: str, document:
         raise EngineError("project_file_save_failed", "The edit was not saved; no file was replaced.",
                           action="retry_same_request", **locator) from exc
     return _receipt("saved", locator, document, current_revision=document["revision"], saved=True)
+
+
+def _typed_review_scope(session: ProjectFileSession, request: dict[str, Any]) -> dict[str, Any]:
+    return archive_review_scope(session, "typed-intent", {
+        key: value for key, value in request.items() if key not in {"review", "plan_id"}})
+
+
+def _matches_typed_review(session: ProjectFileSession, path: Path, request: dict[str, Any],
+                          record: dict[str, Any]) -> bool:
+    scope = record["scope"]
+    current = _typed_review_scope(session, request)
+    return (current == {**scope, "path": current["path"]}
+            and session.bind_held_path(path, scope["path"], record.get("archive_object"),
+                                       archive_sha256=scope["archive_sha256"], generation=scope["generation"]))
+
+
+def seal_apply_request(payload: dict[str, Any]) -> dict[str, Any]:
+    """Bind the same exact native apply shape for original review and receipt lookup."""
+    return {**payload, "plan_id": canonical_json_sha256(payload, allow_nan=False)}
+
+
+def held_apply_command(record: dict[str, Any]) -> dict[str, Any]:
+    command, scope = record.get("request"), record["scope"]
+    if (not isinstance(command, dict) or scope["operation"] != "typed-intent"
+            or canonical_json_sha256(command, allow_nan=False) != scope["command_sha256"]
+            or command.get("mode") != "apply" or "delivery" in command
+            or command.get("expected_project_id") != scope["project"]
+            or command.get("expected_generation") != scope["generation"]):
+        raise EngineError("project_file_draft_unrecoverable",
+                          "This held review has no recoverable standalone display request. Reopen and plan again.",
+                          action="inspect_project_file")
+    return command
+
+
+def held_intent_receipt(fresh: ProjectFileSession, path: Path, stage: Path, record: dict[str, Any],
+                        review_id: str, command: dict[str, Any], baseline: RevisionToken) -> dict[str, Any] | None:
+    """Return a saved or unchanged held review before considering a new comparison."""
+    scope = record["scope"]
+    project = command["expected_project_id"]
+    _require_project(fresh, project)
+    owner, current = saved_project_file_figure(fresh, baseline.plot_id, exact_plot_id=True)
+    full_request = seal_apply_request({**command, "review": {**record["review"], "review_id": review_id}})
+    journal_request = full_request.copy()
+    _edit_guards(journal_request)
+    saved = _published_intent(owner, journal_request, expected_revision=baseline)
+    if saved is not None:
+        locator = {"plot_id": baseline.plot_id, "base_revision": baseline.revision,
+                   "idempotency_key": command["idempotency_key"], "project_file": str(fresh.path), "project_id": project}
+        return _receipt("already_saved", locator, saved["document"],
+                        current_revision=current["revision"], saved=True,
+                        **inspect_intent_delivery(fresh, saved))
+    verify_review_assets(stage, record["assets"], review=record["review"], check_hashes=True)
+    if _matches_typed_review(fresh, path, command, record):
+        moved = str(fresh.path) != scope["path"]
+        preview = ({"preview": read_review_preview(stage, record["assets"]["preview"])} if moved else {})
+        if (not fresh.matches_path(path, exact=True)
+                or (moved and not _matches_typed_review(fresh, path, command, record))):
+            raise EngineError("project_file_save_conflict", "The project moved or changed while reading the review.")
+        return {"status": "needs_review", "held_review_unchanged": True, "saved": False,
+                "project_file": str(fresh.path), "review": full_request["review"], "apply_request": full_request,
+                **preview,
+                "next_step": {"action": "plot.intent", "mode": "apply", "plot": str(fresh.path),
+                              "message": "Use this same held review only after its approval. No new preview was drawn."}}
+    # Never grant the old approval to an exact copy at another path. A
+    # genuinely changed archive still uses R27's independent conflict
+    # analysis and, if needed, a freshly sealed review, not this ticket.
+    if str(fresh.path) != scope["path"] and fresh.opened_sha256 == scope["archive_sha256"]:
+        raise EngineError("project_file_native_review_changed",
+                          "The requested path is not the unchanged moved file from this review.", action="review_again")
+    return None

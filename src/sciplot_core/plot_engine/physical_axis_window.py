@@ -2,12 +2,12 @@
 
 from copy import deepcopy
 from math import isclose, isfinite
-from typing import Any
+from typing import Any, TypedDict
 
 from sciplot_core.plot_document.errors import DocumentError
-from sciplot_core.plot_grammar.current_view import _geometries, _viewport_warnings
+from sciplot_core.plot_grammar.current_view import _geometries, visible_window_intersections
 from sciplot_core.plot_grammar.display import resolve_display_curves
-from sciplot_core.plot_grammar.mark_geometry import extent_values, window_intersects
+from sciplot_core.plot_grammar.mark_geometry import extent_values
 from sciplot_core.plot_ir.figure_document import figure_spec
 from sciplot_core.plot_transforms.unit_relations import UnitRelation, _registered_endpoint, resolve_unit_relation
 from sciplot_core.plot_transforms.versions.v1.unit_conversion import convert_value
@@ -39,7 +39,9 @@ def _validate_window(window: dict[str, Any]) -> None:
         raise _refuse("invalid", "Use finite ascending bounds and a strictly ascending in-range fixed tick list.")
 
 
-def _authority(owner, document, scale, layers, requested_unit):
+def _authority(owner: AttachedProjectRepository, document: dict[str, Any], scale: dict[str, Any],
+               layers: list[dict[str, Any]], requested_unit: str,
+               ) -> tuple[dict[str, Any], list[dict[str, Any]], tuple[UnitRelation, UnitRelation]]:
     datasets, binding = _sealed_pair_content(owner, document)
     science = document["scientific"]
     for_trace = {**document, "scientific": {**science,"provenance":{"binding":binding}}}
@@ -98,8 +100,8 @@ def _authority(owner, document, scale, layers, requested_unit):
     return datasets,originals,first_projection
 
 
-def _projection(values, to_axis: UnitRelation, from_axis: UnitRelation) -> list[float]:
-    def convert(value,relation) -> float:
+def _projection(values: list[float], to_axis: UnitRelation, from_axis: UnitRelation) -> list[float]:
+    def convert(value: float, relation: UnitRelation) -> float:
         return float(convert_value(value,relation["canonical_from_unit"],relation["canonical_to_unit"]))
 
     try:
@@ -113,30 +115,29 @@ def _projection(values, to_axis: UnitRelation, from_axis: UnitRelation) -> list[
     return result
 
 
-def _crop_facts(spec, datasets, scale_id):
-    geometry = _geometries(spec,datasets,resolve_display_curves(spec["views"],datasets))
-    # Use the existing visible-data hard failure, including a line crossing
-    # the requested window even when its two observed endpoints are outside.
-    _viewport_warnings(spec,geometry)
-    scales = {s["id"]:s for s in spec["scales"]}
-    scale = scales[scale_id]
-    dimension = scale["dimension"]
-    low, high = scale["domain"]
-    result = []
-    for view in spec["views"]:
-        for layer in view["layers"]:
-            if not layer.get("visible",True) or layer[dimension+"_scale"] != scale_id:
-                continue
-            partial=outside=0
-            for primitive in geometry[layer["id"]]:
-                if not any(v < low or v > high for v in extent_values([primitive],dimension)):
-                    continue
-                if window_intersects(primitive,scales[layer["x_scale"]],scales[layer["y_scale"]]):
+class _LayerCrop(TypedDict):
+    layer_id: str
+    partial: int
+    outside: int
+
+
+def _crop_facts(spec: dict[str, Any], datasets: dict[str, dict[str, Any]], scale_id: str,
+                dimension: str, domain: list[float]) -> list[_LayerCrop]:
+    geometry = _geometries(spec, datasets, resolve_display_curves(spec["views"], datasets))
+    low, high = domain
+    result: list[_LayerCrop] = []
+    for layer, intersections in visible_window_intersections(spec, geometry):
+        if layer[dimension + "_scale"] != scale_id:
+            continue
+        partial = outside = 0
+        for primitive, inside in zip(geometry[layer["id"]], intersections, strict=True):
+            if any(value < low or value > high for value in extent_values([primitive], dimension)):
+                if inside:
                     partial += 1
                 else:
                     outside += 1
-            if partial or outside:
-                result.append({"layer_id":layer["id"],"partial":partial,"outside":outside})
+        if partial or outside:
+            result.append({"layer_id": layer["id"], "partial": partial, "outside": outside})
     return result
 
 
@@ -173,7 +174,7 @@ def physical_axis_edits(owner: AttachedProjectRepository, document: dict[str, An
         ticks.reverse()
     changed = deepcopy(spec)
     next(s for s in changed["scales"] if s["id"]==scale_id)["domain"] = domain
-    crop = _crop_facts(changed,datasets,scale_id)
+    crop = _crop_facts(changed, datasets, scale_id, scale["dimension"], domain)
     if crop and window["out_of_range"]=="refuse":
         raise _refuse("crop_required", "This physical window clips visible measured geometry. Explicitly allow crop or widen it.",
                       scale_id=scale_id,crop=crop,old_domain=scale["domain"],new_domain=domain)

@@ -97,17 +97,17 @@ def read_selected_xlsx_cells(
     Use the toolkit's single worksheet stream with its styles and shared strings.
     The byte-bound table session shares just this small selected projection.
     """
-    from openpyxl.reader.excel import ExcelReader  # type: ignore[import-untyped]
-    from openpyxl.styles.stylesheet import apply_stylesheet  # type: ignore[import-untyped]
-    from openpyxl.utils.exceptions import InvalidFileException  # type: ignore[import-untyped]
-    from openpyxl.worksheet._reader import VALUE_TAG, WorkSheetParser  # type: ignore[import-untyped]
-    from openpyxl.xml.constants import MAX_COLUMN, MAX_ROW  # type: ignore[import-untyped]
+    from openpyxl.reader.excel import ExcelReader
+    from openpyxl.styles.stylesheet import apply_stylesheet
+    from openpyxl.utils.exceptions import InvalidFileException
+    from openpyxl.worksheet._reader import VALUE_TAG, WorkSheetParser
+    from openpyxl.xml.constants import MAX_COLUMN, MAX_ROW
 
     if end > MAX_ROW or max(columns) >= MAX_COLUMN:
         raise ValueError("Select physical rows and columns within the XLSX worksheet.")
 
     # Adapt only this untyped third-party stream instance, never its global numeric parser.
-    class LiteralObservationParser(WorkSheetParser):  # type: ignore[misc, no-any-unimported]
+    class LiteralObservationParser(WorkSheetParser):
         def parse_cell(self, element: Any) -> dict[str, Any]:
             cell: dict[str, Any] = super().parse_cell(element)
             # openpyxl casts the common stored <v>-0</v> to int(0).

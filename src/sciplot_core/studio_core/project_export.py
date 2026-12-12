@@ -58,8 +58,7 @@ def export_project_document(
 
     run = publish_project_exports(project_dir=project, request_path=request,
                                   document_path=document, formats=formats, expected_binding=expected_binding,
-                                  **({"_stress_relaxation_source": _stress_relaxation_source}
-                                     if _stress_relaxation_source is not None else {}))
+                                  _stress_relaxation_source=_stress_relaxation_source)
     exported = {"kind": "sciplot_studio_export", "document": str(document),
                 "document_sha256": run["document_sha256"],
                 "exports": run["exports"]}

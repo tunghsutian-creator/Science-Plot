@@ -60,7 +60,7 @@ def test_native_review_cross_process_exact_publish_after_lost_archive_response(m
     import pymupdf
 
     from sciplot_core.delivery import native_snapshot
-    from sciplot_core.panel_assembly import archive
+    from sciplot_core.panel_assembly import archive_render
     from sciplot_core.plot_backends.managed import ManagedVeuszCompiler
 
     paper, result, photo, measured_sha = manuscript
@@ -96,7 +96,7 @@ def test_native_review_cross_process_exact_publish_after_lost_archive_response(m
 
     output = tmp_path / "Published paper"
     with monkeypatch.context() as check:
-        check.setattr(archive, "_export", cannot_render)
+        check.setattr(archive_render, "render_archive_page", cannot_render)
         check.setattr(ProjectFileSession, "save", lose_response)
         with pytest.raises(AssemblyError, match="could not be confirmed") as unconfirmed:
             compose(_confirm(paper, result, proof, "apply", out=str(output)))
@@ -145,7 +145,7 @@ def test_native_review_cross_process_exact_publish_after_lost_archive_response(m
     assert {row["source_sha256"] for row in measure} == {measured_sha}
     assert [float(row["raw_value"]) for row in measure if row["quantity"] == "x"] == [1500, 400, 1000]
     with monkeypatch.context() as check:
-        check.setattr(archive, "_export", cannot_render)
+        check.setattr(archive_render, "render_archive_page", cannot_render)
         check.setattr(native_snapshot.install, "install_new_delivery", cannot_render)
         retry = compose(_confirm(paper, result, proof, "apply", out=str(tmp_path / "Never overwritten")))
         assert retry["status"] == "already_saved"
@@ -236,7 +236,7 @@ def test_reviewed_full_default_save_and_delivery_failure_remain_distinct(manuscr
 def test_named_fork_preserves_exact_native_pins_layout_crop_and_shared_assets(manuscript, tmp_path, monkeypatch, capsys, page_count):
     from contextlib import closing
 
-    from sciplot_core.panel_assembly import archive
+    from sciplot_core.panel_assembly import archive, archive_render
     from sciplot_core.panel_assembly.archive_assets import stored_asset_names
     from sciplot_core.panel_assembly.archive_pages import page_member
     from sciplot_core.plot_engine.service import PlotService
@@ -348,7 +348,7 @@ def test_named_fork_preserves_exact_native_pins_layout_crop_and_shared_assets(ma
         pytest.fail("Approving/replaying an exact fork tried to render again.")
 
     with monkeypatch.context() as fault:
-        fault.setattr(archive, "_export", cannot_render)
+        fault.setattr(archive_render, "render_archive_page", cannot_render)
         fault.setattr(ProjectFileSession, "save", lose_reply)
         with pytest.raises(AssemblyError) as unconfirmed:
             compose(_confirm(paper, created, draft, "apply"))
@@ -394,7 +394,7 @@ def test_named_fork_preserves_exact_native_pins_layout_crop_and_shared_assets(ma
         assert changed["revision"] == 1
     stale = fence()
     with monkeypatch.context() as fault:
-        fault.setattr(archive, "_export", cannot_render)
+        fault.setattr(archive_render, "render_archive_page", cannot_render)
         with pytest.raises(AssemblyError) as refused:
             compose(fork("late-fork"))
     assert refused.value.code == "assembly_archive_source_stale" and fence() == stale

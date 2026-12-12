@@ -127,10 +127,11 @@ def bound_categorical_series(frames: list[StudioSourceFrame], *,
                                fields=fields, value_facts=value_facts, aliases=aliases, missing=missing)
         kind = CATEGORICAL_POINT_LINE_KIND
         count = len(records)
-        witness = {"categorical_missing_cells": missing,
-                   "categorical_source_rows": [{"sample": sample, "condition": condition,
-                       "column_index": fields[column]["column_index"], "row_index": row}
-                       for sample, condition, column, _, row in records]}
+        witness: dict[str, list[dict[str, Any]] | dict[tuple[str, str], ReplicateRows]] = {
+            "categorical_missing_cells": missing,
+            "categorical_source_rows": [{"sample": sample, "condition": condition,
+                "column_index": fields[column]["column_index"], "row_index": row}
+                for sample, condition, column, _, row in records]}
     else:
         if excluded_rows and missing_values != "exclude":
             column = fields[0]["column_index"]

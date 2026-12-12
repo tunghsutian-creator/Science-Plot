@@ -1,4 +1,6 @@
 """Reviewed group adoption fences the source, native evidence and the real target."""
+import json
+import os
 from pathlib import Path
 from unittest.mock import patch
 
@@ -27,9 +29,40 @@ def test_first_drawing_adopts_exact_native_candidate_once_and_recovers(tmp_path)
         "project_file": str(target), "intent": {"x": {"quantity": "time"}, "y": {"quantity": "mass"}}})
     member = prepare_group_item({"request": request, "task_dir": str(root/"source")})["request"]
     wire = {"project_file": str(target), "pages": _paper("main", "data")}
+    sync = os.fsync
+
+    def fail_receipt_sync(fd):
+        info = os.fstat(fd)
+        for receipt in root.glob(".sciplot-intake-*/pending/review.json"):
+            if os.path.samestat(info, receipt.stat()):
+                raise OSError("intake receipt sync failed")
+        sync(fd)
+
+    with patch.object(os, "fsync", fail_receipt_sync), pytest.raises(OSError, match="intake receipt sync failed"):
+        core.review(wire, "proof", {"data": member}, stage)
+    assert not stage.exists() and not target.exists()
     staged = core.review(wire,"proof", {"data": member}, stage)
     review_id, checkpoint = staged["review_id"], staged["result"]
     assert not target.exists() and len(staged["previews"])==2
+    receipt = stage / core.RECORD
+    original_record = receipt.read_bytes()
+    candidate_sha = file_sha256(stage / core.CANDIDATE)
+    record = json.loads(original_record)
+    corrupt_objects = [{}, {**record, "target": []}, {**record, "baseline": {"identity": [0]}},
+                       {**record, "result": {**record["result"], "originals": [{}]}},
+                       {**record, "previews": [None]}, {**record, "previews": [{**record["previews"][0], "file": "../wrong"}]}]
+    for damaged in (b"null", b"[]", b"{", *(json.dumps(obj).encode() for obj in corrupt_objects)):
+        receipt.write_bytes(damaged)
+        for operation in (lambda: core.review(wire, "proof", {"data": member}, stage),
+                          lambda: core.inspect(stage), lambda: core.approve(stage, review_id),
+                          lambda: core.cancel(stage, review_id)):
+            with pytest.raises(AssemblyError) as changed:
+                operation()
+            assert changed.value.code == "assembly_review_changed"
+        assert not target.exists() and not (stage / "cancelled").exists()
+        assert file_sha256(stage / core.CANDIDATE) == candidate_sha
+    receipt.write_bytes(original_record)
+    assert core.inspect(stage) == staged
     last = Path(staged["previews"][-1]["path"])
     pdf = last.read_bytes()
     last.write_bytes(pdf+b"changed")
@@ -62,7 +95,7 @@ def test_first_drawing_adopts_exact_native_candidate_once_and_recovers(tmp_path)
         native(path,temporary,candidate,base)
         raise project_file.ProjectFileSaveUnconfirmed(candidate.receipt)
     with (patch.object(project_file,"_publish",after_publish),
-          patch.object(core,"_native_previews",side_effect=AssertionError("Approval must not launch native rendering"))):
+          patch.object(core,"stage_review_previews",side_effect=AssertionError("Approval must not launch native rendering"))):
         with pytest.raises(EngineError, match="Look up this exact"):
             core.approve(stage,review_id)
     expected = target.stat().st_ino, file_sha256(target)
@@ -91,13 +124,21 @@ def test_existing_intake_cannot_replace_competing_layout_and_cancel_never_saves(
     stage = root/"first-review"
     first = core.review({"project_file":str(target),"pages":_paper("main","first")},"first",{"first":member},stage)
     saved = core.approve(stage,first["review_id"])["result"]
-    entry = saved["figures"][0]["revision_token"]
+    assert saved["figures"][0]["revision_token"] == first["result"]["figures"][0]["revision_token"]
     group = {"project_file":str(target),"expected_project_id":saved["project_id"],
              "expected_generation":saved["generation"],"pages":_paper("si","second")}
     stage = root/"append-review"
     before = target.stat().st_ino,file_sha256(target)
     pending = core.review(group,"append",{"second":member},stage)
     assert (target.stat().st_ino,file_sha256(target))==before
+    receipt = stage / core.RECORD
+    original = receipt.read_bytes()
+    receipt.write_text("{}")
+    with pytest.raises(AssemblyError) as corrupt:
+        core.inspect(stage)
+    assert corrupt.value.code == "assembly_review_changed" and (target.stat().st_ino, file_sha256(target)) == before
+    receipt.write_bytes(original)
+    assert core.inspect(stage) == pending
     compose_archive({"action":"archive-apply","project_file":str(target),"page_id":"main","expected_revision":0,
                      "operations":[{"op":"set_page","width_mm":155,"height_mm":96}]})
     competing = target.stat().st_ino,file_sha256(target)

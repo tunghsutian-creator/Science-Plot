@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 from hashlib import sha256
+from typing import Any
 
 from sciplot_core.panel_assembly.document import archive_figure_binding, validate_and_resolve
 from sciplot_core.panel_assembly.archive_pages import PANEL_DEFAULTS, decode_page, encode_page, new_archive_layout, page_member
@@ -10,16 +11,18 @@ from sciplot_core.plot_document.schema import IDENTIFIER, closed
 from sciplot_core.project_store.errors import ProjectStoreError
 
 from .errors import EngineError
+from .project_file import ProjectFileSession
 
 
-def page_rebinds_schema():
+def page_rebinds_schema() -> dict[str, Any]:
     expected = saved_page_token_schema()
     panel = closed({"panel_id": IDENTIFIER, "recipient_plot_id": IDENTIFIER})
     return {"type": "array", "maxItems": 16, "items": closed(
         {"expected_page": expected, "panels": {"type": "array", "minItems": 1, "maxItems": 64, "items": panel}})}
 
 
-def prepare_page_rebind(session, row, targets, *, current_token=False):
+def prepare_page_rebind(session: ProjectFileSession, row: dict[str, Any], targets: dict[str, dict[str, Any]],
+                        *, current_token: bool = False) -> tuple[str, bytes, str, dict[str, Any]]:
     """Prepare one named page with only selected existing archive-bound panels changed.
 
     A prior identical layout may already have been authenticated by reconciliation;
@@ -67,7 +70,8 @@ def prepare_page_rebind(session, row, targets, *, current_token=False):
     return member, encoded, name, {**token, "revision": layout["revision"], "member_sha256": sha256(encoded).hexdigest()}
 
 
-def prepare_new_pages(project, existing, rows, figures):
+def prepare_new_pages(project: str, existing: dict[str, str], rows: list[dict[str, Any]],
+                      figures: list[dict[str, Any]]) -> tuple[dict[str, bytes], list[dict[str, Any]]]:
     by_item = {row["figure_id"]: row for row in figures}
     writes, result = {}, []
     for row in rows:

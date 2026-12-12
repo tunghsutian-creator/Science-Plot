@@ -1,14 +1,18 @@
 """Compare one original rheometer table against its proved physical uses."""
 from math import isfinite
+from pathlib import Path
+from typing import Any, TypedDict
 
 from sciplot_core.data_mapping.original_tables import read_original_table
 from sciplot_core.data_mapping.raw_tables import _original_text
 from sciplot_core.plot_engine.content_store import resolve_document_content, resolve_provenance_value
 
+from .attached_repository import AttachedProjectRepository
 from .context import repository_scope
 from .errors import EngineError
-from .project_file_correction_inputs import proven_source_revision_changes
+from .project_file_correction_inputs import CorrectionPatch, ReplacementSource, proven_source_revision_changes
 from .project_file_frequency_trace import RULE
+from .project_file_source_usage import PhysicalRange, SourceUse
 
 
 def _finite(value: str) -> bool:
@@ -18,7 +22,14 @@ def _finite(value: str) -> bool:
         return False
 
 
-def frequency_plotted_delta(owner, before, after, uses):
+class _ColumnChanges(TypedDict):
+    column_index: int
+    changed_cells: int
+    examples: list[dict[str, int | str]]
+
+
+def frequency_plotted_delta(owner: AttachedProjectRepository, before: dict[str, Any], after: dict[str, Any],
+                            uses: list[dict[str, Any]]) -> list[str]:
     """Read the two exact plotted arrays authenticated by the existing native review."""
     root = owner.attachment.root
     result = []
@@ -32,13 +43,15 @@ def frequency_plotted_delta(owner, before, after, uses):
     return [item["layer_id"] for item, old, new in zip(uses, *result, strict=True) if old != new]
 
 
-def _covers(item, row, column):
+def _covers(item: PhysicalRange, row: int, column: int) -> bool:
     return item["column_index"] == column and item["row_start"] <= row < item["row_end"]
 
 
-def frequency_correction_patches(matched, pages, literal, old, old_sha, replacement, key):
+def frequency_correction_patches(matched: list[SourceUse], pages: list[dict[str, Any]], literal: Path,
+                                 old: Path, old_sha: str, replacement: ReplacementSource, key: str
+                                 ) -> tuple[list[CorrectionPatch], list[dict[str, Any]], dict[str, Any]]:
     """Send only intersecting measurement heads to the existing reviewed writer."""
-    all_ranges = []
+    all_ranges: list[PhysicalRange] = []
     for _, _, usage in matched:
         if (usage["rule_id"] != RULE or usage.get("unproven_dataset_ids")
                 or not usage["curves"] or any(not region["physical_ranges"] for region in usage["regions"])):
@@ -71,10 +84,11 @@ def frequency_correction_patches(matched, pages, literal, old, old_sha, replacem
                 edits.append((row, column, a, b))
     if not edits:
         raise EngineError("project_file_shared_source_unchanged", "No proved frequency measurement changed.")
-    patches, retained = [], []
+    patches: list[CorrectionPatch] = []
+    retained = []
     for owner, document, usage in matched:
         ranges = [item for region in usage["regions"] for item in region["physical_ranges"]]
-        columns = {}
+        columns: dict[int, _ColumnChanges] = {}
         for row, column, a, b in edits:
             if any(_covers(item, row, column) for item in ranges):
                 entry = columns.setdefault(column, {"column_index": column, "changed_cells": 0, "examples": []})

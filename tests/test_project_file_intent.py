@@ -34,9 +34,10 @@ def _write_fixture_resources(store, name, writes):
 
 
 @pytest.mark.comprehensive
-def test_relocated_project_file_axis_edit_is_saved_once_through_cli_and_daily_mcp(tmp_path, monkeypatch):
+def test_relocated_project_file_axis_edit_is_saved_once_through_cli_and_daily_mcp(tmp_path, monkeypatch, isolated_qt_runtime):
     import anyio
     from mcp import Client
+    from mcp.client.stdio import stdio_client
     from socket_fixture_helpers import socket_directory
     from test_figure_document import request_for_figure
     from test_mcp_stdio import _parameters
@@ -104,7 +105,7 @@ def test_relocated_project_file_axis_edit_is_saved_once_through_cli_and_daily_mc
         parameters.env = {**(parameters.env or {}), **env, "SCIPLOT_ENGINE_SOCKET": str(socket)}
 
         async def check_mcp():
-            async with Client(parameters, read_timeout_seconds=90) as client:
+            async with Client(stdio_client(parameters, errlog=sys.__stderr__), read_timeout_seconds=90) as client:
                 wrong_project = await client.call_tool("sciplot_plot_intent", {"plot": str(moved),
                     "request": {**bound_intent, "expected_project_id": "different-project"}})
                 assert wrong_project.is_error
@@ -731,7 +732,7 @@ def test_standalone_intent_compiles_once_and_returns_actionable_failures(tmp_pat
 def test_archive_open_reports_missing_invalid_and_denied_as_distinct_actions(tmp_path, monkeypatch):
     from sciplot_core.plot_protocol.client import call
     from sciplot_core.plot_protocol.rpc import RemoteError
-    from sciplot_core.project_lifecycle import project_file_summary
+    from sciplot_core.project_lifecycle import project_file_catalog
 
     target = tmp_path / "sample.sciplot"
     params = {"target": str(target)}
@@ -746,7 +747,7 @@ def test_archive_open_reports_missing_invalid_and_denied_as_distinct_actions(tmp
     def blocked(_path):
         raise PermissionError("/private/project temporary path")
 
-    monkeypatch.setattr(project_file_summary, "open_project_file_observation", blocked)
+    monkeypatch.setattr(project_file_catalog, "open_project_file_observation", blocked)
     with pytest.raises(RemoteError) as denied:
         call("project.open", params, direct=True)
     assert denied.value.reason_code == "project_file_access_denied"

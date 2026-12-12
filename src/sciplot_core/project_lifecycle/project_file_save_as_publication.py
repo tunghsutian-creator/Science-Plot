@@ -19,8 +19,9 @@ from .context import digest
 from .contracts import RevisionToken
 from .errors import EngineError
 from .project_file import ProjectFileSaveUnconfirmed, ProjectFileSession, create_project_file
-from .project_file_fork_members import _copy_sources, _unsupported, member_sources
-from .save_as import _Captured, prepare_forked_member
+from .project_file_fork_members import (
+    CapturedForkMember, _copy_sources, _unsupported, member_sources, prepare_forked_member,
+)
 
 
 def _selected_page_member(page: SelectedPage, source_project: str,
@@ -45,7 +46,7 @@ def _selected_page_member(page: SelectedPage, source_project: str,
 
 def _install_fork(source: ProjectFileSession, path: Path, old: dict[str, Any],
                   layouts: dict[str, tuple[str, dict[str, Any]]], assets: dict[str, bytes],
-                  members: list[tuple[dict[str, Any], _Captured]], *,
+                  members: list[tuple[dict[str, Any], CapturedForkMember]], *,
                   selected_sources: dict[tuple[str, str], set[str]] | None,
                   originals: list[dict[str, Any]] | None = None, selected_page: SelectedPage | None = None,
                   copied_assets: list[dict[str, Any]] | None = None, handoff_id: str | None = None) -> dict[str, Any]:

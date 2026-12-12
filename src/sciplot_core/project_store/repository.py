@@ -18,8 +18,8 @@ import sciplot_core.project_store.publication as publication
 import sciplot_core.project_store.state as state
 import sciplot_core.project_store.native_work as native_work
 from .errors import ProjectConflict, ProjectRecoveryRequired, ProjectStoreError
-from .io import STORE, StoreIO, directory, install, owned_io, parts, read_file
-from .resources import ResourceRoot
+from .io import STORE, StoreIO, directory, install, owned_io, read_file
+from .resources import ResourceRoot, confined_locations, bind_locations, saved_resource_grants
 from .member_observation import MemberObservation, observe
 
 
@@ -34,34 +34,9 @@ class FileProjectStore:
         if locations is None and (self.root / STORE / "local_locations.json").exists():
             # Cold bundles may register only confined, host-created local views.
             with StoreIO(self.root, {}).locked(writer=False) as io:
-                local = io.read("local_locations.json")
-            ids = local.get("ids", []) if local else []
-            if any(not isinstance(key, str) or not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", key) for key in ids):
-                raise ProjectStoreError("Invalid confined cold-project resource-root IDs.")
-            members = local.get("members", {}) if local else {}
-            locations = {key: ResourceRoot(self.root / ".sciplot_resources" / key,
-                         tuple(members[key]) if members.get(key) is not None else None) for key in ids}
-        self.locations = {}
-        self.location_members = {}
-        for key, supplied in (locations or {}).items():
-            capability = supplied if isinstance(supplied, ResourceRoot) else ResourceRoot(supplied)
-            self.locations[key] = Path(capability.path).expanduser().resolve(strict=True)
-            if capability.members is not None:
-                for relative in capability.members:
-                    if parts(relative)[0].startswith("@"):
-                        raise ProjectStoreError("File capabilities must be relative within one trusted root.")
-            self.location_members[key] = capability.members
-        roots = [self.root, *self.locations.values()]
-        if len(set(roots)) != len(roots):
-            raise ProjectStoreError("Trusted resource roots must have distinct identities.")
-        for key, path in self.locations.items():
-            if path.is_relative_to(self.root) and not path.is_relative_to(self.root / ".sciplot_resources"):
-                raise ProjectStoreError("An internal resource uses project-relative members instead of a second physical root alias.")
-            if self.root.is_relative_to(path) and self.location_members[key] is None:
-                raise ProjectStoreError("An ancestor resource requires a finite explicit file capability.")
-            for other_key, other in self.locations.items():
-                if key != other_key and path.is_relative_to(other) and self.location_members[other_key] is None:
-                    raise ProjectStoreError("Overlapping whole-directory resource roots cannot have two authorities.")
+                local = io.read("local_locations.json") or {}
+            locations = confined_locations(self.root, saved_resource_grants(local.get("ids", []), local.get("members", {})))
+        self.locations, self.location_members = bind_locations(self.root, locations or {})
 
     def _require_working_store(self) -> None:
         if self.observation_only:

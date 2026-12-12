@@ -93,11 +93,11 @@ def test_fresh_selected_native_reuses_real_audit_and_fails_closed(tmp_path, capf
         assert commands == ["compile-plot-ir"]
 
     for name in ("doc", "ir"):
-        def changed_after_real_paint(document, *args, **kwargs):
+        def changed_after_real_paint(document, *args, selected_name=name, **kwargs):
             result = paint(document, *args, **kwargs)
             assert {item["format"] for item in result["exports"]} == {"pdf", "tiff_300"}
             assert all(Path(item["path"]).is_file() for item in result["exports"])
-            changed = document if name == "doc" else next(document.parent.glob("plot-ir-*.json"))
+            changed = document if selected_name == "doc" else next(document.parent.glob("plot-ir-*.json"))
             changed.write_bytes(changed.read_bytes() + b"\n")
             return result
         with monkeypatch.context() as inject:
@@ -118,7 +118,7 @@ def test_fresh_selected_native_reuses_real_audit_and_fails_closed(tmp_path, capf
         source.write_text("VERSION = 1\n")
         stamp = source.stat()
 
-        def change_runtime():
+        def change_runtime(stamp=stamp):
             source.write_text("VERSION = 2\n")
             os.utime(source, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
 

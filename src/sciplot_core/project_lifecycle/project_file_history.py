@@ -51,7 +51,7 @@ def retained_history(owner: Any, current: RevisionToken, *, limit: int = 10,
 
 
 def project_file_history(path: Path, figure_id: str | None, description: dict[str, Any]) -> dict[str, Any]:
-    from .project_file_summary import project_file_read_session, saved_project_file_figure
+    from .project_file_catalog import project_file_read_session, saved_project_file_figure
 
     with project_file_read_session(path, logical=True) as session, session.store._validation_window():
         if description["expected_project_id"] != session.project_id:

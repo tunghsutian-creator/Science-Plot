@@ -1,5 +1,7 @@
 """Native cohort markers remain distinct without color and without changing science."""
 
+import pytest
+
 import csv
 from collections import Counter
 from hashlib import sha256
@@ -29,6 +31,7 @@ def _distinct_specimens(folder):
     return originals
 
 
+@pytest.mark.comprehensive
 def test_eight_same_temperature_specimens_keep_native_shapes_and_raw_rows(tmp_path, capsys):
     raw, archive = tmp_path / "Originals", tmp_path / "Sweep.sciplot"
     originals = _distinct_specimens(raw)

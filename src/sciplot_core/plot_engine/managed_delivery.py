@@ -6,6 +6,7 @@ import subprocess
 from typing import Any, Protocol
 from uuid import uuid4
 
+from sciplot_core.delivery.file_set_validation import installed_snapshot_matches
 from sciplot_core.delivery import native_snapshot
 from sciplot_core.delivery.paper_stem import group_paper_stem
 from sciplot_core.plot_engine.managed_delivery_contract import normalize_request
@@ -249,7 +250,7 @@ def _require_delivery_files(out: Path, state: dict[str, Any]) -> dict[str, str]:
     expected = recorded or candidate.get("files", {})
     if not out.exists() and state["status"] == "complete":
         raise EngineError("managed_delivery_missing_output", "A completed delivery was removed; choose a new destination, never recreate over uncertain work.")
-    if not native_snapshot.installed_snapshot_matches(
+    if not installed_snapshot_matches(
             out, expected, pending_candidate=None if recorded or not candidate else Path(candidate["path"]),
             inventory=delivery_inventory):
         raise EngineError("managed_delivery_external_edit", "The destination contains changed or unowned files; all were preserved.")

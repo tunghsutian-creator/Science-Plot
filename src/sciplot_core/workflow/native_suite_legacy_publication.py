@@ -112,11 +112,11 @@ def import_installed(context: dict[str, Any], record: dict[str, Any], path: Path
     # Capture ordinary, unaliased files and independently audit CURRENT science.
     # Historical audit/result JSON is evidence, never permission to skip this.
     captured = frozen.native
-    current = candidate_file(native, digest)
+    installed_native = candidate_file(native, digest)
     audit = audit_tts_document(native, figure)
     if (audit.get("status") != "passed" or audit.get("document_sha256") != digest
             or Path(audit.get("document", "")) != native or file_sha256(native) != digest
-            or current.data != captured.data):
+            or installed_native.data != captured.data):
         raise ValueError("Legacy installed native failed current exact scientific verification.")
     check_snapshot(published, label="legacy exact installed publication")
     check_snapshot(files, label="legacy publication candidate")

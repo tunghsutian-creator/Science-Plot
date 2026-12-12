@@ -13,11 +13,11 @@ from sciplot_core.foundation.json_io import atomic_write_json, read_json_object
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.foundation.writer_lease import exclusive_directory_lease
 from sciplot_core.foundation.source_locations import source_location_scope
-from sciplot_core.project_commands import MembershipRead, ProjectCommand, ProjectCommands, PreparedMutation, SourceAdoption
+from sciplot_core.project_commands import MembershipRead, ProjectCommand, ProjectCommands, PreparedMutation
 from sciplot_core.project_store.member_observation import ObservedMember
 from .attachment_index import Attachment, INDEX, OWNER, encode, owner_marker, read_index, register_entry
-from .attachment_projection import derived_relative, metadata_view
-from .attachment_sources import AttachmentSourceResolver, prepared_sources, record_sources
+from .attachment_projection import derived_cache_path, metadata_view
+from .attachment_sources import AttachmentSourceResolver, member_sources, prepared_sources, source_adoptions
 from .errors import EngineError
 from .journal_identity import saved_command
 from .repository import FileProjectRepository
@@ -56,8 +56,7 @@ class AttachedProjectRepository(FileProjectRepository):
             for root in (original, output):
                 if path == root or path.is_relative_to(root):
                     return output / path.relative_to(root)
-        relative = self.attachment.relative(path)
-        return self.attachment.cache / "state" / relative if relative is not None and derived_relative(relative) else None
+        return derived_cache_path(self.attachment, path)
 
     def runtime_path(self, path: Path) -> Path:
         return self._cache_path(path) or path
@@ -213,13 +212,7 @@ class AttachedProjectRepository(FileProjectRepository):
                 return
             for name in writes:
                 batch.reads.setdefault(name, batch.snapshot["files"].get(name, {}).get("sha256"))
-            sources = []
-            for logical, payload in writes.items():
-                if payload is not None:
-                    try:
-                        sources.extend(record_sources(logical, json.loads(payload)))
-                    except (UnicodeError, ValueError):
-                        pass  # Immutable binary/native resources are not source declarations.
+            sources = member_sources(writes.items(), allow_opaque=True)
             resolver = self._source.get()
             bound = {(source["path"], source["sha256"]) for source in sources}
             incoming = [item for item in resolver.pending if item.get("logical") in batch.snapshot["files"]
@@ -228,13 +221,8 @@ class AttachedProjectRepository(FileProjectRepository):
             source_snapshot = self.attachment.store.snapshot()
         captured = prepared_sources(self.attachment.store, sources,
                                    force=frozenset((item["path"], item["sha256"]) for item in incoming), snapshot=source_snapshot)
-        observations = {}
-        for item in incoming:
-            logical = item["logical"]
-            source = next(source for source in captured if source.locator == item["path"] and source.version == item["sha256"])
-            before = batch.snapshot["files"][logical]["sha256"]
-            batch.reads[logical] = before
-            observations[logical] = SourceAdoption(logical, source.source_id, before, item["sha256"])
+        observations = source_adoptions(incoming, captured, batch.snapshot["files"])
+        batch.reads.update((name, observation.before_sha256) for name, observation in observations.items())
         if batch.prepared is not None:
             for name, expected in batch.prepared.files:
                 if name in batch.reads and batch.reads[name] != expected:

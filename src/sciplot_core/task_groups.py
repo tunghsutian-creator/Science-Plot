@@ -186,8 +186,9 @@ def _publish_batch(root: Path, state: dict[str, Any]) -> None:
     try:
         publish_ready_batch(root, state)
     except (ValueError, OSError, RuntimeError, TimeoutExpired) as exc:
+        repair = getattr(exc, "repair", None)
         batch["blocker"] = {"reason_code": getattr(exc, "reason_code", "group_archive_save_failed"),
-                            "message": str(exc), **({"repair": exc.repair} if getattr(exc, "repair", None) else {})}
+                            "message": str(exc), **({"repair": repair} if repair else {})}
         save_group(root, state)
 
 

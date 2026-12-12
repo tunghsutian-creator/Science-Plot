@@ -1,4 +1,6 @@
 """Original mechanical repeats join an existing frequency figure in one relocatable file."""
+import pytest
+
 import json
 import math
 import os
@@ -48,6 +50,7 @@ def evidence(path, plot_id):
         return resolve_provenance_value(owner.attachment.root,document,"replicate_evidence")
 
 
+@pytest.mark.comprehensive
 def test_raw_replicates_append_to_frequency_and_reopen_without_originals(tmp_path):
     root=tmp_path.resolve()
     project,freq,mech=mixed_archive(root)
@@ -83,6 +86,7 @@ def batch(root, project, request):
     return cli(root,"project","batch-data",project,"--request",src)
 
 
+@pytest.mark.comprehensive
 def test_correction_and_independent_batch_rebind_columns_and_scope(tmp_path):
     root=tmp_path.resolve()
     project,freq,mech=mixed_archive(root)
@@ -111,11 +115,34 @@ def test_correction_and_independent_batch_rebind_columns_and_scope(tmp_path):
         joined = prepare_batch_data(project, {**wire, "source": str(source)}, session=session, owner=owner,
                                     document=document, sealed_path=captured,
                                     sealed_sha256=sha256(captured.read_bytes()).hexdigest())
-    assert joined.impact == planned["impact"]
+    paper_panel = [{"page_id": "paper", "name": "paper", "panels": ["panel1"]}]
+    assert planned["impact"]["referencing_pages"] == paper_panel
+    # The held preparation defers page reads until the whole checkpoint is reviewed.
+    assert joined.impact == {**planned["impact"], "referencing_pages": []}
     assert joined.source_sha256 == planned["apply_request"]["source_sha256"]
     assert project.read_bytes() == before
     source.write_bytes(captured.read_bytes())
-    assert planned["impact"]["referencing_pages"]==[{"page_id":"paper","name":"paper","panels":["panel1"]}]
+    fresh = root / "next strengths.csv"
+    fresh.write_text("Strength (MPa),Sample\n19,01\n24,1\n18,01\n,1\n20,1\n")
+    catalog = cli(root, "project", "catalog", project)
+    target = {"plot_id": mech["plot_id"], "base_revision": 0}
+    checkpoint = {
+        "mode": "review", "expected_project_id": catalog["project_id"],
+        "expected_generation": wire["expected_generation"], "idempotency_key": "Scoped retest page lookup",
+        "operations": [
+            {**target, "kind": "scoped_retest", "source": str(source), "replace_samples": ["01"]},
+            {**target, "kind": "new_runs", "source": str(fresh), "figure_id": "additional-strength"},
+        ],
+    }
+    request = root / "checkpoint.json"
+    request.write_text(json.dumps(checkpoint))
+    review = cli(root, "plot", "replace-series-source", project, "--request", request, "--direct")
+    retest, = [use for use in review["uses"] if use["action"] == "scoped_retest"]
+    assert retest["plot_id"] == mech["plot_id"]
+    assert retest["impact"] == planned["impact"]
+    assert sorted((row["page_id"], row["panel_id"], row["status"]) for row in review["page_impact"]) == [
+        ("paper", "panel1", "current"), ("si", "panel1", "unaffected"),
+    ]
     assert planned["impact"]["role_columns"]=={"sample":1,"value":0}
     rebound=next(group for group in planned["impact"]["source_groups_rebound"] if group["sample"]=="1")
     assert rebound["original_cells_changed"] and [p["value"] for p in rebound["observations_before"]]==[20,24]
@@ -144,6 +171,7 @@ def test_correction_and_independent_batch_rebind_columns_and_scope(tmp_path):
         assert doc["scientific_hash"]==freq["scientific_hash"]
 
 
+@pytest.mark.comprehensive
 def test_batch_rejects_unselected_samples_conflicting_units_and_stale_bytes(tmp_path):
     import pytest
     from sciplot_core.project_lifecycle.batch_data import run_batch_data
@@ -172,6 +200,7 @@ def test_batch_rejects_unselected_samples_conflicting_units_and_stale_bytes(tmp_
     assert project.read_bytes()==snapshot
 
 
+@pytest.mark.comprehensive
 def test_new_batch_metadata_and_identity_follow_its_own_original(tmp_path):
     from sciplot_core.foundation.file_hashing import file_sha256
 
@@ -200,6 +229,7 @@ def test_new_batch_metadata_and_identity_follow_its_own_original(tmp_path):
     assert [(g["sample"],g["mean"]) for g in evidence(out,saved["plot_id"])["groups"]]==[("E5",28),("E6",23),("E7",34)]
 
 
+@pytest.mark.comprehensive
 def test_correction_keeps_custom_ticks_and_previews_unselected_cell_reassignment(tmp_path):
     from sciplot_core.plot_ir.figure_document import figure_spec
 

@@ -1,6 +1,8 @@
 """R13 physical composition input identity; do not infer reuse from filenames."""
 
 
+import pytest
+
 import pymupdf
 from PIL import Image
 
@@ -13,6 +15,7 @@ from sciplot_core.project_lifecycle.project_file_summary import project_file_rea
 from test_project_file_observed_peaks import _named
 
 
+@pytest.mark.comprehensive
 def test_same_held_page_inputs_across_move_and_unrelated_generation(tmp_path):
     raw = tmp_path / "Measured.csv"
     raw.write_text("Temperature,Heat Flow\nC,W/g\nE1,E1\n100,0.01\n120,0.05\n140,0.02\n160,0.03\n")

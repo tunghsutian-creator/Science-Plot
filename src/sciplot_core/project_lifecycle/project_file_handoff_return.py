@@ -1,15 +1,40 @@
 """Assess exact scoped branch returns before native preparation or original writes."""
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, TypedDict
 
 from sciplot_core.panel_assembly.archive_selection import PageFigureReader, PanelWitness
 
 from .contracts import RevisionToken
 from .errors import EngineError
+from .project_file_fork_members import CapturedForkMember
 from .project_file import ProjectFileSession
 from .project_file_reconcile_members import data_science
 from .project_file_reconcile_selection import ReconcileDecision, _targets_and_impact
 from .project_file_transfer_selection import SelectedDonor
+
+
+ReturnWitnesses = tuple[PanelWitness, PanelWitness, PanelWitness, PanelWitness]
+
+
+class _ReturnLeg(TypedDict):
+    plot: str
+    parent: RevisionToken
+    current: PanelWitness
+    donor: SelectedDonor
+    entry: dict[str, Any]
+    capture: CapturedForkMember
+    receipt: dict[str, Any]
+    origin: RevisionToken
+
+
+_ReturnWork = ReconcileDecision | dict[str, Any] | None
+
+
+class _ReturnBundle(TypedDict):
+    leg: _ReturnLeg
+    edits: list[dict[str, Any]]
+    science: ReconcileDecision | None
 
 
 @dataclass(frozen=True)
@@ -17,6 +42,13 @@ class HandoffFigureReturn:
     recipient_witness: PanelWitness
     edits: tuple[dict[str, Any], ...]
     science: ReconcileDecision | None
+
+
+_CONFLICT_STATES = {"conflict", "unsupported"}
+
+
+def _awaiting_resolution(comparisons: Iterable[Mapping[str, object]]) -> bool:
+    return any(row["status"] in _CONFLICT_STATES and "resolution" not in row for row in comparisons)
 
 
 @dataclass(frozen=True)
@@ -27,20 +59,25 @@ class HandoffReturnSelection:
     page_rebinds: tuple[dict[str, Any], ...]
 
     @property
+    def report(self) -> dict[str, object]:
+        return {"comparisons": self.comparisons, "impact": self.impact}
+
+    @property
     def unresolved(self) -> bool:
-        return any(row["status"] in {"conflict", "unsupported"} and "resolution" not in row
-                   for row in self.comparisons)
+        return _awaiting_resolution(self.comparisons)
 
 
-def _return_blocked(code, text, **facts):
-    return EngineError("transfer_handoff_" + code, text, **facts)
+def _return_blocked(code: str, text: str, **identifiers: str) -> EngineError:
+    return EngineError("transfer_handoff_" + code, text, **identifiers)
 
 
-def _document(witness):
-    return witness.envelope["document"]
+def _document(witness: PanelWitness) -> dict[str, object]:
+    """The archive reader authenticated this document before issuing the witness."""
+    document: dict[str, object] = witness.envelope["document"]
+    return document
 
 
-def _typed_return_edit(witnesses, edit):
+def _typed_return_edit(witnesses: ReturnWitnesses, edit: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any] | None]:
     from sciplot_core.plot_document import DocumentError
     from sciplot_core.plot_engine.categorical_intent import CATEGORICAL_EDIT
     from .project_file_draft_recovery import _compile, _context, _remaining, _request, _selected
@@ -86,7 +123,7 @@ def _typed_return_edit(witnesses, edit):
     return {**fact, "status": status}, {**edit, "value": remaining} if status == "ready" else None
 
 
-def _curve_slice(witness, layer_id):
+def _curve_slice(witness: PanelWitness, layer_id: str) -> dict[str, dict[str, Any]]:
     from sciplot_core.plot_ir.figure_document import figure_spec
     from .project_file_curve_trace import sealed_pair_coordinates
 
@@ -107,7 +144,7 @@ def _curve_slice(witness, layer_id):
     return result
 
 
-def _measured_return(witnesses, layer_id):
+def _measured_return(witnesses: ReturnWitnesses, layer_id: str) -> dict[str, Any]:
     from .project_file_reconcile_members import _same_roles
 
     pb, pn, cb, cn = witnesses
@@ -123,26 +160,29 @@ def _measured_return(witnesses, layer_id):
         return state
     if before != prior:
         return state
-    if data_science(_document(pn)) != data_science(_document(pb)):
-        if data_science(_document(pn)) == data_science(proposed):
+    current_science = data_science(_document(pn))
+    proposed_science = data_science(proposed)
+    if current_science != data_science(_document(pb)):
+        if current_science == proposed_science:
             return {"status": "already_present"}
         return state
     if current != before:
         return state
-    if data_science(base) == data_science(proposed):
+    base_science = data_science(base)
+    if base_science == proposed_science:
         return {"status": "unchanged"}
     if any((a["source_id"], a["region"], a["mapped"]) != (b["source_id"], b["region"], b["mapped"])
            for a, b in zip(prior.values(), observed.values(), strict=True)):
         return state
     if not any(a["physical_values"] != b["physical_values"] for a, b in zip(prior.values(), observed.values(), strict=True)):
         return {"status": "unsupported", "reason": "no_changed_physical_measurements"}
-    old_pins = {s["source_id"]: s["sha256"] for s in base["scientific"]["data_sources"]}
-    new_pins = {s["source_id"]: s["sha256"] for s in proposed["scientific"]["data_sources"]}
+    old_pins = {s["source_id"]: s["sha256"] for s in base_science["data_sources"]}
+    new_pins = {s["source_id"]: s["sha256"] for s in proposed_science["data_sources"]}
     changed = {alias for alias in old_pins if old_pins[alias] != new_pins.get(alias)}
     if (old_pins.keys() != new_pins.keys() or not changed
             or not changed <= {axis["source_id"] for axis in observed.values()}):
         return {"status": "unsupported", "reason": "originals_outside_granted_curve"}
-    for other in base["scientific"]["mappings"].keys() - {layer_id}:
+    for other in base_science["mappings"].keys() - {layer_id}:
         try:
             left, right = (_curve_slice(w,other) for w in (cb,cn))
         except EngineError:
@@ -163,8 +203,9 @@ def _measured_return(witnesses, layer_id):
                          for axis, details in observed.items()}}
 
 
-def _return_choice(row, work, resolutions):
-    if row["status"] not in {"conflict", "unsupported"}:
+def _return_choice(row: dict[str, Any], work: dict[str, Any] | ReconcileDecision | None,
+                   resolutions: dict[str, str]) -> dict[str, Any] | ReconcileDecision | None:
+    if row["status"] not in _CONFLICT_STATES:
         return work if row["status"] == "ready" else None
     choice = resolutions.pop(row["id"], None)
     if choice is None:
@@ -176,7 +217,8 @@ def _return_choice(row, work, resolutions):
     return work if choice == "take_return" else None
 
 
-def _return_pages(session, request, legs, decisions):
+def _return_pages(session: ProjectFileSession, request: dict[str, Any], legs: list[_ReturnLeg],
+                  decisions: tuple[HandoffFigureReturn, ...]) -> tuple[list[dict[str, Any]], tuple[dict[str, Any], ...]]:
     """Reuse exact current parent pin checks; the original grant supplies authority."""
     from sciplot_core.panel_assembly.archive import hold_selected_panel
     from sciplot_core.panel_assembly.archive_selection import selected_panel_inputs
@@ -197,8 +239,8 @@ def _return_pages(session, request, legs, decisions):
             if not grants:
                 raise _return_blocked("page_scope", "This original page occurrence was not granted return rights.",
                                       page_id=page,panel_id=pid)
-            current = hold_selected_panel(session,item["expected_page"],panel_id=pid,policy="exact",reader=reader)
-            observed = selected_panel_inputs(current)
+            current_panel = hold_selected_panel(session,item["expected_page"],panel_id=pid,policy="exact",reader=reader)
+            observed = selected_panel_inputs(current_panel)
             if not any(all(prior[k] == observed[k] for k in prior if k != "page_token")
                        for prior in (selected_panel_inputs(hold_selected_panel(
                            session,base,panel_id=pid,policy="exact",reader=reader)) for base in grants)):
@@ -221,7 +263,10 @@ def resolve_handoff_return(session: ProjectFileSession, request: dict[str, Any],
 
     selected = {(d.session.project_id, captured.revision):(d, entry, captured)
                 for d in donors for entry, captured in d.members}
-    seen, rows, candidates, legs = set(), [], {}, []
+    seen: set[tuple[str, RevisionToken]] = set()
+    rows: list[dict[str, Any]] = []
+    candidates: dict[tuple[str, str, str], list[tuple[dict[str, Any], _ReturnWork, _ReturnLeg]]] = {}
+    legs: list[_ReturnLeg] = []
     retained_grants = {}
     resolutions = {item["conflict_id"]: item["choice"] for item in request["resolutions"]}
     if len(resolutions) != len(request["resolutions"]):
@@ -259,7 +304,7 @@ def resolve_handoff_return(session: ProjectFileSession, request: dict[str, Any],
             child_base = donor.reader.selected_figure(origin, "exact")
             parent_base = reader.selected_figure(local_base, "exact")
             witnesses = parent_base, parent_now, child_base, child_now
-            leg = {"plot":parent.plot_id,"parent":local_base,"current":parent_now,"donor":donor,"entry":entry,
+            leg: _ReturnLeg = {"plot":parent.plot_id,"parent":local_base,"current":parent_now,"donor":donor,"entry":entry,
                    "capture":capture,"receipt":receipt,"origin":origin}
             legs.append(leg)
             local_seen = set()
@@ -276,6 +321,7 @@ def resolve_handoff_return(session: ProjectFileSession, request: dict[str, Any],
                           "property":prop,"target_id":target,"handoff_id":claim["handoff_id"]}
                 grant = {"kind":kind,"plot_id":parent.plot_id,"target_id":target,
                          **({} if science else {"property":prop})}
+                work: _ReturnWork
                 if grant not in receipt["allowed_edits"]:
                     status, work = {"status":"unsupported","reason":"outside_original_grant"},None
                 elif science:
@@ -294,7 +340,7 @@ def resolve_handoff_return(session: ProjectFileSession, request: dict[str, Any],
 
         # When both branches ask for a different value on the same field, each
         # competes for one original field; authority of either doesn't choose.
-        installed: dict[str, dict[str, Any]] = {}
+        installed: dict[str, _ReturnBundle] = {}
         for field, claims in candidates.items():
             competing = [(row,work) for row,work,_ in claims if work is not None
                          and row["status"] in {"ready","conflict"}]
@@ -321,16 +367,18 @@ def resolve_handoff_return(session: ProjectFileSession, request: dict[str, Any],
                     continue
                 bundle = installed.setdefault(field[0],{"leg":leg,"edits":[],"science":None})
                 if row["kind"] == "appearance":
+                    assert isinstance(selected_work, dict)
                     bundle["edits"].append(selected_work)
                 else:
                     if bundle["science"] is not None:
                         raise _return_blocked("source_scope", "Use one verified whole-original replacement per original figure.")
+                    assert isinstance(selected_work, ReconcileDecision)
                     bundle["science"] = selected_work
         if resolutions:
             raise _return_blocked("resolution_invalid", "Only resolve conflicts in the exact original proposal.")
         decisions = tuple(HandoffFigureReturn(bundle["leg"]["current"],tuple(bundle["edits"]),bundle["science"])
                           for bundle in installed.values())
-        unsettled = any(row["status"] in {"conflict", "unsupported"} and "resolution" not in row for row in rows)
+        unsettled = _awaiting_resolution(rows)
         approved_pages = {**request, "page_rebinds": []} if unsettled else request
         impact, rebinds = _return_pages(session,approved_pages,legs,decisions)
     return HandoffReturnSelection(decisions,rows,impact,rebinds)

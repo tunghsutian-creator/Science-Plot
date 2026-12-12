@@ -16,7 +16,7 @@ from sciplot_core.project_commands import PreparedMutation, ProjectCommand, Proj
 from sciplot_core.project_store import FileProjectStore
 
 from .attachment_index import Attachment, INDEX, OWNER, encode, owner_marker, read_index, register_entry
-from .attachment_sources import prepared_sources, record_sources
+from .attachment_sources import member_sources, prepared_sources
 from .errors import EngineError
 
 
@@ -48,9 +48,8 @@ def publish_attachment_group(store: FileProjectStore, snapshot: dict[str, Any], 
                 or not all(name.startswith(prefix) and isinstance(data, bytes) for name, data in figure.members.items())):
             raise EngineError("semantic_attachment_group_member_invalid", "A group member must prepare a new canonical head in this project.")
         member = {**figure.members, prefix + OWNER: owner_marker(attachment, snapshot["project_id"])}
-        for name, data in figure.members.items():
-            if data is not None and ("/revisions/" in name or "/models/" in name):
-                sources.extend(record_sources(name, json.loads(data)))
+        sources.extend(member_sources((name, data) for name, data in figure.members.items()
+                                      if "/revisions/" in name or "/models/" in name))
         output = attachment.output
         if output is None or not output.is_relative_to(store.root):
             raise EngineError("semantic_attachment_group_member_invalid", "Group artifacts must belong to the selected project.")
@@ -90,7 +89,9 @@ def _require_assets(figure: PreparedFigure, prefix: str, asset_prefix: str, stor
     binding = revision.get("binding", {})
     from .repository import digest
 
-    if (head != {"revision": 0, "sha256": digest(revision)} or revision.get("document", {}).get("plot_type") != "ManagedPlot"
+    if (not isinstance(head, dict) or type(head.get("revision")) is not int
+            or head != {"revision": 0, "sha256": digest(revision)}
+            or revision.get("document", {}).get("plot_type") != "ManagedPlot"
             or not isinstance(binding.get("document"), str)):
         raise EngineError("semantic_attachment_group_member_invalid", "Only an exact new Managed revision can be published in a new group.")
     document = Path(binding["document"])

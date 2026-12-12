@@ -19,9 +19,9 @@ from .context import digest
 from .contracts import RevisionToken
 from .errors import EngineError
 from .frozen_namespace import FrozenNamespaceRepository
-from .legacy_conversion_lineage import CompletedLegacyConversion, read_completed_legacy_conversion
+from .legacy_conversion_lineage import CompletedLegacyConversion, coordinate_authority, read_completed_legacy_conversion
 from .project_file import ProjectFileSaveUnconfirmed, create_project_file
-from .project_file_summary import observe_project_file_revision, project_file_read_session, saved_project_file_figure
+from .project_file_catalog import observe_project_file_revision, project_file_read_session, saved_project_file_figure
 
 _ADAPTER = "project_file_legacy_portable_conversion"
 
@@ -78,7 +78,8 @@ def replay_legacy_portable(intent: dict[str, Any], *, moved_output: Path | None 
 
 
 def _bytes(path: Path, label: str, expected: str | None = None) -> bytes:
-    return _physical_file_snapshot(path, literal=path, label=label, expected_sha256=expected)["bytes"]
+    data: bytes = _physical_file_snapshot(path, literal=path, label=label, expected_sha256=expected)["bytes"]
+    return data
 
 
 def _history(lineage: CompletedLegacyConversion) -> tuple[dict[str, bytes], tuple[RevisionToken, ...]]:
@@ -188,10 +189,8 @@ def publish_legacy_portable(lineage: CompletedLegacyConversion, destination: Pat
                 raise EngineError("legacy_portable_original_changed", "The original native document changed before it could be retained.")
             artifact = "legacy-native/" + lineage.original_vsz["sha256"] + ".vsz"
             writes[artifact] = original_bytes
-        entry["legacy_coordinate_authority"] = {"kind": "embedded_saved_vsz", "source_alias": source["source_id"],
-                                                "coordinate_sha256": lineage.coordinate_sha256,
-                                                "original_vsz_sha256": lineage.original_vsz["sha256"],
-                                                "embedded_member": artifact}
+        entry["legacy_coordinate_authority"] = coordinate_authority(
+            source["source_id"], lineage.coordinate_sha256, lineage.original_vsz["sha256"], artifact)
         writes[INDEX] = encode(index)
         current = revisions[-1].to_payload()
         result = {**{key: current[key] for key in ("plot_id", "revision", "scientific_hash", "presentation_hash")},

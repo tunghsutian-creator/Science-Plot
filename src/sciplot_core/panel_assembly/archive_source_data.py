@@ -14,26 +14,21 @@ from sciplot_core.delivery.install import install_new_delivery
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.foundation.research_destination import require_data_destination
 from sciplot_core.plot_document.ftir_stack import ftir_stack_layers
-from sciplot_core.plot_engine.content_store import resolve_provenance_value
 from sciplot_core.plot_ir.figure_document import figure_spec
-from sciplot_core.project_lifecycle.context import repository_scope
 from sciplot_core.project_lifecycle.errors import EngineError
-from sciplot_core.project_lifecycle.project_file_curve_trace import read_curve_trace
-from sciplot_core.project_lifecycle.project_file_frequency_trace import frequency_trace_targets
 
 from .errors import AssemblyError
 from .archive_selection import EXACT_SAVED, PanelWitness, SelectedPage
 from .archive_comparison_rows import is_measured_comparison, measured_comparison_rows
-from .archive_curve_rows import _curve_rows, _interpolated_rows
 from .archive_frequency_rows import FREQUENCY_FIELDS, figure_frequency_rows, frequency_source_metric
-from .archive_replicate_rows import _replicate_rows as _replicate_rows, figure_replicate_rows
-from .archive_scalar_rows import SCALAR_FIELDS, figure_scalar_rows, scalar_figure
+from .archive_replicate_rows import _replicate_rows as _replicate_rows
+from .archive_scalar_rows import SCALAR_FIELDS, scalar_figure
 from .archive_selected_rows import (
-    annotate_saved_coordinate, saved_coordinate_note,
-    figure_ftir_rows, flexural_source_role, replicate_source_targets, selected_figure_evidence,
+    FigureRowSelection, _figure_rows, select_figure_rows, visible_layers,
+    flexural_source_role, replicate_source_targets, selected_figure_evidence,
     supports_ordinary_xy_source_data,
 )
-from sciplot_core.plot_document.replicates import RULE as REPLICATES, VALUES_RULE
+from sciplot_core.plot_document.replicates import VALUES_RULE
 from sciplot_core.plot_document.stress_relaxation import EVIDENCE as RELAXATION_EVIDENCE, RULE as RELAXATION
 
 if TYPE_CHECKING:
@@ -44,81 +39,6 @@ FIELDS = ("project_id page_id page_revision pdf_sha256 panel_id panel_label plot
           "scientific_hash layer_id series_label sample condition record quantity point_index source_sha256 "
           "sheet row_0 column_0 source_label raw_value raw_unit mapped_value mapped_unit plotted_value plotted_unit display_policy statistic_value statistic_unit "
           "operation citation_doi notes mark_id display_point_index").split()
-
-
-def _figure_rows(session: Any, owner: Any, document: dict[str, Any], display_curves: dict[str, Any], *,
-                 envelope: dict[str, Any] | None = None) -> Iterator[dict[str, Any]]:
-    if is_measured_comparison(document):
-        yield from measured_comparison_rows(session, owner, document)
-        return
-    spec = figure_spec(document)
-    if scalar_figure(document, spec):
-        yield from figure_scalar_rows(session, owner, document, envelope=envelope)
-        return
-    layers = [layer for view in spec["views"] for layer in view["layers"] if layer.get("visible", True)]
-    if not layers:
-        yield {"record": "no_visible_layers"}
-        return
-    if ftir_stack_layers(document, spec):
-        yield from figure_ftir_rows(session, owner, document, layers, displayed=display_curves)
-        return
-    if document["scientific"]["provenance"]["managed"].get("rule_id") == RELAXATION:
-        from sciplot_core.project_lifecycle.project_file_relaxation_evidence import (
-            project_relaxation_curve_trace, read_stress_relaxation_report,
-        )
-
-        stored = read_stress_relaxation_report(session, owner, document,
-            layers=[layer["id"] for layer in layers], include_observations=True)
-        for layer, curve, metric in zip(layers, stored["curves"], stored["series"], strict=True):
-            relaxation_trace = project_relaxation_curve_trace(session, document, {"target": layer["id"]}, curve, metric, all_points=True)
-            for row in _curve_rows(relaxation_trace, None, False):
-                yield {"layer_id": layer["id"], "series_label": layer["label"], **row}
-        return
-    if document["scientific"]["provenance"]["managed"].get("rule_id") == VALUES_RULE:
-        root = owner.attachment.root
-        with repository_scope(owner), owner.query_scope(root):
-            evidence = resolve_provenance_value(root, document, "categorical_value_evidence")
-        by_dataset = {item["dataset_id"]: item for item in evidence["members"]}
-        for layer in layers:
-            member = by_dataset[layer["dataset_id"]]
-            for index, cell in enumerate(member["observations"]):
-                value = cell["value"]
-                yield {"layer_id": layer["id"], "series_label": layer["label"], "record": "coordinate",
-                       "quantity": member["quantity"], "point_index": index, "sample": cell["sample"],
-                       "condition": cell["condition"], "source_sha256": evidence["sha256"], "sheet": evidence["sheet"],
-                       "row_0": cell["row_index"], "column_0": cell["column_index"], "source_label": member["quantity"],
-                       "raw_value": value, "mapped_value": value, "plotted_value": value,
-                       "raw_unit": member["unit"], "mapped_unit": member["mapped_unit"], "plotted_unit": member["mapped_unit"],
-                       "notes": "Original missing value; line remains broken." if value is None else ""}
-        return
-    if document["scientific"]["provenance"]["managed"].get("rule_id") == REPLICATES:
-        yield from figure_replicate_rows(session, owner, document, spec, layers)
-        return
-    frequency_targets = frequency_trace_targets(document, spec)
-    reconstructed = saved_coordinate_note(owner,document)
-    for layer in layers:
-        target = layer["id"]
-        curves = display_curves.get(target, ())
-        stack = next((curve for curve in curves if curve["stack"] is not None), None)
-        interpolations = [curve for curve in curves if curve["interpolation"] is not None]
-        context = {"layer_id": target, "series_label": layer["label"]}
-        try:
-            trace = None if target in frequency_targets else read_curve_trace(session, owner, document, {"target": target}, all_points=True)
-        except EngineError as exc:
-            if exc.reason_code not in {"project_file_curve_trace_unsupported", "project_file_frequency_trace_unavailable"}:
-                raise
-            trace = None
-        if trace is None:
-            yield {**context, "record": "missing_source_data",
-                   "display_policy": stack["stack"] if stack is not None else "pchip" if interpolations else None,
-                   "notes": "No exact stored constituent-observation trace for this layer."}
-        else:
-            for row in _curve_rows(trace, stack, bool(interpolations)):
-                yield {**context, **annotate_saved_coordinate(row,trace,reconstructed)}
-        if interpolations:
-            sample = document["scientific"]["mappings"][layer["id"]]["sample"]
-            for projection in interpolations:
-                yield from _interpolated_rows({**context, "sample": sample}, projection)
 
 
 def _write_evidence(path: Path, fields: Sequence[str], rows: Iterable[dict[str, Any]]) -> int:
@@ -134,7 +54,7 @@ def _write_evidence(path: Path, fields: Sequence[str], rows: Iterable[dict[str, 
 
 def _page_rows(session: Any, document: dict[str, Any], page_id: str, selected: dict[str, Any], digest: str,
                panel_labels: dict[str, str], display_curves: dict[str, Any], strict: bool,
-               frequency: dict[str, tuple[list[dict[str, Any]], str]]) -> Iterator[dict[str, Any]]:
+               selections: dict[str, FigureRowSelection], frequency: dict[str, str]) -> Iterator[dict[str, Any]]:
     for panel in document["panels"]:
         source = panel["source"]
         binding = source["binding"]
@@ -161,12 +81,13 @@ def _page_rows(session: Any, document: dict[str, Any], page_id: str, selected: d
             else:
                 raise AssemblyError("assembly_archive_source_data_unavailable", "A saved panel lacks its exact observation witness.")
             if panel["id"] in frequency:
-                layers, metric = frequency[panel["id"]]
+                layers, metric = selections[panel["id"]].layers, frequency[panel["id"]]
                 base["presentation_hash"] = figure["presentation_hash"]
                 rows = figure_frequency_rows(session, owner, figure, layers, metric)
             else:
                 rows = _figure_rows(session, owner, figure, display_curves.get(panel["id"], {}),
-                                    envelope=witness.envelope if isinstance(witness, PanelWitness) else None)
+                                    envelope=witness.envelope if isinstance(witness, PanelWitness) else None,
+                                    selection=selections.get(panel["id"]))
         if not strict or source["kind"] == "archive_asset":
             yield from ({**base, **row} for row in rows)
             continue
@@ -188,8 +109,8 @@ def _page_rows(session: Any, document: dict[str, Any], page_id: str, selected: d
 
 def _write_csv(path: Path, session: Any, document: dict[str, Any], page_id: str, selected: dict[str, Any], digest: str,
                panel_labels: dict[str, str], display_curves: dict[str, Any], strict: bool) -> int:
-    frequency = {}
-    scalar = False
+    selections: dict[str, FigureRowSelection] = {}
+    frequency: dict[str, str] = {}
     for panel in document["panels"]:
         source = panel["source"]
         if source["kind"] != "archive_figure":
@@ -198,22 +119,17 @@ def _write_csv(path: Path, session: Any, document: dict[str, Any], page_id: str,
         if item is None:
             continue  # The row writer reports the missing exact witness with its panel identity.
         figure = item.envelope["document"] if isinstance(item, PanelWitness) else item[1]
-        spec = figure_spec(figure)
-        scalar |= scalar_figure(figure, spec)
-        layers = _visible_layers(spec["views"])
-        if (metric := frequency_source_metric(figure, spec, layers)) is not None:
-            frequency[panel["id"]] = (layers, metric)
-    supplied = (SCALAR_FIELDS if scalar else ()) + (FREQUENCY_FIELDS if frequency else ())
+        choice = select_figure_rows(figure)
+        selections[panel["id"]] = choice
+        if (metric := frequency_source_metric(figure, choice.spec, choice.layers)) is not None:
+            frequency[panel["id"]] = metric
+    supplied = (SCALAR_FIELDS if any(s.scalar for s in selections.values()) else ()) + (FREQUENCY_FIELDS if frequency else ())
     fields = (*FIELDS, *dict.fromkeys(supplied))
     # Bind all selected rows of this staged paper page to one checked Store
     # ingress. This is pure evidence writing, never around a native worker.
     with session.store._validation_window() if strict else nullcontext():
         return _write_evidence(path, fields, _page_rows(
-            session, document, page_id, selected, digest, panel_labels, display_curves, strict, frequency))
-
-
-def _visible_layers(views: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    return [layer for view in views for layer in view["layers"] if layer.get("visible", True)]
+            session, document, page_id, selected, digest, panel_labels, display_curves, strict, selections, frequency))
 
 
 def supports_figure_source_data(document: dict[str, Any]) -> bool:
@@ -222,7 +138,7 @@ def supports_figure_source_data(document: dict[str, Any]) -> bool:
         return True
     spec = figure_spec(document)
     views = spec["views"]
-    layers = _visible_layers(views)
+    layers = visible_layers(spec)
     provenance = document["scientific"]["provenance"]
     rule = provenance["managed"].get("rule_id")
     known = rule in {"dsc_curve", "ftir_spectrum"} or rule == VALUES_RULE and "categorical_value_evidence" in provenance or rule == RELAXATION and RELAXATION_EVIDENCE in provenance
@@ -253,7 +169,7 @@ def write_figure_source_data(path: Path, digest: str, *, session: Any, owner: An
     if is_measured_comparison(document):
         return _write_evidence(path, fields, ({**base, **row} for row in measured_comparison_rows(session, owner, document)))
     spec = figure_spec(document)
-    layers = _visible_layers(spec["views"])
+    layers = visible_layers(spec)
     supplemental = selected_figure_evidence(session, owner, document, spec, layers)
     if supplemental is not None:
         extras, selected = supplemental
@@ -266,11 +182,12 @@ def write_figure_source_data(path: Path, digest: str, *, session: Any, owner: An
     if document["scientific"]["provenance"]["managed"].get("rule_id") == VALUES_RULE:
         fields.append("presentation_hash")
         base["presentation_hash"] = document["presentation_hash"]
-    if scalar_figure(document, spec):
+    choice = FigureRowSelection(spec, layers, scalar_figure(document, spec))
+    if choice.scalar:
         fields.extend(SCALAR_FIELDS)
 
     def rows() -> Iterator[dict[str, Any]]:
-        for row in _figure_rows(session, owner, document, {}, envelope=envelope):
+        for row in _figure_rows(session, owner, document, {}, envelope=envelope, selection=choice):
             if row["record"] not in {"coordinate", "relaxation_control", "relaxation_1e"}:
                 raise EngineError("figure_handoff_source_data_unready",
                                   "The selected figure does not have complete original X/Y observation evidence.")
@@ -349,10 +266,10 @@ def _stage_page(session: Any, document: dict[str, Any], page_id: str, selected: 
 def prepare_saved_page(session: Any, page: SelectedPage, stage: Path, *, formats: Sequence[str],
                        physical_qa: bool = False) -> dict[str, Any]:
     """Materialize one exact validated page in the caller's private stage; never install it."""
-    from .archive import _export
+    from .archive_render import render_archive_page
 
     def render(out: str, display_curves: dict[str, Any] | None) -> dict[str, Any]:
-        return _export(session, page.document, page.solved, page.selected, out, assets=page.assets,
+        return render_archive_page(session, page.document, page.solved, page.selected, out, assets=page.assets,
                        display_curves=display_curves, source_policy=page.source_policy,
                        **({"physical_qa": True} if physical_qa else {}))
 
@@ -364,7 +281,7 @@ def prepare_saved_page(session: Any, page: SelectedPage, stage: Path, *, formats
 def prepare_saved_panel(session: Any, occurrence: "SelectedPanel", stage: Path, *,
                         formats: Sequence[str], physical_qa: bool = False) -> dict[str, Any]:
     """Stage only the exact saved panel's evidence against its isolated native PDF."""
-    from .archive import _export
+    from .archive_render import render_archive_page
 
     page, panel = occurrence.page, occurrence.panel
     panel_id = panel["id"]
@@ -374,7 +291,7 @@ def prepare_saved_panel(session: Any, occurrence: "SelectedPanel", stage: Path, 
                             issues=[{"code": code, "page_id": page.page_id, "panel_id": panel_id}])
 
     def render(out: str, display_curves: dict[str, Any] | None) -> dict[str, Any]:
-        return _export(session, page.document, page.solved, page.selected, out, assets=page.assets,
+        return render_archive_page(session, page.document, page.solved, page.selected, out, assets=page.assets,
                        display_curves=display_curves, source_policy=page.source_policy, panel_id=panel_id,
                        **({"physical_qa": True} if physical_qa else {}))
 

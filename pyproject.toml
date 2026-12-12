@@ -27,6 +27,7 @@ dev = [
   "types-jsonschema==4.26.0.20260518",
   "mypy==2.3.0",
   "pandas-stubs==3.0.3.260530",
+  "types-openpyxl==3.1.5.20261122",
   "pytest>=9,<10",
   # Preserve the verified lint rule set; newer minor releases change defaults.
   "ruff==0.15.15",

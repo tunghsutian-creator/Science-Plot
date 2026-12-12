@@ -204,13 +204,13 @@ def invoke_owner(name: str, arguments: dict[str, Any], *, daily: bool = False) -
     if name == "sciplot_task_find":
         from sciplot_core.task_discovery import find_tasks
 
-        root = arguments.get("tasks_root")
+        tasks_root = arguments.get("tasks_root")
         if arguments.get("search_roots"):
             from sciplot_core.task_saved_work import find_saved_work
 
             return find_saved_work(Path(arguments["source"]), search_roots=[Path(item) for item in arguments["search_roots"]],
-                                   tasks_root=Path(root) if root else None, limit=arguments.get("limit", 20))
-        return find_tasks(Path(arguments["source"]), tasks_root=Path(root) if root else None,
+                                   tasks_root=Path(tasks_root) if tasks_root else None, limit=arguments.get("limit", 20))
+        return find_tasks(Path(arguments["source"]), tasks_root=Path(tasks_root) if tasks_root else None,
                           limit=arguments.get("limit", 20))
     if name in {"sciplot_task_start", "sciplot_task_inspect", "sciplot_task_resume"}:
         from sciplot_core.task_control import inspect_task, resume_task, start_task

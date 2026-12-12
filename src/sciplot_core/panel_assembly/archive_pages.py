@@ -5,6 +5,7 @@ import re
 from typing import Any
 
 from sciplot_core.project_lifecycle.attachment_index import encode
+from sciplot_core.project_lifecycle.project_file import ProjectFileSession
 
 from .document import new_document, validate_and_resolve
 from .operations import update_grid
@@ -57,3 +58,32 @@ def new_archive_layout(grid: dict[str, Any], *, current: dict[str, Any] | None =
     document["layout"].update({key: grid[key] for key in ("gap_x_mm", "gap_y_mm") if key in grid})
     update_grid(document["layout"], grid, previous=current)
     return document
+
+
+def _page_token(session: ProjectFileSession, page_id: str, document: dict[str, Any], member_sha256: str,
+                *, generation: str | None = None) -> dict[str, Any]:
+    return {"project_id": session.project_id, "generation": session.opened_generation if generation is None else generation,
+            "page_id": page_id, "revision": document["revision"], "member_sha256": member_sha256}
+
+
+def page_source_issues(issues: list[dict[str, Any]], name: str,
+                        page_token: dict[str, Any]) -> list[dict[str, Any]]:
+    """Describe one exact existing page without choosing a new binding for it."""
+    return [{**issue,"page_id":page_token["page_id"],"page_name":name,
+             "expected_page":page_token} for issue in issues]
+
+
+def load_pages(session: ProjectFileSession, members: dict[str, str]) -> dict[
+    str, tuple[str, dict[str, Any], dict[str, Any]],
+]:
+    if not members:
+        return {}
+    observed = session.store.observe_members(tuple(members.values()), generation=session.opened_generation,
+                                             projection=False).members
+    pages = {}
+    for key, member in members.items():
+        raw = observed[member].data
+        if raw is None:
+            raise AssemblyError("assembly_archive_layout_invalid", "A saved page is not a file.")
+        pages[key] = decode_page(raw, key)
+    return pages

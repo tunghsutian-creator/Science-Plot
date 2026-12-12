@@ -25,7 +25,7 @@ from .project_file_correction_inputs import (
 )
 
 
-def checkpoint_schema() -> dict[str, Any]:
+def checkpoint_schema(*, standalone: bool = True) -> dict[str, Any]:
     from .mechanical_batch import role_columns_schema
     path = {"type": "string", "pattern": "^/"}
     name = {"type": "string", "minLength": 1}
@@ -73,6 +73,16 @@ def checkpoint_schema() -> dict[str, Any]:
     schema["allOf"] = [{"if": {"not": {"required": ["comparison_updates"]}},
                         "then": {"properties": {"operations": {"minItems": 2}}}}]
     schema["dependentRequired"] = {"new_comparisons": ["comparison_page"], "comparison_page": ["new_comparisons"]}
+    if standalone:
+        from sciplot_core.task_schema_compaction import compact_discovery_schema
+
+        # This fragment can be inspected independently or embedded in a tool.
+        # A resource boundary keeps its anchors independent of both enclosing roots.
+        operations = compact_discovery_schema(schema["properties"]["operations"])
+        schema["properties"]["operations"] = {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "$id": "urn:sciplot:checkpoint:operations", **operations,
+        }
     return schema
 
 
@@ -85,8 +95,8 @@ def normalized_checkpoint_request(request: dict[str, Any]) -> dict[str, Any]:
         raise EngineError("checkpoint_new_comparison_scope", "Select one fresh comparison of each new independent acquisition.")
     if acquisitions and not any(op["kind"] == "workbook_correction" for op in operations):
         raise EngineError("checkpoint_new_comparison_scope", "Use ordinary reviewed intake unless also correcting a retained original.")
-    old = set()
-    retests = set()
+    old: set[str] = set()
+    retests: set[str] = set()
     for op in operations:
         kind = op["kind"]
         if kind == "new_acquisition":
@@ -214,12 +224,13 @@ def prepare_checkpoint_acquisition(op: dict[str, Any], captured: ReplacementSour
     return PreparedAcquisition(managed, {"rule_id": rule, "physical_source": evidence})
 
 
-def require_distinct_scalar_original(session, baseline, pair, op, captured):
+def require_distinct_scalar_original(session: ProjectFileSession, baseline: dict[str, Any], pair: dict[str, Any],
+                                     op: dict[str, Any], captured: ReplacementSource) -> None:
     from .attachment_sources import registered_source_version
     from .contracts import RevisionToken
     from .project_file_source_delta import same_measured_worksheet
     from .project_file_sources import archived_source
-    from .project_file_summary import saved_project_file_figure
+    from .project_file_catalog import saved_project_file_figure
 
     token = RevisionToken.from_payload(pair["reference_revision"])
     _, reference = saved_project_file_figure(session, token.plot_id, exact_plot_id=True)

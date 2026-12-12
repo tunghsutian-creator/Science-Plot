@@ -66,7 +66,8 @@ def bound_views(sources: list[dict[str, Any]], intent: dict[str, Any]) -> list[t
                     # Temporary views read the selected source. The plan owner freezes the result.
                     view = {**candidate, "blocks": [block], "table_selection": block["table_selection"],
                             "sample_view": True, "curve_coordinates": coordinates, "stages": stages}
-                    views.append(({**source, "source_id": source["source_id"] + ":curve:" + str(len(views))}, view))
+                    views.append(({**source, "attachment_id": source["source_id"],
+                                   "source_id": source["source_id"] + ":curve:" + str(len(views))}, view))
                     consumed.append(binding)
     if len(consumed) != len(bindings):
         reject("Curve bindings must name only selected original source/table/block references.")

@@ -35,7 +35,7 @@ def archive_figure_binding_schema() -> dict[str, Any]:
                    "scientific_hash": DIGEST, "presentation_hash": DIGEST})
 
 
-def saved_page_token_schema():
+def saved_page_token_schema() -> dict[str, Any]:
     return closed({"project_id": IDENTIFIER, "page_id": PAGE_ID,
                        "generation": {"type": "string", "minLength": 1},
                        "revision": {"type": "integer", "minimum": 0},
@@ -187,7 +187,7 @@ def archive_operations_schema() -> dict[str, Any]:
     return schema
 
 
-def measured_comparison_page_schema():
+def measured_comparison_page_schema() -> dict[str, object]:
     size = {"type": "number", "exclusiveMinimum": 0, "maximum": 1000}
     fields = {"id": PAGE_ID, "name": PAGE_NAME, "width_mm": size, "height_mm": size}
     return {"type": "object", "additionalProperties": False, "properties": fields, "required": list(fields)}

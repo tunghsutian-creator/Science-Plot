@@ -1,21 +1,30 @@
-"""Capture exact selected figures and their already sealed original bytes."""
+"""Capture selected figures and prepare independent members from their sealed originals."""
 
+from collections.abc import Iterable
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
-from sciplot_core.project_store.repository import FileProjectStore
-
 from sciplot_core.panel_assembly.document import archive_figure_binding
+from sciplot_core.plot_document import seal_document
 from sciplot_core.plot_engine.content_store import capture_document_content
 from sciplot_core.plot_ir.figure_document import is_figure
 from sciplot_core.project_commands import PreparedSource
 from sciplot_core.project_store import locators, state
 from sciplot_core.project_store.errors import ProjectStoreError
+from sciplot_core.project_store.io import STORE
+from sciplot_core.project_store.repository import FileProjectStore
+from sciplot_core.project_store.save_as_sources import SAVE_AS_ADAPTER
 
-from .context import digest, repository_scope
+from .attached_repository import AttachedProjectRepository
+from .attachment_import import entry_for
+from .attachment_index import Attachment, attachment_id
+from .attachment_sources import prepared_source_views
+from .context import commit, publish_content, repository_scope
 from .contracts import RevisionToken
 from .errors import EngineError
+from .managed_creation import bind_managed_member
 from .project_file import ProjectFileSession
-from .save_as import _Captured, prepare_forked_member
+from .repository import digest
 
 if TYPE_CHECKING:
     from sciplot_core.panel_assembly.archive_selection import PanelWitness, SelectedPage
@@ -23,6 +32,24 @@ if TYPE_CHECKING:
 
 
 _TERMINAL = {"complete", "rejected"}
+
+
+@dataclass(frozen=True)
+class ForkSourceCopy:
+    literal: str
+    sha256: str
+    aliases: tuple[str, ...]
+    data: bytes
+
+
+@dataclass(frozen=True)
+class CapturedForkMember:
+    revision: RevisionToken
+    document: dict[str, Any]
+    ir_hash: str
+    project_id: str | None
+    content: dict[str, bytes]
+    raw: tuple[ForkSourceCopy, ...]
 
 
 def _unsupported(detail: str) -> EngineError:
@@ -77,7 +104,7 @@ def _require_historical_originals(session: ProjectFileSession, document: dict[st
 
 
 def capture_fork_member(session: ProjectFileSession, witness: "PanelWitness", *,
-                        native: "SavedNativeCoordinates | None" = None) -> tuple[dict[str, Any], _Captured]:
+                        native: "SavedNativeCoordinates | None" = None) -> tuple[dict[str, Any], CapturedForkMember]:
     """Capture one already-selected immutable scientific member."""
     owner = witness.owner
     entry = owner.attachment.entry
@@ -94,14 +121,14 @@ def capture_fork_member(session: ProjectFileSession, witness: "PanelWitness", *,
         if not generation:
             raise _unsupported("A historical figure has no authenticated originating generation.")
         _require_historical_originals(session, document, generation, entry)
-    return entry, _Captured(token, document, binding["ir_hash"], session.project_id, content, ())
+    return entry, CapturedForkMember(token, document, binding["ir_hash"], session.project_id, content, ())
 
 
 def capture_page_fork_members(session: ProjectFileSession, page: "SelectedPage") -> list[
-    tuple[dict[str, Any], _Captured],
+    tuple[dict[str, Any], CapturedForkMember],
 ]:
     """Capture the immutable selected science; each full pin is cloned only once."""
-    result: dict[RevisionToken, tuple[dict[str, Any], _Captured]] = {}
+    result: dict[RevisionToken, tuple[dict[str, Any], CapturedForkMember]] = {}
     for panel in page.document["panels"]:
         source = panel["source"]
         if source["kind"] != "archive_figure":
@@ -127,9 +154,37 @@ def _read_original(session: ProjectFileSession, identity: str, version: str) -> 
         return io.get(entry)
 
 
+def admissible_originals(session: ProjectFileSession, snapshot: dict[str, Any],
+                         candidates: Iterable[PreparedSource]) -> list[PreparedSource]:
+    """Admit only new custody; verify each reused local version against the donor bytes."""
+    scanned: dict[tuple[str, str], PreparedSource] = {}
+    for source in candidates:
+        key = source.source_id, source.version
+        previous = scanned.get(key)
+        if previous is not None:
+            if replace(previous, aliases=()) != replace(source, aliases=()):
+                raise EngineError("project_file_transfer_source_conflict", "Two qualified originals disagree for the same sealed version.")
+            scanned[key] = replace(source, aliases=tuple(sorted(set(previous.aliases) | set(source.aliases))))
+        else:
+            scanned[key] = source
+    admitted = []
+    for source in scanned.values():
+        known = snapshot["sources"].get(source.source_id)
+        if known is None:
+            admitted.append(source)
+            continue
+        resident = known.get(source.version)
+        if (not resident or resident["locator"] != source.locator or resident["mode"] != source.mode
+                or resident.get("produced_resource") is not None
+                or not set(source.aliases).issubset(resident.get("aliases", ()))
+                or _read_original(session, source.source_id, source.version) != source.data):
+            raise EngineError("project_file_transfer_source_conflict", "An existing original does not match the exact donor custody. No source was replaced.")
+    return admitted
+
+
 def _copy_sources(session: ProjectFileSession, snapshot: dict[str, Any], project_id: str,
                   *, selected: dict[tuple[str, str], set[str]] | None = None, donor_id: str | None = None,
-                  recipient_sources: dict | None = None
+                  recipient_sources: dict[str, dict[str, Any]] | None = None
                   ) -> tuple[tuple[PreparedSource, ...], dict[tuple[str, str, str, str], PreparedSource]]:
     sources: list[PreparedSource] = []
     use: dict[tuple[str, str, str, str], PreparedSource] = {}
@@ -162,9 +217,60 @@ def _copy_sources(session: ProjectFileSession, snapshot: dict[str, Any], project
     return tuple(sources), use
 
 
+def _attachment(store: FileProjectStore, project_id: str, key: str, figure_id: str | None) -> Attachment:
+    identity = attachment_id(project_id, key)
+    root = store.root / ".sciplot_semantic" / identity
+    output = store.root / STORE / "semantic-derived" / identity / "output"
+    plot_id = "plot:" + digest([project_id, key])[:24]
+    return Attachment(store, entry_for(store, key=key, figure_id=figure_id or plot_id, origin=root,
+                                       plot_id=plot_id, managed_output=str(output)))
+
+
+def prepare_forked_member(
+    store: FileProjectStore, snapshot: dict[str, Any], key: str,
+    captured: CapturedForkMember, sources: tuple[PreparedSource, ...], *, capabilities: dict[str, Any] | None,
+    figure_id: str | None = None, source_bindings: list[dict[str, Any]] | None = None,
+) -> tuple[Attachment, dict[str, Any], dict[str, bytes | None]]:
+    """Build one independent current revision, without publishing it."""
+    attachment = _attachment(store, snapshot["project_id"], key, figure_id)
+    if snapshot["project_id"] == captured.project_id or attachment.entry["plot_id"] == captured.revision.plot_id:
+        raise EngineError("save_as_identity_conflict", "The new file must receive a different project and plot identity.")
+    if source_bindings is not None:
+        attachment.entry["original_source_bindings"] = source_bindings
+    document = seal_document({**captured.document, "plot_id": attachment.entry["plot_id"], "revision": 0})
+    if any(document[name] != captured.document[name] for name in ("scientific", "presentation", "scientific_hash", "presentation_hash")):
+        raise EngineError("save_as_science_changed", "Save As cannot reinterpret the saved scientific or presentation domains.")
+
+    # These private source views are only for the first binding admission.
+    # Normal later operations resolve the new Store's own sealed source versions.
+    with prepared_source_views(store, sources) as views:
+        pending = views
+        if source_bindings is not None:
+            actual = {(item["path"], item["sha256"]): item["actual"] for item in pending}
+            pending = tuple({"path": binding["locator"], "sha256": binding["sha256"], "source_id": alias,
+                             "actual": actual[binding["locator"], binding["sha256"]]}
+                            for binding in source_bindings for alias in binding["original_aliases"])
+        repository = AttachedProjectRepository(attachment, new_sources=pending)
+        output = attachment.output
+        assert output is not None
+        with repository.backend_scope(), repository.prepare_new_member(snapshot) as writes, repository_scope(
+                repository, capabilities=capabilities):
+            for name, data in captured.content.items():
+                path = attachment.root / "content" / name
+                publish_content(path, data, lambda: None)  # Fresh, validated CAS bytes; never recanonicalize.
+            same_science, prepared = bind_managed_member(attachment.root, document, output, already_resolved=True)
+            if same_science != document or prepared.binding["ir_hash"] != captured.ir_hash:
+                raise EngineError("save_as_render_identity_changed",
+                                  "The current runtime does not reproduce the exact saved PlotIR; no replacement figure was committed.")
+            commit(attachment.root, document, prepared.binding, SAVE_AS_ADAPTER)
+
+    return attachment, document, writes
+
 
 def prepare_donor_fork_members(store: FileProjectStore, snapshot: dict[str, Any], donor: Any, *,
-                               transfer_key: str, capabilities: dict[str, Any] | None):
+                               transfer_key: str, capabilities: dict[str, Any] | None) -> tuple[
+                                   tuple[PreparedSource, ...], list[tuple[Attachment, dict[str, Any], dict[str, bytes | None]]],
+                                   list[dict[str, Any]]]:
     """Lower one exact donor closure; the recipient transaction owns adoption."""
     origin = donor.session.project_id
     sources, by_alias = _copy_sources(donor.session, donor.snapshot, snapshot["project_id"],
@@ -182,7 +288,7 @@ def prepare_donor_fork_members(store: FileProjectStore, snapshot: dict[str, Any]
     return sources, members, receipts
 
 
-def member_sources(captured: _Captured, by_alias: dict[tuple[str, str, str, str], PreparedSource], *,
+def member_sources(captured: CapturedForkMember, by_alias: dict[tuple[str, str, str, str], PreparedSource], *,
                    entry: dict[str, Any]) -> tuple[tuple[PreparedSource, ...], list[dict[str, Any]]]:
     """The selected Save As and in-place transfer share the same exact alias admission."""
     selected, bindings = {}, []

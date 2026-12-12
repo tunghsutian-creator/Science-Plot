@@ -18,9 +18,10 @@ from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.project_lifecycle.paths import is_standalone_project
 from sciplot_core.project_lifecycle.project_file import ProjectFileSession
 from sciplot_core.project_lifecycle.project_file_handoff import project_file_handoff
-from sciplot_core.project_lifecycle.project_file_summary import (
-    _summarize, figure_choices, prepared_archive_handoff, saved_project_file_entries, saved_project_file_figure,
+from sciplot_core.project_lifecycle.project_file_catalog import (
+    figure_choices, saved_project_file_entries, saved_project_file_figure,
 )
+from sciplot_core.project_lifecycle.project_file_summary import _summarize, prepared_archive_handoff
 from sciplot_core.project_store.runtime import project_runtime
 
 

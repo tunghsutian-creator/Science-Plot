@@ -1,9 +1,12 @@
 """Editable native marks for two independently witnessed sets of measurements."""
 from collections import defaultdict
 from copy import deepcopy
+from collections.abc import Callable
+from functools import partial
+from typing import TYPE_CHECKING, Any
 
 from sciplot_core.plot_document import seal_document
-from sciplot_core.plot_document.measured_comparison import EVIDENCE, RULE, descriptor
+from sciplot_core.plot_document.measured_comparison import EVIDENCE, RULE, SIDES, descriptor
 from sciplot_core.plot_grammar.scalar_grids import scalar_grid_edges
 from sciplot_core.plot_ir.figure_document import create_figure_document, figure_spec
 from sciplot_core.plot_ir.managed import validate_managed
@@ -12,10 +15,18 @@ from sciplot_core.task_semantic_axes import axis_spec
 from .contracts import RevisionToken
 from .errors import EngineError
 
-SIDES = ("reference", "observed")
+if TYPE_CHECKING:
+    from sciplot_core.panel_assembly.archive_selection import PanelWitness
 
 
-def comparison_document(plot_id, evidence, reference_document, observed_document):
+def measured_member(evidence: dict[str, Any], reference: "PanelWitness", observed: "PanelWitness") -> Callable[[str], dict[str, object]]:
+    """Bind the two selected documents once; the group owner supplies the final plot identity."""
+    return partial(comparison_document, evidence=evidence, reference_document=reference.envelope["document"],
+                   observed_document=observed.envelope["document"])
+
+
+def comparison_document(plot_id: str, evidence: dict[str, Any], reference_document: dict[str, Any],
+                        observed_document: dict[str, Any]) -> dict[str, Any]:
     """Produce science in memory. The enclosing reviewed group owns its sole archive save."""
     docs = dict(zip(SIDES, (reference_document, observed_document), strict=True))
     if evidence.get("status") != "comparable" or any(
@@ -34,7 +45,8 @@ def comparison_document(plot_id, evidence, reference_document, observed_document
         spec["guides"] = [{"id":"guide:legend","type":"legend","scope":"view","view_id":view["id"],
                            "layer_ids":[],"order":[],"labels":{},"visible":True,
                            "location":"inside-best","columns":1,"style":{}}]
-    datasets, slots, declarations, bounds = {}, {}, {}, defaultdict(list)
+    datasets, slots, declarations = {}, {}, {}
+    bounds: defaultdict[str, list[float]] = defaultdict(list)
     samples = list(dict.fromkeys(p["sample"] for p in pairs)) if kind=="dma" else []
     if kind == "dma" and len(samples) > 4:
         spec["layout"].update(width_mm=160, height_mm=100)
@@ -47,6 +59,7 @@ def comparison_document(plot_id, evidence, reference_document, observed_document
         ds, lid = f"paired:{i}", f"layer:paired:{i}"
         label = "Observed − reference" if side is None else (sample+" "+side.capitalize()).strip()
         color = DEFAULT_PALETTE[i%len(DEFAULT_PALETTE)]
+        marks: list[dict[str, object]]
         if kind=="dma":
             values = {ax:[p[side][ax] for p in rows] for ax in ("x","y")}
             # Point marks show exact common observations, without interpolating gaps.

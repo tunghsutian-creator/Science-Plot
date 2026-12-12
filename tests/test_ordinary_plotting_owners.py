@@ -702,9 +702,9 @@ def test_reviewed_strict_additions_extend_the_preserved_residual_scope_once():
     assert ROUND2_STRICT_ADDITIONS <= SCIENTIFIC_TRANSACTION_TYPE_PATHS
     assert FINAL_STRICT_ADDITIONS <= SCIENTIFIC_TRANSACTION_TYPE_PATHS
     assert all(configured.count(path) == 1 for path in FINAL_STRICT_ADDITIONS)
-    # The browser-only worker was explicitly retired with its complete UI owner;
-    # all remaining baseline strict responsibilities are retained.
+    # Name each retired strict path so its removal is checked explicitly.
     retired = {
+        "src/sciplot_core/panel_assembly/preview.py",
         "src/sciplot_core/studio_core/qt_window.py",
         "src/sciplot_core/veusz_worker/live_session.py",
         "src/sciplot_gui/studio_assistant/native_batch.py",
@@ -721,6 +721,7 @@ def test_reviewed_strict_additions_extend_the_preserved_residual_scope_once():
         "src/sciplot_gui/studio_project_status/source_status.py",
     }
     retired_residual = {
+        "src/sciplot_core/panel_assembly/preview.py",
         "src/sciplot_core/veusz_worker/live_session.py",
         "src/sciplot_gui/studio_project/change_dialogs.py",
         "src/sciplot_gui/studio_project/change_worker.py",

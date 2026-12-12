@@ -12,7 +12,7 @@ from .context import digest
 from .contracts import RevisionToken
 from .errors import EngineError
 from .project_file import ProjectFileSession
-from .project_file_summary import project_file_read_session, saved_project_file_figure
+from .project_file_catalog import project_file_read_session, saved_project_file_figure
 
 _KIND = "sciplot_archive_style_recipe"
 _FIELDS = {
@@ -99,17 +99,17 @@ def read_style_recipe(session: ProjectFileSession, expected_revision: RevisionTo
     if RevisionToken.of(document) != expected_revision:
         raise EngineError("style_recipe_revision_conflict", "Select the exact current donor, or explicitly request its saved revision.",
                           action="project.open")
-    entries = _style_entries(document)
+    by_layer = _style_entries(document)
     if selection is not None:
         validate_wire(selection, _donor_selection_schema(), code="style_recipe_invalid_selection")
         _unique((entry["layer_id"] for entry in selection), "Select each donor layer only once.")
         for row in selection:
-            if row["layer_id"] not in entries:
+            if row["layer_id"] not in by_layer:
                 raise EngineError("style_recipe_unsupported_layer", "This donor layer has no supported measurement curve style.",
                                   action=_CAPTURE, layer_id=row["layer_id"])
-        styles = [{**entries[row["layer_id"]], "role": row["role"]} for row in selection]
+        styles = [{**by_layer[row["layer_id"]], "role": row["role"]} for row in selection]
     else:
-        styles = list(entries.values())
+        styles = list(by_layer.values())
     if not styles:
         raise EngineError("style_recipe_no_curves", "Choose a saved figure with supported measurement curves.", action="project.open")
     values = {"kind": _KIND, "version": 1, "project_id": session.project_id,
@@ -155,7 +155,9 @@ def resolve_style_recipe(document: dict[str, Any], recipe: dict[str, Any], *, se
                           action=_CAPTURE)
     targets = _style_entries(document)
     donors = {row["layer_id"]: row for row in recipe["styles"]}
-    matches, skipped, edits = [], [], []
+    matches: list[dict[str, Any]] = []
+    skipped: list[dict[str, str]] = []
+    edits: list[dict[str, Any]] = []
     if selection is None:
         _unique((_key(row) for row in targets.values()),
                 "More than one target layer has the same exact sample and role. Select explicit donor and target layer IDs.")

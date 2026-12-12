@@ -7,12 +7,15 @@ from sciplot_core.project_lifecycle.attached_repository import AttachedProjectRe
 from sciplot_core.project_lifecycle.contracts import RevisionToken
 from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.project_lifecycle.project_file import ProjectFileSession
-from sciplot_core.project_lifecycle.project_file_summary import (
+from sciplot_core.project_lifecycle.project_file_catalog import (
     observe_project_file_revision, saved_project_file_entries, saved_project_file_figure,
 )
 
-from .archive_assets import asset_member_name
-from .document import archive_figure_binding
+from sciplot_core.project_store.errors import ProjectStoreError
+
+from .archive_assets import asset_issues, asset_member_name
+from .archive_pages import _page_token, decode_page, page_member, page_source_issues
+from .document import archive_figure_binding, page_pin_fact
 from .errors import AssemblyError
 
 CURRENT = "current"
@@ -93,8 +96,6 @@ def selected_page_inputs(page: SelectedPage, expected_page: dict[str, Any]) -> d
 
 
 def stale_figure_issue(panel_id: str, bound: dict[str, Any], current: dict[str, Any] | None) -> dict[str, Any]:
-    from sciplot_core.project_lifecycle.project_file_source_usage import page_pin_fact
-
     fact = page_pin_fact(bound,current)
     changed = fact["changed"]
     change = ("missing" if current is None else "scientific" if changed["scientific"]
@@ -176,7 +177,7 @@ class PageFigureReader:
     def retained_witness(self, owner: AttachedProjectRepository, envelope: dict[str, Any],
                          token: RevisionToken) -> PanelWitness:
         """Authenticate retained native input for an already verified revision envelope."""
-        from sciplot_core.project_lifecycle.project_file_handoff import retained_or_reconstructed_ir
+        from sciplot_core.plot_engine.managed_delivery_data import retained_or_reconstructed_ir
 
         if RevisionToken.of(envelope["document"]) != token:
             raise EngineError("project_file_revision_conflict", "The retained envelope does not match the selected figure.")
@@ -222,7 +223,8 @@ class PageFigureReader:
         return selected, mismatches
 
 
-def require_current_measurements(session, owner, document):
+def require_current_measurements(session: ProjectFileSession, owner: AttachedProjectRepository,
+                                 document: dict[str, Any]) -> None:
     """Current selectors must not present an older measured comparison as freshly sourced."""
     from sciplot_core.plot_document.measured_comparison import RULE
 
@@ -235,3 +237,51 @@ def require_current_measurements(session, owner, document):
                 error = EngineError(PENDING, MESSAGE, plot_id=document["plot_id"], operands=impact)
                 error.issues = impact
                 raise error
+
+
+def require_current(mismatches: list[dict[str, Any]]) -> None:
+    if mismatches:
+        from sciplot_core.project_lifecycle.project_file_comparison_dependencies import MESSAGE, PENDING
+
+        if any(issue["code"] == PENDING for issue in mismatches):
+            raise AssemblyError(PENDING, MESSAGE, issues=mismatches)
+        raise AssemblyError("assembly_archive_source_stale",
+                            "A panel no longer matches its saved source. Review its exact current binding or select the retained historical page explicitly.",
+                            issues=mismatches)
+
+
+def select_saved_layout(session: ProjectFileSession, page_id: str, *, generation: str, revision: int,
+                         member_sha256: str | None, source_policy: str, reader: PageFigureReader,
+                         panel_id: str | None = None) -> SelectedPage:
+    member = page_member(page_id)
+    try:
+        observation = session.store.observe_members((member,), generation=generation, projection=False)
+    except ProjectStoreError as exc:
+        raise AssemblyError("assembly_revision_conflict", "The saved page generation is not available.") from exc
+    files = observation.selected["files"]
+    if member not in files:
+        raise AssemblyError("assembly_archive_layout_not_found", "This generation has no such saved layout.")
+    raw = observation.members[member].data
+    if raw is None:
+        raise AssemblyError("assembly_revision_conflict", "The saved page bytes differ from the selected layout.")
+    name, document, solved = decode_page(raw,page_id)
+    token = _page_token(session, page_id, document, files[member]["sha256"], generation=generation)
+    if (member_sha256 is not None and token["member_sha256"]!=member_sha256) or document["revision"]!=revision:
+        issues = ([] if source_policy==EXACT_SAVED else page_source_issues(
+            [{"code":"assembly_revision_conflict","bound_revision":revision}],name,token))
+        raise AssemblyError("assembly_revision_conflict", "The selected layout changed. Review the intended saved page again.",issues=issues)
+    if not document["panels"]:
+        raise AssemblyError("assembly_empty", "Add at least one panel before using this saved page.")
+    panels = document["panels"]
+    if panel_id is not None:
+        panels = [panel for panel in panels if panel["id"] == panel_id]
+        if not panels:
+            raise AssemblyError("assembly_panel_not_found", "Choose an exact panel ID in this saved page.",
+                                issues=page_source_issues([{"code":"assembly_panel_not_found","panel_id":panel_id}],name,token))
+    # Keep the actual whole page solution (including original auto labels),
+    # while admitting exactly the requested occurrence's source when scoped.
+    selected, mismatches = reader.figures(panels, source_policy)
+    assets: dict[str, bytes] = {}
+    mismatches.extend(asset_issues(session.store, panels, files, {}, generation=generation, verified=assets))
+    require_current(page_source_issues(mismatches,name,token))
+    return SelectedPage(page_id, name, document, solved, selected, assets, source_policy)

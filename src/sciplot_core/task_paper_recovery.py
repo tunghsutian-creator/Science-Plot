@@ -2,7 +2,7 @@
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.project_lifecycle.project_file_reconcile_members import data_science
 from sciplot_core.project_lifecycle.contracts import RevisionToken
-from sciplot_core.project_lifecycle.project_file_transfer import RECOVERY_PREFIX
+from sciplot_core.project_lifecycle.project_file_transfer_contract import RECOVERY_COMMAND_PREFIX, transfer_command_key
 from sciplot_core.project_store.save_as_sources import FILE_TRANSFER_ADAPTER
 from sciplot_core.task_contract import TaskControlError
 
@@ -12,13 +12,12 @@ def _page_token(value):
 
 
 def _proof(session, science, key=None):
-    prefix = RECOVERY_PREFIX
     result = None
     bad_figures,bad_pages = set(),set()
     corrected_figures,corrected_pages = set(),set()
     snapshot = session.store.observe_members(projection=False).head
     for name in snapshot["commands"]:
-        if not name.startswith(prefix):
+        if not name.startswith(RECOVERY_COMMAND_PREFIX):
             continue
         completed = session.store.observe_command(name)
         if (completed is None or completed["phase"]!="complete"
@@ -26,7 +25,7 @@ def _proof(session, science, key=None):
                 or completed["result"].get("recipient_project_id")!=session.project_id):
             raise TaskControlError("paper_recovery_invalid", "The recorded scientific compensation could not be verified.")
         receipt = completed["result"]
-        if ("recovery" not in receipt or name!=prefix+receipt["transfer_key"]):
+        if "recovery" not in receipt or name != transfer_command_key(receipt["transfer_key"], version=3):
             raise TaskControlError("paper_recovery_invalid", "The recorded scientific compensation could not be verified.")
         for row in receipt["figures"]:
             before,after=(RevisionToken.from_payload(row[k]) for k in ("before_revision","revision_token"))

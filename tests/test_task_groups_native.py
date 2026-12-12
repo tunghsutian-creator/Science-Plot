@@ -542,6 +542,7 @@ def test_mixed_original_group_reviews_ftir_and_saves_dsc_ftir_xy_in_one_generati
     assert moved.read_bytes() == approved
 
 
+@pytest.mark.comprehensive
 @pytest.mark.parametrize("failure", ["archive_generation", "live_pin"])
 def test_mixed_original_group_never_substitutes_a_changed_live_source_or_overwrites_competitor(
         mixed_archive_batch, tmp_path, monkeypatch, failure):

@@ -44,7 +44,7 @@ def scientific_presentation(
 ) -> dict[str, Any]:
     """Describe the actual existing task route, independently of visual mark names."""
     if "intent" in request:
-        display = "stacked_offset" if is_ftir_stack_archive_request(request) else "raw_overlay"
+        display: str | None = "stacked_offset" if is_ftir_stack_archive_request(request) else "raw_overlay"
         return {"route": "semantic_xy", "curve_display": display, "summary_statistic": "raw_only",
                 "rule_id": request["intent"].get("rule_id", "ordinary_xy"), "summary_calculation": "none"}
     from sciplot_core.materials_rules.catalog import get_rule, resolve_rule_template

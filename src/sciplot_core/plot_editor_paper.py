@@ -10,7 +10,7 @@ from PyQt6 import QtCore, QtWidgets
 
 from sciplot_core.panel_assembly.archive_source_data import supports_figure_source_data
 from sciplot_core.project_lifecycle.contracts import RevisionToken
-from sciplot_core.project_lifecycle.project_file_summary import (
+from sciplot_core.project_lifecycle.project_file_catalog import (
     project_file_read_session, saved_project_file_entries, saved_project_file_figure,
 )
 from sciplot_core.task_paper_contract import normalize_archive_paper_request, paper_stem

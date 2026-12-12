@@ -529,7 +529,7 @@ def test_saved_same_archive_assembly_exports_exact_native_figures(ordinary_archi
 
     from sciplot_core.cli import main
     from sciplot_core.mcp_server.server import Adapter
-    from sciplot_core.panel_assembly.schema import ARCHIVE_FIGURE_FIELDS
+    from sciplot_core.panel_assembly.schema import ARCHIVE_FIGURE_FIELDS, ARCHIVE_LAYOUT_MEMBER
 
     archive, first_id, incoming, request = ordinary_archive
     with closing(PlotService()) as service:
@@ -563,6 +563,8 @@ def test_saved_same_archive_assembly_exports_exact_native_figures(ordinary_archi
     with project_file.open_project_file(archive) as session:
         current_members = session.store.observe_members(projection=False).selected["files"]
         assert all(current_members[name] == entry for name, entry in original_members.items())
+        expected_page = {"project_id": session.project_id, "generation": session.opened_generation,
+                         "page_id": "default", "revision": 0, "member_sha256": current_members[ARCHIVE_LAYOUT_MEMBER]["sha256"]}
 
     # A path change must not invalidate plot sources belonging to this one file.
     moved = archive.rename(archive.with_name("Renamed.sciplot"))
@@ -576,7 +578,10 @@ def test_saved_same_archive_assembly_exports_exact_native_figures(ordinary_archi
     restored = anyio.run(reopened)
     assert restored["panels"] == saved["panels"] and restored["revision"] == 0
     assert moved.read_bytes() == saved_bytes
-    assert "sciplot-open-" not in json.dumps(restored) and "sha256" not in json.dumps(restored)
+    assert restored["page_token"] == expected_page
+    assert restored["generation"] == expected_page["generation"]
+    assert "sciplot-open-" not in json.dumps(restored)
+    assert "sha256" not in json.dumps({key: value for key, value in restored.items() if key != "page_token"})
     pdf_argv = ["compose", "archive-export-pdf", str(moved), "--expected-revision", "0", "--out"]
     from sciplot_core import native_process
 
@@ -696,7 +701,8 @@ def test_public_append_from_unused_archived_worksheet_after_move(tmp_path, monke
 
     from sciplot_core.cli import main
     from sciplot_core.foundation.file_hashing import file_sha256
-    from sciplot_core.mcp_server.schemas import discovery_tool, tool_definitions
+    from sciplot_core.mcp_server.daily_schema_projection import discovery_tool
+    from sciplot_core.mcp_server.schemas import tool_definitions
     from sciplot_core.mcp_server.services import invoke_owner
     from sciplot_core.plot_protocol import client, rpc
 
@@ -1155,7 +1161,8 @@ def test_sealed_named_dsc_and_ftir_keep_exact_rows_and_native_delivery(tmp_path,
 
 def test_sealed_named_append_expert_wire_remains_closed_and_compact_daily_guides():
     from jsonschema import Draft202012Validator
-    from sciplot_core.mcp_server.schemas import discovery_tool, tool_definitions
+    from sciplot_core.mcp_server.daily_schema_projection import discovery_tool
+    from sciplot_core.mcp_server.schemas import tool_definitions
 
     expert = next(tool for tool in tool_definitions("expert") if tool.name == "sciplot_project_file_append")
     daily = discovery_tool(expert)
@@ -1181,7 +1188,7 @@ def test_sealed_named_append_expert_wire_remains_closed_and_compact_daily_guides
 @pytest.mark.parametrize("rows", [60, 10_000])
 def test_fresh_ordinary_task_exposes_exact_axis_targets_without_reopening(tmp_path, monkeypatch, capsys, rows):
     from sciplot_core.cli import main
-    from sciplot_core.project_lifecycle import project_file_append, project_file_summary
+    from sciplot_core.project_lifecycle import project_file_append, project_file_catalog
 
     original = tmp_path / "dsc.csv"
     archive = tmp_path / "fresh.sciplot"
@@ -1192,8 +1199,8 @@ def test_fresh_ordinary_task_exposes_exact_axis_targets_without_reopening(tmp_pa
         def deny_open(*_args, **_kwargs):
             pytest.fail("fresh saved figure reopened an already sealed project")
         observe.setattr(project_file_append, "open_project_file", deny_open)
-        observe.setattr(project_file_summary, "open_project_file", deny_open)
-        observe.setattr(project_file_summary, "open_project_file_observation", deny_open)
+        observe.setattr(project_file_catalog, "open_project_file", deny_open)
+        observe.setattr(project_file_catalog, "open_project_file_observation", deny_open)
         assert main(["task", "create", str(original), "--rule", "ordinary_xy", "--x", "temperature",
                      "--y", "heat_flow", "--project-file", str(archive), "--json"]) == 0
     created = json.loads(capsys.readouterr().out)

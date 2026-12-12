@@ -24,7 +24,7 @@ def _unavailable() -> NoReturn:
 
 def sealed_stack_display(
     session: ProjectFileSession, owner: AttachedProjectRepository, document: dict[str, Any],
-) -> dict[str, Any]:
+) -> dict[str, list[dict[str, Any]]]:
     """A sealed name, archive SHA and exact revision; no backend or layout rerun."""
     if session.store is not owner.attachment.store:
         _unavailable()
@@ -54,7 +54,7 @@ def sealed_stack_display(
         # display transforms and render geometry again; no need for a read.
         if canonical_json_sha256({key: value for key, value in ir.items() if key != "ir_hash"}, allow_nan=False) != ir_hash:
             _unavailable()
-        selected: dict[str, Any] = {}
+        selected: dict[str, list[dict[str, Any]]] = {}
         capture_display_curves(ir, selected)
         return selected
     except (OSError, KeyError, TypeError, ValueError, AttributeError):
@@ -63,7 +63,7 @@ def sealed_stack_display(
 
 def checked_ftir_stack_curve(
     binding: dict[str, Any], layer: dict[str, Any], mapping: dict[str, Any], coordinates: dict[str, Any],
-    mapped: dict[str, list[Any]], retained: dict[str, Any],
+    mapped: dict[str, list[Any]], retained: dict[str, list[dict[str, Any]]],
 ) -> dict[str, Any]:
     """Bind that display to exactly the current requested mapped and raw pair."""
     if not verified_ftir_stack_source(binding, layer, mapping):

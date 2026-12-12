@@ -3,7 +3,6 @@ from contextlib import contextmanager
 from copy import deepcopy
 from hashlib import sha256
 import json
-from pathlib import Path
 
 import pytest
 
@@ -50,7 +49,8 @@ def test_selected_transfer_disclosure_stale_failure_cancel_and_lost_reply(tmp_pa
         {"project_file":str(path),"expected_project_id":identity,"items":[
             {"kind":"figure","policy":"current","plot_id":token["plot_id"],"expected_revision":token,"label":label}]}
         for path,identity,token,label in ((a,aid,a0,"Lab_A"),(b,bid,b0,"Lab_B"))]}
-    suppressed = deepcopy(request); suppressed["include_whole_originals"] = False
+    suppressed = deepcopy(request)
+    suppressed["include_whole_originals"] = False
     original = {p:fingerprint(p) for p in (recv,a,b)}
     wrong = deepcopy(request)
     wrong["donors"][0]["expected_project_id"] = "a"*32
@@ -63,7 +63,7 @@ def test_selected_transfer_disclosure_stale_failure_cancel_and_lost_reply(tmp_pa
     with monkeypatch.context() as hook:
         def native_failure(*args):
             raise EngineError("transfer_native_failure","Synthetic final native preview failure.")
-        hook.setattr(transfer,"_stage_native", native_failure)
+        hook.setattr(transfer,"stage_donor_previews", native_failure)
         with pytest.raises(EngineError,match="Synthetic final"):
             transfer.review(request,tmp_path/"failed")
     assert {p:fingerprint(p) for p in original} == original
@@ -74,12 +74,12 @@ def test_selected_transfer_disclosure_stale_failure_cancel_and_lost_reply(tmp_pa
     assert transfer.cancel(inactive,first["review_id"])["status"] == "cancelled"
     assert {p:fingerprint(p) for p in original} == original
 
-    from sciplot_core import task_paper_archive
+    from sciplot_core import task_paper_archive_evidence
     from sciplot_core.project_lifecycle import project_file_transfer_selection as selection
 
     donor_opens, emitted = [], []
     open_donor = selection.project_file_read_session
-    stage_native = task_paper_archive._stage_fresh_portfolio
+    stage_native = task_paper_archive_evidence.stage_fresh_portfolio
 
     @contextmanager
     def count_donor(path, *, logical=False):
@@ -87,18 +87,31 @@ def test_selected_transfer_disclosure_stale_failure_cancel_and_lost_reply(tmp_pa
         with open_donor(path, logical=logical) as session:
             yield session
 
-    def count_outputs(stage, items, out, session):
+    def count_outputs(stage, items, out, session, *, stage_figure):
         emitted.extend((session.path, i[2]["kind"]) for i in items)
-        return stage_native(stage, items, out, session)
+        return stage_native(stage, items, out, session, stage_figure=stage_figure)
 
     monkeypatch.setattr(selection,"project_file_read_session",count_donor)
-    monkeypatch.setattr(task_paper_archive,"_stage_fresh_portfolio",count_outputs)
+    monkeypatch.setattr(task_paper_archive_evidence,"stage_fresh_portfolio",count_outputs)
     checkpoint = tmp_path/"review"
     ticket = transfer.review(request,checkpoint)
     assert donor_opens==[(a,False),(b,False)] and emitted==[(a,"figure"),(b,"figure")]
     identifier = ticket["review_id"]
+    pointer = checkpoint / "transfer.json"
+    original_handle = pointer.read_bytes()
+    handle = json.loads(original_handle)
+    for flag in ("false", 0, None):
+        pointer.write_text(json.dumps({**handle, "cancelled": flag}))
+        for action in ("transfer-inspect", "transfer-approve", "transfer-cancel"):
+            args = [] if action == "transfer-inspect" else ["--review-id", identifier]
+            assert main(["project", action, str(checkpoint), *args, "--json"]) == 1
+            assert json.loads(capsys.readouterr().out)["reason_code"] == "project_file_transfer_review_changed"
+        assert {p: fingerprint(p) for p in original} == original
+    pointer.write_bytes(original_handle)
+    assert cli("project", "transfer-inspect", checkpoint)["status"] == "needs_review"
     stage = review_root(family=transfer._FAMILY) / identifier
-    extra = stage / "unapproved.txt"; extra.write_text("unapproved")
+    extra = stage / "unapproved.txt"
+    extra.write_text("unapproved")
     with pytest.raises(EngineError,match="inventory changed"):
         transfer.approve(checkpoint,identifier)
     extra.unlink()
@@ -115,7 +128,8 @@ def test_selected_transfer_disclosure_stale_failure_cancel_and_lost_reply(tmp_pa
     with pytest.raises(EngineError,match="receiving project changed"):
         transfer.approve(checkpoint,identifier)
     assert fingerprint(recv)==competing
-    recv.unlink(); parked.rename(recv)
+    recv.unlink()
+    parked.rename(recv)
     assert fingerprint(recv)==original[recv]
     copy = b.rename(b.with_suffix(".offline"))
     with pytest.raises(EngineError,match="not found"):
@@ -125,7 +139,6 @@ def test_selected_transfer_disclosure_stale_failure_cancel_and_lost_reply(tmp_pa
     # An independent layout addition to a donor does not change its selected pin.
     layout(a,"unrelated")
     later_a = fingerprint(a)
-    real_save = ProjectFileSession.save
     with monkeypatch.context() as hook:
         def pre_save_failure(*_args, **_kwargs):
             raise OSError("Synthetic failure before recipient rename.")
@@ -134,13 +147,27 @@ def test_selected_transfer_disclosure_stale_failure_cancel_and_lost_reply(tmp_pa
             transfer.approve(checkpoint,identifier)
     assert fingerprint(a)==later_a and fingerprint(b)==original[b] and fingerprint(recv)==original[recv]
 
+    decide = transfer.ProjectCommands.decide
+    with monkeypatch.context() as fault:
+        def drop_generation(app, command, **options):
+            receipt = decide(app, command, **options)
+            assert receipt["phase"] == "complete"
+            return {k: v for k, v in receipt.items() if k != "generation"}
+
+        fault.setattr(transfer.ProjectCommands, "decide", drop_generation)
+        fault.setattr(ProjectFileSession, "save", lambda *a, **kw: pytest.fail("No generation authorized a save"))
+        with pytest.raises(EngineError) as unconfirmed:
+            transfer.approve(checkpoint, identifier)
+        assert unconfirmed.value.reason_code == "project_file_transfer_unconfirmed"
+    assert fingerprint(recv) == original[recv] and fingerprint(a) == later_a and fingerprint(b) == original[b]
+
     from sciplot_core.project_lifecycle import project_file
     mover = project_file._publish
     donor_opens.clear()
     emitted.clear()
 
-    def lost_receipt(path, stage, candidate, baseline):
-        mover(path,stage,candidate,baseline)
+    def lost_receipt(path, stage, candidate, baseline, *, before_replace=None):
+        mover(path,stage,candidate,baseline,before_replace=before_replace)
         raise project_file.ProjectFileSaveUnconfirmed(candidate.receipt)
     with monkeypatch.context() as hook:
         hook.setattr(project_file,"_publish",lost_receipt)
@@ -150,11 +177,19 @@ def test_selected_transfer_disclosure_stale_failure_cancel_and_lost_reply(tmp_pa
     assert donor_opens==[(a,True),(b,True)] and not emitted
     donor_opens.clear()
     assert installed!=original[recv] and fingerprint(a)==later_a and fingerprint(b)==original[b]
-    a.rename(a.with_suffix(".offline")); b.rename(b.with_suffix(".offline"))
+    a.rename(a.with_suffix(".offline"))
+    b.rename(b.with_suffix(".offline"))
     moved = recv.rename(tmp_path/"moved.sciplot")
     recovered = transfer.approve(checkpoint,identifier,recipient=moved)
     assert recovered["status"] == "complete"
     assert transfer.inspect(checkpoint,recipient=moved)["result"] == recovered["result"]
+    for invalid_id in (None, "", identifier.upper()):
+        pointer.write_text(json.dumps({**handle, "review_id": invalid_id}))
+        assert main(["project", "transfer-inspect", str(checkpoint), "--recipient", str(moved), "--json"]) == 1
+        assert json.loads(capsys.readouterr().out)["reason_code"] == "project_file_transfer_review_changed"
+    pointer.write_text(json.dumps({**handle, "cancelled": "false"}))
+    assert cli("project", "transfer-inspect", checkpoint, "--recipient", moved)["result"] == recovered["result"]
+    pointer.write_bytes(original_handle)
     assert fingerprint(moved)==installed and len(recovered["result"]["figures"])==2
     assert not donor_opens and not emitted
     assert cli("plot","open",moved,"--figure",main_plot["plot_id"],"--direct")["revision_token"]==main_plot

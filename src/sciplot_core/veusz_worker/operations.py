@@ -55,7 +55,7 @@ def export_document(
 ) -> dict[str, Any]:
     """Export the exact current VSZ without regenerating it."""
 
-    from sciplot_core.studio_core.export_execution import export_studio_document
+    from sciplot_core.studio_core.export_execution import export_studio_document, optional_export_arguments
 
     return export_studio_document(
         document_path.expanduser().resolve(),
@@ -63,8 +63,7 @@ def export_document(
         output_dir=output_dir.expanduser().resolve()
         if output_dir is not None
         else None,
-        **({"audit_spec_path": audit_spec_path} if audit_spec_path is not None else {}),
-        **({"exact_scalar_grid": True} if exact_scalar_grid else {}),
+        **optional_export_arguments(audit_spec_path=audit_spec_path, exact_scalar_grid=exact_scalar_grid),
     )
 
 

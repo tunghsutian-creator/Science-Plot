@@ -235,8 +235,6 @@ def test_suite_rejects_explicit_software_temp_root_before_any_collection(suite_c
     ["--changed", "--start", "full"], ["--status", ".tmp_verify/run", "--start", "full"],
 ])
 def test_suite_scope_and_changed_are_exclusive_parser_modes(arguments):
-    from sciplot_core import cli
-
     with pytest.raises(SystemExit) as error:
         build_parser().parse_args(["verify", *arguments])
     assert error.value.code == 2

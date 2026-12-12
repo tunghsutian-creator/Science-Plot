@@ -122,10 +122,14 @@ def test_native_legacy_legend_edit_keeps_vsz_and_shadow_science_authoritative(tm
     created = subprocess.run([str(REPO_ROOT / "skill/scripts/sciplot"), "studio", str(source), "--rule", "uvvis_spectrum", "--export", "pdf,tiff_300", "--json"], capture_output=True, text=True, timeout=180, cwd=REPO_ROOT)
     assert created.returncode == 0, created.stdout + created.stderr
     project = Path(json.loads(created.stdout)["project_dir"])
-    service = PlotService()
+    service = PlotService(read_only_legacy=True)
     try:
         opened = service.open(project)
         root = Path(opened["plot"])
+        # Cold discovery attached a native editing view. Public reads and edits
+        # on the same saved figure must still recognize its prepared authority.
+        reopened = service.open(project, figure_id=opened["plot_id"])
+        assert reopened["status"] == "current" and Path(reopened["plot"]) == root
         before = load_head(root)
         assert before["document"].get("plot_type", "LegacyPlot") == "LegacyPlot"
         source_bytes = source.read_bytes()

@@ -33,9 +33,9 @@ def retained(root, request, stage, selected, sealed_candidate):
     source = Path(ref["paper_dir"])
     if source == root:
         raise TaskControlError("paper_quality_changed", "Choose the previous blocked quality review.")
-    from sciplot_core.task_papers import _load
+    from sciplot_core.task_storage import load_paper_checkpoint
 
-    prior = _load(source, issued=True)
+    prior = load_paper_checkpoint(source, issued=True)
     witness = prior.get("quality")
     if (not witness or prior["status"] != "quality_blocked"
             or prior.get("quality_id") != ref["quality_id"]

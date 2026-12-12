@@ -7,9 +7,10 @@ import pytest
 
 
 @pytest.mark.comprehensive
-def test_dma_managed_composes_canonical_pressure_steps_without_clipping_observations(tmp_path):
+def test_dma_managed_composes_canonical_pressure_steps_without_clipping_observations(tmp_path, monkeypatch):
     import pymupdf
 
+    from sciplot_core.native_process import PersistentWorker
     from sciplot_core.plot_backends.managed import ManagedVeuszCompiler
     from sciplot_core.plot_engine.service import PlotService
     from sciplot_core.plot_engine.storage import load_head, read
@@ -37,9 +38,18 @@ def test_dma_managed_composes_canonical_pressure_steps_without_clipping_observat
     assert [(step["from_unit"], step["to_unit"]) for step in steps] == [("K", "°C"), ("kPa", "Pa"), ("Pa", "MPa")]
     service = PlotService()
     compiler = ManagedVeuszCompiler(warm=False)
+    commands = []
+    dispatch = PersistentWorker.run
+
+    def observe(worker, command, **kwargs):
+        commands.append(command[3])
+        return dispatch(worker, command, **kwargs)
+
+    monkeypatch.setattr(PersistentWorker, "run", observe)
     try:
         result = service.create(managed)
         assert result["ready_to_use"], result
+        assert commands == ["compile-plot-ir", "export-document"]
         head = load_head(Path(result["plot"]))
         ir = read(Path(head["binding"]["ir_path"]))
         layer = ir["views"][0]["layers"][0]

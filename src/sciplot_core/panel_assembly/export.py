@@ -17,6 +17,7 @@ from typing import Any
 from sciplot_core.delivery.install import install_new_delivery
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.source_coverage.file_snapshots import stable_file_snapshot, _assert_snapshot_current
+from sciplot_core.studio_core.publication_candidates import relocate_candidate
 
 from .document import validate_and_resolve
 from .errors import AssemblyError
@@ -357,11 +358,9 @@ def export_document(document: dict[str, Any], out: str | Path, *, dpi: int = 300
                 else:
                     try:
                         evidence = _scientific(source, folder / "native", *panel["content_mm"][2:])
-                        for package in ("portable_original", "portable_reflowed"):
-                            for link in evidence.get(package, {}).get("imports", []):
-                                source_path = Path(link["source"])
-                                if source_path.is_relative_to(stage):
-                                    link["source"] = str(destination / source_path.relative_to(stage))
+                        # Reflow reads imports from the first portable copy inside this package.
+                        for imported in evidence.get("portable_reflowed", {}).get("imports", []):
+                            imported["source"] = relocate_candidate(imported["source"], {stage: destination})
                         evidence["physical_size"] = _place_scientific(page, folder / "native/panel.pdf", panel["content_mm"], panel["cell_mm"])
                     except AssemblyError as exc:
                         issues = [{**issue, "panel_id": panel["id"], "panel_label": panel["label"]} for issue in exc.issues]

@@ -61,7 +61,7 @@ class ProjectSourceResolver:
 
     def source_identity(self, original: str | Path, version: str | None, identity: str | None) -> str | None:
         scoped = _ATTACHMENT_ORIGINALS.get()
-        if scoped is None or scoped[0] != self.store.root or version is None:
+        if scoped is None or not scoped[1] or scoped[0] != self.store.root or version is None:
             return identity
         literal = str(Path(original).expanduser().absolute())
         if not any(item["locator"] == literal for item in scoped[1]):

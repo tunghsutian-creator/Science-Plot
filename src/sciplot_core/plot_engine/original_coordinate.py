@@ -38,7 +38,7 @@ def _region_matches(source: dict[str, Any], binding: dict[str, Any], semantic: d
 def _unit_context(document: dict[str, Any], source: dict[str, Any], key: str,
                   observed: dict[str, Any] | None, unit: str, quantity: str | None, *,
                   fact: dict[str, Any] | None, bound_quantities: dict[tuple[str, str], str]) -> dict[str, Any]:
-    from sciplot_core.source_inspection.semantic_evidence import _quantity
+    from sciplot_core.source_inspection.header_matching import quantity as _quantity
 
     header = fact["raw_metadata"]["header"] if fact is not None else observed["label"] if observed is not None else None
     semantic = document["scientific"]["provenance"].get("binding", {}).get("semantic_task", {})

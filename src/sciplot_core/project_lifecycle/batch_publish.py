@@ -55,7 +55,7 @@ def publish_batch(session: Any, owner: AttachedProjectRepository, before: dict[s
 
 
 def affected_pages(session: Any, plot_id: str) -> list[dict[str, Any]]:
-    affected = {}
+    affected: dict[str, dict[str, Any]] = {}
     for page_id, name, panel_id, binding in _page_figure_bindings(session):
         if binding["plot_id"] == plot_id:
             affected.setdefault(page_id, {"page_id": page_id, "name": name, "panels": []})["panels"].append(panel_id)

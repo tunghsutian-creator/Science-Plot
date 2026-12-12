@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from sciplot_core import task_storage
 from sciplot_core import task_paper_selection as selection, task_papers as paper
 from sciplot_core.cli.parsers import build_parser
 from sciplot_core.cli.task_paper import dispatch_paper
@@ -63,10 +64,10 @@ def test_default_order_and_explicit_item_order_capture_versions_once(group, tmp_
     checkpoint.mkdir()
     for item in items:
         item["expected_version"].update(request_sha256="c" * 64, source_sha256="d" * 64)
-    paper._save(checkpoint, {"kind": "sciplot_task_paper", "version": 1,
+    task_storage.save_paper_checkpoint(checkpoint, {"kind": "sciplot_task_paper", "version": 1,
                             "paper_dir": str(checkpoint), "request": {**saved[-1][0], "items": items},
                             "items": [{"stem": stem} for stem in stems]})
-    assert paper._load(checkpoint)["request"]["items"] == items
+    assert task_storage.load_paper_checkpoint(checkpoint)["request"]["items"] == items
     with pytest.raises(TaskControlError, match="distinct existing group item IDs"):
         selection.start_group_paper(root, out=tmp_path / "out3", paper_dir=tmp_path / "paper3", item_ids=[])
     assert len(saved) == 2
@@ -94,7 +95,7 @@ def test_existing_checkpoint_reads_frozen_selection_without_group_recapture(grou
     paper.mkdir()
     out = tmp_path / "out"
     origin = {"kind": "current_group_selection", "group": str(root), "item_ids": None, "title": None, "out": str(out)}
-    monkeypatch.setattr(selection, "_load", lambda _: {"selection_origin": {"request": origin}})
+    monkeypatch.setattr(selection, "load_paper_checkpoint", lambda _: {"selection_origin": {"request": origin}})
     monkeypatch.setattr(selection, "_inspect", lambda *_: {"status": "blocked", "recorded_status": "complete"})
     monkeypatch.setattr(selection, "load_group", lambda *_: pytest.fail("Retry must not recapture changed group"))
     assert selection.start_group_paper(root, out=out, paper_dir=paper)["recorded_status"] == "complete"
@@ -240,7 +241,9 @@ def test_managed_path_alias_cannot_duplicate_saved_figure(group, tmp_path, monke
 
 def test_review_wire_selects_explicit_origins_and_exact_placed_occurrences(tmp_path):
     from copy import deepcopy
-    from sciplot_core.mcp_server.schemas import discovery_tool, tool_definitions
+    from jsonschema import Draft202012Validator
+    from sciplot_core.mcp_server.daily_schema_projection import discovery_tool
+    from sciplot_core.mcp_server.schemas import tool_definitions
     from sciplot_core.task_paper_contract import normalize_archive_paper_request
 
     page = {"project_id": "one", "page_id": "main", "generation": "saved", "revision": 0,
@@ -264,8 +267,14 @@ def test_review_wire_selects_explicit_origins_and_exact_placed_occurrences(tmp_p
     [entry] = [discovery_tool(tool) for tool in tool_definitions("daily") if tool.name == "sciplot_paper_start"]
     wire = entry.input_schema["properties"]["request"]
     assert set(wire["properties"]) >= {"reuse_issue", "reuse_issues"}
-    assert set(wire["properties"]["reuse_issues"]["additionalProperties"]["required"]) == {
-        "paper_dir", "review_id", "delivery_dir"}
+    validator = Draft202012Validator(entry.input_schema)
+    validator.validate({"request": req})
+    for field in ("paper_dir", "review_id", "delivery_dir"):
+        missing = deepcopy(req)
+        del missing["reuse_issues"]["z"][field]
+        errors = validator.iter_errors({"request": missing})
+        assert any(error.validator == "required" and list(error.absolute_path) == ["request", "reuse_issues", "z"]
+                   and field in error.validator_value for error in errors)
 
     mixed = {**req, "reuse_issue": {"paper_dir": "original", "review_id": "d" * 64}}
     with pytest.raises(TaskControlError) as mode:

@@ -1,22 +1,35 @@
 """Select and stage native archive evidence without issuing a paper."""
+from collections.abc import Sequence
 from contextlib import closing, nullcontext
 from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any, Protocol
 
+from sciplot_core.foundation.canonical_paths import paths_overlap
 from sciplot_core.delivery import native_snapshot
+from sciplot_core.panel_assembly.archive_selection import PanelWitness, SelectedPage, SelectedPanel
+from sciplot_core.project_lifecycle.attached_repository import AttachedProjectRepository
+from sciplot_core.project_lifecycle.project_file import ProjectFileSession
 from sciplot_core.project_lifecycle.contracts import RevisionToken
-from sciplot_core.project_lifecycle.managed_application import managed_task_application
+from sciplot_core.project_lifecycle.managed_application import ManagedPlotApplication, managed_task_application
 from sciplot_core.project_lifecycle.project_file_handoff import prepare_project_file_handoff
 from sciplot_core.task_contract import TaskControlError
 from sciplot_core.task_paper_contract import archive_paper_artifact_name, paper_stem
 
 
-def paths_overlap(left: Path, right: Path) -> bool:
-    return left.is_relative_to(right) or right.is_relative_to(left)
+FigureSelection = tuple[ProjectFileSession, AttachedProjectRepository, dict[str, Any]]
+PortfolioItem = tuple[FigureSelection | SelectedPage | SelectedPanel, PanelWitness | None, dict[str, Any]]
 
 
-def stage_figure(service, selection, item, out, project_id, stage, *, historical=None):
+class FigureStager(Protocol):
+    def __call__(self, service: ManagedPlotApplication, selection: FigureSelection,
+                 item: dict[str, Any], out: Path, project_id: str, stage: Path, *,
+                 historical: PanelWitness | None = None) -> dict[str, Any]: ...
+
+
+def stage_figure(service: ManagedPlotApplication, selection: FigureSelection, item: dict[str, Any],
+                 out: Path, project_id: str, stage: Path, *, historical: PanelWitness | None = None) -> dict[str, Any]:
     stem, token, formats = item["stem"], item["revision_token"], item["formats"]
     handoff = prepare_project_file_handoff(service, selection,
         {"output_dir": str(out), "plot_id": token["plot_id"], "revision": token["revision"],
@@ -117,7 +130,9 @@ def stage_portfolio(stage, selected, out, session, adoptions, *, stage_figure):
     return [adopted[item["order"]] for _,_,item in selected]
 
 
-def stage_fresh_portfolio(stage, selected, out, session, *, stage_figure, quality=None):
+def stage_fresh_portfolio(stage: Path, selected: Sequence[PortfolioItem], out: Path,
+                          session: ProjectFileSession, *, stage_figure: FigureStager,
+                          quality: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     from sciplot_core.panel_assembly.archive_render import archive_native_scope
     from sciplot_core.panel_assembly.archive_source_data import prepare_saved_page, prepare_saved_panel
 
@@ -125,12 +140,18 @@ def stage_fresh_portfolio(stage, selected, out, session, *, stage_figure, qualit
     with closing(managed_task_application()) as service, (getattr(service.backend,"native_scope",nullcontext)()), archive_native_scope():
         for proof, historical, item in selected:
             if item["kind"] == "figure":
+                assert not isinstance(proof, (SelectedPage, SelectedPanel))
                 result.append(stage_figure(service, proof, item, out, session.project_id, stage, historical=historical))
                 continue
             with TemporaryDirectory(prefix=".page-", dir=stage.parent) as folder:
                 prepare = prepare_saved_panel if item["kind"] == "panel" else prepare_saved_page
                 if quality is None:
-                    exported = prepare(session, proof, Path(folder), formats=item["formats"])
+                    if item["kind"] == "panel":
+                        assert isinstance(proof, SelectedPanel)
+                        exported = prepare_saved_panel(session, proof, Path(folder), formats=item["formats"])
+                    else:
+                        assert isinstance(proof, SelectedPage)
+                        exported = prepare_saved_page(session, proof, Path(folder), formats=item["formats"])
                 else:
                     from sciplot_core.task_paper_quality import assess_placement
 

@@ -11,27 +11,25 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, ExitStack, closing, contextmanager
 from dataclasses import dataclass
-import fcntl
 import json
 import os
 from pathlib import Path
-import re
 import stat
-from tempfile import TemporaryDirectory, mkstemp
-from typing import IO, Any, BinaryIO
+from tempfile import TemporaryDirectory
+from typing import IO, BinaryIO
 from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile, ZipInfo
 
 from sciplot_core.delivery.install import install_new_delivery
 from sciplot_core.foundation.research_destination import require_data_destination
-from sciplot_core.foundation.writer_lease import DirectoryWriterLease, WriterLeaseBusy, WriterLeaseChanged
+from sciplot_core.foundation.writer_lease import DirectoryWriterLease, WriterLeaseChanged
 from sciplot_core.project_store.errors import ProjectConflict, ProjectRecoveryRequired, ProjectStoreError
-from sciplot_core.project_store.io import STORE, directory, parts
-from sciplot_core.project_store.portable import exporting_bundle, import_captured_bundle
+from sciplot_core.project_store.io import STORE, directory
+from sciplot_core.project_store.portable import BundleHeader, BundleMember, exporting_bundle, import_captured_bundle, read_bundle_header, restoring_member
 from sciplot_core.project_store.repository import FileProjectStore
 
 from .project_file_metadata import (
     _FileVersion, _ObjectInstance, _copy_hash, _fingerprint, _identity, _object_instance, _origin_absent, _path, _preserve_finder_tags, _preserve_permissions,
-    _regular_file, _review_object,
+    _regular_file, _review_object, _save_stage,
 )
 
 _HEADER = "bundle.json"
@@ -59,50 +57,20 @@ class _Manifest:
     members: dict[str, tuple[str, int]]
 
 
-def _manifest(raw: bytes) -> tuple[_Manifest, dict[str, Any]]:
-    value = json.loads(raw)
-    if (not isinstance(value, dict) or value.get("kind") != "sciplot_project_bundle"
-            or type(value.get("version")) is not int or value["version"] != 1
-            or not isinstance(value.get("project_id"), str) or not isinstance(value.get("generation"), str)
-            or not isinstance(value.get("location_ids"), list)
-            or not isinstance(value.get("location_members", {}), dict)
-            or not isinstance(value.get("members"), dict) or "head.json" not in value["members"]):
-        raise ProjectStoreError("Invalid .sciplot bundle manifest.")
-    for paths in value.get("location_members", {}).values():
-        if paths is not None and (not isinstance(paths, list) or not all(isinstance(p, str) for p in paths)):
-            raise ProjectStoreError("Invalid .sciplot resource inventory.")
-    members: dict[str, tuple[str, int]] = {}
-    for name, entry in value["members"].items():
-        parts(name)
-        if ("\x00" in name or not isinstance(entry, dict) or not isinstance(entry.get("sha256"), str)
-                or not re.fullmatch(r"[0-9a-f]{64}", entry["sha256"])
-                or type(entry.get("size")) is not int or entry["size"] < 0
-                or type(entry.get("mode")) is not int or not 0 <= entry["mode"] <= 0o777):
-            raise ProjectStoreError("Invalid .sciplot member inventory.")
-        members[f"store/{name}"] = (entry["sha256"], entry["size"])
-    return _Manifest(value["project_id"], value["generation"], members), value
+def _manifest(raw: bytes) -> tuple[_Manifest, BundleHeader]:
+    value = read_bundle_header(raw)
+    members = {f"store/{name}": (entry["sha256"], entry["size"]) for name, entry in value.members.items()}
+    return _Manifest(value.project_id, value.generation, members), value
 
 
-def _extract_member(member: IO[bytes], store: int, name: str, entry: dict[str, Any]) -> str:
-    # Extraction writes only the temporary open session, not the saved archive.
-    if entry.keys() != {"sha256", "size", "mode"}:
-        raise ProjectConflict("Portable project bytes differ from their complete bundle inventory.")
-    components = parts(name)
-    with directory(store, components[:-1], create=True) as parent:
-        fd = os.open(components[-1], os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW,
-                     entry["mode"], dir_fd=parent)
-        with os.fdopen(fd, "wb") as output:
-            actual = _copy_hash(member, output)
-            os.fchmod(output.fileno(), entry["mode"])
-            output.flush()
-            if os.fstat(output.fileno()).st_size != entry["size"]:
-                raise ProjectStoreError("A .sciplot member has an incorrect size.")
-    return actual
+def _extract_member(member: IO[bytes], store: int, name: str, entry: BundleMember) -> str:
+    with restoring_member(store, name, entry["mode"], entry["size"], durable=False) as output:
+        return _copy_hash(member, output)
 
 
 def _read_archive(
     stream: BinaryIO, *, extract: int | None = None, expected_header: bytes | None = None
-) -> tuple[_Manifest, dict[str, Any]]:
+) -> tuple[_Manifest, BundleHeader]:
     try:
         with ZipFile(stream) as archive:
             infos = {info.filename: info for info in archive.infolist()}
@@ -125,7 +93,7 @@ def _read_archive(
                         actual = _copy_hash(member)
                     else:
                         relative = name.removeprefix("store/")
-                        actual = _extract_member(member, extract, relative, header["members"][relative])
+                        actual = _extract_member(member, extract, relative, header.members[relative])
                 if actual != sha:
                     raise ProjectStoreError("A .sciplot member differs from its manifest hash.")
             return manifest, header
@@ -146,16 +114,6 @@ def project_file_has_member_hash(path: Path, sha256: str | None, *, max_manifest
         raise ProjectStoreError("Invalid or incomplete .sciplot archive.") from exc
 
 
-@contextmanager
-def _locked_archive_file(fd: int, name: str) -> Iterator[BinaryIO]:
-    with _regular_file(name, dir_fd=fd) as stream:
-        try:
-            fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as exc:
-            raise WriterLeaseBusy("Another writer owns this .sciplot file's save lease.") from exc
-        yield stream
-
-
 def _current(stream: BinaryIO, fd: int, name: str) -> _FileVersion:
     version = _fingerprint(stream)
     if version.identity != _identity(os.stat(name, dir_fd=fd, follow_symlinks=False)):
@@ -174,30 +132,26 @@ def _candidate(
     store: FileProjectStore, path: Path, generation: str, *, project_id: str | None = None
 ) -> Iterator[tuple[Path, _Candidate]]:
     store._require_working_store()
-    fd, name = mkstemp(prefix=".sciplot-save-", dir=path.parent)
-    stage = Path(name)
-    try:
-        with os.fdopen(fd, "w+b") as output:
-            with ZipFile(output, "w", compression=ZIP_DEFLATED, allowZip64=True) as archive:
-                def member(relative: str, mode: int, size: int) -> BinaryIO:
-                    info = ZipInfo("store/" + relative)
-                    info.compress_type = ZIP_DEFLATED
-                    info.external_attr = (stat.S_IFREG | mode) << 16
-                    info.file_size = size
-                    return archive.open(info, "w")
+    with _save_stage(path) as (stage, output):
+        with ZipFile(output, "w", compression=ZIP_DEFLATED, allowZip64=True) as archive:
+            def member(relative: str, mode: int, size: int) -> IO[bytes]:
+                info = ZipInfo("store/" + relative)
+                info.compress_type = ZIP_DEFLATED
+                info.external_attr = (stat.S_IFREG | mode) << 16
+                info.file_size = size
+                return archive.open(info, "w")
 
-                with exporting_bundle(store, member) as raw:
-                    manifest, _ = _manifest(raw)
-                    if manifest.generation != generation or project_id not in (None, manifest.project_id):
-                        raise ProjectConflict("The captured Store does not match the accepted project and generation.")
-                    archive.writestr(_HEADER, raw)
-            output.flush()
-            _read_archive(output, expected_header=raw)
-            os.fsync(output.fileno())
-            version = _fingerprint(output)
-            yield stage, _Candidate(ProjectFileSave(manifest.project_id, generation, version.sha256), version)
-    finally:
-        stage.unlink(missing_ok=True)
+            with exporting_bundle(store, member) as raw:
+                manifest, _ = _manifest(raw)
+                if manifest.generation != generation or project_id not in (None, manifest.project_id):
+                    raise ProjectConflict("The captured Store does not match the accepted project and generation.")
+                archive.writestr(_HEADER, raw)
+        output.flush()
+        _read_archive(output, expected_header=raw)
+        os.fsync(output.fileno())
+        version = _fingerprint(output)
+        yield stage, _Candidate(ProjectFileSave(manifest.project_id, generation, version.sha256), version)
+
 
 
 def _publish(path: Path, stage: Path, candidate: _Candidate, baseline: _FileVersion | None, *,
@@ -215,7 +169,7 @@ def _publish(path: Path, stage: Path, candidate: _Candidate, baseline: _FileVers
                 raise FileExistsError(path)
         else:
             try:
-                opened = held.enter_context(_locked_archive_file(fd, path.name))
+                opened = held.enter_context(_regular_file(path.name, dir_fd=fd, save_lease=True))
                 existing = _current(opened, fd, path.name)
             except (OSError, ProjectStoreError) as exc:
                 raise ProjectConflict("The .sciplot save target changed since open.") from exc
@@ -223,7 +177,7 @@ def _publish(path: Path, stage: Path, candidate: _Candidate, baseline: _FileVers
                 raise ProjectConflict("The .sciplot save target changed since open.")
         # Keep the old file locked and transfer another locked inode to the
         # target at rename. Neither side of atomic replace admits a second save.
-        incoming = held.enter_context(_locked_archive_file(fd, stage.name))
+        incoming = held.enter_context(_regular_file(stage.name, dir_fd=fd, save_lease=True))
         lease.verify()
         if (_identity(os.fstat(incoming.fileno())) != candidate.version.identity
                 or _identity(os.stat(stage.name, dir_fd=fd, follow_symlinks=False)) != candidate.version.identity):
@@ -358,7 +312,7 @@ class ProjectFileSession:
                 raise ProjectFileSaveUnconfirmed(pending.receipt)
             try:
                 with closing(DirectoryWriterLease(self.path.parent, shared=True)) as lease:
-                    with _locked_archive_file(lease.fd, self.path.name) as opened:
+                    with _regular_file(self.path.name, dir_fd=lease.fd, save_lease=True) as opened:
                         current = _current(opened, lease.fd, self.path.name)
                         if not current.matches_published(pending.version):
                             raise ProjectConflict("The unconfirmed .sciplot candidate is no longer at the save target.")
@@ -402,7 +356,7 @@ def _open_project_file(
     target = _path(path)
     with TemporaryDirectory(prefix="sciplot-open-", dir=workspace_parent) as temporary:
         root = Path(temporary)
-        def capture(candidate: Path) -> tuple[dict[str, Any], tuple[_Manifest, _FileVersion, _ObjectInstance | None]]:
+        def capture(candidate: Path) -> tuple[BundleHeader, tuple[_Manifest, _FileVersion, _ObjectInstance | None]]:
             with _regular_file(target) as stream:
                 version = _fingerprint(stream)
                 descriptor = os.open(candidate, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -433,10 +387,8 @@ def publish_reviewed_project_file(path: Path, approved: Path, receipt: ProjectFi
     """Adopt one already packed archive without preparing or rendering again."""
     target = _path(path)
     require_data_destination(target)
-    fd, name = mkstemp(prefix=".sciplot-save-", dir=target.parent)
-    stage = Path(name)
-    try:
-        with os.fdopen(fd, "w+b") as output, _regular_file(approved) as stream:
+    with _save_stage(target) as (stage, output):
+        with output, _regular_file(approved) as stream:
             if _copy_hash(stream, output) != receipt.sha256:
                 raise ProjectConflict("The approved project archive changed.")
             output.flush()
@@ -445,5 +397,3 @@ def publish_reviewed_project_file(path: Path, approved: Path, receipt: ProjectFi
         before_publish()
         _publish(target, stage, candidate, baseline)
         return receipt
-    finally:
-        stage.unlink(missing_ok=True)

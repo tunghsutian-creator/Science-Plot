@@ -75,11 +75,18 @@ class FilesystemProjectTargets:
                     document.get("coverage", {}).get("mode") in {"legacy_shadow", "opaque"}):
                 if binding.get("kind") != "sciplot_veusz_binding":
                     raise EngineError("legacy_native_binding_missing", "The saved legacy figure has no exact native document.")
+                attached = self.repository._discover(root) if isinstance(self.repository, ComposedProjectRepository) else None
                 if figure_id is not None:
-                    attached = self.repository._discover(root) if isinstance(self.repository, ComposedProjectRepository) else None
                     figure = attached.attachment.entry["figure_id"] if attached is not None else binding.get("figure_id")
                     require_matching_figure(figure_id, plot_id=document["plot_id"], saved_figure_id=figure)
-                return canonical_path(Path(binding["project"])), canonical_path(Path(binding["document"]))
+                project = canonical_path(Path(binding["project"]))
+                native = canonical_path(Path(binding["document"]))
+                # Attaching the semantic edit view does not turn a Store-prepared
+                # native figure into an imported legacy document.
+                if (attached is not None and attached.attachment.store.root == project
+                        and native.is_relative_to(project) and _prepared_native_figure(attached.attachment.store, native)):
+                    return None
+                return project, native
             return None
 
         from sciplot_core.delivery_identity import DELIVERY_IDENTITY

@@ -17,6 +17,7 @@ def test_native_qt_catalogue_categorical_two_figure_cancel_review_save(tmp_path,
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     path = tmp_path / "both.sciplot"
     plots = []
+    generation = None
     for i, mode in enumerate(("given_values", "mean_sample_sd_n")):
         source = tmp_path / f"{mode}.xlsx"
         wb = Workbook()

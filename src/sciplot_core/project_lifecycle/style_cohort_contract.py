@@ -20,7 +20,7 @@ def request_schema() -> dict[str, Any]:
                      "pairs": {"type": "array", "minItems": 1, "uniqueItems": True, "items": pair}},
                     ["revision_token", "unmatched"])
     donor = closed({"layer_id": IDENTIFIER, "role": {"type": "string", "minLength": 1, "maxLength": 120}})
-    base = {"expected_project_id": IDENTIFIER,
+    base: dict[str, dict[str, Any]] = {"expected_project_id": IDENTIFIER,
             "expected_generation": {"type": "string", "pattern": "^(?:[0-9a-f]{32}|[0-9a-f]{64})$"},
             "idempotency_key": {"type": "string", "minLength": 1, "maxLength": 128},
             "donor_revision": exact, "recipe_sha256": DIGEST,
@@ -57,7 +57,7 @@ def request_schema() -> dict[str, Any]:
 
 def validate_request(request: dict[str, Any]) -> dict[str, Any]:
     validate_wire(request, request_schema(), code=CODE)
-    chosen = request.get("approval", request)
+    chosen: dict[str, Any] = request.get("approval", request)
     ids = [item["revision_token"]["plot_id"] for item in chosen["targets"]]
     if len(ids) != len(set(ids)) or chosen.get("donor_revision", {}).get("plot_id") in ids:
         raise EngineError(CODE, "Choose each target once and keep the donor separate from the edited figures.")

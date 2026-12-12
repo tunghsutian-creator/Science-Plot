@@ -9,7 +9,7 @@ import pytest
 
 from sciplot_core.panel_assembly import native
 from sciplot_core.task_paper_prior_issue import _require_pdf_bound_rows
-from sciplot_core.task_papers import _load, _save
+from sciplot_core.task_storage import load_paper_checkpoint, save_paper_checkpoint
 from test_paper_portfolio_atomicity import tiny_paper
 
 
@@ -53,20 +53,24 @@ def test_issue_carries_only_complete_exact_pages_and_owns_sealed_restart_bytes(t
         events.append(head["document"]["plot_id"])
         return actual(root,head,dest,*args,**kwargs)
     monkeypatch.setattr(native,"_reflow_managed_head",tally)
-    wrong = deepcopy(request);wrong["reuse_issue"]["review_id"] = "0"*64
+    wrong = deepcopy(request)
+    wrong["reuse_issue"]["review_id"] = "0"*64
     assert start(wrong,state,code=1)["reason_code"]=="paper_prior_issue_invalid"
-    wrong = deepcopy(request);wrong["items"][1]["reuse_from"]["prior_label"] = "First_Main"
+    wrong = deepcopy(request)
+    wrong["items"][1]["reuse_from"]["prior_label"] = "First_Main"
     assert start(wrong,state,code=1)["reason_code"]=="paper_prior_issue_page_mismatch"
-    wrong = deepcopy(request);wrong["items"][0]["reuse_from"] = {"page_id":"main","prior_label":"First_Main"}
+    wrong = deepcopy(request)
+    wrong["items"][0]["reuse_from"] = {"page_id":"main","prior_label":"First_Main"}
     assert start(wrong,state,code=1)["reason_code"]=="paper_prior_issue_page_mismatch"
-    wrong = deepcopy(request);wrong["items"][1]["formats"]=["pdf"]
+    wrong = deepcopy(request)
+    wrong["items"][1]["formats"]=["pdf"]
     assert start(wrong,state,code=1)["reason_code"]=="paper_prior_issue_scope"
 
     prior_json = original_state/"paper.json"
     seal_bytes = prior_json.read_bytes()
-    altered = _load(original_state)
+    altered = load_paper_checkpoint(original_state)
     altered["publication"]["result"]["items"][1]["panels"][0]["revision_token"]["revision"] += 1
-    _save(original_state,altered)  # A valid state hash is not the previous approved review ID.
+    save_paper_checkpoint(original_state,altered)  # A valid state hash is not the previous approved review ID.
     assert start(request,state,code=1)["reason_code"]=="paper_prior_issue_invalid"
     prior_json.write_bytes(seal_bytes)
     specimen = Path(original["result"]["items"][1]["exports"][0]["path"])
@@ -74,7 +78,8 @@ def test_issue_carries_only_complete_exact_pages_and_owns_sealed_restart_bytes(t
     specimen.write_bytes(saved+b"bad")
     assert start(request,state,code=1)["reason_code"]=="paper_prior_issue_artifacts"
     specimen.unlink()
-    target = tmp_path/"Bytes outside issue.pdf";target.write_bytes(saved)
+    target = tmp_path/"Bytes outside issue.pdf"
+    target.write_bytes(saved)
     specimen.symlink_to(target)
     assert start(request,state,code=1)["reason_code"]=="paper_prior_issue_artifacts"
     specimen.unlink()

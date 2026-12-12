@@ -7,7 +7,8 @@ from sciplot_core.panel_assembly.archive_selection import PageFigureReader, Pane
 from sciplot_core.project_lifecycle.contracts import RevisionToken
 from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.project_store.errors import ProjectStoreError
-from sciplot_core.project_lifecycle.project_file_managed_group import FILE_MANAGED_GROUP_ADAPTER
+from sciplot_core.project_store.save_as_sources import FILE_MANAGED_GROUP_ADAPTER
+from .project_file import ProjectFileSession
 
 _RECEIPT_PREFIX = "project-file-reviewed-intake:"
 _RULES = frozenset({"ordinary_xy", "dsc_curve", "ftir_spectrum", "dma_temperature_sweep",
@@ -24,7 +25,12 @@ class ReferenceProtocol:
     witnesses: dict[str, PanelWitness]
 
 
-def _receipt(session, generation: str) -> dict[str, Any]:
+def group_revision(figure: dict[str, object]) -> dict[str, object]:
+    """Retain every reviewed revision field except the external group identifier."""
+    return {"authority": "managed", **{k: v for k, v in figure.items() if k != "figure_id"}}
+
+
+def _receipt(session: ProjectFileSession, generation: str) -> dict[str, Any]:
     try:
         observed = session.store.observe_members(generation=generation, projection=False)
     except ProjectStoreError as exc:
@@ -42,7 +48,8 @@ def _receipt(session, generation: str) -> dict[str, Any]:
             or group.get("candidate_id")!=receipt["result"].get("candidate_id")
             or receipt["metadata"]["project_id"]!=session.project_id):
         raise _invalid("receipt_missing", "This archive receipt did not approve the selected original experiment.")
-    return receipt["result"]
+    result: dict[str, Any] = receipt["result"]
+    return result
 
 
 def _recipe(witness: PanelWitness) -> dict[str, Any]:
@@ -88,7 +95,7 @@ def _recipe(witness: PanelWitness) -> dict[str, Any]:
     return result
 
 
-def resolve_reference_protocol(session, protocol: dict[str, Any]) -> ReferenceProtocol:
+def resolve_reference_protocol(session: ProjectFileSession, protocol: dict[str, Any]) -> ReferenceProtocol:
     """Hold exact existing scientific envelopes, independent of original host files."""
     outcome = _receipt(session,protocol["generation"])
     approved = {item["figure_id"]:item for item in outcome["figures"]}
@@ -97,7 +104,7 @@ def resolve_reference_protocol(session, protocol: dict[str, Any]) -> ReferencePr
     for item, declaration in protocol["items"].items():
         known = approved.get(declaration["figure_id"])
         token = RevisionToken.from_payload(declaration["expected_revision"])
-        if known is None or token.to_payload()!={"authority":"managed",**{k:v for k,v in known.items() if k!="figure_id"}}:
+        if known is None or token.to_payload()!=group_revision(known):
             raise _invalid("figure_mismatch", "Select the exact reference revision approved for this experiment role.")
         witness = reader.selected_figure(token,"exact")
         witnesses[item] = witness

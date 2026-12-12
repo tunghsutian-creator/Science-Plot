@@ -118,7 +118,7 @@ def independent_cohort(root, samples, *, visit):
 
 def measured_later_requests(f):
     requests = guide_items(f,{})
-    for i, item in enumerate(requests):
+    for item in requests:
         chosen = item["request"]
         if item["id"]=="spectrum":
             # The independent file lists the intentionally unselected block

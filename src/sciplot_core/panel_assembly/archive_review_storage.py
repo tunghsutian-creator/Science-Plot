@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from contextlib import contextmanager
+from hashlib import sha256
 from pathlib import Path
 import json
 import os
@@ -10,7 +12,7 @@ import re
 import shutil
 from stat import S_ISDIR, S_ISREG
 from time import time
-from typing import Any
+from typing import Any, Literal, overload
 
 from platformdirs import user_cache_path
 
@@ -61,11 +63,25 @@ def review_digest(record: dict[str, Any]) -> str:
     return canonical_json_sha256(record, allow_nan=False)
 
 
-def directory_identity(path: Path) -> list[int]:
-    info = path.lstat()
-    if not S_ISDIR(info.st_mode):
-        raise ValueError("Not the original review or delivery directory.")
-    return [info.st_dev, info.st_ino]
+def stage_review_bytes(stage: Path, data: bytes) -> str:
+    """Store bytes under their digest in the caller's private review stage."""
+    digest = sha256(data).hexdigest()
+    path = stage / digest
+    if not path.exists():
+        path.write_bytes(data)
+    return digest
+
+
+@overload
+def read_review_file(path: Path, *, expected: str | None = None, contents: Literal[True]) -> bytes: ...
+
+
+@overload
+def read_review_file(path: Path, *, expected: str | None = None, contents: Literal[False] = False) -> None: ...
+
+
+@overload
+def read_review_file(path: Path, *, expected: str | None = None, contents: bool) -> bytes | None: ...
 
 
 def read_review_file(path: Path, *, expected: str | None = None, contents: bool = False) -> bytes | None:
@@ -76,8 +92,6 @@ def read_review_file(path: Path, *, expected: str | None = None, contents: bool 
         if contents:
             data = path.read_bytes()
             if expected is not None:
-                from hashlib import sha256
-
                 if sha256(data).hexdigest() != expected:
                     raise ValueError("The prepared review bytes changed.")
         else:
@@ -91,6 +105,16 @@ def read_review_file(path: Path, *, expected: str | None = None, contents: bool 
         return data
     except (OSError, ValueError) as exc:
         raise AssemblyError("assembly_review_changed", "The prepared review or its audited artifacts changed. Review the page again.") from exc
+
+
+def stage_review_writes(stage: Path, writes: Mapping[str, bytes | None]) -> dict[str, str | None]:
+    """Freeze each replacement by digest and preserve explicit deletions."""
+    return {name: stage_review_bytes(stage, data) if data is not None else None for name, data in writes.items()}
+
+
+def read_review_writes(stage: Path, writes: Mapping[str, str | None]) -> dict[str, bytes | None]:
+    return {name: read_review_file(stage / digest, expected=digest, contents=True) if digest is not None else None
+            for name, digest in writes.items()}
 
 
 def read_record(path: Path) -> dict[str, Any]:

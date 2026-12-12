@@ -26,8 +26,8 @@ def test_condition_styles_and_aliases_apply_to_every_member_with_exact_science()
     assert doc == science
     assert before["category_aliases"] == {"A": "Alpha", "B": "Beta"}
     assert after == categorical_edit_targets(doc, spec)["figure:main"]["current"]
-    assert [l["marks"][0]["style"]["fill_color"] for l in spec["views"][0]["layers"]] == ["#102030", "#123456"] * 2
-    assert [l["legend"]["label"] for l in spec["views"][0]["layers"]] == ["Wet state","dry"] * 2
+    assert [layer["marks"][0]["style"]["fill_color"] for layer in spec["views"][0]["layers"]] == ["#102030", "#123456"] * 2
+    assert [layer["legend"]["label"] for layer in spec["views"][0]["layers"]] == ["Wet state","dry"] * 2
 
 
 @pytest.mark.parametrize("delta", [

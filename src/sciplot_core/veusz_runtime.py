@@ -61,7 +61,11 @@ def veusz_worker_environment() -> dict[str, str]:
     bundled = bundled_qt_library()
     existing = [bundled] if bundled else [path for path in framework_paths if path.exists()]
     configure_qt_loader_environment(env, existing, bundled=bundled is not None)
-    source_root = os.environ.get("SCIPLOT_SOURCE_ROOT") or str(REPO_ROOT / "src")
+    # Bind the same effective roots for direct and shell-launched workers.
+    env["SCIPLOT_REPO"] = env.get("SCIPLOT_REPO") or str(REPO_ROOT)
+    env["SCIPLOT_RUNTIME_REPO"] = env.get("SCIPLOT_RUNTIME_REPO") or str(RUNTIME_REPO_ROOT)
+    source_root = env.get("SCIPLOT_SOURCE_ROOT") or str(REPO_ROOT / "src")
+    env["SCIPLOT_SOURCE_ROOT"] = source_root
     python_path = env.get("PYTHONPATH")
     # The shell CLI and the direct MCP launcher may both prepend this
     # same source root. An identical second entry cannot change import order.

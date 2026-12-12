@@ -22,8 +22,20 @@ PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4
 
 def test_tool_discovery_uses_closed_shared_operation_schema():
     tools = {item.name: item for item in tool_definitions()}
-    assert len(tools) == 59
+    from mcp_expected_roster import DAILY_TOOL_NAMES, EXPERT_ONLY_TOOL_NAMES
+
+    assert tools.keys() == DAILY_TOOL_NAMES | EXPERT_ONLY_TOOL_NAMES
     daily = {item.name: item for item in tool_definitions("daily")}
+    assert daily.keys() == DAILY_TOOL_NAMES
+    from mcp.types import Tool
+    from sciplot_core.mcp_server.daily_schema_projection import discovery_tool
+
+    for tool in daily.values():
+        original = tool.model_dump(by_alias=True, exclude_unset=True, exclude={"description"})
+        published = discovery_tool(tool).model_dump(by_alias=True, exclude_unset=True, exclude={"description"})
+        for optional in ({}, {"description": None}, {"description": ""}):
+            variant = Tool.model_validate({**original, **optional})
+            assert discovery_tool(variant).model_dump(by_alias=True, exclude_unset=True) == {**published, **optional}
     for operation, required in {
         "bundle_export": {"project", "output_dir"},
         "bundle_import": {"bundle", "output_dir"},
@@ -176,8 +188,10 @@ def test_resource_store_never_reads_unregistered_paths_and_is_bounded(tmp_path):
     preview.write_bytes(PNG)
     link = tmp_path / "link.png"
     link.symlink_to(preview)
-    with pytest.raises(AdapterError, match="ordinary PNG"):
+    with pytest.raises(AdapterError, match=r"^The generated preview must be an ordinary file\.$") as refused:
         store.add_preview(link)
+    assert refused.value.code == "invalid_preview_resource"
+    assert store.get(second.uri) == second
     with pytest.raises(AdapterError, match="changed after"):
         ResourceStore().add_preview(preview, expected_sha256="0" * 64)
 

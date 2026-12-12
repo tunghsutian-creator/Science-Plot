@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 import hashlib
 import json
 import os
@@ -11,11 +12,11 @@ import stat
 from tempfile import TemporaryDirectory
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager
-from typing import Any, BinaryIO, Protocol, TypeVar
+from typing import IO, Any, BinaryIO, Protocol, TypedDict, TypeVar
 
 from .errors import ProjectConflict, ProjectStoreError
 from .io import STORE, StoreIO, _identity, digest, directory, install, parts, read_file
-from .resources import ResourceRoot
+from .resources import ResourceRoot, confined_locations, saved_resource_grants
 
 from sciplot_core.delivery.install import install_new_delivery
 from sciplot_core.foundation.research_destination import require_data_destination
@@ -48,7 +49,7 @@ def _members(fd: int, prefix: str = "") -> set[str]:
 
 
 # Both portable envelopes capture the same complete, byte-verified Store.
-MemberSink = Callable[[str, int, int], AbstractContextManager[BinaryIO]]
+MemberSink = Callable[[str, int, int], AbstractContextManager[IO[bytes]]]
 
 
 def _stream_member(source: int, name: str, sink: MemberSink, *, mode: int | None = None) -> dict[str, Any]:
@@ -79,19 +80,26 @@ def _stream_member(source: int, name: str, sink: MemberSink, *, mode: int | None
     return {"sha256": hash_bytes.hexdigest(), "size": count, "mode": permissions}
 
 
-def _directory_sink(target: int) -> MemberSink:
-    @contextmanager
-    def sink(name: str, mode: int, _size: int) -> Iterator[BinaryIO]:
-        components = parts(name)
-        with directory(target, components[:-1], create=True) as dest:
-            output = os.open(components[-1], os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, mode, dir_fd=dest)
-            with os.fdopen(output, "wb") as copied:
-                yield copied
-                os.fchmod(copied.fileno(), mode)
-                copied.flush()
-                os.fsync(copied.fileno())
+@contextmanager
+def restoring_member(target: int, name: str, mode: int, size: int, *, durable: bool) -> Iterator[BinaryIO]:
+    """Create one exclusive member with its declared mode, ignoring the host umask."""
+    components = parts(name)
+    with directory(target, components[:-1], create=True) as dest:
+        output = os.open(components[-1], os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, mode, dir_fd=dest)
+        with os.fdopen(output, "wb") as copied:
+            yield copied
+            os.fchmod(copied.fileno(), mode)
+            copied.flush()
+            if durable:
+                os.fsync(copied.fileno())  # The directory copy also fences the source's size and identity.
+            elif os.fstat(copied.fileno()).st_size != size:
+                raise ProjectStoreError("A .sciplot member has an incorrect size.")
+        if durable:
             os.fsync(dest)
-    return sink
+
+
+def _directory_sink(target: int) -> MemberSink:
+    return lambda name, mode, size: restoring_member(target, name, mode, size, durable=True)
 
 
 def _closure(io: StoreIO, current: dict[str, Any], paths: set[str]) -> tuple[set[str], dict[str, int]]:
@@ -189,25 +197,50 @@ def export_bundle(store: BundleStore, destination: Path) -> Path:
     return target
 
 
-def _locations(root: Path, header: dict[str, Any]) -> dict[str, ResourceRoot]:
-    ids = header["location_ids"]
-    if (not isinstance(ids, list) or any(not isinstance(key, str) or not
-            re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", key) for key in ids) or len(ids) != len(set(ids))):
-        raise ProjectStoreError("Invalid portable resource-root IDs.")
-    allowed = header.get("location_members", {})
-    return {key: ResourceRoot(root / ".sciplot_resources" / key,
-                              tuple(allowed[key]) if allowed.get(key) is not None else None) for key in ids}
+class BundleMember(TypedDict):
+    sha256: str
+    size: int
+    mode: int
 
 
-def _capture_bundle(source: Path, candidate: Path) -> dict[str, Any]:
+@dataclass(frozen=True)
+class BundleHeader:
+    project_id: str
+    generation: str
+    members: dict[str, BundleMember]
+    grants: dict[str, tuple[str, ...] | None]
+
+
+def read_bundle_header(raw: bytes) -> BundleHeader:
+    """Both native envelopes carry the same versioned Store inventory."""
+    value = json.loads(raw)
+    if (not isinstance(value, dict) or value.get("kind") != "sciplot_project_bundle"
+            or type(value.get("version")) is not int or value["version"] != 1
+            or not isinstance(value.get("project_id"), str) or not isinstance(value.get("generation"), str)
+            or not isinstance(value.get("location_ids"), list)
+            or not isinstance(value.get("members"), dict) or "head.json" not in value["members"]):
+        raise ProjectStoreError("Invalid .sciplot bundle manifest.")
+    grants = saved_resource_grants(value["location_ids"], value.get("location_members", {}))
+    entries: dict[str, BundleMember] = {}
+    for name, entry in value["members"].items():
+        parts(name)
+        if ("\x00" in name or not isinstance(entry, dict) or not isinstance(entry.get("sha256"), str)
+                or not re.fullmatch(r"[0-9a-f]{64}", entry["sha256"])
+                or type(entry.get("size")) is not int or entry["size"] < 0
+                or type(entry.get("mode")) is not int or not 0 <= entry["mode"] <= 0o777):
+            raise ProjectStoreError("Invalid .sciplot member inventory.")
+        if entry.keys() != {"sha256", "size", "mode"}:
+            raise ProjectConflict("Portable project bytes differ from their complete bundle inventory.")
+        entries[name] = {"sha256": entry["sha256"], "size": entry["size"], "mode": entry["mode"]}
+    return BundleHeader(value["project_id"], value["generation"], entries, grants)
+
+
+def _capture_bundle(source: Path, candidate: Path) -> BundleHeader:
     source_fd = os.open(source, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         raw, _mode = read_file(source_fd, "bundle.json")
-        header = json.loads(raw)
-        if not isinstance(header, dict) or header.get("kind") != "sciplot_project_bundle" or header.get("version") != 1:
-            raise ProjectStoreError("Unsupported complete project bundle.")
-        _locations(candidate, header)
-        expected = header["members"]
+        header = read_bundle_header(raw)
+        expected = header.members
         root_fd = os.open(candidate, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
             with directory(source_fd, ("store",)) as store_fd, directory(root_fd, (STORE,), create=True) as copied:
@@ -239,7 +272,7 @@ def import_bundle(bundle: Path, destination: Path, *,
 
 def import_captured_bundle(
     destination: Path, *,
-    capture: Callable[[Path], tuple[dict[str, Any], CapturedT]],
+    capture: Callable[[Path], tuple[BundleHeader, CapturedT]],
     factory: Callable[[Path, Mapping[str, Path | ResourceRoot]], StoreT],
     project_active_members: bool = True,
 ) -> tuple[StoreT, CapturedT]:
@@ -249,7 +282,7 @@ def import_captured_bundle(
         candidate = Path(temporary) / "project"
         candidate.mkdir(mode=0o700)
         header, captured = capture(candidate)
-        locations = _locations(candidate, header)
+        locations = confined_locations(candidate, header.grants)
         descriptor = os.open(candidate, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
             for key in locations:
@@ -259,27 +292,27 @@ def import_captured_bundle(
             os.close(descriptor)
         _restore(factory(candidate, locations), header, project_active_members=project_active_members)
         install_new_delivery(candidate, target)
-    return factory(target, _locations(target, header)), captured
+    return factory(target, confined_locations(target, header.grants)), captured
 
 
-def _restore(store: BundleStore, header: dict[str, Any], *, project_active_members: bool) -> None:
+def _restore(store: BundleStore, header: BundleHeader, *, project_active_members: bool) -> None:
     import sciplot_core.project_store.projection as projection
     import sciplot_core.project_store.state as state
 
     with StoreIO(store.root, store.locations, store.location_members).locked(writer=True) as io:
         current = state.head(io)
-        if current is None or (current["project_id"], current["generation"]) != (header["project_id"], header["generation"]):
+        if current is None or (current["project_id"], current["generation"]) != (header.project_id, header.generation):
             raise ProjectConflict("The portable head differs from its complete bundle binding.")
         from .root_bindings import identities
 
-        _members_to_restore, blobs = _closure(io, current, set(header["members"]))
-        if any((header["members"][name]["sha256"], header["members"][name]["size"]) !=
+        _members_to_restore, blobs = _closure(io, current, set(header.members))
+        if any((header.members[name]["sha256"], header.members[name]["size"]) !=
                (Path(name).name, size) for name, size in blobs.items()):
             raise ProjectConflict("A referenced historical or command blob differs from its recorded identity.")
         records = state.read_commands(io, expected=current["commands"])
         io.write("local_resource_roots.json", {"project_id": current["project_id"], "generation": current["generation"],
                   "commands": [], "roots": identities(io)})
-        io.write("local_locations.json", {"ids": header["location_ids"], "members": store.location_members})
+        io.write("local_locations.json", {"ids": list(header.grants), "members": store.location_members})
         source_versions = {source_id: {version: entry["sha256"]
             for version, entry in versions.items()} for source_id, versions in current["sources"].items()}
         import sciplot_core.project_store.commands as commands

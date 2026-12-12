@@ -1,11 +1,11 @@
 """Pair two exact saved measurement witnesses without inventing observations."""
 
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from math import isfinite
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol, TypedDict
 
 from sciplot_core.dma_temperature_contract import DMA_TEMPERATURE_RULE_ID, dma_temperature_curve_targets
 from sciplot_core.plot_document.bound_heatmap import BOUND_HEATMAP_RULE, XYZ
@@ -40,18 +40,36 @@ class Measurements:
     source_identity: tuple[str, str] | None = None
 
 
-def _physical(source_id, sha256, sheet, row, column, value, unit):
+class _PhysicalCell(TypedDict):
+    source_id: str
+    sha256: str
+    sheet: str | None
+    row_0: int
+    column_0: int
+    value: float | None
+    unit: str
+
+
+class _SelectedHeader(TypedDict):
+    source_sha256: str
+    sheet: str
+    header_row: int
+
+
+def _physical(source_id: str, sha256: str, sheet: str | None, row: int, column: int,
+              value: float | None, unit: str) -> _PhysicalCell:
     return {"source_id": source_id, "sha256": sha256, "sheet": sheet, "row_0": row, "column_0": column,
             "value": value, "unit": unit}
 
 
-def _dma(session, witness):
+def _dma(session: "ProjectFileSession", witness: "PanelWitness") -> Measurements:
     document, owner = witness.envelope["document"], witness.owner
     spec = figure_spec(document)
     targets = dma_temperature_curve_targets(document, spec)
     layers = [layer for view in spec["views"] for layer in view["layers"]
               if layer["id"] in targets and layer.get("visible", True)]
-    axes, rows = {}, []
+    axes: dict[str, dict[str, str]] = {}
+    rows = []
     for layer, trace in zip(layers, read_selected_pair_traces(session, owner, document, layers), strict=True):
         coords = trace["coordinates"]
         view = {axis: {"quantity": layer["mapping_semantics"][axis], "unit": coords[axis]["mapped"]["unit"]}
@@ -70,11 +88,12 @@ def _dma(session, witness):
     return Measurements(axes, rows, {"interpolation": "none"})
 
 
-def read_group_measurements(session, witness):
+def read_group_measurements(session: "ProjectFileSession", witness: "PanelWitness") -> Measurements:
     owner, document = witness.owner, witness.envelope["document"]
     evidence = read_replicate_evidence(session, owner, document)
     source = evidence.source
-    axes, rows = {}, []
+    axes: dict[str, dict[str, str]] = {}
+    rows = []
     for member in evidence.groups:
         group = member.group
         unit = group["unit"]
@@ -83,7 +102,7 @@ def read_group_measurements(session, witness):
         if axes and axes != view:
             raise EngineError("project_file_comparison_units_incompatible", "Use replicate measurements of a single verified quantity and unit.")
         axes = view
-        def cells(observations, present, *, unit=unit):
+        def cells(observations: list[dict[str, Any]], present: bool, *, unit: str = unit) -> list[_PhysicalCell]:
             return [_physical(source["source_id"], source["sha256"], source["sheet"], row["row_index"],
                               row["column_index"], row["value"] if present else None, unit)
                     for row in observations]
@@ -95,7 +114,7 @@ def read_group_measurements(session, witness):
                                      "statistics": "independent_mean_sample_sd_ddof_1_no_pooling"})
 
 
-def _scalar(session, witness, *, prepared_ir_hash: str | None = None):
+def _scalar(session: "ProjectFileSession", witness: "PanelWitness", *, prepared_ir_hash: str | None = None) -> Measurements:
     owner, document = witness.owner, witness.envelope["document"]
     selected = read_scalar_witness(session, owner, document, envelope=witness.envelope,
                                    prepared_ir_hash=prepared_ir_hash)
@@ -117,11 +136,19 @@ def _scalar(session, witness, *, prepared_ir_hash: str | None = None):
 _READ = {"dma": _dma, "grouped": read_group_measurements}
 
 
-def _bucket(kind, measurements, specimens):
-    by_key, excluded, omitted = defaultdict(list), [], 0
+def scalar_coordinate(row: Mapping[str, float]) -> tuple[float, float]:
+    x, y = MEASURED_KEYS["scalar"]
+    return row[x], row[y]
+
+
+def _bucket(kind: str, measurements: Measurements, specimens: Mapping[str, str]) -> tuple[
+    dict[tuple[str | float, str | float], list[dict[str, Any]]], list[dict[str, Any]], int
+]:
+    by_key: defaultdict[tuple[str | float, str | float], list[dict[str, Any]]] = defaultdict(list)
+    excluded, omitted = [], 0
     for row in measurements.rows:
         if kind == "scalar":
-            key = row["x"], row["y"]
+            key: tuple[str | float, str | float] = scalar_coordinate(row)
             reason = "blank_z" if row["z"] is None else None
         else:
             sample = specimens.get(row["sample"])
@@ -140,21 +167,22 @@ def _bucket(kind, measurements, specimens):
     return by_key, excluded, omitted
 
 
-def _measured_cells(measurements):
+def _measured_cells(measurements: Measurements) -> list[_PhysicalCell]:
     return [cell for row in measurements.rows for cell in (
         row["cells"].values() if "cells" in row else (*row["observations"], *row["excluded"]))]
 
 
-def _require_acquisition_headers(document, cells, selectors, source_identity=None):
+def _require_acquisition_headers(document: Mapping[str, Any], cells: Sequence[_PhysicalCell],
+                                 selectors: Sequence[_SelectedHeader], source_identity: tuple[str, str] | None = None) -> None:
     """A run header must be part of the actual selected scientific table."""
     from itertools import groupby
 
-    def key(row):
+    def key(row: _PhysicalCell) -> tuple[str, str | None, str]:
         return row["sha256"], row["sheet"], row["source_id"]
 
     sources = {(src["sha256"], src["table_selection"]["sheet"], src["source_id"]): src["table_selection"]
                for src in document["scientific"]["data_sources"] if "table_selection" in src}
-    headers = {(entry["source_sha256"], entry["sheet"]): entry["header_row"] for entry in selectors}
+    headers: dict[tuple[str, str | None], int] = {(entry["source_sha256"], entry["sheet"]): entry["header_row"] for entry in selectors}
     for physical, group in groupby(cells, key):
         # Scalar custody records a registered ID; its sealed witness also binds the declaration alias.
         sha, sheet, identifier = physical
@@ -167,7 +195,11 @@ def _require_acquisition_headers(document, cells, selectors, source_identity=Non
                                                "Choose recorded metadata in the exact selected scientific table header.")
 
 
-def _read_acquisition_cells(session, documents):
+class _ReadAcquisitionCells(Protocol):
+    def __call__(self, version: str, sheet: str | None, coordinates: set[tuple[int, int]]) -> Mapping[tuple[int, int], object]: ...
+
+
+def _read_acquisition_cells(session: "ProjectFileSession", documents: Sequence[Mapping[str, Any]]) -> _ReadAcquisitionCells:
     from io import BytesIO
     from openpyxl import load_workbook
     from openpyxl.utils.exceptions import InvalidFileException
@@ -178,14 +210,14 @@ def _read_acquisition_cells(session, documents):
     generation = session.opened_generation
     snapshot = session.store.observe_members(generation=generation, projection=False).selected
     allowed = {value["sha256"] for doc in documents for value in doc["scientific"]["data_sources"]}
-    versions = {}
+    versions: dict[str, str] = {}
     for identifier, entries in snapshot["sources"].items():
         for version in allowed.intersection(entries):
             locator = Path(entries[version].get("locator") or "")
             if locator.suffix.casefold() in {".xlsx", ".xlsm"}:
                 versions.setdefault(version, identifier)
 
-    def read(version, sheet, coordinates):
+    def read(version: str, sheet: str | None, coordinates: set[tuple[int, int]]) -> Mapping[tuple[int, int], object]:
         if version not in versions or not isinstance(sheet, str):
             raise AcquisitionIndependenceError("acquisition_original_unavailable",
                                                "Choose an exact archived workbook and its physical worksheet.")
@@ -222,7 +254,8 @@ def _read_acquisition_cells(session, documents):
 
 
 def compare_measured(session: "ProjectFileSession", reference: "PanelWitness", observed: "PanelWitness", *,
-                     specimens=(), condition=None, comparison: str = "match", acquisition=None,
+                     specimens: Sequence[Mapping[str, str]] = (), condition: dict[str, str] | None = None,
+                     comparison: str = "match", acquisition: object = None,
                      prepared_scalar_irs: Mapping[str, str] | None = None) -> dict[str, Any]:
     """Report exact measurement intersections; no guessed identity or pooled science."""
     docs = tuple(w.envelope["document"] for w in (reference, observed))
@@ -234,7 +267,7 @@ def compare_measured(session: "ProjectFileSession", reference: "PanelWitness", o
         "counts": {"matched": 0, "reference_unmatched": 0, "observed_unmatched": 0,
                    "reference_missing": 0, "observed_missing": 0}}
 
-    def reject(reason, *, status="incompatible"):
+    def reject(reason: str, *, status: str = "incompatible") -> dict[str, Any]:
         return {**outcome, "status": status, "reason": reason}
 
     if comparison == "separate":
@@ -266,7 +299,7 @@ def compare_measured(session: "ProjectFileSession", reference: "PanelWitness", o
             proof = prove_acquisition_independence(*contributors, acquisition,
                                                     read_original=_read_acquisition_cells(session, docs))
             for document, cells, side, measured in zip(docs, contributors, ("reference", "observed"), (left, right), strict=True):
-                _require_acquisition_headers(document, cells, acquisition[side], measured.source_identity)
+                _require_acquisition_headers(document, cells, proof[side]["regions"], measured.source_identity)
         except AcquisitionIndependenceError as exc:
             return reject(exc.reason_code)
         outcome.update(acquisition=acquisition, acquisition_independence=proof)

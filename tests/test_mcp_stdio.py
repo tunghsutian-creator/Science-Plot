@@ -15,6 +15,8 @@ pytest.importorskip("mcp")
 from mcp import Client
 from mcp.client.stdio import StdioServerParameters
 
+from mcp_expected_roster import DAILY_TOOL_NAMES, EXPERT_ONLY_TOOL_NAMES
+
 from sciplot_core._paths import REPO_ROOT
 from sciplot_core.foundation.file_hashing import file_sha256
 
@@ -82,19 +84,30 @@ def test_official_stdio_client_discovery_and_error_recovery():
         async with Client(_parameters(cli=True), read_timeout_seconds=60) as client:
             tools = await client.list_tools()
             discovered = {tool.name: tool for tool in tools.tools}
-            assert len(discovered) == len(tools.tools) == 61
-            assert {"sciplot_project_file_catalog", "sciplot_project_file_style_cohort",
-                    "sciplot_sample_style_capture", "sciplot_project_file_source_capture"} <= discovered.keys()
-            assert {"sciplot_project_bundle_export", "sciplot_project_bundle_import"} <= discovered.keys()
-            assert {"sciplot_intake_prepare", "sciplot_intake_table", "sciplot_intake_create"} <= discovered.keys()
-            assert "sciplot_plot_intent" in discovered
+            assert discovered.keys() == DAILY_TOOL_NAMES | EXPERT_ONLY_TOOL_NAMES
+            assert len(discovered) == len(tools.tools)
+            for name, required in {
+                "sciplot_paper_approve": {"paper", "review_id"},
+                "sciplot_paper_cancel": {"paper", "review_id"},
+                "sciplot_project_file_editable_handoff": {"target", "request"},
+                "sciplot_project_file_transfer_review": {"review_dir", "request"},
+                "sciplot_project_file_transfer_inspect": {"review_dir"},
+                "sciplot_project_file_transfer_approve": {"review_dir", "review_id"},
+                "sciplot_project_file_transfer_cancel": {"review_dir", "review_id"},
+            }.items():
+                schema = discovered[name].input_schema
+                assert set(schema["required"]) == required, name
+                assert schema["additionalProperties"] is False, name
             recovery = discovered["sciplot_plot_resume"].input_schema
             assert recovery["additionalProperties"] is False
             assert set(recovery["required"]) == {"plot", "request"}
             request = recovery["properties"]["request"]
             assert request["additionalProperties"] is False
             assert set(request["required"]) == {"plot_id", "base_revision", "idempotency_key"}
-            assert set(request["properties"]) == {*request["required"], "expected_project_id", "expected_revision"}
+            assert set(request["properties"]) == {
+                *request["required"], "expected_project_id", "expected_revision", "expected_generation",
+            }
+            assert request["properties"]["expected_generation"] == {"type": "string", "pattern": "^[0-9a-f]{32}$"}
             assert request["properties"]["expected_project_id"] == {
                 "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
             }
@@ -130,21 +143,18 @@ def test_official_stdio_client_discovery_and_error_recovery():
 
             daily_tools = (await client.list_tools()).tools
             daily = {tool.name: tool for tool in daily_tools}
-            assert {"sciplot_task_start", "sciplot_task_resume", "sciplot_task_edit", "sciplot_read_result",
-                    "sciplot_plot_export", "sciplot_plot_resume", "sciplot_plot_decide", "sciplot_compose",
-                    "sciplot_project_legacy_redraw", "sciplot_project_legacy_convert", "sciplot_plot_deliver",
-                    "sciplot_project_bundle_export", "sciplot_project_bundle_import", "sciplot_project_save_as",
-                    "sciplot_project_file_append", "sciplot_project_file_add_series", "sciplot_project_file_replace_series_source",
-                    "sciplot_project_file_save_as", "sciplot_sample_style_capture",
-                    "sciplot_project_file_style_cohort", "sciplot_project_file_source_capture"} <= daily.keys()
-            assert daily.keys() < discovered.keys()
+            assert daily.keys() == DAILY_TOOL_NAMES
+            assert len(daily) == len(daily_tools)
             assert daily["sciplot_plot_resume"].input_schema == recovery
             compose = daily["sciplot_compose"]
             expert_compose = discovered["sciplot_compose"]
             assert "compose_capabilities" in compose.description
             assert compose.description != expert_compose.description
             authoritative = await _call(client, "sciplot_compose_capabilities", {})
-            variants = lambda schema: {row["properties"]["action"]["const"]: row for row in schema["oneOf"]}
+
+            def variants(schema):
+                return {row["properties"]["action"]["const"]: row for row in schema["oneOf"]}
+
             daily_compose = variants(compose.input_schema["properties"]["request"])
             full_compose = variants(authoritative["request_schema"])
             assert daily_compose.keys() == full_compose.keys()
@@ -179,9 +189,10 @@ def test_official_stdio_client_discovery_and_error_recovery():
             assert Draft202012Validator(daily["sciplot_task_start"].input_schema).is_valid(bad)
             rejected = await client.call_tool("sciplot_task_start", bad)
             assert rejected.is_error and rejected.structured_content["error"]["code"] == "invalid_arguments"
-            hidden = await client.call_tool("sciplot_plot_create", {})
-            assert hidden.is_error and hidden.structured_content["error"]["code"] == "unknown_tool"
-            assert "--profile expert" in hidden.structured_content["error"]["message"]
+            for name in sorted(EXPERT_ONLY_TOOL_NAMES):
+                hidden = await client.call_tool(name, {})
+                assert hidden.is_error and hidden.structured_content["error"]["code"] == "unknown_tool"
+                assert "--profile expert" in hidden.structured_content["error"]["message"]
             current = await _call(client, "sciplot_task_capabilities", {"section": "request", "name": "create"})
             assert current["schema"] == definition["schema"]
         async with Client(_parameters(cli=True, profile="expert"), read_timeout_seconds=60) as client:

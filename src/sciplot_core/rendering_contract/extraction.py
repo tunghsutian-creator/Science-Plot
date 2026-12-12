@@ -11,6 +11,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from .native_pdf_baseline import PUBLIC_EXPORT, pdf_export_default
+
 HOUSE_CONTRACT_ID = "sciplot-house-style-v1"
 POLICY = "src/sciplot_core/policy/plot_contract.json"
 FRAME = "src/sciplot_core/policy/frame_export.py"
@@ -168,131 +170,6 @@ def extract_house_contract(root: Path) -> dict[str, Any]:
                           "properties": props})
 
 
-def _binds_name(node: ast.AST, name: str) -> bool:
-    return (isinstance(node, ast.Name) and node.id == name and isinstance(node.ctx, (ast.Store, ast.Del))
-            or isinstance(node, ast.alias) and (node.asname or node.name.split(".")[0]) == name
-            or isinstance(node, ast.arg) and node.arg == name
-            or isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node.name == name
-            or isinstance(node, ast.ExceptHandler) and node.name == name
-            or isinstance(node, (ast.Global, ast.Nonlocal)) and name in node.names
-            or isinstance(node, (ast.MatchAs, ast.MatchStar)) and node.name == name
-            or isinstance(node, ast.MatchMapping) and node.rest == name)
-
-
-def _require_static_export_module(tree: ast.Module) -> None:
-    """Support the current adapter composition, not arbitrary module execution.
-
-    Imports remain source-closure dependencies. Deferred annotations and literal
-    None defaults keep function declarations free of executable expressions.
-    """
-    future = ast.parse("from __future__ import annotations").body[0]
-    if len(tree.body) < 2 or ast.get_docstring(tree) is None or ast.dump(tree.body[1]) != ast.dump(future):
-        raise ValueError("PDF native export baseline changed structure.")
-    for node in tree.body[2:]:
-        if isinstance(node, ast.Import):
-            continue
-        if isinstance(node, ast.ImportFrom) and all(alias.name != "*" for alias in node.names):
-            continue
-        if isinstance(node, ast.FunctionDef):
-            defaults = (*node.args.defaults, *node.args.kw_defaults)
-            if (not node.decorator_list and not getattr(node, "type_params", [])
-                    and all(value is None or isinstance(value, ast.Constant) and value.value is None
-                            for value in defaults)):
-                continue
-        raise ValueError("PDF native export baseline changed structure.")
-
-
-def _observed_export_owner(reader: SourceReader, filename: str, public: ast.FunctionDef) -> ast.FunctionDef:
-    """Admit only the current same-file export edge inside its observation scope."""
-    _require_static_export_module(reader.tree(filename))
-    expected = ast.parse('''
-from sciplot_core.source_coverage.native_file_snapshots import observed_native_document
-arguments = ["export-document", str(document_path), "--formats", ",".join(normalize_export_formats(formats, default=()))]
-if output_dir is not None:
-    arguments.extend(["--out", str(output_dir.expanduser().resolve())])
-if audit_spec_path is not None:
-    arguments.extend(["--audit-spec", str(audit_spec_path)])
-with observed_native_document(arguments, document_path):
-    return _export_studio_document(document_path, formats=formats, output_dir=output_dir, audit_spec_path=audit_spec_path)
-''')
-    body = ast.Module(body=public.body, type_ignores=[])
-    name = "_export_studio_document"
-    implementations = [node for node in reader.tree(filename).body
-                       if isinstance(node, ast.FunctionDef) and node.name == name]
-    if ast.dump(body) != ast.dump(expected) or len(implementations) != 1 or public.decorator_list:
-        raise ValueError("PDF native export baseline changed structure.")
-    implementation = implementations[0]
-    if implementation.decorator_list or any(node is not implementation and _binds_name(node, name)
-                                           for node in ast.walk(reader.tree(filename))):
-        raise ValueError("PDF native export baseline changed structure.")
-    return implementation
-
-
-def _pdf_export_default(reader: SourceReader) -> Any:
-    """Follow only the public export symbol's closed native adapter edge.
-
-    v1 source_file/source_symbol identify the original public entry. Its current
-    facade forwards that symbol through the observed native adapter to its
-    same-file implementation. Keep this provenance identity; audit real bytes.
-    """
-    public_file = STUDIO + "export_execution.py"
-
-    def owner(filename: str) -> ast.FunctionDef:
-        functions = [node for node in reader.tree(filename).body
-                     if isinstance(node, ast.FunctionDef) and node.name == "export_studio_document"]
-        if len(functions) != 1:
-            raise ValueError("PDF native export baseline changed structure.")
-        return functions[0]
-
-    def assignments(function: ast.FunctionDef) -> list[ast.Assign]:
-        result = []
-        for node in ast.walk(function):
-            if not isinstance(node, ast.Assign):
-                continue
-            targets = [target for target in node.targets if isinstance(target, ast.Subscript)
-                       and isinstance(target.slice, ast.Constant) and target.slice.value == "pdfdpi"]
-            if targets:
-                if (len(node.targets) != 1 or len(targets) != 1
-                        or not isinstance(targets[0].value, ast.Name) or targets[0].value.id != "kwargs"):
-                    raise ValueError("PDF native export baseline changed structure.")
-                result.append(node)
-        return result
-
-    public = owner(public_file)
-    direct = assignments(public)
-    imports = [node for node in ast.walk(public) if isinstance(node, ast.ImportFrom)
-               and node.level == 0 and node.module == "sciplot_core.studio_core.native_export_adapter"]
-    if direct:
-        if len(direct) != 1 or imports:
-            raise ValueError("PDF native export baseline changed structure.")
-        return ast.literal_eval(direct[0].value)
-    if (len(imports) != 1 or len(imports[0].names) != 1
-            or imports[0].names[0].name != "export_studio_document"
-            or imports[0].names[0].asname != "export_private"):
-        raise ValueError("PDF native export baseline changed structure.")
-    alias = "export_private"
-    imported_aliases = [node for node in ast.walk(public) if isinstance(node, ast.alias)
-                       and (node.asname or node.name.split(".")[0]) == alias]
-    if imported_aliases != [imports[0].names[0]]:
-        raise ValueError("PDF native export baseline changed structure.")
-    for node in ast.walk(public):
-        if node is not imports[0].names[0] and _binds_name(node, alias):
-            raise ValueError("PDF native export baseline changed structure.")
-    calls = [node for node in ast.walk(public) if isinstance(node, ast.Call)
-             and isinstance(node.func, ast.Name) and node.func.id == "export_private"]
-    if (len(calls) != 1 or len(calls[0].args) != 1 or len(calls[0].keywords) != 3
-            or not isinstance(calls[0].args[0], ast.Name) or calls[0].args[0].id != "document_path"
-            or not isinstance(public.body[-1], ast.Return) or public.body[-1].value is not calls[0]
-            or {key.arg for key in calls[0].keywords} != {"formats", "output_dir", "audit_spec_path"}
-            or any(not isinstance(key.value, ast.Name) or key.value.id != key.arg for key in calls[0].keywords)):
-        raise ValueError("PDF native export baseline changed structure.")
-    adapter_file = STUDIO + "native_export_adapter.py"
-    actual = assignments(_observed_export_owner(reader, adapter_file, owner(adapter_file)))
-    if len(actual) != 1:
-        raise ValueError("PDF native export baseline changed structure.")
-    return ast.literal_eval(actual[0].value)
-
-
 def _native_adapter_baselines(reader: SourceReader, props: dict[str, Any]) -> None:
     """Label inherited backend behaviour separately from the old house rules."""
     join_file = STUDIO + "veusz_line_joins.py"
@@ -303,8 +180,7 @@ def _native_adapter_baselines(reader: SourceReader, props: dict[str, Any]) -> No
         raise ValueError("Native line join baseline changed structure.")
     props["line.join"] = _record(ast.literal_eval(calls[0].args[2]), join_file, "ensure_veusz_line_joins:Choice(joinStyle)",
                                  "Explicit SciPlot adapter default preserves old native joins.", status="adapter_baseline")
-    export_file = STUDIO + "export_execution.py"
-    props["export.veusz_pdf_dpi"] = _record(_pdf_export_default(reader), export_file,
+    props["export.veusz_pdf_dpi"] = _record(pdf_export_default(reader.tree), PUBLIC_EXPORT,
                                             "export_studio_document:kwargs[pdfdpi]")
     color_file = "third_party/veusz/veusz/document/colors.py"
     colors = [node for node in ast.walk(reader.tree(color_file)) if isinstance(node, ast.Dict)

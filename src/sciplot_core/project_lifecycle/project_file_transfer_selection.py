@@ -8,18 +8,17 @@ from pathlib import Path
 from typing import Any
 
 from sciplot_core.panel_assembly.archive import hold_selected_page
-from sciplot_core.panel_assembly.archive_selection import PageFigureReader, SelectedPage
+from sciplot_core.panel_assembly.archive_selection import PageFigureReader, PanelWitness, SelectedPage
 
 from .context import digest
 from .contracts import RevisionToken
 from .errors import EngineError
 from .legacy_transfer_coordinates import SavedNativeCoordinates, saved_native_coordinates
 from .project_file import ProjectFileSession
-from .project_file_fork_members import _read_original, capture_fork_member
+from .project_file_fork_members import CapturedForkMember, _read_original, capture_fork_member
 from .project_file_page_fork import page_asset_disclosure
 from .project_file_save_as import _originals_for_members
-from .project_file_summary import project_file_read_session
-from .save_as import _Captured
+from .project_file_catalog import project_file_read_session
 
 
 @dataclass(frozen=True)
@@ -27,7 +26,7 @@ class SelectedDonor:
     session: ProjectFileSession
     reader: PageFigureReader
     snapshot: dict[str, Any]
-    members: tuple[tuple[dict[str, Any], _Captured], ...]
+    members: tuple[tuple[dict[str, Any], CapturedForkMember], ...]
     pages: tuple[tuple[str, str, SelectedPage], ...]
     selected_sources: dict[tuple[str, str], set[str]]
     originals: list[dict[str, Any]]
@@ -35,16 +34,23 @@ class SelectedDonor:
     seal: dict[str, Any]
     saved_coordinates: dict[RevisionToken, SavedNativeCoordinates]
 
+    def figure_disclosure(self, revision: RevisionToken, originals: list[dict[str, Any]]) -> dict[str, object]:
+        """Describe only the selected figure and the whole originals admitted for it."""
+        pin = revision.to_payload()
+        return {"project_id": self.session.project_id, "project_file": str(self.session.path),
+                "items": [item for item in self.disclosure["items"] if item["revision_token"] == pin],
+                "complete_originals": originals, "complete_assets": [], "disclosure": self.disclosure["disclosure"]}
+
 
 def _select(session: ProjectFileSession, request: dict[str, Any], *, seal_only: bool, saved_native_xy: bool) -> SelectedDonor:
     reader = PageFigureReader(session, authenticate_native=not seal_only)
-    members: dict[RevisionToken, tuple[dict[str, Any], _Captured]] = {}
+    members: dict[RevisionToken, tuple[dict[str, Any], CapturedForkMember]] = {}
     pages: list[tuple[str, str, SelectedPage]] = []
     effects: list[dict[str, Any]] = []
     assets: dict[str, dict[str, Any]] = {}
     native: dict[RevisionToken, SavedNativeCoordinates] = {}
 
-    def member(witness, *, allow_saved_native=False):
+    def member(witness: PanelWitness, *, allow_saved_native: bool = False) -> dict[str, object]:
         revision = RevisionToken.of(witness.envelope["document"])
         if revision not in members:
             if saved_native_xy and allow_saved_native and witness.owner.attachment.entry.get("legacy_coordinate_authority"):
@@ -83,7 +89,7 @@ def _select(session: ProjectFileSession, request: dict[str, Any], *, seal_only: 
         derived = {(item.source_identity, item.authority["coordinate_sha256"]) for item in native.values()}
         originals = [item for item in originals if (item["source_id"], item["sha256"]) not in derived]
 
-    disclosure = {"project_id":session.project_id,"project_file":str(session.path),"items":effects,
+    disclosure: dict[str, Any] = {"project_id":session.project_id,"project_file":str(session.path),"items":effects,
                   "complete_originals":originals,"complete_assets":list(assets.values()),
                   "members":[{"revision_token":c.revision.to_payload(),"ir_hash":c.ir_hash} for _,c in members.values()],
                   "disclosure":"The listed original files are copied in full, including unselected or hidden worksheets, columns, and rows. "

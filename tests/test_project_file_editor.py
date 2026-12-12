@@ -12,6 +12,7 @@ from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.plot_engine.service import PlotService
 from sciplot_core.plot_protocol.paths import read_owner
 from sciplot_core.project_lifecycle import project_file
+from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.project_lifecycle.project_file import ProjectFileSaveUnconfirmed, create_project_file, open_project_file
 from sciplot_core.project_store.repository import FileProjectStore
 
@@ -59,7 +60,7 @@ def test_archive_window_owns_only_its_native_service(tmp_path, monkeypatch):
     try:
         one, two = first._archive_service, second._archive_service
         assert one is not two
-        session = object()
+        session = SimpleNamespace(matches_path=lambda path: path == first_path)
         revision = SimpleNamespace(revision=3, to_payload=lambda: {"revision": 3})
         first._archive_session = session
         first.archive_project_id = "project-one"
@@ -111,7 +112,7 @@ def test_archive_window_owns_only_its_native_service(tmp_path, monkeypatch):
 
         def lose_confirmation(path, request):
             submitted.append((path, request))
-            raise plot_editor.EngineError("project_file_save_unconfirmed", "Receipt not yet confirmed")
+            raise EngineError("project_file_save_unconfirmed", "Receipt not yet confirmed")
 
         monkeypatch.setattr(one, "intent", lose_confirmation)
         assert first._save_archive(uncertain) is True
@@ -268,7 +269,12 @@ def test_project_file_editor_and_daily_mcp_share_one_archive(tmp_path, monkeypat
             anyio.run(mcp_edit, 1, "MCP second")
             after_mcp = file_sha256(moved)
             edit(stale, "Stale must not save", expect_prompt=False)
-            assert "未保存" in stale.status.text() and not stale.review.isEnabled()
+            conflict = stale.status.text()
+            assert "未保存" in conflict and stale.refresh.text() in conflict
+            assert "草稿起点：Frequency (Hz)" in conflict and "磁盘版本：MCP second" in conflict
+            assert "草稿要求：Stale must not save" in conflict
+            assert stale.review.isEnabled() and stale.label.text() == "Stale must not save"
+            assert stale.archive_request is None and stale.summary["revision"] == 0
             assert file_sha256(moved) == after_mcp
             click(stale.refresh)
             assert stale.summary["revision"] == 2 and stale.summary["edit_targets"]["axis:xb"]["label"] == "MCP second"
@@ -279,8 +285,8 @@ def test_project_file_editor_and_daily_mcp_share_one_archive(tmp_path, monkeypat
                 old_generation = session.opened_generation
             original_publish = project_file._publish
 
-            def lose_ack(path, stage, candidate, baseline):
-                original_publish(path, stage, candidate, baseline)
+            def lose_ack(path, stage, candidate, baseline, *, before_replace):
+                original_publish(path, stage, candidate, baseline, before_replace=before_replace)
                 raise ProjectFileSaveUnconfirmed(candidate.receipt)
 
             with monkeypatch.context() as fault:
@@ -306,10 +312,12 @@ def test_project_file_editor_and_daily_mcp_share_one_archive(tmp_path, monkeypat
 
             other = root / "other"
             other.mkdir()
+            other_request = request_for_figure(other)
+            assert (other / "figure.csv").read_bytes() == source
             other_store = FileProjectStore(other)
-            other_store.snapshot(import_legacy=True)
+            assert "figure.csv" in other_store.snapshot(import_legacy=True)["files"]
             with closing(PlotService()) as service:
-                other_figure = service.create(request_for_figure(other), project=other)
+                other_figure = service.create(other_request, project=other)
                 assert other_figure["ready_to_use"]
             other_file = root / "other.sciplot"
             other_receipt = create_project_file(
@@ -577,8 +585,15 @@ def test_standalone_editor_and_cli_save_major_ticks_in_the_same_relocated_archiv
 
         choose_ticks()
         window.label.setText("4, 8")
+        after_cli = file_sha256(moved)
         click(window.review)
-        assert "未保存" in window.status.text() and not window.review.isEnabled()
+        conflict = window.status.text()
+        assert "未保存" in conflict and window.refresh.text() in conflict
+        assert "草稿起点：2.0, 6.0, 9.0" in conflict and "磁盘版本：1, 3, 7" in conflict
+        assert "草稿要求：4.0, 8.0" in conflict
+        assert window.review.isEnabled() and window.label.text() == "4, 8"
+        assert window.archive_request is None and window.summary["revision"] == 1
+        assert file_sha256(moved) == after_cli
         click(window.refresh)
         choose_ticks()
         assert [float(number) for number in window.label.text().split(",")] == [1, 3, 7]

@@ -11,9 +11,9 @@ from sciplot_core.project_lifecycle.managed_figure_observation import (
 from sciplot_core.studio_core.project_session import external_project_session
 from sciplot_core.task_contract import TaskControlError
 from sciplot_core.task_group_storage import group_path, load_group, step_state
-from sciplot_core.task_papers import _path, _load, _inspect, start_paper, inspect_paper, start_managed_group_paper
+from sciplot_core.task_papers import _inspect, start_paper, inspect_paper, start_managed_group_paper
 from sciplot_core.task_semantic_owner import managed_task_call
-from sciplot_core.task_storage import task_location
+from sciplot_core.task_storage import load_paper_checkpoint, paper_checkpoint_path, task_location
 from sciplot_core.source_coverage.file_snapshots import stable_file_snapshot, _assert_snapshot_current
 
 
@@ -33,7 +33,7 @@ def start_group_paper(group: Path, *, paper_dir: Path, out: Path, title: str | N
                       item_ids: list[str] | None = None,
                       figure_refs: list[list[str]] | None = None) -> dict[str, Any]:
     """Capture once, then use frozen versions on every retry; never render a gallery."""
-    group, root, out = group_path(group), _path(paper_dir), canonical_path(out)
+    group, root, out = group_path(group), paper_checkpoint_path(paper_dir), canonical_path(out)
     origin: dict[str, Any] = {"kind": "current_group_selection", "group": str(group),
               "item_ids": item_ids, "title": title, "out": str(out)}
     if figure_refs is not None:
@@ -44,7 +44,7 @@ def start_group_paper(group: Path, *, paper_dir: Path, out: Path, title: str | N
         origin["figure_refs"] = figure_refs
     if root.exists():
         with external_project_session(root):
-            state = _load(root)
+            state = load_paper_checkpoint(root)
             if (state.get("selection_origin") or {}).get("request") != origin:
                 raise TaskControlError("paper_already_exists", "This paper checkpoint owns another frozen selection.")
             return _inspect(root, state)

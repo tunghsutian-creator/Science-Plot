@@ -10,11 +10,12 @@ from uuid import uuid4
 
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.native_process import (
-    PersistentWorker, fence_cold_runtime, run_worker, runtime_proof_identity, runtime_proof_scope,
+    PersistentWorker, run_worker, runtime_proof_identity, runtime_proof_scope,
 )
+from sciplot_core.native_process.session import fence_cold_runtime
 from sciplot_core.plot_document import DocumentError
 from sciplot_core.plot_backends.managed_plan import validate_capabilities
-from sciplot_core.studio_core.export_execution import export_studio_document
+from sciplot_core.studio_core.export_execution import export_studio_document, optional_export_arguments
 from sciplot_core.source_coverage.native_file_snapshots import observed_native_document
 from sciplot_core.veusz_runtime import veusz_worker_environment
 from .approved_native_audit import (
@@ -236,7 +237,7 @@ class ManagedVeuszCompiler:
                 arguments.append("--exact-scalar-grid")
             with self.native_scope(), observed_native_document(arguments, document, expected_sha256=before["document_sha256"]):
                 result = export_studio_document(document, formats=list(formats), output_dir=output,
-                    **({"exact_scalar_grid": True} if scalar_grid else {}))
+                    **optional_export_arguments(exact_scalar_grid=scalar_grid))
         else:
             # A data or editable-source handoff needs the exact native audit,
             # not raster/vector companions. Seal the native document itself.

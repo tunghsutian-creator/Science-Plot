@@ -17,7 +17,7 @@ from sciplot_core.source_tables.read_session import with_table_reads
 
 from .errors import EngineError
 from .project_file import ProjectFileSession
-from .project_file_summary import project_file_read_session
+from .project_file_catalog import project_file_read_session
 
 _MAX_ROWS = 32
 _MAX_COLUMNS = 64

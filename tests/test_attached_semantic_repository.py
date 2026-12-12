@@ -63,8 +63,11 @@ def test_attached_managed_create_patch_undo_export_has_one_generation_writer(tmp
     assert snapshot["generation"] != initial["generation"]
     assert root.relative_to(project).as_posix() + "/head.json" in snapshot["files"]
     assert all("artifacts/" not in name and "/ir/" not in name for name in snapshot["files"])
+    # This is a newly supplied original. A file dropped inside the Store
+    # after its first snapshot is not a member of that generation.
+    other_request = request_for_source(tmp_path, "B")
     with project_runtime(store):
-        other = app.create(request_for_source(project, "B"))
+        other = app.create(other_request)
     snapshot = store.snapshot()
     entry = next(row for row in read_index(store, snapshot)["attachments"].values()
                  if row["plot_id"] == created["plot_id"])

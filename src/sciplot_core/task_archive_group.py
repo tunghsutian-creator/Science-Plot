@@ -7,10 +7,10 @@ from sciplot_core.foundation.canonical_paths import canonical_path
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.plot_backends.figure_plan import capability_profile
 from sciplot_core.project_lifecycle.project_file_managed_group import ARCHIVE_GROUP_RULES, append_managed_group, archive_group_member
-from sciplot_core.project_lifecycle.project_file_summary import project_file_read_session
+from sciplot_core.project_lifecycle.project_file_catalog import project_file_read_session
 from sciplot_core.studio_core.project_session import external_project_session
 from sciplot_core.task_errors import TaskControlError
-from sciplot_core.task_group_storage import save_group
+from sciplot_core.task_group_storage import admit_reviewed_tasks, original_paths, save_group
 from sciplot_core.task_semantic_contract import archive_group_parent, archive_task_target
 from sciplot_core.task_storage import load_task, save_task
 
@@ -93,42 +93,13 @@ def _review_control(root: Path) -> Path:
     return root / "archive-review"
 
 
-def _item_origins(request: dict[str, Any]) -> tuple[str, ...]:
-    return tuple(request["sources"]) if "sources" in request else (request["source"],)
-
-
-def _intake_limits(root: Path, request: dict[str, Any]) -> None:
-    from sciplot_core.foundation.research_destination import require_data_destination
-    from sciplot_core.task_group_contract import reviewed_child_request
-    from sciplot_core.task_storage import task_location
-
-    archive = request["archive_review"]
-    target = Path(archive["project_file"])
-    if root == target or root.is_relative_to(target) or target.is_relative_to(root):
-        raise TaskControlError("group_archive_path_overlap", "Use separate locations for intake state and saved archive.")
-    if "expected_project_id" in archive:
-        with project_file_read_session(target, logical=True) as opened:
-            if (opened.project_id,opened.opened_generation) != (archive["expected_project_id"],archive["expected_generation"]):
-                raise TaskControlError("group_archive_generation_conflict", "Open the exact existing receiving archive before planning.")
-    else:
-        require_data_destination(target)
-        if target.exists() or target.is_symlink():
-            raise TaskControlError("group_archive_destination_exists", "Choose a fresh .sciplot path; no existing archive is replaced.")
-    for item in request["items"]:
-        task = reviewed_child_request(item["request"],archive)
-        task_location(task,root)
-        for origin in map(Path,_item_origins(task)):
-            if target == origin or target.is_relative_to(origin) or origin.is_relative_to(target):
-                raise TaskControlError("group_archive_source_overlap", "Keep the archive separate from every selected original.")
-
-
 def _observe_intake_sources(request: dict[str, Any]) -> dict[str, dict[str, Any]]:
     from sciplot_core.foundation.source_tree import source_tree_sha256
     from sciplot_core.project_lifecycle.project_file_source_capture import _read, _shape
 
     observed = {}
     for item in request["items"]:
-        for path in _item_origins(item["request"]):
+        for path in original_paths(item["request"]):
             if path not in observed:
                 source = Path(path)
                 captured = _read(source,32*1024*1024)
@@ -377,7 +348,7 @@ def start_reviewed_intake(root: Path, request: dict[str, Any]) -> dict[str, Any]
         if state["request"] != request:
             raise TaskControlError("group_already_exists", "This intake state belongs to a different experiment group.")
         return resume_reviewed_intake(root,state,[])
-    _intake_limits(root,request)
+    tasks = admit_reviewed_tasks(root, request)
     require_data_destination(root)
     archive = request["archive_review"]
     protocol = None
@@ -389,17 +360,13 @@ def start_reviewed_intake(root: Path, request: dict[str, Any]) -> dict[str, Any]
                     or session.opened_generation!=archive["expected_generation"]):
                 raise TaskControlError("reference_protocol_recipient_changed", "Select the current receiving project generation and its reviewed reference.")
             protocol = resolve_reference_protocol(session,declaration).disclosure
-    tasks = []
-    for item in request["items"]:
-        child = item["request"]
-        if protocol is not None:
-            child = bind_reference_request(child,protocol["items"][item["id"]]["recipe"])
-        tasks.append(reviewed_child_request(child,archive))
+        tasks = [reviewed_child_request(bind_reference_request(item["request"], protocol["items"][item["id"]]["recipe"]), archive)
+                 for item in request["items"]]
     originals = _observe_intake_sources(request)
     members = []
     for item,task in zip(request["items"],tasks,strict=True):
         directory = str(root/"tasks"/item["id"]/"initial")
-        versions = {path:originals[path]["sha256"] for path in _item_origins(task)}
+        versions = {path:originals[path]["sha256"] for path in original_paths(task)}
         member = {"task_dir":directory,"request":task,"phase":"planning","status":"running","source_hashes":versions}
         if "categorical" in task:
             member["source_sha256"] = originals[task["source"]]["tree_sha256"]

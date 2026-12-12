@@ -43,6 +43,29 @@ def _archive(tmp_path, count):
     return archive.rename(tmp_path / "Moved runs.sciplot")
 
 
+def _assert_heat_flow_unit(page):
+    prefix = "Heat Flow (W g"
+    lines = [line for block in page.get_text("rawdict")["blocks"] for line in block.get("lines", [])]
+    matches = []
+    for line in lines:
+        glyphs = [(char, span["size"]) for span in line["spans"] for char in span["chars"]]
+        text = "".join(char["c"] for char, _ in glyphs)
+        if text.startswith(prefix):
+            matches.append((line, text, glyphs))
+    (line, text, glyphs), = matches
+    assert line["dir"] == pytest.approx((0, -1))  # Vertical Y-axis, reading upwards.
+    if text == prefix + "⁻¹)":
+        return  # The native glyphs themselves encode the negative exponent.
+    assert text == prefix + "−1)"
+    base, base_size = glyphs[len(prefix) - 1]
+    close, close_size = glyphs[-1]
+    assert close_size == base_size and close["origin"][0] == pytest.approx(base["origin"][0])
+    # On this rotated label superscript sits to the left of the normal baseline.
+    for char, size in glyphs[len(prefix):-1]:
+        assert size < base_size and char["origin"][0] < base["origin"][0] - 1
+        assert close["origin"][1] < char["origin"][1] < base["origin"][1]
+
+
 @pytest.mark.comprehensive
 @pytest.mark.parametrize("count", [3, 9])
 def test_archived_ordered_guide_reflows_actual_print_without_scientific_change(tmp_path, count):
@@ -150,7 +173,8 @@ def test_archived_ordered_guide_reflows_actual_print_without_scientific_change(t
         assert [word[4] for word in keys] == labels
         assert len({round(word[0], 1) for word in keys}) == 2
         assert len(page.get_drawings()) > count and tuple(page.rect)[2:] == (170, 156)
-        assert "Heat Flow (W g⁻¹)" in page.get_text() and "Temperature (°C)" in page.get_text()
+        _assert_heat_flow_unit(page)
+        assert "Temperature (°C)" in page.get_text()
     with Image.open(delivery / "document_300dpi.tiff") as raster:
         assert raster.size == (708, 649) and raster.info["dpi"] == (300, 300)
     assert (file_sha256(archive), archive.stat().st_ino) == saved

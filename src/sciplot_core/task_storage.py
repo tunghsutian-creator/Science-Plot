@@ -14,6 +14,10 @@ from sciplot_core.output_contract import resolve_user_output_layout, requested_d
 from sciplot_core.foundation.canonical_paths import canonical_path
 from sciplot_core.project_lifecycle.figure_observation import resolve_project_path
 from sciplot_core.task_contract import TaskControlError, validate_task_request
+from sciplot_core.plot_engine.managed_delivery_contract import normalize_request as normalize_managed_delivery
+from sciplot_core.task_paper_contract import (
+    ARCHIVE_PAPER, MANAGED_PAPER_SELECTION, normalize_archive_paper_request, normalize_paper_request,
+)
 from sciplot_core.task_next_step import task_next_step
 from sciplot_core.task_semantic_contract import archive_task_target
 from sciplot_core.task_timing import observe_phase
@@ -189,3 +193,43 @@ def task_summary(state: dict[str, Any]) -> dict[str, Any]:
             if saved else "Task receipt; current_project, when returned, contains fresh project evidence."
         ),
     }
+
+
+def paper_checkpoint_path(path: Path) -> Path:
+    value = canonical_path(path)
+    return value.parent if value.name == "paper.json" else value
+
+
+def load_paper_checkpoint(root: Path, *, issued: bool = False) -> dict[str, Any]:
+    path = root / "paper.json"
+    data: bytes | str
+    if issued:
+        from sciplot_core.panel_assembly.archive_review_storage import read_review_file
+
+        data = read_review_file(path,contents=True)
+    else:
+        data = path.read_text(encoding="utf-8")
+    state = json.loads(data)
+    if (not isinstance(state, dict) or state.get("kind") not in {"sciplot_task_paper", MANAGED_PAPER_SELECTION, ARCHIVE_PAPER}
+            or state.get("version") != 1 or state.get("paper_dir") != str(root)
+            or state.get("state_sha256") != canonical_json_sha256({k: v for k, v in state.items() if k != "state_sha256"}, allow_nan=False)):
+        raise TaskControlError("paper_record_changed", "Paper task location, version or checkpoint changed.")
+    if state["kind"] == MANAGED_PAPER_SELECTION:
+        normalize_managed_delivery(state["request"])
+        return dict(state)
+    request = state["request"]
+    if state["kind"] == ARCHIVE_PAPER:
+        normalize_archive_paper_request(request)
+        return dict(state)
+    normalize_paper_request(request, stored_group=any("group_item_id" in item for item in request["items"]))
+    for item in state["items"]:
+        if item.get("attempt"):
+            attempt = canonical_path(Path(item["attempt"]))
+            if not attempt.is_relative_to(root / "attempts"):
+                raise TaskControlError("paper_record_changed", "The selected staging path escaped its task.")
+    return dict(state)
+
+
+def save_paper_checkpoint(root: Path, state: dict[str, Any]) -> None:
+    state["state_sha256"] = canonical_json_sha256({k: v for k, v in state.items() if k != "state_sha256"}, allow_nan=False)
+    atomic_write_json(root / "paper.json", state)

@@ -7,7 +7,6 @@ from pathlib import Path
 import pytest
 
 from sciplot_core.cli.parsers import build_parser
-from sciplot_core import cli
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.rheology_tts_spec import compile_tts_spec
 from sciplot_core.rheology_tts_style import prepare_tts_presentation

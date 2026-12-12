@@ -13,9 +13,10 @@ from sciplot_core.project_store.errors import ProjectStoreError
 from .context import digest
 from .contracts import RevisionToken
 from .errors import EngineError
-from .project_file import ProjectFileSaveUnconfirmed, _path, open_project_file
+from .project_file import ProjectFileSaveUnconfirmed, ProjectFileSession, open_project_file
+from .project_file_metadata import _path
 from .project_file_save_as import file_fork_selection_schema, save_project_file_as
-from .project_file_summary import project_file_read_session
+from .project_file_catalog import project_file_read_session
 
 _PREFIX = "project-file-editable-handoff:"
 _CHILD = "project-file-save-as"
@@ -37,7 +38,7 @@ def handoff_scope_schema() -> dict[str, Any]:
     ]}
 
 
-def read_handoff_receipt(session, handoff_id: str) -> dict[str, Any]:
+def read_handoff_receipt(session: ProjectFileSession, handoff_id: str) -> dict[str, Any]:
     record = session.store.observe_command(_PREFIX + handoff_id)
     if record is None or record["phase"] != "complete":
         raise EngineError("editable_handoff_receipt_missing", "No matching committed handoff was issued by this original.")
@@ -52,7 +53,7 @@ def _page(path: Path, page_id: str) -> dict[str, Any]:
     return compose_archive({"action": "archive-inspect", "project_file": str(path), "page_id": page_id})
 
 
-def _require_scope(plan, edits):
+def _require_scope(plan: dict[str, Any], edits: list[dict[str, Any]]) -> None:
     from sciplot_core.plot_engine.managed_updates import SPECIAL
 
     plot_ids = {item["revision_token"]["plot_id"] for item in plan["figures"]}
@@ -68,7 +69,7 @@ def _require_scope(plan, edits):
             raise EngineError("editable_handoff_scope_invalid", "Authorize an exact selected plot or figure panel, not an unselected edit.", edit=item)
 
 
-def _child_base_proof(child, generation: str, handoff_id: str) -> str:
+def _child_base_proof(child: ProjectFileSession, generation: str, handoff_id: str) -> str:
     issue = child.store.observe_command(_CHILD)
     if (not issue or issue["phase"] != "complete" or issue["generation"] != generation
             or issue["metadata"]["request"].get("editable_handoff_id") != handoff_id):
@@ -85,7 +86,7 @@ def _child_base_proof(child, generation: str, handoff_id: str) -> str:
                    {key: issue[key] for key in ("command_digest", "decision_id", "result")}])
 
 
-def verify_handoff_branch(child, receipt: dict[str, Any]) -> None:
+def verify_handoff_branch(child: ProjectFileSession, receipt: dict[str, Any]) -> None:
     """Prove the original-issued base is still reachable inside this moved descendant."""
     if (child.project_id != receipt["child_project_id"]
             or _child_base_proof(child, receipt["child_generation"], receipt["handoff_id"])
@@ -93,7 +94,7 @@ def verify_handoff_branch(child, receipt: dict[str, Any]) -> None:
         raise EngineError("editable_handoff_child_base_unverified", "The retained copy is not the exact base authorized by the original.")
 
 
-def _issued_copy(path, handoff_id, plan):
+def _issued_copy(path: Path, handoff_id: str, plan: dict[str, Any]) -> dict[str, Any]:
     with project_file_read_session(path, logical=True) as child:
         record = child.store.observe_command(_CHILD)
         if (not record or record["phase"] != "complete"

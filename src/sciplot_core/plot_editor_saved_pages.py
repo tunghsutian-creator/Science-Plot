@@ -179,3 +179,93 @@ class SavedPageActions:
     def _message(self, page: dict[str, Any], verb: str, tail: str) -> None:
         scope = "按版面保存的原图修订" if self.saved.isChecked() else "使用当前匹配来源"
         self.dialog.status.setText(f"{verb} {page['name']} 修订 {page['revision']}（{scope}）{tail}")
+
+    def _can_start_review(self) -> bool:
+        if self.dialog.can_review():
+            return True
+        self.dialog.status.setText("请先处理当前图的草稿或待确认的保存。")
+        return False
+
+    def physical_window(self) -> None:
+        from sciplot_core.plot_editor_physical_window import review_physical_window
+
+        dialog = self.dialog
+        if not self._can_start_review():
+            return
+        try:
+            message = review_physical_window(dialog, dialog.path, dialog.project_id)
+            dialog.reload()
+            dialog.status.setText(message)
+        except (OSError, ValueError, RuntimeError, SubprocessError) as exc:
+            dialog.status.setText(f"未保存：{exc}")
+
+    def transfer_in(self) -> None:
+        from sciplot_core.plot_editor_transfer import review_transfer
+        from sciplot_core.project_lifecycle.errors import EngineError
+
+        dialog = self.dialog
+        if not dialog.can_review() or dialog._page_generation is None:
+            dialog.status.setText("请先处理草稿或待确认的保存，再审核此项目的更改。")
+            return
+        name, _ = QtWidgets.QFileDialog.getOpenFileName(dialog, "打开精确导入、更正或历史恢复清单", str(dialog.path.parent),
+                                                       "项目更改清单 (*.json)")
+        if name:
+            try:
+                message = review_transfer(dialog, dialog.path, dialog.project_id, dialog._page_generation, Path(name))
+                dialog.reload()
+                dialog.status.setText(message)
+            except EngineError as exc:
+                details = "、".join(f"{label}：{exc.repair[key]}" for key, label in (
+                    ("recipient_plot_id", "本地原图"), ("base_transfer_key", "初始转移记录"),
+                    ("plot_id", "原图"), ("page_id", "版面"), ("panel_id", "面板"),
+                ) if key in exc.repair)
+                dialog.status.setText(f"未保存：{exc}" + (f"\n{details}" if details else ""))
+            except (OSError, ValueError, RuntimeError, SubprocessError) as exc:
+                dialog.status.setText(f"未保存：{exc}")
+
+    def review_prior_issues(self) -> None:
+        from sciplot_core.plot_editor_paper_prior import fresh_item_label, review_from_prior
+        from sciplot_core.task_paper_contract import PAPER_PAGE_TRIO
+
+        dialog = self.dialog
+        if not self._can_start_review():
+            return
+        fresh = []
+        if dialog.page is not None and not dialog.page["source_issues"]:
+            name, pid = dialog.page["name"], dialog.page["page_token"]["page_id"]
+            choice = {"label": fresh_item_label(pid), "display_name": name, "expected_page": dialog.page["page_token"],
+                      "kind": "page", "policy": "current", "formats": list(PAPER_PAGE_TRIO)}
+            fresh.append(choice)
+            if panel := dialog._selected()[0]:
+                fresh.append({**choice, "label": fresh_item_label(pid, panel), "kind": "panel", "panel_id": panel})
+        try:
+            dialog.status.setText(review_from_prior(dialog, dialog.path, dialog.project_id, fresh))
+        except (OSError, ValueError, RuntimeError, SubprocessError) as exc:
+            dialog.status.setText(f"未交付：{exc}")
+
+    def review_portfolio(self) -> None:
+        from sciplot_core.plot_editor_paper_portfolio import review_portfolio
+
+        dialog = self.dialog
+        if not self._can_start_review():
+            return
+        name, _ = QtWidgets.QFileDialog.getOpenFileName(dialog, "打开精确版本交付清单", str(dialog.path.parent),
+                                                       "稿件交付清单 (*.json)")
+        if name:
+            try:
+                dialog.status.setText(review_portfolio(dialog, dialog.path, dialog.project_id, Path(name)))
+            except (OSError, ValueError, RuntimeError, SubprocessError) as exc:
+                dialog.status.setText(f"未交付：{exc}")
+
+    def review_page(self) -> None:
+        from sciplot_core.plot_editor_page_draft import edit_page_draft
+
+        dialog = self.dialog
+        if dialog._page_generation is not None and dialog.can_review():
+            result = edit_page_draft(dialog, dialog.page, dialog._selected()[0], project=dialog.project_id,
+                generation=dialog._page_generation, path=str(dialog.path), new_name=f"版面 {dialog.pages.count() + 1}",
+                formats=EXPORT_FORMATS, figures=dialog._figure_box, bind=dialog._binding)
+            if result:
+                dialog.reload(selected=result["page_id"])
+                state = "；已交付审核版" if result.get("delivery") else "；未交付" if result.get("delivery_error") else ""
+                dialog.status.setText(f"已确认保存修订 {result['revision']}{state}。{dialog.status.text()}")

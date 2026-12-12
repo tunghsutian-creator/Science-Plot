@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypedDict
 from sciplot_core.foundation.json_values import json_safe
 from sciplot_core.output_contract import REQUEST_DELIVERY_ROOT_KEY
 from sciplot_core.policy import (
@@ -27,6 +27,12 @@ from sciplot_core.workflow.scientific_source_resolution import previous_workflow
 
 if TYPE_CHECKING:
     from sciplot_core.plan_preview import PlanPreviewResolution
+
+
+class _RequestContext(TypedDict, total=False):
+    _incoming_request: dict[str, Any]
+    _previous_request: dict[str, Any]
+    _observed_plan: PlanPreviewResolution
 
 
 def run_one_step(
@@ -94,14 +100,15 @@ def run_one_step(
         request_path.write_text(
             json.dumps(json_safe(request), indent=2, ensure_ascii=False), encoding="utf-8"
         )
+    context: _RequestContext = {}
+    if registered:
+        context["_incoming_request"] = request
+    if previous is not None:
+        context["_previous_request"] = previous
+    if _observed_plan is not None:
+        context["_observed_plan"] = _observed_plan
     try:
-        manifest = run_request(
-            request_path,
-            _new_creation=True,
-            **({"_incoming_request": request} if registered else {}),
-            **({"_previous_request": previous} if previous is not None else {}),
-            **({"_observed_plan": _observed_plan} if _observed_plan is not None else {}),
-        )
+        manifest = run_request(request_path, _new_creation=True, **context)
     except ValueError as exc:
         status_path = run_dir / "one_step_status.json"
         if not status_path.exists():

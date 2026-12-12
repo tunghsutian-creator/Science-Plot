@@ -80,7 +80,7 @@ def read_observed_peaks(session: ProjectFileSession, owner: AttachedProjectRepos
     basis = {"layer_id": target, "sample": facts["sample"], "window": window, "polarity": polarity,
              "method": METHOD, "coordinates": signature}
     xd, yd = scales["x"]["domain"], scales["y"]["domain"]
-    candidates = []
+    candidates: list[dict[str, Any]] = []
     try:
         for i in observed_extrema(x, y, (low, high), polarity):
             if not (xd[0] <= x[i] <= xd[1] and yd[0] <= y[i] <= yd[1]):

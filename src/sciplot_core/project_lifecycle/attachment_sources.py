@@ -1,21 +1,39 @@
 """Frozen source admission and invocation-only new-creation read declarations."""
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from contextlib import contextmanager
 from collections.abc import Iterator
 import hashlib
+import json
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any
+from typing import Any, TypedDict
 
 from sciplot_core.foundation.source_locations import selected_source_resolver
-from sciplot_core.project_commands import PreparedSource
+from sciplot_core.panel_assembly.archive_review_storage import read_review_file
+from sciplot_core.project_commands import PreparedSource, SourceAdoption
 from sciplot_core.project_store.incoming_sources import selected_expectations
 from sciplot_core.project_store.io import STORE, read_file
 from sciplot_core.project_store.repository import FileProjectStore
 from sciplot_core.project_store.runtime import ProjectSourceResolver
 from .errors import EngineError
 from .repository import digest
+
+
+class ReviewedSource(TypedDict):
+    source_id: str
+    locator: str
+    version: str
+    file: str
+    aliases: list[str]
+    mode: int
+
+
+def read_review_source(stage: Path, row: ReviewedSource) -> PreparedSource:
+    """Re-admit the original with its recorded identity, aliases and mode."""
+    digest = row["file"]
+    data = read_review_file(stage / digest, expected=digest, contents=True)
+    return PreparedSource(row["source_id"], row["locator"], row["version"], data, tuple(row["aliases"]), row["mode"])
 
 
 def record_sources(logical: str, value: Any) -> list[dict[str, Any]]:
@@ -33,6 +51,32 @@ def record_sources(logical: str, value: Any) -> list[dict[str, Any]]:
                 result.extend(document["scientific"]["data_sources"])
         return result
     return []
+
+
+def member_sources(members: Iterable[tuple[str, bytes | None]], *, allow_opaque: bool = False) -> list[dict[str, Any]]:
+    """Read canonical declarations from a caller's selected archive members."""
+    declarations = []
+    for name, data in members:
+        if data is None:
+            continue
+        try:
+            declarations.extend(record_sources(name, json.loads(data)))
+        except (UnicodeError, ValueError):
+            if not allow_opaque:
+                raise
+    return declarations
+
+
+def source_adoptions(incoming: Iterable[Mapping[str, str]], captured: tuple[PreparedSource, ...],
+                     files: Mapping[str, Mapping[str, str]]) -> dict[str, SourceAdoption]:
+    """Bind each changed logical resource to its captured version and original CAS."""
+    identities = {(source.locator, source.version): source.source_id for source in captured}
+    observations = {}
+    for item in incoming:
+        logical, version = item["logical"], item["sha256"]
+        identity = identities[item["path"], version]
+        observations[logical] = SourceAdoption(logical, identity, files[logical]["sha256"], version)
+    return observations
 
 
 def capture_source(path: Path) -> tuple[bytes, int]:
@@ -84,6 +128,7 @@ def prepared_sources(store: FileProjectStore, sources: Iterable[dict[str, Any]],
         if len(scoped) > 1:
             raise EngineError("semantic_attachment_source_ambiguous", "The figure's original has competing scoped custody.")
         qualified = next(iter(scoped), None)
+        matched: tuple[str, dict[str, Any]] | None
         if qualified is not None:
             entry = snapshot["sources"].get(qualified, {}).get(version)
             if entry is None or entry.get("locator") != literal:
@@ -203,8 +248,8 @@ def attached_fingerprint_window() -> Iterator[None]:
         yield
 
 
-def union_comparison_sources(*groups):
-    sources = {}
+def union_comparison_sources(*groups: Iterable[PreparedSource]) -> tuple[PreparedSource, ...]:
+    sources: dict[tuple[str, str], PreparedSource] = {}
     for group in groups:
         for source in group:
             key = source.source_id, source.version

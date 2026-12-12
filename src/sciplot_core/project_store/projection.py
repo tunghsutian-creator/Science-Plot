@@ -163,7 +163,8 @@ def project(io: StoreIO, record: dict[str, Any], current: dict[str, Any], *,
                 else:
                     if name in missing and actual is None:
                         require_projection_parent(io, record, name)
-                    install(parent, components[-1], io.get(after), mode=after["mode"], exclusive=name in missing and actual is None)
+                    install(parent, components[-1], io.get(after), mode=after["mode"], exclusive=name in missing and actual is None,
+                            owned_projection=True)
             state.boundary("after_projection")
         checked.require(io, current)
         _retire_source_directories(io, retired, current, checked)
@@ -216,6 +217,6 @@ def relocate(io: StoreIO, current: dict[str, Any]) -> bool:
         entry = current["files"][name]
         fd, components = io.split(name)
         with directory(fd, components[:-1], create=True) as parent:
-            install(parent, components[-1], io.get(entry), mode=entry["mode"], exclusive=True)
+            install(parent, components[-1], io.get(entry), mode=entry["mode"], exclusive=True, owned_projection=True)
     io.write("relocation.json", {**plan, "complete": True})
     return True

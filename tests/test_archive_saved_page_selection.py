@@ -145,12 +145,16 @@ def test_mixed_later_and_older_panel_bindings_use_exact_retained_envelopes_witho
     old_binding = page["panels"][0]["source"]["binding"]
     assert old_binding["revision"] == 0
     fixture_without_ir = tmp_path / "no-retained-history-ir.sciplot"
+    wrong_present_ir = tmp_path / "wrong-retained-history-ir.sciplot"
     with project_file_figure(path, plot) as (session, owner, _document):
         with owner.query_scope(owner.attachment.root):
             old = owner.load_revision(owner.attachment.root, 0)
+            current_binding = owner.load_head(owner.attachment.root)["binding"]
         frozen_ir_path = Path(old["binding"]["ir_path"])
         assert frozen_ir_path.is_file()
         frozen_ir = file_sha256(frozen_ir_path)
+        frozen_ir_path.write_bytes(Path(current_binding["ir_path"]).read_bytes())
+        create_project_file(wrong_present_ir, session.store, expected_generation=session.opened_generation)
         frozen_ir_path.unlink()
         create_project_file(fixture_without_ir, session.store, expected_generation=session.opened_generation)
 
@@ -159,7 +163,7 @@ def test_mixed_later_and_older_panel_bindings_use_exact_retained_envelopes_witho
     source.unlink()
     workspace = archive.read_archive_page_workspace(moved, expected_project_id=page["project_id"], page_id=page["page_id"])
     request = _read(moved, page, workspace["generation"])
-    frozen = [(file_sha256(p), p.stat().st_ino) for p in (moved, fixture_without_ir)]
+    frozen = [(file_sha256(p), p.stat().st_ino) for p in (moved, fixture_without_ir, wrong_present_ir)]
     calls = _observe_calls(monkeypatch)
     with pytest.raises(AssemblyError) as stale:
         with archive.read_selected_page(request):
@@ -180,15 +184,24 @@ def test_mixed_later_and_older_panel_bindings_use_exact_retained_envelopes_witho
         assert current.ir is None
     assert calls == {"page": 1, "head": 1, "index": 1, "historical": 1}
 
+    with archive.read_selected_page({**request, "source_policy": "exact_saved_bindings",
+                                     "project_file": str(fixture_without_ir)}) as (_session, rebuilt):
+        historical = rebuilt.selected["curve:0"]
+        assert historical is rebuilt.selected["curve:1"]
+        assert historical.ir_sha256 is None and historical.ir == older.ir
+        assert historical.envelope["document"] == older.envelope["document"]
+        assert rebuilt.selected["peak-current"].envelope["document"] == current.envelope["document"]
+        assert historical.ir["presentation_hash"] != current.envelope["document"]["presentation_hash"]
+
     for field, value, reason in (
         ("expected_project_id", "unrelated", "project_file_identity_conflict"),
         ("expected_generation", "stale", "assembly_revision_conflict"),
         ("expected_revision", 0, "assembly_revision_conflict"),
         ("page_id", "absent", "assembly_archive_layout_not_found"),
-        ("project_file", str(fixture_without_ir), "assembly_archive_saved_source_unavailable"),
+        ("project_file", str(wrong_present_ir), "assembly_archive_saved_source_unavailable"),
     ):
         with pytest.raises(AssemblyError) as error:
             with archive.read_selected_page({**request, "source_policy": "exact_saved_bindings", field: value}):
                 pytest.fail("An unavailable or stale pin must not fall through to current science.")
         assert error.value.reason_code == reason
-    assert [(file_sha256(p), p.stat().st_ino) for p in (moved, fixture_without_ir)] == frozen
+    assert [(file_sha256(p), p.stat().st_ino) for p in (moved, fixture_without_ir, wrong_present_ir)] == frozen

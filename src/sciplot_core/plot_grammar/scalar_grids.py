@@ -1,5 +1,6 @@
 """Resolve one editable rectangular scalar mark from its bound measurement table."""
 
+from itertools import pairwise
 from math import isfinite
 from typing import Any
 
@@ -35,7 +36,7 @@ def validate_scalar_scope(figure: dict[str, Any]) -> None:
             fail("figure_scalar_spatial_scale", "Rectangular scalar exploration currently uses ascending linear spatial axes.",
                  "/scales", "scalar_grid_spatial_scale")
         values = mark["grid"][dim + "_values"]
-        if not all(isfinite(value) for value in values) or not all(a < b for a, b in zip(values, values[1:])):
+        if not all(isfinite(value) for value in values) or not all(a < b for a, b in pairwise(values)):
             fail("figure_scalar_centres", "Explicit scalar coordinates must be finite and strictly increasing.",
                  "/views/layers/marks/grid", "scalar_grid_centres")
     low, high = mark["color_range"]
@@ -72,8 +73,8 @@ def require_visible_scalar_cells(views: list[dict[str, Any]], scales: dict[str, 
     """A viewport containing only masked cells cannot produce a visible scalar plot."""
     def visible_cells(centres: list[float], domain: list[float]) -> list[int]:
         outer_min, outer_max = scalar_grid_edges(centres)
-        edges = [outer_min, *(0.5 * (a + b) for a, b in zip(centres, centres[1:])), outer_max]
-        return [index for index, (a, b) in enumerate(zip(edges, edges[1:])) if a < domain[1] and b > domain[0]]
+        edges = [outer_min, *(0.5 * (a + b) for a, b in pairwise(centres)), outer_max]
+        return [index for index, (a, b) in enumerate(pairwise(edges)) if a < domain[1] and b > domain[0]]
 
     layer = views[0]["layers"][0]  # The scalar authority admits exactly one layer.
     grid = grids[layer["marks"][0]["id"]]

@@ -1,6 +1,7 @@
 """Read the authority left by the original one-plot legacy conversion."""
 
 import csv
+from collections.abc import Iterable
 from dataclasses import dataclass
 from io import StringIO
 import json
@@ -36,7 +37,14 @@ class CompletedLegacyConversion:
     initial: dict[str, Any]
 
 
-def saved_xy_coordinate_bytes(x, y, *, x_unit: str, y_unit: str) -> bytes:
+def coordinate_authority(source_alias: str, coordinate_sha256: str, original_vsz_sha256: str,
+                         embedded_member: str | None) -> dict[str, str | None]:
+    """Identify the derived XY table and independently name any retained opaque native member."""
+    return {"kind": "embedded_saved_vsz", "source_alias": source_alias, "coordinate_sha256": coordinate_sha256,
+            "original_vsz_sha256": original_vsz_sha256, "embedded_member": embedded_member}
+
+
+def saved_xy_coordinate_bytes(x: Iterable[float], y: Iterable[float], *, x_unit: str, y_unit: str) -> bytes:
     """Serialize the same pair table admission and exact portable transfer seal."""
     with StringIO(newline="") as buffer:
         writer = csv.writer(buffer)
@@ -69,14 +77,14 @@ def _invalid(message: str, code: str = "legacy_conversion_lineage_unverified") -
     return EngineError(code, message, action="inspect_legacy_conversion")
 
 
-def _object(snapshot: dict) -> dict:
-    value = json.loads(snapshot["bytes"])
+def _object(data: bytes) -> dict[str, Any]:
+    value = json.loads(data)
     if not isinstance(value, dict):
         raise ValueError("Expected a conversion JSON object.")
     return value
 
 
-def read_completed_legacy_conversion(target: Path, *, expected_request: dict | None = None) -> CompletedLegacyConversion:
+def read_completed_legacy_conversion(target: Path, *, expected_request: dict[str, object] | None = None) -> CompletedLegacyConversion:
     """Verify an exact v1 standalone claim without opening its old VSZ or writing.
 
     This establishes local stored lineage and coordinate custody, not a digital
@@ -87,7 +95,7 @@ def read_completed_legacy_conversion(target: Path, *, expected_request: dict | N
         target = canonical_path(target)
         directory = _directory(target)
         checkpoint = _capture(directory / _CHECKPOINT, label="Legacy conversion checkpoint")
-        saved = _object(checkpoint)
+        saved = _object(checkpoint["bytes"])
         if (set(saved) != {"kind", "version", "state", "request", "plot"}
                 or saved["kind"] != "sciplot_legacy_conversion_checkpoint"
                 or type(saved["version"]) is not int or saved["version"] != 1 or saved["state"] != "complete"):
@@ -120,7 +128,7 @@ def read_completed_legacy_conversion(target: Path, *, expected_request: dict | N
         coordinates = _capture(coordinate, label="Saved VSZ coordinates", expected=source["sha256"])
         managed_path = root / "managed-creation.json"
         managed_snapshot = _capture(managed_path, label="Committed Managed creation")
-        managed = _object(managed_snapshot)
+        managed = _object(managed_snapshot["bytes"])
         if (managed["phase"] != "committed" or managed["request"] != request
                 or managed["request_hash"] != request_sha or managed["output"] != str(output)
                 or managed["normalized_command"] != NormalizedCommand.create(

@@ -30,6 +30,11 @@ def _rule(request: dict[str, Any]) -> str | None:
 
 def _shared_physical_curves(plan: dict[str, Any]) -> list[dict[str, Any]]:
     """Expose only the confirmed source selections used by the prepared child."""
+    def fact(physical: dict[str, Any], columns: dict[str, Any]) -> dict[str, Any]:
+        number = columns[physical["column_id"]]["numeric"]
+        return {key: physical[key] for key in ("column_index", "header", "source_unit")} | {
+            "finite_observation_count": number["point_count"]}
+
     candidates = {(source["path"], source["sha256"], table["candidate_id"]): table
                   for source in plan.get("sources", []) for table in source["candidates"]
                   if "shared_response_stripe" in table}
@@ -44,13 +49,9 @@ def _shared_physical_curves(plan: dict[str, Any]) -> list[dict[str, Any]]:
         if x["column_id"] != stripe["x_column_id"] or y["column_id"] not in stripe["labels"]:
             continue
 
-        def fact(physical):
-            number = columns[physical["column_id"]]["numeric"]
-            return {key: physical[key] for key in ("column_index", "header", "source_unit")} | {
-                "finite_observation_count": number["point_count"]}
-
         result.append({"sample": stripe["labels"][y["column_id"]], "source_sha256": binding["source_sha256"],
-                       "table_selection": binding["table_selection"], "x": fact(x), "y": fact(y)})
+                       "table_selection": binding["table_selection"], "x": fact(x, columns),
+                       "y": fact(y, columns)})
     return result
 
 

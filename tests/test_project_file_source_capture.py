@@ -3,7 +3,6 @@ from contextlib import closing
 from io import BytesIO
 import json
 import os
-from pathlib import Path
 from time import perf_counter
 
 import anyio
@@ -216,6 +215,7 @@ def test_capture_refuses_changed_original_wrong_project_bad_format_and_competing
     assert archive.read_bytes() == winning
 
 
+@pytest.mark.comprehensive
 def test_source_identity_is_exact_same_bytes_noop_and_same_name_distinct_bytes_survive(tmp_path, capsys):
     archive, seed, cli = _seed(tmp_path, capsys)
     route = _route(tmp_path, cli)

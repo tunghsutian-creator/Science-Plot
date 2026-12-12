@@ -91,7 +91,8 @@ def prepare_reconciliation(root,samples,capfd):
     sheet=wb["Strength observations"]
     sheet["C2"]=0.15
     sheet["C3"]=0.60
-    wb.save(wb_from); wb.close()
+    wb.save(wb_from)
+    wb.close()
     donor_b=_correct_group(f,b,f["b0"],wb_from)
     fresh_raw=_line_source(root/"new independent result.csv",samples,81.25)
     new_figure=f["line"](a,fresh_raw,root/"build-additional-donor-a")
@@ -199,7 +200,8 @@ def test_real_reconciliation_advances_two_editable_branches_without_stealing_his
     for name,key in (("main-a","untouched_page"),("main-b","purposely_old")):
         token=f["page"](recv,name)
         assert token=={**f[key],"generation":token["generation"]}
-    a.rename(a.with_suffix(".offline")); b.rename(b.with_suffix(".offline"))
+    a.rename(a.with_suffix(".offline"))
+    b.rename(b.with_suffix(".offline"))
     recv=recv.rename(tmp_path/"Reconciled offline manuscript.sciplot")
     start=monotonic()
     assert cli("project","transfer-inspect",reviewed_dir,"--recipient",recv)["result"]==result

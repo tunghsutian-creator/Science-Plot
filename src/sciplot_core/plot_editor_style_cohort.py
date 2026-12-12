@@ -15,7 +15,7 @@ from sciplot_core.plot_editor_presentation import EDIT_LABELS, edit_value_text, 
 from sciplot_core.project_lifecycle.contracts import RevisionToken
 from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.project_lifecycle.project_file import ProjectFileSession
-from sciplot_core.project_lifecycle.project_file_summary import (
+from sciplot_core.project_lifecycle.project_file_catalog import (
     figure_choices, project_file_read_session, saved_project_file_entries,
 )
 
@@ -139,9 +139,10 @@ def review_catalogue_changes(parent, path, record, build_request, pending):
 
 
 def edit_catalogue_categories(parent, path, record, plots, pending):
-    from sciplot_core.project_lifecycle.project_file_summary import (
-        _summarize, project_file_read_session, saved_project_file_entries, saved_project_file_figure,
+    from sciplot_core.project_lifecycle.project_file_catalog import (
+        project_file_read_session, saved_project_file_entries, saved_project_file_figure,
     )
+    from sciplot_core.project_lifecycle.project_file_summary import _summarize
 
     dialog = QtWidgets.QDialog(parent)
     dialog.setWindowTitle("分别编辑所选分类图")
