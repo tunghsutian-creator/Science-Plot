@@ -9,7 +9,7 @@
     "static_review_complete": true,
     "nodeid_count": 11353,
     "nodeids_sha256": "ae2067924cc4131cd419209960a0e38b9190d79a2d8c4f7b7639910e71ea544a",
-    "test_sources_sha256": "213d7b348b20a448141844318411b0b6752efe2db501d51a641b5a57651e9e9c",
+    "test_sources_sha256": "bb7deebbc1529d631704a2b1f843007fa5e0cb5057c0dfcb0dc409e21ee28196",
     "test_source_count": 871,
     "candidate_nodeids": [
       "tests/test_evidence_reports.py::test_directory_fixture_requires_all_declared_fixture_members",
@@ -32684,8 +32684,8 @@
     ],
     "remaining_proof": "Full-suite bounded Python access capture with native-child propagation, zero capture drops, exact inventory/source/collection bindings, and zero unmapped private reads. Failed native golden branches retain their static profile manifest dependencies.",
     "with_native_profiles": {
-      "source_checkout_sha256": "213d7b348b20a448141844318411b0b6752efe2db501d51a641b5a57651e9e9c",
-      "test_sources_sha256": "c26ac74af5663be94a2bf5fd9f72884f213afbe764df99fa689332ada8bec5ca",
+      "source_checkout_sha256": "bb7deebbc1529d631704a2b1f843007fa5e0cb5057c0dfcb0dc409e21ee28196",
+      "test_sources_sha256": "fe3f20693dfe31c2b297d7bfa530097c1ae6ef396bfa190df40d68adefdca451",
       "test_source_count": 889
     }
   },

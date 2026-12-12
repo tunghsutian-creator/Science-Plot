@@ -77,6 +77,14 @@ def test_portable_mixed_categorical_cohort_is_one_replayable_commit(tmp_path, ca
     stale = dict(request, expected_generation="0"*len(request["expected_generation"]))
     assert cohort(stale, ok=False)["reason_code"] == "project_file_generation_conflict"
     assert archive.read_bytes() == initial
+    # The replicated control has separate sample colors. Its sample and
+    # condition are both in the key, which cannot exceed the fixed frame.
+    refused = cohort(request, ok=False)
+    assert refused["reason_code"] == "figure_layout_legend_no_space"
+    issue, = refused["repair"]["issues"]
+    assert issue["entry_count"] == 4 and issue["required_size_mm"][0] > issue["available_size_mm"][0]
+    assert archive.read_bytes() == initial
+    request["targets"][1]["edits"][0]["value"] = {"category_aliases": {"P": "R ctrl"}}
     approval = cohort(request)["apply_request"]
     assert len(approval["review"]) == 2
     cohort({"mode": "cancel", "approval": approval})

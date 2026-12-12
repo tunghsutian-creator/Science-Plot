@@ -110,6 +110,11 @@ def _intake(target, key, book, names, repeats, scalar, *, baseline=None, first=N
         "source_sha256":book["sha"],"category_order":names,"condition_order":["Dry","Wet"],
         "table_selection":{"sheet":"Measured strength","header_rows":[0],"data_start_row":1,
                            "data_end_row":1+len(names)*2*repeats}}}
+    if len(names) == 8:
+        # Keep all sixteen strength groups and use a two-condition key on
+        # both acquisitions. The default sixteen swatches exceed the frame.
+        st["categorical"]["series_styles"] = [{"label": "Dry", "color": "#94B6EF"},
+                                               {"label": "Wet", "color": "#4472C4"}]
     dma={"sources":[str(book["file"])],"intent":{"rule_id":"dma_temperature_sweep","x":{"quantity":"temperature","unit":"°C"},
         "y":{"quantity":"storage_modulus","unit":"MPa"},
         "selection":{"blocks":[{"source_id":"source:0","table_id":"table:1","block_id":f"block:{i}"}

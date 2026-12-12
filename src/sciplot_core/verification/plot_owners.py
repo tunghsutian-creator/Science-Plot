@@ -17,6 +17,7 @@ PLOT_TEST_PATHS = (
     "tests/test_measured_curve_style.py",
     "tests/test_project_file_style_recipe.py",
     "tests/test_project_file_style_cohort.py",
+    "tests/test_categorical_cohort_transactions.py",
     "tests/test_project_file_source_capture.py",
     "tests/test_project_file_source_windows.py",
     "tests/test_project_file_figure_source_data.py",

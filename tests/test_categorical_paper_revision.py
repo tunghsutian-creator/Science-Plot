@@ -56,6 +56,21 @@ def test_categorical_handoff_current_and_exact_history(tmp_path, size):
                      "data_end_row":wb[mode].max_row}}
         task = f"create{len(prior)}"
         req = wire(task, {"version":1,"action":"create","source":str(src),"categorical":binding,**dest})
+        if mode == "mean_sample_sd_n" and size == 8:
+            # The default sample hues need 16 distinct swatches. A fixed
+            # 60 mm panel must refuse the crowding without appending a plot.
+            before = file_sha256(archive)
+            refused = cold("dense", "task", "start", "--request", req, "--task-dir",
+                           tmp_path / "dense-draft", success=False)
+            assert refused["blocker"]["reason_code"] == "figure_layout_legend_no_space"
+            issue, = refused["blocker"]["issues"]
+            assert issue["entry_count"] == 16 and issue["required_size_mm"][1] > issue["available_size_mm"][1]
+            assert file_sha256(archive) == before
+            # Specify one color per condition for this eight-sample paper.
+            binding["series_styles"] = [{"label": "Dry", "color": "#94B6EF"},
+                                        {"label": "Wet", "color": "#4472C4"}]
+            req = wire(task+"-conditions", {"version": 1, "action": "create", "source": str(src),
+                                            "categorical": binding, **dest})
         saved = cold(task,"task","start","--request",req,"--task-dir",tmp_path/(task+"task"))
         assert saved["status"]=="complete", saved
         prior.append(saved["result"])

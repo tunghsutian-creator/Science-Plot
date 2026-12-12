@@ -78,7 +78,14 @@ accepts the existing inside corners or `auto`, and `legend_columns` is an
 explicit integer from 1 to 12. Existing native QA still blocks clipping or
 collisions; explicit placement is preserved, and default axis bounds may use
 the existing bounded legend reserve. Explicit axis bounds remain fixed.
-At creation, repeated-measurement bars retain their fixed categorical legend. The standalone editor can subsequently change its represented key (see below).
+Repeated-measurement bars use a fixed legend at creation. The standalone
+editor can change the represented key later. Distinct sample colors need a
+key for each sample and condition. On `figure_layout_legend_no_space`,
+compare `required_size_mm` and `available_size_mm` in width, height order.
+Use approved shorter labels for excessive width. If the user wants colors
+shared by condition, specify one color per condition through `series_styles`
+at creation. Keep every observation, source identity and requested axis
+range. Do not silently recolor, abbreviate or hide an entry to fit.
 
 For a standalone file, open its exact saved figure and export that revision
 separately. For the compatibility directory route, read the returned final
