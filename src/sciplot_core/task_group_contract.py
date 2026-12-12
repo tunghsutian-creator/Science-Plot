@@ -70,6 +70,17 @@ def group_layout_revision_schema() -> dict[str, Any]:
     }, ["action","expected_layout_id","pages"])
 
 
+def group_review_schema() -> dict[str, Any]:
+    from sciplot_core.plot_document.schema import closed
+
+    review_id = {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+    approve = closed({"action": {"const": "approve"}, "review_id": review_id,
+                      "recipient": {"type": "string", "pattern": r"^/.*\.sciplot$"}},
+                     ["action", "review_id"])
+    cancel = closed({"action": {"const": "cancel"}, "review_id": review_id}, ["action", "review_id"])
+    return {"oneOf": [approve, cancel, group_layout_revision_schema()]}
+
+
 def reviewed_child_request(task: dict[str, Any], archive: dict[str, Any]) -> dict[str, Any]:
     if task.get("action") != "create" or {"append_to","project_file","out","expected_generation","expected_project_id","task_dir"} & task.keys():
         raise TaskControlError("group_archive_child_scope",

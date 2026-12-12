@@ -4,6 +4,16 @@ from sciplot_core.verification.owner_model import ChangedOwner
 from sciplot_core.verification.ordinary_plotting_owners import CATEGORICAL_EDIT_TESTS
 from sciplot_core.verification.type_gate_owners import ARCHITECTURE_CORE_TARGETS
 
+_NATIVE_DOCUMENT_EDIT_TESTS = (
+    "tests/test_native_setting_admission.py",
+    "tests/test_document_edit.py",
+    "tests/test_document_edit_native.py",
+    "tests/test_document_edit_policy.py",
+    "tests/test_native_document_edit.py",
+    "tests/test_native_font_evidence.py",
+    "tests/test_assistant_contract.py",
+)
+
 EXTERNAL_AI_OWNERS = (
     ChangedOwner(
         owner_id="openai_assistant_provider",
@@ -178,27 +188,11 @@ EXTERNAL_AI_OWNERS = (
                 "src/sciplot_core/veusz_worker/operations.py",
             }
         ),
-        owned_test_paths=frozenset(
-            {
-                'tests/test_native_setting_admission.py',
-                "tests/test_document_edit.py",
-                "tests/test_document_edit_native.py",
-                "tests/test_document_edit_policy.py",
-                "tests/test_native_document_edit.py",
-                "tests/test_native_font_evidence.py",
-                "tests/test_assistant_contract.py",
-            }
-        ),
+        owned_test_paths=frozenset(_NATIVE_DOCUMENT_EDIT_TESTS),
         pytest_targets=(
-            'tests/test_native_setting_admission.py',
+            *_NATIVE_DOCUMENT_EDIT_TESTS,
             *CATEGORICAL_EDIT_TESTS,
-            "tests/test_document_edit.py",
-            "tests/test_document_edit_native.py",
-            "tests/test_document_edit_policy.py",
-            "tests/test_native_document_edit.py",
-            "tests/test_native_font_evidence.py",
             "tests/test_project_query.py",
-            "tests/test_assistant_contract.py",
             *ARCHITECTURE_CORE_TARGETS,
         ),
         mypy_required=True,

@@ -390,7 +390,7 @@ def main() -> int:
         else:
             result = run_public_stage(root, arguments.out, arguments.profile, targets=arguments.targets)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
-        result = {"kind": "sciplot_public_source_stage_execution", "status": "BLOCKED", "error": str(error), "executed_test_count": 0}
+        result = {"kind": "sciplot_public_source_stage_execution", "status": "BLOCKED", "error": str(error), "executed_test_count": None}
     console = {key: result[key] for key in ("status", "error") if key in result} if arguments.summary else result
     print(json.dumps(console, sort_keys=True))
     return 0 if result["status"] == "PASS" else 4

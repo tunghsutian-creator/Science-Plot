@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 import pandas as pd
 from sciplot_core.foundation.text_files import decode_text
-from sciplot_core.source_tables.parsing import require_header_width
+from sciplot_core.source_tables.parsing import require_header_width, text_table_layout
 from sciplot_core.performance_comparison.models import (
     PerformanceComparisonError,
 )
@@ -57,20 +57,6 @@ def _literal_identity_options(columns: list[object]) -> dict[str, Any]:
             "na_values": {column: ([""] if column in protected else missing) for column in columns}}
 
 
-def _text_source(path: Path) -> tuple[str, str | None]:
-    text = decode_text(path)
-    tab_count = text.count("\t")
-    comma_count = text.count(",")
-    separator: str | None
-    if path.suffix.casefold() == ".tsv" or tab_count > comma_count:
-        separator = "\t"
-    elif path.suffix.casefold() == ".csv" or comma_count:
-        separator = ","
-    else:
-        separator = None
-    return text, separator
-
-
 def _header_cells(frame: pd.DataFrame) -> list[object]:
     return frame.iloc[0].tolist() if len(frame.index) else []
 
@@ -81,7 +67,7 @@ def _text_header(text: str, separator: str | None, *, skip_blank_lines: bool = T
 
 
 def _read_text_table(path: Path, *, exact_numeric: bool = False, literal_identity: bool = False) -> pd.DataFrame:
-    text, separator = _text_source(path)
+    text, separator = text_table_layout(decode_text(path), path.suffix.casefold())
     require_header_width(text, separator)
     headers = _text_header(text, separator, skip_blank_lines=not exact_numeric)
     # pandas mangles a second exact same-column header before analysis sees it.
@@ -189,7 +175,7 @@ def _source_has_required_headers(
             sheets = pd.read_excel(path, sheet_name=None, header=None, nrows=1, dtype=object, keep_default_na=False)
             return sum(_has_required_header_roles(_header_cells(frame), allow_missing_unit=allow_missing_unit)
                        for frame in sheets.values()) == 1
-        text, separator = _text_source(path)
+        text, separator = text_table_layout(decode_text(path), path.suffix.casefold())
         return _has_required_header_roles(_text_header(text, separator), allow_missing_unit=allow_missing_unit)
     except Exception:
         return False

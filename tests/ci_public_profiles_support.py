@@ -156,6 +156,12 @@ def exercise_profile_stage_route(tmp_path, monkeypatch, capsys):
         def stage_prepare_error(*_args):
             raise ValueError("platform helpers are missing; original staging error")
         context.setattr(public_stage, "run_public_profiles", stage_prepare_error)
+        context.setattr(sys, "argv", argv)
+        assert public_stage.main() == 4
+        interrupted = json.loads(capsys.readouterr().out)
+        assert interrupted["status"] == "BLOCKED" and interrupted["executed_test_count"] is None
+        assert (path / "result.json").read_bytes() == payload
+        context.setattr(sys, "argv", [*argv, "--summary"])
         assert public_stage.main() == 4
         assert json.loads(capsys.readouterr().out) == {
             "status": "BLOCKED", "error": "platform helpers are missing; original staging error",

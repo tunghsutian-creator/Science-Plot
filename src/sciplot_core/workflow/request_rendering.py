@@ -150,7 +150,12 @@ def execute_request_render(
                 "workflow_figure_plan_rule_mismatch: selected FigurePlan rule "
                 "does not match the render request."
             )
-    if route_intent.route == "auto":
+
+    def render_semantic(
+        recipe: str | None,
+        binding: DmaNamedRecipePlanBinding | None = None,
+        managed: dict[str, Any] | None = None,
+    ) -> RequestRenderResult:
         return _render_semantic_plan_request(
             request=request,
             route_intent=route_intent,
@@ -162,10 +167,14 @@ def execute_request_render(
             transform_steps=transform_steps,
             selected_figure_plan=selected_figure_plan,
             resolved_scientific_source=resolved_scientific_source,
-            final_recipe=str(recipe) if (recipe := semantic.get("recommended_recipe")) is not None else None,
-            named_recipe_binding=None,
-            managed_result=_managed_result,
+            final_recipe=recipe,
+            named_recipe_binding=binding,
+            managed_result=managed,
         )
+
+    if route_intent.route == "auto":
+        recipe = semantic.get("recommended_recipe")
+        return render_semantic(str(recipe) if recipe is not None else None, managed=_managed_result)
     if route_intent.route == "recipe":
         final_recipe = route_intent.requested_recipe
         if final_recipe is None:
@@ -183,40 +192,14 @@ def execute_request_render(
                 input_path=input_path,
                 resolved_scientific_source=resolved_scientific_source,
             )
-            return _render_semantic_plan_request(
-                request=request,
-                route_intent=route_intent,
-                semantic=semantic,
-                study_model=study_model,
-                input_path=input_path,
-                output_dir=output_dir,
-                base_dir=base_dir,
-                transform_steps=transform_steps,
-                selected_figure_plan=selected_figure_plan,
-                final_recipe=final_recipe,
-                named_recipe_binding=binding,
-                resolved_scientific_source=resolved_scientific_source,
-            )
+            return render_semantic(final_recipe, binding)
         if selected_figure_plan is not None:
             raise ValueError(
                 "workflow_recipe_figure_plan_unsupported: named recipes cannot "
                 "execute this selected FigurePlan without a bounded exact-task seam."
             )
         if resolved_scientific_source is not None:
-            return _render_semantic_plan_request(
-                request=request,
-                route_intent=route_intent,
-                semantic=semantic,
-                study_model=study_model,
-                input_path=input_path,
-                output_dir=output_dir,
-                base_dir=base_dir,
-                transform_steps=transform_steps,
-                selected_figure_plan=selected_figure_plan,
-                final_recipe=final_recipe,
-                named_recipe_binding=None,
-                resolved_scientific_source=resolved_scientific_source,
-            )
+            return render_semantic(final_recipe)
         return _render_legacy_recipe_request(
             route_intent=route_intent,
             final_recipe=final_recipe,
@@ -234,20 +217,7 @@ def execute_request_render(
         selected_figure_plan is not None
         and selected_figure_plan.rule_id in MECHANICAL_RULE_IDS
     ):
-        return _render_semantic_plan_request(
-            request=request,
-            route_intent=route_intent,
-            semantic=semantic,
-            study_model=study_model,
-            input_path=input_path,
-            output_dir=output_dir,
-            base_dir=base_dir,
-            transform_steps=transform_steps,
-            selected_figure_plan=selected_figure_plan,
-            final_recipe=None,
-            named_recipe_binding=None,
-            resolved_scientific_source=resolved_scientific_source,
-        )
+        return render_semantic(None)
     return _render_legacy_direct_request(
         route_intent=route_intent,
         template=template,

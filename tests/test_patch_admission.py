@@ -5,7 +5,6 @@ import json
 from pathlib import Path
 
 import pytest
-from jsonschema import Draft202012Validator
 
 from managed_plot_helpers import patch, request_for_source
 from test_native_suite_project_commands import bound as bound, request as native_request
@@ -15,21 +14,21 @@ from test_project_lifecycle import ManagedBackend, MemoryRepository, application
 from sciplot_core.plot_document import DocumentError, validate_patch
 from sciplot_core.plot_document.requests import PatchRequest, RequestBody, admit_patch
 from sciplot_core.plot_document.schema import patch_schema
-from sciplot_core.plot_document.validation import validate_wire
+from sciplot_core.plot_document.validation import _DocumentValidator, validate_wire
 from sciplot_core.project_lifecycle.contracts import NormalizedCommand, RevisionToken
 from sciplot_core.workflow import native_suite_transactions as native
 
 
 def shape_counter(monkeypatch):
     observed = []
-    original = Draft202012Validator.iter_errors
+    original = _DocumentValidator.iter_errors
 
     def observe(self, value, *args, **kwargs):
         if self.schema == patch_schema():
             observed.append(deepcopy(value))
         return original(self, value, *args, **kwargs)
 
-    monkeypatch.setattr(Draft202012Validator, "iter_errors", observe)
+    monkeypatch.setattr(_DocumentValidator, "iter_errors", observe)
     return observed
 
 

@@ -29,13 +29,72 @@ from sciplot_core.verification.project_core_targets import (
     SCIENTIFIC_ARTIFACT_TESTS as SCIENTIFIC_ARTIFACT_TESTS,
 )
 
+ACQUISITION_INDEPENDENCE_TESTS = (
+    "tests/test_acquisition_independence.py",
+    "tests/test_experimental_repeat_native.py",
+    "tests/test_reviewed_experimental_repeat_adoption.py",
+    "tests/test_shared_response_intake.py",
+)
+
+PROJECT_TRANSFER_RECOVERY_TESTS = (
+    "tests/test_project_handoff_return_selection.py",
+    "tests/test_project_history_recovery_native.py",
+    "tests/test_project_reconcile_science.py",
+    "tests/test_project_recovery_atomicity.py",
+    "tests/test_project_transfer_atomicity.py",
+    "tests/test_project_transfer_native_daily.py",
+    "tests/test_project_transfer_native_portfolio.py",
+    "tests/test_project_transfer_reconcile_native.py",
+)
+
+ARCHIVE_PUBLICATION_TESTS = (
+    "tests/test_archive_categorical_intent.py",
+    "tests/test_archive_occurrence_render.py",
+    "tests/test_archive_page_inputs_r13.py",
+    "tests/test_archive_placement_qa.py",
+    "tests/test_categorical_archive_editor.py",
+    "tests/test_categorical_paper_revision.py",
+    "tests/test_daily_private_paper_receipt.py",
+    "tests/test_paper_prior_issue.py",
+    "tests/test_paper_prior_issue_relocated_custody.py",
+    "tests/test_reviewed_archive_adoption.py",
+    "tests/test_task_selected_delivery.py",
+)
+
+PROJECT_SOURCE_REVISION_TESTS = (
+    "tests/test_comparison_refresh_product.py",
+    "tests/test_frequency_condition_markers.py",
+    "tests/test_legacy_portable_conversion.py",
+    "tests/test_r32_prior_issue_product.py",
+    "tests/test_source_checkpoint_review_editor.py",
+)
+
 PROJECT_CORE_OWNERS = (
+    ChangedOwner(
+        owner_id="acquisition_independence",
+        exact_paths=frozenset({"src/sciplot_core/source_inspection/acquisition_independence.py"}),
+        owned_test_paths=frozenset(ACQUISITION_INDEPENDENCE_TESTS),
+        pytest_targets=ACQUISITION_INDEPENDENCE_TESTS,
+        mypy_required=True,
+        handoff_gates=("doctor",),
+        final_milestone_gates=("smoke",),
+        release_gates=("full_pytest",),
+    ),
+    *(ChangedOwner(owner_id=name, owned_test_paths=frozenset(modules), pytest_targets=modules,
+                   mypy_required=True, release_gates=("full_pytest",))
+      for name, modules in (
+          ("project_transfer_recovery", PROJECT_TRANSFER_RECOVERY_TESTS),
+          ("archive_publication", ARCHIVE_PUBLICATION_TESTS),
+          ("project_source_revision", PROJECT_SOURCE_REVISION_TESTS),
+      )),
     ChangedOwner(
         owner_id="managed_native_plot_editor",
         exact_paths=frozenset({"src/sciplot_core/plot_editor.py", "src/sciplot_core/plot_editor_dialogs.py",
                                "src/sciplot_core/archive_plot_view.py", "src/sciplot_core/plot_editor_pages.py", "src/sciplot_core/plot_editor_saved_pages.py",
                                "src/sciplot_core/plot_editor_page_draft.py", "src/sciplot_core/plot_editor_page_review.py",
                                "src/sciplot_core/plot_editor_native_view.py",
+                               "src/sciplot_core/plot_editor_categorical.py", "src/sciplot_core/plot_editor_hit_inspector.py",
+                               "src/sciplot_core/plot_editor_paper_hits.py", "src/sciplot_core/plot_editor_physical_window.py",
                                "src/sciplot_core/plot_editor_presentation.py", "src/sciplot_core/plot_editor_catalog.py",
                                "src/sciplot_core/plot_editor_fork.py", "src/sciplot_core/plot_editor_resume.py", "src/sciplot_core/plot_editor_scalar.py", "src/sciplot_core/plot_editor_legibility.py", "src/sciplot_core/plot_editor_append_curves.py", "src/sciplot_core/plot_editor_evidence.py", "src/sciplot_core/plot_editor_style_cohort.py",
                                "src/sciplot_core/plot_editor_save_confirmation.py",

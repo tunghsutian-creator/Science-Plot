@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import math
 from typing import Any
-from sciplot_core.policy.current_categorical_geometry import CATEGORICAL_BOX_FILL_FRACTION, categorical_bar_slot_scale
+from sciplot_core.policy.current_categorical_geometry import (
+    CATEGORICAL_BOX_FILL_FRACTION, categorical_bar_slot_scale, summary_bar_fill, summary_bar_width,
+)
 from sciplot_core.policy import DEFAULT_PALETTE_PRESET, UNIFIED_LINE_WIDTH_PT, UNIFIED_MARKER_SIZE_PT
 from sciplot_core.policy.categorical import (
     CATEGORICAL_BAR_FILL_TRANSPARENCY,
@@ -12,11 +14,9 @@ from sciplot_core.policy.categorical import (
     CATEGORICAL_BOX_FILL_TRANSPARENCY,
     CATEGORICAL_BOX_LINE_WIDTH_PT,
     CATEGORICAL_ERROR_CAP_TO_BAR_RATIO,
-    CATEGORICAL_GROUPED_BAR_WIDTH_FRACTION,
     DEFAULT_CATEGORICAL_SUMMARY,
     MIN_BOX_REPLICATES,
     categorical_box_native_fill_scale,
-    categorical_component_fill_color,
     categorical_fill_color,
     categorical_keyline_color,
 )
@@ -156,13 +156,7 @@ def _replicate_distribution_contract(
                 "fill_color": (
                     item.color
                     if template_id == "bar" and "line.color" in item.encoding_provenance.request_bound_fields
-                    else categorical_component_fill_color(
-                        item.color,
-                        component_index=(
-                            len(grouped_condition_labels) - 1 - condition_index if grouped_bar else 1
-                        ),
-                        component_count=len(grouped_condition_labels) if grouped_bar else 2,
-                    )
+                    else summary_bar_fill(item.color, condition_index, len(grouped_condition_labels))
                     if template_id == "bar"
                     else categorical_fill_color(item.color)
                 ),
@@ -212,10 +206,11 @@ def _replicate_distribution_contract(
         group["source_binding"]["category"] if source_bindings else group["sample_label"]
         for group in groups
     }
-    bar_width = group_width if group_width is not None else (
-        CATEGORICAL_GROUPED_BAR_WIDTH_FRACTION / max(len(grouped_condition_labels) - 1, 1)
+    bar_width = (
+        group_width * categorical_bar_slot_scale(len(categories))
+        if group_width is not None
+        else summary_bar_width(len(categories), len(grouped_condition_labels))
     )
-    bar_width *= categorical_bar_slot_scale(len(categories))
     if template_id == "bar" and not grouped_bar and group_width is None:
         lower, upper = render_options.get("x_min"), render_options.get("x_max")
         if lower is not None and upper is not None:

@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING, Any, TypedDict
 
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.plot_document.measured_comparison import SIDES
-from sciplot_core.source_inspection.acquisition_independence import acquisition_schema
 
 from .contracts import RevisionToken
 from .errors import EngineError
@@ -20,11 +19,6 @@ if TYPE_CHECKING:
 
 _KINDS = MEASURED_KEYS.keys()
 _RUN_FIELDS = ("run_id","record_kind","record","protocol_id")
-
-
-def comparison_refresh_acquisition_schema() -> dict[str, Any]:
-    """The same closed literal original-location selectors as the existing operator."""
-    return acquisition_schema()
 
 
 def _incompatible(reason: str, text: str, **detail: Any) -> EngineError:

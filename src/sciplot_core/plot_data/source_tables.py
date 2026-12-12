@@ -9,6 +9,7 @@ from typing import Any
 import pandas as pd
 
 from sciplot_core.foundation.text_files import decode_text
+from sciplot_core.source_tables.parsing import text_table_layout
 
 
 TABLE_SUFFIXES = {".csv", ".tsv", ".txt", ".tab", ".dat", ".xlsx", ".xls"}
@@ -63,24 +64,7 @@ def load_source_table(source: Path | None) -> pd.DataFrame | None:
     try:
         if suffix in {".xlsx", ".xls"}:
             return pd.read_excel(source, sheet_name=0, header=None)
-        text = decode_text(source)
-        lines = text.splitlines()
-        for index, line in enumerate(lines):
-            if "Interval data:" in line:
-                header = line.split("Interval data:", maxsplit=1)[1].lstrip("\t, ")
-                return pd.read_csv(
-                    StringIO("\n".join([header, *lines[index + 1 :]])),
-                    sep="\t",
-                    header=None,
-                    engine="python",
-                )
-        tab_count = text.count("\t")
-        comma_count = text.count(",")
-        separator = (
-            "\t"
-            if suffix in {".tsv", ".tab", ".dat"} or tab_count > comma_count
-            else ","
-        )
+        text, separator = text_table_layout(decode_text(source), suffix, interval=True, raw_export=True)
         return pd.read_csv(StringIO(text), sep=separator, header=None, engine="python")
     except (OSError, ValueError, TypeError, pd.errors.ParserError):
         return None

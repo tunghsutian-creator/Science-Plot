@@ -6,12 +6,11 @@ from typing import Any
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.studio_core.annotation_schema import annotation_operation_capabilities
 from sciplot_core.task_choice_schema import table_region_schema
-from sciplot_core.task_contract import TaskControlError, task_request_schema, task_response_schema
+from sciplot_core.task_contract import TaskControlError, common_edit_schema, task_request_schema, task_response_schema
 from sciplot_core.task_schema_compaction import compact_schema
 
 
 def _schemas() -> dict[str, Any]:
-    from sciplot_core.task_common_edits import common_edit_schema
     from sciplot_core.task_paper_contract import paper_request_schema
 
     from sciplot_core.task_semantic_contract import intent_schema

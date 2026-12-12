@@ -18,6 +18,22 @@ _DECIMAL = re.compile(r"[ \t\r\n\v\f]*([+-]?)([0-9]*)(?:\.([0-9]*))?(?:[eE]([ \t
 _POWERS_OF_TEN = tuple(float(f"1e{index}") for index in range(309))
 
 
+def text_table_layout(
+    text: str, suffix: str, *, interval: bool = False, raw_export: bool = False,
+) -> tuple[str, str | None]:
+    """Locate the instrument header before choosing the reader's delimiter."""
+    if interval and "Interval data:" in text:
+        lines = text.splitlines()
+        for index, line in enumerate(lines):
+            if "Interval data:" in line:
+                header = line.partition("Interval data:")[2].lstrip("\t, ")
+                return "\n".join([header, *lines[index + 1:]]), "\t"
+    commas = text.count(",")
+    if suffix == ".tsv" or (raw_export and suffix in {".tab", ".dat"}) or text.count("\t") > commas:
+        return text, "\t"
+    return text, "," if raw_export or suffix == ".csv" or commas else None
+
+
 def require_header_width(text: str, delimiter: str | None) -> None:
     """Reject unnamed extra fields before pandas can promote them to an index."""
     if delimiter is None:

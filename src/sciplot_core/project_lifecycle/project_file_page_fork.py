@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any
 from sciplot_core.panel_assembly.archive_assets import asset_member_name
 from sciplot_core.panel_assembly.archive_selection import SelectedPage
 from sciplot_core.panel_assembly.schema import PAGE_ID, REVISION, SOURCE_POLICY
-from sciplot_core.plot_document.schema import closed
+from sciplot_core.plot_document.schema import DIGEST, IDENTIFIER, closed, project_file_revision_schema
 
 from .context import digest
 from .project_file import ProjectFileSession
@@ -15,10 +15,28 @@ if TYPE_CHECKING:
     from .project_file_fork_members import CapturedForkMember
 
 
-def page_fork_selection_schema() -> dict[str, Any]:
-    """An exact currently stored named page; historical figure pins are opt-in."""
-    return closed({"page": closed({"page_id": PAGE_ID, "expected_revision": REVISION,
-                                   "source_policy": SOURCE_POLICY}, ["page_id", "expected_revision"])})
+def file_fork_selection_schema() -> dict[str, Any]:
+    """Select immutable revisions or a named page with explicit source policy."""
+    page = closed({"page_id": PAGE_ID, "expected_revision": REVISION,
+                   "source_policy": SOURCE_POLICY}, ["page_id", "expected_revision"])
+    revisions = {"type": "array", "minItems": 1, "uniqueItems": True, "items": project_file_revision_schema()}
+    return {"oneOf": [closed({"revisions": revisions}), closed({"page": page})]}
+
+
+def handoff_scope_schema() -> dict[str, Any]:
+    edits = {"type": "array", "uniqueItems": True, "minItems": 1, "maxItems": 256, "items": {"oneOf": [
+        closed({"kind": {"const": "appearance"}, "plot_id": IDENTIFIER, "property": IDENTIFIER, "target_id": IDENTIFIER}),
+        closed({"kind": {"const": "science"}, "plot_id": IDENTIFIER, "target_id": IDENTIFIER}),
+        closed({"kind": {"const": "layout"}, "page_id": IDENTIFIER, "panel_id": IDENTIFIER}),
+    ]}}
+    common = {"output_file": {"type": "string", "pattern": "^/"},
+              "expected_project_id": IDENTIFIER, "expected_generation": IDENTIFIER,
+              "selection": file_fork_selection_schema(), "allowed_edits": edits}
+    return {"oneOf": [
+        closed({**common, "mode": {"const": "plan"}}),
+        closed({**common, "mode": {"const": "apply"}, "handoff_id": DIGEST}),
+        closed({"mode": {"const": "lookup"}, "expected_project_id": IDENTIFIER, "handoff_id": DIGEST}),
+    ]}
 
 
 def page_asset_disclosure(page: SelectedPage) -> list[dict[str, Any]]:

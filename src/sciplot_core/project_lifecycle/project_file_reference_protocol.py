@@ -116,12 +116,6 @@ def resolve_reference_protocol(session: ProjectFileSession, protocol: dict[str, 
                               "pages":pages,"items":rows,"comparison_page":protocol["comparison_page"]},witnesses)
 
 
-def require_reference_rules(disclosure: dict[str, Any], requests: dict[str, dict[str, Any]]) -> None:
-    for item, request in requests.items():
-        if request["rule_id"]!=disclosure["items"][item]["recipe"]["rule_id"]:
-            raise _invalid("rule_mismatch", "The newly admitted figure does not measure the reference protocol's scientific rule.")
-
-
 def bind_reference_request(request: dict[str, Any], recipe: dict[str, Any]) -> dict[str, Any]:
     """Reuse saved semantic defaults, never old physical selections or raw units."""
     rule = recipe["rule_id"]

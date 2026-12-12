@@ -259,7 +259,12 @@ def test_stress_scale_expected_plan_reaches_canonical_studio_request(tmp_path, m
         assert _scientific_source.figure_plan.plan_sha256 == plan['resolved_figure_plan']['plan_sha256']
         return {'project_dir': str(target.parent), 'request': str(target), 'document': str(target.parent / 'studio/document.vsz')}
     monkeypatch.setattr(project_creation, 'prepare_studio_document', prepare)
-    monkeypatch.setattr(project_creation, '_publish', lambda payload: payload)
+    def publish(payload, *, _stress_relaxation_source):
+        assert _stress_relaxation_source.source == source
+        assert _stress_relaxation_source.figure_plan.plan_sha256 == plan['resolved_figure_plan']['plan_sha256']
+        return payload
+
+    monkeypatch.setattr(project_creation, '_publish', publish)
     project_creation.create_project(source, expected_plan=plan)
     assert calls[0]['input'] == str(source)
     assert calls[0]['xscale'] == 'linear'

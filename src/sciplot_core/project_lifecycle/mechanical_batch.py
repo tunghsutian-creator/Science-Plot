@@ -27,10 +27,7 @@ from .batch_publish import PreparedBatch, affected_pages, publish_batch
 from .context import repository_scope
 from .errors import EngineError
 from .project_file_summary import project_file_figure
-
-
-def role_columns_schema() -> dict[str, Any]:
-    return closed({role: {"type": "integer", "minimum": 0} for role in ("sample", "value", "condition")}, [])
+from .project_file_checkpoint_inputs import role_columns_schema
 
 
 def _request(wire: dict[str, Any], *, joined: bool = False) -> None:

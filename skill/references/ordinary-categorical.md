@@ -56,7 +56,13 @@ display tick labels while keeping original IDs in source and statistical
 evidence; aliases must remain unique. Long-form summaries currently reuse the
 existing layout for one to three conditions.
 
-New single-condition bars use the lighter tone of each sample color. Bar bodies have no visible stroke; sample SD error bars and caps retain their own stroke.
+New single-condition bars use the light tones of the Fig. 5b reference in both
+directory and single-file projects. The first four fills are `#6F6F6F`,
+`#7C9DD6`, `#DB828B` and `#75BFB6`. Paired bars keep the sample hue and
+progress from light to dark. The default 60 × 55 mm panel uses bars about
+2.70 mm wide for up to four samples. Bar bodies have no visible stroke.
+Sample SD error bars and caps retain their own stroke. Explicit fill choices
+and saved figure styles are preserved.
 
 `series_styles` accepts an existing series label, or a long-form summary's
 condition label. Given-value point-lines support hex `color`, `marker` and

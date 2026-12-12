@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +14,13 @@ from sciplot_core.studio_core.project_command_scope import command_for_binding, 
 def installation_identity(record: dict[str, Any]) -> str:
     return canonical_json_sha256({key: record[key] for key in (
         "project", "review", "archive", "base_files", "archived_files", "result_files", "replacement_names")}, allow_nan=False)
+
+
+def _read_member(path: Path, expected: str) -> bytes:
+    data = path.read_bytes()
+    if sha256(data).hexdigest() != expected:
+        raise ValueError("The legacy recovery bytes no longer match their recorded digest")
+    return data
 
 
 def restore_legacy_generation(project: Path, record: dict[str, Any], review: dict[str, Any]) -> None:
@@ -41,15 +49,16 @@ def restore_legacy_generation(project: Path, record: dict[str, Any], review: dic
             continue
         if actual not in {base.get(name), result.get(name), None}:
             raise ValueError("Unknown native/source bytes block legacy recovery")
-        if actual is not None:
-            artifacts["interrupted/" + name] = (project / name).read_bytes()
+        captured = None if actual is None else _read_member(project / name, actual)
+        if captured is not None:
+            artifacts["interrupted/" + name] = captured
         expected = base.get(name)
         if expected is None:
             writes[name] = None
         elif actual == expected:
-            writes[name] = (project / name).read_bytes()
+            writes[name] = captured
         elif archived.get(name) == expected:
-            writes[name] = (archive / name).read_bytes()
+            writes[name] = _read_member(archive / name, expected)
         else:
             raise ValueError("The exact legacy baseline is not available for recovery")
     repository = project_store(project)

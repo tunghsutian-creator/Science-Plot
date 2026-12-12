@@ -1313,11 +1313,15 @@ def run_data_mapping_probe(
             str(coverage_source_b.resolve()),
         ],
     }
-    rendered_coverage = verify_rendered_mapping_source_coverage(
-        coverage_result,
-        mapping_application=coverage_application,
-        request=coverage_request,
-    )
+
+    def verify_coverage() -> dict[str, Any]:
+        return verify_rendered_mapping_source_coverage(
+            coverage_result,
+            mapping_application=coverage_application,
+            request=coverage_request,
+        )
+
+    rendered_coverage = verify_coverage()
     forged_request_root = coverage_root / "terminal_request_forgery"
     forged_request_root.mkdir(parents=True, exist_ok=True)
     forged_terminal_request = {
@@ -1370,13 +1374,7 @@ def run_data_mapping_probe(
         json.dumps(coverage_spec, indent=2),
         encoding="utf-8",
     )
-    rendered_omission_rejected = _raises_value_error(
-        lambda: verify_rendered_mapping_source_coverage(
-            coverage_result,
-            mapping_application=coverage_application,
-            request=coverage_request,
-        )
-    )
+    rendered_omission_rejected = _raises_value_error(verify_coverage)
     coverage_spec_path.write_text(original_spec_text, encoding="utf-8")
     terminal_substitution_rejected = _raises_value_error(
         lambda: verify_rendered_mapping_source_coverage(
@@ -1389,27 +1387,22 @@ def run_data_mapping_probe(
         )
     )
     original_document_text = coverage_document_path.read_text(encoding="utf-8")
+
+    def rejects_modified_document(text: str) -> bool:
+        """Restore the same baseline even if a check fails unexpectedly."""
+        try:
+            coverage_document_path.write_text(text, encoding="utf-8")
+            return _raises_value_error(verify_coverage)
+        finally:
+            coverage_document_path.write_text(original_document_text, encoding="utf-8")
+
     mutated_document_text = original_document_text.replace(
         "\n2\n",
         "\n9\n",
         1,
     )
     document_mutation_materialized = mutated_document_text != original_document_text
-    coverage_document_path.write_text(
-        mutated_document_text,
-        encoding="utf-8",
-    )
-    vsz_data_mismatch_rejected = _raises_value_error(
-        lambda: verify_rendered_mapping_source_coverage(
-            coverage_result,
-            mapping_application=coverage_application,
-            request=coverage_request,
-        )
-    )
-    coverage_document_path.write_text(
-        original_document_text,
-        encoding="utf-8",
-    )
+    vsz_data_mismatch_rejected = rejects_modified_document(mutated_document_text)
     style_edited_document_text = original_document_text.replace(
         "Set('Background/color', 'white')",
         "Set('Background/color', '#FDFDFD')",
@@ -1421,11 +1414,7 @@ def run_data_mapping_probe(
         encoding="utf-8",
     )
     try:
-        style_only_coverage = verify_rendered_mapping_source_coverage(
-            coverage_result,
-            mapping_application=coverage_application,
-            request=coverage_request,
-        )
+        style_only_coverage = verify_coverage()
     except (OSError, RuntimeError, ValueError):
         style_only_edit_accepted = False
     else:
@@ -1444,21 +1433,7 @@ def run_data_mapping_probe(
     axis_label_mutation_materialized = (
         axis_label_document_text != original_document_text
     )
-    coverage_document_path.write_text(
-        axis_label_document_text,
-        encoding="utf-8",
-    )
-    axis_label_mutation_rejected = _raises_value_error(
-        lambda: verify_rendered_mapping_source_coverage(
-            coverage_result,
-            mapping_application=coverage_application,
-            request=coverage_request,
-        )
-    )
-    coverage_document_path.write_text(
-        original_document_text,
-        encoding="utf-8",
-    )
+    axis_label_mutation_rejected = rejects_modified_document(axis_label_document_text)
     axis_contract_mutation_commands = {
         "direction": "Set('direction', 'vertical')",
         "tick_format": "Set('TickLabels/format', '%.2f')",
@@ -1469,24 +1444,9 @@ def run_data_mapping_probe(
     }
     axis_contract_mutation_results: dict[str, bool] = {}
     for mutation_id, command in axis_contract_mutation_commands.items():
-        coverage_document_path.write_text(
-            original_document_text
-            + "\nTo('/page1/graph1/x')\n"
-            + command
-            + "\nTo('/')\n",
-            encoding="utf-8",
+        axis_contract_mutation_results[mutation_id] = rejects_modified_document(
+            original_document_text + "\nTo('/page1/graph1/x')\n" + command + "\nTo('/')\n"
         )
-        axis_contract_mutation_results[mutation_id] = _raises_value_error(
-            lambda: verify_rendered_mapping_source_coverage(
-                coverage_result,
-                mapping_application=coverage_application,
-                request=coverage_request,
-            )
-        )
-    coverage_document_path.write_text(
-        original_document_text,
-        encoding="utf-8",
-    )
 
     coordinated_axis_spec = json.loads(original_spec_text)
     coordinated_axis_spec["axes"]["x"]["label"] = "Misleading axis"
@@ -1498,13 +1458,7 @@ def run_data_mapping_probe(
         axis_label_document_text,
         encoding="utf-8",
     )
-    coordinated_axis_forgery_rejected = _raises_value_error(
-        lambda: verify_rendered_mapping_source_coverage(
-            coverage_result,
-            mapping_application=coverage_application,
-            request=coverage_request,
-        )
-    )
+    coordinated_axis_forgery_rejected = _raises_value_error(verify_coverage)
     coverage_spec_path.write_text(original_spec_text, encoding="utf-8")
     coverage_document_path.write_text(
         original_document_text,
@@ -1525,21 +1479,7 @@ def run_data_mapping_probe(
     arbitrary_label_materialized = (
         arbitrary_label_document_text != original_document_text
     )
-    coverage_document_path.write_text(
-        arbitrary_label_document_text,
-        encoding="utf-8",
-    )
-    arbitrary_visible_label_rejected = _raises_value_error(
-        lambda: verify_rendered_mapping_source_coverage(
-            coverage_result,
-            mapping_application=coverage_application,
-            request=coverage_request,
-        )
-    )
-    coverage_document_path.write_text(
-        original_document_text,
-        encoding="utf-8",
-    )
+    arbitrary_visible_label_rejected = rejects_modified_document(arbitrary_label_document_text)
 
     reordered_spec = json.loads(original_spec_text)
     reordered_spec["series"] = list(reversed(reordered_spec["series"]))
@@ -1555,13 +1495,7 @@ def run_data_mapping_probe(
     series_order_forgery_materialized = [
         item["name"] for item in reordered_spec["series"]
     ] == ["series_2", "series_1"]
-    coordinated_series_order_forgery_rejected = _raises_value_error(
-        lambda: verify_rendered_mapping_source_coverage(
-            coverage_result,
-            mapping_application=coverage_application,
-            request=coverage_request,
-        )
-    )
+    coordinated_series_order_forgery_rejected = _raises_value_error(verify_coverage)
     coverage_spec_path.write_text(original_spec_text, encoding="utf-8")
     coverage_document_path.write_text(
         original_document_text,
@@ -1585,11 +1519,7 @@ def run_data_mapping_probe(
         encoding="utf-8",
     )
     try:
-        verify_rendered_mapping_source_coverage(
-            coverage_result,
-            mapping_application=coverage_application,
-            request=coverage_request,
-        )
+        verify_coverage()
     except (OSError, RuntimeError, ValueError) as exc:
         extra_curve_rejected = any(
             message in str(exc).casefold()
@@ -1613,21 +1543,7 @@ def run_data_mapping_probe(
     extra_precision_materialized = (
         extra_precision_document_text != original_document_text
     )
-    coverage_document_path.write_text(
-        extra_precision_document_text,
-        encoding="utf-8",
-    )
-    extra_precision_rejected = _raises_value_error(
-        lambda: verify_rendered_mapping_source_coverage(
-            coverage_result,
-            mapping_application=coverage_application,
-            request=coverage_request,
-        )
-    )
-    coverage_document_path.write_text(
-        original_document_text,
-        encoding="utf-8",
-    )
+    extra_precision_rejected = rejects_modified_document(extra_precision_document_text)
 
     forged_spec = json.loads(original_spec_text)
     forged_series = forged_spec["series"][0]
@@ -1660,13 +1576,7 @@ def run_data_mapping_probe(
         forged_document_text,
         encoding="utf-8",
     )
-    coordinated_spec_vsz_forgery_rejected = _raises_value_error(
-        lambda: verify_rendered_mapping_source_coverage(
-            coverage_result,
-            mapping_application=coverage_application,
-            request=coverage_request,
-        )
-    )
+    coordinated_spec_vsz_forgery_rejected = _raises_value_error(verify_coverage)
     coverage_spec_path.write_text(original_spec_text, encoding="utf-8")
     coverage_document_path.write_text(
         original_document_text,
@@ -1684,21 +1594,7 @@ def run_data_mapping_probe(
         + "Set('FillAbove/hide', True)\n"
         + "To('/')\n"
     )
-    coverage_document_path.write_text(
-        invisible_series_document_text,
-        encoding="utf-8",
-    )
-    invisible_series_rejected = _raises_value_error(
-        lambda: verify_rendered_mapping_source_coverage(
-            coverage_result,
-            mapping_application=coverage_application,
-            request=coverage_request,
-        )
-    )
-    coverage_document_path.write_text(
-        original_document_text,
-        encoding="utf-8",
-    )
+    invisible_series_rejected = rejects_modified_document(invisible_series_document_text)
 
     extra_function_document_text = (
         original_document_text
@@ -1708,21 +1604,7 @@ def run_data_mapping_probe(
         + "Set('function', 'x')\n"
         + "To('/')\n"
     )
-    coverage_document_path.write_text(
-        extra_function_document_text,
-        encoding="utf-8",
-    )
-    extra_data_widget_rejected = _raises_value_error(
-        lambda: verify_rendered_mapping_source_coverage(
-            coverage_result,
-            mapping_application=coverage_application,
-            request=coverage_request,
-        )
-    )
-    coverage_document_path.write_text(
-        original_document_text,
-        encoding="utf-8",
-    )
+    extra_data_widget_rejected = rejects_modified_document(extra_function_document_text)
 
     import sciplot_core.source_coverage as source_coverage_module
 
@@ -1740,13 +1622,7 @@ def run_data_mapping_probe(
             "sciplot_core.source_coverage.subprocess.run",
             side_effect=mutate_original_during_private_audit,
         ):
-            audit_race_rejected = _raises_value_error(
-                lambda: verify_rendered_mapping_source_coverage(
-                    coverage_result,
-                    mapping_application=coverage_application,
-                    request=coverage_request,
-                )
-            )
+            audit_race_rejected = _raises_value_error(verify_coverage)
     finally:
         coverage_document_path.write_text(
             original_document_text,

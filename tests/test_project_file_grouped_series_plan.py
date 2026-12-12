@@ -84,7 +84,10 @@ def test_ordered_same_source_group_has_one_patch_no_data_or_old_mark_changes(ord
                   owner.backend_scope(), owner.lease(root)):
                 def prepare(selected_request, *, resolve=False):
                     with _series_source(session, owner, selected_request) as (literal, sealed):
-                        patch, plan, sha, selection = _patch(selected_request, before, root, session.project_id, literal, sealed)
+                        patch, plan, sha, selection, replacement = _patch(
+                            selected_request, before, root, session.project_id, literal, sealed,
+                        )
+                        assert replacement is None
                     with scientific_sources(owner, patch):
                         candidate, changes, risk, rebuild = prepare_current_update(root, before, patch)
                         if resolve:

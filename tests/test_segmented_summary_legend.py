@@ -30,7 +30,7 @@ def summary_case(tmp_path, mode="mean_sample_sd_n"):
 
 @pytest.mark.parametrize("mode", ["mean_sample_sd", "mean_sample_sd_n"])
 def test_original_high_first_summary_uses_bounded_headroom_and_preserves_all_science(tmp_path, mode):
-    from sciplot_core.studio_core.legend_specs import _categorical_component_legend_spec
+    from sciplot_core.studio_render.component_legend import _categorical_component_legend_spec
     from sciplot_core.policy import MAX_LINEAR_LEGEND_RESERVE_FRACTION
 
     source, request, series, axis, options = summary_case(tmp_path, mode)

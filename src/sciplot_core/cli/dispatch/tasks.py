@@ -165,8 +165,8 @@ def dispatch_task(args: Any) -> int:
         else:
             result = inspect_comparison(args.target) if args.compare_action == "inspect" else resume_comparison(args.target)
     elif action == "group":
-        from sciplot_core.task_groups import group_review_schema, inspect_group, resume_group, start_group
-        from sciplot_core.task_group_contract import group_request_schema, group_responses_schema
+        from sciplot_core.task_groups import inspect_group, resume_group, start_group
+        from sciplot_core.task_group_contract import group_request_schema, group_responses_schema, group_review_schema
 
         if args.group_action == "capabilities":
             result = {"request_schema": group_request_schema(), "responses_schema": group_responses_schema(),

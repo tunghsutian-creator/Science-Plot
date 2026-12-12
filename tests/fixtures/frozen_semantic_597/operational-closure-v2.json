@@ -60,7 +60,7 @@
       "fixture": "operational/src/sciplot_core/native_process/session.py.txt",
       "sha256": "8222ad78b921c9e5273bb7d0ca9ab1338bdb92ac6ebafa845fb0a620c14c3b96",
       "git_blob": "cd1e9c1352785764ab97437179b862beba8ea553",
-      "mode": "shared_original_functions",
+      "mode": "frozen_original_module",
       "functions": {
         "verified_runtime_identity": {
           "source_path": "src/sciplot_core/native_process/session.py",
@@ -268,6 +268,24 @@
       "git_blob": "a4c88e0e1e7400363e4ae20f5132f496a05e56ca",
       "mode": "frozen_original_import_abi",
       "imported_by": "sciplot_core.project_lifecycle.application"
+    },
+    "sciplot_core.plot_engine.errors": {
+      "module_source_path": "src/sciplot_core/plot_engine/errors.py",
+      "original_source_path": "src/sciplot_core/plot_engine/errors.py",
+      "fixture": "operational/src/sciplot_core/plot_engine/errors.py.txt",
+      "sha256": "265108cb232a5b60235b13fadfc256131a8e178b2b263d718e8234b322a4896c",
+      "git_blob": "e1b6d2dfd7fa6823dc8a115801daf575ef940c2e",
+      "mode": "frozen_original_import_abi",
+      "imported_by": "sciplot_core.plot_engine.current"
+    },
+    "sciplot_core.native_process": {
+      "module_source_path": "src/sciplot_core/native_process/__init__.py",
+      "original_source_path": "src/sciplot_core/native_process/__init__.py",
+      "fixture": "operational/src/sciplot_core/native_process/__init__.py.txt",
+      "sha256": "fdddc52faed35b4d533089c170d5161632977146c0fac89154bfc893f46b286f",
+      "git_blob": "4c05c44e35fc6b1da9e28e5019e206e7ba404cba",
+      "mode": "frozen_original_import_abi",
+      "imported_by": "sciplot_core.plot_engine.cache_identity"
     }
   }
 }

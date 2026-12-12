@@ -5,7 +5,6 @@ from typing import Any
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.panel_assembly.archive import compose_archive
 from sciplot_core.panel_assembly.archive_selection import PageFigureReader
-from sciplot_core.plot_document.schema import DIGEST, IDENTIFIER, closed
 from sciplot_core.plot_document.validation import validate_wire
 from sciplot_core.project_commands import PreparedMutation, ProjectCommand, ProjectCommands
 from sciplot_core.project_store.errors import ProjectStoreError
@@ -15,27 +14,12 @@ from .contracts import RevisionToken
 from .errors import EngineError
 from .project_file import ProjectFileSaveUnconfirmed, ProjectFileSession, open_project_file
 from .project_file_metadata import _path
-from .project_file_save_as import file_fork_selection_schema, save_project_file_as
+from .project_file_page_fork import handoff_scope_schema
+from .project_file_save_as import save_project_file_as
 from .project_file_catalog import project_file_read_session
 
 _PREFIX = "project-file-editable-handoff:"
 _CHILD = "project-file-save-as"
-
-
-def handoff_scope_schema() -> dict[str, Any]:
-    edits = {"type": "array", "uniqueItems": True, "minItems": 1, "maxItems": 256, "items": {"oneOf": [
-        closed({"kind": {"const": "appearance"}, "plot_id": IDENTIFIER, "property": IDENTIFIER, "target_id": IDENTIFIER}),
-        closed({"kind": {"const": "science"}, "plot_id": IDENTIFIER, "target_id": IDENTIFIER}),
-        closed({"kind": {"const": "layout"}, "page_id": IDENTIFIER, "panel_id": IDENTIFIER}),
-    ]}}
-    common = {"output_file": {"type": "string", "pattern": "^/"},
-              "expected_project_id": IDENTIFIER, "expected_generation": IDENTIFIER,
-              "selection": file_fork_selection_schema(), "allowed_edits": edits}
-    return {"oneOf": [
-        closed({**common, "mode": {"const": "plan"}}),
-        closed({**common, "mode": {"const": "apply"}, "handoff_id": DIGEST}),
-        closed({"mode": {"const": "lookup"}, "expected_project_id": IDENTIFIER, "handoff_id": DIGEST}),
-    ]}
 
 
 def read_handoff_receipt(session: ProjectFileSession, handoff_id: str) -> dict[str, Any]:

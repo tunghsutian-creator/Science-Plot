@@ -246,8 +246,8 @@ def test_completed_source_update_recovery_still_checks_external_inputs(revisions
     assert transaction.project_inventory(project) == before
 
 
-@pytest.mark.parametrize("outside", [False, True])
-def test_legacy_pending_source_evidence_is_read_only_and_recovers_only_exact_known_bytes(revisions, outside):
+@pytest.mark.parametrize("outside", [False, True, "history_digest_mismatch", "interrupted_digest_mismatch"])
+def test_legacy_pending_source_evidence_is_read_only_and_recovers_only_exact_known_bytes(revisions, outside, monkeypatch):
     import shutil
     from sciplot_core.studio_core.source_update_recovery import installation_identity
     from sciplot_core.studio_core.project_command_scope import project_store
@@ -266,7 +266,16 @@ def test_legacy_pending_source_evidence_is_read_only_and_recovers_only_exact_kno
     path.parent.mkdir(parents=True)
     path.write_text(json.dumps(record))
     evidence = path.read_bytes()
-    if outside:
+    if isinstance(outside, str):
+        current = transaction.project_inventory(project)
+        member = (archive if outside == "history_digest_mismatch" else project) / "source/data.csv"
+        read_bytes = Path.read_bytes
+        monkeypatch.setattr(Path, "read_bytes", lambda p: b"unexpected bytes" if p == member else read_bytes(p))
+        with pytest.raises(ValueError, match="recorded digest"):
+            transaction.prior_source_update_result(project, review, validate=lambda: pytest.fail("invalid bytes"))
+        assert transaction.project_inventory(project) == current
+        assert not (project / ".sciplot_store/head.json").exists()
+    elif outside:
         (project / "studio/document.vsz").write_bytes(b"unknown manual native bytes")
         current = transaction.project_inventory(project)
         with pytest.raises(ValueError, match="Unknown native/source bytes"):

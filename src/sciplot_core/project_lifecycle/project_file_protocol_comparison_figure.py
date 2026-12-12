@@ -5,6 +5,7 @@ from collections.abc import Callable
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
+from sciplot_core.policy.current_categorical_geometry import summary_bar_fill, summary_bar_width
 from sciplot_core.plot_document import seal_document
 from sciplot_core.plot_document.measured_comparison import EVIDENCE, RULE, SIDES, descriptor
 from sciplot_core.plot_grammar.scalar_grids import scalar_grid_edges
@@ -70,7 +71,8 @@ def comparison_document(plot_id: str, evidence: dict[str, Any], reference_docume
                       "y":[d["mean"] for d in data], "n":[d["n"] for d in data],
                       **{key:[d["mean"]+sign*d["sd"] if d["sd"] is not None else None for d in data]
                          for key,sign in (("y_low",-1),("y_high",1))}}
-            marks = [{"id":f"bar:{i}","type":"bar","width_data":.36,"baseline":0.,"style":{"fill_color":color}},
+            marks = [{"id":f"bar:{i}","type":"bar","width_data":summary_bar_width(len(rows), 2),
+                      "baseline":0., "style":{"fill_color":summary_bar_fill(color, 0, 1), "border_width_pt":0.0}},
                      {"id":f"error:{i}","type":"errorbar","style":{}}]
         else:
             values = {"x":[p["x"] for p in rows],"y":[p["y"] for p in rows],"z":[p["delta"] for p in rows]}

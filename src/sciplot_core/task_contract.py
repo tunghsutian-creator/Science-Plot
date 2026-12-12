@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from sciplot_core.plot_document.schema import closed
+from sciplot_core.plot_document.schema import IDENTIFIER, closed, project_file_revision_schema
 from sciplot_core.task_choice_schema import annotation_response_schema, column_mapping_schema, table_response_schema, metadata_response_schema, initial_mapping_schema, mapping_response_schema, mapping_candidate_response_schema
 
 from sciplot_core.task_errors import TaskControlError as TaskControlError
@@ -25,6 +25,29 @@ _REQUIRED = {
 
 
 STANDARD_ARCHIVE_RULES = ("rheology_frequency_sweep", "flexural_curve")
+
+
+def public_edit_palettes() -> dict[str, list[str]]:
+    from sciplot_core.policy.contract_loader import load_plot_contract
+
+    return {name: list(palette.categorical) for name, palette in load_plot_contract().palettes.items()
+            if palette.public}
+
+
+def common_edit_schema() -> dict[str, Any]:
+    """Closed transport arguments for the same CLI entry, with no request file."""
+    text = {"type": "string", "minLength": 1, "maxLength": 2048}
+    return closed({"target": text, "intent": text,
+                   "palette": {"enum": list(public_edit_palettes())},
+                   "font_size": text, "font_family": text, "legend_font_size": text,
+                   "legend_visible": {"type": "boolean"},
+                   "legend_columns": {"type": "integer", "minimum": 1, "maximum": 32},
+                   "series_labels": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1, "maxLength": 500}},
+                   "series_visibility": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "boolean"}},
+                   "legend_position": {"type": "array", "minItems": 2, "maxItems": 2,
+                                       "items": {"type": "number", "minimum": 0, "maximum": 1}},
+                   "expected_saved_figure": closed({"project_id": IDENTIFIER, "revision_token": project_file_revision_schema()}, ["project_id", "revision_token"]),
+                   "figure_id": text, "task_dir": text}, ["target"])
 
 
 def _measured_suite_schema() -> dict[str, Any]:

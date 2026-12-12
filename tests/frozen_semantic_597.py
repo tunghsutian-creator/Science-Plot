@@ -74,8 +74,9 @@ def read_operational_closure(manifest):
         assert hashlib.sha1(b"blob " + str(len(content)).encode() + b"\0" + content).hexdigest() == record["git_blob"]
         assert record["mode"] in {"frozen_original_module", "shared_original_file", "shared_original_functions"}
         if declared:
-            assert record["mode"] == "shared_original_functions" and record["functions"] == declared
-        if record["mode"] == "shared_original_functions":
+            mode = "frozen_original_module" if name == "sciplot_core.native_process.session" else "shared_original_functions"
+            assert record["mode"] == mode and record["functions"] == declared
+        if "functions" in record:
             assert set(record["functions"]) == (set(declared) if declared else {"json_safe"})
             for function, expected in record["functions"].items():
                 assert hashlib.sha256(_function_bytes(path, function)).hexdigest() == expected["sha256"]
@@ -84,10 +85,13 @@ def read_operational_closure(manifest):
     imports = closure["import_dependencies"]
     assert {name: record["git_blob"] for name, record in imports.items()} == {
         "sciplot_core.project_lifecycle.command_dispatch": "463a4516a16af9e1346d4857eb11c1ed5b191d43",
-        "sciplot_core.plot_engine.backend": "a4c88e0e1e7400363e4ae20f5132f496a05e56ca"}
+        "sciplot_core.plot_engine.backend": "a4c88e0e1e7400363e4ae20f5132f496a05e56ca",
+        "sciplot_core.native_process": "4c05c44e35fc6b1da9e28e5019e206e7ba404cba",
+        "sciplot_core.plot_engine.errors": "e1b6d2dfd7fa6823dc8a115801daf575ef940c2e"}
     for name, record in imports.items():
         assert record["mode"] == "frozen_original_import_abi"
-        assert record["module_source_path"] == record["original_source_path"] == "src/" + name.replace(".", "/") + ".py"
+        suffix = "/__init__.py" if name == "sciplot_core.native_process" else ".py"
+        assert record["module_source_path"] == record["original_source_path"] == "src/" + name.replace(".", "/") + suffix
         assert record["fixture"] == "operational/" + record["original_source_path"] + ".txt"
         content = (FIXTURE / record["fixture"]).read_bytes()
         assert hashlib.sha256(content).hexdigest() == record["sha256"]
@@ -109,9 +113,12 @@ def _verify_shared_original_functions(closure):
             continue  # An unimported definition is not an executed dependency.
         if record["mode"] in {"frozen_original_module", "frozen_original_import_abi"}:
             assert Path(module.__file__) == FIXTURE / record["fixture"], ("wrong frozen owner", name)
-            continue
-        path = ROOT / record["module_source_path"]
-        assert Path(module.__file__) == path, ("foreign shared owner", name)
+            if "functions" not in record:
+                continue
+            path = FIXTURE / record["fixture"]
+        else:
+            path = ROOT / record["module_source_path"]
+            assert Path(module.__file__) == path, ("foreign shared owner", name)
         if record["mode"] == "shared_original_file":
             assert hashlib.sha256(path.read_bytes()).hexdigest() == record["sha256"], name
             continue
@@ -165,6 +172,8 @@ def validate_operational_helpers(manifest, calls, enforcement_sources=None, *, c
         *(closure["helpers"].values() if closure else []),
         *(closure.get("import_dependencies", {}).values() if closure else [])]}
     import_only = {str(FIXTURE / record["fixture"]) for record in (closure or {}).get("import_dependencies", {}).values()}
+    restricted = {str(FIXTURE / record["fixture"]): record["functions"]
+                  for record in helpers.values() if "functions" in record}
     if closure:
         _verify_shared_original_functions(closure)
     for filename, qualified, _line in calls:
@@ -173,6 +182,8 @@ def validate_operational_helpers(manifest, calls, enforcement_sources=None, *, c
             if closure:
                 assert str(path) in fixture_paths, ("unknown frozen helper", filename, qualified)
                 assert str(path) not in import_only, ("import-only ABI executed", filename, qualified)
+                if filename in restricted:
+                    assert qualified.split(".<locals>.", 1)[0] in restricted[filename], ("unknown historical function", filename, qualified)
             continue
         relative = path.relative_to(ROOT).as_posix()
         helper = helpers.get(relative)
@@ -207,6 +218,10 @@ class FrozenOwners(importlib.abc.MetaPathFinder):
         if member is None:
             return None
         loader = importlib.machinery.SourceFileLoader(fullname, str(member))
+        if member.name == "__init__.py.txt":
+            package = ROOT / "src" / fullname.replace(".", "/")
+            return importlib.util.spec_from_file_location(fullname, member, loader=loader,
+                                                          submodule_search_locations=[str(package)])
         return importlib.util.spec_from_file_location(fullname, member, loader=loader)
 
 

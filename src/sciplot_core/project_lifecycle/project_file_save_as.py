@@ -11,7 +11,7 @@ from sciplot_core.panel_assembly.archive import read_selected_page
 from sciplot_core.panel_assembly.archive_assets import asset_issues
 from sciplot_core.panel_assembly.archive_pages import decode_page, page_member, page_members
 from sciplot_core.panel_assembly.document import archive_figure_binding
-from sciplot_core.plot_document.schema import DIGEST, closed, project_file_revision_schema
+from sciplot_core.plot_document.schema import DIGEST
 from sciplot_core.plot_document.validation import validate_wire
 from sciplot_core.plot_engine.content_store import capture_document_content, referenced_files, resolve_provenance_value
 
@@ -23,7 +23,7 @@ from .errors import EngineError
 from .head_observation import observe_plot_head
 from .project_file import ProjectFileSession
 from .project_file_metadata import _path
-from .project_file_page_fork import page_fork_disclosure, page_fork_selection_schema
+from .project_file_page_fork import file_fork_selection_schema, page_fork_disclosure
 from .project_file_save_as_publication import _install_fork
 from .project_file_catalog import project_file_read_session
 from .project_file_fork_members import (
@@ -35,12 +35,6 @@ from .project_file_edit_evidence import _RecordedEdit, _recorded_before_edit, _r
 _TERMINAL = {"complete", "rejected"}
 _BUILTIN_CACHE = re.compile(r"transform-cache/([a-f0-9]{64})\.(result|started)\.json")
 _HISTORY_FILE = re.compile(r"models/([a-f0-9]{64})\.json|revisions/[0-9]{8}\.json|transactions/[a-f0-9]{64}/transaction\.json")
-
-
-def file_fork_selection_schema() -> dict[str, Any]:
-    return {"oneOf": [closed({"revisions": {"type": "array", "minItems": 1, "uniqueItems": True,
-                                             "items": project_file_revision_schema()}}),
-                      page_fork_selection_schema()]}
 
 
 def _recognize_revision_cache(root: Path, document: dict[str, Any],

@@ -6,7 +6,6 @@ from typing import Any
 from sciplot_core.data_mapping.original_tables import read_original_table, source_table_snapshot
 from sciplot_core.data_mapping.raw_tables import _normalize_missing
 from sciplot_core.source_inspection.physical_selection import PhysicalSelectionError, validate_disjoint_runs
-from sciplot_core.plot_document.schema import DIGEST, IDENTIFIER, closed
 from sciplot_core.plot_engine.append_source_regions import append_source_candidates
 from sciplot_core.plot_engine.backend import PlotBackend
 from sciplot_core.plot_engine.content_store import resolve_document_content
@@ -20,14 +19,14 @@ from .attachment_admission import scientific_sources
 from .attachment_index import read_index
 from .attachment_sources import registered_source_version
 from .batch_data import prepare_batch_data
-from .project_file_checkpoint_inputs import checkpoint_schema, checkpoint_sources, normalized_checkpoint_request
+from .project_file_checkpoint_inputs import checkpoint_sources, normalized_checkpoint_request
 from .context import digest, repository_scope
 from .contracts import RevisionToken
 from .errors import EngineError
 from .ports import ProjectRepository
 from .project_file import ProjectFileSession
 from .project_file_correction_inputs import (
-    CorrectionPatch, ReplacementSource, correction_replacement_schema, correction_source_selector, normalized_correction_request, replacement_source,
+    CorrectionPatch, ReplacementSource, normalized_correction_request, replacement_source,
     verify_replacement_source,
 )
 from .project_file_correction_preparation import CheckpointMembers
@@ -39,29 +38,6 @@ from .project_file_sources import archived_source
 from .project_file_source_usage import project_source_usage
 from .project_file_catalog import project_file_read_session, saved_project_file_figure
 from .repository_router import ComposedProjectRepository
-
-
-
-def correction_schema() -> dict[str, Any]:
-    fields = {"expected_project_id": IDENTIFIER, "expected_generation": {"type": "string", "minLength": 1},
-              "idempotency_key": {"type": "string", "minLength": 1, "maxLength": 128},
-              "shared_source": correction_source_selector(),
-              "source": {"type": "string", "pattern": "^/"},
-              "archived_source": correction_source_selector()}
-    from .project_file_page_pins import page_rebinds_schema
-
-    required = [key for key in fields if key not in {"source", "archived_source"}]
-    fields["page_rebinds"] = page_rebinds_schema()
-    fields["mode"] = {"enum": ["plan", "review", "apply"]}
-    fields.update(plan_id=DIGEST, replacement_sha256=DIGEST)
-    selection = correction_replacement_schema(closed(fields, [*required, "mode"]))
-    selection["allOf"] = [{"if": {"required": ["page_rebinds"]},
-                           "then": {"properties": {"mode": {"const": "review"}}}},
-                          {"if": {"properties": {"mode": {"const": "apply"}}},
-                          "then": {"required": ["plan_id", "replacement_sha256"]},
-                          "else": {"not": {"anyOf": [{"required": ["plan_id"]}, {"required": ["replacement_sha256"]}]}}}]
-    return {"oneOf": [selection, checkpoint_schema(standalone=False), closed({"mode": {"enum": ["review_preview", "approve", "lookup", "cancel"]},
-                                       "expected_project_id": IDENTIFIER, "review_id": DIGEST})]}
 
 
 def _bindings(usage: dict[str, Any]) -> tuple[str, dict[str, Any], list[int]]:

@@ -3,6 +3,19 @@
 from sciplot_core.verification.owner_model import ChangedOwner
 
 
+_REVIEWED_PROJECT_REVISION_TESTS = (
+    "tests/test_delivery_recovery.py",
+    "tests/test_delivery_recovery_native.py",
+    "tests/test_document_style_transfer.py",
+    "tests/test_style_transfer_projection.py",
+    "tests/test_project_source_update.py",
+    "tests/test_project_change_core_native.py",
+    "tests/test_project_source_update_transaction.py",
+    "tests/test_project_source_update_native.py",
+    "tests/test_project_revision_cli.py",
+    "tests/test_veusz_worker_thread_boundary.py",
+)
+
 PROJECT_REVISION_OWNERS = (
     ChangedOwner(
         owner_id="reviewed_project_revision",
@@ -26,30 +39,10 @@ PROJECT_REVISION_OWNERS = (
                 "src/sciplot_core/cli/parsers/interfaces.py",
             }
         ),
-        owned_test_paths=frozenset(
-            {
-                "tests/test_delivery_recovery.py",
-                "tests/test_delivery_recovery_native.py",
-                "tests/test_document_style_transfer.py",
-                "tests/test_style_transfer_projection.py",
-                "tests/test_project_source_update.py",
-                "tests/test_project_change_core_native.py",
-                "tests/test_project_source_update_transaction.py",
-                "tests/test_project_source_update_native.py",
-                "tests/test_project_revision_cli.py",
-                "tests/test_veusz_worker_thread_boundary.py",
-            }
-        ),
+        owned_test_paths=frozenset(_REVIEWED_PROJECT_REVISION_TESTS),
         pytest_targets=(
-            "tests/test_delivery_recovery.py",
-            "tests/test_delivery_recovery_native.py",
-            "tests/test_document_style_transfer.py",
-            "tests/test_style_transfer_projection.py",
-            "tests/test_project_source_update.py",
-            "tests/test_project_change_core_native.py",
-            "tests/test_project_source_update_transaction.py",
+            *_REVIEWED_PROJECT_REVISION_TESTS,
             "tests/test_task_source_update.py",
-            "tests/test_project_source_update_native.py",
             "tests/test_annotation_operations.py",
             "tests/test_current_preparation_sources_native.py",
             "tests/test_mapping_execution_portability.py",
@@ -59,8 +52,6 @@ PROJECT_REVISION_OWNERS = (
             "tests/test_task_source_control.py",
             "tests/test_current_complete_tree_scope.py",
             "tests/test_project_root_identity.py",
-            "tests/test_project_revision_cli.py",
-            "tests/test_veusz_worker_thread_boundary.py",
             "tests/test_architecture_boundaries.py",
             "tests/test_cli_surface.py",
         ),

@@ -171,13 +171,15 @@ def test_plan_is_read_only_and_apply_delegates_to_patch(tmp_path: Path, monkeypa
     monkeypatch.setattr(service, "_patch", lambda _root, patch, **options:
                         captured.append((patch.to_payload(), options)) or {"status": "complete"})
     assert service.intent(root, _request(mode="apply"))["status"] == "complete"
-    assert captured == [(result["patch_request"], {"defer_export": False, "comparison": None, "explicit_alias": False})]
+    options = {"defer_export": False, "comparison": None, "explicit_alias": False,
+               "read_window": nullcontext, "metadata_batch": False}
+    assert captured == [(result["patch_request"], options)]
     assert service._apply_intent(root, _request(mode="apply"), defer_export=True)["status"] == "complete"
-    assert captured[-1] == (result["patch_request"], {"defer_export": True, "comparison": None, "explicit_alias": False})
+    assert captured[-1] == (result["patch_request"], {**options, "defer_export": True})
     alias = _request(mode="apply", property="series.display_label", target_id="layer:modulus", value="Updated label")
     del alias["target_label"]
     assert service.intent(root, alias)["status"] == "complete"
-    assert captured[-1][1] == {"defer_export": False, "comparison": None, "explicit_alias": True}
+    assert captured[-1][1] == {**options, "explicit_alias": True}
 
 
 def test_unsupported_plan_never_fingerprints_or_launches_native(tmp_path: Path,
@@ -292,13 +294,16 @@ def test_rpc_cli_mcp_parity(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cap
     tools = {item.name: item for item in tool_definitions()}
     tool = tools["sciplot_plot_intent"]
     assert not tool.annotations.read_only_hint and tool.annotations.destructive_hint
-    prop = tool.input_schema["properties"]["request"]["properties"]["property"]
+    variants = tool.input_schema["properties"]["request"]["oneOf"]
+    prop, = [item["properties"]["property"] for item in variants if "property" in item["properties"]]
+    assert all(item["additionalProperties"] is False for item in variants)
     if "$ref" in prop:
         prop = tool.input_schema["$defs"][prop["$ref"].split("/")[-1]]
     assert prop["enum"] == [
         "axis.label", "axis.ticks", "annotation.text", "style.line.color", "style.line.width_pt", "series.display_label",
-        "style.point.color", "style.point.marker", "style.point.marker_thin_factor", "style.point.marker_opacity", "scale.domain",
-        "annotation.peak",
+        "style.point.color", "style.point.marker", "style.point.marker_density", "style.point.marker_thin_factor",
+        "style.point.marker_opacity", "legend.columns", "legend.location", "legend.order", "series.visible",
+        "scale.domain", "annotation.peak", "scalar.color_range", "categorical.display",
     ]
     point_color = {**request, "property": "style.point.color", "value": "#A13679", "target_id": "layer:modulus"}
     del point_color["target_label"]

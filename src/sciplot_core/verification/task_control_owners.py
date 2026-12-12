@@ -318,7 +318,7 @@ TASK_CONTROL_OWNERS = (
     ),
     ChangedOwner(
         owner_id="mcp_control_adapter", path_prefixes=("src/sciplot_core/mcp_server/",),
-        exact_paths=frozenset({"src/sciplot_core/studio_core/control_results.py"}),
+        exact_paths=frozenset({"src/sciplot_core/studio_core/control_results.py", "tests/mcp_expected_roster.py"}),
         owned_test_paths=frozenset({"tests/test_mcp_server.py", "tests/test_mcp_stdio.py", "tests/test_mcp_task_choices.py", "tests/test_product_task_entries.py"}),
         pytest_targets=('tests/test_native_setting_admission.py', *CATEGORICAL_EDIT_TESTS, "tests/test_mcp_server.py", "tests/test_mcp_stdio.py", "tests/test_mcp_task_choices.py", "tests/test_product_task_entries.py", "tests/test_plot_protocol.py", *ARCHITECTURE_CORE_TARGETS),
         mypy_required=True, handoff_gates=("doctor",),
@@ -326,7 +326,8 @@ TASK_CONTROL_OWNERS = (
     ),
     ChangedOwner(
         owner_id="macos_distribution", path_prefixes=("distribution/",),
-        exact_paths=frozenset({"src/sciplot_core/veusz_runtime.py", "src/sciplot_core/studio_core/runtime.py"}),
+        exact_paths=frozenset({"src/sciplot_core/veusz_runtime.py", "src/sciplot_core/studio_core/runtime.py",
+                               "tests/release_candidate_recovery.py"}),
         owned_test_paths=frozenset({"tests/test_macos_distribution.py", "tests/test_macos_release.py", "tests/test_bundled_runtime.py"}),
         pytest_targets=("tests/test_macos_distribution.py", "tests/test_macos_release.py", "tests/test_bundled_runtime.py",
                         *ARCHITECTURE_CORE_TARGETS),

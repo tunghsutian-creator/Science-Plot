@@ -6,7 +6,7 @@ import pytest
 from test_categorical_source_identity import written
 
 from sciplot_core.policy.categorical import MIN_BOX_REPLICATES
-from sciplot_core.studio_core.veusz_bar_error import _add_error_lines
+from sciplot_core.studio_core.veusz_bar_error import add_veusz_error_bars
 from sciplot_core.studio_core.veusz_primitives import _add_veusz_xy_series
 from sciplot_core.veusz_worker.widget_bindings import _visible_mark_channels
 
@@ -16,6 +16,7 @@ class Capture:
     def __init__(self):
         self.settings = SimpleNamespace(setdict={})
         self.added = []
+        self.hidden_lines = {}
         for name in ("FillAbove/hide", "FillBelow/hide"):
             self.Set(name, True)
 
@@ -26,6 +27,8 @@ class Capture:
         pass
 
     def Set(self, path, value):
+        if path == "Line/hide":
+            self.hidden_lines[self.added[-1][1]] = value
         settings = self.settings
         components = path.split("/")
         for part in components[:-1]:
@@ -61,14 +64,18 @@ def test_grouped_bar_native_marker_channel_matches_each_group_contract(tmp_path:
         assert "line" not in channels
         assert interface.settings.setdict["ErrorBarLine"].setdict["hide"].val is True
     errors = Capture()
-    _add_error_lines(errors, bar_groups=list(groups.values()), bar_style=categorical["visual_style"],
-                     bar_width=categorical["visual_style"]["bar_width_fraction"])
+    assert add_veusz_error_bars(errors, spec=spec, categorical=categorical)
+    names = [name for kind, name in errors.added if kind == "line"]
+    outlines = [f"categorical_bar_outline_{bar}_{edge}" for bar in range(1, 5) for edge in range(1, 4)]
+    assert all(errors.hidden_lines[name] for name in outlines)
     if replicates == 1:
         assert all(group["bar_error"] is None for group in groups.values())
-        assert errors.added == []
+        assert names == outlines
     else:
         assert all(group["bar_error"] > 0.0 for group in groups.values())
-        assert len(errors.added) == 12
+        expected = [f"categorical_bar_error_{bar}_{segment}" for bar in range(1, 5) for segment in range(1, 4)]
+        assert names == expected + outlines
+        assert all(not errors.hidden_lines[name] for name in expected)
     assert source.read_bytes() == original
 
 

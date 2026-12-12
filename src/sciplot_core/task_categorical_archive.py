@@ -1,7 +1,7 @@
 """Lower the confirmed categorical task to a single-file save, never an intermediate CSV."""
 from typing import Any
 
-from sciplot_core.policy.current_categorical_geometry import categorical_bar_slot_scale
+from sciplot_core.policy.current_categorical_geometry import summary_bar_fill, summary_bar_width
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.mapping_contract.categorical_identity import freeze_categorical_styles
 from sciplot_core.plot_document.replicates import RULE, VALUES_RULE, align_replicate_legend
@@ -9,9 +9,6 @@ from sciplot_core.plot_grammar.current_view import resolve_current_view
 from sciplot_core.plot_grammar.domain_values import CURRENT_VIEW_V2
 from sciplot_core.plot_engine.categorical_replicates import resolve_replicates
 from sciplot_core.plot_engine.categorical_values import resolve_values
-from sciplot_core.policy.categorical import (
-    CATEGORICAL_BAR_WIDTH_FRACTION, CATEGORICAL_GROUPED_BAR_WIDTH_FRACTION,
-)
 from sciplot_core.rendering_contract.registry import writer_binding
 from sciplot_core.studio_render.models import DEFAULT_PALETTE
 from sciplot_core.studio_render.categorical_bound_series import BoundCategoricalTable
@@ -60,8 +57,8 @@ def build_archive_request(state: dict[str, Any], *, missing_values: str,
                     **({"ticks_mode": "fixed" if dim == "x" else "automatic"} if given else {})})
     layers, slots = [], {}
     conditions = info["condition_labels"]
-    width = CATEGORICAL_GROUPED_BAR_WIDTH_FRACTION / (len(conditions)-1) if len(conditions)>1 else CATEGORICAL_BAR_WIDTH_FRACTION
-    width *= categorical_bar_slot_scale(len(positions))
+    width = summary_bar_width(len(positions), len(conditions))
+    sample_indices = {sample: i for i, sample in enumerate(info["source_category_ids"])} if not given else {}
     styles = {item["series_id"]: item for item in categorical.get("series_styles", [])}
     for i, group in enumerate(groups):
         identifier, dataset = f"layer:group:{i}", group["dataset_id"]
@@ -81,12 +78,14 @@ def build_archive_request(state: dict[str, Any], *, missing_values: str,
             legend = True
         else:
             identity, label = group["sample"], group["condition"] or group["sample"]
-            color = DEFAULT_PALETTE[(conditions.index(label) if conditions else i) % len(DEFAULT_PALETTE)]
+            sample = sample_indices[identity]
+            root = DEFAULT_PALETTE[sample % len(DEFAULT_PALETTE)]
+            color = summary_bar_fill(root, conditions.index(label) if conditions else 0, len(conditions))
             if styles:
                 group_id = info["style_candidates"][i][0]
                 color = styles.get(group_id, {}).get("color", color)
             mappings = {"x":"x","y":"y","y_low":"low","y_high":"high"}
-            marks = [{"id":f"bar:{i}", "type":"bar", "width_data":width, "baseline":0., "style":{"fill_color":color}},
+            marks = [{"id":f"bar:{i}", "type":"bar", "width_data":width, "baseline":0., "style":{"fill_color":color, "border_width_pt":0.0}},
                      {"id":f"error:{i}", "type":"errorbar", "style":{}}]
             legend = bool(conditions) and i < len(conditions)
         layers.append({"id": identifier, "dataset_id": dataset, "mappings": mappings,
@@ -95,7 +94,7 @@ def build_archive_request(state: dict[str, Any], *, missing_values: str,
                        "z_order":i, "style":{}})
         slots[identifier] = {"series_id":identifier, "sample":identity, "x":{"source_id":dataset,"column":"x"},
                              "y":{"source_id":dataset,"column":"y"}, "x_unit":"", "y_unit":unit}
-    if not given and styles:
+    if not given and conditions:
         align_replicate_legend(layers, groups, categorical.get("category_aliases", {}))
     corner = {"auto":"inside-best","upper_left":"top-left","upper_right":"top-right",
               "lower_left":"bottom-left","lower_right":"bottom-right"}[categorical.get("legend_position","auto")]

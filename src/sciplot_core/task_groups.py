@@ -12,22 +12,10 @@ from sciplot_core.task_contract import TaskControlError
 from sciplot_core.task_archive_group import admit_batch, batch_target, publish_ready_batch
 from sciplot_core.task_semantic_owner import managed_task_call
 from sciplot_core.task_control import resume_task, start_native_compatibility_creation, start_task
-from sciplot_core.task_group_contract import group_responses_schema, normalize_group_request, validate_shape
+from sciplot_core.task_group_contract import group_responses_schema, group_review_schema, normalize_group_request, validate_shape
 from sciplot_core.task_group_storage import active_step, original_source_current, group_path, load_group, save_group, step_state, validate_group_location
 from sciplot_core.task_group_review import group_overview
 from sciplot_core.task_output_choice import require_explicit_creation_destination, require_explicit_resume_destination
-
-
-def group_review_schema() -> dict[str, Any]:
-    from sciplot_core.plot_document.schema import closed
-    from sciplot_core.task_group_contract import group_layout_revision_schema
-
-    review_id = {"type": "string", "pattern": "^[a-f0-9]{64}$"}
-    approve = closed({"action": {"const": "approve"}, "review_id": review_id,
-                      "recipient": {"type": "string", "pattern": r"^/.*\.sciplot$"}},
-                     ["action", "review_id"])
-    cancel = closed({"action": {"const": "cancel"}, "review_id": review_id}, ["action", "review_id"])
-    return {"oneOf": [approve, cancel, group_layout_revision_schema()]}
 
 
 def _decide_archive_review(root: Path, decision: dict[str, Any]) -> dict[str, Any]:

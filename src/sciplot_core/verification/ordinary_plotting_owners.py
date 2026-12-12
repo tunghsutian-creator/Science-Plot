@@ -188,6 +188,7 @@ PERFORMANCE_SELECTION_OWNER = ChangedOwner(
 
 CATEGORICAL_SOURCE_OWNER = ChangedOwner(
     owner_id="ordinary_categorical_sources",
+    retired_paths=frozenset({"src/sciplot_core/studio_core/legend_specs.py"}),
     exact_paths=frozenset(
         {
             "src/sciplot_core/policy/current_categorical_geometry.py",
@@ -211,10 +212,12 @@ CATEGORICAL_SOURCE_OWNER = ChangedOwner(
             "src/sciplot_core/veusz_audit/segmented_legend_geometry.py",
             "src/sciplot_core/veusz_audit/document.py",
             "src/sciplot_core/studio_core/current_layout_review.py",
-            "src/sciplot_core/studio_core/legend_specs.py",
             "src/sciplot_core/studio_render/factor_legend.py",
             "src/sciplot_core/studio_core/legend_contracts.py",
             "src/sciplot_core/studio_core/veusz_bar_error.py",
+            "src/sciplot_core/studio_core/veusz_guides.py",
+            "src/sciplot_core/studio_core/veusz_legends.py",
+            "src/sciplot_core/studio_core/veusz_stacked_bars.py",
             "src/sciplot_core/studio_core/review_artifacts.py",
             "src/sciplot_core/studio_core/guide_contracts.py",
             "src/sciplot_core/studio_render/categorical_groups.py",

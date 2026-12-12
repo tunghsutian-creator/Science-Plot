@@ -131,6 +131,16 @@ def _reference_guide_rect_contracts(spec: dict[str, Any]) -> list[dict[str, Any]
     return contracts
 
 
+def _error_segments(
+    position: float, low: float, high: float, half_cap: float,
+) -> tuple[tuple[float, float, float, float], ...]:
+    return (
+        (position, low, position, high),
+        (position - half_cap, high, position + half_cap, high),
+        (position - half_cap, low, position + half_cap, low),
+    )
+
+
 def _categorical_line_contracts(spec: dict[str, Any]) -> list[dict[str, Any]]:
     """Derive the closed native line inventory for categorical summaries."""
 
@@ -153,15 +163,9 @@ def _categorical_line_contracts(spec: dict[str, Any]) -> list[dict[str, Any]]:
     contracts: list[dict[str, Any]] = []
 
     def append(
-        *,
-        name: str,
-        x_pos: float,
-        y_pos: float,
-        x_pos_2: float,
-        y_pos_2: float,
-        color: str,
-        width_pt: float,
+        name: str, segment: tuple[float, float, float, float], *, color: str, width_pt: float,
     ) -> None:
+        x_pos, y_pos, x_pos_2, y_pos_2 = segment
         contracts.append(
             {
                 "name": name,
@@ -194,16 +198,8 @@ def _categorical_line_contracts(spec: dict[str, Any]) -> list[dict[str, Any]]:
         color: str,
         width_pt: float,
     ) -> None:
-        for index, (x1, y1, x2, y2) in enumerate(segments, start=1):
-            append(
-                name=f"{name}_{index}",
-                x_pos=x1,
-                y_pos=y1,
-                x_pos_2=x2,
-                y_pos_2=y2,
-                color=color,
-                width_pt=width_pt,
-            )
+        for index, segment in enumerate(segments, start=1):
+            append(f"{name}_{index}", segment, color=color, width_pt=width_pt)
 
     if categorical.get("native_veusz_boxplot") is True:
         fill_fraction = float(
@@ -219,13 +215,8 @@ def _categorical_line_contracts(spec: dict[str, Any]) -> list[dict[str, Any]]:
             statistics = group["descriptive_statistics"]
             median = float(statistics["median"])
             append(
-                name=str(
-                    group.get("median_name") or f"categorical_box_median_{box_index}"
-                ),
-                x_pos=left,
-                y_pos=median,
-                x_pos_2=right,
-                y_pos_2=median,
+                str(group.get("median_name") or f"categorical_box_median_{box_index}"),
+                (left, median, right, median),
                 color=UNIFIED_FOREGROUND_COLOR,
                 width_pt=UNIFIED_LINE_WIDTH_PT,
             )
@@ -241,16 +232,14 @@ def _categorical_line_contracts(spec: dict[str, Any]) -> list[dict[str, Any]]:
             / 2.0
         )
         for index, error in enumerate(categorical.get("error_bars", []), start=1):
+            if not isinstance(error, dict):
+                continue
             position, low, high = (
                 float(error[key]) for key in ("position", "low", "high")
             )
             append_segments(
                 f"impact_point_line_error_{index}",
-                (
-                    (position, low, position, high),
-                    (position - half_cap, high, position + half_cap, high),
-                    (position - half_cap, low, position + half_cap, low),
-                ),
+                _error_segments(position, low, high, half_cap),
                 color=str(error["color"]),
                 width_pt=error_width,
             )
@@ -269,21 +258,7 @@ def _categorical_line_contracts(spec: dict[str, Any]) -> list[dict[str, Any]]:
                 high = mean + error
                 append_segments(
                     f"categorical_bar_error_{bar_index}",
-                    (
-                        (position, low, position, high),
-                        (
-                            position - error_cap_half_width,
-                            high,
-                            position + error_cap_half_width,
-                            high,
-                        ),
-                        (
-                            position - error_cap_half_width,
-                            low,
-                            position + error_cap_half_width,
-                            low,
-                        ),
-                    ),
+                    _error_segments(position, low, high, error_cap_half_width),
                     color=UNIFIED_FOREGROUND_COLOR,
                     width_pt=error_width,
                 )
@@ -309,7 +284,7 @@ def _categorical_line_contracts(spec: dict[str, Any]) -> list[dict[str, Any]]:
             left = position - bar_width / 2.0
             right = position + bar_width / 2.0
             for component_index, component in enumerate(
-                group.get("components", []),
+                (item for item in group.get("components", []) if isinstance(item, dict)),
                 start=1,
             ):
                 lower = float(component["stack_bottom"])

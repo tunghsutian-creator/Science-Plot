@@ -38,7 +38,7 @@ def project_file_series_schema(*, replace: bool = False) -> dict[str, Any]:
     single = _single_series_schema(replace=replace)
     if not replace:
         return {"oneOf": [single, _grouped_series_schema(single), _reviewed_series_approval_schema()]}
-    from .project_file_source_correction import correction_schema
+    from .project_file_checkpoint_inputs import correction_schema
 
     return {"oneOf": [single, correction_schema()]}
 

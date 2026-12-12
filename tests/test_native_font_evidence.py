@@ -174,7 +174,8 @@ def test_inspection_default_response_is_unchanged_and_opt_in_adds_field(tmp_path
             collect(node.path, node)
 
     @contextmanager
-    def loaded(_path):
+    def loaded(_path, *, strict_legacy_imports):
+        assert strict_legacy_imports is False
         yield Document()
 
     monkeypatch.setattr("sciplot_core.veusz_worker.document_edit.loaded_native_document", loaded)

@@ -3,6 +3,8 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import subprocess
+import sys
 import threading
 import time
 
@@ -18,6 +20,19 @@ from sciplot_core.mcp_server.schemas import tool_definitions
 from sciplot_core.studio_core.annotation_schema import annotation_operation_capabilities
 
 PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP1sAAAAASUVORK5CYII=")
+
+
+def test_daily_discovery_does_not_start_the_execution_stack():
+    # A fresh process distinguishes discovery imports from earlier tool calls.
+    code = """
+import sys
+from sciplot_core.mcp_server.server import Adapter
+Adapter("daily")
+for module in ("task_execution", "project_lifecycle.batch_publish",
+               "project_lifecycle.project_file_save_as_publication", "plot_backends.veusz"):
+    assert "sciplot_core." + module not in sys.modules, module
+"""
+    subprocess.run([sys.executable, "-c", code], check=True, timeout=60)
 
 
 def test_tool_discovery_uses_closed_shared_operation_schema():

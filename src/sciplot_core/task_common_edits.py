@@ -14,7 +14,7 @@ from uuid import uuid4
 
 from sciplot_core.doctor import doctor_payload
 from sciplot_core.plot_document.patch import validate_patch
-from sciplot_core.plot_document.schema import IDENTIFIER, closed, project_file_revision_schema
+from sciplot_core.task_contract import public_edit_palettes
 from sciplot_core.plot_engine.edit_entry import admit_edit_entry, bind_edit_entry, edit_entry_session, edit_service_owner, read_edit_entry
 from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.project_lifecycle.paths import is_standalone_project
@@ -36,7 +36,7 @@ def common_edit_capabilities() -> dict[str, Any]:
     """Small, model-free discovery surface; availability follows document authority."""
     return {"kind": "sciplot_common_edit_capabilities", "version": 1,
             "entrypoint": "task edit TARGET --intent TEXT --json", "model_required": False,
-            "palettes": {name: list(palette.categorical) for name, palette in load_plot_contract().palettes.items() if palette.public},
+            "palettes": public_edit_palettes(),
             "examples": _EXAMPLES,
             "intent_syntax": "Exact clauses separated by ; or ；. No free-form interpretation or inferred units.",
             "fields": list(_FIELDS),
@@ -54,22 +54,6 @@ def common_edit_capabilities() -> dict[str, Any]:
                       "series_labels": "Explicit display aliases by stable semantic ID or unique current/source label; raw identity and data remain intact. CLI: --rename-series SOURCE ALIAS.",
                       "series_visibility": "Explicit show/hide of existing source members only; at least one remains visible. Retains all bound arrays and sources. CLI: --hide-series SOURCE / --show-series SOURCE."},
             "recovery": "For .sciplot, review the selected plan and submit its exact apply_request through plot intent. Retry that request for the saved receipt; no directory task is created. For other targets, reuse a stable --task-dir with the identical normalized intent. Follow returned review/export/recovery; plot rollback restores the prior revision."}
-
-
-def common_edit_schema() -> dict[str, Any]:
-    """Closed transport arguments for the same CLI entry, with no request file."""
-    text = {"type": "string", "minLength": 1, "maxLength": 2048}
-    return closed({"target": text, "intent": text,
-                   "palette": {"enum": list(common_edit_capabilities()["palettes"])},
-                   "font_size": text, "font_family": text, "legend_font_size": text,
-                   "legend_visible": {"type": "boolean"},
-                   "legend_columns": {"type": "integer", "minimum": 1, "maximum": 32},
-                   "series_labels": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1, "maxLength": 500}},
-                   "series_visibility": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "boolean"}},
-                   "legend_position": {"type": "array", "minItems": 2, "maxItems": 2,
-                                       "items": {"type": "number", "minimum": 0, "maximum": 1}},
-                   "expected_saved_figure": closed({"project_id": IDENTIFIER, "revision_token": project_file_revision_schema()}, ["project_id", "revision_token"]),
-                   "figure_id": text, "task_dir": text}, ["target"])
 
 
 def _invalid(message: str, *, code: str = "common_edit_invalid", **details: Any) -> EngineError:
@@ -138,7 +122,7 @@ def normalize_common_edit(*, intent: str | None = None, **options: Any) -> dict[
     if "palette" in result:
         palette = load_plot_contract().palettes.get(result["palette"]) if isinstance(result["palette"], str) else None
         if palette is None or not palette.public:
-            raise _invalid("Choose an exact public SciPlot palette.", palettes=list(common_edit_capabilities()["palettes"]))
+            raise _invalid("Choose an exact public SciPlot palette.", palettes=list(public_edit_palettes()))
     for field in ("font_size", "legend_font_size"):
         if field in result:
             result[field] = _points(result[field])

@@ -214,6 +214,38 @@ def test_condition_color_is_explicit_while_unspecified_existing_tone_is_preserve
     assert [group["raw_values"] for group in actual["groups"]] == [group["raw_values"] for group in default["groups"]]
 
 
+@pytest.mark.parametrize("grouped", [False, True])
+def test_new_archive_bars_match_directory_fill_width_and_explicit_colors(tmp_path, grouped):
+    from sciplot_core.task_categorical_archive import build_archive_request
+
+    source = tmp_path / "bars.csv"
+    rows = ["Sample,Condition,Strength (MPa)"]
+    for sample in ("A", "B"):
+        for condition in (("dry", "wet") if grouped else ("dry",)):
+            rows.extend([f"{sample},{condition},2", f"{sample},{condition},4"])
+    source.write_text("\n".join(rows) + "\n")
+    for overrides in ({}, {"series_styles": [{"label": "dry" if grouped else "Alpha", "color": "#215977"}]}):
+        binding = _binding(
+            source, "mean_sample_sd", condition_column=1 if grouped else None,
+            source_namespace=str(source.resolve()), source_identity_version=1, category_aliases={"A": "Alpha"}, **overrides,
+        )
+        state = {"request": {"source": str(source)}, "task_dir": str(tmp_path), "categorical_choice": binding}
+        request = build_archive_request(state, missing_values="none_present")
+        series, info = _derive(source, state["categorical_choice"])
+        directory = _replicate_distribution_contract(
+            series, template_id="bar", render_options={}, source_bindings=info["source_bindings"],
+        )
+        layers = request["template_definition"]["figure_spec"]["views"][0]["layers"]
+        for layer, group in zip(layers, directory["groups"], strict=True):
+            body, error = layer["marks"]
+            assert body["style"]["fill_color"] == group["fill_color"]
+            assert body["style"]["border_width_pt"] == 0
+            assert body["width_data"] == directory["visual_style"]["bar_width_fraction"] == pytest.approx(.13)
+            assert error["type"] == "errorbar" and "border_width_pt" not in error["style"]
+        if overrides:
+            assert layers[0]["marks"][0]["style"]["fill_color"] == "#215977"
+
+
 def test_composite_identity_and_duplicate_alias_collisions_never_merge_raw_members(tmp_path):
     source = tmp_path / "values.csv"
     source.write_text("Sample,Condition,Value (MPa)\nA || B,C,1\nA,B || C,2\n")

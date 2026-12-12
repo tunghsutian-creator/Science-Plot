@@ -7594,7 +7594,6 @@
         "tests/test_style_template_contract.py::test_autoplot_writes_a_canonical_default_render_request",
         "tests/test_style_template_contract.py::test_categorical_axis_labels_are_owned_by_shared_native_axis",
         "tests/test_style_template_contract.py::test_categorical_bar_headroom_targets_mean_and_error_extent",
-        "tests/test_style_template_contract.py::test_categorical_box_width_is_independent_of_iqr",
         "tests/test_style_template_contract.py::test_categorical_component_tones_are_opaque_same_hue_lightness_steps",
         "tests/test_style_template_contract.py::test_categorical_geometry_balances_categories_replicates_and_box_width",
         "tests/test_style_template_contract.py::test_categorical_positions_are_symmetric_and_not_row_ordered_linear",
@@ -10298,7 +10297,21 @@
         "tests/test_workbook_correction_fixture.py::test_correction_witnesses_keep_native_physical_rows[2]",
         "tests/test_workbook_correction_fixture.py::test_correction_witnesses_keep_native_physical_rows[8]",
         "tests/test_workbook_revision_science.py::test_one_change_covers_two_regions_without_touching_old_bindings",
-        "tests/test_workbook_revision_science.py::test_relocated_grouped_style_keeps_exact_specimen_and_condition"
+        "tests/test_workbook_revision_science.py::test_relocated_grouped_style_keeps_exact_specimen_and_condition",
+        "tests/test_dsc_cycle_workflow.py::test_dsc_gutter_key_preserves_physical_anchor_and_plain_title",
+        "tests/test_dsc_cycle_workflow.py::test_dsc_title_glyph_is_opt_in_and_replaces_the_margin_arrow",
+        "tests/test_figure_display_layout_policy.py::test_compact_right_decade_axis_preserves_the_house_frame_and_native_axis",
+        "tests/test_rheology_vgp.py::test_vgp_cli_uses_house_point_lines_with_locked_angle_and_log_gutters[0]",
+        "tests/test_rheology_vgp.py::test_vgp_cli_uses_house_point_lines_with_locked_angle_and_log_gutters[15]",
+        "tests/test_rheology_vgp.py::test_vgp_rejects_incorrect_quantity_or_unsupported_coordinates[Complex modulus,Phase angle,Complex modulus,Phase angle\\nPa,\\xb0,Pa,deg\\nE0,E0,E2,E2\\n0,85,150,70\\n-\\\\|G\\\\*\\\\| > 0]",
+        "tests/test_rheology_vgp.py::test_vgp_rejects_incorrect_quantity_or_unsupported_coordinates[Complex modulus,Phase angle,Complex modulus,Phase angle\\nPa,\\xb0,Pa,deg\\nE0,E0,E2,E2\\n100,85,,\\n200,84,150,70\\n-interrupted]",
+        "tests/test_rheology_vgp.py::test_vgp_rejects_incorrect_quantity_or_unsupported_coordinates[Complex modulus,Phase angle,Complex modulus,Phase angle\\nPa,\\xb0,Pa,deg\\nE0,E0,E2,E2\\n100,90.1,150,70\\n-0 \\u2264 \\u03b4 \\u2264 90]",
+        "tests/test_rheology_vgp.py::test_vgp_rejects_incorrect_quantity_or_unsupported_coordinates[Complex modulus,tan delta,Complex modulus,tan delta\\nPa,\\xb0,Pa,deg\\nE0,E0,E2,E2\\n100,2,150,3\\n-tan \\u03b4 is not an angle]",
+        "tests/test_task_ordinary_categorical.py::test_new_archive_bars_match_directory_fill_width_and_explicit_colors[False]",
+        "tests/test_task_ordinary_categorical.py::test_new_archive_bars_match_directory_fill_width_and_explicit_colors[True]",
+        "tests/test_task_source_update.py::test_legacy_pending_source_evidence_is_read_only_and_recovers_only_exact_known_bytes[history_digest_mismatch]",
+        "tests/test_task_source_update.py::test_legacy_pending_source_evidence_is_read_only_and_recovers_only_exact_known_bytes[interrupted_digest_mismatch]",
+        "tests/test_mcp_server.py::test_daily_discovery_does_not_start_the_execution_stack"
       ],
       "comprehensive": [
         "tests/test_annotation_operations_native.py::test_initial_crop_can_be_reviewed_and_exported_without_regeneration",
@@ -11165,7 +11178,8 @@
         "tests/test_workbook_correction_fixture.py::test_five_workbook_heads_native_admission[8]",
         "tests/test_workbook_correction_fixture.py::test_atomic_corrected_workbook_selected_publication[2]",
         "tests/test_workbook_correction_fixture.py::test_atomic_corrected_workbook_selected_publication[8]",
-        "tests/test_workbook_correction_native_daily.py::test_native_workbook_review_is_same_five_head_daily_transaction"
+        "tests/test_workbook_correction_native_daily.py::test_native_workbook_review_is_same_five_head_daily_transaction",
+        "tests/test_style_template_contract.py::test_categorical_box_width_is_independent_of_iqr"
       ]
     },
     "private": {

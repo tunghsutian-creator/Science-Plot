@@ -12,6 +12,7 @@ from sciplot_core.foundation.file_hashing import (
 )
 from sciplot_core.foundation.text_files import decode_text
 from sciplot_core.source_tables.parsing import (
+    text_table_layout,
     DECIMAL_ROUND_TRIP_ENCODING, SOURCE_NUMERIC_ENCODING_KEY,
     coerce_frame_numeric_series, coerce_legacy_numeric_series, require_header_width,
 )
@@ -170,22 +171,7 @@ def _read_table_cells(path: Path, *, sheet: str | int = 0, dtype: Any) -> pd.Dat
     suffix = path.suffix.lower()
     if suffix in {".xlsx", ".xls"}:
         return pd.read_excel(path, sheet_name=sheet, dtype=dtype)
-    text = decode_text(path)
-    lines = text.splitlines()
-    for index, line in enumerate(lines):
-        if "Interval data:" in line:
-            header = line.split("Interval data:", maxsplit=1)[1].lstrip("\t, ")
-            table_text = "\n".join([header, *lines[index + 1 :]])
-            require_header_width(table_text, "\t")
-            return pd.read_csv(StringIO(table_text), sep="\t", engine="python", dtype=dtype)
-    tab_count = text.count("\t")
-    comma_count = text.count(",")
-    if suffix == ".tsv" or tab_count > comma_count:
-        separator: str | None = "\t"
-    elif suffix == ".csv" or comma_count:
-        separator = ","
-    else:
-        separator = None
+    text, separator = text_table_layout(decode_text(path), suffix, interval=True)
     require_header_width(text, separator)
     return pd.read_csv(StringIO(text), sep=separator, engine="python", dtype=dtype)
 

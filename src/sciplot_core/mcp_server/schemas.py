@@ -50,15 +50,11 @@ def tool_definitions(profile: ToolProfile = "expert") -> list[Tool]:
     from sciplot_core.project_lifecycle.project_file_style_recipe import style_recipe_capture_schema
     from sciplot_core.plot_engine.managed_delivery_contract import managed_delivery_schema
     from sciplot_core.task_choice_schema import table_region_schema
-    from sciplot_core.task_comparison_contract import (
-        comparison_request_schema,
-        comparison_selection_schema,
-    )
-    from sciplot_core.task_control import task_request_schema, task_response_schema
-    from sciplot_core.task_common_edits import common_edit_schema
+    from sciplot_core.task_contract import common_edit_schema, task_request_schema, task_response_schema
     from sciplot_core.task_paper_contract import paper_request_schema
     from sciplot_core.task_group_contract import (
         group_request_schema,
+        group_review_schema,
         group_responses_schema,
     )
 
@@ -169,8 +165,7 @@ def tool_definitions(profile: ToolProfile = "expert") -> list[Tool]:
         {"target": semantic_path, "request": project_file_series_schema()}, ["target", "request"], idempotent=True, destructive=True)
     add("project_file_replace_series_source", "Replace the original data file for one exact existing curve in a saved ordinary XY .sciplot. Use the curve's stable ID from project_open edit_targets as replace_layer, and the same physical sheet, column indices and row region. Use an absolute original source or an exact archived_source from project_file_sources. For all dependent figures across worksheets, request shared_source with mode=review and exact current project identity/generation. Inspect the selected physical cells and competing columns, exact measured conditions and mapped units, per-figure native previews and the named page_impact before sending the exact returned apply_request once. For a reviewed one-curve correction, add review_native=true to the exact physical plan and approve only the returned review. For one experiment update use operations with each workbook_correction, scoped_retest or new_runs explicitly typed. Check native before/after for changed figures and after-only for new figures. No layout remaps or implicit page changes. Does not export.",
         {"target": semantic_path, "request": project_file_series_schema(replace=True)}, ["target", "request"], idempotent=True, destructive=True)
-    from sciplot_core.project_lifecycle.project_file_save_as import file_fork_selection_schema
-
+    from sciplot_core.project_lifecycle.project_file_page_fork import file_fork_selection_schema, handoff_scope_schema
     from sciplot_core.project_lifecycle.project_file_transfer_contract import transfer_request_schema
 
     add("project_file_transfer_review", "Preview exact editable current and retained donor figures and pages before importing into an existing project. Review complete originals and artwork (including data outside crops), local destinations and exact native previews. Version 1 can explicitly select editable figures already converted from sealed native VSZ, retaining the complete original and its separate derived XY table; those coordinates are not original instrument data. Version 2 can explicitly advance compatible donor science while preserving local presentation, keep a divergent local branch, import an independent figure, or rebind selected existing paper panels. Version 3 restores explicitly selected retained scientific evidence or layouts as new revisions. Review exact current and historical tokens, style choice, selected panel rebinds, trusted/superseded issue and native before/after. This never publishes paper files. Version 4 returns explicitly sanctioned edits from the exact issued forks after resolving any reported conflicts; resubmit the same draft with the selected resolutions. Version 5 reviews a physical or manual measured marker policy for exact figures and explicitly chosen current page bindings; it never rewrites the line or raw data. Version 6 reviews one unit-aware window and fixed physical ticks across compatible exact figures and chosen page pins, without changing measured data. Nothing is saved to the recipient or donors during review.",
@@ -181,7 +176,6 @@ def tool_definitions(profile: ToolProfile = "expert") -> list[Tool]:
         {"review_dir": semantic_path, "review_id": string, "recipient": semantic_path}, ["review_dir", "review_id"], idempotent=True, destructive=True)
     add("project_file_transfer_cancel", "Discard only the exact pending transfer review; does not alter an already imported recipient.",
         {"review_dir": semantic_path, "review_id": string}, ["review_dir", "review_id"], idempotent=True, destructive=True)
-    from sciplot_core.project_lifecycle.project_file_handoff_scope import handoff_scope_schema
 
     add("project_file_editable_handoff", "Plan a local editable copy that can later propose only explicitly authorized scoped changes back to its original. Review exact current selection, complete originals and artwork, allowed edits, and the unused output path. Use the returned apply_request only after approval: this both creates the copy and commits a receipt in the original. Lookup that exact receipt after uncertainty; ordinary Save As never authorizes a return.",
         {"target": semantic_path, "request": handoff_scope_schema()}, ["target", "request"], idempotent=True, destructive=True)
@@ -271,7 +265,6 @@ def tool_definitions(profile: ToolProfile = "expert") -> list[Tool]:
         ["source"], read_only=True)
     add("task_resume", "Continue a saved task. Semantic confirm_plan uses expected_question_id and listed choices; revise_intent uses the current intent_revision and retains prior attempts. Retry resumes the same frozen attempt/export. Column answers require expected_question_id; source-update decisions require expected_revision_id. Style previews use expected_operation_id and blocked preview corrections use expected_preview_revision. Existing user intent authorizes the requested work.",
         {"task": string, "response": task_response_schema(), "full": full}, ["task", "response"])
-    from sciplot_core.task_groups import group_review_schema
 
     add("group_start", "Run 1–32 independent experiment tasks from an explicit list. Optional shared sample_style_preset applies to each created figure through ordinary reviewed edits. In the explicit reviewed-paper mode, choose exact source questions and review the prepared native figures and layouts before one project save. For an independently measured repeat, select the exact saved reference protocol, bind fresh physical inputs, and confirm comparable or explicitly separate scope. Runs in one workbook require distinct physically recorded acquisitions with nonoverlapping observations; a different filename or label is not evidence. Paper delivery remains separate. One legacy item needing judgment does not stop others. Ordinary original-source items with the same explicit .sciplot append_to and expected_generation prepare independently and save together, without export. Returns a local overview and current evidence; no model calls.",
         {"request": group_request_schema(), "group_dir": string}, ["request", "group_dir"])
@@ -279,14 +272,20 @@ def tool_definitions(profile: ToolProfile = "expert") -> list[Tool]:
         {"group": string, "recipient": semantic_path}, ["group"], read_only=True)
     add("group_resume", "Continue pending/interrupted experiment tasks or supply per-item responses bound to each current task_dir. Preview responses require expected_operation_id. In reviewed-paper mode send the exact native review_id and explicit approve or cancel, separately from data answers. If a named panel cannot preserve a legible native scientific layout, send revise_layout with the exact expected_layout_id and explicit wider pages. Does not deliver paper files.",
         {"group": string, "responses": group_responses_schema(), "review": group_review_schema()}, ["group"])
-    add("comparison_start", "Generate 2–8 detached presentation alternatives from an exact saved Managed plot and revision (request version 2). For a .sciplot file supply expected_project_id and expected_revision from project_open; export=false. No live edit is reserved or applied. Returns audited PNGs, differences and a local comparison page. Version 1 preserves existing native comparisons and already admitted prepared-native figures.",
-        {"request": comparison_request_schema(), "comparison_dir": string}, ["request", "comparison_dir"])
-    add("comparison_inspect", "Read frozen alternatives, their validity and current project evidence. Does not render or advance tasks; queries reuse stored native images.",
-        {"comparison": string}, ["comparison"])
-    add("comparison_resume", "Resume interrupted candidate generation, or finish a previously frozen explicit selection. Never chooses a candidate. A changed baseline requires a new comparison.",
-        {"comparison": string}, ["comparison"])
-    add("comparison_select", "After viewing alternatives, select exactly one candidate or baseline using the current comparison_id. Only this candidate is applied, with optional export from the original request. Repeating the same selection is recoverable; choosing a second candidate is rejected.",
-        {"comparison": string, "selection": comparison_selection_schema()}, ["comparison", "selection"])
+    if profile == "expert":
+        from sciplot_core.task_comparison_contract import (
+            comparison_request_schema,
+            comparison_selection_schema,
+        )
+
+        add("comparison_start", "Generate 2–8 detached presentation alternatives from an exact saved Managed plot and revision (request version 2). For a .sciplot file supply expected_project_id and expected_revision from project_open; export=false. No live edit is reserved or applied. Returns audited PNGs, differences and a local comparison page. Version 1 preserves existing native comparisons and already admitted prepared-native figures.",
+            {"request": comparison_request_schema(), "comparison_dir": string}, ["request", "comparison_dir"])
+        add("comparison_inspect", "Read frozen alternatives, their validity and current project evidence. Does not render or advance tasks; queries reuse stored native images.",
+            {"comparison": string}, ["comparison"])
+        add("comparison_resume", "Resume interrupted candidate generation, or finish a previously frozen explicit selection. Never chooses a candidate. A changed baseline requires a new comparison.",
+            {"comparison": string}, ["comparison"])
+        add("comparison_select", "After viewing alternatives, select exactly one candidate or baseline using the current comparison_id. Only this candidate is applied, with optional export from the original request. Repeating the same selection is recoverable; choosing a second candidate is rejected.",
+            {"comparison": string, "selection": comparison_selection_schema()}, ["comparison", "selection"])
     add("project_inspect", "Query saved figures, current hashes and independent source/QA/delivery evidence. Pass figure_id for objects and exact editable field values; status ok is not readiness certification.",
         {**figure, "object_path": string, "full": {"type": "boolean", "default": False}}, ["project"], read_only=True)
     add("preview", "Render the current saved figure without changing it. Returns a PNG resource URI; use read_result to inspect the image on demand.",

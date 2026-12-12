@@ -13,7 +13,7 @@ from sciplot_core.plot_document.bound_heatmap import BOUND_HEATMAP_RULE
 from sciplot_core.panel_assembly.schema import measured_comparison_page_schema
 from sciplot_core.mapping_contract.table_metadata import metadata_confirmations_schema
 from sciplot_core.mapping_contract.table_selection import table_selection_schema
-from sciplot_core.plot_document.schema import IDENTIFIER, closed, project_file_revision_schema
+from sciplot_core.plot_document.schema import DIGEST, IDENTIFIER, closed, project_file_revision_schema
 from sciplot_core.source_inspection.acquisition_independence import acquisition_schema, measured_pair_fields
 
 from .errors import EngineError
@@ -25,8 +25,32 @@ from .project_file_correction_inputs import (
 )
 
 
+def role_columns_schema() -> dict[str, Any]:
+    return closed({role: {"type": "integer", "minimum": 0} for role in ("sample", "value", "condition")}, [])
+
+
+def correction_schema() -> dict[str, Any]:
+    fields = {"expected_project_id": IDENTIFIER, "expected_generation": {"type": "string", "minLength": 1},
+              "idempotency_key": {"type": "string", "minLength": 1, "maxLength": 128},
+              "shared_source": correction_source_selector(),
+              "source": {"type": "string", "pattern": "^/"},
+              "archived_source": correction_source_selector()}
+
+    required = [key for key in fields if key not in {"source", "archived_source"}]
+    fields["page_rebinds"] = page_rebinds_schema()
+    fields["mode"] = {"enum": ["plan", "review", "apply"]}
+    fields.update(plan_id=DIGEST, replacement_sha256=DIGEST)
+    selection = correction_replacement_schema(closed(fields, [*required, "mode"]))
+    selection["allOf"] = [{"if": {"required": ["page_rebinds"]},
+                           "then": {"properties": {"mode": {"const": "review"}}}},
+                          {"if": {"properties": {"mode": {"const": "apply"}}},
+                          "then": {"required": ["plan_id", "replacement_sha256"]},
+                          "else": {"not": {"anyOf": [{"required": ["plan_id"]}, {"required": ["replacement_sha256"]}]}}}]
+    return {"oneOf": [selection, checkpoint_schema(standalone=False), closed({"mode": {"enum": ["review_preview", "approve", "lookup", "cancel"]},
+                                       "expected_project_id": IDENTIFIER, "review_id": DIGEST})]}
+
+
 def checkpoint_schema(*, standalone: bool = True) -> dict[str, Any]:
-    from .mechanical_batch import role_columns_schema
     path = {"type": "string", "pattern": "^/"}
     name = {"type": "string", "minLength": 1}
     workbook = correction_replacement_schema(closed({

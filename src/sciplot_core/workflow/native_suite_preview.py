@@ -11,7 +11,7 @@ from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.project_commands import PreparedFile
 from sciplot_core.workflow.native_suite_generation import candidate_file, canonical_sha
 from sciplot_core.workflow.native_suite_objects import selected_spec
-from sciplot_core.workflow.rheology_tts_style_storage import check_snapshot, snapshot
+from sciplot_core.workflow.rheology_tts_style_storage import snapshot
 from sciplot_core.workflow.rheology_tts_saved_state import _figure_folder
 
 
@@ -82,9 +82,3 @@ def read_candidate(context: dict[str, Any], record: dict[str, Any], path: Path) 
     if frozen[seal_path].data.decode() != canonical_json_sha256(preview):
         raise ValueError("Legacy preview seal changed while being frozen.")
     return LegacyCandidate(preview, frozen[Path(native)], frozen[Path(png)], frozen)
-
-
-def check_acceptance(context: dict[str, Any], record: dict[str, Any], path: Path) -> None:
-    """Require current reviewed evidence before durably accepting its mutation."""
-    read_candidate(context, record, path)
-    check_snapshot(record["baseline"], label="presentation baseline")

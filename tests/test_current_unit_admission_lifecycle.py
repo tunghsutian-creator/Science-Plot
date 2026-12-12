@@ -18,6 +18,11 @@ def forbidden(*args, **kwargs):
     raise AssertionError("An effect ran before unit admission or during saved replay")
 
 
+def capture_advance(root, tx, backend, *, prepared_write, read_window, metadata_batch):
+    assert prepared_write is False and metadata_batch is False and read_window is nullcontext
+    return tx
+
+
 def patch_for(document, *, parameters=None):
     return {"plot_id": document["plot_id"], "base_revision": document["revision"],
             "idempotency_key": "update", "intent_class": "scientific",
@@ -72,7 +77,7 @@ def test_scientific_noop_does_not_reinterpret_or_rewrite_old_request(tmp_path, m
     monkeypatch.setattr(publication_repair, "reserve_repair", lambda *args: None)
     monkeypatch.setattr(service, "persist", lambda *args: None)
     monkeypatch.setattr(service, "cached_export", lambda *args: None)
-    monkeypatch.setattr(service, "advance", lambda root, tx, backend: tx)
+    monkeypatch.setattr(service, "advance", capture_advance)
     original = deepcopy(document)
     result = PlotService(backend=object())._patch(tmp_path / "store", patch_for(document))
     assert result["diff"] == [] and result["document"] == original and document == original
@@ -133,7 +138,7 @@ def test_presentation_alias_does_not_reinterpret_historical_unit_graph(tmp_path,
     monkeypatch.setattr(current_unit_admission, "admit_current_units", forbidden)
     monkeypatch.setattr(publication_repair, "authorize_pending", lambda *args: None)
     monkeypatch.setattr(publication_repair, "reserve_repair", lambda *args: None)
-    monkeypatch.setattr(service, "advance", lambda root, tx, backend: tx)
+    monkeypatch.setattr(service, "advance", capture_advance)
     request = {"plot_id": "test", "base_revision": 0, "idempotency_key": "label", "intent_class": "presentation",
                "changes": [{"op": "set", "target": ["layer:modulus"], "property": "series.display_label", "value": "Temperature alias"}]}
     result = PlotService(backend=object())._patch(tmp_path, request)
