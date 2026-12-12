@@ -1,11 +1,15 @@
-"""Material and unit declarations are consumed at creation, never by the file store."""
+"""Bind prepared quantities and guard their display independently of project I/O."""
 
 from __future__ import annotations
+
+import re
+import unicodedata
 
 from sciplot_core.rendering_contract.quantities import (
     canonical_unit,
     catalog,
     normalize_label,
+    header,
     unit_suffix,
 )
 from .tables import normal
@@ -96,3 +100,87 @@ def resolve_axis(name, rule, role, column, declared, observed, options):
         "direction": defaults[1] if len(defaults) > 1 else "ascending",
         "scale": scale,
     }
+
+
+def _matches(name, key, title):
+    config = catalog()
+    if title in config["axis_titles"].get(key, ()):
+        return True
+    if key in config["axes"] and title == config["axes"][key][0]:
+        return True
+    return quantity(name, title) == key
+
+
+def _check_axis(name, scale, axis):
+    """Only a recognized name for each bound quantity may replace a scientific title."""
+    label = axis["label"].strip()
+    if name == "dsc_curve" and scale["dimension"] == "y":
+        label = re.sub(r"\s+Endo [↑↓]$", "", label)
+    title, given = header(label)
+    if given is None and " / " in label:
+        title, given = label.split(" / ", 1)
+    unit = scale["unit"]
+    if canonical_unit(given or "") != unit:
+        raise ValueError(
+            f"Axis {axis['id']} requires the bound unit {unit!r}. "
+            "Convert the prepared values and intervals before creating a plot in another unit."
+        )
+    keys = scale.get("quantity_members", [scale["quantity"]])
+    if len(keys) == 1 and keys[0] not in catalog()["axes"]:
+        return  # User-defined quantities have no controlled scientific vocabulary.
+    parts = [part.strip() for part in title.split(",")]
+    if len(parts) != len(keys) or not all(
+        _matches(name, key, text) for key, text in zip(keys, parts, strict=True)
+    ):
+        raise ValueError(
+            f"Axis {axis['id']} must identify the bound quantities {keys}."
+        )
+
+
+def _identity(text):
+    return " ".join(unicodedata.normalize("NFC", text).split())
+
+
+def validate_labels(fig):
+    """Validate the complete proposed view and recheck saved figures before rendering."""
+    spec = fig["spec"]
+    view = spec["views"][0]
+    scales = {s["id"]: s for s in spec["scales"]}
+    for axis in view["axes"]:
+        _check_axis(fig["rule_id"], scales[axis["scale_id"]], axis)
+
+    owners = {_identity(s["sample"]): s["dataset_id"] for s in fig["sources"]}
+    seen = set()
+    for layer, source in zip(view["layers"], fig["sources"], strict=True):
+        key = layer["dataset_id"]
+        cols = fig["datasets"][key]["columns"]
+        if source["dataset_id"] != key:
+            raise ValueError("Series does not match its prepared source.")
+        for role in ("x", "y"):
+            scale = scales[layer[role + "_scale"]]
+            quantity_key = layer["mapping_semantics"][role]
+            if cols[role]["unit"] != scale["unit"] or quantity_key not in scale.get(
+                "quantity_members", [scale["quantity"]]
+            ):
+                raise ValueError("Series quantity or unit differs from the axis.")
+        if source["y_quantity"] != layer["mapping_semantics"]["y"]:
+            raise ValueError("Response differs from its prepared source.")
+        if "z" in cols:
+            continue
+        label = _identity(layer["label"])
+        if (
+            not label
+            or label in seen
+            or owners.get(label, key) != key
+            or layer["legend"]["label"] != layer["label"]
+        ):
+            raise ValueError(
+                "Use distinct series labels without borrowing another sample ID."
+            )
+        # On shared modulus axes, a legend can be the only link between
+        # a trace and its quantity. Sample IDs such as G2 are not symbols.
+        if source["y_quantity"] in {"g1", "g2", "e1", "e2"}:
+            for symbol in re.findall(r"(?<!\w)[GE](?:′|″|'{1,2})(?!\w)", label):
+                if quantity(fig["rule_id"], symbol) != source["y_quantity"]:
+                    raise ValueError("Legend symbol contradicts the response quantity.")
+        seen.add(label)

@@ -26,3 +26,7 @@ sciplot plot export Study.sciplot --plot-id PLOT_ID --revision REV --output-dir 
 同一张图多处修改可用 changes 数组代替单次 target_id、property、value。每个元素含这三个字段。
 
 换处理表单独提交一份计划。给 mode、plot_id、expected_generation 和 prepared 对象。prepared 内写新的 source、列、同一组样品 label 及可选 script。若未附新脚本，旧引用随数据一起退出。只能替换相同量和单位的对应系列。核对数据摘要变化和自动范围后再提交。full 模式提供已保存测量数据及脚本文本。无历史回退。
+
+轴名必须保留工程绑定的物理量和单位。若要把 MPa 换成 GPa，用外部脚本将数值及误差上下界同时除以 1000，提供标明 GPa 的处理表另建图。修改标题不会换算数据。Pa·s 和 Pa s 按同一单位处理，默认印成 Pa s。
+
+图例可改显示名，保留原始样品身份。同组曲线用可区分的名称，例如 E0 G′ 和 E0 G″。不要借用另一系列的原始样品名。若旧工程因标签冲突无法导出，先用 open 核对 sources、列和轴，再一次提交所有冲突标签的修正。

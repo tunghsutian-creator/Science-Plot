@@ -16,7 +16,7 @@ from sciplot_core.rendering_contract import contract_value
 
 from . import project
 from sciplot_core.rendering_contract.quantities import catalog
-from .contracts import rule_for
+from .contracts import rule_for, validate_labels
 from .prepare import archive_script, measurements
 
 
@@ -124,13 +124,17 @@ def marks(identifier, options, kind, columns, grid):
             )
         return items
     if kind == "bar":
+        bar = catalog()["bar_style"]
+        slots = len(columns["x"]["values"])
         items = [
             {
                 "id": identifier + ":bar",
                 "type": "bar",
-                "style": {},
+                "style": {"border_width_pt": bar["border_width_pt"]},
                 "baseline": 0.0,
-                "width_data": 0.65,
+                "width_data": min(
+                    bar["max_slot_fraction"], slots * bar["panel_fraction"]
+                ),
             }
         ]
     else:
@@ -163,6 +167,7 @@ def marks(identifier, options, kind, columns, grid):
 
 def fit(fig):
     """Width selection already compiles and validates the complete resolved figure."""
+    validate_labels(fig)
     spec = fig["spec"]
     contract = spec["rendering_contract"]
     presets = contract_value("canvas.size_presets", contract)
@@ -205,6 +210,7 @@ def token(figure):
 
 
 def compile_plot(fig):
+    validate_labels(fig)
     tok = token(fig)
     return compile_figure(
         fig["spec"],

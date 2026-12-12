@@ -114,6 +114,13 @@
     "rheology_vgp": "van_gurp_palmen"
   },
   "scatter": {"span_pt": 98, "normal_pt": 2.0, "minimum_pt": 0.4},
+  "bar_style": {"panel_fraction": 0.065, "max_slot_fraction": 0.40, "border_width_pt": 0.0},
+  "axis_titles": {
+    "temperature": ["T"], "omega": ["Angular frequency"], "frequency": ["f"],
+    "time": ["t"], "stress": ["σ"], "strain": ["ε"],
+    "eta": ["|\\eta^{*}|","|η^{*}|","|η^*|"],
+    "category": ["Samples","Group","Category"], "heat_flow": ["Heat flow rate"]
+  },
   "box_style": {
     "fill_opacity": 0.28,
     "fill_color": "#4477aa",
