@@ -51,9 +51,10 @@ def declarations(repository: Any, request: dict[str, Any], *,
             captured = None
             if (append and logical is None and version is not None and (literal, version) in bound
                     and (reused := registered_source_version(snapshot, literal, version)) is not None):
-                # The existing and newly declared source aliases now resolve to
-                # the same authenticated projection of one immutable original.
-                actual = store.resolve_source(reused[0], version)
+                # Follow the same registered locator as the existing aliases.
+                # Linked originals stay live, offline projects use the sealed
+                # copy. A second physical path would split a single input.
+                actual = store.resolve_path(literal, source_id=reused[0], expected_sha256=version)
                 admitted = archived if archived is not None else Path(literal)
                 if admitted != actual:
                     _read_source(admitted, version)

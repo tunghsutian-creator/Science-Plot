@@ -123,12 +123,13 @@ def _cold_task(root: Path, crash: bool) -> int:
 
     real = owner._figure
 
-    def recording(store, snapshot, key, figure_id, request, compiler, private):
+    def recording(store, snapshot, key, task, request, compiler, private):
+        figure_id = task.figure_id
         with (root / "calls.txt").open("a", encoding="utf-8") as stream:
             stream.write(figure_id + "\n")
         if crash and figure_id == "complex_viscosity_vs_frequency":
             os._exit(47)
-        return real(store, snapshot, key, figure_id, request, compiler, private)
+        return real(store, snapshot, key, task, request, compiler, private)
 
     owner._figure = recording
     from sciplot_core.task_control import resume_task, start_task

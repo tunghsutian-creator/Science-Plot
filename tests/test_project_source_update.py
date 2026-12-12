@@ -80,3 +80,14 @@ def test_numerical_review_shows_internal_changed_points_without_losing_duplicate
     delta = numerical_differences(old, new)[0]
     assert delta["changed_value_count"] == 1
     assert delta["examples"] == [{"point_index": 2, "before": 2, "after": 3}]
+
+    old["series"][0]["x_values"] = [1, 2, 3, 4]
+    new["series"][0]["x_values"] = [1, 2, 3, 5]
+    assert [d["values"] for d in numerical_differences(old, new)] == ["x_values", "y_values"]
+    for kind in ("categorical_replicates", "categorical_grouped_replicates"):
+        old["series"][0]["presentation_kind"] = new["series"][0]["presentation_kind"] = kind
+        assert numerical_differences(old, new) == [delta]
+    new["series"][0]["y_values"] = [1, 2, 2, 4]
+    assert numerical_differences(old, new) == []
+    new["series"] *= 3
+    assert numerical_differences(old, new) == []

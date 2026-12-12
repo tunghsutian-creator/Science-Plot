@@ -32,7 +32,7 @@ def test_vgp_cli_uses_house_point_lines_with_locked_angle_and_log_gutters(
             t for t in [5, 10, 20, 25, 35, 40, 50, 55, 65, 70, 80, 85] if t > phase_min
         ]
         assert options["legend_position"] == "auto"
-        assert "δ" not in options["x_label_override"] and "°" in options["y_label_override"]
+        assert "δ" not in options["x_label_override"] and options["y_label_override"] == "δ (°)"
         return {"qa_reports": [{"issues": []}]}
 
     monkeypatch.setattr(rheology_vgp, "render_to_dir", render)

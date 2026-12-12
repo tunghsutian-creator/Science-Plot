@@ -81,7 +81,7 @@ def render_vgp(source: Path, *, output_dir: Path, phase_min: int = 0) -> dict[st
             "y_ticks": list(range(phase_min, 91, 15)),
             "y_minor_ticks": [tick for tick in range(phase_min + 5, 90, 5) if tick % 15],
             "x_label_override": RHEOLOGY_METRIC_AXIS_LABELS["complex_modulus"],
-            "y_label_override": "Phase angle \\delta (°)",
+            "y_label_override": "δ (°)",
             "legend_position": "auto",
         },
     )

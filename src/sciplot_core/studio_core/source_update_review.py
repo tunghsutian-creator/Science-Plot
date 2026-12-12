@@ -159,6 +159,20 @@ def _value_difference(old: list[Any], new: list[Any]) -> dict[str, Any]:
     }
 
 
+def _unique_samples(items: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Compare only unambiguous identities. Full summaries keep every record."""
+    unique: dict[str, dict[str, Any]] = {}
+    seen: set[str] = set()
+    for item in items:
+        key = (item.get("source_binding") or {}).get("source_id") or item.get("label") or ""
+        if key in seen:
+            unique.pop(key, None)
+        else:
+            unique[key] = item
+            seen.add(key)
+    return unique
+
+
 def numerical_differences(
     old: dict[str, Any], new: dict[str, Any]
 ) -> list[dict[str, Any]]:
@@ -178,17 +192,20 @@ def numerical_differences(
             if category == "series"
             else (new.get("categorical") or {}).get("groups", [])
         )
-        for item in after:
-            def identity(value: dict[str, Any]) -> Any:
-                return (value.get("source_binding") or {}).get("source_id") or value.get("label") or ""
-            label = identity(item)
-            matches = [s for s in before if identity(s) == label]
-            if len(matches) != 1 or sum(identity(s) == label for s in after) != 1:
-                continue  # Added or ambiguous samples are disclosed by the full summaries.
+        previous = _unique_samples(before)
+        for label, item in _unique_samples(after).items():
+            if label not in previous:
+                continue
+            prior = previous[label]
+            # Categorical jitter and group spacing are layout coordinates.
+            # New samples can move every dot without changing a measurement.
+            replicate = item.get("presentation_kind") in {
+                "categorical_replicates", "categorical_grouped_replicates",
+            } and item.get("presentation_kind") == prior.get("presentation_kind")
             for field in fields:
-                delta = _value_difference(
-                    matches[0].get(field) or [], item.get(field) or []
-                )
+                if field == "x_values" and replicate:
+                    continue
+                delta = _value_difference(prior.get(field) or [], item.get(field) or [])
                 if delta["changed_value_count"]:
                     changes.append(
                         {
