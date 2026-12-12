@@ -14,9 +14,15 @@ requests it. Check the returned `scientific_presentation.rule_id` before handoff
 | One frequency curve | `--rule rheology_frequency_sweep --x angular_frequency --y storage_modulus` | `sources`, `intent.rule_id`, `intent.x`, `intent.y` |
 | Original numeric XY only | `--rule ordinary_xy --x time --y stress` | `sources`, `intent.rule_id=ordinary_xy`, `intent.x`, `intent.y` |
 
-A tensile suite needs the reported specimen metrics and uses a directory project.
-If the requested destination or measurements cannot support it, keep the originals
-and report the limitation. A generic plot cannot certify an experiment.
+Keep the editable target returned by the task. A directory workflow can
+return a Managed plot path and editable VSZ files with its exports. The
+single-file `--project-file` route supports a smaller set of curves. Check
+`saved_scientific_curves` before requesting that destination. For example,
+use the directory route for SAXS and DMA frequency sweeps. A tensile suite
+requires a directory project and reported specimen metrics. If the user
+requires a specific file or the measurements are incomplete, preserve that
+request and report the limitation. Never relabel an experiment as raw XY
+to get around an unsupported destination.
 
 Ordinary creation uses the registered plan for scientific recognition, figure
 selection, and supported presentation. The typed `task create`, structured

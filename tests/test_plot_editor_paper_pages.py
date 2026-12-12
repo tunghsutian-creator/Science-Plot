@@ -292,8 +292,8 @@ def test_image_only_page_opens_without_a_plot_and_refuses_a_replaced_project(tmp
     real_open = page_store.project_file_read_session
 
     @contextmanager
-    def observed(path):
-        with real_open(path) as session:
+    def observed(path, *, logical=False):
+        with real_open(path, logical=logical) as session:
             opens.append(session.opened_generation)
             yield session
 

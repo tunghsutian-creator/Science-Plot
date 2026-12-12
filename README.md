@@ -12,6 +12,14 @@ Bring the result into your manuscript, then keep refining it as your research ev
 
 ![SciPlot — One request. Ready for paper. Native stacked spectra, rheology curves, and a five-metric comparison](docs/assets/sciplot-banner.png)
 
+## How the AI draws locally
+
+Use the SciPlot skill and `sciplot task create` for a new figure. Keep the
+returned editable project for later changes. The CLI works without a running
+MCP server or desktop window. Qt and Veusz render and export the figures.
+MCP clients can select a compact tool list (`daily`) or the full list
+(`expert`). Both use the same experiment rules and project operations.
+
 ## From experiment to manuscript
 
 - **Ask for the figure, in your own words.** Your AI assistant interprets the request;

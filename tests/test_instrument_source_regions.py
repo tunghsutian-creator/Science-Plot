@@ -228,7 +228,7 @@ def test_wrong_test_selection_revises_the_same_draft_from_original_regions(tmp_p
     source = tmp_path / "source.csv"
     _rows, facts = instrument(source, (3, 6))
     original = source.read_bytes()
-    intent = {"x": {"quantity": "temperature", "unit": "°C", "scale": "linear"},
+    intent = {"rule_id": "ordinary_xy", "x": {"quantity": "temperature", "unit": "°C", "scale": "linear"},
               "y": {"quantity": "storage_modulus", "unit": "Pa", "scale": "log"},
               "selection": {"test_names": ["unobserved"]}}
     calls = []

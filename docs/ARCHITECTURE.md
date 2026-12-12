@@ -200,14 +200,18 @@ new scientific admission. Historical executors remain sealed; unsupported
 compound context and unknown derived/external unit lineage remain explicit
 refusals.
 
-New ordinary XY creation records `domain_semantics: current_view_v2`. An automatic
-linear extent around an exactly constant nonzero measurement uses 5% on each side,
-in the displayed unit; zero alone uses a neutral 0.05 margin (elapsed time starts at
-zero). Older `current_view_v1` figures and explicit compatibility rendering retain
-their original scale policy. Each endpoint
-has a current auto/fixed rule; numeric domains and ticks are their presentation
-projection. Auto uses visible drawable members, while fixed endpoints preserve
-comparison windows. New raw XRD plots use `auto_zero_if_nonnegative` for the
+New named curves take each matching axis scale and direction from the experiment
+catalog. Alternate quantities and secondary axes retain their own semantics.
+Explicit settings take precedence. The project and export layers consume the
+resolved plan without choosing a rule. Each bound keeps its own automatic or
+fixed mode. Automatic limits follow visible drawable members on later edits.
+
+Linear ordinary XY uses `current_view_v2`. An exactly constant nonzero measurement
+gets 5% on each side in display units. Zero alone uses a neutral 0.05 margin
+(elapsed time starts at zero). Newly created log curves use `current_view_v3`
+to calculate padding in decades even at tiny magnitudes. Saved v1 and v2
+figures retain their original projection and fixed comparison windows.
+New raw XRD plots use `auto_zero_if_nonnegative` for the
 linear minimum: zero for all-nonnegative visible data, automatic for signed data.
 An explicit fixed minimum of zero still locks the comparison window. Hidden
 members retain complete scientific validation.

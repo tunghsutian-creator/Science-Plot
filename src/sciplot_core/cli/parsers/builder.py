@@ -28,20 +28,20 @@ def build_parser(*, json_errors: bool = False) -> argparse.ArgumentParser:
         prog="sciplot",
         json_errors=json_errors,
         description=(
-            "Use task create with the experiment rule, plot open for saved work, "
+            "Local SciPlot plotting. Use task create with the experiment rule, plot open for saved work, "
             "and plot export for delivery. Leave axes and styles automatic unless requested."
         ),
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
+    register_task_commands(subparsers)
+    register_plot_commands(subparsers)
+    register_project_commands(subparsers)
     register_diagnostics_commands(subparsers)
     register_rendering_commands(subparsers)
     register_governance_commands(subparsers)
     register_data_management_commands(subparsers)
     register_batch_commands(subparsers)
     register_interfaces_commands(subparsers)
-    register_project_commands(subparsers)
-    register_plot_commands(subparsers)
-    register_task_commands(subparsers)
     register_rheology_commands(subparsers)
     register_composition_commands(subparsers)
     register_host_commands(subparsers)
