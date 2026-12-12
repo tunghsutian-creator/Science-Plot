@@ -5,6 +5,7 @@ from copy import deepcopy
 from pathlib import Path
 import tempfile
 from typing import Any
+from sciplot_core.project_commands.native_suite_projections import NATIVE_SUITE_MEDIA
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.project_commands import ProjectCommands, ProjectMutation
 from sciplot_core.project_store import FileProjectStore
@@ -67,7 +68,7 @@ def _publish_reviewed_exports(context: dict[str, Any], parent: dict[str, Any], c
         receipt = deepcopy(child["result"]["export"])
         folder = _figure_folder(Path(context["delivery"]), context["figure_id"])
         updates = {}
-        suffixes = {"pdf": ".pdf", "tiff_300": "_300dpi.tiff", "png_300": "_300dpi.png"}
+        suffixes = dict(NATIVE_SUITE_MEDIA)
         for item in receipt["exports"]:
             target = folder / (context["figure_id"] + suffixes[item["format"]])
             updates[target] = Path(child["artifact_paths"][item["format"]]).read_bytes()

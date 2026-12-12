@@ -49,7 +49,7 @@ def redraw_legacy_plot(target: Path, *, output: Path, formats: list[str],
 
     from sciplot_core.delivery.install import install_new_delivery
     from sciplot_core.foundation.research_destination import require_data_destination
-    from sciplot_core.policy import normalize_export_formats
+    from sciplot_core.delivery.contracts import normalize_export_formats
     from sciplot_core.studio_core.project_query import _inspect_document
     from sciplot_core.studio_core.source_update_files import relocate_metadata
     from sciplot_core.veusz_worker.legacy_dependencies import dependency_error

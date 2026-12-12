@@ -14,20 +14,19 @@ from sciplot_core.launchers import (
     inspect_delivery_editor_launcher_contract,
     inspect_delivery_launcher_contract,
 )
-from sciplot_core.policy import (
+from sciplot_core.delivery.contracts import (
     DELIVERY_DATA_DIR,
     DELIVERY_EDITOR_LAUNCHER,
     DELIVERY_LAUNCHER,
     DELIVERY_PDF_DIR,
     DELIVERY_PROJECT_DIR,
     DELIVERY_TIFF_DIR,
-)
-
-from sciplot_core.delivery.contracts import (
     DELIVERY_BINDING_POLICY_LEGACY,
     DELIVERY_BINDING_POLICY_RESOLVED_PLAN,
-    DELIVERY_PACKAGE_CONTRACT_VERSION, LEGACY_DELIVERY_PACKAGE_CONTRACT_VERSION,
+    DELIVERY_PACKAGE_CONTRACT_VERSION,
+    LEGACY_DELIVERY_PACKAGE_CONTRACT_VERSION,
 )
+
 
 from sciplot_core.delivery.figure_pairing import (
     _delivery_figure_pairing,

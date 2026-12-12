@@ -13,7 +13,7 @@ from sciplot_core.figure_plan import (
 from sciplot_core.foundation.json_values import json_safe
 from sciplot_core.materials_rules import get_rule
 from sciplot_core.materials_rules.models import RenderAdapterId
-from sciplot_core.policy import normalize_export_formats
+from sciplot_core.delivery.contracts import normalize_export_formats
 from sciplot_core.preparation_source_attestation import PreparationSourceAttestation
 from sciplot_core.render import render_to_dir
 from sciplot_core.split import (

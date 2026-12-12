@@ -19,7 +19,7 @@ from sciplot_core.policy import (
 )
 from sciplot_core.studio_render.axis_limits import compute_axis_limits
 from sciplot_core.project_lifecycle.errors import EngineError
-from sciplot_core.rendering_contract.registry import writer_binding
+from sciplot_core.plot_grammar.authoring import single_view_figure, view_legend
 from sciplot_core.studio_render.categorical_values import _deterministic_category_positions
 from sciplot_core.studio_render.models import DEFAULT_PALETTE
 from sciplot_core.studio_render.readability_defaults import compact_mechanical_axis
@@ -162,14 +162,9 @@ def _figure(figure_id: str, layers: list[dict[str, Any]], datasets: dict[str, An
         axes.append({"id": f"axis:{dim}", "scale_id": f"scale:{dim}", "side": "bottom" if dim == "x" else "left",
                      "label": label, "visible": True, "label_visible": True, "ticks": ticks,
                      "style": {}, **({"tick_labels": [layer["label"] for layer in layers]} if categorical else {})})
-    return {"kind": "sciplot_figure_spec", "schema_version": 2, "id": "figure:main", "rendering_contract": writer_binding(),
-            "scales": scales, "views": [{"id": "view:main", "panel_label": None, "style": {}, "axes": axes, "layers": layers}],
-            "composition": {"kind": "single", "rows": 1, "columns": 1, "cells": [{"view_id": "view:main", "row": 0,
-                            "column": 0, "row_span": 1, "column_span": 1}], "column_weights": [1], "row_weights": [1], "resolve": []},
-            "layout": {"width_mm": _width(len(layers), summary), "height_mm": 55.}, "theme": {"project": {}, "figure": {}},
-            "annotations": [], "guides": [{"id": "guide:legend", "type": "legend", "scope": "view", "view_id": "view:main",
-                            "layer_ids": [], "order": [], "labels": {}, "visible": not summary, "location": "top-left",
-                            "columns": 2 if len(layers) > 8 else 1, "style": {}}]}
+    legend = view_legend(visible=not summary, location="top-left", columns=2 if len(layers) > 8 else 1)
+    return single_view_figure(scales=scales, axes=axes, layers=layers, guides=[legend],
+                              layout={"width_mm": _width(len(layers), summary), "height_mm": 55.})
 
 
 def prepare_flexural_figures(

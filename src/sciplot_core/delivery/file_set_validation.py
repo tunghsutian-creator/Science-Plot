@@ -6,8 +6,8 @@ from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from stat import S_ISREG
 from typing import Any, TypedDict
-from sciplot_core.foundation.canonical_paths import directory_identity
-from sciplot_core.studio_core.source_update_files import file_inventory, reject_symlink_path
+from sciplot_core.foundation.canonical_paths import directory_identity, reject_symlink_path
+from sciplot_core.studio_core.source_update_files import file_inventory
 from sciplot_core.foundation.file_hashing import existing_file_sha256, file_sha256
 from sciplot_core.project_store.runtime import projected_runtime_artifact
 
@@ -119,8 +119,8 @@ def _recorded_file_set(
 def rendered_file_sets(records: object, *, directory: Path) -> dict[str, dict[str, Any]]:
     """The finite supported figure formats share one exact file-set owner."""
     from sciplot_core.delivery.filesystem_metadata import is_delivery_finder_metadata
-    from sciplot_core.policy.frame_export import canonical_export_format
-    from sciplot_core.policy.export_formats import export_format_from_path
+    from sciplot_core.foundation.artifact_names import canonical_export_format
+    from sciplot_core.foundation.artifact_names import export_format_from_path
 
     result: dict[str, dict[str, Any]] = {}
     for kind, suffixes in (("pdf", {".pdf"}), ("tiff", {".tif", ".tiff"}), ("png", {".png"}), ("svg", {".svg"})):
@@ -153,7 +153,7 @@ def additional_figure_contract_current(records: object, manifest: dict[str, Any]
     """Requested extra formats cannot disappear with their entire record/file."""
     from sciplot_core.delivery.plan_binding import figure_artifact_hashes_current
     from sciplot_core.figure_plan.artifact_locations import artifact_path_key
-    from sciplot_core.policy.export_formats import export_format_from_path
+    from sciplot_core.foundation.artifact_names import export_format_from_path
 
     def extra(path: object) -> bool:
         return isinstance(path, str) and export_format_from_path(path) in {"png_300", "png_600", "svg"}

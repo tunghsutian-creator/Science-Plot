@@ -22,7 +22,7 @@ from sciplot_core.one_step import (
     build_render_request_package,
 )
 from sciplot_core.publish_state import build_publish_state
-from sciplot_core.policy import (
+from sciplot_core.delivery.contracts import (
     DELIVERY_DATA_DIR,
     DELIVERY_PDF_DIR,
     DELIVERY_PROJECT_DIR,

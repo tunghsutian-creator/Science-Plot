@@ -68,9 +68,11 @@ def test_paper_cli_preserves_exact_execution_path_and_blocked_currentness(monkey
     from sciplot_core import task_papers
 
     calls = []
-    monkeypatch.setattr(task_papers, action + "_paper", lambda target: calls.append(target) or {"status": "blocked"})
+    monkeypatch.setattr(task_papers, action + "_paper",
+                        lambda target, **options: calls.append((target, options)) or {"status": "blocked"})
     args = build_parser().parse_args(["task", "paper", action, "/frozen paper", "--json"])
-    assert tasks.dispatch_task(args) == 1 and calls == [Path("/frozen paper")]
+    assert tasks.dispatch_task(args) == 1
+    assert calls == [(Path("/frozen paper"), {"project_file": None} if action == "inspect" else {})]
 
 
 def test_paper_start_resolves_request_relative_paths_in_domain_owner(tmp_path, monkeypatch):

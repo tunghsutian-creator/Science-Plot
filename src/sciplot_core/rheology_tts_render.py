@@ -9,6 +9,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from sciplot_core.project_commands.native_suite_projections import NATIVE_SUITE_FORMATS, NATIVE_SUITE_MEDIA
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.rheology_tts_spec import compile_tts_spec
 from sciplot_core.veusz_runtime import (
@@ -21,7 +22,7 @@ from sciplot_core.rheology_tts_native_invocation import current_native_observati
 
 def render_tts_figures(spec: dict[str, Any], out: Path, *, resume: bool = False) -> dict[str, Any]:
     """Save editable native figures and export their exact bytes in three formats."""
-    from sciplot_core.studio_core.source_update_commit import reject_symlink_path
+    from sciplot_core.foundation.canonical_paths import reject_symlink_path
 
     if not isinstance(resume, bool):
         raise ValueError("Native creation resume must be a boolean.")
@@ -129,7 +130,6 @@ def export_tts_documents(
 
 def _validate_export_batch(request: dict[str, Any]) -> list[tuple[Path, Path, dict[str, Any]]]:
     """Validate the transport and target set before any native side effects."""
-    from sciplot_core.policy.export_formats import export_suffix
 
     if set(request) != {"action", "documents"} or request["action"] != "export_batch":
         raise ValueError("Invalid native batch export request.")
@@ -157,7 +157,7 @@ def _validate_export_batch(request: dict[str, Any]) -> list[tuple[Path, Path, di
             raise ValueError("Batch export document paths and stems must be unique.")
         paths.add(path_key)
         stems.add(stem_key)
-        suffixes = [export_suffix(fmt)[0] for fmt in ("pdf", "tiff_300", "png_300")]
+        suffixes = [suffix for _, suffix in NATIVE_SUITE_MEDIA]
         for suffix in [*suffixes, ".native-audit.json"]:
             target = out_base.parent / f"{out_base.name}{suffix}"
             target_key = str(target.resolve()).casefold()
@@ -347,7 +347,7 @@ def _export(
     if file_sha256(path) != before:
         raise ValueError("Saved document changed during native numeric audit.")
     result = export_studio_document(
-        path, formats=["pdf", "tiff_300", "png_300"], output_dir=out
+        path, formats=list(NATIVE_SUITE_FORMATS), output_dir=out
     )
     if result["document_sha256"] != before:
         raise ValueError("Native document changed between audit and export.")

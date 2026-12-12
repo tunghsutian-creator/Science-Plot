@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 from sciplot_core.foundation.json_io import read_json_object
 from sciplot_core.native_process import run_worker
-from sciplot_core.policy import canonical_figure_stem
+from sciplot_core.foundation.artifact_names import canonical_figure_stem
 
 
 def _check(

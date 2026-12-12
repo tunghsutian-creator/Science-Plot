@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 import shlex
 import shutil
+from sciplot_core.project_commands.native_suite_projections import NATIVE_SUITE_MEDIA
 from sciplot_core._paths import REPO_ROOT
 from sciplot_core.workflow.rheology_tts_saved_state import _sha, _figure_folder
 
@@ -28,7 +29,7 @@ def publication_files(identifiers: list[str]) -> set[str]:
         folder = _figure_folder(Path("/"), identifier).relative_to(Path("/"))
         names.update({f"editable/{identifier}.vsz", f"data/{identifier}.csv"})
         names.update(str(folder / (identifier + suffix))
-                     for suffix in (".pdf", "_300dpi.tiff", "_300dpi.png"))
+                     for _, suffix in NATIVE_SUITE_MEDIA)
     return names
 
 
@@ -52,7 +53,7 @@ def _output_paths(source: Path, requested: str | Path) -> tuple[Path, Path]:
 
 def _publish(stage: Path, delivery: Path, spec: dict[str, Any], native_result: dict[str, Any]) -> list[dict[str, Any]]:
     """Copy known new outputs; visible native files become the sole edit authority."""
-    from sciplot_core.studio_core.source_update_commit import reject_symlink_path
+    from sciplot_core.foundation.canonical_paths import reject_symlink_path
 
     reject_symlink_path(stage)
     reject_symlink_path(delivery)
@@ -81,7 +82,7 @@ def _publish(stage: Path, delivery: Path, spec: dict[str, Any], native_result: d
     for identifier in expected_ids:
         receipt = by_id[identifier]
         native = bound_file(identifier + ".vsz", receipt["document"], receipt["document_sha256"])
-        expected_names = {identifier + suffix for suffix in (".pdf", "_300dpi.tiff", "_300dpi.png")}
+        expected_names = {identifier + suffix for _, suffix in NATIVE_SUITE_MEDIA}
         exported = {Path(r["path"]).name: r for r in receipt["exports"]}
         if len(exported) != len(receipt["exports"]) or set(exported) != expected_names:
             raise ValueError(f"Expected exactly PDF, TIFF and PNG receipts for {identifier}.")

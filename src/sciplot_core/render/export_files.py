@@ -11,8 +11,7 @@ from tempfile import TemporaryDirectory
 from typing import Any
 
 from sciplot_core.delivery.install import install_new_delivery
-from sciplot_core.policy.export_formats import export_suffix
-from sciplot_core.policy.frame_export import CANONICAL_EXPORT_FORMATS
+from sciplot_core.foundation.artifact_names import export_suffix, CANONICAL_EXPORT_FORMATS
 
 
 def _export_destination(output_dir: Path, output_base: str, fmt: str) -> Path:

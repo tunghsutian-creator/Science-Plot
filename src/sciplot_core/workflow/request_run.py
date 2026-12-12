@@ -109,7 +109,7 @@ def run_request(
             if prior is not None:
                 return prior
         from sciplot_core.delivery.filesystem_metadata import is_delivery_finder_metadata
-        from sciplot_core.policy import DELIVERY_DIR
+        from sciplot_core.delivery.contracts import DELIVERY_DIR
         if delivery != (output_dir / DELIVERY_DIR).resolve() and delivery.exists():
             if not delivery.is_dir() or any(not is_delivery_finder_metadata(p) for p in delivery.iterdir()):
                 raise ValueError(f"Delivery output is already occupied: {delivery}. Choose a new directory.")

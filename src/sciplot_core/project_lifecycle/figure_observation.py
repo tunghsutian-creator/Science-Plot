@@ -13,7 +13,7 @@ from sciplot_core.project_store.io import observe_existing_store
 from sciplot_core.figure_plan import resolved_figure_plan_from_payload
 from sciplot_core.foundation.file_hashing import existing_file_sha256
 from sciplot_core.foundation.source_locations import resolve_source_path
-from sciplot_core.policy import DELIVERY_LAUNCHER
+from sciplot_core.delivery.contracts import DELIVERY_LAUNCHER
 from sciplot_core.studio_core.delivery_target import _managed_project
 from sciplot_core.studio_core.figure_set_state import _read_studio_figure_set
 

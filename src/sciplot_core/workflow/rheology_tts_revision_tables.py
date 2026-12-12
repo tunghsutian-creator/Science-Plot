@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 from urllib.parse import quote
 
+from sciplot_core.project_commands.native_suite_projections import NATIVE_SUITE_MEDIA
 from sciplot_core.workflow.rheology_tts_tables import write_csv
 
 _CORRECTION = "G_reduced(Pa) = G_raw(Pa) * (T_ref_C + 273.15) / (T_point_C + 273.15)"
@@ -145,7 +146,8 @@ def _figure_files(delivery: Path, spec: dict) -> list[dict]:
     rows = []
     for figure in spec["figures"]:
         identifier = figure["id"]
-        names = {identifier + suffix for suffix in (".pdf", "_300dpi.tiff", "_300dpi.png", ".vsz", ".csv")}
+        names = {identifier + suffix for _, suffix in NATIVE_SUITE_MEDIA}
+        names.update({identifier + ".vsz", identifier + ".csv"})
         caption = figure.get("caption") or " / ".join(p.get("title", p["id"]) for p in figure["panels"])
         for path in sorted((p for p in files if p.name in names), key=lambda p: p.as_posix()):
             rows.append({"figure_id": identifier, "group": _figure_group(figure), "caption": caption,

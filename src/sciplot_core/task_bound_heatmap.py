@@ -63,7 +63,7 @@ def prepare_bound_heatmap(state: dict[str, Any], *, read_path: Path | None = Non
     from sciplot_core.plot_engine.bound_heatmap_source import resolve_bound_heatmap_source
     from sciplot_core.plot_grammar.domain_values import CURRENT_VIEW_V2
     from sciplot_core.plot_grammar.scalar_grids import scalar_grid_edges
-    from sciplot_core.rendering_contract.registry import writer_binding
+    from sciplot_core.plot_grammar.authoring import single_view_figure
     from sciplot_core.source_tables.heatmap_tables import project_heatmap_grid
     from sciplot_core.task_semantic_axes import axis_spec
 
@@ -109,13 +109,7 @@ def prepare_bound_heatmap(state: dict[str, Any], *, read_path: Path | None = Non
              "marks": [{"id": "mark:scalar", "type": "scalar_grid", "style": {},
                         "grid": {role + "_values": grid[role + "_values"] for role in ("x", "y")},
                         "color_range": color_range}]}
-    figure = {"kind": "sciplot_figure_spec", "schema_version": 2, "id": "figure:main",
-              "rendering_contract": writer_binding(), "domain_semantics": CURRENT_VIEW_V2, "scales": scales,
-              "views": [{"id": "view:main", "panel_label": None, "style": {}, "axes": axes, "layers": [layer]}],
-              "composition": {"kind": "single", "rows": 1, "columns": 1, "cells": [
-                  {"view_id": "view:main", "row": 0, "column": 0, "row_span": 1, "column_span": 1}],
-                  "column_weights": [1], "row_weights": [1], "resolve": []},
-              "layout": {}, "theme": {"project": {}, "figure": {}}, "annotations": [], "guides": []}
+    figure = single_view_figure(scales=scales, axes=axes, layers=[layer], guides=[], domain_semantics=CURRENT_VIEW_V2)
     slot: dict[str, Any] = {"series_id": layer_id, "sample": Path(source["path"]).name}
     for role in ("x", "y"):
         slot[role] = {"source_id": source["source_id"], "column": columns[role]["label"], "column_index": indices[role]}

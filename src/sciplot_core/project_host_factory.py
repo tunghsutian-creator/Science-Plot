@@ -127,7 +127,7 @@ def _legacy_delivery_namespace(project: Path, request: dict[str, Any], delivery:
     from sciplot_core.delivery_identity import read_delivery_binding
     from sciplot_core.foundation.file_hashing import file_sha256
     from sciplot_core.foundation.source_locations import literal_source_path
-    from sciplot_core.policy import DELIVERY_PROJECT_DIR
+    from sciplot_core.delivery.contracts import DELIVERY_PROJECT_DIR
 
     if not delivery.is_dir():
         return None

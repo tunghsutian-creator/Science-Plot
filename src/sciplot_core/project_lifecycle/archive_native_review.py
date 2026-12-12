@@ -22,7 +22,7 @@ from sciplot_core.panel_assembly.archive_review_storage import (
 )
 from sciplot_core.panel_assembly.errors import AssemblyError
 from sciplot_core.plot_backends.managed import ManagedVeuszCompiler
-from sciplot_core.studio_core.source_update_files import reject_symlink_path
+from sciplot_core.foundation.canonical_paths import reject_symlink_path
 
 from .errors import EngineError
 

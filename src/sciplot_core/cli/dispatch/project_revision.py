@@ -12,7 +12,7 @@ from sciplot_core.foundation.json_io import atomic_write_json
 
 def revision_project(target: Path) -> Path:
     from sciplot_core.delivery_identity import DELIVERY_IDENTITY, delivery_identity_path, read_delivery_binding
-    from sciplot_core.policy import DELIVERY_LAUNCHER
+    from sciplot_core.delivery.contracts import DELIVERY_LAUNCHER
     from sciplot_core.studio_core.delivery_target import _managed_project
 
     path = target.expanduser().resolve()

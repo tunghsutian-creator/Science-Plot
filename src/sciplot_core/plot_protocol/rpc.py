@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any, Protocol
 
+from sciplot_core.foundation.strict_json import decode_json, encode_json_line
 from sciplot_core.plot_engine.description_scope import MARK_EVIDENCE_SCOPE, selector_issues
 from sciplot_core.task_error_feedback import exception_feedback
+
+encode = encode_json_line
 
 MAX_REQUEST_BYTES = 1024 * 1024
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
@@ -49,28 +51,11 @@ class RemoteError(ValueError):
         self.diagnostics = data.get("diagnostics")
 
 
-def _reject_constant(value: str) -> Any:
-    raise ValueError(f"Nonfinite JSON number {value} is not allowed.")
-
-
-def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    value: dict[str, Any] = {}
-    for key, item in pairs:
-        if key in value:
-            raise ValueError("Duplicate JSON object keys are not allowed.")
-        value[key] = item
-    return value
-
-
 def decode(raw: bytes) -> Any:
     try:
-        return json.loads(raw, parse_constant=_reject_constant, object_pairs_hook=_unique_object)
+        return decode_json(raw)
     except (UnicodeError, ValueError, RecursionError) as exc:
         raise ProtocolError(-32700, "invalid_json", "Request must contain one valid, finite JSON object.") from exc
-
-
-def encode(value: dict[str, Any]) -> bytes:
-    return json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode() + b"\n"
 
 
 def validate_call(value: Any) -> tuple[str | int, str, dict[str, Any]]:

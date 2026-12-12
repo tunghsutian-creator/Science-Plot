@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from sciplot_core.project_commands.native_suite_projections import NATIVE_SUITE_FORMATS
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.project_commands import PreparedFile
 from sciplot_core.workflow.native_suite_generation import candidate_file, canonical_sha
@@ -37,7 +38,7 @@ class LegacyCandidate:
 
 def read_candidate(context: dict[str, Any], record: dict[str, Any], path: Path) -> LegacyCandidate:
     """Freeze one confined legacy candidate for either pending import route."""
-    from sciplot_core.studio_core.source_update_commit import reject_symlink_path
+    from sciplot_core.foundation.canonical_paths import reject_symlink_path
     from sciplot_core.workflow.rheology_tts_contract import rheology_capabilities
     from sciplot_core.workflow.rheology_tts_saved_state import _check_sources
 
@@ -68,7 +69,7 @@ def read_candidate(context: dict[str, Any], record: dict[str, Any], path: Path) 
             or edit.get("document_sha256") != digest):
         raise ValueError("Legacy candidate native bytes lack their exact sealed binding.")
     exports = exported["exports"]
-    if len(exports) != 3 or {item["format"] for item in exports} != {"pdf", "tiff_300", "png_300"}:
+    if len(exports) != len(NATIVE_SUITE_FORMATS) or {item["format"] for item in exports} != set(NATIVE_SUITE_FORMATS):
         raise ValueError("Legacy candidate requires its complete exact export set.")
     for item in exports:
         if item["path"] not in files or files[item["path"]] != item["sha256"]:

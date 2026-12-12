@@ -388,3 +388,33 @@ def test_partial_v7_history_record_does_not_adopt_a_same_named_native_launcher(l
     with pytest.raises(ValueError, match="prior native launcher is unregistered or changed"):
         build_delivery_package(run, manifest=manifest, previous_delivery=current)
     assert (root / "Open_in_Veusz.command").read_bytes() == old
+
+
+def test_portable_export_requires_a_detached_unchanged_primary_and_separate_output(tmp_path):
+    import shutil
+
+    from sciplot_core.studio_core.delivery_target import portable_export_root
+
+    root, project, _, launcher = _linked_delivery(tmp_path, multiple=True)
+    copy = tmp_path / "copy"
+    shutil.copytree(root, copy)
+    document = copy / "project/primary.vsz"
+    with pytest.raises(ValueError, match="current SciPlot identity"):
+        portable_export_root(document, None)
+    binding = read_delivery_binding(root)
+    identity = write_delivery_identity(copy, binding=binding)
+    content = identity.read_text()
+    identity.write_text('{"binding":null,' + content[1:])
+    with pytest.raises(ValueError, match="Duplicate"):
+        portable_export_root(document, None)
+    identity.write_text(content)
+    assert portable_export_root(document, None) == tmp_path / "copy_exports"
+    for protected in (copy, root, project):
+        with pytest.raises(ValueError, match="outside"):
+            portable_export_root(document, protected / "nested")
+    with pytest.raises(ValueError, match="bound primary"):
+        portable_export_root(document.with_name("secondary.vsz"), None)
+    document.write_bytes(b"unregistered edit")
+    with pytest.raises(ValueError, match="unchanged"):
+        portable_export_root(document, None)
+    assert launcher.is_file() and not (tmp_path / "copy_exports").exists()

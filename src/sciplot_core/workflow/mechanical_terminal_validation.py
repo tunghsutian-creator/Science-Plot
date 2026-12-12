@@ -10,7 +10,7 @@ from typing import Any, NoReturn
 from sciplot_core.figure_plan.task import FigureTask
 from sciplot_core.foundation.json_values import json_safe
 from sciplot_core.mechanical_task_sources import MechanicalTaskSource
-from sciplot_core.policy import normalize_export_formats
+from sciplot_core.delivery.contracts import normalize_export_formats
 from sciplot_core.source_tables import load_curve_table
 from sciplot_core.terminal_request import (
     TERMINAL_RENDER_REQUEST_FIELDS,

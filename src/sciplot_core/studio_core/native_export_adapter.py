@@ -6,7 +6,7 @@ import json
 from importlib import import_module
 import subprocess
 import sys
-from sciplot_core.policy.export_formats import export_suffix
+from sciplot_core.foundation.artifact_names import export_suffix
 from sciplot_core.native_process import active_worker, run_worker
 from pathlib import Path
 from typing import Any
@@ -14,9 +14,7 @@ from uuid import uuid4
 from sciplot_core.foundation.file_hashing import (
     existing_file_sha256,
 )
-from sciplot_core.policy import (
-    normalize_export_formats,
-)
+from sciplot_core.delivery.contracts import normalize_export_formats
 
 from sciplot_core.studio_core.runtime import (
     _ensure_veusz_on_path,

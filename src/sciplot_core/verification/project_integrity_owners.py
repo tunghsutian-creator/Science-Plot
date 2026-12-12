@@ -59,6 +59,7 @@ INTAKE_PROJECT_OWNER = ChangedOwner(
     ),
     exact_paths=frozenset({
         "src/sciplot_core/cli/parsers/intake.py", "src/sciplot_core/cli/dispatch/intake.py",
+        "src/sciplot_core/acceptance/__init__.py",
         "src/sciplot_core/curate.py", "src/sciplot_core/acceptance/three_dpa_runs.py",
         "src/sciplot_core/cli/parsers/governance.py", "src/sciplot_core/cli/dispatch/governance.py",
         "tests/curation_fixture_helpers.py",
@@ -87,6 +88,7 @@ PROJECT_INTEGRITY_OWNERS = (
     ChangedOwner(
         owner_id="fixture_provenance_evidence",
         exact_paths=frozenset({
+            "src/sciplot_core/evidence/__init__.py",
             "src/sciplot_core/evidence/provenance.py",
             "src/sciplot_core/evidence/evidence_status.py",
         }),
@@ -153,6 +155,7 @@ PROJECT_INTEGRITY_OWNERS = (
         ),
         exact_paths=frozenset({
             "src/sciplot_core/delivery_binding.py",
+            "src/sciplot_core/output_contract.py",
             "src/sciplot_core/delivery_identity.py",
             "src/sciplot_core/policy/export_formats.py",
             "src/sciplot_core/qa/additional_exports.py",
@@ -206,6 +209,7 @@ PROJECT_INTEGRITY_OWNERS = (
                 "src/sciplot_core/studio_core/veusz_spec_builder.py",
                 "src/sciplot_core/studio_core/veusz_save.py",
                 "src/sciplot_core/studio_core/veusz_data_import.py",
+                "src/sciplot_core/performance_veusz/__init__.py",
                 "src/sciplot_core/performance_veusz/spec_builder.py",
                 "src/sciplot_core/performance_veusz/apply.py",
                 "src/sciplot_core/veusz_worker/numeric_evidence.py",

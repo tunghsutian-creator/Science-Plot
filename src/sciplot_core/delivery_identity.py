@@ -9,7 +9,8 @@ from typing import Any
 from sciplot_core.delivery_binding import DeliveryBinding, delivery_binding_from_payload
 from sciplot_core.foundation.file_hashing import existing_file_sha256
 from sciplot_core.foundation.source_locations import literal_source_path
-from sciplot_core.policy import DELIVERY_LAUNCHER
+from sciplot_core.foundation.strict_json import decode_json
+from sciplot_core.delivery.contracts import DELIVERY_LAUNCHER
 
 DELIVERY_IDENTITY = "SciPlot_delivery.json"
 DELIVERY_IDENTITY_KIND = "sciplot_delivery_identity"
@@ -129,7 +130,7 @@ def read_delivery_binding(root: Path) -> DeliveryBinding | None:
         projected_runtime_artifact(path)
         if path.is_symlink() or not path.is_file():
             raise ValueError("The delivery identity must be a regular non-symlink file.")
-        value = json.loads(path.read_text(encoding="utf-8"))
+        value = decode_json(path.read_text(encoding="utf-8"))
         if (not isinstance(value, dict) or set(value) != {"kind", "version", "binding"}
                 or value["kind"] != DELIVERY_IDENTITY_KIND
                 or type(value["version"]) is not int or value["version"] != DELIVERY_IDENTITY_VERSION):

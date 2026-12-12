@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from sciplot_core.project_commands.native_suite_projections import NATIVE_SUITE_MEDIA
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.project_commands import PreparedFile, PreparedSource, ProjectCommands, ProjectMutation
@@ -22,7 +23,7 @@ from sciplot_core.workflow.rheology_tts_style_storage import check_snapshot
 def import_installed(context: dict[str, Any], record: dict[str, Any], path: Path,
                      store: FileProjectStore, app: ProjectCommands, frozen: LegacyCandidate) -> dict[str, Any] | None:
     """Current scientific verification does not authenticate past execution claims."""
-    from sciplot_core.studio_core.source_update_commit import reject_symlink_path
+    from sciplot_core.foundation.canonical_paths import reject_symlink_path
 
     preview_path, seal = path.parent / "preview.json", path.parent / "preview.sha256"
     for item in (preview_path, seal):
@@ -81,8 +82,8 @@ def import_installed(context: dict[str, Any], record: dict[str, Any], path: Path
             or evidence["result"].get("workspace") != context["workspace"]
             or evidence["result"].get("delivery") != context["delivery"]):
         raise ValueError("Legacy publication does not prove the exact complete installed resource set.")
-    suffixes = {"pdf": ".pdf", "tiff_300": "_300dpi.tiff", "png_300": "_300dpi.png"}
-    if len(exported["exports"]) != 3 or {item["format"] for item in exported["exports"]} != set(suffixes):
+    suffixes = dict(NATIVE_SUITE_MEDIA)
+    if len(exported["exports"]) != len(suffixes) or {item["format"] for item in exported["exports"]} != set(suffixes):
         raise ValueError("Legacy publication has incomplete frozen exports.")
     frozen_exports = deepcopy(exported["exports"])
     preview_png: PreparedFile | None = None

@@ -1538,6 +1538,25 @@ the local development log are not package source.
 
 ## Dependency direction
 
+### Changing a plot without changing project I/O
+
+* New single-view managed figures use `plot_grammar.authoring` for the shared
+  FigureSpec frame, mark defaults and legend. A creation workflow supplies its
+  selected data, scales and axes. For measured comparisons, project lifecycle
+  verifies revisions and pairs source cells. `plot_engine.comparison_figure`
+  authors the visual layout. Reopening and exporting use the stored binding.
+* `foundation.artifact_names` owns file suffixes, DPI and read aliases.
+  `delivery.contracts` owns the visible layout and requested format list.
+  QA and delivery use the same stem pairing, with each caller's required media.
+  The historical layout source set remains pinned. Compatibility tests compare
+  its names with current readers without loading it for file operations.
+* `project_store.portable` owns the bundle inventory. A file session verifies
+  the bytes it copies against that inventory. RPC and native message framing
+  share strict JSON decoding while each protocol validates its own schema.
+  The import test in `test_architecture_boundaries.py` keeps these entry points
+  independent of plot defaults. Schema discovery and rendering may explicitly
+  load plot rules when requested.
+
 ```text
 CLI / MCP composition roots
   -> Core public use cases

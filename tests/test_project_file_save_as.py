@@ -53,8 +53,8 @@ def _seal_archive(folder: Path, *, count=4):
     return archive, figures, payloads
 
 
-def test_whole_file_save_as_copies_all_current_figures_and_sealed_versions(tmp_path):
-    folder = tmp_path.resolve()
+def test_whole_file_save_as_copies_all_current_figures_and_sealed_versions(cli_workspace):
+    folder = cli_workspace
     original, prior, payloads = _seal_archive(folder)
     _save_axis_revision(original, prior[0]["plot_id"], "Cooling temperature (C)")
     original_bytes = original.read_bytes()
@@ -523,8 +523,8 @@ def _save_mixed_layout(original, figures):
     return report, payload
 
 
-def test_save_as_copies_one_sealed_asset_for_multiple_mixed_panels(tmp_path):
-    original, figures, _ = _seal_archive(tmp_path.resolve(), count=1)
+def test_save_as_copies_one_sealed_asset_for_multiple_mixed_panels(cli_workspace):
+    original, figures, _ = _seal_archive(cli_workspace, count=1)
     original_layout, payload = _save_mixed_layout(original, figures)
     from sciplot_core.panel_assembly.service import compose
 
@@ -591,7 +591,7 @@ def test_save_as_refuses_invalid_asset_inventory(tmp_path, invalid):
 
 
 @pytest.mark.comprehensive
-def test_save_as_after_committed_series_preserves_both_sealed_sources(tmp_path):
+def test_save_as_after_committed_series_preserves_both_sealed_sources(cli_workspace):
     from contextlib import closing
     from shutil import copyfile
 
@@ -601,7 +601,7 @@ def test_save_as_after_committed_series_preserves_both_sealed_sources(tmp_path):
     from sciplot_core.project_lifecycle.context import repository_scope
     from test_project_file_add_series import _request, _source
 
-    folder = tmp_path.resolve()
+    folder = cli_workspace
     original, figures, [original_source] = _seal_archive(folder, count=1)
     plot_id = figures[0]["plot_id"]
     incoming = _source(folder)

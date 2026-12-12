@@ -8,7 +8,7 @@ from sciplot_core.foundation.source_tree import source_tree_sha256
 from sciplot_core.plot_engine.managed_sources import load_sources
 from sciplot_core.plot_grammar.styles import POINT_MARKERS
 from sciplot_core.plot_transforms import builtin_executor, execute_node
-from sciplot_core.policy.frame_export import DEFAULT_LINE_STYLE_SEQUENCE
+from sciplot_core.style_values import DEFAULT_LINE_STYLE_SEQUENCE
 from sciplot_core.policy.visual_identity import DEFAULT_PALETTE_COLORS
 from sciplot_core.semantic_sources.rheology_sweep_domain import ResolvedRheologySweepDomain
 from sciplot_core.source_inspection.semantic_evidence import inspect_semantic_tables

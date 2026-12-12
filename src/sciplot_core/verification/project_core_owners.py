@@ -203,6 +203,7 @@ PROJECT_CORE_OWNERS = (
                               "src/sciplot_core/workflow/project_output.py",
                               "src/sciplot_core/assisted_cleanup.py",
                               "src/sciplot_core/semantic_sources/interventions.py",
+                              "src/sciplot_core/one_step/__init__.py",
                               "src/sciplot_core/one_step/packages.py",
                               "src/sciplot_core/one_step/project.py"}),
         owned_test_paths=frozenset((*WORKFLOW_PROJECT_TESTS, "tests/test_workflow_transaction.py")),

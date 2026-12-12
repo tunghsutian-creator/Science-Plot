@@ -16,7 +16,7 @@ from sciplot_core.figure_plan.artifact_locations import (
 )
 from sciplot_core.figure_plan.plan import resolved_figure_plan_from_payload
 from sciplot_core.figure_plan.task import FigureTask
-from sciplot_core.policy import canonical_figure_stem
+from sciplot_core.foundation.artifact_names import canonical_figure_stem
 from sciplot_core.foundation.source_locations import resolve_source_path
 
 from sciplot_core.study_model.normalization import (

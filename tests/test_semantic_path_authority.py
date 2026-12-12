@@ -23,7 +23,9 @@ def _impact_bytes(tmp_path: Path) -> bytes:
     return source.read_bytes()
 
 
-@pytest.mark.parametrize("parent", ["creation-role-final-smoke", "material_performance", "role"])
+@pytest.mark.parametrize("parent", [
+    "creation-role-final-smoke", "material_performance", "role", "runtime_smoke_323dtgwu", "batch_99ftirextra",
+])
 def test_parent_name_does_not_replace_impact_experiment(tmp_path, parent):
     original = _impact_bytes(tmp_path)
     observations = []
@@ -74,3 +76,10 @@ def test_comparison_contract_is_not_inferred_from_free_text():
     assert result is None or result.rule_id != "performance_comparison"
     explicit = match_rule(evidence=evidence, compact_evidence=evidence, requested_rule_id="performance_comparison")
     assert explicit.rule_id == "performance_comparison"
+
+
+def test_instrument_path_hints_keep_named_experiments_and_series_numbers():
+    for label, rule_id in (("run-dtg-1", "dtg_curve"), ("dtg2", "dtg_curve"), ("ftir02", "ftir_spectrum")):
+        evidence = f"/data/{label}/measurement.csv"
+        rule = match_rule(evidence=evidence, compact_evidence=evidence.replace("/", ""))
+        assert rule is not None and rule.rule_id == rule_id

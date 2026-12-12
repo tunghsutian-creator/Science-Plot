@@ -16,15 +16,16 @@ from sciplot_core.delivery_binding import DeliveryBinding
 from sciplot_core.delivery_identity import DELIVERY_IDENTITY, read_delivery_binding
 from sciplot_core.launchers.delivery_editor_launcher import inspect_delivery_editor_launcher_contract
 from sciplot_core.launchers.delivery_inspection import inspect_delivery_launcher_contract
-from sciplot_core.policy import (
+from sciplot_core.delivery.contracts import (
     DELIVERY_DATA_DIR,
     DELIVERY_EDITOR_LAUNCHER,
     DELIVERY_LAUNCHER,
     DELIVERY_PDF_DIR,
     DELIVERY_PROJECT_DIR,
     DELIVERY_TIFF_DIR,
+    DELIVERY_PACKAGE_CONTRACT_VERSION,
+    LEGACY_DELIVERY_PACKAGE_CONTRACT_VERSION,
 )
-from sciplot_core.delivery.contracts import DELIVERY_PACKAGE_CONTRACT_VERSION, LEGACY_DELIVERY_PACKAGE_CONTRACT_VERSION
 from sciplot_core.delivery.package_validation import (
     verify_delivery_package,
 )

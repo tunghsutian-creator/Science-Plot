@@ -7,7 +7,7 @@ from pathlib import Path
 from sciplot_core.launchers.content_hashing import _mask_portable_assignments
 from sciplot_core.launchers.portable_shell import portable_sciplot_prelude
 from sciplot_core.launchers.structure import _launcher_structure
-from sciplot_core.policy import DELIVERY_EDITOR_LAUNCHER
+from sciplot_core.delivery.contracts import DELIVERY_EDITOR_LAUNCHER
 
 
 DELIVERY_EDITOR_LAUNCHER_CONTRACT_VERSION = 1

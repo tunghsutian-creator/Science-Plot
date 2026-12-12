@@ -13,7 +13,7 @@ from sciplot_core.semantic_sources.confirmation_contract import require_supporte
 from .catalog import intake_catalog_payload
 
 from .config import _COLUMN_ROLES, _COLUMN_TYPES, _REPLICATE_MODES
-from sciplot_core.policy import SUPPORTED_EXPORT_FORMATS
+from sciplot_core.foundation.artifact_names import SUPPORTED_EXPORT_FORMATS
 from sciplot_core.policy.render_options import RENDER_OPTION_KEYS
 from sciplot_core.materials_rules import get_rule
 from sciplot_core.semantic_sources.confirmation_contract import confirmation_capabilities

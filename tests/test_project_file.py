@@ -524,3 +524,25 @@ def test_archive_read_scope_borrows_only_live_checked_ingress(tmp_path, monkeypa
         # A new held scope cannot borrow the now-invalidated proof.
         with pytest.raises(ProjectConflict, match="no longer matches"), session.archive_read_scope():
             pytest.fail("corrupt Store proof crossed scope boundary")
+
+
+def test_ambiguous_bundle_fields_are_rejected_before_restore(tmp_path):
+    from sciplot_core.project_store.portable import read_bundle_header
+
+    store, generation = _new_store(tmp_path)
+    path = tmp_path / "source.sciplot"
+    create_project_file(path, store, expected_generation=generation)
+    with ZipFile(path) as archive:
+        raw = archive.read("bundle.json")
+        for key, extra in ((b'"project_id":', b'"project_id":"other",'),
+                           (b'"sha256":', b'"sha256":"discarded",')):
+            ambiguous = raw.replace(key, extra + key, 1)
+            assert json.loads(ambiguous) == json.loads(raw)
+            with pytest.raises(ProjectStoreError, match="bundle manifest"):
+                read_bundle_header(ambiguous)
+            broken = tmp_path / "ambiguous.sciplot"
+            with ZipFile(broken, "w") as candidate:
+                for name in archive.namelist():
+                    candidate.writestr(name, ambiguous if name == "bundle.json" else archive.read(name))
+            with pytest.raises(ProjectStoreError, match="bundle manifest"), open_project_file(broken):
+                pytest.fail("A conflicting inventory must not open a session.")

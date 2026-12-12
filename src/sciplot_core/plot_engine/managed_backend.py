@@ -347,7 +347,7 @@ class ManagedBackend:
     def render_retained_display(self, ir: dict[str, Any], output: Path, *, tiff: bool,
                                 retained: tuple[Path, str] | None = None) -> dict[str, Any]:
         """Use the current native renderer's audited load for a display-only artifact."""
-        from sciplot_core.policy.export_formats import export_suffix
+        from sciplot_core.foundation.artifact_names import export_suffix
 
         with self.native_scope(), runtime_proof_scope():
             renderer = compiler_identity()

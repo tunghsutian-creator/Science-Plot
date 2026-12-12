@@ -6,7 +6,7 @@ from sciplot_core.foundation.canonical_paths import canonical_path
 
 def _native_owner_root(target: Path) -> Path | None:
     from sciplot_core.delivery_identity import DELIVERY_IDENTITY
-    from sciplot_core.policy import DELIVERY_LAUNCHER, DELIVERY_PROJECT_DIR
+    from sciplot_core.delivery.contracts import DELIVERY_LAUNCHER, DELIVERY_PROJECT_DIR
 
     return next((parent for parent in target.parents
                  if (parent / "plot_request.json").is_file() or (parent / DELIVERY_IDENTITY).is_file()

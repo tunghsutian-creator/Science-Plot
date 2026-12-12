@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 from typing import Any
 
+from sciplot_core.foundation.strict_json import decode_json
 from sciplot_core.verification.evidence_identity import digest, identity_valid
 
 ARTIFACT_NAMES = frozenset({"request.json", "command.log", "finish.json", "completion.json"})
@@ -119,23 +120,6 @@ def load_receipt(path: Path) -> object:
     try:
         if path.is_symlink() or path.stat().st_size > 32 * 1024 * 1024:
             return None
-        return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique_object,
-                          parse_float=_finite_float, parse_constant=_finite_float)
+        return decode_json(path.read_text(encoding="utf-8"))
     except (OSError, ValueError, UnicodeError, RecursionError):
         return None
-
-
-def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    result = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError("duplicate evidence key")
-        result[key] = value
-    return result
-
-
-def _finite_float(value: str) -> float:
-    result = float(value)
-    if not math.isfinite(result):
-        raise ValueError("nonfinite evidence number")
-    return result

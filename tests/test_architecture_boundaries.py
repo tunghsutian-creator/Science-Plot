@@ -382,6 +382,26 @@ def _assert_fresh_python(source: str) -> None:
     assert completed.returncode == 0, completed.stderr
 
 
+def test_storage_transport_and_export_import_without_plotting_rules() -> None:
+    _assert_fresh_python(
+        """
+        from importlib import import_module, util
+        import sys
+
+        for entry in ("project_store", "project_commands.application", "output_contract",
+                      "project_lifecycle.project_file", "project_lifecycle.exports",
+                      "delivery.install", "render.export_files", "native_process.protocol", "plot_protocol.rpc"):
+            import_module("sciplot_core." + entry)
+        if util.find_spec("mcp") is not None:
+            import_module("sciplot_core.mcp_server.server")
+        plotting = {"sciplot_core." + name for name in (
+            "policy", "studio_render", "plot_grammar", "rendering_contract", "plot_backends", "materials_rules"
+        )}
+        assert plotting.isdisjoint(sys.modules), plotting.intersection(sys.modules)
+        """
+    )
+
+
 def test_study_model_first_import_uses_figure_plan_leaf_owners() -> None:
     _assert_fresh_python(
         """

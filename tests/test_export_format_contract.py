@@ -67,3 +67,37 @@ def test_native_filename_policy_is_outside_the_retained_rendering_closure() -> N
     assert not hasattr(frame_export, "export_suffix") and not hasattr(frame_export, "export_format_from_path")
     assert "policy/export_formats.py" not in before["sources"]
     assert legacy_algorithms.extract_algorithm_binding(root) == before
+
+
+def test_current_artifact_names_still_read_the_retained_layout_contract() -> None:
+    from sciplot_core.delivery import contracts
+    from sciplot_core.foundation import artifact_names
+    from sciplot_core.policy import frame_export, render_options
+    from sciplot_core.style_values import DEFAULT_LINE_STYLE_SEQUENCE
+
+    assert DEFAULT_LINE_STYLE_SEQUENCE == frame_export.DEFAULT_LINE_STYLE_SEQUENCE
+    assert contracts.DEFAULT_EXPORT_FORMATS_POLICY == frame_export.DEFAULT_EXPORT_FORMATS_POLICY
+    assert artifact_names.CANONICAL_EXPORT_FORMATS == frame_export.CANONICAL_EXPORT_FORMATS
+    for alias, expected in frame_export.EXPORT_FORMAT_ALIASES.items():
+        assert contracts.normalize_export_formats([alias]) == (expected,)
+    for alias in ("tif", "tiff300", "tiff_300dpi"):
+        assert artifact_names.canonical_export_format(alias, allow_legacy=True) == "tiff_300"
+        with pytest.raises(ValueError, match="Unsupported"):
+            contracts.normalize_export_formats([alias])
+    for name in ("DIR", "DATA_DIR", "FIGURES_DIR", "PDF_DIR", "TIFF_DIR", "PROJECT_DIR", "LAUNCHER", "EDITOR_LAUNCHER"):
+        assert getattr(contracts, "DELIVERY_" + name) == getattr(render_options, "DELIVERY_" + name)
+
+
+def test_export_pairing_shares_missing_stems_but_preserves_optional_tiff_qa() -> None:
+    from sciplot_core.delivery.figure_pairing import _delivery_figure_pairing
+    from sciplot_core.qa.format_pairing import _canonical_pairing_report
+
+    pdfs = [{"path": "A.pdf"}]
+    tiffs = [{"path": "B_300dpi.tiff"}]
+    assert _canonical_pairing_report(pdfs, [], required_formats={"pdf"})["passed"]
+    assert not _delivery_figure_pairing(pdfs)["passed"]
+    for result in (_delivery_figure_pairing(pdfs + tiffs),
+                   _canonical_pairing_report(pdfs, tiffs, required_formats={"pdf"})):
+        assert not result["passed"]
+        assert result["missing_tiffs"] == ["a"]
+        assert result["orphan_tiffs"] == ["b"]

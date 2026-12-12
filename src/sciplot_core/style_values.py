@@ -4,7 +4,9 @@ import math
 import re
 from typing import Any
 
-from sciplot_core.policy.frame_export import DEFAULT_LINE_STYLE_SEQUENCE
+# Accepted native patterns are persisted in the document schema. A plotting
+# preset may choose a sequence without changing the readable vocabulary.
+DEFAULT_LINE_STYLE_SEQUENCE = ("solid", "dashed", "dotted", "dash-dot", "dash-dot-dot", "dashed-fine", "dotted-fine")
 
 
 _LINE_STYLE_ALIASES = {"dash": "dashed", "dot": "dotted"}

@@ -7,15 +7,10 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from sciplot_core.source_tables import read_raw_table
 from sciplot_core.materials_rules.metric_tables import (
     _metric,
     _read_labeled_paired_curve_table,
 )
-
-
-def _raw_table(path: Path) -> pd.DataFrame:
-    return read_raw_table(path).dropna(how="all").dropna(axis=1, how="all")
 
 
 def _tga_metrics(source_path: Path | pd.DataFrame) -> list[dict[str, Any]]:

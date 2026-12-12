@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import math
 from typing import Any
+from sciplot_core.style_values import DEFAULT_LINE_STYLE_SEQUENCE
 from sciplot_core.policy import (
-    DEFAULT_LINE_STYLE_SEQUENCE,
     DEFAULT_LOG_MINOR_TICK_COUNT,
     DEFAULT_LOG_TICK_FORMAT,
     UNIFIED_FOREGROUND_COLOR,

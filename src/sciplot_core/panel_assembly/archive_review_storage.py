@@ -19,7 +19,7 @@ from platformdirs import user_cache_path
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.foundation.writer_lease import WriterLeaseBusy, WriterLeaseChanged, exclusive_directory_lease
-from sciplot_core.studio_core.source_update_files import reject_symlink_path
+from sciplot_core.foundation.canonical_paths import reject_symlink_path
 
 from .errors import AssemblyError
 

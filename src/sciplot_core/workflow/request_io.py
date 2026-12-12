@@ -16,9 +16,7 @@ from sciplot_core.assisted_cleanup import (
     CLEANUP_REQUEST_FILENAME,
 )
 from sciplot_core.managed_output import managed_output_transaction, require_clear_managed_output
-from sciplot_core.policy import (
-    DELIVERY_DIR,
-)
+from sciplot_core.delivery.contracts import DELIVERY_DIR
 from sciplot_core.source_coverage import (
     verify_rendered_mapping_source_coverage,
 )

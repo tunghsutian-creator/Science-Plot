@@ -10,14 +10,20 @@ from typing import Any
 from uuid import uuid4
 
 from sciplot_core.delivery import native_snapshot
-from sciplot_core.delivery.contracts import DELIVERY_BINDING_POLICY_LEGACY, DELIVERY_PACKAGE_CONTRACT_VERSION
+from sciplot_core.delivery.contracts import (
+    DELIVERY_BINDING_POLICY_LEGACY,
+    DELIVERY_PACKAGE_CONTRACT_VERSION,
+    DELIVERY_DATA_DIR,
+    DELIVERY_PDF_DIR,
+    DELIVERY_TIFF_DIR,
+    DELIVERY_PROJECT_DIR,
+)
 from sciplot_core.delivery.package_transaction import _relocate_record
 from sciplot_core.delivery.package_validation import verify_delivery_package
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.delivery_identity import write_delivery_identity, inspect_delivery_identity, make_delivery_binding
 from sciplot_core.plot_data.exports import build_plot_data_exports
-from sciplot_core.policy import DELIVERY_DATA_DIR, DELIVERY_PDF_DIR, DELIVERY_TIFF_DIR, DELIVERY_PROJECT_DIR
 from sciplot_core.task_contract import TaskControlError
 from sciplot_core.task_paper_sources import assert_selection_current
 from sciplot_core.task_paper_publication import assert_publication_current

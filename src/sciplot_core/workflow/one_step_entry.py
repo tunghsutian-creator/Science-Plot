@@ -7,10 +7,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypedDict
 from sciplot_core.foundation.json_values import json_safe
 from sciplot_core.output_contract import REQUEST_DELIVERY_ROOT_KEY
-from sciplot_core.policy import (
-    AUTOPLOT_RENDER_OPTIONS,
-    DEFAULT_EXPORT_FORMATS_POLICY,
-)
+from sciplot_core.policy import AUTOPLOT_RENDER_OPTIONS
+from sciplot_core.delivery.contracts import DEFAULT_EXPORT_FORMATS_POLICY
 from sciplot_core.plan_admission import request_fields_from_verified_plan
 from sciplot_core.request_contract import normalize_render_options
 

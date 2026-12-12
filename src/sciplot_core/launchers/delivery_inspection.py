@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from sciplot_core.policy import DELIVERY_LAUNCHER
+from sciplot_core.delivery.contracts import DELIVERY_LAUNCHER
 
 from sciplot_core.launchers.contracts import (
     DELIVERY_LAUNCHER_CONTRACT_VERSION,

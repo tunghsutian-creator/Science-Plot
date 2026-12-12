@@ -178,7 +178,7 @@ def match_rule(
         # than a generic vendor shape classifier (for example, every
         # strain/stress table can otherwise look like tensile data).
         score += 120 * sum(
-            1 for item in rule.path_keywords if item.casefold() in evidence
+            1 for item in rule.path_keywords if _matches_path_keyword(item, evidence)
         )
         score += 30 * sum(
             1
@@ -191,6 +191,15 @@ def match_rule(
     if not candidates:
         return None
     return max(candidates, key=lambda item: item[0])[1]
+
+
+def _matches_path_keyword(item: str, evidence: str) -> bool:
+    """Give short instrument names path priority only as tokens or numbered runs."""
+    word = item.casefold()
+    if word.isascii() and word.isalpha() and len(word) <= 4:
+        # DTG2 and run-FTIR are intentional hints. A folder like 323dtgwu is not.
+        return re.search(rf"(?<![a-z0-9]){word}[0-9]*(?![a-z0-9])", evidence) is not None
+    return word in evidence
 
 
 def _matches_rule_token(item: str, evidence: str, compact_evidence: str) -> bool:

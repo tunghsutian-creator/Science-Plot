@@ -12,15 +12,7 @@ import json
 from typing import Any
 
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
-
-
-def _object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    result: dict[str, Any] = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError("A projected read cannot contain duplicate JSON fields")
-        result[key] = value
-    return result
+from sciplot_core.foundation.strict_json import decode_json
 
 
 def _text(value: Any, label: str) -> str:
@@ -87,8 +79,7 @@ def _studio_figure(value: dict[str, Any], key: str) -> dict[str, Any]:
 
 def _decode(data: bytes) -> dict[str, Any]:
     try:
-        value = json.loads(data, object_pairs_hook=_object,
-                           parse_constant=lambda _value: (_ for _ in ()).throw(ValueError("Nonfinite projected JSON")))
+        value = decode_json(data)
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ValueError("The projected resource is not valid UTF-8 JSON") from exc
     if not isinstance(value, dict):

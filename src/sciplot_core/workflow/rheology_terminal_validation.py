@@ -9,7 +9,7 @@ from typing import Any, NoReturn
 from sciplot_core.figure_plan import CartesianMetricBinding, ResolvedFigurePlan
 from sciplot_core.figure_plan.task import FigureTask
 from sciplot_core.foundation.source_locations import literal_source_path
-from sciplot_core.policy import normalize_export_formats
+from sciplot_core.delivery.contracts import normalize_export_formats
 from sciplot_core.preparation_source_attestation import PreparationSourceAttestation
 from sciplot_core.terminal_request import normalize_terminal_render_request
 from sciplot_core.workflow.rheology_task_sources import RheologyTaskSource

@@ -32,8 +32,8 @@ def _moved_archive(tmp_path, n, rule):
 @pytest.mark.parametrize(("n", "rule"), [
     pytest.param(60, "ordinary_xy", marks=pytest.mark.comprehensive), (10000, "ordinary_xy"), (60, "dsc_curve"),
 ])
-def test_exact_axis_label_metadata_plan_observes_only_and_retains_existing_apply_request(tmp_path, monkeypatch, n, rule):
-    archive, report = _moved_archive(tmp_path, n, rule)
+def test_exact_axis_label_metadata_plan_observes_only_and_retains_existing_apply_request(cli_workspace, monkeypatch, n, rule):
+    archive, report = _moved_archive(cli_workspace, n, rule)
     original = file_sha256(archive), archive.stat().st_ino
     counts = Counter()
 

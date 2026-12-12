@@ -6,7 +6,7 @@ from contextlib import ExitStack
 from typing import Any
 
 from sciplot_core.foundation.source_locations import literal_source_path
-from sciplot_core.policy import DELIVERY_EDITOR_LAUNCHER, DELIVERY_LAUNCHER
+from sciplot_core.delivery.contracts import DELIVERY_EDITOR_LAUNCHER, DELIVERY_LAUNCHER
 from sciplot_core.project_store.runtime import projected_runtime_artifact, project_read_window
 
 

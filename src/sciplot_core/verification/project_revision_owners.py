@@ -97,6 +97,7 @@ PROJECT_REVISION_OWNERS = (
                 "src/sciplot_core/qa/pdf_text.py",
                 "src/sciplot_core/qa/pdf_inspection.py",
                 "src/sciplot_core/qa/pdf_graphics.py",
+                "src/sciplot_core/visual_review/__init__.py",
                 "src/sciplot_core/visual_review/artifact_records.py",
                 "src/sciplot_core/visual_review/pdf_annotations.py",
             }

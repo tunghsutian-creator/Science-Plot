@@ -7,6 +7,7 @@ from pathlib import Path
 import tempfile
 from typing import Any
 
+from sciplot_core.project_commands.native_suite_projections import NATIVE_SUITE_MEDIA
 from sciplot_core.project_commands import ProjectMutation
 from sciplot_core.project_store import FileProjectStore
 
@@ -219,7 +220,7 @@ def _export_saved_suite(workspace: Path, *, figure_ids: tuple[str, ...] | None =
 def _prepare_saved_export(workspace: Path, *, figure_ids: tuple[str, ...] | None,
                           store: FileProjectStore, stage: Path) -> ProjectMutation:
     from sciplot_core.rheology_tts_render import export_tts_documents
-    from sciplot_core.studio_core.source_update_commit import reject_symlink_path
+    from sciplot_core.foundation.canonical_paths import reject_symlink_path
     from sciplot_core.workflow.rheology_tts_style_storage import check_snapshot, snapshot
 
     manifest_path = workspace / "suite.json"
@@ -248,7 +249,7 @@ def _prepare_saved_export(workspace: Path, *, figure_ids: tuple[str, ...] | None
             raise ValueError("Native document path is outside the bound visible editable directory.")
         dependencies.append(path)
         folder = _figure_folder(delivery, document["id"])
-        expected_exports = {folder / f"{document['id']}{suffix}" for suffix in (".pdf", "_300dpi.tiff", "_300dpi.png")}
+        expected_exports = {folder / f"{document['id']}{suffix}" for _, suffix in NATIVE_SUITE_MEDIA}
         if {delivery / Path(p).relative_to(Path(manifest["delivery"])) for p in document["exports"]} != expected_exports or len(document["exports"]) != 3:
             raise ValueError("Saved export inventory differs from the bound suite figure.")
         # Missing exports may be recovered, but existing artifacts remain protected.

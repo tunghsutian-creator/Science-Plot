@@ -1,7 +1,10 @@
 """Bounded internal framing for stateless native document operations."""
 
-import json
 from typing import Any
+
+from sciplot_core.foundation.strict_json import decode_json, encode_json_line
+
+encode = encode_json_line
 
 MAX_REQUEST_BYTES = 65536
 MAX_STDOUT_BYTES = 16 * 1024 * 1024
@@ -13,25 +16,10 @@ ALLOWED_COMMANDS = frozenset({"inspect-document-state", "audit-documents", "audi
 
 
 def decode(raw: bytes) -> dict[str, Any]:
-    def unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-        value: dict[str, Any] = {}
-        for key, item in pairs:
-            if key in value:
-                raise ValueError("Duplicate internal protocol key.")
-            value[key] = item
-        return value
-
-    def constant(_value: str) -> None:
-        raise ValueError("Non-finite internal protocol value.")
-
-    value = json.loads(raw, object_pairs_hook=unique, parse_constant=constant)
+    value = decode_json(raw)
     if not isinstance(value, dict):
         raise ValueError("Internal protocol messages must be objects.")
     return value
-
-
-def encode(value: dict[str, Any]) -> bytes:
-    return json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode() + b"\n"
 
 
 def validate_request(value: dict[str, Any]) -> tuple[str, list[str]]:

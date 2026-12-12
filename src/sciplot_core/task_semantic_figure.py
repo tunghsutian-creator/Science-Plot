@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any
 
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
+from sciplot_core.plot_grammar.authoring import curve_marks, single_view_figure, view_legend
 from sciplot_core.plot_grammar.domain_values import CURRENT_VIEW_V1, CURRENT_VIEW_V2
 from sciplot_core.plot_transforms import builtin_executor, execute_node
 from sciplot_core.task_semantic_axes import axis_spec
@@ -268,17 +269,7 @@ def _compose(state: dict[str, Any], records: list[dict[str, Any]], sources: list
         role = "temperature" if temperature else "y"
         identifier = "layer:temperature" if temperature else f"layer:response:{index}"
         label = "Temperature" if temperature else (intent.get("labels", [])[index] if index < len(intent.get("labels", [])) else record.get("label", record["sample"]))
-        line: dict[str, Any] = {"id": identifier + ":line", "type": "line", "style": {"line_color": "#888888", "line_style": "dash"} if temperature else {}}
-        display = intent.get("display", {})
-        if "line_width_pt" in display:
-            line["style"]["line_width_pt"] = display["line_width_pt"]
-        if not temperature and display.get("interpolation"):
-            line["interpolation"] = deepcopy(display["interpolation"])
-        marks = [line]
-        if not raw_curve and not display.get("line_only"):
-            marks.append({"id": identifier + ":points", "type": "point", "style": {
-                "marker_thin_factor": display.get("marker_every", 1), **({"marker_color": "#888888"} if temperature else {}),
-                **({"marker_density": "physical"} if physical_markers else {})}})
+        marks = curve_marks(identifier, intent.get("display", {}), temperature=temperature, raw=raw_curve)
         layers.append({"id": identifier, "dataset_id": record["dataset_id"], "mappings": {"x": "x", "y": role},
                        "mapping_semantics": {"x": intent["x"]["quantity"], "y": "temperature" if temperature else record.get("quantities", {}).get("y", intent["y"]["quantity"])},
                        "x_scale": "scale:x", "y_scale": "scale:" + role, "marks": marks,
@@ -296,22 +287,18 @@ def _compose(state: dict[str, Any], records: list[dict[str, Any]], sources: list
         from sciplot_core.studio_render.legend_visibility import _legend_columns
 
         legend_columns = _legend_columns(series_count=len(layers))
-    figure: dict[str, Any] = {"domain_semantics": CURRENT_VIEW_V2 if relative_constant_span else CURRENT_VIEW_V1, "axis_layout_policy": "decorated_secondary_sides_v1", "kind": "sciplot_figure_spec", "schema_version": 2, "id": "figure:main", "scales": scales,
-              "views": [{"id": "view:main", "panel_label": None, "style": {}, "axes": axes, "layers": layers, **({"display_stack": raw_plan["display_stack"]} if "display_stack" in raw_plan else {})}],
-              "composition": {"kind": "single", "rows": 1, "columns": 1,
-                  "cells": [{"view_id": "view:main", "row": 0, "column": 0, "row_span": 1, "column_span": 1}],
-                  "column_weights": [1], "row_weights": [1], "resolve": []},
-              "layout": {}, "theme": {"project": {}, "figure": {}},
-              "guides": [{"id": "guide:legend", "type": "legend", "scope": "view", "view_id": "view:main",
-                  "layer_ids": [], "order": [], "labels": {}, "visible": "display_stack" not in raw_plan, "location": "bottom-right" if "secondary_y" in intent else "inside-best", "columns": legend_columns, "style": {}}],
-              "annotations": []}
+    guide = view_legend(visible="display_stack" not in raw_plan, columns=legend_columns,
+                         location="bottom-right" if "secondary_y" in intent else "inside-best")
+    figure = single_view_figure(scales=scales, axes=axes, layers=layers, guides=[guide],
+                                domain_semantics=CURRENT_VIEW_V2 if relative_constant_span else CURRENT_VIEW_V1)
+    figure["axis_layout_policy"] = "decorated_secondary_sides_v1"
+    if "display_stack" in raw_plan:
+        figure["views"][0]["display_stack"] = raw_plan["display_stack"]
     template = "semantic-task-v1"
     key = "task:" + canonical_json_sha256([state["task_dir"], state["intent_revision"]])
     from sciplot_core.plot_grammar.compiler import fit_figure_width
     from sciplot_core.rendering_contract import contract_value
-    from sciplot_core.rendering_contract.registry import writer_binding
 
-    figure["rendering_contract"] = writer_binding()
     if "size_mm" in raw_plan:
         width, figure["layout"]["height_mm"] = raw_plan["size_mm"]
         width_candidates = [width]

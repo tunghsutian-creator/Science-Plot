@@ -11,10 +11,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 from sciplot_core._paths import VEUSZ_ROOT, VEUSZ_UPSTREAM_COMMIT
-from sciplot_core.policy import (
-    canonical_export_format,
-    normalize_export_formats,
-)
+from sciplot_core.foundation.artifact_names import canonical_export_format
+from sciplot_core.delivery.contracts import normalize_export_formats
 from sciplot_core.veusz_runtime import bundled_qt_library, configure_qt_loader_environment
 
 

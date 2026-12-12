@@ -66,6 +66,7 @@ def dispatch_interfaces(
 
         original_argv = list(sys.argv[1:] if argv is None else argv)
         studio_target = args.target.expanduser() if args.target else None
+        studio_output_root = args.out.expanduser() if args.out else None
         delivery_target = None
         if studio_target is not None:
             from sciplot_core.studio_core.delivery_target import resolve_delivery_target
@@ -82,15 +83,19 @@ def dispatch_interfaces(
 
             from sciplot_core.project_lifecycle.legacy_saved_target import is_standalone_export_target
 
-            standalone_export = (
-                delivery_target is None and studio_target.suffix.lower() == ".vsz"
-                and args.export and args.out is not None and not args.prepare_only
-                and all(value is None for value in (args.rule, args.template, args.name))
-                and is_standalone_export_target(studio_target, args.out)
-            )
-            if not standalone_export:
+            unchanged = all(value is None for value in (args.rule, args.template, args.name))
+            if (delivery_target is not None and delivery_target["mode"] == "vsz" and unchanged
+                    and ((args.export and not args.prepare_only)
+                         or (args.prepare_only and not args.export and args.out is None))):
+                from sciplot_core.studio_core.delivery_target import portable_export_root
+
+                destination = portable_export_root(studio_target, studio_output_root)
+                if args.export:
+                    studio_output_root = destination
+            elif not (delivery_target is None and studio_target.suffix.lower() == ".vsz"
+                      and args.export and args.out is not None and not args.prepare_only
+                      and unchanged and is_standalone_export_target(studio_target, args.out)):
                 require_public_editable(studio_target)
-        studio_output_root = args.out.expanduser() if args.out else None
         studio_delivery_root = None
         if studio_target is not None:
             resolved_target = studio_target.resolve()

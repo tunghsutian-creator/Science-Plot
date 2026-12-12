@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from sciplot_core.studio_core.source_update_files import reject_symlink_path
+from sciplot_core.foundation.canonical_paths import reject_symlink_path
 
 
 @contextmanager

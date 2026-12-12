@@ -90,7 +90,7 @@ class FilesystemProjectTargets:
             return None
 
         from sciplot_core.delivery_identity import DELIVERY_IDENTITY
-        from sciplot_core.policy import DELIVERY_LAUNCHER, DELIVERY_PROJECT_DIR
+        from sciplot_core.delivery.contracts import DELIVERY_LAUNCHER, DELIVERY_PROJECT_DIR
 
         delivery = target if target.is_dir() else target.parent
         if (target.is_dir() or target.name in {DELIVERY_IDENTITY, DELIVERY_LAUNCHER}) and (

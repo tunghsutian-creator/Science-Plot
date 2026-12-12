@@ -1,5 +1,4 @@
 """Prepare selected measured comparison revisions inside the correction's private Store."""
-from dataclasses import replace
 from functools import partial
 from pathlib import Path
 from collections.abc import Callable, Mapping, Sequence
@@ -107,8 +106,7 @@ def _current_observation(session: ProjectFileSession, initial: dict[str, Any], r
     mutation = PreparedMutation.from_values(writes, {"figures": figures}, prepared_sources=sources)
     admit_reviewed_group(session.store,initial,key+":measured-inputs",mutation,candidate_id="prospective")
     observed = session.store.snapshot()
-    manifest = replace(session._manifest,generation=observed["generation"])
-    return ProjectFileSession(session.path,session.store,manifest,session._version),observed
+    return session.observed_generation(observed["generation"]), observed
 
 
 def _same_unrecorded_scalar(evidence: Mapping[str, Any]) -> bool:

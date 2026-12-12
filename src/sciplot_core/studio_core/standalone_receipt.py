@@ -60,7 +60,7 @@ def export_new_standalone(
     from sciplot_core.delivery.install import install_new_delivery
     from sciplot_core.foundation.canonical_paths import canonical_path
     from sciplot_core.foundation.research_destination import require_data_destination
-    from sciplot_core.policy.export_formats import export_suffix
+    from sciplot_core.foundation.artifact_names import export_suffix
     from sciplot_core.studio_core.publication_candidates import _stage_tree, relocate_candidate
 
     root = canonical_path(artifact_root)

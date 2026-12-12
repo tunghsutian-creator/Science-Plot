@@ -76,6 +76,7 @@ CHANGED_VERIFICATION_OWNER = ChangedOwner(
             "src/sciplot_core/cli/parsers/__init__.py",
             "src/sciplot_core/cli/parser_errors.py",
             "src/sciplot_core/cli/dispatch/diagnostics.py",
+            "src/sciplot_core/doctor/__init__.py",
             "src/sciplot_core/doctor/payload.py", "src/sciplot_core/doctor/execution_identity.py",
             "src/sciplot_core/doctor/actions.py", "src/sciplot_core/doctor/runtime_checks.py",
             "src/sciplot_core/doctor/readiness_checks.py",
@@ -135,6 +136,7 @@ TYPED_CORE_CONTRACT_OWNER = ChangedOwner(
             "src/sciplot_core/json_contract.py",
             "src/sciplot_core/publish_state.py",
             "src/sciplot_core/study_model/experiment_plans.py",
+            "src/sciplot_core/study_model/__init__.py",
             "src/sciplot_core/study_model/run_artifacts.py",
             "src/sciplot_core/study_model/package_contract.py",
         }

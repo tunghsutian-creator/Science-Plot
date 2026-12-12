@@ -1,14 +1,15 @@
 """Fold verified comparative members into the ordinary reviewed intake save."""
 
-from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
+from stat import S_IMODE
 from collections.abc import Iterable, Sequence, Mapping
 from typing import TYPE_CHECKING, Any, TypedDict
 
 from sciplot_core.panel_assembly.archive_selection import PageFigureReader, PanelWitness
 from sciplot_core.plot_document.bound_heatmap import BOUND_HEATMAP_RULE
 from sciplot_core.project_store.io import STORE
+from sciplot_core.project_store.portable import BundleMember
 from sciplot_core.project_store.repository import FileProjectStore
 from sciplot_core.project_commands import PreparedMutation
 
@@ -28,7 +29,7 @@ if TYPE_CHECKING:
     from sciplot_core.plot_engine.managed_state import ManagedPreparation
 
 
-def _copy_ir(origin: FileProjectStore, destination: FileProjectStore, relative: Path) -> tuple[str, int]:
+def _copy_ir(origin: FileProjectStore, destination: FileProjectStore, relative: Path) -> BundleMember:
     # These are the prepared figures' derived immutable native IR files,
     # not user originals or guessed caches. The retained reader authenticates
     # each SHA, selected figure revision and declared PlotIR identity after copy.
@@ -36,22 +37,20 @@ def _copy_ir(origin: FileProjectStore, destination: FileProjectStore, relative: 
     path = destination.root / STORE / relative
     path.parent.mkdir(parents=True,exist_ok=True)
     path.write_bytes(data)
-    return sha256(data).hexdigest(),len(data)
+    return {"sha256": sha256(data).hexdigest(), "size": len(data), "mode": S_IMODE(path.stat().st_mode)}
 
 
 def _observed_view(session: ProjectFileSession, generation: str, prepared_store: FileProjectStore,
                    selected: Iterable[RevisionToken]) -> tuple[ProjectFileSession, PageFigureReader]:
     # Reuse exact compiled native evidence in the disposable canonical Store.
     # The derived IR members are outside its logical active-file index.
-    members = dict(session._manifest.members)
-    manifest = replace(session._manifest,generation=generation,members=members)
-    observed = ProjectFileSession(session.path,session.store,manifest,session._version)
+    observed = session.observed_generation(generation)
     reader = PageFigureReader(observed,authenticate_native=False)
     for token in selected:
         head = reader.selected_figure(token,"current").envelope
         if head["document"]["scientific"]["provenance"]["managed"]["rule_id"] == BOUND_HEATMAP_RULE:
             relative = Path(head["binding"]["ir_path"]).relative_to(session.store.root / STORE)
-            members["store/"+relative.as_posix()] = _copy_ir(prepared_store,session.store,relative)
+            observed._manifest.members[relative.as_posix()] = _copy_ir(prepared_store, session.store, relative)
     return observed,reader
 
 

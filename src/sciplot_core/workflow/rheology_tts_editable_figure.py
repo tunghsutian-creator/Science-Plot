@@ -12,6 +12,7 @@ from sciplot_core.policy import UNIFIED_PANEL_LABEL_SIZE_PT
 from sciplot_core.project_lifecycle.errors import EngineError
 from sciplot_core.rendering_contract import contract_value, resolved_style_defaults
 from sciplot_core.rendering_contract.current_ticks import log_minor_ticks
+from sciplot_core.plot_grammar.authoring import single_view_figure, view_legend
 from sciplot_core.rendering_contract.registry import writer_binding
 from sciplot_core.studio_render.categorical_values import _veusz_axis_label
 from sciplot_core.style_values import normalize_line_style
@@ -158,25 +159,23 @@ def editable_tts_member(compiled_figure: dict[str, Any], plan_source: dict[str, 
         mode = str(panel["legend"]).strip().casefold()
         if mode not in _LEGEND:
             _unsupported(figure, "panel.legend", mode=mode)
-        guides.append({"id": "guide:legend", "type": "legend", "scope": "view", "view_id": view_id,
-                       "layer_ids": legend_ids, "order": legend_ids, "labels": {}, "visible": True,
-                       "location": _LEGEND[mode], "columns": 1, "style": _overrides("legend", {
-                           "font_family": panel_style["font_family"], "font_size_pt": panel_style["legend_font_size_pt"],
-                           "frame_visible": panel_style["legend_frameon"],
-                       }, house)})
+        legend = view_legend(view_id=view_id, location=_LEGEND[mode])
+        legend.update(layer_ids=legend_ids, order=legend_ids, style=_overrides("legend", {
+            "font_family": panel_style["font_family"], "font_size_pt": panel_style["legend_font_size_pt"],
+            "frame_visible": panel_style["legend_frameon"],
+        }, house))
+        guides.append(legend)
     title = panel["title"]
     if any(character in title for character in "\\^_{}"):
         _unsupported(figure, "panel.title")
     annotations = [{"id": "annotation:title", "space": "figure", "x": margins["left"] / width, "y": 4 / height,
                     "text": title, "visible": True, "style": {"font_family": "Arial", "font_size_pt": UNIFIED_PANEL_LABEL_SIZE_PT,
                     "font_weight": "bold", "color": "#000000", "align_h": "left", "align_v": "bottom"}}] if title else []
-    spec = validate_figure_spec({"kind": "sciplot_figure_spec", "schema_version": 2, "id": "figure:" + figure,
-        "scales": list(scales), "views": [{"id": view_id, "panel_label": None, "style": {}, "axes": list(axes), "layers": layers}],
-        "composition": {"kind": "single", "rows": 1, "columns": 1,
-                        "cells": [{"view_id": view_id, "row": 0, "column": 0, "row_span": 1, "column_span": 1}],
-                        "column_weights": [1], "row_weights": [1], "resolve": []},
-        "layout": {"width_mm": width, "height_mm": height}, "rendering_contract": house,
-        "theme": {"project": {}, "figure": {}}, "guides": guides, "annotations": annotations})
+    spec = single_view_figure(scales=scales, axes=axes, layers=layers, guides=guides,
+                              view_id=view_id, figure_id="figure:" + figure, binding=house,
+                              layout={"width_mm": width, "height_mm": height})
+    spec["annotations"] = annotations
+    spec = validate_figure_spec(spec)
     return {"idempotency_key": "prepared-tts:" + canonical_json_sha256([plan_source["sha256"], figure]),
             "storage": "project_store_v2", "rule_id": PREPARED_TTS_RULE, "data_binding": binding,
             "template_definition": {"kind": "sciplot_figure_template", "schema_version": 2,

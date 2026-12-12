@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -19,6 +18,8 @@ from .io import STORE, StoreIO, _identity, digest, directory, install, parts, re
 from .resources import ResourceRoot, confined_locations, saved_resource_grants
 
 from sciplot_core.delivery.install import install_new_delivery
+from sciplot_core.foundation.byte_streams import stream_sha256
+from sciplot_core.foundation.strict_json import decode_json
 from sciplot_core.foundation.research_destination import require_data_destination
 
 class BundleStore(Protocol):
@@ -67,17 +68,12 @@ def _stream_member(source: int, name: str, sink: MemberSink, *, mode: int | None
             if permissions > 0o777:
                 raise ProjectStoreError("Portable project files require ordinary permission bits.")
             identity = _identity(info)
-            hash_bytes = hashlib.sha256()
-            count = 0
             with sink(name, permissions, info.st_size) as copied:
-                while chunk := incoming.read(1024 * 1024):
-                    copied.write(chunk)
-                    hash_bytes.update(chunk)
-                    count += len(chunk)
+                sha256, count = stream_sha256(incoming, copied)
             if (count != info.st_size or _identity(os.fstat(incoming.fileno())) != identity
                     or _identity(os.stat(filename, dir_fd=origin, follow_symlinks=False)) != identity):
                 raise ProjectConflict("A project member changed during the portable copy.")
-    return {"sha256": hash_bytes.hexdigest(), "size": count, "mode": permissions}
+    return {"sha256": sha256, "size": count, "mode": permissions}
 
 
 @contextmanager
@@ -213,7 +209,10 @@ class BundleHeader:
 
 def read_bundle_header(raw: bytes) -> BundleHeader:
     """Both native envelopes carry the same versioned Store inventory."""
-    value = json.loads(raw)
+    try:
+        value = decode_json(raw)
+    except (ValueError, RecursionError) as exc:
+        raise ProjectStoreError("Invalid .sciplot bundle manifest.") from exc
     if (not isinstance(value, dict) or value.get("kind") != "sciplot_project_bundle"
             or type(value.get("version")) is not int or value["version"] != 1
             or not isinstance(value.get("project_id"), str) or not isinstance(value.get("generation"), str)
@@ -264,7 +263,7 @@ def _capture_bundle(source: Path, candidate: Path) -> BundleHeader:
 def import_bundle(bundle: Path, destination: Path, *,
                   factory: Callable[[Path, Mapping[str, Path | ResourceRoot]], StoreT]) -> StoreT:
     source = Path(bundle).expanduser().resolve(strict=True)
-    store, _ = import_captured_bundle(
+    store, _, _ = import_captured_bundle(
         destination, capture=lambda candidate: (_capture_bundle(source, candidate), None), factory=factory,
     )
     return store
@@ -275,7 +274,7 @@ def import_captured_bundle(
     capture: Callable[[Path], tuple[BundleHeader, CapturedT]],
     factory: Callable[[Path, Mapping[str, Path | ResourceRoot]], StoreT],
     project_active_members: bool = True,
-) -> tuple[StoreT, CapturedT]:
+) -> tuple[StoreT, BundleHeader, CapturedT]:
     """Restore a complete inventory captured directly into the private candidate's Store."""
     target = _target(destination)
     with TemporaryDirectory(prefix=".sciplot-import-", dir=target.parent) as temporary:
@@ -292,7 +291,7 @@ def import_captured_bundle(
             os.close(descriptor)
         _restore(factory(candidate, locations), header, project_active_members=project_active_members)
         install_new_delivery(candidate, target)
-    return factory(target, confined_locations(target, header.grants)), captured
+    return factory(target, confined_locations(target, header.grants)), header, captured
 
 
 def _restore(store: BundleStore, header: BundleHeader, *, project_active_members: bool) -> None:

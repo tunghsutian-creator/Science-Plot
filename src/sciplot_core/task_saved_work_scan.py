@@ -7,7 +7,7 @@ from typing import Any, NamedTuple
 
 from sciplot_core.delivery_identity import DELIVERY_IDENTITY, delivery_identity_path
 from sciplot_core.foundation.canonical_paths import canonical_path
-from sciplot_core.policy import DELIVERY_LAUNCHER
+from sciplot_core.delivery.contracts import DELIVERY_LAUNCHER
 from sciplot_core.project_store.io import digest
 from sciplot_core.task_next_step import task_next_step
 from sciplot_core.task_semantic_contract import archive_task_target

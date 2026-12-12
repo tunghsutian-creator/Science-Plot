@@ -35,6 +35,13 @@ def _recorded_test_host() -> Iterator[Path]:
         yield host
 
 
+@pytest.fixture
+def cli_workspace(_recorded_test_host: Path) -> Iterator[Path]:
+    """Real CLI children must publish outside the evictable development cache."""
+    with tempfile.TemporaryDirectory(dir=_recorded_test_host) as folder:
+        yield Path(folder)
+
+
 @pytest.fixture(autouse=True)
 def _isolated_recorded_host(
     request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch, _recorded_test_host: Path,

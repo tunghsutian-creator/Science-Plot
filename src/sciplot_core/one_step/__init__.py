@@ -15,23 +15,13 @@ from sciplot_core.automation_states import (  # noqa: F401
 from sciplot_core.one_step.quality_catalog import (  # noqa: F401
     ONE_STEP_MODEL_KIND,
     ONE_STEP_MODEL_VERSION,
-    _LEGEND_INLINE_STRATEGY,
-    _LEGEND_AUTO_STRATEGY,
-    _STACK_SPLIT_POLICY,
     _ISSUE_QUALITY_ACTIONS,
-    _STACK_SPLIT_QUALITY_ACTION,
-    _AUTOFIX_QUALITY_ACTIONS,
 )
 from sciplot_core.one_step.confidence import (  # noqa: F401
     _now,
-    _source_counts,
-    _semantic_confidence,
     confidence_band,
 )
 from sciplot_core.one_step.quality_actions import (  # noqa: F401
-    _quality_action,
-    _layout_summary_height_mm,
-    _template_for_issue,
     build_quality_actions,
 )
 from sciplot_core.one_step.packages import (  # noqa: F401

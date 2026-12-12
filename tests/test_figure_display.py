@@ -262,3 +262,22 @@ def test_legend_marker_anchors_match_native_stride_restart_and_transparency(tmp_
             assert marked == visible
     finally:
         compiler.close()
+
+
+def test_single_view_authoring_is_fresh_and_keeps_display_out_of_science():
+    from sciplot_core.plot_grammar.authoring import single_view_figure, view_legend
+
+    def build():
+        spec, _ = example()
+        view = spec["views"][0]
+        return single_view_figure(view_id=view["id"], scales=spec["scales"], axes=view["axes"],
+                                  layers=view["layers"], guides=[view_legend(view_id=view["id"])])
+
+    first, second = build(), build()
+    assert first == second
+    first["theme"]["figure"]["line"] = {"line_width_pt": 1.2}
+    first["guides"][0]["location"] = "top-right"
+    assert second == build()
+    science, presentation = split_figure_spec(first)
+    assert science == split_figure_spec(second)[0]
+    assert merge_figure_spec(science, presentation) == first

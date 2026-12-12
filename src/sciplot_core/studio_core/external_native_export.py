@@ -47,7 +47,7 @@ def export_external_native(document: Path, *, formats: list[str], output_root: P
     from sciplot_core.studio_core.native_export_adapter import export_studio_document
     from sciplot_core.studio_core.publication_candidates import _stage_tree, relocate_candidate
     from sciplot_core.studio_core.standalone_receipt import publish_standalone_export_receipt
-    from sciplot_core.policy import normalize_export_formats
+    from sciplot_core.delivery.contracts import normalize_export_formats
 
     formats = list(normalize_export_formats(formats, default=()))
     selected = resolve_project_figure(document)

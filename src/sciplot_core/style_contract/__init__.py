@@ -8,12 +8,6 @@ from sciplot_core.style_contract.template_contracts import (  # noqa: F401
     VEUSZ_TEMPLATE_COLOR_OPTIONS,
     validate_veusz_template_id,
 )
-from sciplot_core.style_contract.expected_values import (  # noqa: F401
-    _expected_render_hard_values,
-    _expected_optional_hard_values,
-    _expected_contract_style_values,
-    _expected_global_frame,
-)
 from sciplot_core.style_contract.contract_values import (  # noqa: F401
     _contract_style_values,
 )

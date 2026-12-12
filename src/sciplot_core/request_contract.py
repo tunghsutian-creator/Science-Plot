@@ -11,12 +11,11 @@ from collections.abc import Mapping
 from typing import Any
 
 from sciplot_core.contract import load_plot_contract
+from sciplot_core.delivery.contracts import DEFAULT_EXPORT_FORMATS_POLICY, normalize_export_formats
 from sciplot_core.policy import (
-    DEFAULT_EXPORT_FORMATS_POLICY,
     RENDER_OPTION_KEYS,
     UNIFIED_HARD_OPTION_KEYS,
     normalize_categorical_summary,
-    normalize_export_formats,
     normalize_raw_point_jitter_fraction,
 )
 from sciplot_core.split import normalize_split_policy

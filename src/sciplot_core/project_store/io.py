@@ -17,6 +17,7 @@ from typing import Any
 from uuid import uuid4
 
 from sciplot_core.foundation.json_io import write_json_object
+from sciplot_core.foundation.strict_json import unique_object
 from sciplot_core.foundation.writer_lease import DirectoryWriterLease, WriterLeaseBusy, exclusive_directory_lease
 from sciplot_core.foundation.project_session_lease import ProjectSessionBusy, external_project_session
 
@@ -321,7 +322,8 @@ class StoreIO:
                 data, _mode = read_stored_file(self, components, read_file, directory)
             except FileNotFoundError:
                 return None, b""
-            payload = json.loads(data)
+            # Historical generation reads validate identity before numerical canonicalization.
+            payload = json.loads(data, object_pairs_hook=unique_object)
             if not isinstance(payload, dict):
                 raise ProjectStoreError("Project store metadata must be an object.")
             return payload, data

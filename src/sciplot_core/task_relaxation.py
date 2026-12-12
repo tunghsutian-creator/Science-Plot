@@ -39,7 +39,7 @@ def validate_relaxation_request(request: dict[str, Any]) -> dict[str, Any]:
 
 def _figure(selection: dict[str, Any]) -> dict[str, Any]:
     from sciplot_core.plot_grammar.domain_values import CURRENT_VIEW_V2
-    from sciplot_core.rendering_contract.registry import writer_binding
+    from sciplot_core.plot_grammar.authoring import single_view_figure, view_legend
     from sciplot_core.task_semantic_axes import axis_spec
 
     scales, axes = zip(
@@ -58,16 +58,8 @@ def _figure(selection: dict[str, Any]) -> dict[str, Any]:
             "z_order": position, "style": {}, "role": "measurement", "label": label,
             "legend": {"visible": True, "label": label},
             "marks": [{"id": f"mark:relaxation:{index}:line", "type": "line", "style": {}}]})
-    return {"kind": "sciplot_figure_spec", "schema_version": 2, "id": "figure:main",
-        "rendering_contract": writer_binding(), "domain_semantics": CURRENT_VIEW_V2, "scales": list(scales),
-        "views": [{"id": "view:main", "panel_label": None, "style": {}, "axes": list(axes), "layers": layers}],
-        "composition": {"kind": "single", "rows": 1, "columns": 1,
-            "cells": [{"view_id": "view:main", "row": 0, "column": 0, "row_span": 1, "column_span": 1}],
-            "column_weights": [1], "row_weights": [1], "resolve": []},
-        "layout": {}, "theme": {"project": {}, "figure": {}}, "annotations": [],
-        "guides": [{"id": "guide:legend", "type": "legend", "scope": "view", "view_id": "view:main",
-                    "layer_ids": [], "order": [], "labels": {}, "visible": True, "location": "inside-best",
-                    "columns": 1, "style": {}}]}
+    return single_view_figure(scales=scales, axes=axes, layers=layers, guides=[view_legend()],
+                              domain_semantics=CURRENT_VIEW_V2)
 
 
 def build_archive_request(state: dict[str, Any]) -> dict[str, Any]:

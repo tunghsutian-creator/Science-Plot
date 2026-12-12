@@ -9,7 +9,7 @@ from sciplot_core.plot_grammar.current_view import resolve_current_view
 from sciplot_core.plot_grammar.domain_values import CURRENT_VIEW_V2
 from sciplot_core.plot_engine.categorical_replicates import resolve_replicates
 from sciplot_core.plot_engine.categorical_values import resolve_values
-from sciplot_core.rendering_contract.registry import writer_binding
+from sciplot_core.plot_grammar.authoring import single_view_figure, summary_marks, view_legend
 from sciplot_core.studio_render.models import DEFAULT_PALETTE
 from sciplot_core.studio_render.categorical_bound_series import BoundCategoricalTable
 from sciplot_core.task_errors import TaskControlError
@@ -85,8 +85,7 @@ def build_archive_request(state: dict[str, Any], *, missing_values: str,
                 group_id = info["style_candidates"][i][0]
                 color = styles.get(group_id, {}).get("color", color)
             mappings = {"x":"x","y":"y","y_low":"low","y_high":"high"}
-            marks = [{"id":f"bar:{i}", "type":"bar", "width_data":width, "baseline":0., "style":{"fill_color":color, "border_width_pt":0.0}},
-                     {"id":f"error:{i}", "type":"errorbar", "style":{}}]
+            marks = summary_marks(i, width=width, color=color)
             legend = bool(conditions) and i < len(conditions)
         layers.append({"id": identifier, "dataset_id": dataset, "mappings": mappings,
                        "mapping_semantics":{"x":"category","y":quantity}, "x_scale":"scale:x", "y_scale":"scale:y",
@@ -98,14 +97,9 @@ def build_archive_request(state: dict[str, Any], *, missing_values: str,
         align_replicate_legend(layers, groups, categorical.get("category_aliases", {}))
     corner = {"auto":"inside-best","upper_left":"top-left","upper_right":"top-right",
               "lower_left":"bottom-left","lower_right":"bottom-right"}[categorical.get("legend_position","auto")]
-    figure = {**({"domain_semantics": CURRENT_VIEW_V2} if given else {}),
-              "kind":"sciplot_figure_spec", "schema_version":2, "id":"figure:main","rendering_contract":writer_binding(),
-              "scales":scales, "views":[{"id":"view:main","panel_label":None,"style":{},"axes":axes,"layers":layers}],
-              "composition":{"kind":"single","rows":1,"columns":1,"cells":[{"view_id":"view:main","row":0,"column":0,
-                  "row_span":1,"column_span":1}],"column_weights":[1],"row_weights":[1],"resolve":[]},
-              "layout":{}, "theme":{"project":{},"figure":{}}, "annotations":[],
-              "guides":[{"id":"guide:legend","type":"legend","scope":"view","view_id":"view:main","layer_ids":[],
-                         "order":[],"labels":{},"visible":given or bool(conditions),"location":corner,"columns":categorical.get("legend_columns",1),"style":{}}]}
+    legend = view_legend(visible=given or bool(conditions), location=corner, columns=categorical.get("legend_columns", 1))
+    figure = single_view_figure(scales=scales, axes=axes, layers=layers, guides=[legend],
+                                domain_semantics=CURRENT_VIEW_V2 if given else None)
     if given:
         figure = resolve_current_view(figure, datasets)
     state["categorical_choice"] = categorical

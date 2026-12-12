@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-from sciplot_core.policy.frame_export import canonical_figure_stem
+from sciplot_core.foundation.artifact_names import canonical_figure_stem
 from sciplot_core.json_contract import (
     reject_unknown_keys,
     require_json_int,

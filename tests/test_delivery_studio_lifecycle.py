@@ -84,6 +84,9 @@ def test_dsc_public_delivery_continues_project_and_copied_package_exports_indepe
     assert "studio_run" not in portable
     assert portable["standalone_export"]["export_ready"] is True
     assert Path(portable["document"]).is_relative_to(copied)
+    receipt = Path(portable["standalone_export"]["receipt_path"])
+    assert receipt.is_file() and receipt.is_relative_to(tmp_path / "Portable copy_exports")
+    assert {str(p.relative_to(copied)): p.read_bytes() for p in copied.rglob("*") if p.is_file()} == original_delivery
     assert existing_file_sha256(canonical) == original_hash
     assert {
         str(path.relative_to(visible)): path.read_bytes()

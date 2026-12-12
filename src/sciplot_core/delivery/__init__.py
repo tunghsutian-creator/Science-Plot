@@ -1,36 +1,29 @@
-"""Visible delivery package API and compatibility facade."""
+"""Delivery API. Installing an archive does not require a plotting runtime."""
 
-from __future__ import annotations
+from typing import TYPE_CHECKING, Any
 
-from sciplot_core.delivery.contracts import (  # noqa: F401
-    PUBLICATION_ARTIFACT_FILENAMES,
-    PUBLICATION_ARTIFACT_KINDS,
+from .contracts import (
     DELIVERY_BINDING_POLICY_LEGACY,
     DELIVERY_BINDING_POLICY_RESOLVED_PLAN,
     DELIVERY_PACKAGE_CONTRACT_VERSION,
-    _project_slug,
 )
-from sciplot_core.delivery.figure_pairing import (  # noqa: F401
-    _delivery_figure_pairing,
-)
-from sciplot_core.delivery.project_documents import (  # noqa: F401
-    _manifest_veusz_documents,
-    _editable_project_name,
-    _copy_project_documents,
-)
-from sciplot_core.delivery.publication_evidence import (  # noqa: F401
-    _qa_hash_evidence,
-    _publication_status,
-)
-from sciplot_core.delivery.file_set_validation import (  # noqa: F401
-    _recorded_file_set,
-)
-from sciplot_core.delivery.package_validation import (  # noqa: F401
-    verify_delivery_package,
-)
-from sciplot_core.delivery.package_builder import (  # noqa: F401
-    build_delivery_package,
-)
+
+if TYPE_CHECKING:
+    from .package_builder import build_delivery_package
+    from .package_validation import verify_delivery_package
+
+
+def __getattr__(name: str) -> Any:
+    if name == "build_delivery_package":
+        from .package_builder import build_delivery_package
+
+        return build_delivery_package
+    if name == "verify_delivery_package":
+        from .package_validation import verify_delivery_package
+
+        return verify_delivery_package
+    raise AttributeError(name)
+
 
 __all__ = [
     "DELIVERY_PACKAGE_CONTRACT_VERSION",

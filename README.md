@@ -356,6 +356,12 @@ the original project. Redraw uses the first page of the selected saved native
 document as-is, not the current recipes or raw-data pipeline. If the VSZ links
 external data, the original linked files are still needed.
 
+For a copied delivery with its current `SciPlot_delivery.json` and unchanged
+primary VSZ, use `skill/scripts/sciplot studio COPY --export pdf,tiff_300 --json`.
+This writes a new sibling directory named `COPY_exports`. Use `--out` to
+choose another new directory outside the copy and original project. The copy
+stays detached. Use `--prepare-only` without `--export` to inspect it.
+
 For new-format editing, make a separate Managed project:
 
 ```bash

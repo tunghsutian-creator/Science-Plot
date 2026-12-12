@@ -14,15 +14,14 @@ from sciplot_core.dma_temperature_contract import (
     DMA_TEMPERATURE_RECIPE,
     DMA_TEMPERATURE_RULE_ID,
 )
+from sciplot_core.delivery.contracts import DEFAULT_EXPORT_FORMATS_POLICY
 from sciplot_core.policy import (
-    DEFAULT_EXPORT_FORMATS_POLICY,
     DEFAULT_FIGURE_SIZE,
     FIGURE_SIZE_PRESETS,
     RENDER_OPTION_KEYS,
-    SUPPORTED_EXPORT_FORMATS,
     VALIDATED_VISUAL_OVERRIDE_KEYS,
-    canonical_export_format,
 )
+from sciplot_core.foundation.artifact_names import SUPPORTED_EXPORT_FORMATS, canonical_export_format
 
 from sciplot_core.readiness.constants import (
     VALIDATED_RENDER_REQUEST_CONTRACT_KIND,

@@ -2,8 +2,7 @@
 
 from typing import Any
 
-from sciplot_core.style_values import normalize_physical_size, physical_size_points
-from sciplot_core.policy.frame_export import DEFAULT_LINE_STYLE_SEQUENCE
+from sciplot_core.style_values import DEFAULT_LINE_STYLE_SEQUENCE, normalize_physical_size, physical_size_points
 
 from .errors import fail
 

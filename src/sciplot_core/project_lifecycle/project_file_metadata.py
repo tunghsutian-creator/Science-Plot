@@ -5,14 +5,14 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 import errno
 import fcntl
-import hashlib
 import os
 from pathlib import Path
 import stat
 import sys
 from tempfile import mkstemp
-from typing import BinaryIO, IO, NamedTuple
+from typing import BinaryIO, NamedTuple
 
+from sciplot_core.foundation.byte_streams import stream_sha256
 from sciplot_core.foundation.writer_lease import WriterLeaseBusy
 from sciplot_core.project_store.errors import ProjectConflict, ProjectStoreError
 from sciplot_core.project_store.io import directory
@@ -102,15 +102,6 @@ def _origin_absent(path: Path, witness: list[int | str]) -> bool:
     return False
 
 
-def _copy_hash(incoming: IO[bytes], output: BinaryIO | None = None) -> str:
-    digest = hashlib.sha256()
-    while chunk := incoming.read(1024 * 1024):
-        digest.update(chunk)
-        if output is not None:
-            output.write(chunk)
-    return digest.hexdigest()
-
-
 def _path(path: Path) -> Path:
     value = path.expanduser()
     if value.suffix != ".sciplot":
@@ -146,7 +137,7 @@ def _save_stage(target: Path) -> Iterator[tuple[Path, BinaryIO]]:
 def _fingerprint(stream: BinaryIO) -> _FileVersion:
     info = _identity(os.fstat(stream.fileno()))
     stream.seek(0)
-    sha = _copy_hash(stream)
+    sha, _ = stream_sha256(stream)
     if info != _identity(os.fstat(stream.fileno())):
         raise ProjectConflict("The .sciplot file changed while it was being read.")
     stream.seek(0)

@@ -191,7 +191,9 @@ CHANGED_OWNERS = (
         exact_paths=frozenset(
             {
                 "src/sciplot_core/analysis_contract_probe.py",
+                "src/sciplot_core/materials_rules/__init__.py",
                 "src/sciplot_core/materials_rules/analysis.py",
+                "src/sciplot_core/materials_rules/curve_extrema_metrics.py",
                 "src/sciplot_core/materials_rules/impact_metrics.py",
                 "src/sciplot_core/materials_rules/thermal_metrics.py",
             }

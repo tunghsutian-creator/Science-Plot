@@ -34,6 +34,7 @@ GENERIC_TERMINAL_PREPARATION_OWNER = ChangedOwner(
     exact_paths=frozenset(
         {
             "src/sciplot_core/data_mapping/request_rebinding.py",
+            "src/sciplot_core/render/formats.py",
             "src/sciplot_core/render/__init__.py",
             "src/sciplot_core/render/export_files.py",
             "src/sciplot_core/render/panel_render.py",
@@ -61,12 +62,14 @@ GENERIC_TERMINAL_PREPARATION_OWNER = ChangedOwner(
             "src/sciplot_core/terminal_request.py",
             "src/sciplot_core/terminal_source_binding.py",
             "src/sciplot_core/terminal_source_binding_wire.py",
+            "src/sciplot_core/veusz_worker/__init__.py",
             "src/sciplot_core/veusz_worker/operations.py",
             "src/sciplot_core/veusz_worker/cli.py",
             "src/sciplot_core/workflow/auto_split.py",
             "src/sciplot_core/workflow/request_rendering.py",
             "src/sciplot_core/workflow/rheology_terminal_validation.py",
             "src/sciplot_core/workflow/single_task_bundle.py",
+            "src/sciplot_core/veusz_audit/__init__.py",
             "src/sciplot_core/veusz_audit/series.py",
             "src/sciplot_core/qa/accessibility.py",
             "src/sciplot_core/qa/accessibility_checks.py",

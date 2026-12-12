@@ -18,7 +18,8 @@ def _render_auto(source: Path, args: Any, options: dict[str, Any]) -> dict[str, 
     from sciplot_core.foundation.json_io import atomic_write_json
     from sciplot_core.foundation.path_names import reserve_unique_file
     from sciplot_core.materials_rules.catalog import resolve_rule_template
-    from sciplot_core.policy import AUTOPLOT_RENDER_OPTIONS, DEFAULT_EXPORT_FORMATS_POLICY
+    from sciplot_core.policy import AUTOPLOT_RENDER_OPTIONS
+    from sciplot_core.delivery.contracts import DEFAULT_EXPORT_FORMATS_POLICY
     from sciplot_core.render import inspect_payload
     from sciplot_core.request_contract import normalize_render_options
     from sciplot_core.workflow import run_request

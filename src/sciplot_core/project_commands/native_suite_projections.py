@@ -7,6 +7,8 @@ from pathlib import PurePath
 import re
 from typing import Any
 
+from sciplot_core.foundation.artifact_names import export_suffix
+
 
 _BINDINGS = ("kind", "version", "workspace", "delivery", "sources", "prepared_input",
              "figure_layout", "contract_sha256")
@@ -109,7 +111,8 @@ def merge_native_suite_figure(current: dict[str, Any], candidate: dict[str, Any]
     return result
 
 
-NATIVE_SUITE_MEDIA = (("pdf", ".pdf"), ("tiff_300", "_300dpi.tiff"), ("png_300", "_300dpi.png"))
+NATIVE_SUITE_FORMATS = ("pdf", "tiff_300", "png_300")
+NATIVE_SUITE_MEDIA = tuple((fmt, export_suffix(fmt)[0]) for fmt in NATIVE_SUITE_FORMATS)
 
 
 def native_suite_figure_folder(delivery: str, identifier: str) -> PurePath:

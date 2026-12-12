@@ -61,7 +61,8 @@ from sciplot_core.one_step import (
     build_source_package,
 )
 from sciplot_core.plan_preview import build_plan_preview
-from sciplot_core.policy import AUTOPLOT_RENDER_OPTIONS, DEFAULT_EXPORT_FORMATS_POLICY
+from sciplot_core.policy import AUTOPLOT_RENDER_OPTIONS
+from sciplot_core.delivery.contracts import DEFAULT_EXPORT_FORMATS_POLICY
 from sciplot_core.readiness import evaluate_validated_envelope
 from sciplot_core.readiness.registry_io import load_validated_envelope_registry
 from sciplot_core.readiness.registry_model import ValidatedEnvelopeRegistry

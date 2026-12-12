@@ -10,8 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, ExitStack, closing, contextmanager
-from dataclasses import dataclass
-import json
+from dataclasses import dataclass, replace
 import os
 from pathlib import Path
 import stat
@@ -20,6 +19,7 @@ from typing import IO, BinaryIO
 from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile, ZipInfo
 
 from sciplot_core.delivery.install import install_new_delivery
+from sciplot_core.foundation.byte_streams import stream_sha256
 from sciplot_core.foundation.research_destination import require_data_destination
 from sciplot_core.foundation.writer_lease import DirectoryWriterLease, WriterLeaseChanged
 from sciplot_core.project_store.errors import ProjectConflict, ProjectRecoveryRequired, ProjectStoreError
@@ -28,7 +28,7 @@ from sciplot_core.project_store.portable import BundleHeader, BundleMember, expo
 from sciplot_core.project_store.repository import FileProjectStore
 
 from .project_file_metadata import (
-    _FileVersion, _ObjectInstance, _copy_hash, _fingerprint, _identity, _object_instance, _origin_absent, _path, _preserve_finder_tags, _preserve_permissions,
+    _FileVersion, _ObjectInstance, _fingerprint, _identity, _object_instance, _origin_absent, _path, _preserve_finder_tags, _preserve_permissions,
     _regular_file, _review_object, _save_stage,
 )
 
@@ -50,27 +50,14 @@ class ProjectFileSaveUnconfirmed(ProjectRecoveryRequired):
         super().__init__("Project file publication is unconfirmed; check this exact candidate before retrying.")
 
 
-@dataclass(frozen=True)
-class _Manifest:
-    project_id: str
-    generation: str
-    members: dict[str, tuple[str, int]]
-
-
-def _manifest(raw: bytes) -> tuple[_Manifest, BundleHeader]:
-    value = read_bundle_header(raw)
-    members = {f"store/{name}": (entry["sha256"], entry["size"]) for name, entry in value.members.items()}
-    return _Manifest(value.project_id, value.generation, members), value
-
-
 def _extract_member(member: IO[bytes], store: int, name: str, entry: BundleMember) -> str:
     with restoring_member(store, name, entry["mode"], entry["size"], durable=False) as output:
-        return _copy_hash(member, output)
+        return stream_sha256(member, output)[0]
 
 
 def _read_archive(
     stream: BinaryIO, *, extract: int | None = None, expected_header: bytes | None = None
-) -> tuple[_Manifest, BundleHeader]:
+) -> BundleHeader:
     try:
         with ZipFile(stream) as archive:
             infos = {info.filename: info for info in archive.infolist()}
@@ -82,22 +69,22 @@ def _read_archive(
             raw = archive.read(_HEADER)
             if expected_header is not None and raw != expected_header:
                 raise ProjectConflict("The .sciplot candidate manifest differs from the exported Store bundle.")
-            manifest, header = _manifest(raw)
-            if infos.keys() != manifest.members.keys() | {_HEADER}:
+            header = read_bundle_header(raw)
+            if len(infos) != len(header.members) + 1:
                 raise ProjectStoreError("The .sciplot archive does not match its manifest inventory.")
-            for name, (sha, size) in manifest.members.items():
-                if infos[name].file_size != size:
+            for relative, entry in header.members.items():
+                info = infos.get("store/" + relative)
+                if info is None:
+                    raise ProjectStoreError("The .sciplot archive does not match its manifest inventory.")
+                if info.file_size != entry["size"]:
                     raise ProjectStoreError("A .sciplot member has an incorrect size.")
-                with archive.open(infos[name]) as member:
-                    if extract is None:
-                        actual = _copy_hash(member)
-                    else:
-                        relative = name.removeprefix("store/")
-                        actual = _extract_member(member, extract, relative, header.members[relative])
-                if actual != sha:
+                with archive.open(info) as member:
+                    actual = (stream_sha256(member)[0] if extract is None
+                              else _extract_member(member, extract, relative, entry))
+                if actual != entry["sha256"]:
                     raise ProjectStoreError("A .sciplot member differs from its manifest hash.")
-            return manifest, header
-    except (BadZipFile, UnicodeError, json.JSONDecodeError, NotImplementedError, EOFError,
+            return header
+    except (BadZipFile, UnicodeError, NotImplementedError, EOFError,
             FileExistsError, NotADirectoryError) as exc:
         raise ProjectStoreError("Invalid or incomplete .sciplot archive.") from exc
 
@@ -108,9 +95,9 @@ def project_file_has_member_hash(path: Path, sha256: str | None, *, max_manifest
         with _regular_file(_path(path)) as stream, ZipFile(stream) as archive:
             if archive.getinfo(_HEADER).file_size > max_manifest_bytes:
                 raise ProjectStoreError("The .sciplot manifest exceeds the saved-work read budget.")
-            manifest, _ = _manifest(archive.read(_HEADER))
-            return sha256 is None or any(sha256 == member_sha for member_sha, _ in manifest.members.values())
-    except (BadZipFile, KeyError, UnicodeError, json.JSONDecodeError, NotImplementedError, EOFError) as exc:
+            manifest = read_bundle_header(archive.read(_HEADER))
+            return sha256 is None or any(sha256 == entry["sha256"] for entry in manifest.members.values())
+    except (BadZipFile, KeyError, UnicodeError, NotImplementedError, EOFError) as exc:
         raise ProjectStoreError("Invalid or incomplete .sciplot archive.") from exc
 
 
@@ -142,12 +129,11 @@ def _candidate(
                 return archive.open(info, "w")
 
             with exporting_bundle(store, member) as raw:
-                manifest, _ = _manifest(raw)
-                if manifest.generation != generation or project_id not in (None, manifest.project_id):
-                    raise ProjectConflict("The captured Store does not match the accepted project and generation.")
                 archive.writestr(_HEADER, raw)
         output.flush()
-        _read_archive(output, expected_header=raw)
+        manifest = _read_archive(output, expected_header=raw)
+        if manifest.generation != generation or project_id not in (None, manifest.project_id):
+            raise ProjectConflict("The captured Store does not match the accepted project and generation.")
         os.fsync(output.fileno())
         version = _fingerprint(output)
         yield stage, _Candidate(ProjectFileSave(manifest.project_id, generation, version.sha256), version)
@@ -228,7 +214,7 @@ def create_project_file(path: Path, store: FileProjectStore, *, expected_generat
 class ProjectFileSession:
     """A private Store and its opening document baseline, valid until close."""
 
-    def __init__(self, path: Path, store: FileProjectStore, manifest: _Manifest, version: _FileVersion, *,
+    def __init__(self, path: Path, store: FileProjectStore, manifest: BundleHeader, version: _FileVersion, *,
                  opened_instance: _ObjectInstance | None = None) -> None:
         self.path = path
         self.store = store
@@ -258,9 +244,14 @@ class ProjectFileSession:
         with self.store._validation_window():
             yield
 
+    def observed_generation(self, generation: str) -> ProjectFileSession:
+        """Observe a prospective comparison without extending the opened archive inventory."""
+        header = replace(self._manifest, generation=generation, members=self._manifest.members.copy())
+        return ProjectFileSession(self.path, self.store, header, self._version)
+
     def opened_member_hashes(self) -> dict[str, str]:
         """Verified portable Store inventory from the opening snapshot."""
-        return {name.removeprefix("store/"): info[0] for name, info in self._manifest.members.items()}
+        return {name: info["sha256"] for name, info in self._manifest.members.items()}
 
     def matches_path(self, path: Path, *, exact: bool = False) -> bool:
         """Check the open path; reusable delivery additionally observes all archive bytes."""
@@ -356,21 +347,22 @@ def _open_project_file(
     target = _path(path)
     with TemporaryDirectory(prefix="sciplot-open-", dir=workspace_parent) as temporary:
         root = Path(temporary)
-        def capture(candidate: Path) -> tuple[BundleHeader, tuple[_Manifest, _FileVersion, _ObjectInstance | None]]:
+
+        def capture(candidate: Path) -> tuple[BundleHeader, tuple[_FileVersion, _ObjectInstance | None]]:
             with _regular_file(target) as stream:
                 version = _fingerprint(stream)
                 descriptor = os.open(candidate, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
                 try:
                     with directory(descriptor, (STORE,), create=True) as members:
-                        manifest, header = _read_archive(stream, extract=members)
+                        header = _read_archive(stream, extract=members)
                 finally:
                     os.close(descriptor)
                 info = os.fstat(stream.fileno())
                 if version.identity != _identity(info):
                     raise ProjectConflict("The .sciplot file changed during extraction.")
-            return header, (manifest, version, _object_instance(info))
+            return header, (version, _object_instance(info))
 
-        store, (manifest, version, opened_instance) = import_captured_bundle(
+        store, manifest, (version, opened_instance) = import_captured_bundle(
             root / "project", capture=capture, project_active_members=not observation_only,
             factory=lambda folder, locations: FileProjectStore(folder, locations=locations, observation_only=observation_only),
         )
@@ -389,7 +381,7 @@ def publish_reviewed_project_file(path: Path, approved: Path, receipt: ProjectFi
     require_data_destination(target)
     with _save_stage(target) as (stage, output):
         with output, _regular_file(approved) as stream:
-            if _copy_hash(stream, output) != receipt.sha256:
+            if stream_sha256(stream, output)[0] != receipt.sha256:
                 raise ProjectConflict("The approved project archive changed.")
             output.flush()
             os.fsync(output.fileno())

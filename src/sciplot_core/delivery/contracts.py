@@ -4,7 +4,32 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
+from sciplot_core.foundation.artifact_names import canonical_export_format
 from sciplot_core.foundation.path_names import slug
+
+DELIVERY_DIR = "delivery"
+DELIVERY_DATA_DIR = "data"
+DELIVERY_FIGURES_DIR = "figures"
+DELIVERY_PDF_DIR = DELIVERY_TIFF_DIR = DELIVERY_FIGURES_DIR
+DELIVERY_PROJECT_DIR = "project"
+DELIVERY_LAUNCHER = "Open_in_Veusz.command"
+DELIVERY_EDITOR_LAUNCHER = "Open_in_SciPlot.command"
+DEFAULT_EXPORT_FORMATS_POLICY = ("pdf", "tiff_300")
+
+
+def normalize_export_formats(
+    values: object, *, default: tuple[str, ...] = DEFAULT_EXPORT_FORMATS_POLICY,
+) -> tuple[str, ...]:
+    """Resolve the requested files once, rejecting aliases of the same artifact."""
+    if not isinstance(values, list | tuple):
+        return tuple(default)
+    formats = tuple(canonical_export_format(item) for item in values if str(item).strip())
+    if len(set(formats)) != len(formats):
+        raise ValueError(
+            "Export aliases that produce the same output artifact cannot be "
+            "requested together. Choose one name for each format/DPI."
+        )
+    return formats or tuple(default)
 
 
 PUBLICATION_ARTIFACT_FILENAMES = (
