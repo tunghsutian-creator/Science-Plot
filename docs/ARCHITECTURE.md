@@ -778,10 +778,11 @@ the ManagedDocument. The task checkpoint owns only process state and immutable
 attempt references. Revising a draft and retrying a committed attempt are distinct
 operations; retry cannot recommit science or execute transforms again.
 
-Without an explicit experiment rule, numeric task coordinates bind the existing
-original-value `ordinary_xy` context. Omitted and explicit ordinary context have
-the same meaning; source layout and axis quantities do not select an experiment
-or authorize a derived quantity. `task_semantic_plan` resolves original columns,
+`task_scientific_presentation` checks new curve drafts before binding. Angular
+frequency with a modulus, complex viscosity or loss factor, and strain with
+stress require an explicit rule. Other numeric pairs default to original-value
+`ordinary_xy`. Only an explicit rule can authorize an experiment or derivation.
+The numeric planner rejects mechanical, impact and performance suites. `task_semantic_plan` resolves original columns,
 units, views, stages and axes once. Lowering validates those literal bindings and
 executes the existing typed transforms without selecting coordinates again.
 An old unattempted draft is preserved in history and resolved against its
@@ -1006,7 +1007,10 @@ Preview location validation reads request paths only, resolving relative sources
 against the project. The document-edit owner retains complete before/after byte
 inventories; directory allocation does not repeat that file-hashing pass.
 `mcp_server` is an optional stdio adapter with shared schemas and per-connection
-immutable result resources. Neither adapter reads chat state or starts a model.
+immutable result resources. Daily projects the shared tool schemas for discovery.
+Exact checkpoint operations are fetched by name. Expert includes PDF review
+copies and full schemas. Both profiles validate complete requests. Neither
+adapter reads chat state or starts a model.
 `studio_core/control_results.py` owns the shared compact CLI/MCP projection;
 domain services retain full evidence and CLI `--full`/MCP resources expose it.
 `sample_style_presets` captures audited current ordinary sample line styles into

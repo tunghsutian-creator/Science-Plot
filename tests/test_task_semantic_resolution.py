@@ -175,10 +175,10 @@ def test_frozen_managed_request_replay_does_not_enter_new_draft_admission(tmp_pa
     from sciplot_core import task_semantic_creation as semantic
 
     source = tmp_path / 'already-requested.csv'
-    source.write_text('Time_s,Charge_C\n1,2\n')
+    source.write_text('Angular Frequency,Storage Modulus\nrad/s,Pa\n1,2\n')
     frozen = {'idempotency_key': 'original-executed-key', 'data_binding': {'historical_request': 'retained'},
               'rule_id': 'ordinary_xy', 'out': str(tmp_path / '.sciplot' / 'managed-artifacts' / 'original-output')}
-    current = {'request': {'intent': {'x': {'quantity': 'time'}, 'y': {'quantity': 'charge'}}},
+    current = {'request': {'intent': {'x': {'quantity': 'angular_frequency'}, 'y': {'quantity': 'storage_modulus'}}},
                'source_hashes': {str(source): hashlib.sha256(source.read_bytes()).hexdigest()},
                'semantic_plan': {'resolution_version': 1}, 'semantic_plan_confirmed': True,
                'managed_request': deepcopy(frozen)}
@@ -293,13 +293,14 @@ def test_same_task_revision_reaches_measured_xy_and_frozen_retry_does_not_resolv
                 "error": {"reason_code": "generated_execution_boundary", "message": "No native body in this contract control."},
                 "next_step": {"action": "retry_same_request"}}
     monkeypatch.setattr(task_semantic_creation, "execute_managed", execution_boundary)
-    invalid = raw_intent()
+    raw = {**raw_intent(), "rule_id": "ordinary_xy"}
+    invalid = deepcopy(raw)
     invalid["y"]["header"] = "Storage Modulus"
     task_dir = tmp_path / "same-task"
     first = task_control.start_task({"version": 1, "action": "create", "sources": [str(source)], "intent": invalid}, task_dir=task_dir)
     assert first["blocker"]["reason_code"] == "semantic_coordinate_mapping_required"
     assert first["next_step"]["action"] == "revise_intent" and wires == []
-    second = task_control.resume_task(task_dir, {"expected_intent_revision": 1, "revise_intent": raw_intent()})
+    second = task_control.resume_task(task_dir, {"expected_intent_revision": 1, "revise_intent": raw})
     assert second["intent_revision"] == 2 and len(wires) == 1
     assert second["blocker"]["reason_code"] == "generated_execution_boundary"
     from sciplot_core.task_storage import load_task, save_task

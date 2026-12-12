@@ -1029,6 +1029,7 @@ def test_native_saved_figure_batches_marker_line_and_axis_without_changing_scien
     def review(answer):
         confirmation = app.activeModalWidget()
         labels = [label.text() for label in confirmation.findChildren(QtWidgets.QLabel)]
+        labels.extend(detail.toPlainText() for detail in confirmation.findChildren(QtWidgets.QPlainTextEdit))
         prompts.append((confirmation.windowTitle(), "\n".join(labels), archive.read_bytes()))
         click(confirmation.findChild(QtWidgets.QDialogButtonBox).button(answer))
 

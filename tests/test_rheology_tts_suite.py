@@ -66,6 +66,15 @@ def test_frequency_plan_does_not_mix_polymer_and_encodes_both_metrics():
     assert [s["y"] for s in result["series"]] == [[2], [5]]
     assert [s["line_style"] for s in result["series"]] == ["solid", "dash"]
     assert result["series"][0]["color"] == result["series"][1]["color"]
+    from sciplot_core.rheology_tts_spec import _compile_panel
+
+    for lo, hi in ((.001, .01), (.1, 100), (200, 50000)):
+        points[:] = [{"omega_rad_s": x, "storage_modulus_Pa": 2 * x, "loss_modulus_Pa": 5 * x}
+                     for x in (lo, hi)]
+        axes = _compile_panel(frequency_panel(samples, "HDPE", "a"), 80, 80)["axes"]
+        assert 0 < axes["x"]["min"] < lo < hi < axes["x"]["max"]
+        assert 0 < axes["y"]["min"] < 2 * lo < 5 * hi < axes["y"]["max"]
+        assert axes["x"]["max"] < hi * 10
 
 
 def test_arrhenius_plan_separates_observed_shifts_and_regression():

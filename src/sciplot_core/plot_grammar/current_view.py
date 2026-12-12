@@ -9,7 +9,7 @@ from typing import Any
 from sciplot_core.plot_document.errors import fail
 
 from .display import resolve_display_curves
-from .domain_values import CURRENT_VIEW_V2, CURRENT_VIEW_VERSIONS, nonnegative_minimum, numeric_axis
+from .domain_values import CURRENT_VIEW_V1, CURRENT_VIEW_V3, CURRENT_VIEW_VERSIONS, nonnegative_minimum, numeric_axis
 from .mark_geometry import Geometry, extent_values, layer_geometry, window_intersects
 from .validation import validate_bound_data, validate_figure_spec
 
@@ -78,7 +78,8 @@ def _apply_domains(spec: dict[str, Any], geometries: dict[str, list[Geometry]]) 
             else:
                 domain, ticks = numeric_axis(values or [endpoints["minimum"], endpoints["maximum"]],
                     quantity=scale["quantity"], transform=scale["transform"], dimension=dimension,
-                    relative_constant_span=spec["domain_semantics"] == CURRENT_VIEW_V2,
+                    relative_constant_span=spec["domain_semantics"] != CURRENT_VIEW_V1,
+                    legacy_log=spec["domain_semantics"] != CURRENT_VIEW_V3,
                     extend_empty_log_ticks=(rule.get("empty_log_ticks") == "extend_to_anchors_v1" and scale["id"] in auto_ticks),
                     **endpoints)
         except (ValueError, OverflowError) as exc:

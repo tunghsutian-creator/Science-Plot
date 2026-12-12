@@ -28,8 +28,8 @@ def build_parser(*, json_errors: bool = False) -> argparse.ArgumentParser:
         prog="sciplot",
         json_errors=json_errors,
         description=(
-            "Local SciPlot plotting, Studio, recipe, QA, and optional "
-            "assisted-cleanup CLI."
+            "Use task create with the experiment rule, plot open for saved work, "
+            "and plot export for delivery. Leave axes and styles automatic unless requested."
         ),
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -53,6 +53,8 @@ def build_parser(*, json_errors: bool = False) -> argparse.ArgumentParser:
         "data-mapping-probe",
         "automation-baseline",
         "batch",
+        "app",
+        "edit",
     }
 
     subparsers._choices_actions[:] = [

@@ -11,6 +11,53 @@ CURVE_DISPLAYS = ("raw_overlay", "stacked_offset")
 SUMMARY_STATISTICS = ("raw_only", "median_iqr", "mean_sample_sd", "mean_sample_sd_n")
 
 
+CREATION_RULE_GUIDE = (
+    "Choose the experiment before the axes. Use source + rule_id for a suite (e.g. tensile_curve), "
+    "sources + intent.rule_id for a supported curve (e.g. rheology_frequency_sweep). "
+    "Omission defaults to ordinary_xy for raw XY or stops for clarification. Leave scales, bounds and style to SciPlot unless explicitly requested."
+)
+
+
+def curve_presentation(state: dict[str, Any]) -> dict[str, Any]:
+    """Check new drafts only. Existing plans and frozen requests retain their original rule."""
+    state.setdefault("intent_revision", 1)
+    if "semantic_plan" not in state and "managed_request" not in state:
+        state.pop("scientific_presentation", None)
+        _require_curve_rule(state["request"]["intent"])
+    return scientific_presentation(state["request"])
+
+
+def _require_curve_rule(intent: dict[str, Any]) -> None:
+    """Ask once on a new draft where a raw XY default can change the requested science."""
+    if "rule_id" in intent:
+        return
+    from sciplot_core.materials_rules.catalog import iter_rules
+
+    x, y = (intent[key]["quantity"].strip().casefold() for key in ("x", "y"))
+    if x == "angular_frequency" and y in {"storage_modulus", "loss_modulus", "complex_viscosity", "loss_factor"}:
+        guidance = "For a confirmed rheology frequency sweep set intent.rule_id=rheology_frequency_sweep. Check DMA separately."
+    else:
+        for rule in iter_rules():
+            if not rule.x_axis.matches_quantity(x) or not rule.y_axis.matches_quantity(y):
+                continue
+            if rule.figure_plan_adapter == "mechanical":
+                guidance = "For a mechanical experiment use source and the confirmed top-level rule_id without x/y."
+                break
+            if rule.scientific_source_adapter == "stress_relaxation" and y != "normalized_stress":
+                continue  # Raw time/stress does not request normalization.
+            if rule.x_axis.reverse or rule.x_axis.scale == "log" or rule.y_axis.scale == "log":
+                guidance = "Confirm the experiment before choosing intent.rule_id. Its axis defaults differ from raw XY."
+                break
+        else:
+            return
+    error = TaskControlError(
+        "semantic_rule_required", guidance + " For explicitly requested raw values set intent.rule_id=ordinary_xy. "
+        "Keep the original source and authorized destination.",
+    )
+    error.repair = {"action": "revise_intent", "field": "intent.rule_id"}
+    raise error
+
+
 def presentation_requirement_properties() -> dict[str, Any]:
     """Optional requirements constrain existing execution; they never select an algorithm."""
     return {

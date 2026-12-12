@@ -14,7 +14,7 @@ from sciplot_core.semantic_sources.rheology_sweep_domain import ResolvedRheology
 from sciplot_core.source_inspection.semantic_evidence import inspect_semantic_tables
 from sciplot_core.task_errors import TaskControlError
 from sciplot_core.task_semantic_figure import _compose
-from sciplot_core.task_semantic_frequency import frequency_coordinate
+from sciplot_core.task_semantic_axes import frequency_coordinate
 
 from .frequency_managed_grouping import resolve_mean_group_blocks
 from .frequency_managed_metrics import prepare_frequency_metric_group

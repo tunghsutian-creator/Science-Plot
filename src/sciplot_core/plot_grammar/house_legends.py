@@ -7,7 +7,7 @@ from sciplot_core.plot_layout.decorations import guide_metrics
 from sciplot_core.rendering_contract import contract_value
 from sciplot_core.style_values import marker_transparency
 
-from .domain_values import CURRENT_VIEW_V2
+from .domain_values import CURRENT_VIEW_V2, CURRENT_VIEW_V3
 from .house import StyleResolver, require_legacy_semantics
 from .mark_geometry import (
     Geometry, Point, error_caps, fraction, geometry_intersects_box, layer_geometry, polygon_appearance, visible_mark,
@@ -41,7 +41,7 @@ def resolve_house_legends(spec: dict[str, Any], guides: list[dict[str, Any]], da
             if not selected:
                 guide["location"] = "bottom-right"
                 continue
-            current = resolver.current and spec.get("domain_semantics") == CURRENT_VIEW_V2
+            current = resolver.current and spec.get("domain_semantics") in (CURRENT_VIEW_V2, CURRENT_VIEW_V3)
             footprint_types = {mark["type"] for layer in view["layers"] if layer.get("visible", True)
                                for mark in layer["marks"] if mark["type"] in _FOOTPRINT_MARKS
                                and visible_mark(mark["type"], mark["style"])} if current else set()

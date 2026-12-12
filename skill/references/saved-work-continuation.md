@@ -274,7 +274,7 @@ confirmed, open the returned .sciplot normally at its current path.
 ### Save the first ordinary XY figure
 
 ```bash
-sciplot task create ORIGINAL.csv --x temperature --y heat_flow \
+sciplot task create ORIGINAL.csv --rule ordinary_xy --x temperature --y heat_flow \
   --project-file NEW.sciplot --json
 ```
 
@@ -295,7 +295,7 @@ a generation conflict:
 
 ```bash
 sciplot plot open FILE.sciplot --scope summary --json
-sciplot task create ORIGINAL.csv --x temperature --y heat_flow \
+sciplot task create ORIGINAL.csv --rule ordinary_xy --x temperature --y heat_flow \
   --append-to FILE.sciplot --expected-generation GENERATION --json
 sciplot plot open FILE.sciplot --figure NEW_PLOT_ID --scope summary --json
 ```

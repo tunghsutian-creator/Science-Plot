@@ -634,10 +634,12 @@ renderer, rule, QA, or delivery changes also run:
 
 ```bash
 skill/scripts/sciplot acceptance rules \
-  --out .tmp_verify/acceptance \
+  --out "$(mktemp -d /tmp/sciplot-acceptance.XXXXXXXX)" \
   --json
 ```
 
+Keep generated acceptance projects outside the software checkout. Save the
+machine report under ignored `.tmp_verify/` for the development record.
 Synthetic smoke is a runtime gate, not real-data evidence. Acceptance contact
 sheets are uncalibrated previews and do not prove final-size readability;
 machine lifecycle, provenance, human review, and journal compliance remain

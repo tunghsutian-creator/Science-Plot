@@ -13,7 +13,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from typing import Any, cast
+from typing import Any
 
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.verification.evidence import load_receipt
@@ -86,10 +86,11 @@ def _reviewed_noncandidate_sources(root: Path, environment: dict[str, str], node
                                    inventory: dict[str, Any], inventory_path: Path) -> str:
     """Prove pure siblings against the complete reviewed collection/source set."""
     from sciplot_core.verification.private_corpus_audit import (
-        nodeids_sha256, test_sources_sha256, validate_access_audit,
+        nodeids_sha256, reviewed_test_sources, test_sources_sha256, validate_access_audit,
     )
     review = inventory["collection_audit"]
-    if review.get("test_sources_sha256") != test_sources_sha256(root):
+    digest = test_sources_sha256(root)
+    if not reviewed_test_sources(review, digest):
         raise ValueError("selected case has no reviewed private/synthetic disposition")
     complete = nodes
     if len(nodes) != review.get("nodeid_count") or nodeids_sha256(nodes) != review.get("nodeids_sha256"):
@@ -101,7 +102,7 @@ def _reviewed_noncandidate_sources(root: Path, environment: dict[str, str], node
     if (len(set(complete)) != len(complete) or not set(nodes) <= set(complete)
             or [issue[0] for issue in issues] != ["access_audit_required"]):
         raise ValueError("selected case has no reviewed private/synthetic disposition")
-    return cast(str, review["test_sources_sha256"])
+    return digest
 
 
 def _corpus_paths(root: Path, environment: dict[str, str], nodes: list[str], *,

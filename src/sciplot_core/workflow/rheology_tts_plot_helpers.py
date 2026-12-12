@@ -1,6 +1,6 @@
 """Shared presentation helpers for source-bound rheology figure plans."""
 
-import math
+from sciplot_core.plot_grammar.domain_values import linear_ticks, numeric_axis
 
 from sciplot_core.policy import DEFAULT_FIGURE_SIZE, DEFAULT_PALETTE_COLORS, WIDE_FIGURE_SIZE
 from sciplot_core.studio_render.value_parsing import _size_mm
@@ -21,15 +21,15 @@ def curve(label: str, x: list, y: list, color: str, **kwargs) -> dict:
 
 def panel(identifier: str, title: str, x: str, y: str, series: list, **kwargs) -> dict:
     for axis in ("x", "y"):
+        low, high = f"{axis}_min", f"{axis}_max"
+        if low in kwargs and high in kwargs:
+            continue
         values = [value for entry in series for value in entry[axis]]
-        lo, hi = min(values), max(values)
-        if kwargs.get(f"{axis}scale") == "log":
-            bounds = (lo / 1.3, hi * 1.3)
-        else:
-            padding = .06 * (hi - lo or abs(hi) or 1)
-            bounds = (lo - padding, hi + padding)
-        kwargs.setdefault(f"{axis}_min", bounds[0])
-        kwargs.setdefault(f"{axis}_max", bounds[1])
+        values.extend(line["value"] for line in kwargs.get("reference_lines", ()) if line["axis"] == axis)
+        domain, _ = numeric_axis(values, quantity=axis, transform=kwargs.get(f"{axis}scale", "linear"),
+                                 dimension=axis, minimum=kwargs.get(low), maximum=kwargs.get(high),
+                                 relative_constant_span=True)
+        kwargs[low], kwargs[high] = domain
     return {"id": identifier, "title": title, "rect_mm": [0, 0, 80, 80],
             "x_label": x, "y_label": y, "series": series, "legend": "upper_left", **kwargs}
 
@@ -48,8 +48,7 @@ def frequency_panel(samples: list, polymer: str, identifier: str, *, viscosity=F
                                 _color(sample), line_style=style, marker="none"))
     return panel(identifier, f'{identifier}  {polymer}, 210 °C', OMEGA,
         "Complex viscosity, η* (Pa s)" if viscosity else "G′, G″ (Pa)", curves,
-        xscale="log", yscale="log", x_min=0.08, x_max=130,
-        y_min=300 if viscosity else 5, y_max=500000 if viscosity else 200000,
+        xscale="log", yscale="log",
         notes=[] if viscosity else [{"text": "Solid: G′   Dashed: G″", "x": .04, "y": .04}])
 
 
@@ -63,7 +62,6 @@ def master_panel(samples: list, identifier: str, title: str) -> dict:
                 _color(sample), line_style="none", marker="circle" if sample["polymer"] == "HDPE" else "diamond",
                 marker_fill=_color(sample) if sample["polymer"] == "HDPE" else "none", marker_size=2.0))
     return panel(identifier, title, REDUCED, "G′ (Pa)", curves, xscale="log", yscale="log",
-        x_min=.008, x_max=5000, y_min=5, y_max=200000,
         notes=[{"text": "T_{ref} = 210 °C; b_{T} = 1", "x": .43, "y": .04}])
 
 
@@ -78,8 +76,7 @@ def arrhenius_panel(samples: list, identifier: str, title: str) -> dict:
             marker_fill=color if sample["polymer"] == "HDPE" else "none", marker_size=3.0))
         curves.append(curve("", x, [r["ln_aT_fit"] for r in rows], color,
             line_style="solid" if sample["polymer"] == "HDPE" else "dash", marker="none"))
-    return panel(identifier, title, INV_T, "ln a_{T}", curves,
-                 x_min=1.92, x_max=2.45, y_min=-1.5, y_max=3.5)
+    return panel(identifier, title, INV_T, "ln a_{T}", curves)
 
 
 MODULI = (
@@ -141,13 +138,20 @@ def separate_arrhenius_panel(samples: list, polymer: str) -> dict:
     return panel("graph1", f"{polymer}: Arrhenius", INV_T, "ln a_{T}", curves)
 
 
+def energy_limits(energies: list[float]) -> tuple[float, float, list[float]]:
+    """Include bar origins and reserve space above each numeric annotation."""
+    lo, hi = min(0.0, min(energies)), max(0.0, max(energies))
+    span = hi - lo or 1.0
+    lo, hi = lo * 1.15, hi + span * .22
+    return lo, hi, linear_ticks([lo, hi])
+
+
 def separate_energy_panel(samples: list, polymer: str) -> dict:
     amounts = [s["udc_wt_percent"] for s in samples]
     energies = [s["arrhenius"]["Ea_app_kJ_mol"] for s in samples]
     bar_width = min(b - a for a, b in zip(amounts[:-1], amounts[1:], strict=True)) * .45
     xmin, xmax = min(amounts) - bar_width, max(amounts) + bar_width
-    ymin = min(0.0, min(energies) * 1.15)
-    ymax = math.ceil(max(energies) * 1.22 / 10) * 10
+    ymin, ymax, ticks = energy_limits(energies)
     curves, notes = [], []
     for sample, amount, ea in zip(samples, amounts, energies, strict=True):
         curves.append(curve("", [amount], [ea], _color(sample), kind="bar", bar_width=bar_width))
@@ -155,5 +159,5 @@ def separate_energy_panel(samples: list, polymer: str) -> dict:
                       "y": (ea - ymin) / (ymax - ymin) + .025})
     return panel("graph1", f"{polymer}: apparent E_{{a}}", "UDC content (wt%)",
         "E_{a,app} (kJ mol^{-1})", curves, x_min=xmin, x_max=xmax,
-        y_min=ymin, y_max=ymax, y_ticks=list(range(0, int(ymax) + 1, 20)),
+        y_min=ymin, y_max=ymax, y_ticks=ticks,
         x_ticks=amounts, legend=False, notes=notes)

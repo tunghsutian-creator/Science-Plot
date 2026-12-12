@@ -73,20 +73,21 @@ def supplemental_figures(analysis: dict) -> list[dict]:
             ("common_window_refit_150_210_C", "Joint, 150–210 °C"),
             ("measured_mean_temperature_sensitivity", "Joint, measured T")]
     curves = []
+    positions = list(range(1, len(tts) + 1))
     for index, (key, label) in enumerate(keys):
         values = [(s["arrhenius"] if key is None else s["arrhenius"][key])["Ea_app_kJ_mol"] for s in tts]
-        curves.append(curve(label, [1, 2, 3, 4, 5], values, DEFAULT_PALETTE_COLORS[index],
+        curves.append(curve(label, positions, values, DEFAULT_PALETTE_COLORS[index],
             marker=("circle", "square", "triangle", "diamond", "cross")[index], marker_size=3,
             line_style="none"))
     labels = [("H" if s["polymer"] == "HDPE" else "L") + f'{s["udc_wt_percent"]:g}' for s in tts]
     p = panel("p0", "Activation-energy sensitivity", "Formulation (UDC wt%)", "E_{a,app} (kJ mol^{-1})", curves,
-        x_ticks=[1, 2, 3, 4, 5], x_tick_labels=labels, x_min=.3, x_max=5.7, y_min=20, y_max=115)
-    diagnostics = [curve("Log-modulus RMS", [1, 2, 3, 4, 5],
+        x_ticks=positions, x_tick_labels=labels, x_min=.3, x_max=len(tts) + .7)
+    diagnostics = [curve("Log-modulus RMS", positions,
         [s["diagnostics"]["rms_log10_modulus"] for s in tts], DEFAULT_PALETTE_COLORS[1], marker="circle", line_style="none"),
-        curve("Max. channel shift difference", [1, 2, 3, 4, 5],
+        curve("Max. channel shift difference", positions,
         [s["diagnostics"]["max_channel_shift_difference_decades"] for s in tts], DEFAULT_PALETTE_COLORS[2], marker="square", line_style="none")]
     q = panel("p1", "Horizontal-superposition diagnostics", "Formulation (UDC wt%)", "Deviation (decades)", diagnostics,
-        x_ticks=[1, 2, 3, 4, 5], x_tick_labels=labels, x_min=.3, x_max=5.7, y_min=0, y_max=.65,
+        x_ticks=positions, x_tick_labels=labels, x_min=.3, x_max=len(tts) + .7, y_min=0,
         notes=[{"text": "No strict TTS certification", "x": .03, "y": .04}])
     page("SI_06_Activation_energy_and_TTS_sensitivity", [p, q], columns=2)
     return figures

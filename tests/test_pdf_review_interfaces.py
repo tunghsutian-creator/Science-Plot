@@ -13,12 +13,12 @@ from test_pdf_review_binding import annotate, current as current
 
 
 @pytest.mark.parametrize("transport", ["cli", "mcp"])
-def test_pdf_review_public_transports_preserve_reference_facts_and_originals(current, tmp_path, transport):
+def test_pdf_review_public_transports_preserve_reference_facts_and_originals(current, tmp_path, cli_workspace, transport):
     project, original = current
     original_bytes = original.read_bytes()
     source = project / "source/data.csv"
     source_bytes = source.read_bytes()
-    output = tmp_path / "review"
+    output = cli_workspace / "review"
 
     def check_reference(created, result):
         assert result["version"] == 2 and result["review_content_verified"] is False

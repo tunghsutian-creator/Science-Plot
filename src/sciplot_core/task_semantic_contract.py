@@ -3,7 +3,7 @@ from typing import Any
 
 from sciplot_core.dma_temperature_contract import DMA_TEMPERATURE_RULE_ID
 from sciplot_core.plot_document.schema import PROJECT_FILE_RULES, closed, figure_formats_schema
-from sciplot_core.task_scientific_presentation import is_ftir_stack_archive_request
+from sciplot_core.task_scientific_presentation import CREATION_RULE_GUIDE, is_ftir_stack_archive_request
 
 
 def block_selection_schema() -> dict[str, Any]:
@@ -57,7 +57,7 @@ def intent_schema() -> dict[str, Any]:
     return closed({"x": coordinate, "y": response, "secondary_y": secondary,
                    "curve_bindings": {"type": "array", "minItems": 1, "maxItems": 256, "uniqueItems": True,
                                       "items": curve_binding_schema(), "description": "Exact original column pairs for every selected block; use distinct response columns for multiple curves of the same Y quantity, or one pair per quantity member on a shared axis."},
-                   "rule_id": {"type": "string", "minLength": 1},
+                   "rule_id": {"type": "string", "minLength": 1, "description": CREATION_RULE_GUIDE},
                    "source_context": {"type": "string", "minLength": 1, "maxLength": 2000,
                                       "description": "User-stated acquisition context, archived verbatim in source-bound provenance; it does not select an experiment or calculation."},
                    "selection": selection,

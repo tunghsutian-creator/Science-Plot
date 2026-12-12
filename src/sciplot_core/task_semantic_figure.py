@@ -5,7 +5,7 @@ from typing import Any
 
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.plot_grammar.authoring import curve_marks, single_view_figure, view_legend
-from sciplot_core.plot_grammar.domain_values import CURRENT_VIEW_V1, CURRENT_VIEW_V2
+from sciplot_core.plot_grammar.domain_values import CURRENT_VIEW_V1, CURRENT_VIEW_V2, CURRENT_VIEW_V3
 from sciplot_core.plot_transforms import builtin_executor, execute_node
 from sciplot_core.task_semantic_axes import axis_spec
 from sciplot_core.task_semantic_coordinates import resolved_binding, unit_path
@@ -245,9 +245,11 @@ def _compose(state: dict[str, Any], records: list[dict[str, Any]], sources: list
     raw_curve = "display_stack" in raw_plan or raw_plan.get("mode") in {"verified_raw_curve", "verified_raw_uvvis_curve"}
     scales, axes, layers, slots = [], [], [], {}
     resolved_axes = state["semantic_plan"]["resolved_axes"]
-    relative_constant_span = state["semantic_plan"]["resolved_rule_id"] == "ordinary_xy"
+    ordinary = state["semantic_plan"]["resolved_rule_id"] == "ordinary_xy"
+    has_log = any(axis.get("scale") == "log" for axis in resolved_axes.values())
+    semantics = CURRENT_VIEW_V3 if has_log else CURRENT_VIEW_V2 if ordinary else CURRENT_VIEW_V1
     physical_markers = intent.get("display", {}).get("marker_density") == "physical"
-    if physical_markers and (not relative_constant_span or "secondary_y" in intent or raw_curve):
+    if physical_markers and (not ordinary or "secondary_y" in intent or raw_curve):
         _error("semantic_marker_density_unsupported",
                "Physical marker density requires an ordinary measured point–line with one shared pair of axes.")
     coordinates = [("x", resolved_axes["x"], "bottom"), ("y", resolved_axes["y"], "left")]
@@ -262,7 +264,7 @@ def _compose(state: dict[str, Any], records: list[dict[str, Any]], sources: list
         if coordinate["unit"] != unit:
             _error("semantic_resolved_binding_changed", "The compiled coordinate unit differs from its resolved axis.", role=role)
         values = [value for record in selected for value in datasets[record["dataset_id"]]["columns"][role]["values"] if value is not None]
-        scale, axis = axis_spec(role, coordinate, side, unit, values, raw_plan, relative_constant_span=relative_constant_span)
+        scale, axis = axis_spec(role, coordinate, side, unit, values, raw_plan, relative_constant_span=semantics != CURRENT_VIEW_V1)
         scales.append(scale)
         axes.append(axis)
     def layer(record: dict[str, Any], index: int, *, temperature: bool = False) -> None:
@@ -290,7 +292,7 @@ def _compose(state: dict[str, Any], records: list[dict[str, Any]], sources: list
     guide = view_legend(visible="display_stack" not in raw_plan, columns=legend_columns,
                          location="bottom-right" if "secondary_y" in intent else "inside-best")
     figure = single_view_figure(scales=scales, axes=axes, layers=layers, guides=[guide],
-                                domain_semantics=CURRENT_VIEW_V2 if relative_constant_span else CURRENT_VIEW_V1)
+                                domain_semantics=semantics)
     figure["axis_layout_policy"] = "decorated_secondary_sides_v1"
     if "display_stack" in raw_plan:
         figure["views"][0]["display_stack"] = raw_plan["display_stack"]

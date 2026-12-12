@@ -123,7 +123,7 @@ def request_repair(request: Any, exc: Exception) -> dict[str, Any]:
             "reason_code": "project_file_coordinates_required",
             "message": ("Nothing was saved. Keep this exact source and project_file. If the experiment is a standard "
                         "rheology frequency sweep or flexural suite, supply its confirmed rule_id in the original request. "
-                        "Otherwise specify the measured X and Y quantities and units from the original table, not guesses."),
+                        "For a supported curve choose intent.rule_id and the original X/Y quantities and units. Never substitute raw XY for an unsupported experiment."),
             "standard_archive": {"request": request, "missing": "rule_id", "allowed_rules": list(STANDARD_ARCHIVE_RULES)},
             "issues": [{"path": f"/intent/{axis}/quantity", "constraint": "confirm_source_quantity"} for axis in ("x", "y")],
             "request_template": {"version": 1, "action": "create", "sources": [request["source"]],
@@ -131,7 +131,7 @@ def request_repair(request: Any, exc: Exception) -> dict[str, Any]:
         }
     return {"action": "correct_request", "issues": _issues(request, exc, section="request"),
             "reason_code": getattr(exc, "reason_code", "invalid_arguments"),
-            "message": "Correct only rejected fields; retain valid source/out/mapping. Resubmit task start. No task was created."}
+            "message": "No task was created. Correct rejected fields only. Preserve the source, experiment and destination. Report unsupported combinations without substituting ordinary_xy or changing delivery."}
 
 
 def response_repair(state: dict[str, Any], response: Any, exc: Exception) -> dict[str, Any]:

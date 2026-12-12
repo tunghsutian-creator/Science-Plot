@@ -33,7 +33,7 @@ Read the marked copy by its trusted identity:
 skill/scripts/sciplot project pdf-review-read /path/to/project REVIEW_ID --json
 ```
 
-The matching MCP tools are `sciplot_pdf_review_create` and
+The matching expert MCP tools are `sciplot_pdf_review_create` and
 `sciplot_pdf_review_read`. The latter takes a project and review ID, not an
 arbitrary PDF path. It rechecks the current figure and publication. A changed
 figure, source, export or selection requires a new current review; unrelated

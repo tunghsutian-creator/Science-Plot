@@ -9,7 +9,7 @@ from sciplot_core.rheology_tts_style import upgrade_tts_presentation
 from sciplot_core.workflow.rheology_tts_tables import write_csv
 
 from sciplot_core.workflow.rheology_tts_plot_helpers import (
-    COLORS, _color, curve, panel, frequency_panel, master_panel, arrhenius_panel,
+    COLORS, _color, curve, panel, energy_limits, frequency_panel, master_panel, arrhenius_panel,
 )
 
 
@@ -35,19 +35,23 @@ def build_tts_figures(analysis: dict, layout: str = "legacy") -> dict:
         tan.append(curve(polymer, [s["udc_wt_percent"] for s in values],
             [s["at_0_1_rad_s"]["tan_delta"] for s in values], color, marker=marker, marker_size=3.2))
     c = panel("c", "c  Long-time viscoelastic balance", "UDC content (wt%)", "tan δ = G″/G′", tan,
-        yscale="log", x_min=-.3, x_max=6.3, y_min=.2, y_max=20, x_ticks=[0, 2, 4, 6],
+        yscale="log", x_ticks=tan[0]["x"],
         reference_lines=[{"axis": "y", "value": 1, "style": "dash"}],
         notes=[{"text": "210 °C; ω = 0.1 rad s^{-1}", "x": .04, "y": .04}])
     d = master_panel(tts, "d", "d  Empirical TTS superposition")
     e = arrhenius_panel(tts, "e", "e  Apparent temperature activation")
     bars, labels, notes = [], [], []
+    ymin, ymax, ticks = energy_limits([s["arrhenius"]["Ea_app_kJ_mol"] for s in tts])
+    xmin, xmax = .3, len(tts) + .7
     for i, s in enumerate(tts):
         ea = s["arrhenius"]["Ea_app_kJ_mol"]
         bars.append(curve("", [i + 1], [ea], _color(s), kind="bar", bar_width=.62))
         labels.append(("H" if s["polymer"] == "HDPE" else "L") + f'{s["udc_wt_percent"]:g}')
-        notes.append({"text": f"{ea:.1f}", "x": (i + 1 - .3) / 5.4 - .035, "y": ea / 100 + .035})
+        notes.append({"text": f"{ea:.1f}", "x": (i + 1 - xmin) / (xmax - xmin) - .035,
+                      "y": (ea - ymin) / (ymax - ymin) + .035})
     f = panel("f", "f  Apparent rheological E_{a}", "Formulation (UDC wt%)", "E_{a,app} (kJ mol^{-1})", bars,
-        x_min=.3, x_max=5.7, y_min=0, y_max=100, y_ticks=[0, 20, 40, 60, 80, 100], x_ticks=[1, 2, 3, 4, 5], x_tick_labels=labels,
+        x_min=xmin, x_max=xmax, y_min=ymin, y_max=ymax, y_ticks=ticks,
+        x_ticks=list(range(1, len(tts) + 1)), x_tick_labels=labels,
         legend=False, notes=notes + [{"text": "H: HDPE   L: LDPE", "x": .04, "y": .90}])
     main = []
     for i, item in enumerate((a, b, c, d, e, f)):
@@ -100,8 +104,7 @@ def _separate_figure_plan(analysis: dict) -> dict:
         values = [s["at_0_1_rad_s"]["tan_delta"] for s in fs]
         tan = panel("graph1", f"{polymer}: tan δ at 0.1 rad s^{{-1}}", "UDC content (wt%)", "tan δ",
             [curve(polymer, [s["udc_wt_percent"] for s in fs], values, COLORS[2])],
-            x_ticks=[0, 2, 4, 6], x_min=-.3, x_max=6.3, yscale="log", legend=False,
-            y_min=min(min(values), 1) / 1.4, y_max=max(max(values), 1) * 1.4,
+            x_ticks=[s["udc_wt_percent"] for s in fs], yscale="log", legend=False,
             reference_lines=[{"axis": "y", "value": 1, "style": "dash"}])
         figures.append(independent_figure(f"Tan_delta_{polymer}_0p1rad_s", tan, polymer,
                        "loss_factor", "original_210C_acquisition"))

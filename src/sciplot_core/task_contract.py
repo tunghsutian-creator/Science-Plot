@@ -213,7 +213,7 @@ def validate_task_request(value: dict[str, Any]) -> dict[str, Any]:
 
         validate_intent(value.get("intent"))
         if not Draft202012Validator(semantic_request_schema()).is_valid(value):
-            raise TaskControlError("invalid_task_fields", "Semantic create needs sources and intent, without source/profile/template/mapping overrides.")
+            raise TaskControlError("invalid_task_fields", "Use sources and intent for a supported curve. Check intent.rule_id against the requested destination. Suite rules require source and top-level rule_id. Keep the original destination.")
         normalized = dict(json.loads(json.dumps(value, ensure_ascii=False, allow_nan=False)))
         if "formats" in normalized:
             normalized["formats"] = sorted(normalized["formats"])

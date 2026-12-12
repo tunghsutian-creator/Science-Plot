@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from typing import Any
 
 
@@ -37,6 +38,9 @@ def _ensure_veusz_loader_compat() -> None:
     from sciplot_core.studio_core.veusz_line_joins import ensure_veusz_line_joins
     from sciplot_core.studio_core.veusz_scientific_text import ensure_veusz_scientific_text
 
+    if sys.platform == "darwin":
+        # Importing the native document classes reads settings immediately.
+        ensure_veusz_qsettings_compat()
     ensure_veusz_numeric_precision()
     ensure_veusz_line_joins()
     ensure_veusz_scientific_text()

@@ -9,6 +9,7 @@ from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.plot_document.schema import PROJECT_FILE_RULES
 from sciplot_core.project_lifecycle.project_file_archived_append import legacy_archived_append_schema
 from sciplot_core.task_schema_compaction import compact_discovery_schema, compact_schema
+from sciplot_core.task_scientific_presentation import CREATION_RULE_GUIDE
 
 if TYPE_CHECKING:
     from mcp.types import Tool
@@ -25,6 +26,7 @@ DAILY_SPINES = {
     "project_open": {"description": 0},
     "project_file_editable_handoff": {"request": 0},
     "project_file_add_series": {"request": 0},
+    "project_file_replace_series_source": {"request": 0},
 }
 
 _TYPES = {"type", "const", "enum", "required", "additionalProperties", "minItems", "maxItems", "minProperties",
@@ -32,7 +34,6 @@ _TYPES = {"type", "const", "enum", "required", "additionalProperties", "minItems
           "pattern", "uniqueItems"}
 _SELECTORS = {"action", "scope", "mode", "op", "kind", "version", "property"}
 _VARIANTS = ("oneOf", "anyOf")
-_DETAIL_FIELDS = {**DAILY_SPINES, "project_file_replace_series_source": {"request": 0}}
 
 
 def _target(node: dict[str, Any], root: dict[str, Any]) -> dict[str, Any]:
@@ -159,6 +160,11 @@ def advertised_spine(tool: Tool) -> Tool | None:
         "project_file_transfer_review": "Review before any recipient save. Version 1 also copies exact editable figures already converted from native VSZ; disclose original VSZ and derived saved coordinates separately. Versions 1 copy, 2 reconcile, 3 restore, 4 branch return, 5 marker density, 6 physical axis window. Use named exact version schema and selected page pins.",
         "plot_intent": "Plan from edit_targets with project ID and revision token; leave out generation and review fields. Apply the returned apply_request unchanged. For approval of an earlier held preview, recover its exact review_id with mode=recover if needed, not mode=plan. If it changed, ask for fresh review. plot_resume is only for an already submitted save. annotation.peak uses a measured observation ID.",
         "project_file_editable_handoff": "Review exact editable fork and permitted return edits; the approved request saves one copy and origin receipt. Lookup the same request after uncertainty.",
+        "project_file_replace_series_source": (
+            "Review a corrected original with shared_source, or one curve with mode=plan and review_native=true. "
+            "For an experiment checkpoint get task_capabilities(section=request, name=tool.project_file_replace_series_source.request.operations). "
+            "Check affected figures, comparisons and page bindings before approval. Retain the review ID for lookup."
+        ),
         "project_file_add_series": "Review exact original X/Y pairs; approve unchanged. Lookup/cancel never append. No export.",
     }
     if name in guides:
@@ -176,7 +182,11 @@ _DAILY_CONTRACTS: dict[str, tuple[str, dict[str, Any], str]] = {
     "sciplot_task_start": (
         "request",
         {"type": "object", "required": ["version", "action"]},
-        'For a new editable XY, DSC or FTIR curve, use sources (original tables), intent (confirmed x/y quantities) and an explicit project_file (new .sciplot). For a regular scalar heatmap or measured stress relaxation, use source with the exact heatmap or relaxation binding. Save does not export. To add a figure use append_to with expected_generation from project_open. Keep the named destination on every retry. Daily create requires project_file, append_to, or a separately authorized out for directory delivery; source, task_dir, rule_id or formats alone never deliver. For a confirmed standard rheology frequency sweep, keep source and project_file and specify rule_id="rheology_frequency_sweep". Get exact fields with task_capabilities(section="request", name=ACTION).',
+        "For a confirmed standard frequency suite use source, rule_id=rheology_frequency_sweep and project_file. "
+        "For a curve supply sources and intent with confirmed x/y quantities. Use source with heatmap or relaxation for bound data. "
+        "Save to project_file or append_to with expected_generation from project_open. Save does not export. "
+        "Use out only for authorized directory delivery. Keep the named destination on every retry. "
+        "Exact fields via task_capabilities(section=request, name=ACTION).",
     ),
     "sciplot_task_resume": (
         "response", {"type": "object", "minProperties": 1},
@@ -201,10 +211,6 @@ _DAILY_CONTRACTS: dict[str, tuple[str, dict[str, Any], str]] = {
     "sciplot_paper_start": (
         "request", {"type": "object", "required": ["version", "title", "out", "items"]},
         "Read paper_capabilities for the full closed request. From a .sciplot, copy the observed project and plot revision tokens and declare each item's label and formats in paper order. Use mode review for an ordered delivery of current and exact retained pages, placed panels, and figures. A panel uses expected_page and its saved panel_id; this is not redaction. For a revised issue, use reuse_issues to name each approved receipt and its explicit delivery_dir, then select an unchanged exact page or measured panel through reuse_from.issue_id, page_id, prior_label, and panel_id where applicable. Request its issued PDF and only the already issued optional formats you need (300-dpi TIFF or Source Data). An exact PDF and Source Data handoff does not require TIFF. An explicit reuse mismatch will refuse rather than redraw. Legacy reuse_issue still selects unchanged whole pages from one issue at its original location. Inspect artifact_origin to distinguish adopted and newly drawn items. Use recovery_key for a separately approved corrected issue; intentionally included superseded evidence must use exact policy and history_role superseded. Use quality_review=true for physical layout qualification and optional minimum_raster_ppi for real placement density. A quality_blocked result is not approvable. Repair the stated selections explicitly, then start a new checkpoint using quality_resume={paper_dir,quality_id} with the same output and updated exact pins. Inspect the native previews before publication.",
-    ),
-    "sciplot_project_file_replace_series_source": (
-        "request", {"type": "object", "required": ["mode"]},
-        "For one corrected retained original across a saved frequency campaign use shared_source and review (not new task or one curve), with a file or archived_source. Review changed input columns versus retained measured figures; include explicit page_rebinds with current page tokens only when requested. Check the reported physical selection (including same-label alternatives), specimen and measured condition, mapped units, and page_impact before one approval. Compare exact affected panels and retain old pins unless explicit rebinds were reviewed. Project ID and review ID select review_preview, approve, lookup or cancel. For an experiment checkpoint use operations with workbook_correction, scoped_retest and new_runs. To file a correction and separate new DMA or measured XYZ originals together, use new_acquisition, one new_comparisons entry per new original with the exact reference token and matched conditions, and comparison_page. Get exact nested fields via task_capabilities(section=\"request\", name=\"tool.project_file_replace_series_source.request\") and inspect original physical tables first. Exact XLSX scalar corrections change finite Z only; review comparison_updates for affected measured scalar, grouped or DMA results before approving. Inspect all changed and new images. For one curve use mode=plan with review_native=true and exact curve/physical columns for retained native before/after; use that apply_request or cancel/lookup without re-planning. Plain plan/apply remains available.",
     ),
     "sciplot_project_file_append": (
         "request",
@@ -248,7 +254,11 @@ def _daily_tool(tool: Tool) -> Tool:
     if tool.name == "sciplot_task_start":
         variants = tool.input_schema["properties"][field]["oneOf"]
         actions = list(dict.fromkeys(item["properties"]["action"]["const"] for item in variants))
+        curve = next(row["properties"] for row in variants if "intent" in row["properties"])
+        experiment = next(row["properties"] for row in variants if "rule_id" in row["properties"] and "rule_id" not in row["required"])
         envelope = {**envelope, "properties": {
+            "sources": curve["sources"], "intent": _spine(curve["intent"], tool.input_schema, 0),
+            "rule_id": experiment["rule_id"],
             "version": variants[0]["properties"]["version"], "action": {"enum": actions},
             **{key: {"type": "string", "minLength": 1} for key in ("source", "project_file", "append_to", "out")},
         }}
@@ -258,17 +268,6 @@ def _daily_tool(tool: Tool) -> Tool:
         paper = review_paper_request_schema()
         envelope = {**envelope, "properties": {key: paper["properties"][key] for key in ("reuse_issue", "reuse_issues", "quality_review", "minimum_raster_ppi", "quality_resume")},
                     "not": paper["not"]}
-    if tool.name == "sciplot_project_file_replace_series_source":
-        from sciplot_core.project_lifecycle.project_file_checkpoint_inputs import checkpoint_schema
-        from sciplot_core.project_lifecycle.project_file_series import project_file_series_schema
-
-        single = project_file_series_schema(replace=True)["oneOf"][0]["properties"]
-        checkpoint = checkpoint_schema()["properties"]
-        envelope = {**envelope, "properties": {
-            **{name: checkpoint[name] for name in
-               ("operations", "new_comparisons", "comparison_page")},
-            **{key: single[key] for key in ("review_native", "conditions", "page_rebinds") if key in single},
-        }}
     from sciplot_core.mcp_server.schemas import object_schema
 
     schema = object_schema(
@@ -276,9 +275,8 @@ def _daily_tool(tool: Tool) -> Tool:
         tool.input_schema["required"],
     )
     day_labels = {
-        "sciplot_task_start": "Start one authorized plot task. Exact original source/semantic binding; save and export are separate.",
+        "sciplot_task_start": CREATION_RULE_GUIDE,
         "sciplot_task_resume": "Use the saved task's exact pending response. Do not re-select sources or confirm unreviewed work.",
-        "sciplot_project_file_replace_series_source": "Review a corrected original across its saved frequency or workbook figures, or run an experiment checkpoint with new matched DMA/XYZ acquisitions. Exact schema: task_capabilities(section=request, name=tool.project_file_replace_series_source.request).",
         "sciplot_paper_start": ("Prepare an exact ordered paper review. For a portable .sciplot request with mode=review, "
                                 "omit paper_dir to keep the receipt in private app state. Identical retries find the "
                                 "same receipt; inspect or approve using the returned paper_dir and exact review ID."),
@@ -295,7 +293,7 @@ def _canonical_tools() -> dict[str, dict[str, Any]]:
     from sciplot_core.mcp_server.schemas import tool_definitions
 
     return {tool.name.removeprefix("sciplot_"):tool.input_schema for tool in tool_definitions("expert")
-            if tool.name.removeprefix("sciplot_") in _DETAIL_FIELDS}
+            if tool.name.removeprefix("sciplot_") in DAILY_SPINES}
 
 
 def named_tool_contract(name: str, *, expected_contract_sha256: str | None, full: bool) -> dict[str, Any]:
@@ -306,11 +304,16 @@ def named_tool_contract(name: str, *, expected_contract_sha256: str | None, full
     if full or len(parts) not in (3,4) or parts[0] != "tool":
         raise TaskControlError("unknown_capability_name", "Choose a published tool field, optionally followed by its action, scope or version.")
     _, tool, field, *tail = parts
-    if field not in _DETAIL_FIELDS.get(tool, {}):
+    if field not in DAILY_SPINES.get(tool, {}):
         raise TaskControlError("unknown_capability_name", "Choose a published Daily tool field.")
     root = _canonical_tools()[tool]
     node = root["properties"][field]
-    if tail:
+    if name == "tool.project_file_replace_series_source.request.operations":
+        from sciplot_core.project_lifecycle.project_file_checkpoint_inputs import checkpoint_schema
+
+        # Keep the standalone resource's local anchors valid when clients embed it.
+        node = checkpoint_schema()["properties"]["operations"]
+    elif tail:
         variants = _field_variants(node, root)
         def matches(value: dict[str, Any]) -> bool:
             guard = _target(value, root)
@@ -337,7 +340,7 @@ def _needed_definitions(node: dict[str, Any], root: dict[str, Any]) -> dict[str,
 
     def refs(value: object) -> None:
         if isinstance(value, dict):
-            if (ref := value.get("$ref")) and (key := ref.removeprefix("#/$defs/")) not in needed:
+            if (ref := value.get("$ref", "")).startswith("#/$defs/") and (key := ref.removeprefix("#/$defs/")) not in needed:
                 needed[key] = root["$defs"][key]
                 refs(needed[key])
             for nested in value.values():

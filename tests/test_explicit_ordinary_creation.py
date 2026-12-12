@@ -79,3 +79,78 @@ def test_ordinary_cli_and_daily_mcp_share_explicit_archive_separate_from_deliver
     assert not failed and formats["status"] == "complete", formats
     assert [p.suffix for p in selected.iterdir()] == [".pdf"]
     assert raw.read_bytes() == original and {p: p.read_bytes() for p in snapshots} == snapshots
+
+
+@pytest.mark.focused
+def test_frequency_requires_a_rule_before_saving_and_resumes_the_same_draft(tmp_path):
+    from sciplot_core.task_control import resume_task
+
+    table, archive, task = (tmp_path / name for name in ("measurements.csv", "curve.sciplot", "draft"))
+    data = b"Angular Frequency,Storage Modulus\nrad/s,Pa\n0.1,10\n1,20\n10,200\n100,2000\n"
+    table.write_bytes(data)
+    intent = {"x": {"quantity": "angular_frequency"}, "y": {"quantity": "storage_modulus"}}
+    request = {"version": 1, "action": "create", "sources": [str(table)], "intent": intent, "project_file": str(archive)}
+    _, blocked = _mcp(request, task)
+    assert blocked["status"] == "blocked" and blocked["blocker"]["reason_code"] == "semantic_rule_required"
+    assert "scientific_presentation" not in blocked and not archive.exists()
+    draft = blocked["next_step"]["draft_revision_template"]
+    assert draft == {"expected_intent_revision": 1, "revise_intent": intent}
+    invalid = resume_task(task, {**draft, "revise_intent": {**intent, "rule_id": "tensile_curve"}})
+    assert invalid["blocker"]["reason_code"] == "invalid_task_fields"
+    assert invalid["intent_revision"] == 1 and not archive.exists()
+    rule = "rheology_frequency_sweep"
+    saved = resume_task(task, {**draft, "revise_intent": {**intent, "rule_id": rule}})
+    assert saved["scientific_presentation"]["rule_id"] == rule
+    with project_file_figure(archive, saved["result"]["plot_id"]) as (_, _, document):
+        spec = figure_spec(document)
+        assert [s["transform"] for s in spec["scales"]] == ["log", "log"]
+        assert [a["ticks"] for a in spec["views"][0]["axes"]] == [[0.1, 1, 10, 100], [10, 100, 1000]]
+    ordinary = tmp_path / "raw.sciplot"
+    failed, raw = _mcp({**request, "project_file": str(ordinary), "intent": {**intent, "rule_id": "ordinary_xy"}},
+                       tmp_path / "raw-task")
+    assert not failed and raw["scientific_presentation"]["rule_id"] == "ordinary_xy"
+    with project_file_figure(ordinary, raw["result"]["plot_id"]) as (_, _, document):
+        assert [s["transform"] for s in figure_spec(document)["scales"]] == ["linear", "linear"]
+    assert table.read_bytes() == data
+
+
+@pytest.mark.focused
+def test_mechanical_xy_cannot_claim_an_experiment_suite(tmp_path, capsys):
+    table, out = tmp_path / "measured.csv", tmp_path / "suite"
+    data = b"Strain,Stress\n%,MPa\n0,0\n1,10\n2,18\n3,21\n4,8\n"
+    table.write_bytes(data)
+    for rule in (None, "tensile_curve", "compression_curve", "flexural_curve", "impact_metric", "performance_comparison"):
+        command = ["task", "create", str(table), "--x", "strain", "--y", "stress", "--x-header", "Strain",
+                   "--y-header", "Stress", "--out", str(out), "--task-dir", str(tmp_path / str(rule)), "--json"]
+        assert main(command + (["--rule", rule] if rule else [])) == 1
+        result = json.loads(capsys.readouterr().out)
+        code = "semantic_rule_requires_source" if rule else "semantic_rule_required"
+        assert result["status"] == "blocked" and result["blocker"]["reason_code"] == code
+        assert "result" not in result and not out.exists() and table.read_bytes() == data
+
+
+@pytest.mark.focused
+def test_registered_coordinates_follow_the_catalog_without_overriding_explicit_axes():
+    from sciplot_core.materials_rules.catalog import iter_rules
+    from sciplot_core.task_errors import TaskControlError
+    from sciplot_core.task_scientific_presentation import _require_curve_rule
+    from sciplot_core.task_semantic_axes import resolve_coordinate
+
+    for rule in iter_rules():
+        pair = {}
+        for role, axis in (("x", rule.x_axis), ("y", rule.y_axis)):
+            coordinate = {"quantity": axis.canonical_label.casefold().replace(" ", "_")}
+            pair[role] = coordinate
+            resolved = resolve_coordinate(rule.rule_id, role, coordinate, axis.canonical_unit)
+            assert resolved["scale"] == axis.scale, rule.rule_id
+            assert resolved["direction"] == ("descending" if axis.reverse else "ascending"), rule.rule_id
+            explicit = dict(coordinate, direction="ascending", scale="linear")
+            kept = resolve_coordinate(rule.rule_id, role, explicit, axis.canonical_unit)
+            assert kept["scale"] == "linear" and kept["direction"] == "ascending"
+        if rule.x_axis.reverse or "log" in (rule.x_axis.scale, rule.y_axis.scale):
+            with pytest.raises(TaskControlError):
+                _require_curve_rule(pair)
+            _require_curve_rule(dict(pair, rule_id="ordinary_xy"))
+    assert resolve_coordinate("ftir_spectrum", "x", {"quantity": "time"}, "s")["direction"] == "ascending"
+    other = resolve_coordinate("dma_frequency_sweep", "secondary_y", {"quantity": "temperature"}, "C")
+    assert other["scale"] == "linear"

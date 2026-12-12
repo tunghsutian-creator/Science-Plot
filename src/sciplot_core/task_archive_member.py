@@ -11,7 +11,7 @@ from sciplot_core.task_archive_source_review import (
     prepare_archive_stack, review_confirmation, review_evidence, review_kind, review_save_options,
 )
 from sciplot_core.task_errors import TaskControlError
-from sciplot_core.task_scientific_presentation import presentation_blocker, scientific_presentation
+from sciplot_core.task_scientific_presentation import curve_presentation, presentation_blocker
 from sciplot_core.task_semantic_contract import archive_task_target
 from sciplot_core.task_semantic_creation import accept_plan_response, build_managed_request, plan_source_state
 
@@ -174,8 +174,7 @@ def prepare_group_item(state: dict[str, Any], response: dict[str, Any] | None = 
 
         prepared = build_archive_request(state)
     else:
-        state.setdefault("intent_revision", 1)
-        effective = scientific_presentation(request)
+        effective = curve_presentation(state)
         if blocker := presentation_blocker(request, effective):
             err = TaskControlError(blocker["reason_code"], blocker["message"])
             err.issues = blocker["issues"]

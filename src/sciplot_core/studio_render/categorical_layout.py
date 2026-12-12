@@ -9,7 +9,7 @@ from sciplot_core.policy.categorical import (
     CATEGORICAL_BAR_TARGET_MEAN_FRACTION,
     CATEGORICAL_STACK_TARGET_TOTAL_FRACTION,
 )
-from sciplot_core.policy import compact_linear_axis
+from sciplot_core.studio_render.axis_projection import compact_linear_axis
 
 from sciplot_core.studio_render.models import StudioSeries
 

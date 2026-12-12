@@ -38,7 +38,7 @@ def validate_relaxation_request(request: dict[str, Any]) -> dict[str, Any]:
 
 
 def _figure(selection: dict[str, Any]) -> dict[str, Any]:
-    from sciplot_core.plot_grammar.domain_values import CURRENT_VIEW_V2
+    from sciplot_core.plot_grammar.domain_values import CURRENT_VIEW_V2, CURRENT_VIEW_V3
     from sciplot_core.plot_grammar.authoring import single_view_figure, view_legend
     from sciplot_core.task_semantic_axes import axis_spec
 
@@ -59,7 +59,7 @@ def _figure(selection: dict[str, Any]) -> dict[str, Any]:
             "legend": {"visible": True, "label": label},
             "marks": [{"id": f"mark:relaxation:{index}:line", "type": "line", "style": {}}]})
     return single_view_figure(scales=scales, axes=axes, layers=layers, guides=[view_legend()],
-                              domain_semantics=CURRENT_VIEW_V2)
+                              domain_semantics=CURRENT_VIEW_V3 if selection["xscale"] == "log" else CURRENT_VIEW_V2)
 
 
 def build_archive_request(state: dict[str, Any]) -> dict[str, Any]:

@@ -4,7 +4,8 @@ import math
 
 CURRENT_VIEW_V1 = "current_view_v1"
 CURRENT_VIEW_V2 = "current_view_v2"
-CURRENT_VIEW_VERSIONS = (CURRENT_VIEW_V1, CURRENT_VIEW_V2)
+CURRENT_VIEW_V3 = "current_view_v3"
+CURRENT_VIEW_VERSIONS = (CURRENT_VIEW_V1, CURRENT_VIEW_V2, CURRENT_VIEW_V3)
 
 
 def nonnegative_minimum(values: list[float]) -> float | None:
@@ -22,7 +23,8 @@ def linear_ticks(domain: list[float]) -> list[float]:
 
 def numeric_axis(values: list[float], *, quantity: str, transform: str, dimension: str,
                  minimum: float | None = None, maximum: float | None = None,
-                 extend_empty_log_ticks: bool = False, relative_constant_span: bool = False) -> tuple[list[float], list[float]]:
+                 extend_empty_log_ticks: bool = False, relative_constant_span: bool = False,
+                 legacy_log: bool = False) -> tuple[list[float], list[float]]:
     """Project explicit endpoints or ordinary defaults; never remove an observation."""
     if not values or any(not math.isfinite(value) for value in values):
         raise ValueError("An axis requires finite drawable coordinates.")
@@ -39,10 +41,9 @@ def numeric_axis(values: list[float], *, quantity: str, transform: str, dimensio
     elif transform == "log":
         if any(value <= 0 for value in values):
             raise ValueError("Logarithmic drawable coordinates must be positive.")
-        from sciplot_core.studio_render.axis_limits import compute_axis_limits
+        from sciplot_core.studio_render.axis_projection import log_domain
 
-        limits = compute_axis_limits([values], kind="line", x_values=[values], xscale="log", yscale="log")
-        automatic = list(limits.xlim if dimension == "x" else limits.ylim)
+        automatic = log_domain(values, dimension, legacy=legacy_log)
     else:
         raise ValueError("Only linear and log current-view transforms are supported.")
     domain = [float(automatic[0] if minimum is None else minimum), float(automatic[1] if maximum is None else maximum)]

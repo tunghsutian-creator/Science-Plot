@@ -4,6 +4,20 @@ Use this route for new ordinary plots from original data. The local task owns
 recognition, planning, native creation, QA and export. Separate inspect/rules/plan/
 project-create/Studio commands, repository reading and tests are not prerequisites.
 
+**Choose the experiment first.** Use the confirmed rule and let SciPlot set
+scales, bounds, ticks, markers and lines. Override a default only when the user
+requests it. Check the returned `scientific_presentation.rule_id` before handoff.
+
+| Request | CLI after `task create SOURCE` | MCP create fields |
+| --- | --- | --- |
+| Tensile suite | `--rule tensile_curve` | `source`, `rule_id` |
+| One frequency curve | `--rule rheology_frequency_sweep --x angular_frequency --y storage_modulus` | `sources`, `intent.rule_id`, `intent.x`, `intent.y` |
+| Original numeric XY only | `--rule ordinary_xy --x time --y stress` | `sources`, `intent.rule_id=ordinary_xy`, `intent.x`, `intent.y` |
+
+A tensile suite needs the reported specimen metrics and uses a directory project.
+If the requested destination or measurements cannot support it, keep the originals
+and report the limitation. A generic plot cannot certify an experiment.
+
 Ordinary creation uses the registered plan for scientific recognition, figure
 selection, and supported presentation. The typed `task create`, structured
 `task start`, plain source-based group items, and MCP task creation use the
@@ -117,12 +131,12 @@ This is a recipe default, not a universal journal rule: published
    an explicit new project filename:
 
    ```bash
-   skill/scripts/sciplot task create /absolute/original.csv --x time --y stress --project-file /chosen/New.sciplot --json
+   skill/scripts/sciplot task create /absolute/original.csv --rule ordinary_xy --x time --y stress --project-file /chosen/New.sciplot --json
    ```
 
    Choose quantities that actually describe the data. Use exact headers or units when needed;
    resolve the returned source questions rather than assigning an experiment from the axes.
-   Daily MCP uses the same request: `{"version":1,"action":"create","sources":["/absolute/original.csv"],"intent":{"x":{"quantity":"time"},"y":{"quantity":"stress"}},"project_file":"/chosen/New.sciplot"}`.
+   Daily MCP uses the same request: `{"version":1,"action":"create","sources":["/absolute/original.csv"],"intent":{"rule_id":"ordinary_xy","x":{"quantity":"time"},"y":{"quantity":"stress"}},"project_file":"/chosen/New.sciplot"}`.
    Save only: no delivery folder or export is made. Use the saved figure's revision with
    [`plot export`](managed-delivery.md) when an image or PDF is requested.
    If only the raw source and new project path are known, the task reports which X/Y identities
@@ -316,9 +330,12 @@ scientific/view intent; the program expands source SHA, original headers, units,
 row/column IDs, Binding and FigureSpec locally. Experiment identity (`--rule`)
 and coordinate choice are separate. Do not switch experiments merely to obtain a
 time axis, write a low-level FigureTemplate, or create a one-off plotting script.
-When no experiment rule is declared, explicit numeric coordinates with verified
-original units use ordinary original-value XY context (`ordinary_xy`), without
-selecting a registered experiment or its analysis. Temperature/heat-flow cooling
+New drafts that match a registered log or decreasing axis pair, frequency with
+a modulus, complex viscosity or loss factor, or a mechanical strain/stress
+pair require an explicit rule. Omission stops at
+`semantic_rule_required`. Use the returned draft to supply the confirmed curve
+rule or explicit `ordinary_xy` for raw values. Suites use the source route above.
+Other verified numeric pairs retain the ordinary original-value XY default. Temperature/heat-flow cooling
 records can therefore retain their original signs, order and missing values
 without declaring a heating experiment. Without a declared rule or stage intent,
 time resets and gaps remain original rows; they do not request cumulative stage

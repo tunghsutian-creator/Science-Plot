@@ -22,9 +22,11 @@ name="create". Read the returned figure authority before editing. For a pending 
 owner's response template and guard fields; if needed ask for the named
 "response" variant. All requests are still validated against the full contract.
 
-Use `["mcp", "--profile", "expert"]` for specialized tools such as explicit
-Template/Binding construction, experiment groups, native comparison, paper
-packages or low-level native edit diagnostics. Existing `["mcp"]` setups keep
+Use `["mcp", "--profile", "expert"]` for explicit Template/Binding construction,
+registered PDF review copies, native comparison or low-level native diagnostics.
+Daily has the same execution checks. Request the exact batch correction fields
+with `task_capabilities` section `request` and name
+`tool.project_file_replace_series_source.request.operations`. Existing `["mcp"]` setups keep
 the expert catalog; change the arguments and reconnect to opt into daily.
 
 ## Start or resume

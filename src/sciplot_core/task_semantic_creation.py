@@ -10,7 +10,7 @@ from sciplot_core.foundation.canonical_paths import canonical_path
 from sciplot_core.task_errors import TaskControlError
 from sciplot_core.task_archive_source_review import (prepare_archive_stack, review_kind, review_evidence,
                                                         review_confirmation, review_save_options, cancel_source_review)
-from sciplot_core.task_scientific_presentation import is_ftir_stack_archive_request
+from sciplot_core.task_scientific_presentation import curve_presentation, is_ftir_stack_archive_request, presentation_blocker
 from sciplot_core.task_semantic_contract import archive_group_parent, archive_task_target, requires_archive_source_review
 from sciplot_core.task_storage import save_task, task_summary
 
@@ -142,13 +142,10 @@ def run_creation(root: Path, state: dict[str, Any]) -> None:
         return
     if not archive_target or "managed_request" not in state:
         assert_sources_current(state)
-    from sciplot_core.task_scientific_presentation import presentation_blocker, scientific_presentation
-
-    effective = scientific_presentation(state["request"])
+    effective = curve_presentation(state)
     state["scientific_presentation"] = {**effective, "source_hashes": dict(state["source_hashes"])}
     blocker = presentation_blocker(state["request"], effective)
     if blocker is not None:
-        state.setdefault("intent_revision", 1)
         state.update(status="blocked", phase="planning", blocker=blocker)
         save_task(root, state)
         return
@@ -159,7 +156,6 @@ def run_creation(root: Path, state: dict[str, Any]) -> None:
 
         finish_delivery(root, state)
         return
-    state.setdefault("intent_revision", 1)
     if "semantic_plan" in state and "resolution_version" not in state["semantic_plan"] and "managed_request" not in state:
         if state.get("creation_attempts") or state.get("project") or state.get("phase") in {"creating", "exporting", "finished"}:
             raise TaskControlError("creation_outcome_uncertain", "The prior creation attempt lacks a frozen request. Preserve its evidence and inspect that outcome; its science cannot be resolved into a replacement request.")
@@ -306,7 +302,7 @@ def resume(root: Path, state: dict[str, Any], response: dict[str, Any]) -> None:
                 raise TaskControlError("task_not_revisable", "The prior attempt committed before its reply. Retry this same task to recover its saved plot; do not replace the request.")
         intent = validate_intent(response["revise_intent"])
         revised = {**state["request"], "intent": intent}
-        if kind or requires_archive_source_review(revised):
+        if archive_task_target(revised):
             from sciplot_core.task_contract import validate_task_request
 
             validate_task_request(revised)

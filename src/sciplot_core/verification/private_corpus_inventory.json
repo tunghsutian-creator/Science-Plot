@@ -7,9 +7,9 @@
   "collection_audit": {
     "version": 1,
     "static_review_complete": true,
-    "nodeid_count": 11348,
-    "nodeids_sha256": "c407233bc14c3da8135c877e520b8637701f6df1748cddf1c0d8d895f525368e",
-    "test_sources_sha256": "5bcb6437cd46f4aba95abf5a575987447bf84c094113e1a34ac0f77b947c0c8b",
+    "nodeid_count": 11353,
+    "nodeids_sha256": "ae2067924cc4131cd419209960a0e38b9190d79a2d8c4f7b7639910e71ea544a",
+    "test_sources_sha256": "965d836b3704b81e6430f611876d7800160a63f25fd3d8d3a1f771d47e1a267c",
     "test_source_count": 871,
     "candidate_nodeids": [
       "tests/test_evidence_reports.py::test_directory_fixture_requires_all_declared_fixture_members",
@@ -6670,7 +6670,12 @@
       "tests/test_project_file.py::test_ambiguous_bundle_fields_are_rejected_before_restore",
       "tests/test_semantic_path_authority.py::test_instrument_path_hints_keep_named_experiments_and_series_numbers",
       "tests/test_semantic_path_authority.py::test_parent_name_does_not_replace_impact_experiment[batch_99ftirextra]",
-      "tests/test_semantic_path_authority.py::test_parent_name_does_not_replace_impact_experiment[runtime_smoke_323dtgwu]"
+      "tests/test_semantic_path_authority.py::test_parent_name_does_not_replace_impact_experiment[runtime_smoke_323dtgwu]",
+      "tests/test_explicit_ordinary_creation.py::test_frequency_requires_a_rule_before_saving_and_resumes_the_same_draft",
+      "tests/test_explicit_ordinary_creation.py::test_mechanical_xy_cannot_claim_an_experiment_suite",
+      "tests/test_explicit_ordinary_creation.py::test_registered_coordinates_follow_the_catalog_without_overriding_explicit_axes",
+      "tests/test_generic_axis_policy.py::test_tiny_measurements_keep_distinct_ticks_and_frozen_log_domains",
+      "tests/test_generic_axis_policy.py::test_dense_inside_legend_uses_remaining_height_and_respects_the_original_span"
     ],
     "synthetic_candidates": [
       {
@@ -32648,6 +32653,26 @@
       {
         "nodeid": "tests/test_semantic_path_authority.py::test_parent_name_does_not_replace_impact_experiment[runtime_smoke_323dtgwu]",
         "reason": "Generated impact sheets or literal instrument names exercise the rule matcher without private fixtures."
+      },
+      {
+        "nodeid": "tests/test_explicit_ordinary_creation.py::test_frequency_requires_a_rule_before_saving_and_resumes_the_same_draft",
+        "reason": "Test writes a literal, synthetic measurement table in tmp_path and uses local task and project APIs."
+      },
+      {
+        "nodeid": "tests/test_explicit_ordinary_creation.py::test_mechanical_xy_cannot_claim_an_experiment_suite",
+        "reason": "Test writes a literal, synthetic measurement table in tmp_path and uses local task and project APIs."
+      },
+      {
+        "nodeid": "tests/test_explicit_ordinary_creation.py::test_registered_coordinates_follow_the_catalog_without_overriding_explicit_axes",
+        "reason": "Pure axis calculations with in-memory synthetic quantities or literal numeric arrays and the built-in catalog. No file inputs."
+      },
+      {
+        "nodeid": "tests/test_generic_axis_policy.py::test_tiny_measurements_keep_distinct_ticks_and_frozen_log_domains",
+        "reason": "Pure axis calculations with in-memory synthetic quantities or literal numeric arrays and the built-in catalog. No file inputs."
+      },
+      {
+        "nodeid": "tests/test_generic_axis_policy.py::test_dense_inside_legend_uses_remaining_height_and_respects_the_original_span",
+        "reason": "Pure axis calculations with in-memory synthetic quantities or literal numeric arrays and the built-in catalog. No file inputs."
       }
     ],
     "review_method": "2026-11-10: actual unfiltered collect-only confirmed 10236 unique nodes, 9740 focused and 496 comprehensive, zero test reports and unchanged Python inputs. Thirty-six added storage lifecycle and changed-runner controls use generated data only and are public-focused. Eighteen unchanged registered Python fixture helpers were adopted by original SHA; no raw or golden data was copied. All 165 private cases, 210 dependencies, 23 directory roles, 111 historical duties and remaining full/scientific access obligations are retained. Static disposition is not full execution or scientific acceptance. 2026-11-10 storage closure: actual zero-body unfiltered10342-node collection,81 additive generated public-focused cases, original tiers/private dependencies/duties retained. Synthetic host providers isolate unit paths; production has no test-environment placement exemption. Static review is not full/private scientific acceptance. 2026-11-10 CI workspace correction: original10342 full collection plus complete11-node policy-module collection gives10345, three additive generated focused allocator controls. The actual unchanged12-node staged native preflight must freshly confirm full scope before any body; no historical node, tier or scientific duty removed. 2026-11-10 callback migration closure: complete50-node collection for four consumer modules remains exact (49 original focused bodies PASS,one original comprehensive deselected). Five test doubles explicitly accept their real namespace parameter and check containment; no production code,scientific assertion,node,tier,dependency or duty change. Only current test-byte binding changes; earlier c29112-node receipt remains historical under its own SHA. 2026-11-10 public capture carrier consumer: the actual guarded child now receives build_check_spec prepared environment; dropping only the workspace carrier is explicitly refused in the same original node. Thirty unchanged module node IDs, no production guard,scientific assertion,scope classification or dependency change. Previous5299705 successful bodies and one failure remain historical,not a new-SHA pass. 2026-11-11 targeted correctness remediation: actual unfiltered 10370-node collection, zero executed bodies, 25 additive generated public-focused controls. Original private cases, dependencies, tiers, and responsibilities remain unchanged. Static test-byte binding only; no new full-suite or scientific acceptance claim. 2026-11-16: unfiltered collect-only confirmed 10372 nodes, zero bodies, two new generated public-focused worksheet controls. Existing tiers, private dependencies and scientific responsibilities unchanged. 2026-12-02 E operations audit: actual unfiltered collect-only confirmed 10616 unique nodes with two generated public-focused controls for Mac dependency constraints and archive extraction cleanup. All baseline node IDs, tiers and private dependencies remain unchanged; no release or private access claim. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 3 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 0 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 17 fixture-scoped public cases; old declarations and private data duties retained. Core plotting 2026-12-02 unfiltered collect-only: 9 synthetic public tests added; 10 nodes exclusive to retired preview removed, private declarations unchanged. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 1 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 2 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 3 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 15 fixture-scoped public cases; old declarations and private data duties retained. Retired the disconnected direct-writer stub test; equivalent no-legacy-write invariant is covered in test_cold_decision_and_reply_loss_never_repeat_native alongside the active publication path. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 2 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 5 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 2 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 0 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 0 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 5 fixture-scoped public cases; old declarations and private data duties retained. Collection binding updated after the 2026-12-02 whole-paper branch: unfiltered collect-only ran no test bodies. Added 2 fixture-scoped public cases; old declarations and private data duties retained. Reviewed the 40a3b837 baseline against the 870 tracked test/helper sources. The former macOS copy-policy case is exercised for ordinary, build and checkout.egg-info ancestors. Public additions have owned fixture dispositions. Full private-access capture remains outstanding. The integrated macOS delta uses synthetic tables, axes, marks and recovery transactions. This is a static review, with no new private-access capture.",
@@ -32657,7 +32682,12 @@
       "archived_output_raw_data",
       "rendering_profiles"
     ],
-    "remaining_proof": "Full-suite bounded Python access capture with native-child propagation, zero capture drops, exact inventory/source/collection bindings, and zero unmapped private reads. Failed native golden branches retain their static profile manifest dependencies."
+    "remaining_proof": "Full-suite bounded Python access capture with native-child propagation, zero capture drops, exact inventory/source/collection bindings, and zero unmapped private reads. Failed native golden branches retain their static profile manifest dependencies.",
+    "with_native_profiles": {
+      "source_checkout_sha256": "965d836b3704b81e6430f611876d7800160a63f25fd3d8d3a1f771d47e1a267c",
+      "test_sources_sha256": "fedd18a29a242dda699758469315973ffc16676d367be38403f98546d96da3c4",
+      "test_source_count": 889
+    }
   },
   "cases": [
     {

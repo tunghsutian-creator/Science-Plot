@@ -80,7 +80,7 @@ def register_task_commands(subparsers: Any) -> None:
     markers.add_argument("--line-only", action="store_true", help="Draw lines without markers; preserve all original values.")
     create.add_argument("--interpolation", choices=("pchip",), help="Explicit shape-preserving display interpolation; original marker points remain unchanged.")
     create.add_argument("--interpolation-subdivisions", type=int, help="Display subdivisions per original interval (2–32); default 4, never additional measurements.")
-    create.add_argument("--rule", dest="rule_id")
+    create.add_argument("--rule", dest="rule_id", help="Select the experiment before plotting. Use --rule tensile_curve without --x/--y for the suite. With --x/--y specify a supported curve rule, or ordinary_xy for raw XY. Omit manual axis and style options for contract defaults.")
     create.add_argument("--template")
     create.add_argument("--curve-display", choices=("raw_overlay", "stacked_offset"), help="Require unshifted overlay or explicit offsets; incompatible task routes fail before native creation.")
     create.add_argument("--summary-statistic", choices=("raw_only", "median_iqr", "mean_sample_sd", "mean_sample_sd_n"), help="Require the executor's actual replicate statistics; sample SD uses ddof=1. mean_sample_sd_n additionally requires delivered valid n, currently unsupported.")

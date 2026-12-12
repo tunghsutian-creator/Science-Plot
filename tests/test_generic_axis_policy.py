@@ -214,3 +214,46 @@ def test_reverse_linear_axis_only_reverses_bounds_and_major_ticks() -> None:
     assert forward.x_max not in forward.x_ticks
     assert reverse.x_min not in reverse.x_ticks
     assert reverse.x_max not in reverse.x_ticks
+
+
+@pytest.mark.focused
+def test_tiny_measurements_keep_distinct_ticks_and_frozen_log_domains() -> None:
+    from sciplot_core.plot_grammar.domain_values import numeric_axis
+    from sciplot_core.studio_render.axis_projection import compact_linear_axis
+
+    compact = compact_linear_axis([1e-15, 3e-15])
+    assert compact is not None
+    left, right, ticks = compact
+    assert 0 < left < 1e-15 < 3e-15 < right < 4e-15
+    assert len(set(ticks)) == len(ticks) >= 4
+    assert all(left <= tick <= right for tick in ticks)
+    values = [1e-22, 1e-10]
+    domain, _ = numeric_axis(values, quantity="q", dimension="x", transform="log")
+    old, _ = numeric_axis(values, quantity="q", dimension="x", transform="log", legacy_log=True)
+    assert old == list(compute_axis_limits([values], kind="line", x_values=[values], xscale="log", yscale="log").xlim)
+    assert domain[0] < old[0] < old[1] < domain[1]
+    normal, _ = numeric_axis([1e-12, 1.0], quantity="q", dimension="x", transform="log")
+    assert [v * 1e10 for v in domain] == pytest.approx(normal, rel=1e-14, abs=0)
+
+
+@pytest.mark.focused
+def test_dense_inside_legend_uses_remaining_height_and_respects_the_original_span() -> None:
+    from sciplot_core.policy import MAX_LINEAR_LEGEND_RESERVE_FRACTION
+    from sciplot_core.studio_render.legend_clearance import _reserve_vertical_legend_clearance
+    from sciplot_core.studio_render.legend_placement import _auto_inside_legend_placement
+
+    series = [StudioSeries("X" * 30 + str(i), "x", str(i), (0., .5, 1.), (0., 1., .03), "#111111")
+              for i in range(9)]
+    options = {"size": "180x55"}
+    initial = _veusz_axis_contract(options, template_id="point_line", series=series)
+    placement = _auto_inside_legend_placement(series, options, template_id="point_line")
+    assert placement["minimum_curve_clearance_mm"] == 0
+    updated, measured = _reserve_vertical_legend_clearance(
+        options, request={}, series=series, template_id="point_line", placement=placement)
+    assert measured["minimum_curve_clearance_mm"] >= measured["required_curve_clearance_mm"]
+    maximum = (initial.y_max - initial.y_min) * MAX_LINEAR_LEGEND_RESERVE_FRACTION
+    assert 0 < initial.y_min - updated["y_min"] <= maximum
+    retained, _ = _reserve_vertical_legend_clearance(
+        options, request={"render_options": {"y_min": initial.y_min}}, series=series,
+        template_id="point_line", placement=placement)
+    assert retained == options

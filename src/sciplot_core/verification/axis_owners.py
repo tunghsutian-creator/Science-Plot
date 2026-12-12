@@ -48,6 +48,7 @@ GENERIC_AXIS_OWNERS = (
                 "src/sciplot_core/studio_render/axis_contract.py",
                 "src/sciplot_core/studio_render/axis_extent.py",
                 "src/sciplot_core/studio_render/axis_limits.py",
+                "src/sciplot_core/studio_render/axis_projection.py",
                 "src/sciplot_core/studio_render/domain_defaults.py",
                 "src/sciplot_core/studio_render/template_resolution.py",
                 "src/sciplot_core/studio_render/series_option_context.py",

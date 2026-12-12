@@ -83,6 +83,7 @@ def task_capabilities(*, section: str | None = None, name: str | None = None,
             from sciplot_core.materials_rules.catalog import get_rule
             from sciplot_core.materials_rules.impact_presentation import impact_statistics_by_template
             from sciplot_core.plot_document.schema import PROJECT_FILE_RULES
+            from sciplot_core.task_scientific_presentation import CREATION_RULE_GUIDE
 
             impact = get_rule("impact_metric")
             response["scientific_presentation"] = {
@@ -93,7 +94,8 @@ def task_capabilities(*, section: str | None = None, name: str | None = None,
                                         "minimum_valid_n": 2, "missing_values": "explicit_exclude_when_missing",
                                         "n_disclosure": "source_spec_bound_summary_csv"}},
                 "semantic_xy": {"curve_display": "raw_overlay", "summary_statistic": "raw_only", "x_scale": "numeric",
-                                "omitted_rule_id": "ordinary_xy", "source_context": "Optional user acquisition context is archived verbatim; it does not select an experiment or calculation."},
+                                "omitted_rule_id": "ordinary_xy", "rule_selection": CREATION_RULE_GUIDE,
+                                "source_context": "Optional user acquisition context is archived verbatim; it does not select an experiment or calculation."},
                 "saved_scientific_curves": {"rule_ids": list(PROJECT_FILE_RULES),
                     "target": "project_file_or_append_to_with_expected_generation",
                     "save_only": True,

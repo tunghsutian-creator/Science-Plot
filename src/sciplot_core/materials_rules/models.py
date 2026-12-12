@@ -73,6 +73,11 @@ class AxisSpec:
     scale: str = "linear"
     reverse: bool = False
 
+    def matches_quantity(self, quantity: str) -> bool:
+        """Match a declared coordinate exactly, independently of the file or display unit."""
+        key = quantity.strip().casefold().replace("_", " ")
+        return any(key == label.casefold().replace("_", " ") for label in (self.canonical_label, *self.aliases))
+
     def to_payload(self) -> dict[str, Any]:
         return {
             "canonical_label": self.canonical_label,

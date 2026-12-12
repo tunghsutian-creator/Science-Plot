@@ -32,6 +32,16 @@ def test_sources_sha256(repo_root: Path) -> str:
     return digest.hexdigest()
 
 
+def reviewed_test_sources(review: dict[str, Any], digest: str) -> bool:
+    """Bind every file in either the source checkout or the reviewed local capture set."""
+    source = review.get("test_sources_sha256")
+    native = review.get("with_native_profiles")
+    return isinstance(source, str) and (
+        digest == source or (isinstance(native, dict) and native.get("source_checkout_sha256") == source
+                             and native.get("test_sources_sha256") == digest)
+    )
+
+
 def implementation_sources_sha256(repo_root: Path) -> str:
     digest = hashlib.sha256()
     for path in sorted((repo_root / "src").rglob("*.py")):
@@ -169,9 +179,10 @@ def validate_access_audit(
             or set(candidates) != declared | excluded
             or collected_nodeids is None or not set(candidates) <= collected_nodeids):
         return False, [("static_audit_incomplete", "every candidate needs one exact private or synthetic disposition", None)]
+    current_sources = test_sources_sha256(repo_root)
     if (collected_nodeids is None or review.get("nodeid_count") != len(collected_nodeids)
             or review.get("nodeids_sha256") != nodeids_sha256(collected_nodeids)
-            or review.get("test_sources_sha256") != test_sources_sha256(repo_root)):
+            or not reviewed_test_sources(review, current_sources)):
         return False, [("stale_static_audit", "collection or test/helper source bytes changed after review", None)]
     if access_audit_path is None:
         return False, [("access_audit_required", "full current-suite private-access receipt is required", None)]
@@ -184,7 +195,7 @@ def validate_access_audit(
         if receipt["version"] == 1:
             raise ValueError("legacy access receipt is diagnostic only; supported raw capture proof is required")
         if (receipt.get("inventory_sha256") != hashlib.sha256(inventory_path.read_bytes()).hexdigest()
-                or receipt.get("test_sources_sha256") != review["test_sources_sha256"]
+                or receipt.get("test_sources_sha256") != current_sources
                 or receipt.get("implementation_sources_sha256") != implementation_sources_sha256(repo_root)):
             raise ValueError("receipt is not bound to the current inventory/test source bytes")
         if receipt.get("capture_scope") != [

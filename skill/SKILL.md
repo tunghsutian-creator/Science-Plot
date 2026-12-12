@@ -7,11 +7,10 @@ description: Create, edit, export and continue source-bound scientific figures t
 External AI interprets original data and user intent; SciPlot validates and plots locally without calling a model. Use `skill/scripts/sciplot` and its public contracts.
 
 ## Select one route
-Read only the matching route for routine plotting. Reuse it until the contract changes.
 | User intent | Route |
 | --- | --- |
 | Change or export an existing ordinary saved figure | [Saved figure](references/saved-figure-edit.md) |
-| Mark a separate current PDF copy and read its bound annotations for an AI edit | [PDF reference](references/pdf-review.md) |
+| Read marks on a separate registered PDF copy (CLI or expert MCP) | [PDF reference](references/pdf-review.md) |
 | Find and continue an original after source/project movement or copying | [Saved work](references/saved-work-continuation.md) |
 | Package selected final figures across projects in manuscript order | [Paper figures](references/paper-figures.md) |
 | Package selected ManagedPlot native snapshots with guarded local continuation | [Managed delivery](references/managed-delivery.md) |
@@ -49,7 +48,8 @@ For source revisions, groups, comparisons or legacy diagnostics, use [advanced w
   chosen edit contract or plan an exact text intent. Reuse its plot ID/revision
   and batch other edits in one patch. For unknown or LegacyPlot authority, open
   full; never convert legacy state for this route. `task style` uses this engine.
-- For a new editable ordinary XY plot, use `task create SOURCE --x QUANTITY --y QUANTITY --project-file NEW.sciplot` (MCP: `sources`, `intent`, `project_file`). Use an explicit new path; the save does not export. Repeated `--source` with small coordinate/stage/display flags keeps composed table work in that same task; the program expands source facts and Managed contracts. Carry explicit unshifted display/statistics requirements with `--curve-display raw_overlay` and `--summary-statistic raw_only|median_iqr|mean_sample_sd|mean_sample_sd_n`; read the Create route's scientific-presentation boundary and check its fixed template method. Confirm the returned source plan and scientific choices, and correct a rejected draft with `revise_intent` in the same task. Never transcribe a FigureTemplate to reproduce ordinary or multiple-axis defaults.
+- For new plots choose the experiment first. Run a suite with `task create SOURCE --rule RULE` (e.g. `tensile_curve`). For one supported curve add confirmed `--x` and `--y`. Use `--rule ordinary_xy` only for raw XY. Leave scales, bounds, ticks, markers and line styles to SciPlot unless the user explicitly specifies them. Check `scientific_presentation.rule_id` before delivery. If the requested rule cannot run, report the limitation and preserve the destination.
+- Save a supported curve with `--project-file NEW.sciplot`. Save and export are separate. Use `--curve-display` and `--summary-statistic` for explicit requirements. Resolve returned choices or `revise_intent` on the same task. See [Create](references/ordinary-create.md) for multiple sources and stages.
 - `task style` binds explicit sample width/color edits locally; no discovery or JSON file is needed.
   Review a pending preview and use its returned continuation.
 - Use `task edit` for a closed common palette/typography/supported legend intent.

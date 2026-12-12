@@ -28,6 +28,7 @@ def test_daily_discovery_does_not_start_the_execution_stack():
 import sys
 from sciplot_core.mcp_server.server import Adapter
 Adapter("daily")
+assert not any(m.startswith(("PyQt6", "veusz.", "sciplot_core.plot_editor")) for m in sys.modules)
 for module in ("task_execution", "project_lifecycle.batch_publish",
                "project_lifecycle.project_file_save_as_publication", "plot_backends.veusz"):
     assert "sciplot_core." + module not in sys.modules, module
@@ -42,6 +43,12 @@ def test_tool_discovery_uses_closed_shared_operation_schema():
     assert tools.keys() == DAILY_TOOL_NAMES | EXPERT_ONLY_TOOL_NAMES
     daily = {item.name: item for item in tool_definitions("daily")}
     assert daily.keys() == DAILY_TOOL_NAMES
+    start = server.Adapter("daily").tools["sciplot_task_start"]
+    create = start.input_schema["properties"]["request"]["properties"]
+    assert {"source", "rule_id", "sources", "intent", "project_file", "append_to", "out"} <= create.keys()
+    assert {"rule_id", "x", "y"} <= create["intent"]["properties"].keys()
+    assert all(name in start.description for name in ("tensile_curve", "intent.rule_id", "ordinary_xy", "rheology_frequency_sweep"))
+    assert not any(key.startswith("sciplot_pdf_review_") for key in daily)
     from mcp.types import Tool
     from sciplot_core.mcp_server.daily_schema_projection import discovery_tool
 

@@ -40,8 +40,11 @@ column roles or how reset-time stages join. When worksheets are ambiguous, the
 task first asks which original tables to use, then asks only the remaining
 questions for those tables. Explicit secondary-temperature selectors bind the
 actual original column; conflicting selectors stop before plotting.
-Experiment identity does not depend
-on which coordinate is selected for a particular view.
+Choose the experiment before the coordinates. Use `--rule tensile_curve` for
+a tensile suite, or `--rule rheology_frequency_sweep --x angular_frequency --y storage_modulus`
+for one frequency curve. SciPlot sets scales and bounds. For raw values alone,
+use `--rule ordinary_xy`. See [Create](skill/references/ordinary-create.md) for source
+requirements and saving options.
 
 When only submission files are needed, a standalone structured `task start`
 request with `sources` and `intent` can set `"formats":["pdf"]` or
@@ -707,8 +710,10 @@ Replace the example path with your checkout location:
 
 </details>
 
-The daily catalog covers plot creation, edits, recovery, exports and panel assembly.
-For specialized tools and full upfront schemas, use `mcp --profile expert`.
+The CLI works directly without either MCP profile. Both profiles use the same
+plotting and validation code. Daily lists common operations for creation, editing,
+recovery, export and panel assembly. For registered PDF review copies, low-level
+tools and full upfront schemas, use `mcp --profile expert`.
 Existing unflagged `mcp` configurations keep the complete catalog; to opt into
 the daily catalog, update the arguments and reconnect.
 

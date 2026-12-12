@@ -40,8 +40,8 @@ from sciplot_core.studio_core.control_results import compact_result
 
 INSTRUCTIONS = (
     "SciPlot executes local scientific plotting without calling a model. Prefer "
-    "task_start for new attachment plotting, with sources plus a small semantic intent "
-    "for coordinates, exact Test/block selection, stages and display choices. The task expands original source "
+    "task_start for new attachments. Choose the registered experiment first. A numeric XY curve "
+    "cannot replace a suite. Keep automatic axes and styling unless explicitly requested. The task expands original source "
     "facts and existing Managed contracts; task_resume answers only advertised "
     "scientific decisions, revises a rejected draft or resumes its frozen attempt. "
     "Do not write a low-level FigureTemplate for this workflow. Explicit expert "
@@ -80,6 +80,7 @@ INSTRUCTIONS = (
 DAILY_INSTRUCTIONS = (
     "SciPlot plots locally without calling a model. For new source data use "
     "task_start with the authorized project_file, append_to or explicitly requested out. Never drop it to retry. "
+    "Use the experiment rule before choosing axes. Check the scientific_presentation rule_id in the result. "
     "A source alone never starts a directory delivery. Retrieve only the needed contract section from task_capabilities. "
     "Answer only current scientific questions with task_resume and returned guard IDs. "
     "For an existing figure use project_open first if its authority is unknown. "

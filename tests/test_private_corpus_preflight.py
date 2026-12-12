@@ -359,7 +359,15 @@ def test_checked_in_inventory_is_explicitly_preliminary() -> None:
     static_review = payload["collection_audit"]
     assert static_review["nodeid_count"] == len(collection)
     assert static_review["nodeids_sha256"] == nodeids_sha256(collection)
-    assert static_review["test_sources_sha256"] == test_sources_sha256(Path(__file__).resolve().parents[1])
+    from sciplot_core.verification.private_corpus_audit import reviewed_test_sources
+
+    checkout = static_review["test_sources_sha256"]
+    local = static_review["with_native_profiles"]["test_sources_sha256"]
+    assert checkout != local
+    assert reviewed_test_sources(static_review, test_sources_sha256(Path(__file__).resolve().parents[1]))
+    assert reviewed_test_sources(static_review, checkout) and reviewed_test_sources(static_review, local)
+    assert not reviewed_test_sources(static_review, "0" * 64)
+    assert not reviewed_test_sources({**static_review, "test_sources_sha256": "1" * 64}, local)
     assert NODE in nodeids and PUBLIC_SIBLING not in nodeids
     assert any(case["evidence"] == "test_source_inspection" for case in payload["cases"])
     dsc_case = next(case for case in payload["cases"] if case["nodeid"] ==

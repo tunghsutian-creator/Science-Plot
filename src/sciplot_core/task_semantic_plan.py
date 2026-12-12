@@ -10,15 +10,24 @@ from sciplot_core.task_semantic_stages import ordered_stages, stage_evidence
 
 def scientific_adapter(intent: dict[str, Any]) -> str | None:
     """Only an explicitly selected registered rule supplies scientific policy."""
-    from sciplot_core.materials_rules.catalog import iter_rules
+    from sciplot_core.materials_rules.catalog import get_rule
 
     context = intent.get("rule_id", "ordinary_xy")
-    registered = next((rule for rule in iter_rules() if rule.rule_id == context), None)
-    if registered is None and context != "ordinary_xy":
+    if context == "ordinary_xy":
+        return None
+    try:
+        registered = get_rule(context)
+    except ValueError as exc:
         error = TaskControlError("semantic_rule_unknown", "Select an advertised experiment rule or retain original-value ordinary_xy; source layout and coordinate names cannot select an experiment.")
         error.repair = {"action": "revise_intent", "field": "intent.rule_id"}
+        raise error from exc
+    if registered.figure_plan_adapter in {"mechanical", "impact", "performance"}:
+        error = TaskControlError("semantic_rule_requires_source",
+                                 f"{context} requires the original source and top-level rule_id. "
+                                 "A numeric XY intent cannot run this experiment. Preserve the requested destination and reported measurements.")
+        error.repair = {"action": "select_source_rule", "rule_id": context}
         raise error
-    return registered.scientific_source_adapter if registered else None
+    return registered.scientific_source_adapter
 
 
 def _coordinate_binding(column: dict[str, Any], coordinate: dict[str, Any], role: str,
@@ -333,7 +342,7 @@ def _resolve_plan(plan: dict[str, Any], intent: dict[str, Any], choices: dict[st
     """Resolve one confirmed plan; lowering never interprets source layout again."""
     from sciplot_core.task_semantic_figure import _source_candidate
     from sciplot_core.task_semantic_temperature import temperature_column, temperature_selector
-    from sciplot_core.task_semantic_frequency import frequency_coordinate
+    from sciplot_core.task_semantic_axes import resolve_coordinate
 
     selected = deepcopy(plan)
     selected["resolution_version"] = 1
@@ -367,11 +376,7 @@ def _resolve_plan(plan: dict[str, Any], intent: dict[str, Any], choices: dict[st
         units = {item["coordinates"][role]["unit"] for item in bindings}
         if len(units) != 1:
             raise TaskControlError("semantic_unit_ambiguous", "All selected curves on an axis need one declared output unit; revise this same draft.")
-        unit = next(iter(units))
-        resolved = {**deepcopy(coordinate), "unit": unit, "scale": coordinate.get("scale", "linear"), "direction": coordinate.get("direction", "ascending")}
-        if adapter == "rheology_frequency":
-            resolved = frequency_coordinate(role, {**coordinate, "unit": unit}, unit)
-        axes[role] = resolved
+        axes[role] = resolve_coordinate(intent.get("rule_id", "ordinary_xy"), role, coordinate, next(iter(units)))
     temperature_source = f'source:{intent["temperature_source"]}' if "temperature_source" in intent else choices.get("temperature_source", selected["sources"][0]["source_id"])
     if temperature_source not in {source["source_id"] for source in selected["sources"]}:
         raise TaskControlError("semantic_temperature_source_invalid", "The requested right-axis source is outside the confirmed attachment list.")

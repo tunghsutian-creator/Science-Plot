@@ -115,7 +115,7 @@ def _reserve_vertical_legend_clearance(
     original_bound: float | None = None
     original_span: float | None = None
     total_reserve = 0.0
-    for _attempt in range(MAX_LEGEND_RESERVE_ITERATIONS):
+    for attempt in range(MAX_LEGEND_RESERVE_ITERATIONS):
         minimum = _optional_float(revised.get("minimum_curve_clearance_mm"))
         if minimum is None or minimum >= required:
             break
@@ -152,11 +152,18 @@ def _reserve_vertical_legend_clearance(
                 updated["y_max"] = 10.0 ** (math.log10(y_max) + increment)
         else:
             span = y_max - y_min
-            maximum_total = span * MAX_LINEAR_LEGEND_RESERVE_FRACTION
-            increment = min(
-                maximum_total - total_reserve,
-                max(span * 0.005, deficit_mm / graph_height_mm * span * 1.5),
-            )
+            # Budget against the initial span. Reusing the growing span lets
+            # a dense legend increase its own budget on each iteration.
+            available = float(original_span or 0) * MAX_LINEAR_LEGEND_RESERVE_FRACTION - total_reserve
+            increment = min(available, max(span * 0.005, deficit_mm / graph_height_mm * span * 1.5))
+            if not categorical and attempt == MAX_LEGEND_RESERVE_ITERATIONS - 1:
+                # The data fit in the height left after the key and its gap.
+                # Solve for that height on the last probe, then measure again.
+                key_height = float(revised["footprint"].get("box_height_mm", 0))
+                edge = float(revised.get("edge_padding_mm") or 0)
+                free = graph_height_mm - key_height - edge - required
+                estimate = span * (deficit_mm + 0.01) / free if free > 0 and minimum > 0 else available
+                increment = min(available, max(increment, estimate))
             if increment <= 0.0:
                 break
             if lower:

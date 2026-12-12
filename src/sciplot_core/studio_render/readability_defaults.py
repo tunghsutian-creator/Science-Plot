@@ -8,11 +8,13 @@ from typing import Any
 
 from sciplot_core.policy import (
     TENSILE_AXIS_PADDING_FRACTION,
-    compact_linear_axis,
+    DEFAULT_LINEAR_AXIS_PADDING_FRACTION,
+    LINEAR_OUTER_PADDING_FRACTION,
     is_removed_outside_legend_position,
     normalize_legend_position,
 )
 
+from sciplot_core.studio_render.axis_projection import compact_linear_axis, log_domain, tiny_coordinates
 from sciplot_core.studio_render.models import (
     STACKED_TEMPLATE_IDS,
     CATEGORICAL_TEMPLATE_IDS,
@@ -68,7 +70,8 @@ def compact_mechanical_axis(values: Iterable[object], *, padding_fraction: float
         high = math.ceil(high / edge_step - 1e-12) * edge_step
         first = math.ceil(low / step - 1e-12)
         last = math.floor(high / step + 1e-12)
-        ticks = tuple(round(index * step, 12) for index in range(first, last + 1))
+        digits = max(12, 1 - math.floor(math.log10(step)))
+        ticks = tuple(round(index * step, digits) for index in range(first, last + 1))
     return low, high, ticks
 
 
@@ -95,96 +98,50 @@ def _apply_readability_render_defaults(
             axis_info.get("x_label"),
         )
     ).casefold()
-    if template_id not in CATEGORICAL_TEMPLATE_IDS and (
-        str(request.get("rule_id") or "").strip() == "tensile_curve"
-        or _looks_like_tensile_axis(axis_info)
-    ):
-        for axis, values in (
-            ("x", (value for item in series for value in item.x_values)),
-            ("y", (value for item in series for value in item.y_values)),
+
+    def coordinates(axis: str) -> Iterable[float]:
+        return (v for item in series for v in (item.x_values if axis == "x" else item.y_values)
+                if math.isfinite(v))
+
+    def compact(axis: str, reason: str, *, padding: float = DEFAULT_LINEAR_AXIS_PADDING_FRACTION,
+                mechanical: bool = False, nonnegative_zero: bool = False) -> None:
+        if _axis_scale(updated, axis) != "linear" or any(
+            f"{axis}_{field}" in explicit_options for field in ("min", "max", "ticks")
         ):
-            if _axis_scale(updated, axis) != "linear":
+            return
+        solver = compact_mechanical_axis if mechanical else compact_linear_axis
+        limits = solver(coordinates(axis), padding_fraction=padding)
+        if limits is None:
+            return
+        low, high, ticks = limits
+        if nonnegative_zero and all(value >= 0.0 for value in coordinates(axis)):
+            low, ticks = 0.0, tuple(value for value in ticks if value >= 0.0)
+        updated.update({f"{axis}_min": low, f"{axis}_max": high, f"{axis}_ticks": list(ticks)})
+        autofixes.append(reason)
+
+    rule_id = str(request.get("rule_id") or "").strip()
+    if template_id not in CATEGORICAL_TEMPLATE_IDS:
+        if rule_id == "tensile_curve" or _looks_like_tensile_axis(axis_info):
+            for axis in ("x", "y"):
+                compact(axis, "tensile_two_sided_axis_whitespace",
+                        padding=TENSILE_AXIS_PADDING_FRACTION, mechanical=True)
+        for axis in ("x", "y"):
+            if any(f"{axis}_{field}" in updated or f"{axis}_{field}" in explicit_options
+                   for field in ("min", "max", "ticks")):
                 continue
-            keys = {f"{axis}_min", f"{axis}_max", f"{axis}_ticks"}
-            if keys & explicit_options.keys():
-                continue
-            compact_axis = compact_mechanical_axis(values, padding_fraction=TENSILE_AXIS_PADDING_FRACTION)
-            if compact_axis is None:
-                continue
-            axis_min, axis_max, axis_ticks = compact_axis
-            updated.update(
-                {
-                    f"{axis}_min": float(axis_min),
-                    f"{axis}_max": float(axis_max),
-                    f"{axis}_ticks": list(axis_ticks),
-                }
-            )
-        autofixes.append("tensile_two_sided_axis_whitespace")
-    if (
-        "temperature" in temperature_axis_text
-        and _axis_scale(updated, "x") == "linear"
-        and not {"x_min", "x_max", "x_ticks"} & explicit_options.keys()
-    ):
-        compact_axis = compact_linear_axis(
-            value for item in series for value in item.x_values if math.isfinite(value)
-        )
-        if compact_axis is not None:
-            x_min, x_max, x_ticks = compact_axis
-            updated.update({"x_min": x_min, "x_max": x_max, "x_ticks": list(x_ticks)})
-            autofixes.append("temperature_axis_compacted")
-    if (
-        str(request.get("rule_id") or "").strip() == "tga_curve"
-        and _axis_scale(updated, "y") == "linear"
-        and not {"y_min", "y_max", "y_ticks"} & explicit_options.keys()
-    ):
-        compact_axis = compact_linear_axis(
-            value for item in series for value in item.y_values if math.isfinite(value)
-        )
-        if compact_axis is not None:
-            y_min, y_max, y_ticks = compact_axis
-            updated.update({"y_min": y_min, "y_max": y_max, "y_ticks": list(y_ticks)})
-            autofixes.append("tga_mass_axis_compacted")
-    if str(request.get("rule_id") or "").strip() == "gpc_sec_chromatogram":
-        if (
-            _axis_scale(updated, "x") == "linear"
-            and not {"x_min", "x_max", "x_ticks"} & explicit_options.keys()
-        ):
-            compact_axis = compact_linear_axis(
-                value
-                for item in series
-                for value in item.x_values
-                if math.isfinite(value)
-            )
-            if compact_axis is not None:
-                x_min, x_max, x_ticks = compact_axis
-                updated.update(
-                    {"x_min": x_min, "x_max": x_max, "x_ticks": list(x_ticks)}
-                )
-                autofixes.append("gpc_molar_mass_axis_compacted")
-        if (
-            _axis_scale(updated, "y") == "linear"
-            and not {"y_min", "y_max", "y_ticks"} & explicit_options.keys()
-        ):
-            compact_axis = compact_linear_axis(
-                value
-                for item in series
-                for value in item.y_values
-                if math.isfinite(value)
-            )
-            if compact_axis is not None:
-                y_min, y_max, y_ticks = compact_axis
-                if all(
-                    value >= 0.0
-                    for item in series
-                    for value in item.y_values
-                    if math.isfinite(value)
-                ):
-                    y_min = 0.0
-                    y_ticks = tuple(value for value in y_ticks if value >= 0.0)
-                updated.update(
-                    {"y_min": y_min, "y_max": y_max, "y_ticks": list(y_ticks)}
-                )
-                autofixes.append("gpc_distribution_axis_compacted")
+            if values := tiny_coordinates(coordinates(axis)):
+                if _axis_scale(updated, axis) == "log":
+                    if min(values) > 0:
+                        updated[f"{axis}_min"], updated[f"{axis}_max"] = log_domain(values, axis)
+                else:
+                    compact(axis, "small_coordinates_axis_compacted", padding=LINEAR_OUTER_PADDING_FRACTION)
+    if "temperature" in temperature_axis_text:
+        compact("x", "temperature_axis_compacted")
+    if rule_id == "tga_curve":
+        compact("y", "tga_mass_axis_compacted")
+    if rule_id == "gpc_sec_chromatogram":
+        compact("x", "gpc_molar_mass_axis_compacted")
+        compact("y", "gpc_distribution_axis_compacted", nonnegative_zero=True)
     if is_removed_outside_legend_position(raw_legend_position):
         updated["legend_position"] = "auto"
         for key in (
@@ -197,26 +154,8 @@ def _apply_readability_render_defaults(
         autofixes.append("legend_outside_removed")
 
     if template_id in STACKED_TEMPLATE_IDS:
-        if (
-            updated.get("stack_peak_envelope") is True
-            and _axis_scale(updated, "y") == "linear"
-            and not {"y_min", "y_max", "y_ticks"} & explicit_options.keys()
-        ):
-            compact_axis = compact_linear_axis(
-                (
-                    value
-                    for item in series
-                    for value in item.y_values
-                    if math.isfinite(value)
-                ),
-                padding_fraction=0.08,
-            )
-            if compact_axis is not None:
-                y_min, y_max, y_ticks = compact_axis
-                updated.update(
-                    {"y_min": y_min, "y_max": y_max, "y_ticks": list(y_ticks)}
-                )
-                autofixes.append("stack_full_peak_envelope_axis")
+        if updated.get("stack_peak_envelope") is True:
+            compact("y", "stack_full_peak_envelope_axis", padding=0.08)
         if _looks_like_wavenumber_axis(axis_info):
             from sciplot_core.studio_render.spectral_axis_display import spectral_y_ticks
 
@@ -231,19 +170,7 @@ def _apply_readability_render_defaults(
                 updated.setdefault("show_single_series_label", True)
                 updated.setdefault("series_label_offset_fraction", 0.018)
                 updated.setdefault("series_label_vertical_align", "bottom")
-                if not {"y_min", "y_max", "y_ticks"} & explicit_options.keys():
-                    compact_axis = compact_linear_axis(
-                        value
-                        for item in series
-                        for value in item.y_values
-                        if math.isfinite(value)
-                    )
-                    if compact_axis is not None:
-                        y_min, y_max, y_ticks = compact_axis
-                        updated.update(
-                            {"y_min": y_min, "y_max": y_max, "y_ticks": list(y_ticks)}
-                        )
-                        autofixes.append("single_spectrum_y_axis_compacted")
+                compact("y", "single_spectrum_y_axis_compacted")
                 autofixes.append("single_spectrum_raw_y_scale")
             elif len(series) > 1:
                 # Stacking is a presentation transform, not the measured
