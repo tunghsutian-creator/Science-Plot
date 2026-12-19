@@ -21,6 +21,7 @@ COLUMNS = {
     "unit_row",
     "sample_row",
     "sample_id",
+    "series_role",
     "x_unit",
     "y_unit",
     "z_unit",
@@ -42,6 +43,9 @@ FIGURE = COLUMNS | {
     "marker_every",
     "marker_size_pt",
     "min_width_mm",
+    "panel_size",
+    "reference_lines",
+    "interval_style",
     "x_padding",
     "y_padding",
     "phase_range_deg",
@@ -190,7 +194,8 @@ def _metadata(table, columns, options):
         known = (
             {axis[1] for axis in catalog()["axes"].values()}
             | set(catalog()["modulus_units"])
-            | {"s", "h", "m", "min"}
+            | set(catalog()["time_units"])
+            | {"m"}
         )
         if any(any(c.isalpha() or c in "%°" for c in u) for u in units) and all(
             canonical_unit(u) in known for u in units
@@ -289,7 +294,9 @@ def measurements(request, name, rule, cache):
             h, u = header(headers[idx])
             observed = [u]
             if ur:
-                observed.append(str(table.rows[ur][idx] or ""))
+                cell = str(table.rows[ur][idx] or "")
+                if cell.strip() or rule.get(role) != "custom":
+                    observed.append(cell)
             if role in ("x", "y"):
                 coord = bound_axis(request, name, rule, opts, role, h, observed)
                 units[role], axes[role] = coord["unit"], coord
@@ -331,6 +338,15 @@ def measurements(request, name, rule, cache):
             if "" in labels or len(labels) != 1:
                 raise ValueError("The selected pair does not share one sample ID.")
             sample = opts.get("label") or labels.pop()
+        role = opts.get("series_role", "data")
+        if (
+            role not in ("data", "fit")
+            or role == "fit"
+            and (grid or rule["x"] == "category" or "y_low" in cols)
+        ):
+            raise ValueError("Use series_role=data, or fit for a prepared XY line.")
+        if role == "fit" and not sample.endswith(" (fit)"):
+            sample += " (fit)"
         if not sample.strip() or any(item["sample"] == sample for item in records):
             raise ValueError("Provide a distinct nonempty label for every series.")
         values, region, labels = dataset(
@@ -343,6 +359,7 @@ def measurements(request, name, rule, cache):
             categorical=rule["x"] == "category",
             single_point=bool(
                 table.selection
+                and role != "fit"
                 and rule.get("marks") == "point"
                 and request.get("marks", "point") == "point"
             ),
@@ -360,7 +377,7 @@ def measurements(request, name, rule, cache):
             raise ValueError(
                 "Use one prepared categorical or heatmap table per figure."
             )
-        rows = list(range(start, len(table.rows)))
+        rows = list(range(start, region["data_end_row"]))
         details = {}
         if table.selection:
             selection = table.selection
@@ -391,6 +408,8 @@ def measurements(request, name, rule, cache):
                 "transforms": [],
             },
         }
+        if role == "fit":
+            details["series_role"] = role
         if "sample_id" in opts:
             identifier = opts["sample_id"]
             if (

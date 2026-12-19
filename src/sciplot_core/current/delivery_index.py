@@ -6,6 +6,7 @@ import io
 from pathlib import Path
 import re
 
+from .panel import data_layers
 from .snapshot import read_manifest
 from .figure import token, change_kinds
 from .samples import panel_entries
@@ -128,7 +129,7 @@ def table(fig):
     groups = {}
     for entry in panel_entries(fig):
         groups.setdefault(entry["dataset_id"], []).append(entry)
-    for layer in fig["spec"]["views"][0]["layers"]:
+    for layer in data_layers(fig["spec"]["views"][0]):
         key = layer["dataset_id"]
         cols = fig["datasets"][key]["columns"]
         ids = groups[key]

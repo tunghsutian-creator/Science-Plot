@@ -9,9 +9,10 @@ from sciplot_core.rendering_contract.quantities import (
     unit_suffix,
     canonical_unit,
 )
+from .panel import data_layers
 from .contracts import quantity, rule_for
 from .prepare import only_keys, FIGURE, COLUMNS
-from .tables import snapshot
+from .tables import snapshot, normal
 
 
 def profiles(config):
@@ -48,10 +49,18 @@ def profiles(config):
         raise ValueError("Do not borrow another sample ID as a display label.")
     units = config.get("units", {})
     if not isinstance(units, dict) or any(
-        key not in catalog()["axes"] or not isinstance(unit, str)
+        not isinstance(unit, str)
+        or not isinstance(key, str)
+        or not (
+            key in catalog()["axes"]
+            or (
+                key.partition(".")[0] in catalog()["rules"]
+                and key.partition(".")[2] in catalog()["axes"]
+            )
+        )
         for key, unit in units.items()
     ):
-        raise ValueError("Pin units by controlled quantity.")
+        raise ValueError("Pin units by quantity or rule_id.quantity.")
     return styles
 
 
@@ -157,7 +166,7 @@ def pair(table, rule, sample, link, cache):
     if link.get("layout") == "records":
         from .records import select
 
-        return select(table, rule, sample, link, cache)
+        return {**select(table, rule, sample, link, cache), **link.get("units", {})}
     sample = source_label(sample, link["condition"])
     if len(table.rows) < 5:
         raise ValueError(
@@ -166,7 +175,8 @@ def pair(table, rule, sample, link, cache):
     cols = {}
     for role in ("x", "y"):
         q = link[role]
-        if q not in catalog()["axes"]:
+        custom = catalog()["rules"][rule][role] == "custom"
+        if not custom and q not in catalog()["axes"]:
             raise ValueError(f"Declare a controlled {role} quantity, received {q!r}.")
         found = [
             i
@@ -178,12 +188,18 @@ def pair(table, rule, sample, link, cache):
                 f"{table.name}: expected one {q} column for sample {sample}, found {len(found)}."
             )
         index = found[0]
-        if not str(table.rows[1][index] or "").strip():
+        if not str(table.rows[1][index] or "").strip() and not (
+            custom
+            and (
+                header(table.headers[index])[1] is not None
+                or role + "_unit" in link.get("units", {})
+            )
+        ):
             raise ValueError(
                 f"{table.name}: missing unit for {sample}/{q}. Use 1 for dimensionless values."
             )
         cols[role] = index
-    return dict(source=table, sample_row=2, unit_row=1, **cols)
+    return dict(source=table, sample_row=2, unit_row=1, **cols, **link.get("units", {}))
 
 
 def _legend(style, sid, condition):
@@ -191,7 +207,16 @@ def _legend(style, sid, condition):
     return title if condition is None else f"{title} {condition}"
 
 
-GROUP_FIELDS = {"table", "samples", "condition", "conditions"}
+GROUP_FIELDS = {"table", "samples", "condition", "conditions", "series_role"}
+CUSTOM_FIELDS = {
+    "x_label",
+    "y_label",
+    "x_unit",
+    "y_unit",
+    "z_unit",
+    "x_scale",
+    "y_scale",
+}
 LINK_FIELDS = {
     "require_statistics",
     "groups",
@@ -258,16 +283,59 @@ def _groups(req, tables, styles, *, is_grid, records):
                     raise ValueError(
                         f"Undeclared sample or condition: {sid}, {condition}."
                     )
-        yield name, config, samples, conditions
+        yield name, config, samples, conditions, group.get("series_role", "data")
+
+
+def _custom_channels(name, req, table, binding, sample):
+    """Resolve named custom channels once. Refresh must find those same headings."""
+    grid = name == "heatmap"
+    records = binding.get("layout") == "records"
+    roles = ["x", "z"] if grid else ["y"] if name == "categorical" else ["x", "y"]
+    if grid:
+        binding["y"] = "category"
+        if req.get("y", "category") not in ("category", "Sample", "sample"):
+            raise ValueError("Linked map rows must identify Sample.")
+    candidates = [
+        header(h)[0]
+        for i, h in enumerate(table.headers)
+        if (
+            normal(h) not in {"sample", "condition", "statistic"}
+            and not h.startswith("Mask:")
+        )
+        if records or (len(table.rows) > 2 and table.rows[2][i] == sample)
+    ]
+    units = {}
+    for i, role in enumerate(roles):
+        title = req.get(role)
+        if title is None and len(candidates) == len(roles):
+            title = candidates[i]
+        if not isinstance(title, str) or not title.strip():
+            raise ValueError(
+                f"Identify the custom {role} column by its measured heading."
+            )
+        binding[role] = quantity(name, header(title)[0])
+        field = role + "_unit"
+        label = req.get(role + "_label", "")
+        if not isinstance(label, str):
+            raise ValueError(f"Supply a text {role} label.")
+        declared = req.get(field, header(label)[1])
+        if declared is not None:
+            if not isinstance(declared, str):
+                raise ValueError(f"Supply a text {role} unit.")
+            units[field] = declared
+    if units:
+        binding["units"] = units
 
 
 def expand(req, tables, styles, cache):
     name, rule = rule_for(req["rule_id"])
-    only_keys(req, GROUP_FIELDS | LINK_FIELDS | DRAWING_FIELDS)
+    custom = "custom" in (rule["x"], rule["y"])
+    drawing = DRAWING_FIELDS | (CUSTOM_FIELDS if custom else set())
+    only_keys(req, GROUP_FIELDS | LINK_FIELDS | drawing)
     categorical = rule["x"] == "category"
     is_grid = rule.get("marks") == "grid"
-    if "custom" in (rule["x"], rule["y"]):
-        raise ValueError("Use a controlled rule for a linked table.")
+    if "z_unit" in req and not is_grid:
+        raise ValueError("Only heatmaps support a z unit.")
     if "review_with" in req and (
         not categorical
         or not isinstance(req["review_with"], str)
@@ -288,6 +356,8 @@ def expand(req, tables, styles, cache):
     x = req.get("x", rule["x"])
     y = req.get("y", rule["y"])
     for key, q in (("x", x), ("y", y)):
+        if rule[key] == "custom":
+            continue
         choices = rule.get(key + "_options", [rule[key]])
         if len(choices) > 1 and key not in req or q not in choices:
             raise ValueError(f"{name}: specify {key} from {choices}.")
@@ -318,7 +388,7 @@ def expand(req, tables, styles, cache):
             base["review_panel"] = req["review_with"]
     if "statistic" in req:
         base["statistic"] = req["statistic"]
-    if is_grid:
+    if is_grid and not custom:
         if req.get("z", rule["z"]) != rule["z"]:
             raise ValueError("Select the heatmap quantity declared by the rule.")
         base["z"] = rule["z"]
@@ -330,12 +400,22 @@ def expand(req, tables, styles, cache):
         is_grid=is_grid,
         records=categorical or is_grid or "statistic" in req or "row_mask" in req,
     )
-    for table, config, samples, conditions in groups:
+    for table, config, samples, conditions, role in groups:
         binding = dict(base, table=table)
         if config["layout"] == "records":
             binding["layout"] = "records"
         if "sheet" in config:
             binding["sheet"] = config["sheet"]
+        if custom:
+            _custom_channels(
+                name,
+                req,
+                config["source"],
+                binding,
+                source_label(samples[0], conditions[0]),
+            )
+        if role not in ("data", "fit") or role == "fit" and (categorical or is_grid):
+            raise ValueError("Use series_role=fit only for prepared XY lines.")
         if is_grid:
             link = dict(binding, condition=conditions[0], row_samples=samples)
             cols = pair(config["source"], name, samples[0], link, cache)
@@ -350,6 +430,7 @@ def expand(req, tables, styles, cache):
                     dict(
                         **cols,
                         sample_id=sid,
+                        series_role=role,
                         label=_legend(styles[sid], sid, condition),
                     )
                 )
@@ -367,7 +448,11 @@ def expand(req, tables, styles, cache):
             raise ValueError(
                 "Repeat must preserve the original statistics and replicate requirements."
             )
-    args = {k: v for k, v in req.items() if k in DRAWING_FIELDS}
+    args = {k: v for k, v in req.items() if k in drawing}
+    for dim in ("x", "y"):
+        label, unit = args.get(dim + "_label"), args.get(dim + "_unit")
+        if label and unit and header(label)[1] is None:
+            args[dim + "_label"] = label + unit_suffix(canonical_unit(unit))
     if categorical:
         args.setdefault("legend", False)
     return {**args, "series": series}, links
@@ -376,7 +461,7 @@ def expand(req, tables, styles, cache):
 def style_panel(fig, styles, link=None, *, restyle=False):
     """Project a shared style before fitting, then enforce it on later edits."""
     view = fig["spec"]["views"][0]
-    used = set()
+    used = {}
     shared_condition = (
         len(
             {
@@ -386,7 +471,9 @@ def style_panel(fig, styles, link=None, *, restyle=False):
         )
         == 1
     )
-    for i, (src, layer) in enumerate(zip(fig["sources"], view["layers"], strict=True)):
+    for i, (src, layer) in enumerate(
+        zip(fig["sources"], data_layers(view), strict=True)
+    ):
         if link is not None:
             src["link"] = link[i]
         if "link" not in src:
@@ -398,9 +485,18 @@ def style_panel(fig, styles, link=None, *, restyle=False):
             )
         if "z" in src["link"]:
             z = src["link"]["z"]
-            title, unit = catalog()["axes"][z][:2]
             col = fig["datasets"][src["dataset_id"]]["columns"]["z"]
-            if col["unit"] != unit or layer["label"] != title + unit_suffix(unit):
+            if fig["rule_id"] == "heatmap":
+                title, unit = header(col["label"])
+                valid = (
+                    quantity("heatmap", title) == z and layer["label"] == col["label"]
+                )
+            else:
+                title, unit = catalog()["axes"][z][:2]
+                valid = col["unit"] == unit and layer["label"] == title + unit_suffix(
+                    unit
+                )
+            if not valid:
                 raise ValueError(f"{fig['name']}: invalid heatmap quantity or unit.")
             labels = [
                 _legend(styles[s], s, condition) for s in src["link"]["row_samples"]
@@ -416,14 +512,16 @@ def style_panel(fig, styles, link=None, *, restyle=False):
                 range(1, len(labels) + 1)
             ):
                 raise ValueError("Map rows must match the paper samples.")
-            used.add(("grid", z))
+            used["grid"] = z
             continue
         sid = src["sample_id"]
         style = styles[sid]
         color = style["color"] if condition is None else style["conditions"][condition]
+        is_fit = src.get("series_role") == "fit"
+        expected_label = _legend(style, sid, condition) + (" (fit)" if is_fit else "")
         if restyle:
-            layer["label"] = layer["legend"]["label"] = _legend(style, sid, condition)
-        if layer["label"] != _legend(style, sid, condition):
+            layer["label"] = layer["legend"]["label"] = expected_label
+        if layer["label"] != expected_label:
             raise ValueError(f"{sid}: legend differs from the paper sample.")
         if "categories" in src:
             ticks = view["axes"][0]["tick_labels"]
@@ -440,11 +538,12 @@ def style_panel(fig, styles, link=None, *, restyle=False):
             if any(m["type"] == "point" for m in layer["marks"])
             else None,
         )
-        if identity in used and "categories" not in src:
+        owner = (sid, condition)
+        if identity in used and "categories" not in src and used[identity] != owner:
             raise ValueError(
                 "Two samples have indistinguishable paper styles in one panel."
             )
-        used.add(identity)
+        used[identity] = owner
         for mark in layer["marks"]:
             expected = {
                 "line": dict(line_color=color),
@@ -452,6 +551,7 @@ def style_panel(fig, styles, link=None, *, restyle=False):
                 "bar": dict(fill_color=color),
                 "boxplot": dict(fill_color=color),
                 "errorbar": {},
+                "band": {},
             }[mark["type"]]
             if link is not None or restyle:
                 mark["style"].update(expected)
@@ -461,10 +561,15 @@ def style_panel(fig, styles, link=None, *, restyle=False):
         return
     for scale, axis in zip(fig["spec"]["scales"], view["axes"], strict=True):
         key = scale["quantity"]
+        if catalog()["rules"][fig["rule_id"]][scale["dimension"]] == "custom":
+            continue
         suffix = unit_suffix(scale["unit"])
         label = catalog()["axes"][key][0] + suffix
         actual = axis["label"]
-        if fig["rule_id"] == "dsc_curve" and key == "heat_flow":
+        if fig["rule_id"] in {"dsc_curve", "dsc_offset_curve"} and key in {
+            "heat_flow",
+            "offset_heat_flow",
+        }:
             actual = re.sub(r"\s+Endo [↑↓]$", "", actual)
         runs = catalog()["label_runs"].get(key)
         if runs and suffix:
@@ -476,7 +581,7 @@ def style_panel(fig, styles, link=None, *, restyle=False):
 
 
 def check_units(fig, units):
-    """One quantity must retain one unit across the selected paper."""
+    """Explicit global units take precedence. Otherwise enforce each rule separately."""
     channels = [(s["quantity"], s["unit"]) for s in fig["spec"]["scales"]]
     for src in fig["sources"]:
         if z := src.get("link", {}).get("z"):
@@ -484,10 +589,12 @@ def check_units(fig, units):
                 (z, fig["datasets"][src["dataset_id"]]["columns"]["z"]["unit"])
             )
     for key, unit in channels:
-        if units.setdefault(key, unit) != unit:
-            raise ValueError(
-                f"{fig['name']}: {key} requires {units[key]!r}, received {unit!r}. Convert explicitly."
-            )
+        scoped = f"{fig['rule_id']}.{key}"
+        for pin in [key, scoped] if key in units else [scoped]:
+            if units.setdefault(pin, unit) != unit:
+                raise ValueError(
+                    f"{fig['name']}: {pin} requires {units[pin]!r}, received {unit!r}. Convert explicitly."
+                )
 
 
 def preflight(doc):
@@ -568,7 +675,7 @@ def repeat(request):
     units = {}
     for code, pid in panels.items():
         fig = project.select(source, pid)
-        if fig["rule_id"] == "dsc_curve" and any(
+        if fig["rule_id"] in {"dsc_curve", "dsc_offset_curve"} and any(
             "Endo " in a["label"] for a in fig["spec"]["views"][0]["axes"]
         ):
             raise ValueError(
@@ -612,15 +719,25 @@ def repeat(request):
                         )
                     settings["review_with"] = codes[pid0]
             channels.add((link["x"], link["y"]))
-            groups.append(dict(table=table, condition=link["condition"], samples=ids))
+            groups.append(
+                dict(
+                    table=table,
+                    condition=link["condition"],
+                    samples=ids,
+                    series_role=src.get("series_role", "data"),
+                )
+            )
+            settings.update(link.get("units", {}))
+            if "z" in link:
+                settings["z"] = link["z"]
         if len(channels) != 1:
             raise ValueError(f"{code}: use a single quantity pair per panel.")
         x, y = channels.pop()
         selected.add((fig["rule_id"], x, (y,)))
         for scale in fig["spec"]["scales"]:
             q, u = scale["quantity"], scale["unit"]
-            if units.setdefault(q, u) != u:
-                raise ValueError(f"{code}: inconsistent units for {q}.")
+            if q in catalog()["axes"]:
+                units[f"{fig['rule_id']}.{q}"] = u
         specs.append(
             dict(rule_id=fig["rule_id"], x=x, y=y, name=code, groups=groups, **settings)
         )

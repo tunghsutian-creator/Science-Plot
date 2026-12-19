@@ -6,6 +6,7 @@ from . import project
 from .linked import preflight
 from .snapshot import open_source, source_guards
 from .service import STYLES
+from .panel import data_layers, panel_size
 
 SHORT = {
     "min": "minimum",
@@ -16,6 +17,9 @@ SHORT = {
     "width": "style.line.width_pt",
     "line": "style.line.color",
     "point": "style.point.color",
+    "fill_color": "style.point.fill_color",
+    "band": "style.band.color",
+    "band_opacity": "style.band.opacity",
     "bar": "style.bar.color",
     "bar_opacity": "style.bar.opacity",
     "bar_border": "style.bar.border_width_pt",
@@ -84,11 +88,11 @@ class Panel:
         self.fig, self.ref = fig, ref
         spec = self.fig["spec"]
         (view,) = spec["views"]
-        self.layers = {f"s{i}": v for i, v in enumerate(view["layers"], 1)}
+        self.layers = {f"s{i}": v for i, v in enumerate(data_layers(view), 1)}
         self.axes = {a["id"].removeprefix("axis:"): a for a in view["axes"]}
         self.scales = {s["dimension"]: s for s in spec["scales"]}
         self.guides = {g["type"]: g for g in spec["guides"]}
-        self.targets = {**self.axes, **self.guides, **self.layers}
+        self.targets = {"panel": view, **self.axes, **self.guides, **self.layers}
         self.alias = {v["id"]: k for k, v in self.targets.items()}
 
     def columns(self, layer):
@@ -136,6 +140,11 @@ class Panel:
         seen = set()
         for key in fields:
             name, sep, field = key.partition(".")
+            if name == "panel":
+                if field not in ("size", "reference_lines"):
+                    raise ValueError(f"Unknown property {key!r}.")
+                yield key, name, self.targets[name], field
+                continue
             if not sep or field not in SHORT.keys() | {
                 "ticks",
                 "padding",
@@ -163,7 +172,7 @@ class Panel:
             changes.extend(
                 dict(
                     target_id=target["id"],
-                    property=SHORT.get(field, field),
+                    property=key if key == "panel.size" else SHORT.get(field, field),
                     value=delta[key],
                 )
                 for key, _, target, field in self.resolve(delta)
@@ -183,7 +192,13 @@ class Panel:
         result = {}
         for _, alias, target, field in self.resolve(fields):
             prop = SHORT.get(field, field)
-            if prop in STYLES:
+            if alias == "panel":
+                value = (
+                    panel_size(self.fig)
+                    if field == "size"
+                    else self.fig.get("reference_lines", [])
+                )
+            elif prop in STYLES:
                 if not styled:
                     styled = {
                         v["id"]: v
@@ -314,6 +329,7 @@ class Scene(Panel):
 
     def __init__(self, source, *, panel=None, ref=None, allow_panel=False):
         path, self.doc, self.gen, release = open_source(source, allow_panel=allow_panel)
+        self.path = path
         preflight(self.doc)
         self.guards = source_guards(path, self.gen, release)
         figures = self.doc["figures"]

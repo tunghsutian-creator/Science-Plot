@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import argparse
-from contextlib import redirect_stdout
+from contextlib import redirect_stdout, closing
 import json
 from pathlib import Path
 import sys
@@ -53,7 +53,13 @@ def commands(*, machine=False):
     create = sub("create")
     create.add_argument("source", nargs="?")
     create.add_argument("--rule", "--rule-id", dest="rule_id")
+    from sciplot_core.current.panel import PANEL_SIZES
+
     create.add_argument("--sample-id")
+    create.add_argument("--panel-size", choices=tuple(PANEL_SIZES))
+    create.add_argument("--interval-style", choices=("auto", "errorbar", "band"))
+    create.add_argument("--series-role", choices=("data", "fit"))
+    create.add_argument("--reference-lines", type=decode_json)
     for key in (
         "request",
         "project-file",
@@ -289,16 +295,16 @@ def _stream(path):
     """One response per input line. Keep independent requests usable after errors."""
     from sciplot_core.current.session import Session
 
-    session = Session(path)
-    for raw in sys.stdin.buffer:
-        try:
-            with redirect_stdout(sys.stderr):
-                result = session.request(decode_json(raw))
-            line = encode_json_line(dict(ok=True, **result))
-        except Exception as exc:
-            line = encode_json_line(_failure(exc))
-        sys.stdout.buffer.write(line)
-        sys.stdout.buffer.flush()
+    with closing(Session(path)) as session:
+        for raw in sys.stdin.buffer:
+            try:
+                with redirect_stdout(sys.stderr):
+                    result = session.request(decode_json(raw))
+                line = encode_json_line(dict(ok=True, **result))
+            except Exception as exc:
+                line = encode_json_line(_failure(exc))
+            sys.stdout.buffer.write(line)
+            sys.stdout.buffer.flush()
     return 0
 
 

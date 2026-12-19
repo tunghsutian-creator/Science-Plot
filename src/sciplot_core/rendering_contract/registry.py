@@ -20,7 +20,7 @@ def content_hash(value: dict[str, Any]) -> str:
 
 
 _PINNED_CONTENT_HASHES = {
-    CURRENT_HOUSE_CONTRACT_ID: "3e8dc83b46fa84f6f836f18d6b6976770cb99592a2669f0b6fda37007686dfe9",
+    CURRENT_HOUSE_CONTRACT_ID: "fab5730974fff549bca38076828a384adb049d8b4a770fcb428cf775c5e03d47",
     COMPOSITION_CONTRACT_ID: "345c47f305fc9e2b57defd08662abad0e6232a1ac00d649725ea20e8829bf283",
 }
 
@@ -53,9 +53,31 @@ def writer_binding() -> dict[str, str]:
     return contract_binding(CURRENT_HOUSE_CONTRACT_ID)
 
 
+_PRE_BAND_HASH = "3e8dc83b46fa84f6f836f18d6b6976770cb99592a2669f0b6fda37007686dfe9"
+
+
+def is_pre_band_binding(binding) -> bool:
+    return binding == {"contract_id": CURRENT_HOUSE_CONTRACT_ID, "content_hash": _PRE_BAND_HASH}
+
+
+@lru_cache(maxsize=1)
+def _pre_band_snapshot():
+    """Reconstruct the previous immutable v2 binding for existing projects."""
+    previous = load_contract()
+    previous["properties"]["band.border_width_pt"]["value"] = 1.2
+    previous["properties"]["band.fill_opacity"]["value"] = 1.0
+    previous["properties"]["export.veusz_pdf_dpi"]["value"] = 72
+    if content_hash(previous) != _PRE_BAND_HASH:
+        raise ValueError("Previous rendering contract snapshot identity mismatch.")
+    previous["content_hash"] = _PRE_BAND_HASH
+    return previous
+
+
 def require_binding(binding: dict[str, Any]) -> dict[str, Any]:
     from jsonschema import Draft202012Validator
     Draft202012Validator(binding_schema()).validate(binding)
+    if is_pre_band_binding(binding):
+        return deepcopy(_pre_band_snapshot())
     if binding != contract_binding(binding["contract_id"]):
         raise ValueError("Rendering contract content changed: the document requires its pinned version.")
     return load_contract(binding["contract_id"])

@@ -159,14 +159,21 @@ def dataset(
 ):
     if len(set(columns.values())) != len(columns):
         raise ValueError("Each channel requires its own column.")
-    if start >= len(table.rows):
+    selected = list(columns.values())
+    end = len(table.rows)
+    while end > start and all(
+        table.rows[end - 1][i] is None or not str(table.rows[end - 1][i]).strip()
+        for i in selected
+    ):
+        end -= 1
+    if start >= end:
         raise ValueError("The selected table has no measurements.")
     labels, data = [], {}
     for role, idx in columns.items():
         if role == "x" and categorical:
             labels = [
                 str(row[idx]).strip() if row[idx] is not None else ""
-                for row in table.rows[start:]
+                for row in table.rows[start:end]
             ]
             if not all(labels) or not grouped and len(set(labels)) != len(labels):
                 raise ValueError(
@@ -178,14 +185,14 @@ def dataset(
         else:
             values = [
                 number(row[idx], i, idx)
-                for i, row in enumerate(table.rows[start:], start)
+                for i, row in enumerate(table.rows[start:end], start)
             ]
         data[role] = {
             "values": values,
             "unit": units[role],
             "label": table.headers[idx],
         }
-    if not categorical and not single_point and len(table.rows) - start < 2:
+    if not categorical and not single_point and end - start < 2:
         raise ValueError("A curve requires at least two points.")
     region = {
         "sheet": table.sheet,
@@ -193,6 +200,6 @@ def dataset(
         "unit_row": unit_row,
         "sample_row": sample_row,
         "data_start_row": start,
-        "data_end_row": len(table.rows),
+        "data_end_row": end,
     }
     return data, region, labels

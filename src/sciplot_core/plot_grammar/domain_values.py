@@ -14,15 +14,28 @@ def nonnegative_minimum(values: list[float]) -> float | None:
     return 0.0 if values and min(values) >= 0.0 else None
 
 
-def linear_ticks(domain: list[float]) -> list[float]:
-    low, high = domain
+def _linear_step(low: float, high: float) -> float:
     magnitude = 10 ** math.floor(math.log10((high - low) / 5))
-    step = min(
+    return min(
         (item * magnitude for item in (1, 2, 2.5, 5, 10)),
         key=lambda delta: abs((high - low) / delta - 5),
     )
-    first = math.ceil(low / step) * step
-    return [first + index * step for index in range(12) if first + index * step <= high]
+
+
+def linear_ticks(domain: list[float]) -> list[float]:
+    low, high = domain
+    step = _linear_step(low, high)
+    eps = step * 1e-9
+    first = math.ceil((low - eps) / step) * step
+    digits = max(0, 4 - math.floor(math.log10(step)))
+    ticks = []
+    for index in range(12):
+        value = first + index * step
+        if first - eps <= value <= high + eps:
+            tick = min(high, max(low, round(value, digits))) or 0.0
+            if not ticks or tick > ticks[-1]:
+                ticks.append(tick)
+    return ticks
 
 
 def numeric_axis(
@@ -67,15 +80,30 @@ def numeric_axis(
     if transform == "linear":
         ticks = linear_ticks(domain)
     else:
-        from sciplot_core.policy.axis_defaults import anchored_log_decade_ticks
-
-        decades = anchored_log_decade_ticks(values)
-        ticks = [value for value in decades if domain[0] <= value <= domain[1]]
-        if len(ticks) < 2:
-            # A narrow window may contain no full decade. Label its own
-            # rounded ends without stretching the data or changing the window.
-            ticks = list(domain)
-        elif len(ticks) > LOG_LABEL_CAPACITY[dimension]:
-            stride = math.ceil((len(ticks) - 1) / (LOG_LABEL_CAPACITY[dimension] - 1))
-            ticks = ticks[::stride]
+        ticks = _log_ticks(domain, domain, dimension)
     return domain, ticks
+
+
+def _log_ticks(domain, anchors, dimension, *, keep_last=True):
+    from sciplot_core.policy.axis_defaults import anchored_log_decade_ticks
+
+    decades = anchored_log_decade_ticks(anchors)
+    ticks = [value for value in decades if domain[0] <= value <= domain[1]]
+    if len(ticks) < 2:
+        # A narrow window may contain no full decade. Label its own
+        # ends without stretching the data or changing the window.
+        return list(domain)
+    if len(ticks) > LOG_LABEL_CAPACITY[dimension]:
+        stride = math.ceil((len(ticks) - 1) / (LOG_LABEL_CAPACITY[dimension] - 1))
+        return [*ticks[:-1:stride], ticks[-1]] if keep_last else ticks[::stride]
+    return ticks
+
+
+def previous_auto_ticks(domain, values, scale):
+    """Exact replay for verifying a previously sealed figure. Never used to author ticks."""
+    if scale["transform"] == "log":
+        return _log_ticks(domain, values, scale["dimension"], keep_last=False)
+    low, high = domain
+    step = _linear_step(low, high)
+    first = math.ceil(low / step) * step
+    return [first + i * step for i in range(12) if first + i * step <= high]

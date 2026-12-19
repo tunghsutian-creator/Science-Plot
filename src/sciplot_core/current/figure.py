@@ -11,9 +11,17 @@ from sciplot_core.plot_grammar.authoring import (
 )
 from sciplot_core.plot_grammar.domain_values import numeric_axis
 from sciplot_core.plot_grammar.scalar_grids import scalar_grid_edges
-from sciplot_core.rendering_contract import contract_value
+from sciplot_core.rendering_contract import contract_value, resolved_style_defaults
 
 from . import project, preferences
+from .panel import (
+    WIDTHS,
+    data_layers,
+    panel_size,
+    render_data,
+    set_references,
+    set_size,
+)
 from sciplot_core.rendering_contract.quantities import catalog
 from .contracts import rule_for, validate_labels, axis_policy
 from .prepare import archive_script, measurements
@@ -156,7 +164,7 @@ def marks(identifier, options, kind, columns, grid, *, slots=None, position=1):
         if kind == "point_line" and "marker_every" not in options:
             display["marker_density"] = "physical"
         items = curve_marks(identifier, display, raw=kind == "line")
-        if "marker_size_pt" in options:
+        if "marker_size_pt" in options and len(items) > 1:
             items[1]["style"]["marker_size_pt"] = options["marker_size_pt"]
         if kind == "point":
             # Unlike paired marks, point-only measurements cannot be thinned.
@@ -170,6 +178,19 @@ def marks(identifier, options, kind, columns, grid, *, slots=None, position=1):
                     marker_size_pt=diameter, marker_line_width_pt=diameter * 0.2
                 )
     if "y_low" in columns:
+        interval = options.get("interval_style", "auto")
+        if kind in ("line", "point_line") and (
+            interval == "band"
+            or interval == "auto"
+            and len(columns["y"]["values"]) >= 20
+        ):
+            items.insert(
+                0,
+                dict(
+                    id=identifier + ":band", type="band", style={"border_width_pt": 0.0}
+                ),
+            )
+            return items
         style = (
             {"line_color": catalog()["bar_style"]["error_color"]}
             if kind == "bar"
@@ -187,17 +208,34 @@ def fit(fig, *, auto_columns=False):
     spec = fig["spec"]
     contract = spec["rendering_contract"]
     presets = contract_value("canvas.size_presets", contract)
-    height = float(contract_value("canvas.height_mm", contract))
+    height = float(fig.get("height_mm", 55.0))
+    fixed = fig.get("fixed_width_mm")
+    spec["layout"]["height_mm"] = height
+    for i, layer in enumerate(data_layers(spec["views"][0])):
+        marks_by_type = {mark["type"]: mark["style"] for mark in layer["marks"]}
+        if "band" in marks_by_type and "line" in marks_by_type:
+            # Keep automatic colour at layer scope. Explicit mark overrides win.
+            color = marks_by_type["line"].get("line_color")
+            if color is None:
+                color = resolved_style_defaults("line", i, binding=contract)[
+                    "line_color"
+                ]
+            layer["style"]["band"] = {"fill_color": color}
     widths = sorted(
         {
             float(item["width_mm"])
             for item in presets.values()
             if float(item["height_mm"]) == height
-            and float(item["width_mm"]) >= fig["min_width"]
+            and item["width_mm"] in WIDTHS
+            and (
+                item["width_mm"] == fixed
+                if fixed is not None
+                else item["width_mm"] >= fig["min_width"]
+            )
         }
     )
     fitted, attempts, warnings = fit_figure_width(
-        spec, fig["datasets"], widths, auto_columns=auto_columns
+        spec, render_data(fig), widths, auto_columns=auto_columns
     )
     if fitted is None:
         raise ValueError(
@@ -224,7 +262,15 @@ def token(figure):
                 ],
             ]
         ),
-        "presentation_hash": project.digest(figure["spec"]),
+        "presentation_hash": project.digest(
+            [
+                figure["spec"],
+                figure.get("reference_lines", []),
+                figure.get("fixed_width_mm"),
+            ]
+            if "reference_lines" in figure or "fixed_width_mm" in figure
+            else figure["spec"]
+        ),
     }
 
 
@@ -237,13 +283,21 @@ def summary(fig, *, full=False):
         for axis, scale in zip(view["axes"], spec["scales"], strict=True)
     ]
     layers = []
-    for layer in view["layers"]:
+    for layer in data_layers(view):
         cols = fig["datasets"][layer["dataset_id"]]["columns"]
         layers.append(
             {
                 "target_id": layer["id"],
                 "label": layer["label"],
-                "marks": layer["marks"],
+                "marks": [
+                    {
+                        **mark,
+                        "style": {**layer["style"].get("band", {}), **mark["style"]},
+                    }
+                    if mark["type"] == "band"
+                    else mark
+                    for mark in layer["marks"]
+                ],
                 "n": len(cols["x"]["values"]),
                 "columns": {
                     k: {"label": v["label"], "unit": v["unit"]} for k, v in cols.items()
@@ -262,7 +316,14 @@ def summary(fig, *, full=False):
         "sources": fig["sources"],
         "script": fig["script"],
         "width_mm": spec["layout"]["width_mm"],
-        **({"figure_spec": spec, "datasets": fig["datasets"]} if full else {}),
+        "height_mm": spec["layout"].get("height_mm", 55.0),
+        "panel_size": panel_size(fig),
+        **(
+            {"reference_lines": fig["reference_lines"]}
+            if "reference_lines" in fig
+            else {}
+        ),
+        **({"figure_spec": spec, "datasets": render_data(fig)} if full else {}),
     }
 
 
@@ -273,7 +334,7 @@ def compile_plot(fig):
     tok = token(fig)
     return compile_figure(
         fig["spec"],
-        fig["datasets"],
+        render_data(fig),
         scientific_hash=tok["scientific_hash"],
         presentation_hash=tok["presentation_hash"],
     )
@@ -301,6 +362,13 @@ def build(req, doc, cache, *, link=None):
     minimum = req.get("min_width_mm", 0)
     if type(minimum) not in (float, int) or minimum < 0:
         raise ValueError("Provide a nonnegative minimum panel width in mm.")
+    if req.get("interval_style", "auto") not in ("auto", "errorbar", "band"):
+        raise ValueError("Use interval_style auto, errorbar or band.")
+    if "panel_size" in req and "min_width_mm" in req:
+        raise ValueError("Choose panel_size or min_width_mm.")
+    floor = max(rule.get("min_width", 0), minimum)
+    if floor > max(WIDTHS):
+        raise ValueError("No declared size fits this minimum width.")
     data, records, coords, cats = measurements(req, name, rule, cache)
     kind = rule.get("marks", "line")
     if "boxes" in req:
@@ -332,7 +400,10 @@ def build(req, doc, cache, *, link=None):
     if "marker_every" in req and kind not in {"point", "point_line"}:
         raise ValueError("Marker spacing requires a point mark.")
     if "endotherm" in req:
-        if name != "dsc_curve" or req["endotherm"] not in {"up", "down"}:
+        if name not in {"dsc_curve", "dsc_offset_curve"} or req["endotherm"] not in {
+            "up",
+            "down",
+        }:
             raise ValueError("DSC endotherm must be up or down.")
         coords["y"]["label"] += "   Endo " + ("↑" if req["endotherm"] == "up" else "↓")
     columns = [dataset["columns"] for dataset in data.values()]
@@ -375,20 +446,20 @@ def build(req, doc, cache, *, link=None):
                     {**req, "boxes": record["boxes"]}
                     if link and kind == "box"
                     else req,
-                    kind,
+                    "line" if record.get("series_role") == "fit" else kind,
                     cols,
                     grid,
                     slots=len(cats),
                     position=i + 1,
                 ),
-                "role": "measurement",
+                "role": "fit" if record.get("series_role") == "fit" else "measurement",
                 "label": label,
                 "legend": {"visible": not bool(grid), "label": "" if grid else label},
             }
         )
     stacked = req.get("stack", rule.get("stack", False) and len(layers) > 1)
-    if stacked and (kind != "line" or len(layers) < 2 or req.get("legend")):
-        raise ValueError("A stack needs multiple lines without a separate legend.")
+    if stacked and (kind != "line" or len(layers) < 2):
+        raise ValueError("A stack needs multiple lines.")
     guides = (
         []
         if grid
@@ -401,6 +472,20 @@ def build(req, doc, cache, *, link=None):
     )
     spec = single_view_figure(scales=scales, axes=axes, layers=layers, guides=guides)
     spec["axis_layout_policy"] = "decorated_secondary_sides_v1"
+    if link is None:
+        measured = {
+            r["sample_id"]: i
+            for i, r in enumerate(records)
+            if "sample_id" in r and r.get("series_role") != "fit"
+        }
+        for layer, src in zip(layers, records, strict=True):
+            if src.get("series_role") == "fit" and src.get("sample_id") in measured:
+                style = resolved_style_defaults(
+                    "line",
+                    measured[src["sample_id"]],
+                    binding=spec["rendering_contract"],
+                )
+                layer["marks"][0]["style"]["line_color"] = style["line_color"]
     if stacked:
         spec["views"][0]["display_stack"] = "spectral_stack_v1"
     fig = {
@@ -412,8 +497,13 @@ def build(req, doc, cache, *, link=None):
         "sources": records,
         "datasets": data,
         "script": archive_script(doc, req.get("script"), cache),
-        "min_width": max(rule.get("min_width", 0), minimum),
+        "min_width": next(w for w in WIDTHS if w >= floor),
+        "height_mm": 55.0,
     }
+    if "panel_size" in req:
+        set_size(fig, req["panel_size"])
+    if "reference_lines" in req:
+        set_references(fig, req["reference_lines"])
     if origin:
         fig["style_origin"] = origin
     if link is not None:

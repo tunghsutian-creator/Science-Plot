@@ -76,6 +76,11 @@ def _edited_fields(result):
                         after={k: b.get(k) for k in fields},
                     )
                 )
+    for field in ("height_mm", "reference_lines"):
+        if before.get(field) != after.get(field):
+            changed.append(
+                dict(target_id=field, before=before.get(field), after=after.get(field))
+            )
     if before["width_mm"] != after["width_mm"]:
         changed.append(
             dict(

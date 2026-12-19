@@ -33,7 +33,8 @@ def review(scene, edits):
     fig = dict(scene.fig, spec=deepcopy(scene.fig["spec"]))
     (view,) = fig["spec"]["views"]
     targets = {
-        t["id"]: t for t in (*view["axes"], *view["layers"], *fig["spec"]["guides"])
+        t["id"]: t
+        for t in (view, *view["axes"], *view["layers"], *fig["spec"]["guides"])
     }
     issues = []
     accepted, offset = {}, 0

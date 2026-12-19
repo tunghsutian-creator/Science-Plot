@@ -252,7 +252,13 @@ def test_replacing_data_checks_plan_and_recomputes_bounds(tmp_path):
     src = table(tmp_path, "x,y\n1,2\n3,4")
     file = tmp_path / "study.sciplot"
     made = service.create(
-        {"source": src, "project_file": file, "rule_id": "rheology_frequency_sweep"}
+        {
+            "source": src,
+            "project_file": file,
+            "rule_id": "rheology_frequency_sweep",
+            "x_quantity": "omega",
+            "y_quantity": "g1",
+        }
     )
     original = file.read_bytes()
     table(tmp_path, "x,y\n20,12\n9000,44")

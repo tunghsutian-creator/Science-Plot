@@ -9,7 +9,8 @@ NATIVE_MEASUREMENT_DPI = 150
 
 
 def native_name(prefix: str, identity: str) -> str:
-    return f"{prefix}_{sha256(identity.encode()).hexdigest()[:20]}"
+    slug = re.sub(r"[^A-Za-z0-9_]+", "_", identity).strip("_")[:16] or "item"
+    return f"{prefix}_{slug}_{sha256(identity.encode()).hexdigest()[:12]}"
 
 
 def dataset_name(dataset_id: str, column_id: str) -> str:

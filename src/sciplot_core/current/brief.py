@@ -1,6 +1,7 @@
 """Compact pre-draw facts from a built panel, without re-reading source files."""
 
 from sciplot_core.rendering_contract.quantities import catalog, header, normalize_label
+from .panel import data_layers
 from . import preferences
 from .contracts import quantity
 from .prepare import bound_options
@@ -80,19 +81,21 @@ def _kind(kinds):
         return "box"
     if "line" in kinds and "point" in kinds:
         return "point_line"
-    (kind,) = kinds - {"errorbar"}
+    (kind,) = kinds - {"errorbar", "band"}
     return kind
 
 
 def brief(fig, request, doc):
     """Use per-panel build options. Column indices are zero-based in the input table."""
     (view,) = fig["spec"]["views"]
-    layers = view["layers"]
+    layers = data_layers(view)
     kinds = {m["type"] for m in layers[0]["marks"]}
     name = fig["rule_id"]
     result = dict(rule=name, marks=_kind(kinds))
     if any(m["type"] == "errorbar" for layer in layers for m in layer["marks"]):
         result["errorbar"] = True
+    if any(m["type"] == "band" for layer in layers for m in layer["marks"]):
+        result["band"] = True
     if "display_stack" in view:
         result["stack"] = True
     axes = {a["scale_id"]: a for a in view["axes"]}
@@ -121,6 +124,8 @@ def brief(fig, request, doc):
         cols, indices = ds["columns"], prov["column_indices"]
         link = source.get("link", {})
         b = dict(file=source["file"])
+        if source.get("series_role") == "fit":
+            b["series_role"] = "fit"
         if table["sheet"] is not None:
             b["sheet"] = table["sheet"]
         if link:

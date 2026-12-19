@@ -70,7 +70,10 @@ sciplot manuscript --request Paper.sciplot --output-dir First --json
 - 同一份粒径数据可以同时画 `cell_diameter` 和带 `"statistic":"mean"` 的 `cell_diameter_vs_modulus`。后者从相应均值行的 `G′ at 1 rad s⁻¹ (Pa)` 读横坐标。点图与柱图共用相同的测量依据。`cell_density` 是对数分类点图。
 - `slope_map` 用具名行表，列为 `Sample,Thickness position (mm),S (decades/mm)`。选择同一条件下至少两个样品，每个样品至少两个不同位置。各行在原采样位置按相邻中点划色块，端点外延半格，保留非等距峰顶。空值、重复位置或需表达的间断应先处理。普通规则网格仍用 `heatmap`。
 - 同一批点同时用于全图与局部图时，外部脚本可在 records 表里加一列 `Mask:detail`，每行明确填 1 或 0。完整图使用整表。局部 XY 图在面板上写 `"row_mask":"detail"`，只用标为 1 的实测行。可以是一张完整热图与一条局部剖面，也可以是正文与 SI 两个视图。换表时逐行重新选择，重复套图只继承列名。遮掉的行仍可由其他图使用。`unselected_records` 会报告本次所有选图都没使用的行数。坐标留白和轴范围独立处理。不要用这种方式筛掉重复测量。
-- 同长度曲线也可声明 `"sweep":"sweep.csv"`。这种 `paired` 表前三行依次是物理量、单位和样品 ID，接着是测量行。多条件用 `A || dry` 标明每列的身份。关联通道按量和身份查找，换列序无需重选列。
+- 长度不同的并排曲线也可声明 `"sweep":"sweep.csv"`。这种 `paired` 表前三行依次是物理量、单位和样品 ID，接着是测量行。多条件用 `A || dry` 标明每列的身份。关联通道按量和身份查找，换列序无需重选列。只允许各列组末尾整体留空。
+- 流变、扭矩和溶胀的时间单位可用 s、min、h、d。同一规则内同一量保持一致。默认流变用 s、溶胀用 h，两者可共存。paper.units 中 `{"time":"s"}` 全局锁定时间，`{"swelling_curve.time":"h"}` 只约束溶胀。请在外部换算数据。
+- ordinary_xy、performance_comparison、categorical 和 heatmap 可绑定样品。用表头写明量和单位，或在面板给 x_label、x_unit、y_label、y_unit。显式指定 x、y 列名，联动热图以 Sample 为行并指定 x 和 z。统计散点的 mean 行配合经过核对的 sd 与 value 行显示误差棒。
+- 实测与外部拟合两张表可用 `"groups":[{"table":"measured","samples":["A"]},{"table":"model","samples":["A"],"series_role":"fit"}]`。拟合线沿用该样品及条件的主色。图种和物理量保持一致。panel_size、reference_lines 等选项放在面板层。
 - 追加图用 `append_to` 和 `expected_generation`。新图可在 `paper.tables` 里只给已有表 ID 和文件路径，沿用其声明。文件内容改变必须先返修。独立图按[单图返修](sample-revision.md)处理。
 
 ## 同一本 Excel 中的不同实验

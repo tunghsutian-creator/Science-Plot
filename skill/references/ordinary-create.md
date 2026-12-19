@@ -6,7 +6,7 @@ sciplot task create dsc.xlsx --sheet Heating --rule dsc_curve --x Temperature --
 sciplot task create --request suite.json --json
 ```
 
-从最近一次 open 取得 GENERATION。处理表必须是矩形，有明确表头。支持 UTF-8 CSV、制表符文本、XLS、XLSX。列用名称或从零开始的 column:0 等位置。表头单位可写在括号内，也可紧跟一行单位或用 x_unit、y_unit。名称有歧义时明确给列位置。只在有样品元数据时用 sample_row，行号从零开始。X 和 Y 的列名不是量名时，必要时用 x_quantity、y_quantity 明确声明。严禁把未经处理的列改名冒充计算结果。
+从最近一次 open 取得 GENERATION。处理表必须是矩形，有明确表头。支持 UTF-8 CSV、制表符文本、XLS、XLSX。列用名称或从零开始的 column:0 等位置。表头单位可写在括号内，也可紧跟一行单位或用 x_unit、y_unit。名称有歧义时明确给列位置。只在有样品元数据时用 sample_row，行号从零开始。图种有多个候选量且列名不能确定量时，create 和 ai draw 都需要 x_quantity、y_quantity 或明确的物理量选择器。斜杠表头可用 `Time / min`、`Potential / V`。并排曲线只略过本系列所选列全部为空的尾行，中间空格或单边缺值会报错。严禁把未经处理的列改名冒充计算结果。
 
 以下是同一工程的拉伸套图输入。脚本和文件路径按实际情况填写。上下界是各自的绝对值。
 
@@ -22,14 +22,28 @@ sciplot task create --request suite.json --json
 }
 ```
 
-多系列通过 series 逐项给 source、列和 label，可继承外层的共同项。TTS 的处理表含外部脚本已经移位的角频率。传入一张双模量图的示例如下。
+多系列通过 series 逐项给 source、列和 label，可继承外层的共同项。TTS 的处理表含外部脚本已经移位的角频率。各响应量分别出图，共用已经移位的横坐标。
 
 ```json
-{"project_file":"TTS.sciplot","rule_id":"rheology_tts","source":"master.csv","x":"reduced_frequency",
- "series":[{"label":"G′","y":"G′"},{"label":"G″","y":"G″"}]}
+{"project_file":"TTS.sciplot","figures":[
+  {"name":"Fig1a","rule_id":"rheology_tts","source":"master.csv","x":"reduced_frequency","y":"G′"},
+  {"name":"Fig1b","rule_id":"rheology_tts","source":"master.csv","x":"reduced_frequency","y":"G″"}
+]}
 ```
 
-冲击箱线图使用 impact_metric，传入每个样品的实测点，另给 boxes 对象，键为样品名，值是含 whisker_low、q1、median、q3、whisker_high、mean 的外部统计结果。只有柱状汇总表时明确 marks 为 bar。热图使用 heatmap 并指定 x、y、z，每个规则网格位置恰好一行。FTIR 多系列默认堆叠。
+冲击箱线图使用 impact_metric，传入每个样品的实测点，另给 boxes 对象，键为样品名，值是含 whisker_low、q1、median、q3、whisker_high、mean 的外部统计结果。只有柱状汇总表时明确 marks 为 bar。热图使用 heatmap 并指定 x、y、z，每个规则网格位置恰好一行。FTIR 多系列默认堆叠。叠谱在左右两侧选择行内标签位置，`legend=true` 改用图例。普通 DSC 和偏移 DSC 均可用 `endotherm` 指定 up 或 down。稳态剪切黏度选 `steady_shear_viscosity`，剪切速率和黏度均为对数轴。
+
+## 画幅、区间和参考线
+
+`panel_size` 或 `--panel-size` 固定宽高，单位 mm。只接受 `60x55`、`120x55`、`180x55`、`60x110`、`120x110`、`180x110`。省略时默认高 55，按图种及 min_width_mm 选择足够宽的档位。两项不要同时给。固定画幅不会自动升宽。图例或类别名放不下时可用 panel.size 升宽。
+
+```json
+{"project_file":"Thermal.sciplot","rule_id":"dsc_curve","source":"dsc.csv","x":"Temperature","y":"Heat flow","low":"Lower","high":"Upper","panel_size":"120x55","interval_style":"band","reference_lines":[{"axis":"x","value":124.6}]}
+```
+
+- 先在外部计算均值及绝对上下界，如均值 ± 样本标准差，再绑定 low 和 high。interval_style 或 --interval-style 取 auto、band、errorbar。auto 按每条连续曲线的有效点数选择，达到 20 点用半透明带，少于 20 点用误差棒。柱图和纯散点使用误差棒。误差带默认与线同色，不透明度 0.20，无边框。
+- reference_lines 是完整列表，命令行用 --reference-lines 传 JSON。axis 为 x 时竖直，为 y 时水平，value 使用对应轴的数据单位。默认 line_style 为 dashed、line_color 为 #666666、line_width_pt 为 0.6。
+- 实测值和外部拟合值放在 series 的不同条目内，填写同一个 sample_id。拟合条目写 `"series_role":"fit"`，只画线。保存后用 `s1.fill_color` 设白底空心符号。
 
 一组新图一次性写入。不要为每张图制造不同的任务目录。保存后核对报告。不确定的实验含义向用户澄清。
 

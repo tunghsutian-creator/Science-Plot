@@ -11,7 +11,9 @@ description: Use the local SciPlot CLI to draw and revise scientific figures, qu
 
 一篇论文一个课题。整理图表先用 paper 按编号查提纲和分图排布，重画已有图先查 trace 核对分图来源、覆盖和单位，按需用 plot_data 找登记表。更换资料前用 impact 查影响，整图共用的资料需单独核对。已保存的调整会同步到打开的画布。在 [Codex 画布](references/study.md#codex-画布) 用 sciplot_propose_redraw 重绘单个分图，先查 trace 看 kind。curve 可切换曲线与标记，scatter 只画散点，分组统计用实测点或均值和样本 SD。用 sciplot_propose_layout 预览排布，整行列等距只传 gapPercent，居中缩放只传 scalePercent，其他调整先用 sciplot_context 查选区，用户自行采纳。手动留言用 discuss 查询并回复，仅提议选中分图的位置，等待用户采纳。直接受托移动分图用 compact 读取和 moves 局部更新。拼图查看和调整用 [canvas](references/study.md#拼图画布)。只用对应组别的当前有效表，查不到再核对来源。新增或更换绘图表，按[绘图数据](references/study.md#绘图数据)登记。
 
-新图优先用 [AI 绘图协议](references/dialogue.md)。明确输入时用 `ai - --request - --json` 直接 draw。需要继承偏好时把第一个 `-` 换成参考工程。有真实表头时用 guide，有处理表时可直接 plan 核对图种、列、轴和偏好。首图需观察局部时，在对应 figure 加 watch 和 preview。多图各自有 ref。已确认的显示调整合并用一次 adjust。多轮操作用 `ai 工程 --stream --json`。每次只画一份，合并处理 issues，核对实际 PDF。
+新图优先用 [AI 绘图协议](references/dialogue.md)。明确输入时用 `ai - --request - --json` 直接 draw。需要继承偏好时把第一个 `-` 换成参考工程。有真实表头时用 guide，有处理表时可直接 plan 核对图种、列、轴和偏好。首图需观察局部时，在对应 figure 加 watch 和 preview。多图各自有 ref。已确认的显示调整合并用一次 adjust。普通 .sciplot 草稿默认原地更新，adjust 或 commit 省略 out 即可。核对返回的 project、pdf 和新 ref，已交付的目录保持只读。多轮操作用 `ai 工程 --stream --json`。每次只画一份，合并处理 issues，核对实际 PDF。
+
+每张图展示一个响应量。用 panel_size 锁定 60x55、120x55、180x55、60x110、120x110 或 180x110，单位 mm。用 panel.size 原地改尺寸。连续曲线已有绝对上下界时可选 `interval_style="band"`。用 reference_lines 指定参考线，白底空心点设 `s1.fill_color` 为 `#ffffff`，外部拟合结果用 `series_role="fit"`。具体输入见[建图说明](references/ordinary-create.md)。
 
 返修前先读 [绘图反馈](references/saved-figure-edit.md#绘图反馈)。确认 intent 预演的 warnings 或批量预演的 plots[].warnings 符合用户的取景要求，再提交。核对导出或交付回执中的提示，并查看实际 PDF。局部放大可以有意保留越界，禁止据此删改输入测量。
 
