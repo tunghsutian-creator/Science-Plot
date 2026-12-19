@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import math
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from sciplot_core.plot_grammar.mark_geometry import Geometry
 
 Rect = list[float]
 
@@ -74,7 +77,8 @@ def structural_publication_qa(layout: dict[str, Any], *,
 
 def native_publication_qa(layout: dict[str, Any], observations: list[dict[str, Any]], *,
                           expected_text_ids: list[str] | None = None,
-                          data_points: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+                          data_points: list[dict[str, Any]] | None = None,
+                          data_geometry: dict[str, list[Geometry]] | None = None) -> dict[str, Any]:
     """Evaluate actual renderer bounds collected before canvas clipping.
 
     Rectangles use top-left millimetres. A 0.30 mm tolerance covers native device
@@ -114,20 +118,34 @@ def native_publication_qa(layout: dict[str, Any], observations: list[dict[str, A
             # Glyph bounding boxes overlap deterministically; legibility remains
             # a soft judgement because sparse glyphs can share empty box space.
             soft.append(_issue("text_collision", first["semantic_id"], other_id=second["semantic_id"]))
-    if data_points is not None:
+    if data_points is not None or data_geometry is not None:
+        from sciplot_core.plot_grammar.mark_geometry import geometry_intersects_box
+
         for item in usable:
             if item["role"] not in {"legend", "annotation"}:
                 continue
-            count = sum(1 for point in data_points if point.get("view_id") == item.get("view_id")
-                        and _contains(item["bounds_mm"], [point["x_mm"], point["y_mm"], 0.0, 0.0]))
-            if count:
-                soft.append(_issue("text_data_collision", item["semantic_id"], overlapping_point_count=count))
+            view = item.get("view_id")
+            bounds = item["bounds_mm"]
+            count = sum(1 for point in data_points or () if point.get("view_id") == view
+                        and _contains(bounds, [point["x_mm"], point["y_mm"], 0.0, 0.0]))
+            shapes = set()
+            if data_geometry and view in data_geometry:
+                # Marks stop at their native graph clip. Intersect only the
+                # portion of the measured label inside that same graph.
+                x, y, width, height = bounds
+                px, py, pw, ph = lookup[view]["plot_mm"]
+                box = [max(x, px), max(y, py), min(x + width, px + pw), min(y + height, py + ph)]
+                if box[0] <= box[2] and box[1] <= box[3]:
+                    shapes = {part.mark_id for part in data_geometry[view] if part.mark_id is not None and geometry_intersects_box(part, box)}
+            if count or shapes:
+                soft.append(_issue("text_data_collision", item["semantic_id"], overlapping_point_count=count,
+                                   **({"overlapping_mark_ids": sorted(shapes)} if shapes else {})))
     report = _report(hard, soft, structural["checks"] + ["text_canvas_bounds", "axis_label_bounds",
         "tick_label_bounds", "legend_bounds", "annotation_text_bounds", "text_collision"], native=bool(observations))
     report["observation_count"] = len(observations)
-    report["data_collision_checked"] = data_points is not None
+    report["data_collision_checked"] = data_points is not None or data_geometry is not None
     report["limitations"] = ["Bounds cannot establish journal compliance or guarantee visual legibility.",
                               "Font metrics and glyph pixels depend on the installed rendering environment."]
-    if data_points is None:
+    if not report["data_collision_checked"]:
         report["limitations"].append("Legend/annotation data collision was not evaluated without native point geometry.")
     return report

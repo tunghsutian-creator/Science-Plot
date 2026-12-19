@@ -1,11 +1,13 @@
 """Closed FigureSpec v2 grammar. No backend object, artifact or coordinate paths."""
 from typing import Any
 
-from sciplot_core.plot_document.schema import IDENTIFIER, closed
+from sciplot_core.plot_document.schema import DIGEST, IDENTIFIER, closed
 
-from sciplot_core.rendering_contract import HOUSE_CONTRACT_ID, binding_schema
+from sciplot_core.rendering_contract import binding_schema
 from sciplot_core.rendering_contract.registry import CURRENT_HOUSE_CONTRACT_ID
+from sciplot_core.plot_layout.decorations import DECORATED_AXIS_POLICIES
 from sciplot_core.plot_layout.schema import grid_schema
+from .domain_values import CURRENT_VIEW_VERSIONS
 from .styles import COLOR, MARK_TYPES, NUMBER, POSITIVE, scope_schema, style_schema
 
 def rendering_binding_schema(contract_id: str, *other_ids: str) -> dict[str, Any]:
@@ -30,8 +32,9 @@ def domain_rule_schema() -> dict[str, Any]:
                            closed({"mode": {"const": "fixed"}, "value": NUMBER})]}
     minimum = {"oneOf": [*endpoint["oneOf"], closed({"mode": {"const": "auto_zero_if_nonnegative",
         "description": "Linear minimum: zero when all visible drawable values are nonnegative; otherwise automatic."}})]}
-    return closed({"minimum": minimum, "maximum": endpoint, "empty_log_ticks": {"const": "extend_to_anchors_v1"}},
-                  ["minimum", "maximum"])
+    return closed({"minimum": minimum, "maximum": endpoint,
+                   "padding": {**PAIR, "items": {**NUMBER, "minimum": 0}},
+                   "require_extent": BOOL}, ["minimum", "maximum"])
 
 
 def scale_schema(*, resolved: bool = False) -> dict[str, Any]:
@@ -45,21 +48,28 @@ def scale_schema(*, resolved: bool = False) -> dict[str, Any]:
     return closed(fields, ["id", "dimension", "transform", "domain", "unit", "quantity", "direction"])
 
 
+def scalar_centres_schema() -> dict[str, Any]:
+    return closed({axis + "_values": {"type": "array", "items": NUMBER, "minItems": 2} for axis in ("x", "y")})
+
+
 def mark_schema(*, resolved: bool = False) -> dict[str, Any]:
     branches = []
     for kind in MARK_TYPES:
         fields: dict[str, Any] = {"id": IDENTIFIER, "type": {"const": kind}, "style": style_schema(kind, resolved=resolved)}
         if kind == "bar":
             fields.update(baseline=NUMBER, width_data=POSITIVE)
-        elif kind == "line":
-            fields["interpolation"] = closed({"method": {"const": "pchip"},
-                "subdivisions": {"type": "integer", "minimum": 1, "maximum": 32},
-                "purpose": {"const": "display"}, "boundary": {"const": "preserve_gaps"}})
+        elif kind == "boxplot":
+            fields.update(position=NUMBER, width_data=POSITIVE,
+                          summary=closed({key:NUMBER for key in ("whisker_low","q1","median","q3","whisker_high","mean")}))
         elif kind == "rule":
             fields["orientation"] = {"enum": ["vertical", "horizontal"]}
+        elif kind == "scalar_grid":
+            fields["grid"] = scalar_centres_schema()
+            fields["automatic_color_range"] = {"type": "boolean"}
+            fields["color_range"] = PAIR
         elif kind == "text":
             fields["text"] = {"type": "string", "minLength": 1, "maxLength": 500}
-        branches.append(closed(fields, [key for key in fields if key != "interpolation"]))
+        branches.append(closed(fields))
     return {"oneOf": branches}
 
 
@@ -86,7 +96,7 @@ def axis_schema(*, resolved: bool = False) -> dict[str, Any]:
 
 def layer_schema(*, resolved: bool = False) -> dict[str, Any]:
     fields = {"id": IDENTIFIER, "dataset_id": IDENTIFIER,
-        "mappings": closed({name: IDENTIFIER for name in ("x", "y", "y_low", "y_high")}, ["x"]),
+        "mappings": closed({name: IDENTIFIER for name in ("x", "y", "z", "y_low", "y_high")}, ["x"]),
         "mapping_semantics": closed({"x": TEXT, "y": TEXT}), "x_scale": IDENTIFIER, "y_scale": IDENTIFIER,
         "marks": {"type": "array", "minItems": 1, "items": mark_schema(resolved=resolved)},
         "role": {"type": "string", "minLength": 1}, "label": TEXT,
@@ -119,7 +129,7 @@ def guide_schema(*, resolved: bool = False) -> dict[str, Any]:
 
 
 def annotation_schema(*, resolved: bool = False) -> dict[str, Any]:
-    common = {"id": IDENTIFIER, "x": NUMBER, "y": NUMBER, "text": {"type": "string", "minLength": 1, "maxLength": 500},
+    common: dict[str, dict[str, Any]] = {"id": IDENTIFIER, "x": NUMBER, "y": NUMBER, "text": {"type": "string", "minLength": 1, "maxLength": 500},
         "visible": BOOL, "style": style_schema("annotation", resolved=resolved)}
     if resolved:
         common["position_mm"] = PAIR
@@ -130,6 +140,17 @@ def annotation_schema(*, resolved: bool = False) -> dict[str, Any]:
             fields["view_id"] = IDENTIFIER
         if space == "data":
             fields.update(x_scale=IDENTIFIER, y_scale=IDENTIFIER)
+            index = {"type": "integer", "minimum": 0}
+            coordinate = closed({"source_id": IDENTIFIER, "sha256": DIGEST, "row_index": index, "column_index": index})
+            offset = {**PAIR, "items": {"type": "number", "minimum": -50, "maximum": 50}}
+            peak_style = fields["style"]
+            if not resolved:
+                peak_style = closed({name: value for name, value in peak_style["properties"].items()
+                                     if name not in {"align_h", "align_v"}}, [])
+            branches.append(closed({**fields, "style": peak_style, "observed_peak": closed({
+                "layer_id": IDENTIFIER, "point_index": index, "polarity": {"enum": ["maximum", "minimum"]},
+                "source": closed({"x": coordinate, "y": coordinate})}), "offset_mm": offset,
+                **({"anchor_mm": PAIR} if resolved else {})}))
         branches.append(closed(fields))
     return {"oneOf": branches}
 
@@ -166,8 +187,8 @@ def figure_spec_schema() -> dict[str, Any]:
         "views": {"type": "array", "minItems": 1, "maxItems": 64, "items": view},
         "composition": composition_schema(), "layout": figure_layout_schema(), "theme": theme,
         "guides": {"type": "array", "items": guide_schema()}, "annotations": {"type": "array", "items": annotation_schema()},
-        "rendering_contract": rendering_binding_schema(HOUSE_CONTRACT_ID, CURRENT_HOUSE_CONTRACT_ID),
+        "rendering_contract": rendering_binding_schema(CURRENT_HOUSE_CONTRACT_ID),
         "composition_policy": rendering_binding_schema("sciplot-figure-composition-v1")}
-    fields["axis_layout_policy"] = {"const": "decorated_secondary_sides_v1"}
-    fields["domain_semantics"] = {"const": "current_view_v1"}
-    return closed(fields, [key for key in fields if key not in {"domain_semantics", "rendering_contract", "composition_policy", "axis_layout_policy"}])
+    fields["axis_layout_policy"] = {"enum": list(DECORATED_AXIS_POLICIES)}
+    fields["domain_semantics"] = {"enum": list(CURRENT_VIEW_VERSIONS)}
+    return closed(fields, [key for key in fields if key not in {"composition_policy", "axis_layout_policy"}])

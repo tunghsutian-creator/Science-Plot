@@ -1,83 +1,347 @@
-"""Parse arguments, dispatch one command, and normalize CLI failures."""
+"""Small local control surface; no service or prior task directory required."""
 
 from __future__ import annotations
 
+import argparse
+from contextlib import redirect_stdout
+import json
+from pathlib import Path
 import sys
-from typing import Any, Callable
 
-from sciplot_core.cli.value_io import (
-    _RECOGNITION_ERROR_MARKERS,
-    _cli_runtime_error_payload,
-    _print_json,
-    _recovery_hint,
-)
-from sciplot_core.cli.dispatch import (
-    dispatch_diagnostics,
-    dispatch_governance,
-    dispatch_interfaces,
-    dispatch_rendering,
-)
-from sciplot_core.cli.parsers import build_parser
-from sciplot_core.cli.parser_errors import ArgumentParseError, requests_json
-from sciplot_core.cli.dispatch.rheology import dispatch_rheology
-from sciplot_core.cli.dispatch.plots import dispatch_plot
-from sciplot_core.cli.dispatch.composition import dispatch_composition
-from sciplot_core.cli.dispatch.host import dispatch_host
-from sciplot_core.cli.dispatch.intake import dispatch_intake
+from sciplot_core.foundation.strict_json import decode_json, encode_json_line
 
 
-def main(
-    argv: list[str] | None = None,
-    *,
-    run_autoplot_impl: Callable[..., dict[str, Any]],
-) -> int:
-    arguments = sys.argv[1:] if argv is None else argv
-    parser = build_parser(json_errors=requests_json(arguments))
-    try:
-        args = parser.parse_args(arguments)
-    except ArgumentParseError as exc:
-        _print_json(_cli_runtime_error_payload(exc))
-        return 2
-    try:
-        handlers = (
-            lambda: dispatch_host(args),
-            lambda: dispatch_intake(args),
-            lambda: dispatch_composition(args),
-            lambda: dispatch_plot(args, arguments),
-            lambda: dispatch_rheology(args),
-            lambda: dispatch_diagnostics(args, argv),
-            lambda: dispatch_rendering(
-                args,
-                argv,
-                run_autoplot=run_autoplot_impl,
-            ),
-            lambda: dispatch_governance(args, argv),
-            lambda: dispatch_interfaces(
-                args,
-                argv,
-            ),
+class UsageError(ValueError):
+    reason_code = "invalid_arguments"
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        raise UsageError(f"{self.prog}: {message}")
+
+
+def commands(*, machine=False):
+    parser = (Parser if machine else argparse.ArgumentParser)(
+        prog="sciplot", allow_abbrev=False
+    )
+    cmds = parser.add_subparsers(dest="action", required=True)
+
+    def sub(name):
+        return cmds.add_parser(
+            name, allow_abbrev=False, argument_default=argparse.SUPPRESS
         )
-        for handler in handlers:
-            result = handler()
-            if result is not None:
-                return result
-    except Exception as exc:
-        recovery_hint = None
-        if args.command in {"inspect", "render", "recipe"} and any(
-            marker in str(exc).casefold() for marker in _RECOGNITION_ERROR_MARKERS
+
+    sub("rules")
+    sub("doctor")
+    study = sub("study")
+    study.add_argument("path")
+    mode = study.add_mutually_exclusive_group()
+    mode.add_argument("--request")
+    mode.add_argument("--serve", action="store_true")
+    mode.add_argument("--new", metavar="TITLE")
+    study.add_argument("--no-open", action="store_true")
+    ai = sub("ai")
+    ai.epilog = (
+        'Open a page panel with {"op":"open","panel":"Fig2b"}. '
+        "Use the returned ref and layer with zero-based indices. "
+        '{"op":"get","ref":"R","watch":{"s1":[{"i":0}]}}'
+    )
+    ai.add_argument("path")
+    mode = ai.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--request")
+    mode.add_argument("--stream", action="store_true")
+    create = sub("create")
+    create.add_argument("source", nargs="?")
+    create.add_argument("--rule", "--rule-id", dest="rule_id")
+    create.add_argument("--sample-id")
+    for key in (
+        "request",
+        "project-file",
+        "publish-to",
+        "style-from",
+        "append-to",
+        "expected-generation",
+        "sheet",
+        "x",
+        "y",
+        "z",
+        "low",
+        "high",
+        "x-quantity",
+        "y-quantity",
+        "x-unit",
+        "y-unit",
+        "z-unit",
+        "x-label",
+        "y-label",
+        "x-scale",
+        "y-scale",
+        "label",
+        "name",
+        "script",
+        "sha256",
+        "marks",
+        "endotherm",
+    ):
+        create.add_argument("--" + key)
+    for key in ("unit-row", "sample-row", "legend-columns", "marker-every"):
+        create.add_argument("--" + key, type=int)
+    for key in (
+        "line-width-pt",
+        "marker-size-pt",
+        "bar-panel-fraction",
+        "min-width-mm",
+    ):
+        create.add_argument("--" + key, type=float)
+    for key in ("x-padding", "y-padding", "phase-range-deg"):
+        create.add_argument("--" + key, type=float, nargs=2)
+    for key in ("line-only", "legend", "stack"):
+        create.add_argument("--" + key, action=argparse.BooleanOptionalAction)
+
+    def project_action(action):
+        cmd = sub(action)
+        cmd.add_argument("path")
+        cmd.add_argument("--plot-id", "--figure", "--figure-id", dest="plot_id")
+        return cmd
+
+    project_action("open").add_argument("--scope", choices=["index", "summary", "full"])
+    sub("samples").add_argument("path")
+    binding = sub("bind")
+    binding.add_argument("path")
+    binding.add_argument("--request", required=True)
+    impact = sub("impact")
+    impact.add_argument("path")
+    impact.add_argument("--sample-id", required=True)
+    revise = sub("revise")
+    revise.add_argument("path")
+    revise.add_argument("--request", required=True)
+    revise.add_argument("--publish-to")
+    memory = sub("remember")
+    memory.add_argument("path")
+    memory.add_argument("--request", required=True)
+    edit = sub("intent")
+    edit.add_argument("path")
+    edit.add_argument("--request", required=True)
+    export = project_action("export")
+    export.add_argument("--revision", type=int)
+    export.add_argument("--expected-generation")
+    export.add_argument("--output-dir", required=True)
+    export.add_argument("--tiff", action="store_true")
+    export.add_argument("--with-data", action="store_true")
+    deliver = sub("deliver")
+    deliver.add_argument("path")
+    deliver.add_argument("--output-dir", required=True)
+    deliver.add_argument("--expected-generation", required=True)
+    selection = deliver.add_mutually_exclusive_group(required=True)
+    selection.add_argument("--changed", action="store_true")
+    selection.add_argument("--all", action="store_true", dest="all_plots")
+    selection.add_argument("--plot-id", action="append", dest="plot_ids")
+    deliver.add_argument("--since")
+    deliver.add_argument("--baseline-sha256")
+    deliver.add_argument("--workbook", action="store_true")
+    deliver.add_argument("--tiff", action="store_true")
+    book = sub("manuscript")
+    book.add_argument("--request", required=True)
+    operation = book.add_mutually_exclusive_group(required=True)
+    operation.add_argument("--output-dir")
+    operation.add_argument("--publish-to")
+    operation.add_argument("--verify")
+    book.add_argument("--expected-generation")
+    book.add_argument("--since")
+    book.add_argument("--manifest-sha256")
+    audit = sub("check-workbook")
+    audit.add_argument("path")
+    audit.add_argument("--workbook", required=True)
+    audit.add_argument("--request", required=True)
+    verify = sub("verify")
+    verify.add_argument("path")
+    verify.add_argument("--delivery")
+    verify.add_argument("--manifest-sha256")
+    return parser
+
+
+def request_data(source):
+    obj = decode_json(
+        sys.stdin.buffer.read()
+        if source == "-"
+        else Path(source).expanduser().read_bytes()
+    )
+    if not isinstance(obj, dict):
+        raise ValueError("A request must be a JSON object.")
+    return obj
+
+
+def run(action, opts):
+    if action == "study":
+        from sciplot_core.study import handle
+
+        if "new" in opts:
+            return handle(
+                opts["path"], {"op": "init", "title": opts["new"], "inbox": True}
+            )
+        request = request_data(opts["request"]) if "request" in opts else {"op": "sync"}
+        if request.get("op") == "discuss" and "wait" in request:
+            from sciplot_core.study.waiting import wait_for_discussion
+
+            return wait_for_discussion(opts["path"], request)
+        return handle(opts["path"], request)
+    if action == "ai":
+        from sciplot_core.current.dialogue import handle
+
+        return handle(opts["path"], request_data(opts["request"]))
+    if action in {"create", "open", "export"}:
+        from sciplot_core.current import service
+    if action == "rules":
+        from sciplot_core.rendering_contract.quantities import catalog
+
+        return catalog()
+    if action == "doctor":
+        from sciplot_core.current.runtime import doctor
+
+        return doctor()
+    if action == "create":
+        if "request" in opts:
+            payload = request_data(opts.pop("request"))
+            if set(opts) & set(payload):
+                raise ValueError("Specify each option only once.")
+            opts.update(payload)
+        if (
+            "source" in opts
+            and not {"project_file", "append_to", "publish_to"} & opts.keys()
         ):
-            recovery_hint = _recovery_hint(getattr(args, "input", None))
-        if getattr(args, "json", False):
-            _print_json(
-                _cli_runtime_error_payload(
-                    exc,
-                    recovery_hint=recovery_hint,
+            opts["project_file"] = str(Path(opts["source"]).with_suffix(".sciplot"))
+        return service.create(opts)
+    if action == "open":
+        scope = opts.pop("scope", "summary")
+        return service.inspect(**opts, full=scope == "full", index=scope == "index")
+    if action in {"samples", "impact"}:
+        from sciplot_core.current.samples import inventory
+
+        return inventory(**opts)
+    if action in {"bind", "revise", "remember", "intent"}:
+        from sciplot_core.current.changes import run as change
+
+        payload = request_data(opts["request"])
+        if "publish_to" in opts:
+            if "publish_to" in payload or payload.get("mode") != "plan":
+                raise ValueError("Specify --publish-to once at planning time.")
+            payload["publish_to"] = opts["publish_to"]
+        return change(action, opts["path"], payload)
+    if action == "manuscript":
+        from sciplot_core.current import manuscript
+
+        return manuscript.run(**opts)
+    if action == "check-workbook":
+        from sciplot_core.current.submission import audit
+
+        return audit(opts["path"], opts["workbook"], request_data(opts["request"]))
+    if action == "verify" and "delivery" not in opts:
+        from sciplot_core.current.manuscript import verify_release
+
+        return verify_release(**opts)
+    if action in {"deliver", "verify"}:
+        from sciplot_core.current.paper import deliver, verify
+
+        return (deliver if action == "deliver" else verify)(**opts)
+    if action == "export":
+        return service.export(**opts)
+    raise ValueError("Unsupported action.")
+
+
+def _failure(exc):
+    code = getattr(exc, "reason_code", None)
+    if not code:
+        code = next(
+            (
+                value
+                for cls, value in (
+                    (FileNotFoundError, "missing_file"),
+                    (FileExistsError, "output_exists"),
+                    (PermissionError, "permission_denied"),
+                    (OSError, "io_error"),
+                    ((ValueError, TypeError, KeyError), "invalid_request"),
+                )
+                if isinstance(exc, cls)
+            ),
+            "request_failed",
+        )
+    message = (
+        f"Missing field or identifier: {exc}" if isinstance(exc, KeyError) else str(exc)
+    )
+    result = dict(
+        ok=False, reason_code=code, message=message, issues=getattr(exc, "issues", [])
+    )
+    for key in ("step", "state", "generation", "panel", "delivery", "manifest_sha256"):
+        if (value := getattr(exc, key, None)) is not None:
+            result[key] = value
+    if result.get("state") == "already_current":
+        result["next_action"] = "check_current_result"
+    elif code in {"project_conflict", "project_sync_failed"}:
+        result["next_action"] = "reopen_project"
+    elif code == "statistics_pending":
+        result["next_action"] = "review_statistics"
+    elif code == "output_exists":
+        result["next_action"] = "choose_new_directory"
+    return result
+
+
+def _stream(path):
+    """One response per input line. Keep independent requests usable after errors."""
+    from sciplot_core.current.session import Session
+
+    session = Session(path)
+    for raw in sys.stdin.buffer:
+        try:
+            with redirect_stdout(sys.stderr):
+                result = session.request(decode_json(raw))
+            line = encode_json_line(dict(ok=True, **result))
+        except Exception as exc:
+            line = encode_json_line(_failure(exc))
+        sys.stdout.buffer.write(line)
+        sys.stdout.buffer.flush()
+    return 0
+
+
+def main(argv=None):
+    args = list(sys.argv[1:] if argv is None else argv)
+    machine = "--json" in args
+    if machine:
+        args.remove("--json")
+    if args[:1] in (["task"], ["plot"]):
+        args = args[1:]
+    try:
+        opts = vars(commands(machine=machine).parse_args(args))
+        if opts.get("no_open") and not opts.get("serve"):
+            raise UsageError("--no-open requires study --serve")
+        if opts.get("serve"):
+            from sciplot_core.study.local import serve
+
+            serve(Path(opts["path"]).expanduser(), open_browser=not opts.get("no_open"))
+            return 0
+        if opts.get("stream"):
+            return _stream(opts["path"])
+        # Reserve stdout for the machine reply. Some readers (e.g. xlrd)
+        # bind their diagnostics stream at import time inside run().
+        with redirect_stdout(sys.stderr):
+            result = run(opts.pop("action"), opts)
+        line = encode_json_line({"ok": True, **result})
+    except KeyboardInterrupt:
+        print(
+            json.dumps(
+                dict(
+                    ok=False,
+                    reason_code="cancelled",
+                    message="Cancelled. Recheck the project or output before retrying.",
+                    issues=[],
+                    next_action="check_current_result",
                 )
             )
-            return 1
-        print(f"Error: {exc}", file=sys.stderr)
-        if recovery_hint is not None:
-            print(recovery_hint, file=sys.stderr)
-        return 1
-    parser.error(f"Unsupported command: {args.command}")
-    return 2
+        )
+        return 130
+    except Exception as exc:
+        print(
+            json.dumps(_failure(exc), ensure_ascii=False, default=str, allow_nan=False)
+        )
+        return 2 if isinstance(exc, UsageError) else 1
+    sys.stdout.buffer.write(line)
+    return 0

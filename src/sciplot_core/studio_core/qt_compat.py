@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from typing import Any
 
 
@@ -30,24 +31,23 @@ def ensure_veusz_qsettings_compat() -> None:
     qt.QSettings = SciPlotQSettings
 
 
-def _ensure_veusz_loader_compat() -> None:
+def ensure_veusz_loader_compat() -> None:
     """Keep Veusz script loading alive when optional import commands are absent."""
     from importlib import import_module
     from sciplot_core.studio_core.veusz_numeric_persistence import ensure_veusz_numeric_precision
     from sciplot_core.studio_core.veusz_line_joins import ensure_veusz_line_joins
-    from sciplot_core.studio_core.veusz_scientific_text import ensure_veusz_scientific_text
 
+    if sys.platform == "darwin":
+        # Importing the native document classes reads settings immediately.
+        ensure_veusz_qsettings_compat()
     ensure_veusz_numeric_precision()
     ensure_veusz_line_joins()
-    ensure_veusz_scientific_text()
 
     # Register the upstream import commands before headless document loading.
     # Without the same registration used by Veusz, native
     # Veusz dumps containing ImportString2D/ImportStringND fail with NameError.
     import_module("veusz.dataimport")
 
-    from veusz import document as veusz_document
-    from veusz.document import mime
     from veusz.document.commandinterface import CommandInterface, registerImportCommand
 
     for command_name in ("ImportString2D", "ImportStringND"):
@@ -101,31 +101,3 @@ def _ensure_veusz_loader_compat() -> None:
         CommandInterface.import_filenamearg["ImportString"] = -1
     else:
         registerImportCommand("ImportString", _sciplot_import_string, filenamearg=-1)
-
-    if getattr(mime, "_sciplot_safe_clipboard", False):
-        return
-    original_get_clipboard_widget_mime = mime.getClipboardWidgetMime
-
-    def _clipboard_mimedata() -> Any:
-        clipboard = mime.qt.QApplication.clipboard()
-        if clipboard is None:
-            return None
-        return clipboard.mimeData()
-
-    def _safe_is_clipboard_data_mime() -> bool:
-        mimedata = _clipboard_mimedata()
-        return bool(mimedata is not None and mime.datamime in mimedata.formats())
-
-    def _safe_get_clipboard_widget_mime() -> Any:
-        if _clipboard_mimedata() is None:
-            return None
-        return original_get_clipboard_widget_mime()
-
-    mime.isClipboardDataMime = _safe_is_clipboard_data_mime
-    mime.getClipboardWidgetMime = _safe_get_clipboard_widget_mime
-    veusz_document.isClipboardDataMime = _safe_is_clipboard_data_mime
-    veusz_document.getClipboardWidgetMime = _safe_get_clipboard_widget_mime
-    mime._sciplot_safe_clipboard = True
-
-
-ensure_veusz_loader_compat = _ensure_veusz_loader_compat

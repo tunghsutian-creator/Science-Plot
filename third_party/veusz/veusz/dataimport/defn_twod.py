@@ -52,6 +52,7 @@ class ImportParams2D(base.ImportParamsBase):
         'invertcols': False,
         'transpose': False,
         'gridatedge': False,
+        'preserve_centres': False,
         'mode': 'text',
         'csvdelimiter': ',',
         'csvtextdelimiter': '"',
@@ -190,10 +191,10 @@ def ImportString2D(comm, datasetnames, dstring, xrange=None, yrange=None,
         datasetnames = [datasetnames]
 
     params = ImportParams2D(
-        datasetnames=datasetnames,
-        datastr=dstring, xrange=xrange,
-        yrange=yrange, invertrows=invertrows,
-        invertcols=invertcols, transpose=transpose)
+        datasetnames=datasetnames, datastr=dstring, xrange=xrange,
+        yrange=yrange, invertrows=invertrows, invertcols=invertcols,
+        transpose=transpose,
+        preserve_centres=getattr(comm.document, "_sciplot_exact_scalar_grid", False))
     op = OperationDataImport2D(params)
     comm.document.applyOperation(op)
 

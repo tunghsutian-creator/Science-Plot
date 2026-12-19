@@ -1,0 +1,659 @@
+"""Workbook projections from saved numbers; read-only comparisons of explicit regions."""
+
+from itertools import chain, zip_longest
+from math import isclose
+from pathlib import Path
+
+from . import project
+from .external_stats import require_current
+from .prepare import only_keys
+
+
+def resolve_region(doc, region):
+    only_keys(
+        region,
+        {
+            "sheet",
+            "start",
+            "plot_id",
+            "panel",
+            "condition_heading",
+            "condition_labels",
+            "individual_label",
+            "input_header",
+            "response_header",
+            "condition_order",
+            "row_kind",
+            "layout",
+            "sample_headers",
+        },
+    )
+    if ("panel" in region) == ("plot_id" in region):
+        raise ValueError("Identify one panel by name or plot ID.")
+    if "plot_id" in region:
+        return project.select(doc, region["plot_id"])
+    matches = [f for f in doc["figures"] if f["name"] == region["panel"]]
+    if len(matches) != 1:
+        raise ValueError(f"Select a unique panel for {region['panel']}.")
+    return matches[0]
+
+
+def block(fig, region=None):
+    from sciplot_core.rendering_contract.quantities import canonical_unit, header
+    from .contracts import quantity
+
+    region = region or {}
+    view = fig["spec"]["views"][0]
+    sources = fig["sources"]
+    src = sources[0]
+    labels = [axis["label"] for axis in view["axes"]]
+    profiles = src.get("link", {}).get("row_samples")
+    if profiles:
+        labels[1] = fig["datasets"][src["dataset_id"]]["columns"]["z"]["label"]
+    for i, field in enumerate(("input_header", "response_header")):
+        if field not in region:
+            continue
+        title, unit = header(region[field])
+        if profiles and i == 1:
+            keys = {src["link"]["z"]}
+            expected_unit = fig["datasets"][src["dataset_id"]]["columns"]["z"]["unit"]
+        else:
+            keys = {layer["mapping_semantics"]["xy"[i]] for layer in view["layers"]}
+            expected_unit = fig["spec"]["scales"][i]["unit"]
+        if (
+            keys != {quantity(fig["rule_id"], title)}
+            or canonical_unit(unit or "") != expected_unit
+        ):
+            raise ValueError("Workbook header must preserve quantity and unit.")
+        labels[i] = region[field]
+    names = region.get("condition_labels", {})
+    if not isinstance(names, dict) or any(
+        not isinstance(v, str) or not v.strip() for v in names.values()
+    ):
+        raise ValueError("Use an explicit mapping from conditions to worksheet text.")
+    conditions = list(
+        dict.fromkeys(s.get("link", {}).get("condition") for s in sources)
+    )
+    if not set(names) <= set(conditions) or len(
+        set(names.get(c, c) for c in conditions)
+    ) != len(conditions):
+        raise ValueError("Keep distinct sample conditions in worksheet headings.")
+    layout = region.get("layout", "block")
+    if "condition_order" in region:
+        order = region["condition_order"]
+        if (
+            layout != "by_condition"
+            or not isinstance(order, list)
+            or len(order) != len(conditions)
+            or set(order) != set(conditions)
+        ):
+            raise ValueError(
+                "List each plotted condition once for a by_condition sheet."
+            )
+        conditions = order
+    if layout == "individual":
+        if (
+            not all("boxes" in s and "link" in s for s in sources)
+            or len(conditions) != 1
+        ):
+            raise ValueError(
+                "Individual rows require linked box data for a single condition."
+            )
+        yield ["Sample", labels[1]]
+        for s in sources:
+            for v in fig["datasets"][s["dataset_id"]]["columns"]["y"]["values"]:
+                yield [s["sample_id"], v]
+    elif layout == "by_condition":
+        numeric = "categories" not in src
+        channels = ["x", "y"] if numeric else ["y"]
+        groups = {c: [] for c in conditions}
+        for s in sources:
+            cols = fig["datasets"][s["dataset_id"]]["columns"]
+            if (
+                "link" not in s
+                or set(cols) != {"x", "y"}
+                or len(cols["y"]["values"]) != 1
+            ):
+                raise ValueError(
+                    "Use by_condition for one point per sample and condition."
+                )
+            groups[s["link"]["condition"]].append(
+                (s["sample_id"], *(cols[k]["values"][0] for k in channels))
+            )
+        width = 1 + len(channels)
+        yield [
+            v for c in conditions for v in [names.get(c, c), *([None] * len(channels))]
+        ]
+        yield ["Sample", *labels[-len(channels) :]] * len(conditions)
+        for row in zip_longest(*groups.values(), fillvalue=(None,) * width):
+            yield [value for pair in row for value in pair]
+    elif layout != "block":
+        raise ValueError("Select block, individual or by_condition workbook layout.")
+    elif profiles:
+        from .observations import grid_row
+
+        cols = fig["datasets"][src["dataset_id"]]["columns"]
+        yield [value for sid in profiles for value in (sid, None)]
+        yield labels * len(profiles)
+        columns = []
+        for slot in range(1, len(profiles) + 1):
+            local = grid_row(cols, slot)
+            columns.extend([local[k]["values"] for k in ("x", "z")])
+        yield from zip_longest(*columns)
+    elif "statistics" in src:
+        records = [
+            s.get("statistics", {}).get(c) for s in sources for c in s["categories"]
+        ]
+        if not all(records):
+            raise ValueError("Complete the external statistics for every sample.")
+        yield [
+            region.get("condition_heading", "Condition"),
+            "Statistic",
+            "Sample",
+            labels[1],
+        ]
+        for c in dict.fromkeys(r["condition"] for r in records):
+            for field, text in [
+                ("mean", "mean"),
+                ("sd", "sample SD"),
+                ("values", region.get("individual_label", "individual values")),
+            ]:
+                for r in records:
+                    if r["condition"] == c:
+                        for v in r[field] if field == "values" else [r[field]]:
+                            yield [names.get(c, c), text, r["sample_id"], v]
+    elif (
+        all(set(data["columns"]) == {"x", "y"} for data in fig["datasets"].values())
+        and "categories" not in src
+    ):
+        columns, titles = [], []
+        mode = region.get("sample_headers", "display")
+        for layer, s in zip(view["layers"], sources, strict=True):
+            cols = fig["datasets"][layer["dataset_id"]]["columns"]
+            if mode == "display":
+                title = layer["label"]
+            elif mode == "id condition" and "link" in s:
+                cond = s["link"]["condition"]
+                title = s["sample_id"] + (f" {names.get(cond, cond)}" if cond else "")
+            elif mode == "id" and len(conditions) == 1:
+                title = s["sample_id"]
+            elif mode == "id, condition" and (
+                cond := s.get("link", {}).get("condition")
+            ):
+                title = f"{s['sample_id']}, {names.get(cond, cond)}"
+            else:
+                raise ValueError(
+                    "Keep sample and condition unambiguous in paired headers."
+                )
+            titles.extend([title, None])
+            columns.extend([cols[k]["values"] for k in ("x", "y")])
+        yield titles
+        yield labels * len(view["layers"])
+        yield from zip_longest(*columns)
+    else:
+        raise ValueError(
+            "Map a paired curve, a summary, an individual or a by_condition block."
+        )
+
+
+def equal(a, b):
+    if type(a) in (int, float):
+        return type(b) in (int, float) and isclose(a, b, rel_tol=1e-12, abs_tol=1e-12)
+    return a == b
+
+
+def _sheet_values(page, r, c, width, tag, excluded):
+    """For a tagged paired block, the mapping must classify every non-blank row."""
+    if tag is not None:
+        only_keys(tag, {"heading", "include", "exclude"})
+        if (
+            width % 2
+            or not isinstance(tag["exclude"], list)
+            or tag["include"] in tag["exclude"]
+            or not all(
+                isinstance(v, str) and v.strip()
+                for v in [tag["heading"], tag["include"], *tag["exclude"]]
+            )
+        ):
+            raise ValueError(
+                "Declare the row heading, measurement type and excluded row types."
+            )
+        width += width // 2
+    if r < 1 or c < 1 or c + width - 1 > 16384 or r > 1048576:
+        raise ValueError("Invalid worksheet address.")
+    actual = page.iter_rows(
+        min_row=r, min_col=c, max_col=c + width - 1, values_only=True
+    )
+    for index, row in enumerate(actual, r):
+        if tag is None:
+            yield index, row
+            continue
+        if index == r:
+            if any(x is not None for x in (*row[1::3], *row[2::3])):
+                raise ValueError(
+                    "Tagged sample names must head each group of three columns."
+                )
+            yield index, tuple(v for sid in row[::3] for v in (sid, None))
+            continue
+        kinds = set(row[::3])
+        if index > r + 1 and not any(v is not None for v in row):
+            break
+        if index > r + 1 and len(kinds) == 1 and row[0] in tag["exclude"]:
+            excluded[row[0]] = excluded.get(row[0], 0) + 1
+            continue
+        if kinds != {tag["heading"] if index == r + 1 else tag["include"]}:
+            raise ValueError(f"Unmapped row type at {page.title}!{index}.")
+        yield index, tuple(v for j, v in enumerate(row) if j % 3)
+
+
+def check(doc, workbook, regions):
+    from openpyxl import load_workbook
+    from openpyxl.utils import coordinate_to_tuple, get_column_letter
+
+    if not isinstance(regions, list) or not regions:
+        raise ValueError("Map at least one workbook block.")
+    book = load_workbook(
+        Path(workbook).expanduser(), read_only=True, data_only=False, keep_links=False
+    )
+    count = 0
+    issues = []
+    excluded = {}
+    try:
+        figures = [resolve_region(doc, r) for r in regions]
+        require_current(doc, figures)
+        for region, fig in zip(regions, figures, strict=True):
+            title = region["sheet"]
+            if title not in book.sheetnames:
+                raise ValueError(f"Missing sheet {title}.")
+            r, c = coordinate_to_tuple(region["start"])
+            expected = block(fig, region)
+            first = next(expected)
+            width = len(first)
+            tag = region.get("row_kind")
+            if tag is not None and (
+                region.get("layout", "block") != "block"
+                or "categories" in fig["sources"][0]
+            ):
+                raise ValueError("Row type selection requires a paired data block.")
+            actual = _sheet_values(book[title], r, c, width, tag, excluded)
+            i = r - 1
+            for row in chain([first], expected, [[None] * width]):
+                i, values = next(actual, (i + 1, [None] * width))
+                for offset, (a, b) in enumerate(zip(row, values, strict=True)):
+                    j = (
+                        c + offset
+                        if tag is None
+                        else c
+                        + 3 * (offset // 2)
+                        + (offset % 2 if i == r else offset % 2 + 1)
+                    )
+                    if a is not None:
+                        count += 1
+                    if not equal(a, b):
+                        issues.append(
+                            dict(
+                                plot_id=fig["plot_id"],
+                                panel=fig["name"],
+                                sheet=title,
+                                cell=f"{get_column_letter(j)}{i}",
+                                expected=a,
+                                actual=b,
+                            )
+                        )
+                        if len(issues) >= 30:
+                            break
+                if len(issues) >= 30:
+                    break
+            if len(issues) >= 30:
+                break
+    finally:
+        book.close()
+    if issues:
+        error = ValueError(
+            "Workbook differs from mapped project data (first 30 differences)."
+        )
+        error.issues = issues
+        raise error
+    return dict(
+        checked_blocks=len(regions),
+        checked_values=count,
+        **({"excluded_rows": excluded} if excluded else {}),
+    )
+
+
+def check_reference(doc, workbook, request):
+    """Keep the reviewed bytes fixed, including cells outside the mapped ranges."""
+    from sciplot_core.foundation.file_hashing import file_sha256
+
+    source = Path(workbook).expanduser()
+    digest = file_sha256(source)
+    if request.get("reference_sha256", digest) != digest:
+        raise ValueError("Reference workbook differs from the reviewed SHA-256.")
+    report = check(doc, source, request.get("regions"))
+    if file_sha256(source) != digest:
+        raise project.Conflict("Reference workbook changed during comparison.")
+    return digest, report
+
+
+def audit(path, workbook, mapping):
+    from .snapshot import open_source
+
+    path, doc, gen, _ = open_source(path)
+    only_keys(mapping, {"regions", "reference_sha256"})
+    fingerprint, result = check_reference(doc, workbook, mapping)
+    if project.read(path)[1] != gen:
+        raise project.Conflict("Project changed during comparison.")
+    return dict(**result, generation=gen, reference_sha256=fingerprint)
+
+
+def _shows_summary(fig):
+    # Both native styles retain source:0. Only the mean ± SD view draws it.
+    return any(
+        layer["dataset_id"] == "source:0" for layer in fig["spec"]["views"][0]["layers"]
+    )
+
+
+def study_block(fig):
+    """Visible observations and legends only, in saved order and original units."""
+    from statistics import stdev
+    from sciplot_core.study import appearance
+    from . import study_panel
+
+    data = study_panel.data_for(fig)
+    y = data["heading"]
+    groups = data["groups"]
+    if "kind" in data:
+        # A factored scatter legend identifies individual sample/level pairs.
+        # Literature point labels and unused worksheet labels stay private.
+        if (
+            data["kind"] == "scatter"
+            and data["sample_indices"]
+            and fig["study_panel"]["edits"].get("legend.visible", True)
+            and (grid := appearance.scatter(groups))
+        ):
+            samples, levels, pairs = grid
+            points = iter(pairs)
+            mixed = any(g["name"] == "This work" for g in groups)
+            rows = [["Group", "Sample", "relative change", data["xheading"], y]]
+            for g in groups:
+                for x, value in zip(g["x"], g["values"], strict=True):
+                    sample = level = None
+                    if not mixed or g["name"] == "This work":
+                        i, j = next(points)
+                        sample, level = samples[i], levels[j]
+                    rows.append([g["name"], sample, level, x, value])
+            return 1, y, rows
+        return 2, y, list(block(fig))
+
+    # Paired conditions reuse the same integer x slot. The saved cell map,
+    # not the tick index, defines which observations belong to each group.
+    summary = _shows_summary(fig)
+    rows = [["Group", y]]
+    if summary:
+        means = fig["datasets"]["source:0"]["columns"]["y"]["values"]
+        rows[0].extend(["Mean · " + y, "Sample SD · " + y])
+    for i, group in enumerate(groups):
+        values = group["values"]
+        for j, value in enumerate(values):
+            row = [group["name"], value]
+            if summary:
+                row.extend([means[i], stdev(values)] if j == 0 else [None, None])
+            rows.append(row)
+    return 1, y, rows
+
+
+def sheet_rows(code, fig):
+    yield [code, fig["name"]]
+    if "study_panel" in fig:
+        if fig["rule_id"] == "study_scatter":
+            from . import study_xy
+
+            data = study_xy.data_for(fig)
+            yield ["Group", "Point label", data["xheading"], data["heading"]]
+            for g in data["groups"]:
+                for row in zip(g["labels"], g["x"], g["values"], strict=True):
+                    yield [g["name"], *row]
+        else:
+            yield from study_block(fig)[2]
+        return
+    src = fig["sources"][0]
+    if (
+        src.get("link", {}).get("row_samples")
+        or "statistics" in src
+        or (
+            "categories" not in src
+            and all(set(d["columns"]) == {"x", "y"} for d in fig["datasets"].values())
+        )
+    ):
+        yield from block(fig)
+        if "mean_evidence" in src:
+            yield [
+                "Sample ID",
+                "Condition",
+                "Statistic",
+                fig["spec"]["views"][0]["axes"][1]["label"],
+            ]
+            for s in fig["sources"]:
+                stats = s["mean_evidence"]
+                for field, values in (
+                    ("mean", [stats["mean"]]),
+                    ("sample SD", [stats["sd"]]),
+                    ("individual", stats["values"]),
+                ):
+                    for value in values:
+                        yield [stats["sample_id"], stats["condition"], field, value]
+        return
+    from .samples import identities
+
+    for layer, s in zip(fig["spec"]["views"][0]["layers"], fig["sources"], strict=True):
+        cols = fig["datasets"][s["dataset_id"]]["columns"]
+        keys = [k for k in ("x", "y", "y_low", "y_high", "z") if k in cols]
+        yield [layer["label"], s["y_quantity"]]
+        yield [
+            "Sample ID",
+            "Category",
+            *[f"{k} ({cols[k]['unit']})" if cols[k]["unit"] else k for k in keys],
+        ]
+        ids = list(identities(s))
+        for row in zip(*(cols[k]["values"] for k in keys), strict=True):
+            category, sid, _ = ids[
+                int(row[1] if "z" in cols else row[0]) - 1 if len(ids) > 1 else 0
+            ]
+            yield [sid, category, *row]
+        if "boxes" in s:
+            fields = ["whisker_low", "q1", "median", "q3", "whisker_high", "mean"]
+            yield ["Category", *fields]
+            for category, stats in s["boxes"].items():
+                yield [category, *[stats[k] for k in fields]]
+
+
+def _study_trace(fig):
+    from . import study_panel
+
+    data = study_panel.data_for(fig)
+    xy = "kind" in data
+    scale = fig["spec"]["scales"][1]
+    for i, group in enumerate(data["groups"]):
+        cells = group["locator"] if xy else ", ".join(group["specimens"])
+        count = len(group["values"])
+        # A source cell or a display group is not a confirmed specimen ID.
+        yield dict(
+            sample_id=None,
+            condition=None,
+            quantity=scale["quantity"],
+            unit=scale["unit"],
+            points=count,
+            statistic="mean ± sample SD" if not xy and _shows_summary(fig) else None,
+            replicates=None if xy else count,
+            file=group["path"],
+            sheet=cells.split("!", 1)[0],
+            sha256=group["sha256"],
+            dataset_id=f"source:{i}" if xy else "source:1",
+            group=group["name"],
+            cells=cells,
+        )
+
+
+def _has_study(panels):
+    return any("study_panel" in p.figure for p in panels.values())
+
+
+def trace_rows(panels):
+    from .samples import panel_entries
+
+    codes = {panel.figure["plot_id"]: code for code, panel in panels.items()}
+    native = _has_study(panels)
+    yield [
+        "Panel",
+        "Sample ID",
+        "Condition",
+        "Quantity",
+        "Unit",
+        "Prepared table",
+        "Plotted rows",
+        "Summary",
+        "Individual values (n)",
+        "Review with",
+        "Series source",
+        "Worksheet",
+        "Series source SHA-256",
+        "Dataset",
+        "Latest checked table",
+        "Latest checked SHA-256",
+        "Row mask",
+        *(["Group", "Source cells"] if native else []),
+    ]
+    for code, panel in panels.items():
+        entries = _study_trace if "study_panel" in panel.figure else panel_entries
+        for row in entries(panel.figure):
+            upstream = row.get("review_with", {}).get("plot_id")
+            name = row.get("link", {}).get("table")
+            snapshot = panel.tables.get(name, {})
+            yield [
+                code,
+                row["sample_id"],
+                row["condition"],
+                row["quantity"],
+                row["unit"] or "1",
+                name,
+                row["points"],
+                row.get("statistic"),
+                row.get("replicates"),
+                codes.get(upstream, upstream),
+                row["file"],
+                row["sheet"],
+                row["sha256"],
+                row["dataset_id"],
+                snapshot.get("file"),
+                snapshot.get("sha256"),
+                row.get("link", {}).get("row_mask"),
+                *([row.get("group"), row.get("cells")] if native else []),
+            ]
+
+
+def book_rows(panels):
+    yield (
+        "Contents",
+        [
+            ["Panel", "Figure", "Rule", "Measured rows"],
+            *[
+                [
+                    k,
+                    panel.figure["name"],
+                    panel.figure["rule_id"],
+                    _measured_rows(panel.figure),
+                ]
+                for k, panel in panels.items()
+            ],
+        ],
+    )
+    yield "Trace", trace_rows(panels)
+    for code, panel in panels.items():
+        yield code, sheet_rows(code, panel.figure)
+
+
+def _measured_rows(fig):
+    if "study_panel" in fig and fig["rule_id"] == "study_mean_sd":
+        return len(fig["datasets"]["source:1"]["columns"]["y"]["values"])
+    return sum(len(d["columns"]["x"]["values"]) for d in fig["datasets"].values())
+
+
+def write_book(path, panels):
+    from openpyxl import Workbook
+    from openpyxl.cell import WriteOnlyCell
+    from openpyxl.styles import Font, PatternFill
+    from openpyxl.utils import get_column_letter
+
+    book = Workbook(write_only=True)
+    trace_width = 19 if _has_study(panels) else 17
+    for title, rows in book_rows(panels):
+        sheet = book.create_sheet(title)
+        directory = title in ("Contents", "Trace")
+        sheet.freeze_panes = "C2" if directory else "A3"
+        sheet.sheet_view.showGridLines = False
+        for i in range(
+            1,
+            min(
+                36,
+                2 * len(panels[title].figure["sources"]) + 10
+                if not directory
+                else (trace_width if title == "Trace" else 4),
+            )
+            + 1,
+        ):
+            sheet.column_dimensions[get_column_letter(i)].width = (
+                70
+                if title == "Trace" and i in (13, 16, 19)
+                else 36
+                if directory and i in (2, 3, 4, 11)
+                else 24
+            )
+        for n, row in enumerate(rows, 1):
+            cells = []
+            for i, v in enumerate(row):
+                cell = WriteOnlyCell(sheet, value=v)
+                if isinstance(v, str):
+                    if len(v) > 32767:
+                        raise ValueError("Label exceeds Excel cell limit.")
+                    cell.data_type = "s"
+                if n == 1:
+                    cell.font = Font(name="Arial", bold=True, color="FFFFFF")
+                    cell.fill = PatternFill("solid", fgColor="19334D")
+                elif directory and i == 0:
+                    from openpyxl.worksheet.hyperlink import Hyperlink
+
+                    cell.hyperlink = Hyperlink(ref=f"A{n}", location=f"'{v}'!A1")
+                    cell.style = "Hyperlink"
+                elif n % 2 == 0:
+                    cell.fill = PatternFill("solid", fgColor="EDF5FA")
+                cells.append(cell)
+            sheet.append(cells)
+        if directory:
+            last = get_column_letter(trace_width) if title == "Trace" else "D"
+            sheet.auto_filter.ref = f"A1:{last}{n}"
+    book.save(path)
+
+
+def verify_book(path, panels):
+    from openpyxl import load_workbook
+    from openpyxl.utils import get_column_letter
+
+    book = load_workbook(path, read_only=True, data_only=False, keep_links=False)
+    count = 0
+    try:
+        if book.sheetnames != ["Contents", "Trace", *panels]:
+            raise ValueError("Workbook panel list changed.")
+        for name, rows in book_rows(panels):
+            for i, (row, actual) in enumerate(zip_longest(rows, book[name].values), 1):
+                if row is None or actual is None:
+                    raise ValueError(f"Unexpected row count in {name} at row {i}.")
+                for j, (a, b) in enumerate(zip_longest(row, actual), 1):
+                    if not equal(a, b):
+                        raise ValueError(
+                            f"Workbook mismatch at {name}!{get_column_letter(j)}{i}."
+                        )
+                    if a is not None:
+                        count += 1
+    finally:
+        book.close()
+    return dict(checked_values=count)

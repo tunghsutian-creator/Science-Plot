@@ -4,22 +4,37 @@ This module consumes PlotIR only. House values, inheritance, membership and
 ordering are resolved upstream; no policy or template is loaded here.
 """
 
+from importlib import import_module
 from typing import Any
 
 from sciplot_core.plot_backends.figure_marks import graph_path, line_settings, scale_name
-from sciplot_core.plot_backends.native_primitives import _text, native_name, number_unit
+from sciplot_core.plot_backends.native_primitives import NATIVE_MEASUREMENT_DPI, _text, native_name, number_unit
+from sciplot_core.plot_layout.decorations import guide_metrics
+from .scientific_labels import axis_text_settings, native_label
 
 
-def _axis_label_run(run: dict[str, Any]) -> str:
-    text = _text(run["text"])
-    if run["italic"]:
-        text = "\\italic{" + text + "}"
-    return "_{" + text + "}" if run.get("subscript") else text
+def native_axis_style(style):
+    """Shared native axis and colour-scale geometry from the resolved PlotIR."""
+    return {
+        **axis_text_settings(style),
+        "outerticks": style["tick_direction"] == "out",
+        "Line/hide": False, "Line/color": style["color"],
+        "Line/width": number_unit(style["line_width_pt"], "pt"), "Line/transparency": 0,
+        "MajorTicks/color": style["tick_color"],
+        "MajorTicks/width": number_unit(style["major_tick_width_pt"], "pt"),
+        "MajorTicks/length": number_unit(style["tick_length_pt"], "pt"),
+        "MajorTicks/transparency": 0,
+        "MinorTicks/hide": not style["minor_ticks_visible"],
+        "MinorTicks/color": style["tick_color"],
+        "MinorTicks/width": number_unit(style["minor_tick_width_pt"], "pt"),
+        "MinorTicks/length": number_unit(style["minor_tick_length_pt"], "pt"),
+        "MinorTicks/transparency": 0,
+    }
 
 
 def axis_node(axis: dict[str, Any], scale: dict[str, Any], view: dict[str, Any],
               layout: dict[str, Any], panel: dict[str, Any]) -> dict[str, Any]:
-    """Use the same native label/tick metric flow as the legacy axis renderer."""
+    """Lower physical axes using the resolved tick positions and labels."""
     del layout  # The containing graph already owns the resolved physical frame.
     style = axis["style"]
     low, high = scale["domain"]
@@ -31,39 +46,18 @@ def axis_node(axis: dict[str, Any], scale: dict[str, Any], view: dict[str, Any],
         "min": low, "max": high, "log": scale["transform"] == "log",
         "hide": not axis["visible"], "autoMirror": False, "reflect": False,
         "otherPosition": 1.0 if axis["side"] in {"top", "right"} else 0.0,
-        "outerticks": style["tick_direction"] == "out",
-        "label": ("".join(_axis_label_run(run) for run in axis["label_runs"])
-                  if "label_runs" in axis else _text(axis["label"])),
+        "label": native_label(axis["label"], axis.get("label_runs")),
         "mode": "labels" if axis["tick_notation"] == "labels" else "numeric",
-        "Line/hide": False, "Line/color": style["color"],
-        "Line/width": number_unit(style["line_width_pt"], "pt"), "Line/transparency": 0,
         "MajorTicks/manualTicks": axis["ticks"], "MajorTicks/hide": not bool(axis["ticks"]),
-        "MajorTicks/color": style["tick_color"],
-        "MajorTicks/width": number_unit(style["major_tick_width_pt"], "pt"),
-        "MajorTicks/length": number_unit(style["tick_length_pt"], "pt"),
-        "MajorTicks/transparency": 0,
         "MinorTicks/manualTicks": axis["minor_ticks"],
         "MinorTicks/number": style["minor_tick_count"],
-        "MinorTicks/hide": not style["minor_ticks_visible"],
-        "MinorTicks/color": style["tick_color"],
-        "MinorTicks/width": number_unit(style["minor_tick_width_pt"], "pt"),
-        "MinorTicks/length": number_unit(style["minor_tick_length_pt"], "pt"),
-        "MinorTicks/transparency": 0,
         "Label/hide": not (decorations and axis["label_visible"]),
-        "Label/offset": number_unit(style["label_padding_pt"], "pt"),
+        **native_axis_style(style),
         "TickLabels/hide": not (decorations and bool(axis["ticks"])),
-        "TickLabels/offset": number_unit(style["tick_label_padding_pt"], "pt"),
         "TickLabels/format": {"general": "Auto", "power10": "%Ve", "labels": "Auto"}[axis["tick_notation"]],
         "GridLines/hide": not style["grid_visible"],
         "MinorGridLines/hide": not style["minor_grid_visible"],
     }
-    for prefix in ("Label", "TickLabels"):
-        settings.update({
-            f"{prefix}/font": style["font_family"],
-            f"{prefix}/size": number_unit(style["font_size_pt"], "pt"),
-            f"{prefix}/color": style["color"],
-            f"{prefix}/bold": style["font_weight"] == "bold",
-        })
     result: dict[str, Any] = {
         "type": "axis", "path": f"{graph_path(view['id'])}/{native_name('axis', axis['id'])}",
         "settings": settings,
@@ -134,8 +128,18 @@ def legend_nodes(guide: dict[str, Any], ir: dict[str, Any]) -> list[dict[str, An
     }
     if "position_fraction" in guide:
         horizontal, vertical = guide["position_fraction"]
-        settings.update(horzPosn="manual", vertPosn="manual",
-                        horzManual=horizontal, vertManual=vertical)
+        manual = True
+        if "rendering:inside_best_binding" in ir.get("style_provenance", {}):
+            # This position is a score-derived hint, not an authored corner.
+            # Check the native key's authored packing in this actual frame,
+            # not the scorer's hypothetical row count and plot size. Keep the
+            # same scored corner when the manual anchor cannot contain it.
+            _, _, width, height = panel["plot_mm"]
+            body_width, body_height, _ = guide_metrics(guide)
+            manual = body_width <= (1 - horizontal) * width and body_height <= (1 - vertical) * height
+        if manual:
+            settings.update(horzPosn="manual", vertPosn="manual",
+                            horzManual=horizontal, vertManual=vertical)
     key = {"type": "key", "path": f"{parent}/{native_name('legend', guide['id'])}",
            "settings": settings, "semantic_id": guide["id"], "role": "legend", "view_id": view_id,
            "allowed_bounds_mm": panel["plot_mm"]}
@@ -160,7 +164,7 @@ def _symbol_provider(guide: dict[str, Any], entry: dict[str, Any], layer: dict[s
             settings.update({
                 "marker": style["marker"], "markerSize": number_unit(style["marker_size_pt"], "pt"),
                 "MarkerLine/hide": False, "MarkerFill/hide": False,
-                "MarkerLine/color": style["marker_color"], "MarkerFill/color": style["marker_color"],
+                "MarkerLine/color": style["marker_color"], "MarkerFill/color": style.get("marker_fill_color", style["marker_color"]),
                 "MarkerLine/width": number_unit(style["marker_line_width_pt"], "pt"),
                 "MarkerLine/transparency": round((1 - style["marker_opacity"]) * 100),
                 "MarkerFill/transparency": round((1 - style["marker_opacity"]) * 100),
@@ -168,3 +172,29 @@ def _symbol_provider(guide: dict[str, Any], entry: dict[str, Any], layer: dict[s
             })
     return {"type": "xy", "path": f"{parent}/{native_name('legend-symbol', guide['id'] + ':' + str(index))}",
             "settings": settings}
+
+
+def fit_scored_keys(interface: Any, guides: list[dict[str, Any]], nodes: list[dict[str, Any]]) -> None:
+    """Resolve only overflowing automatic anchors using Veusz's own measured key."""
+    locations = {guide["id"]: guide["location"] for guide in guides if "position_fraction" in guide}
+    document = interface.document
+    dpi = NATIVE_MEASUREMENT_DPI
+    for node in nodes:
+        location = locations.get(node.get("semantic_id", ""))
+        if location is None or node["type"] != "key" or node["settings"]["horzPosn"] != "manual":
+            continue
+        key = document.resolveWidgetPath(None, node["path"])
+        helper = import_module("veusz.document").PaintHelper(
+            document, document.pageSize(0, dpi=(dpi, dpi), integer=False), dpi=(dpi, dpi),
+        )
+        x, y, width, height = node["allowed_bounds_mm"]
+        frame = tuple(mm * dpi / 25.4 for mm in (x, y, x + width, y + height))
+        key.draw(frame, helper)
+        box, = helper.getControlGraph(key)
+        left, top = box.posn
+        box_width, box_height = box.dims
+        vertical, horizontal = location.split("-")
+        if left < frame[0] or left + box_width > frame[2]:
+            interface.Set(node["path"] + "/horzPosn", horizontal)
+        if top < frame[1] or top + box_height > frame[3]:
+            interface.Set(node["path"] + "/vertPosn", vertical)

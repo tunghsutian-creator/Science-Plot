@@ -1,0 +1,14 @@
+#!/bin/bash
+set -euo pipefail
+root="$(cd -P -- "$(/usr/bin/dirname "$0")" && pwd -P)"
+# Development only. The release launcher never needs this checkout.
+runtime="${SCIPLOT_RUNTIME_REPO:-$root/../research-plots}"
+export SCIPLOT_VEUSZ_ROOT="${SCIPLOT_VEUSZ_ROOT:-$runtime/third_party/veusz}"
+python="$runtime/.venv/bin/python"
+[[ -x "$python" && -d "$SCIPLOT_VEUSZ_ROOT/veusz/document" ]] || { echo "Missing development runtime" >&2; exit 1; }
+interpreter="$(realpath "$python")"
+export DYLD_FRAMEWORK_PATH="${interpreter%%/Python.framework/*}:$runtime/.local/runtime/qt/lib"
+packages=("$runtime"/.venv/lib/python*/site-packages)
+export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$root/src:${packages[0]}" QT_QPA_PLATFORM=offscreen PYTHONNOUSERSITE=1
+unset PYTHONHOME VEUSZ_RESOURCE_DIR
+exec "$python" -B -P -S -m sciplot_core.cli "$@"

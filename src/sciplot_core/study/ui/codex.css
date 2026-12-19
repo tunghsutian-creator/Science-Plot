@@ -1,0 +1,44 @@
+#codexTools{min-width:0}
+#codexTools .talkRow{justify-content:flex-start;gap:1.45em}
+#codexTools strong{display:flex;align-items:center;gap:.66em;font-weight:520}
+#codexScope{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#talkControls:has(#codexTools:not([hidden])){display:grid;align-items:center;grid-template-columns:minmax(0,1fr) auto;border-top:var(--line);padding:.75em .48em 0}
+#talkFeedback{grid-column:1/-1}
+#talkControls:has(#codexTools:not([hidden])):has(#talkRedraw:not([hidden])){
+  grid-template-columns:minmax(0,1fr) auto auto;column-gap:.55em
+}
+#talkControls:has(#talkRedraw:not([hidden])) #codexTools .talkRow{gap:.72em}
+#canvasDialog #talkRedraw{margin:0;border-radius:999px;min-height:2.45em;padding:.48em 1.1em;font-weight:550;white-space:nowrap}
+#canvasDialog #talkRedraw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#canvasDialog #talkRedraw[aria-busy=true]{cursor:progress}
+@media(max-width:380px){
+  #talkControls:has(#talkRedraw:not([hidden])) #codexTools strong{display:none}
+}
+#canvasDialog #codexSwitch{justify-self:end;font-size:.94em}
+#codexTools:not([hidden]) ~ #codexSwitch{border-radius:50%;height:2.05em;width:2.05em;justify-content:center;color:var(--muted)}
+#codexTools:not([hidden]) ~ #codexSwitch:hover{background:#fffb;text-decoration:none}
+#talkPane .talkTurn .sitePreview{font-size:1.1em;margin-bottom:.7em;color:var(--ink)}
+#talkPane .sitePreview small{font-size:.86em;font-weight:500;color:var(--muted)}
+.panelMeasure{font-size:1.02em;font-weight:550}
+.panelAxis{display:grid;grid-template-columns:1.2em minmax(0,1fr) auto;align-items:baseline;gap:.52em;padding:.22em 0}
+.panelAxis span:not(:nth-child(2)),.panelSource{color:var(--muted);font-size:.94em}
+.panelAxis span:nth-child(2),.panelSeries .talkRow span:first-child{overflow-wrap:anywhere}
+.panelSeries{margin-top:.68em;border-top:var(--line);font-variant-numeric:tabular-nums}
+.panelSeries summary{cursor:pointer;padding:.65em 0;color:var(--accent);font-weight:530}
+.panelSeries .talkRow{padding:.4em .3em;border-bottom:var(--line)}
+.panelSeries .talkRow span:last-child{white-space:nowrap;color:var(--muted)}
+#talkPane #talkHint.panelWarning{border-radius:10px;padding:.5em .75em;background:#fff0d4;color:#794314}
+#canvasLive[data-state=ok]{color:var(--ink);font-size:.96em}
+#canvasLive[data-state=ok]:before{box-shadow:none;background:#05996a}
+#canvasTwin{border-left:var(--line);padding-left:1.1em;border-radius:0;color:var(--ink)}
+@media(max-width:730px){#canvasTwin{padding-left:.62em}}
+@media(prefers-contrast:more),(prefers-reduced-transparency:reduce){
+ .canvasPane:first-child,.canvasHeader,.canvasFooter{background:#fff;backdrop-filter:none}
+}
+
+#talkCompare:has(#talkPoints:not([hidden])) button{min-width:5em;padding:.43em .95em;font-variant-numeric:tabular-nums}
+#talkCompare button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#talkCompare button[aria-busy=true]{opacity:.65}
+@media(max-width:420px){
+ #talkCompare:has(#talkPoints:not([hidden])) button{min-width:0;padding-inline:.78em}
+}

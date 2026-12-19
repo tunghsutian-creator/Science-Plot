@@ -3,37 +3,24 @@
 This boundary reads only already resolved datasets. It never loads sources,
 executes transforms, persists a document, or changes historical unmarked specs.
 """
+from collections.abc import Iterator
 from typing import Any
 
 from sciplot_core.plot_document.errors import fail
 
-from .mark_geometry import extent_values, layer_geometry, mark_data_geometry, window_intersects
+from .display import resolve_display_curves
 from .domain_values import nonnegative_minimum, numeric_axis
+from .mark_geometry import Geometry, extent_values, layer_geometry, window_intersects
 from .validation import validate_bound_data, validate_figure_spec
 
-DOMAIN_SEMANTICS = "current_view_v1"
 
-
-def is_current_view(spec: dict[str, Any]) -> bool:
-    return spec.get("domain_semantics") == DOMAIN_SEMANTICS
-
-
-def _geometries(spec: dict[str, Any], datasets: dict[str, dict[str, Any]]) -> dict[str, Any]:
+def _geometries(spec: dict[str, Any], datasets: dict[str, dict[str, Any]],
+                display: dict[str, Any]) -> dict[str, list[Geometry]]:
     scales = {scale["id"]: scale for scale in spec["scales"]}
     result = {}
     for view in spec["views"]:
-        if "display_stack" in view:
-            from .display import resolve_display_curves
-
-            display = resolve_display_curves([view], datasets)
-        else:
-            display = {}
         for layer in view["layers"]:
-            if display:
-                mark, = layer["marks"]
-                geometry = mark_data_geometry(display[mark["id"]]["curve"], mark)
-            else:
-                geometry = layer_geometry(layer, datasets)
+            geometry = layer_geometry(layer, datasets, display_curves=display)
             for dimension in ("x", "y"):
                 scale = scales[layer[dimension + "_scale"]]
                 if scale["transform"] == "log" and any(value <= 0 for value in extent_values(geometry, dimension)):
@@ -50,14 +37,13 @@ def resolve_current_view(value: Any, datasets: dict[str, dict[str, Any]]) -> dic
     Fixed tick conflicts reject the whole candidate; no user tick is discarded.
     """
     spec = validate_figure_spec(value, pending_domains=True)
-    if not is_current_view(spec):
-        return spec
     validate_bound_data(spec, datasets)
-    geometries = _geometries(spec, datasets)
+    display = resolve_display_curves(spec["views"], datasets)
+    return _apply_domains(spec, _geometries(spec, datasets, display))
+
+
+def _apply_domains(spec: dict[str, Any], geometries: dict[str, list[Geometry]]) -> dict[str, Any]:
     ticks_by_scale = {}
-    stack_x_scales = {layer["x_scale"] for view in spec["views"] if "display_stack" in view for layer in view["layers"]}
-    auto_ticks = {axis["scale_id"] for view in spec["views"] for axis in view["axes"]
-                  if axis["ticks_mode"] == "automatic"}
     for scale in spec["scales"]:
         dimension = scale["dimension"]
         values = [value for view in spec["views"] for layer in view["layers"]
@@ -71,20 +57,15 @@ def resolve_current_view(value: Any, datasets: dict[str, dict[str, Any]]) -> dic
         endpoints = {name: rule[name].get("value") for name in ("minimum", "maximum")}
         if rule["minimum"]["mode"] == "auto_zero_if_nonnegative":
             endpoints["minimum"] = nonnegative_minimum(values)
+        if rule.get("require_extent") and (automatic or not values or
+                min(values) < endpoints["minimum"] or max(values) > endpoints["maximum"]):
+            fail("figure_extent_outside_range", "Fixed range excludes measurements or uncertainty. Review the data or select auto.",
+                 "/scales/domain_rule", "required_extent", scale_id=scale["id"])
         try:
-            if scale["id"] in stack_x_scales and scale["transform"] == "linear" and all(
-                rule[name]["mode"] == "auto" for name in ("minimum", "maximum")
-            ):
-                from sciplot_core.studio_render.axis_limits import _solve_linear_axis_policy
-
-                policy = _solve_linear_axis_policy(min(values), max(values))
-                domain = list(policy.display_bounds)
-                ticks = sorted(policy.major_ticks, reverse=scale["direction"] == "descending")
-            else:
-                domain, ticks = numeric_axis(values or [endpoints["minimum"], endpoints["maximum"]],
-                    quantity=scale["quantity"], transform=scale["transform"], dimension=dimension,
-                    extend_empty_log_ticks=(rule.get("empty_log_ticks") == "extend_to_anchors_v1" and scale["id"] in auto_ticks),
-                    **endpoints)
+            domain, ticks = numeric_axis(
+                values or [endpoints["minimum"], endpoints["maximum"]],
+                transform=scale["transform"], dimension=dimension, padding=rule.get("padding"), **endpoints,
+            )
         except (ValueError, OverflowError) as exc:
             fail("figure_current_view_domain", str(exc), "/scales/domain_rule", "resolved_endpoints", scale_id=scale["id"])
         scale["domain"] = domain
@@ -102,17 +83,39 @@ def resolve_current_view(value: Any, datasets: dict[str, dict[str, Any]]) -> dic
     return validate_figure_spec(spec)
 
 
-def validate_current_view_projection(spec: dict[str, Any], datasets: dict[str, dict[str, Any]]) -> None:
-    if is_current_view(spec) and resolve_current_view(spec, datasets) != spec:
-        fail("figure_stale_domain_projection", "Resolve the current endpoint rules and automatic ticks before sealing or compiling this document.",
-             "/scales/domain", "current_projection")
+def crossing_warnings(ir: dict[str, Any]) -> Iterator[dict[str, Any]]:
+    """Additional observations on a sealed render. Do not change legacy IR digests."""
+    from .mark_geometry import data_coordinates, mark_data_geometry
+
+    scales = {s["id"]: s for s in ir["scales"]}
+    for view in ir["views"]:
+        for layer in view["layers"]:
+            if not layer.get("visible", True):
+                continue
+            for mark in layer["marks"]:
+                kind = mark["type"]
+                if kind not in {"bar", "errorbar", "band"}:
+                    continue
+                sx, sy = scales[layer["x_scale"]], scales[layer["y_scale"]]
+                x0, x1 = sx["domain"]
+                y0, y1 = sy["domain"]
+                parts = mark_data_geometry(data_coordinates(ir["datasets"], layer), mark)
+                n = sum(any(not (x0 <= x <= x1 and y0 <= y <= y1) for x, y in part.points)
+                        and window_intersects(part, sx, sy) for part in parts)
+                if n:
+                    yield dict(code=f"partial_{kind}", semantic_id=layer["id"], primitive_count=n)
 
 
 def current_view_qa(spec: dict[str, Any], datasets: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
     """Viewport checks follow actual marks; all-layer scientific checks run first."""
-    geometry = _geometries(spec, datasets)
+    display = resolve_display_curves(spec["views"], datasets)
+    return _viewport_warnings(spec, _geometries(spec, datasets, display))
+
+
+def visible_window_intersections(spec: dict[str, Any], geometry: dict[str, list[Geometry]]
+                                 ) -> Iterator[tuple[dict[str, Any], list[bool]]]:
+    """Classify each visible layer's primitives against both active axes, in draw order."""
     scales = {scale["id"]: scale for scale in spec["scales"]}
-    warnings = []
     for view in spec["views"]:
         for layer in view["layers"]:
             if not layer.get("visible", True):
@@ -122,7 +125,26 @@ def current_view_qa(spec: dict[str, Any], datasets: dict[str, dict[str, Any]]) -
             if not any(inside):
                 fail("figure_empty_visible_layer", "Every visible layer must have drawable geometry intersecting its current window.",
                      "/views/layers", "visible_data", layer_id=layer["id"])
-            if not all(inside):
-                warnings.append({"code": "geometry_outside_current_domain", "semantic_id": layer["id"],
-                                 "primitive_count": inside.count(False)})
+            yield layer, inside
+
+
+def _viewport_warnings(spec: dict[str, Any], geometry: dict[str, list[Geometry]]) -> list[dict[str, Any]]:
+    warnings = []
+    limits = {s["id"]: s["domain"] for s in spec["scales"]}
+    for layer, inside in visible_window_intersections(spec, geometry):
+        key = layer["id"]
+        if not all(inside):
+            warnings.append(dict(code="geometry_outside_current_domain", semantic_id=key,
+                                 primitive_count=inside.count(False)))
+        # A continuous line can cross the frame even with every vertex outside.
+        # Paired points already report their own primitives. Never double count them.
+        if {m["type"] for m in layer["marks"]} == {"line"}:
+            x0, x1 = limits[layer["x_scale"]]
+            y0, y1 = limits[layer["y_scale"]]
+            outside = sum(not (x0 <= x <= x1 and y0 <= y <= y1)
+                          for path, visible in zip(geometry[key], inside, strict=True)
+                          if visible for x, y in path.points)
+            if outside:
+                warnings.append(dict(code="line_vertices_outside_current_domain", semantic_id=key,
+                                     vertex_count=outside))
     return warnings

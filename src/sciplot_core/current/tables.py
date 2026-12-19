@@ -1,0 +1,198 @@
+"""Read a prepared table exactly once. No specimen inference or instrument transforms."""
+
+from __future__ import annotations
+
+import csv
+from dataclasses import dataclass
+from hashlib import sha256
+import io
+from math import isfinite
+from pathlib import Path
+import re
+
+from sciplot_core.rendering_contract.quantities import header
+
+
+@dataclass(frozen=True)
+class Table:
+    name: str
+    sha256: str
+    sheet: str | None
+    rows: list
+    selection: dict | None = None
+
+    @property
+    def headers(self):
+        return [
+            str(value).strip() if value is not None else "" for value in self.rows[0]
+        ]
+
+
+def snapshot(source, sheet, cache):
+    """Freeze a workbook once per request even if Excel saves it between tabs."""
+    path = Path(source).expanduser().resolve(strict=True)
+    key = (path, sheet)
+    if key not in cache:
+        frozen = ("workbook", path)
+        if frozen in cache:
+            raw, digest = cache[frozen]
+        else:
+            if not path.is_file():
+                raise ValueError("Provide a regular processed table.")
+            raw = path.read_bytes()
+            digest = sha256(raw).hexdigest()
+            if path.suffix.lower() in (".xls", ".xlsx"):
+                cache[frozen] = raw, digest
+        cache[key] = _parse(path, sheet, raw, digest)
+    return cache[key]
+
+
+def _parse(path, sheet, raw, digest):
+    suffix = path.suffix.lower()
+    if suffix in {".csv", ".tsv", ".txt"}:
+        if sheet is not None:
+            raise ValueError("A sheet selector requires a workbook.")
+        reader = csv.reader(
+            io.StringIO(raw.decode("utf-8-sig"), newline=""),
+            delimiter="," if suffix == ".csv" else "\t",
+            strict=True,
+        )
+        rows = list(reader)
+    elif suffix == ".xls":
+        import xlrd
+
+        with xlrd.open_workbook(file_contents=raw, on_demand=True) as book:
+            sheets = book.sheet_names()
+            if sheet is None and len(sheets) == 1:
+                sheet = sheets[0]
+            if sheet not in sheets:
+                raise ValueError(f"Select one worksheet explicitly from {sheets}.")
+            page = book.sheet_by_name(sheet)
+            rows = [
+                [
+                    c.value
+                    if c.ctype in {xlrd.XL_CELL_NUMBER, xlrd.XL_CELL_TEXT}
+                    else None
+                    for c in page.row(i)
+                ]
+                for i in range(page.nrows)
+            ]
+    elif suffix == ".xlsx":
+        from openpyxl import load_workbook
+
+        book = load_workbook(
+            io.BytesIO(raw), read_only=True, data_only=True, keep_links=False
+        )
+        try:
+            if sheet is None and len(book.sheetnames) == 1:
+                sheet = book.sheetnames[0]
+            if sheet not in book.sheetnames:
+                raise ValueError(
+                    f"Select one worksheet explicitly from {book.sheetnames}."
+                )
+            rows = list(book[sheet].values)
+        finally:
+            book.close()
+    else:
+        raise ValueError("Provide processed UTF-8 CSV, TSV, XLS or XLSX data.")
+    if (
+        len(rows) < 2
+        or len(rows[0]) < 2
+        or any(len(row) != len(rows[0]) for row in rows)
+    ):
+        raise ValueError("Provide a rectangular table with a header and measurements.")
+    return Table(path.name, digest, sheet, rows)
+
+
+def number(value, row, column):
+    try:
+        if isinstance(value, bool):
+            raise TypeError
+        parsed = float(value)
+        if isfinite(parsed):
+            return parsed
+    except (ValueError, TypeError, OverflowError):
+        pass
+    raise ValueError(
+        f"Expected a finite measurement at row {row + 1}, column {column + 1}."
+    )
+
+
+def index_for(names, selector):
+    if type(selector) is int:
+        index = selector
+    elif isinstance(selector, str) and selector.startswith("column:"):
+        index = int(selector.partition(":")[2])
+    else:
+        exact = [i for i, name in enumerate(names) if selector == name]
+        if not exact:
+            exact = [
+                i
+                for i, name in enumerate(names)
+                if normal(header(name)[0]) == normal(selector)
+            ]
+        if len(exact) != 1:
+            raise ValueError(
+                f"Choose one named or zero-based column for {selector!r} from {names}."
+            )
+        return exact[0]
+    if index < 0 or index >= len(names):
+        raise ValueError(f"Column index {index} is outside this table.")
+    return index
+
+
+def normal(value):
+    return re.sub(r"[\s_-]+", "_", str(value).strip().casefold())
+
+
+def dataset(
+    table,
+    columns,
+    units,
+    *,
+    start,
+    sample_row=None,
+    unit_row=None,
+    categorical=False,
+    grouped=False,
+    single_point=False,
+):
+    if len(set(columns.values())) != len(columns):
+        raise ValueError("Each channel requires its own column.")
+    if start >= len(table.rows):
+        raise ValueError("The selected table has no measurements.")
+    labels, data = [], {}
+    for role, idx in columns.items():
+        if role == "x" and categorical:
+            labels = [
+                str(row[idx]).strip() if row[idx] is not None else ""
+                for row in table.rows[start:]
+            ]
+            if not all(labels) or not grouped and len(set(labels)) != len(labels):
+                raise ValueError(
+                    "Use distinct nonempty categories for the processed values."
+                )
+            codes = {label: i for i, label in enumerate(dict.fromkeys(labels), 1)}
+            values = [codes[label] for label in labels]
+            labels = list(codes)
+        else:
+            values = [
+                number(row[idx], i, idx)
+                for i, row in enumerate(table.rows[start:], start)
+            ]
+        data[role] = {
+            "values": values,
+            "unit": units[role],
+            "label": table.headers[idx],
+        }
+    if not categorical and not single_point and len(table.rows) - start < 2:
+        raise ValueError("A curve requires at least two points.")
+    region = {
+        "sheet": table.sheet,
+        "header_rows": [0],
+        "unit_row": unit_row,
+        "sample_row": sample_row,
+        "data_start_row": start,
+        "data_end_row": len(table.rows),
+    }
+    return data, region, labels
