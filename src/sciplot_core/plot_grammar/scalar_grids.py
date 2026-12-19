@@ -31,7 +31,8 @@ def validate_scalar_scope(figure: dict[str, Any]) -> None:
         return
     view, layer, mark = records[0]
     if ("rendering_contract" not in figure or len(records) != 1 or len(figure["views"]) != 1
-            or len(view["layers"]) != 1
+            or any(other is not layer and (other["role"] != "guide" or
+                   any(m["type"] != "rule" for m in other["marks"])) for other in view["layers"])
             or len(layer["marks"]) != 1 or not layer.get("visible", True)
             or layer["legend"]["visible"] or "display_stack" in view
             or any(guide["visible"] for guide in figure["guides"])):

@@ -58,23 +58,28 @@ def _audited_candidate(
         if reference != native_state(loaded):
             raise ValueError("Native values or settings changed during serialization.")
         audit = scientific_audit(ir, loaded)
-        qa = native_publication_qa(ir, loaded, **({"watch": watch} if watch else {}))
-        if audit["status"] != "passed" or qa["status"] != "passed":
-            raise ValueError(
-                f"Native audit or layout check failed: {audit.get('status')}, {qa.get('hard')}"
+        from sciplot_core.studio_core.native_export_adapter import colorbar_resolution
+
+        with colorbar_resolution(ir):
+            qa = native_publication_qa(
+                ir, loaded, **({"watch": watch} if watch else {})
             )
-        result = {
-            "expected_native_state_hash": canonical_json_sha256(
-                reference, allow_nan=False
-            ),
-            "scientific_audit": audit,
-            "publication_qa": qa,
-        }
-        if file_sha256(candidate) != audited_hash:
-            raise ValueError(
-                "Managed native document changed after its compilation audit."
-            )
-        yield loaded, result, audited_hash
+            if audit["status"] != "passed" or qa["status"] != "passed":
+                raise ValueError(
+                    f"Native audit or layout check failed: {audit.get('status')}, {qa.get('hard')}"
+                )
+            result = {
+                "expected_native_state_hash": canonical_json_sha256(
+                    reference, allow_nan=False
+                ),
+                "scientific_audit": audit,
+                "publication_qa": qa,
+            }
+            if file_sha256(candidate) != audited_hash:
+                raise ValueError(
+                    "Managed native document changed after its compilation audit."
+                )
+            yield loaded, result, audited_hash
     finally:
         if existing is None:
             app.quit()

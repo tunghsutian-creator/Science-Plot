@@ -10,7 +10,7 @@ from pathlib import Path
 import stat
 import tempfile
 import zlib
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from uuid import uuid4
 
 from sciplot_core.foundation.strict_json import decode_json
@@ -130,7 +130,18 @@ def unpack(blob):
     for fig in project["figures"]:
         if (
             not isinstance(fig, dict)
-            or set(fig) - {"style_origin", "recipe_origin", "study_panel"} != required
+            or set(fig)
+            - {
+                "style_origin",
+                "recipe_origin",
+                "study_panel",
+                "height_mm",
+                "fixed_width_mm",
+                "reference_lines",
+            }
+            != required
+            or fig.get("height_mm", 55.0) not in (55, 110)
+            or ("fixed_width_mm" in fig and fig["fixed_width_mm"] not in (60, 120, 180))
             or not isinstance(fig["plot_id"], str)
             or not fig["plot_id"].startswith("plot:")
             or type(fig["revision"]) is not int
@@ -190,7 +201,7 @@ def directory_lock(parent):
         os.close(fd)
 
 
-def save(path, project, expected=None):
+def save(path, project, expected=None, *, install=None):
     """Check a staged snapshot, then compare and swap under a short directory lease."""
     path = project_path(path)
     blob, generation = pack(project)
@@ -223,7 +234,10 @@ def save(path, project, expected=None):
                         generation=current,
                         state="already_current" if generation == current else "stale",
                     )
-                os.replace(candidate, path)
+                # Keep a dependent PDF swap in the same CAS lease. Its owner
+                # restores the previous export if the project rename fails.
+                with install() if install else nullcontext():
+                    os.replace(candidate, path)
             try:
                 os.fsync(parent_fd)
             except OSError as err:

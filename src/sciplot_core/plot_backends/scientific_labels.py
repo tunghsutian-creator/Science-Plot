@@ -34,7 +34,7 @@ _TOKEN = re.compile(
     rf"(?P<raised>[{_SUPER}]+)|(?P<lowered>[{_SUB}]+)"
     r"|(?P<op>[\^_])\{(?P<script>[+−\-0-9A-Za-z*α-ω]{1,16})\}"
     r"|\^(?P<power>[+−\-]?\d+|\*)"
-    r"|(?<![A-Za-z0-9\\])(?P<variable>[A-Za-zα-ωΑ-Ω])(?![A-Za-z0-9])"
+    r"|(?<![A-Za-z\\])(?P<variable>[A-Za-zα-ωΑ-Ω])(?![A-Za-z0-9]|-[A-Za-z]{2,})"
     r"|(?<=[A-Za-zα-ωΑ-Ω])(?P<star>[*⁎])(?=$|[|)\s,])"
 )
 
@@ -99,8 +99,14 @@ def native_label(value, runs=None):
 
 def _plain_label(value):
     # Parse a closed set of symbol aliases before escaping all literal text.
-    quantity, separator, unit = value.partition("(")
+    # A function argument is part of the quantity. Only a trailing
+    # parenthesized unit switches off variable typography.
+    suffix = re.search(r"\([^()]+\)\s*$", value)
+    if suffix and not re.fullmatch(r"\([α-ω]\)", suffix[0].strip()):
+        quantity, unit = value[:suffix.start()], value[suffix.start():]
+    else:
+        quantity, unit = value, ""
     quantity = re.sub(r"\\([A-Za-z]+)", lambda m: _GREEK.get(m[1], m[0]), quantity)
     return "".join(_parts(quantity, variables=True)) + "".join(
-        _parts(separator + unit, variables=False)
+        _parts(unit, variables=False)
     )

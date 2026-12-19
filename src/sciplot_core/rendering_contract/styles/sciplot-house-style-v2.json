@@ -1,6 +1,6 @@
 {
   "authority": "current_rendering_policy",
-  "content_hash": "3e8dc83b46fa84f6f836f18d6b6976770cb99592a2669f0b6fda37007686dfe9",
+  "content_hash": "fab5730974fff549bca38076828a384adb049d8b4a770fcb428cf775c5e03d47",
   "contract_id": "sciplot-house-style-v2",
   "kind": "sciplot_rendering_style_contract",
   "properties": {
@@ -205,7 +205,7 @@
       "source_file": "src/sciplot_core/studio_core/veusz_graph_setup.py",
       "source_symbol": "create_veusz_page_and_graph:StyleSheet/Line/width",
       "status": "adapter_baseline",
-      "value": 1.2
+      "value": 0.0
     },
     "band.fill_color": {
       "notes": "No old scientific-band house rule; pinned polygon adapter baseline.",
@@ -219,7 +219,7 @@
       "source_file": "third_party/veusz/veusz/setting/collections.py",
       "source_symbol": "BrushExtended.__init__:transparency",
       "status": "adapter_baseline",
-      "value": 1.0
+      "value": 0.2
     },
     "bar.border_colors": {
       "notes": "Old categorical family convention; differs from generic stroke.fill_alpha policy.",
@@ -423,7 +423,7 @@
       "source_file": "src/sciplot_core/studio_core/export_execution.py",
       "source_symbol": "export_studio_document:kwargs[pdfdpi]",
       "status": "specified",
-      "value": 72
+      "value": 300
     },
     "export.veusz_pdf_font_embedding": {
       "notes": "No explicit old Veusz font-embedding override; PDF fonttype=42 is Matplotlib policy only.",

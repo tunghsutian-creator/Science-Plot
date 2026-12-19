@@ -306,6 +306,19 @@ def test_pin_each_project_before_rendering(tmp_path):
 
 def test_worker_is_bounded_and_failure_discards_staging(tmp_path, monkeypatch):
     file, state = study(tmp_path, ["Fig1", "Fig2", "Fig3"])
+    # Exercise three actual Qt submissions even with identical measurements.
+    doc, generation = project.read(file)
+    for index, fig in enumerate(doc["figures"]):
+        service.edit_target(
+            fig,
+            dict(
+                target_id="layer:response:0",
+                property="style.line.width_pt",
+                value=1.1 + 0.1 * index,
+            ),
+        )
+    state["generation"] = project.save(file, doc, generation)
+    monkeypatch.setattr(managed, "_CACHE", managed._RenderCache())
     monkeypatch.setattr(managed.Renderer, "limit", 2)
     root = tmp_path / "success"
     result = paper.deliver(file, root, state["generation"], all_plots=True, tiff=True)
@@ -331,6 +344,8 @@ def test_worker_is_bounded_and_failure_discards_staging(tmp_path, monkeypatch):
         return selected(*args)
 
     timeout.count = 0
+    # The manuscript export populated the PDF cache. Force fresh native work.
+    monkeypatch.setattr(managed, "_CACHE", managed._RenderCache())
     monkeypatch.setattr(managed, "select", timeout)
     with pytest.raises(managed.RenderError, match="timed out") as err:
         paper.deliver(file, tmp_path / "failed", state["generation"], all_plots=True)

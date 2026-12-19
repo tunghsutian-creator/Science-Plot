@@ -1,6 +1,7 @@
 """Only explicitly selected presentation fields become project defaults."""
 
 from sciplot_core.rendering_contract.quantities import catalog
+from .panel import data_layers
 from . import project
 
 
@@ -79,7 +80,7 @@ def record(edit, request):
     fig = project.select(doc, request["plot_id"])
     if fig["rule_id"] == "ordinary_xy":
         raise ValueError("Choose a specific scientific rule for a reusable style.")
-    layers = compile_plot(fig)["views"][0]["layers"]
+    layers = data_layers(compile_plot(fig)["views"][0])
     kinds = {m["type"] for m in layers[0]["marks"]}
     kind = (
         "point_line"

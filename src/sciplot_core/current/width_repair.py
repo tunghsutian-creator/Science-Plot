@@ -63,7 +63,7 @@ def render(fig, workspace, renderer, watch=None):
     try:
         return attempt(before)
     except NativeCategoryOmission as exc:
-        width = _next_width(spec, exc.axis)
+        width = None if "fixed_width_mm" in fig else _next_width(spec, exc.axis)
         if width is None:
             raise
         repair = dict(reason=exc.reason_code, from_mm=before, to_mm=width)

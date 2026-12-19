@@ -12,6 +12,7 @@ from sciplot_core.rendering_contract.quantities import (
     header,
     unit_suffix,
 )
+from .panel import data_layers
 from .tables import normal
 
 
@@ -47,8 +48,8 @@ def axis_policy(scale, field, value):
             }
     elif value == "auto":
         bounds.pop("padding", None)
-    elif any(bounds[k]["mode"] != "auto" for k in ("minimum", "maximum")):
-        raise ValueError("Restore automatic endpoints before choosing padding.")
+    elif all(bounds[k]["mode"] == "fixed" for k in ("minimum", "maximum")):
+        raise ValueError("Restore an automatic endpoint before choosing padding.")
     elif min(value) < 0 or max(value) == 0:
         raise ValueError("Padding needs nonnegative fractions and a positive margin.")
     else:
@@ -166,6 +167,8 @@ def resolve_axis(name, rule, role, column, declared, observed, options):
         if default in catalog()["modulus_units"]
         else [default]
     )
+    if chosen == "time" and rule["x"] == "time":
+        accepted = catalog()["time_units"]
     if not custom and unit not in accepted:
         raise ValueError(
             f"{name} expects {role} units {accepted}. Received {unit!r}. Convert externally."
@@ -183,10 +186,9 @@ def resolve_axis(name, rule, role, column, declared, observed, options):
         raise ValueError("Axes must use log or linear scales.")
     suffix = unit_suffix(unit)
     override_label = options.get(role + "_label")
-    text = normalize_label(override_label) if override_label else label + suffix
-    runs = catalog()["label_runs"].get(chosen) if text == label + suffix else None
-    if runs and suffix:
-        runs = [*runs, {"text": suffix, "italic": False}]
+    text, runs = axis_title(
+        {"quantity": chosen, "unit": unit}, override_label or label + suffix
+    )
     return {
         "quantity": chosen,
         "unit": unit,
@@ -197,6 +199,22 @@ def resolve_axis(name, rule, role, column, declared, observed, options):
     }
 
 
+def axis_title(scale, value):
+    """Recover the exact runs of a controlled symbol without changing its bound unit."""
+    key = scale["quantity"]
+    label = normalize_label(value)
+    runs = catalog()["label_runs"].get(key)
+    if runs:
+        title, given = header(label)
+        suffix = unit_suffix(scale["unit"])
+        if key == "reduced_frequency" and re.fullmatch(r"a_?\s*T\s*ω", title):
+            if given is None or canonical_unit(given) == scale["unit"]:
+                label = catalog()["axes"][key][0] + suffix
+        if label == catalog()["axes"][key][0] + suffix:
+            return label, [*runs, {"text": suffix, "italic": False}] if suffix else runs
+    return label, None
+
+
 def _matches(name, key, title):
     return _display_title(key, title) or quantity(name, title) == key
 
@@ -204,7 +222,7 @@ def _matches(name, key, title):
 def _check_axis(name, scale, axis):
     """Only a recognized name for each bound quantity may replace a scientific title."""
     label = axis["label"].strip()
-    if name == "dsc_curve" and scale["dimension"] == "y":
+    if name in {"dsc_curve", "dsc_offset_curve"} and scale["dimension"] == "y":
         label = re.sub(r"\s+Endo [↑↓]$", "", label)
     title, given = header(label)
     if given is None and " / " in label:
@@ -241,7 +259,7 @@ def validate_labels(fig):
 
     owners = {_identity(s["sample"]): s["dataset_id"] for s in fig["sources"]}
     seen = set()
-    for layer, source in zip(view["layers"], fig["sources"], strict=True):
+    for layer, source in zip(data_layers(view), fig["sources"], strict=True):
         key = layer["dataset_id"]
         cols = fig["datasets"][key]["columns"]
         if source["dataset_id"] != key:

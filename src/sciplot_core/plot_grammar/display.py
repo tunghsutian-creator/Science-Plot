@@ -29,7 +29,7 @@ def resolve_display_curves(views: list[dict[str, Any]], datasets: dict[str, dict
 
 
 def validate_stack_view(view: dict[str, Any], scales: dict[str, Any]) -> None:
-    layers = view["layers"]
+    layers = [layer for layer in view["layers"] if layer["role"] != "guide"]
     axes = {(layer["x_scale"], layer["y_scale"]) for layer in layers}
     if len(layers) < 2 or len(axes) != 1 or not all(
         len(layer["marks"]) == 1 and layer["marks"][0]["type"] == "line"
@@ -41,10 +41,12 @@ def validate_stack_view(view: dict[str, Any], scales: dict[str, Any]) -> None:
 
 
 def _stacked_curves(view: dict[str, Any], datasets: dict[str, dict[str, Any]]) -> dict[str, Any]:
-    from sciplot_core.studio_render.series_transforms import stack_display_responses
+    from sciplot_core.plot_grammar.stacking import stack_display_responses
 
     records = []
     for layer in view["layers"]:
+        if layer["role"] == "guide":
+            continue
         columns = datasets[layer["dataset_id"]]["columns"]
         x_column, y_column = (layer["mappings"][channel] for channel in ("x", "y"))
         records.append((layer, x_column, y_column, columns[x_column]["values"], columns[y_column]["values"]))
@@ -69,16 +71,18 @@ def _stacked_curves(view: dict[str, Any], datasets: dict[str, dict[str, Any]]) -
 
 
 def stack_labels(views: list[dict[str, Any]], scales: dict[str, Any], layout: dict[str, Any],
-                 display: dict[str, Any], *, font_size_pt: float) -> list[dict[str, Any]]:
+                 display: dict[str, Any], guides: list[dict[str, Any]], *, font_size_pt: float) -> list[dict[str, Any]]:
     """Derive complete source labels from the same shifted curves in the physical frame."""
-    from sciplot_core.studio_render.direct_label_layout import automatic_label_boxes_for_frame
-    from sciplot_core.studio_render.models import StudioPreparationBlocked, StudioSeries
+    from sciplot_core.plot_layout.direct_labels import automatic_label_boxes_for_frame, DirectLabelBlocked, LabelTrace
 
     result = []
     for view in views:
-        if "display_stack" not in view:
+        if "display_stack" not in view or any(
+            g["visible"] and g["type"] == "legend" and g.get("view_id", view["id"]) == view["id"]
+            for g in guides
+        ):
             continue
-        layers = [layer for layer in view["layers"] if layer.get("visible", True)]
+        layers = [layer for layer in view["layers"] if layer.get("visible", True) and layer["role"] != "guide"]
         if not layers:
             continue
         panel = next(item for item in layout["panels"] if item["view_id"] == view["id"])
@@ -91,18 +95,25 @@ def stack_labels(views: list[dict[str, Any]], scales: dict[str, Any], layout: di
             mark, = layer["marks"]
             curve = display[mark["id"]]["curve"]
             xs, ys = (tuple(float("nan") if value is None else value for value in curve[dim]) for dim in ("x", "y"))
-            series.append(StudioSeries(layer["label"], xs, ys,
+            series.append(LabelTrace(layer["label"], xs, ys,
                 mark["style"]["line_color"], line_width=mark["style"]["line_width_pt"],
                 line_style=mark["style"]["line_style"]))
-        try:
-            anchors = automatic_label_boxes_for_frame(series, bounds=(*domains["x"], *domains["y"]),
-                width=width, height=height, font_size_pt=font_size_pt, side="left",
-                xlog=axes["x"]["transform"] == "log")
-        except StudioPreparationBlocked as exc:
-            fail("figure_display_stack_label_layout", str(exc), "/views/display_stack", "inline_label_clearance")
+        placements = []
+        for side in ("left", "right"):
+            try:
+                score, anchors = automatic_label_boxes_for_frame(
+                    series, bounds=(*domains["x"], *domains["y"]), width=width, height=height,
+                    font_size_pt=font_size_pt, side=side, xlog=axes["x"]["transform"] == "log")
+                placements.append((score, side, anchors))
+            except DirectLabelBlocked:
+                continue
+        if not placements:
+            fail("figure_display_stack_label_layout", "Inline labels do not fit. Use legend=True or a 110 mm high panel.",
+                 "/views/display_stack", "inline_label_clearance")
+        _, side, anchors = min(placements)
         for item, layer, (x, y) in zip(series, layers, anchors, strict=True):
             result.append({"id": layer["id"] + ":stack-label", "text": item.label, "visible": True,
                 "space": "data", "view_id": view["id"], "x_scale": layer["x_scale"], "y_scale": layer["y_scale"],
                 "x": x, "y": y, "style": {"font_size_pt": font_size_pt, "color": item.color,
-                                        "align_h": "left", "align_v": "top"}})
+                                        "align_h": side, "align_v": "top"}})
     return result

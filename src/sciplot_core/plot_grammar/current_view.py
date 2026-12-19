@@ -9,7 +9,7 @@ from typing import Any
 from sciplot_core.plot_document.errors import fail
 
 from .display import resolve_display_curves
-from .domain_values import nonnegative_minimum, numeric_axis
+from .domain_values import nonnegative_minimum, numeric_axis, previous_auto_ticks
 from .mark_geometry import Geometry, extent_values, layer_geometry, window_intersects
 from .validation import validate_bound_data, validate_figure_spec
 
@@ -42,7 +42,8 @@ def resolve_current_view(value: Any, datasets: dict[str, dict[str, Any]]) -> dic
     return _apply_domains(spec, _geometries(spec, datasets, display))
 
 
-def _apply_domains(spec: dict[str, Any], geometries: dict[str, list[Geometry]]) -> dict[str, Any]:
+def _apply_domains(spec: dict[str, Any], geometries: dict[str, list[Geometry]], *,
+                   replay_ticks: bool = False) -> dict[str, Any]:
     ticks_by_scale = {}
     for scale in spec["scales"]:
         dimension = scale["dimension"]
@@ -69,7 +70,7 @@ def _apply_domains(spec: dict[str, Any], geometries: dict[str, list[Geometry]]) 
         except (ValueError, OverflowError) as exc:
             fail("figure_current_view_domain", str(exc), "/scales/domain_rule", "resolved_endpoints", scale_id=scale["id"])
         scale["domain"] = domain
-        ticks_by_scale[scale["id"]] = ticks
+        ticks_by_scale[scale["id"]] = previous_auto_ticks(domain, values, scale) if replay_ticks else ticks
     for view in spec["views"]:
         for axis in view["axes"]:
             if axis["ticks_mode"] == "automatic":

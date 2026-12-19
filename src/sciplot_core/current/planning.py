@@ -163,7 +163,9 @@ class Review:
                         continue
                     observed = [unit]
                     if ur:
-                        observed.append(str(table.rows[ur][j] or ""))
+                        cell = str(table.rows[ur][j] or "")
+                        if cell.strip() or rule.get(role) != "custom":
+                            observed.append(cell)
                     axis = bound_axis(item, name, rule, opts, role, title, observed)
                 except ValueError as exc:
                     self.error(exc, field=role, **location)
@@ -241,10 +243,12 @@ def _stamp(req, guards, figures):
     return project.digest([definition, snapshot, spec])[:24]
 
 
-def _draw(req, review, doc, guards, baseline):
+def _draw(req, review, doc, guards, baseline, renderer):
     project_file = "Paper.sciplot"
     rows = []
-    with publication.publish(req["out"], guards, kind="draw", baseline=baseline) as (
+    with publication.publish(
+        req["out"], guards, kind="draw", baseline=baseline, renderer=renderer
+    ) as (
         dest,
         stage,
         renderer,
@@ -269,6 +273,7 @@ def _draw(req, review, doc, guards, baseline):
                 pdf=pdf,
                 axes=[fact[r]["label"] for r in ("x", "y", "z") if r in fact],
                 width_mm=fig["spec"]["layout"]["width_mm"],
+                height_mm=fig["height_mm"],
                 **preview,
             )
             if watch:
@@ -304,7 +309,7 @@ def _draw(req, review, doc, guards, baseline):
     return result
 
 
-def prepare(source, req):
+def prepare(source, req, *, renderer=None):
     drawing = req["op"] == "draw"
     only_keys(
         req,
@@ -338,7 +343,7 @@ def prepare(source, req):
         if drawing and req["plan"] != stamp:
             raise project.Conflict("The drawing or its inputs changed. Plan again.")
     if drawing:
-        result = _draw(req, review, doc, guards, baseline)
+        result = _draw(req, review, doc, guards, baseline, renderer)
     else:
         result = dict(ready=True, figures=review.facts, plan=stamp)
     if unused:

@@ -20,6 +20,8 @@ def header(value):
     # such as rad/s, σ/σ₀ and dW/dlog M must not turn into measurements.
     if "/" in value and canonical_unit(value) not in _axis_units():
         title, _, unit = value.partition(" / " if " / " in value else "/")
+        if " / " in value and title.strip() and unit.strip():
+            return title.strip(), canonical_unit(unit)
         if title.strip() and canonical_unit(unit) in _axis_units():
             return title.strip(), unit.strip()
     return value, None
@@ -28,7 +30,7 @@ def header(value):
 @lru_cache(maxsize=1)
 def _axis_units():
     config = catalog()
-    units = set(config["units"]) | set(config["modulus_units"])
+    units = set(config["units"]) | set(config["modulus_units"]) | set(config["time_units"])
     units.update(row[1] for row in config["axes"].values())
     for rule in config["rules"].values():
         units.update(rule.get("unit_defaults", {}).values())

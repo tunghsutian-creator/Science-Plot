@@ -313,7 +313,10 @@ def test_shared_means_propagate_replicates_even_if_the_dot_did_not_move(tmp_path
         [[1, 6, 7]],
         [[1, 6, 7]],
     ]
-    assert "y_low" not in planned["changes"][1]["delta"]
+    for field, sign in (("y_low", -1), ("y_high", 1)):
+        assert planned["changes"][1]["delta"][field]["examples"] == [
+            [1, 6 + sign, 7 + sign * stdev([5, 6, 7, 10])]
+        ]
     src.write_text(src.read_text().replace("diameter (µm)", "diameter (mm)"))
     with pytest.raises(ValueError):
         plan(path, updated, item)

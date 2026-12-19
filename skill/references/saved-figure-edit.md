@@ -19,6 +19,12 @@ sciplot plot intent Study.sciplot --request apply.json --json
 sciplot plot export Study.sciplot --plot-id PLOT_ID --revision REV --output-dir Selected --tiff --json
 ```
 
+普通草稿可用 `sciplot ai Study.sciplot --stream --json` 原地改图。先 open 获取 ref，再发送下例。省略 out 时核验通过后覆盖本图 PDF 和工程，保留其他面板。
+
+```json
+{"op":"adjust","ref":"R","edits":{"panel.size":"120x55","panel.reference_lines":[{"axis":"x","value":124.6}],"s1.fill_color":"#ffffff"}}
+```
+
 若还要同步换表、修改别的图或更新样品绑定，按[批量返修](transaction.md)一次预演整组改动。
 
 从 open 复制 plot_id、revision、generation 和 target_id。plan.json 例如
@@ -32,9 +38,12 @@ sciplot plot export Study.sciplot --plot-id PLOT_ID --revision REV --output-dir 
 
 | 目标 | 可选属性 |
 | --- | --- |
+| view:main | panel.size 可设 60x55、120x55、180x55、60x110、120x110、180x110。reference_lines 传整组，空数组清除 |
 | axis:x、axis:y | label、ticks、minimum、maximum。刻度可给递增数组，自动设为 auto |
 | guide:legend | visible、location、columns |
-| layer:response:0 等 | legend.label、style.line.width_pt、style.line.color、style.line.style、style.point.color、style.point.marker、style.point.size_pt、style.point.every、style.bar.color |
+| layer:response:0 等 | legend.label、style.line.width_pt、style.line.color、style.line.style、style.point.color、style.point.fill_color、style.band.color、style.band.opacity、style.point.marker、style.point.size_pt、style.point.every、style.bar.color |
+
+阴影带随主线颜色变化，单独设定 style.band.color 后保留指定色。style.band.opacity 范围为 0 到 1。参考线和画幅只影响显示。
 
 同一张图多处修改可用 changes 数组代替单次 target_id、property、value。每个元素含这三个字段。
 

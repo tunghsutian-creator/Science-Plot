@@ -2,6 +2,7 @@
 
 from collections import Counter
 from sciplot_core.rendering_contract.quantities import header
+from .panel import data_layers
 from . import project
 from .figure import token, change_kinds
 from .prepare import only_keys
@@ -23,7 +24,7 @@ def identities(src):
 def panel_entries(fig):
     """One projection for impact, revision targets and the submission trace sheet."""
     view = fig["spec"]["views"][0]
-    for layer, src in zip(view["layers"], fig["sources"], strict=True):
+    for layer, src in zip(data_layers(view), fig["sources"], strict=True):
         sid = src["dataset_id"]
         data = fig["datasets"][sid]
         cols = data["columns"]

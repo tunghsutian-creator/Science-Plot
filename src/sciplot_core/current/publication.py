@@ -1,6 +1,6 @@
 """Single publication boundary for one plot, a selection, or a manuscript."""
 
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -39,14 +39,19 @@ def recheck(files):
             raise project.Conflict(f"{p.name} changed during publication.")
 
 
+def worker(renderer=None):
+    """Borrow a stream worker or own a one-shot worker through shutdown."""
+    return nullcontext(renderer) if renderer is not None else Renderer()
+
+
 @contextmanager
-def publish(output_dir, inputs, *, kind, baseline=None):
-    """Release only after native shutdown and the final under-lock input checks."""
+def publish(output_dir, inputs, *, kind, baseline=None, renderer=None):
+    """Release only after successful painting and the final under-lock input checks."""
     dest = destination(output_dir, baseline)
     dest.parent.mkdir(parents=True, exist_ok=True)
     with figure_stage(dest, prefix=f".sciplot-{kind}-") as stage:
-        with Renderer() as renderer:
-            yield dest, stage, renderer
+        with worker(renderer) as active:
+            yield dest, stage, active
         with ExitStack() as locks:
             for directory in sorted(
                 {p.parent for p in inputs if p.suffix.lower() == ".sciplot"}
@@ -114,6 +119,7 @@ def panel_data(panel, evidence):
         "sources": fig["sources"],
         "script": fig["script"],
         "datasets": fig["datasets"],
+        **{k: state[k] for k in ("panel_size", "reference_lines") if k in state},
         "series": state["series"],
         "axes": state["axes"],
     }

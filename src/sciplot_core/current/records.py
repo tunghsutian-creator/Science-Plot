@@ -41,8 +41,11 @@ def _index(table):
     return rows
 
 
-def _channel(table, rule, key):
-    if key not in catalog()["axes"]:
+def _channel(table, rule, link, role):
+    key = link[role]
+    policy = catalog()["rules"][rule]
+    custom = policy.get(role) == "custom" or (role == "z" and rule == "heatmap")
+    if key not in catalog()["axes"] and not custom:
         raise ValueError(f"Select a controlled quantity, received {key!r}.")
     indices = [
         i
@@ -55,16 +58,19 @@ def _channel(table, rule, key):
         )
     i = indices[0]
     unit = header(table.headers[i])[1]
-    if not unit or not unit.strip():
+    if unit is None and role + "_unit" not in link.get("units", {}):
         raise ValueError(
             f"{table.name}: give {key} a unit in its header. Use (1) for dimensionless data."
         )
     return i
 
 
-def _summary(table, rows, col, sid, condition, kind):
+def _summary(table, rows, col, sid, link, kind):
     names = table.headers
-    unit = canonical_unit(header(names[col])[1])
+    # Preserve the declared unit even when a custom channel has a bare heading.
+    observed = header(names[col])[1]
+    unit = canonical_unit(link.get("units", {}).get("y_unit", observed))
+    condition = link["condition"]
     parts = {}
     stats = {}
     values, observations = [], []
@@ -114,14 +120,21 @@ def _summary(table, rows, col, sid, condition, kind):
 def _matrix(table, rule, link, index):
     """Project named rows onto an existing scalar grid. Never interpolate or repeat cells."""
     names = table.headers
-    x = _channel(table, rule, link["x"])
-    z = _channel(table, rule, link["z"])
+    x = _channel(table, rule, link, "x")
+    z = _channel(table, rule, link, "z")
     y = _field(names, "Sample", required=True)
     if _field(names, "Statistic") is not None:
         raise ValueError("A map takes one measurement per coordinate.")
-    label, unit = catalog()["axes"][link["z"]][:2]
-    if canonical_unit(header(names[z])[1]) != unit:
-        raise ValueError("The map unit differs from the controlled colour scale.")
+    if rule == "heatmap":
+        title, observed = header(names[z])
+        unit = canonical_unit(link.get("units", {}).get("z_unit", observed))
+        if observed is not None and canonical_unit(observed) != unit:
+            raise ValueError("The map unit differs from the supplied colour scale.")
+        label = title
+    else:
+        label, unit = catalog()["axes"][link["z"]][:2]
+        if canonical_unit(header(names[z])[1]) != unit:
+            raise ValueError("The map unit differs from the controlled colour scale.")
     slots = {}
     for i, sample in enumerate(link["row_samples"], 1):
         rows = index.get((sample, link["condition"]))
@@ -129,7 +142,7 @@ def _matrix(table, rule, link, index):
             raise ValueError(f"{table.name}: missing heatmap sample {sample}.")
         slots.update(dict.fromkeys(rows, i))
     ordered = sorted(slots)
-    raw = [[names[x], "Sample", f"{label} ({unit})"]]
+    raw = [[names[x], "Sample", f"{label} ({unit or 1})"]]
     raw.extend([table.rows[n][x], slots[n], table.rows[n][z]] for n in ordered)
     trace = dict(
         rows=ordered,
@@ -191,16 +204,14 @@ def select(table, rule, sid, link, cache):
     names = table.headers
     details = {}
     start, end = rows[0], rows[-1] + 1
-    columns = {"y": _channel(table, rule, link["y"])}
+    columns = {"y": _channel(table, rule, link, "y")}
     opts = {"unit_row": None}
     if link["x"] == "category":
         columns["x"] = _field(names, "Sample", required=True)
         col = columns["y"]
         bounds = {}
         if _field(names, "Statistic") is not None:
-            rows, details, bounds = _summary(
-                table, rows, col, sid, condition, link["form"]
-            )
+            rows, details, bounds = _summary(table, rows, col, sid, link, link["form"])
         elif len(rows) != 1 or link["form"] == "box":
             raise ValueError(
                 f"{sid}: supply one value or an explicit Statistic column."
@@ -215,23 +226,29 @@ def select(table, rule, sid, link, cache):
             opts.update(low=2, high=3)
             columns.update(y_low=col, y_high=col)
     else:
+        bounds = {}
         if link.get("statistic") == "mean":
-            rows, evidence, _ = _summary(
-                table, rows, columns["y"], sid, condition, "bar"
+            rows, evidence, bounds = _summary(
+                table, rows, columns["y"], sid, link, "bar"
             )
             details.update(
                 statistic_rows=evidence["statistic_rows"],
                 mean_evidence=evidence["statistics"][sid],
+                interval=evidence["interval"],
             )
         elif _field(names, "Statistic") is not None:
             raise ValueError(
                 "Use a measurements table or explicitly select statistic=mean for summary points."
             )
-        columns["x"] = _channel(table, rule, link["x"])
+        columns["x"] = _channel(table, rule, link, "x")
         if "z" in link:
-            columns["z"] = _channel(table, rule, link["z"])
+            columns["z"] = _channel(table, rule, link, "z")
         opts.update(columns)
         raw = [names, *(table.rows[n] for n in rows)]
+        if bounds:
+            raw = [[*names, *bounds], *[[*row, *bounds.values()] for row in raw[1:]]]
+            opts.update(low=len(names), high=len(names) + 1)
+            columns.update(y_low=columns["y"], y_high=columns["y"])
     trace = dict(rows=rows, columns=columns, start=start, end=end, details=details)
     return dict(source=replace(table, rows=raw, selection=trace), **opts)
 

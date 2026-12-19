@@ -45,6 +45,7 @@ def test_rule_defaults_do_not_claim_observed_headers_or_units():
     "x,y,name",
     [
         ("f (Hz)", "E' [MPa]", "dma_frequency_sweep"),
+        ("Time (s)", "Swelling ratio", "swelling_curve"),
         ("Frequency / Hz", "G″ / kPa", "rheology_frequency_sweep"),
         ("ω / rad/s", "G’ / MPa", "rheology_frequency_sweep"),
         ("f / Hz", "E” / GPa", "dma_frequency_sweep"),
@@ -75,7 +76,7 @@ def test_template_agrees_with_real_authoring(tmp_path, x, y, name):
     "query,need",
     [
         (dict(x="omega (Hz)", y="G' (Pa)"), "x"),
-        (dict(x="Time (s)", y="Swelling ratio"), "x"),
+        (dict(x="Time (Hz)", y="Swelling ratio"), "x"),
         (dict(x="omega (rad/s)", y="tan (%)"), "y"),
         (dict(x="ω (rad/s)", y="phase (rad)"), "y"),
     ],
@@ -163,15 +164,29 @@ def test_display_symbols_are_contextual_and_case_sensitive():
     [
         "σ/σ₀",
         "dW/dlog M",
-        "A / B",
-        "x / 1",
-        "A / -",
-        "Signal / Control",
+        "A/B",
+        "Polymer A/B",
+        "Signal/Control",
         "Control’s sample",
     ],
 )
 def test_ratios_and_free_text_stay_intact(text):
     assert header(text) == (text, None)
+
+
+@pytest.mark.parametrize(
+    "text,title,unit",
+    [
+        ("A / B", "A", "B"),
+        ("Signal / Control", "Signal", "Control"),
+        ("x / 1", "x", ""),
+        ("A / -", "A", ""),
+        ("Potential / V", "Potential", "V"),
+        ("Time / min", "Time", "min"),
+    ],
+)
+def test_spaced_slash_declares_a_unit(text, title, unit):
+    assert header(text) == (title, unit)
 
 
 def test_reading_slash_units_keeps_user_chosen_typography():

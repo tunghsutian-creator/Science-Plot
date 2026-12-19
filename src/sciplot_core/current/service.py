@@ -4,22 +4,25 @@ from __future__ import annotations
 
 from copy import deepcopy
 from .delivery_index import Panel
+from .panel import data_layers, set_size, set_references
 
 from . import project, external_stats
 from .linked import expand, profiles, preflight, register, repeat
 from .figure import build, summary, fit, change_kinds, token as revision_token
 from .prepare import only_keys, measurements, archive_script, COLUMNS
-from sciplot_core.rendering_contract.quantities import normalize_label
-from .contracts import rule_for, axis_policy
+from .contracts import rule_for, axis_policy, axis_title
 
 STYLES = {
     "style.line.width_pt": ("line", "line_width_pt"),
     "style.line.color": ("line", "line_color"),
     "style.line.style": ("line", "line_style"),
     "style.point.size_pt": ("point", "marker_size_pt"),
+    "style.point.fill_color": ("point", "marker_fill_color"),
     "style.point.color": ("point", "marker_color"),
     "style.point.marker": ("point", "marker"),
     "style.point.every": ("point", "marker_thin_factor"),
+    "style.band.color": ("band", "fill_color"),
+    "style.band.opacity": ("band", "fill_opacity"),
     "style.bar.color": ("bar", "fill_color"),
     "style.bar.opacity": ("bar", "fill_opacity"),
     "style.bar.border_width_pt": ("bar", "border_width_pt"),
@@ -123,6 +126,9 @@ def inspect(path, plot_id=None, *, full=False, index=False):
 
 def assemble(doc, request, figures, origin=None, review=None):
     """Prepare one project in memory. Save or draw only after validation."""
+    from .planning import Review
+
+    validator = review or Review(figures, discover=False)
     cache, added = {}, []
     tables = {}
     if "paper" in request:
@@ -146,8 +152,7 @@ def assemble(doc, request, figures, origin=None, review=None):
         tables = register(doc, tables, cache)
 
     for number, definition in enumerate(figures, 1):
-        if review:
-            review.start(number, definition)
+        validator.start(number, definition)
         try:
             item = definition
             if not isinstance(item, dict):
@@ -158,8 +163,16 @@ def assemble(doc, request, figures, origin=None, review=None):
                     raise ValueError("Declare the linked table in paper.tables.")
                 item, link = expand(item, tables, styles, cache)
             item = {"script": request.get("script"), **item}
-            if review and review.blocked(item, cache):
-                continue
+            if validator.blocked(item, cache):
+                if review:
+                    continue
+                raise ValueError(
+                    " ".join(
+                        issue.get("message")
+                        or f"Specify {issue.get('field', 'columns')} explicitly."
+                        for issue in validator.issues
+                    )
+                )
             figure = build(item, doc, cache, link=link)
             if review:
                 review.record(figure, item, doc)
@@ -278,15 +291,23 @@ def edit_target(fig, change):
     target, prop, value = (change[k] for k in ("target_id", "property", "value"))
     spec = fig["spec"]
     view = spec["views"][0]
+    if target == view["id"]:
+        if prop in ("panel.size", "panel_size", "size"):
+            return set_size(fig, value)
+        if prop == "reference_lines":
+            return set_references(fig, value)
     if prop in {"label", "axis.label", "legend.label", "text", "title", "axis.title"}:
         if not isinstance(value, str) or not value.strip():
             raise ValueError("Provide a nonempty label.")
         for axis in view["axes"]:
             if axis["id"] == target:
                 axis.pop("label_runs", None)
-                axis["label"] = normalize_label(value)
+                scale = next(s for s in spec["scales"] if s["id"] == axis["scale_id"])
+                axis["label"], runs = axis_title(scale, value)
+                if runs:
+                    axis["label_runs"] = runs
                 return
-        for layer in view["layers"]:
+        for layer in data_layers(view):
             if target == layer["id"]:
                 layer["legend"]["label"] = layer["label"] = value
                 return
@@ -330,7 +351,7 @@ def edit_target(fig, change):
             return
     if prop in STYLES:
         kind, key = STYLES[prop]
-        for layer in view["layers"]:
+        for layer in data_layers(view):
             if target != layer["id"]:
                 continue
             for mark in layer["marks"]:
@@ -364,13 +385,15 @@ def replace_measurements(fig, doc, options, cache):
             for key in ("quantity", "unit", "quantity_members")
         ):
             raise ValueError("A replacement must preserve axis quantities and units.")
-    for layer, old, new in zip(view["layers"], fig["sources"], records, strict=True):
+    for layer, old, new in zip(data_layers(view), fig["sources"], records, strict=True):
         if any(
             old.get(k) != new.get(k) for k in ("sample", "categories", "y_quantity")
         ):
             raise ValueError(
                 "Keep the same sample IDs, order and quantities. Use label to identify each input."
             )
+        if old.get("series_role", "data") != new.get("series_role", "data"):
+            raise ValueError("Preserve the prepared series role.")
         if "statistics" in old:
             new["statistics"] = old["statistics"]
         if "category_ids" in old:

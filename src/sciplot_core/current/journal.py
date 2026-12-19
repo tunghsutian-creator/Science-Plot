@@ -14,6 +14,7 @@ from openpyxl.utils import get_column_letter
 from openpyxl.utils.units import pixels_to_EMU
 from openpyxl.worksheet.hyperlink import Hyperlink
 
+from .panel import data_layers
 from . import submission
 
 PUBLIC = "source-data.xlsx"
@@ -115,7 +116,7 @@ def _block(fig):
         elif bounds:
             title.extend(["Lower · " + y, "Upper · " + y])
         rows = [title]
-        for layer, s, c in zip(view["layers"], sources, cols, strict=True):
+        for layer, s, c in zip(data_layers(view), sources, cols, strict=True):
             for n, slot in enumerate(c["x"]["values"]):
                 # A single condition can be omitted on an axis, but matters in a data table.
                 label = layer["label"] if "link" in s else labels[int(slot) - 1]
@@ -129,7 +130,7 @@ def _block(fig):
         return 1, y, rows
     # Explicit numeric intervals accompany the actual plotted points.
     pairs, headers, values = [], [], []
-    for layer, c in zip(view["layers"], cols, strict=True):
+    for layer, c in zip(data_layers(view), cols, strict=True):
         fields = [
             (k, n)
             for k, n in (

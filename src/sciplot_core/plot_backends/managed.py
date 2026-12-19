@@ -1,4 +1,8 @@
-"""A private, bounded Qt process for one export. No document or process crosses commands."""
+"""Bounded Qt workers and a process-local cache of audited native output."""
+
+from collections import OrderedDict
+from hashlib import sha256
+from threading import Lock
 
 import json
 from select import select
@@ -6,7 +10,9 @@ import subprocess
 import sys
 from tempfile import TemporaryFile
 
+from sciplot_core import __version__
 from sciplot_core.foundation.file_hashing import file_sha256
+from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.foundation.strict_json import encode_json_line
 from sciplot_core.veusz_runtime import veusz_worker_environment
 
@@ -23,19 +29,76 @@ class NativeCategoryOmission(RenderError):
     def __init__(self, axis, missing, ir_hash):
         self.axis, self.missing, self.ir_hash = axis, missing, ir_hash
         super().__init__(
-            f"{axis}: native output omitted category labels {missing}. Widen the panel or shorten labels."
+            f"{axis}: native output omitted category labels {missing}. Set panel.size to '120x55' or '180x55' (keep x110 for tall panels), or shorten labels."
         )
+
+
+class _RenderCache:
+    """Immutable receipts and bytes only. Never reuse a mutable Qt document."""
+
+    def __init__(self, budget=64 * 1024 * 1024):
+        self.entries = OrderedDict()
+        self.lock = Lock()
+        self.size = 0
+        self.budget = budget
+
+    def get(self, key):
+        with self.lock:
+            if key in self.entries:
+                self.entries.move_to_end(key)
+                return self.entries[key]
+
+    def put(self, key, payload):
+        size = sum(map(len, payload))
+        if size > self.budget:
+            return
+        with self.lock:
+            if key in self.entries:
+                return
+            while self.size + size > self.budget or len(self.entries) >= 128:
+                _, old = self.entries.popitem(last=False)
+                self.size -= sum(map(len, old))
+            self.entries[key] = payload
+            self.size += size
+
+
+_CACHE = _RenderCache()
+
+
+def _restore(payload, ir, workspace, tiff):
+    # A caller cannot obtain a previous pass by retaining an IR seal on
+    # modified measurements. Recheck both input seal and every output digest.
+    expected = canonical_json_sha256(
+        {k: v for k, v in ir.items() if k != "ir_hash"}, allow_nan=False
+    )
+    if expected != ir["ir_hash"]:
+        raise RenderError("The current drawing differs from its IR hash.")
+    receipt, pdf, raster = payload
+    result = json.loads(receipt)
+    exports = [("pdf", "figure.pdf", pdf)]
+    if tiff:
+        exports.append(("tiff_300", "figure.tiff", raster))
+    for key, name, raw in exports:
+        if sha256(raw).hexdigest() != result[key + "_sha256"]:
+            raise RenderError("Cached output differs from its audit receipt.")
+        path = workspace / name
+        with path.open("xb") as file:
+            file.write(raw)
+        result[key] = str(path)
+    with (workspace / "receipt.json").open("xb") as file:
+        file.write(encode_json_line(result))
+    return result
 
 
 class Renderer:
     """Send one private directory at a time. Recycle Qt after a bounded number of panels."""
 
-    limit = 8
+    limit = 64
     timeout = 90
 
     def __init__(self):
         self.process = None
-        self.panels = self.starts = 0
+        self.panels = self.starts = self.cache_hits = 0
 
     def stats(self):
         return dict(panels=self.panels, worker_starts=self.starts)
@@ -45,6 +108,9 @@ class Renderer:
 
     def __exit__(self, kind, exc, tb):
         self._stop(abort=kind is not None)
+
+    def close(self):
+        self._stop(abort=False)
 
     def _start(self):
         self.log = TemporaryFile()
@@ -99,7 +165,35 @@ class Renderer:
 
     def paint(self, ir, workspace, tiff, *, watch=None):
         try:
-            return self._paint(ir, workspace, tiff, watch)
+            key = (
+                __version__,
+                ir["ir_hash"],
+                bool(tiff),
+                canonical_json_sha256(watch or {}, allow_nan=False),
+            )
+            payload = _CACHE.get(key)
+            with (workspace / "current.json").open("xb") as file:
+                file.write(encode_json_line(ir))
+            if payload is None:
+                result = self._paint(ir, workspace, tiff, watch)
+            else:
+                result = _restore(payload, ir, workspace, tiff)
+            self._validate(result, ir, workspace, tiff)
+            if payload is None:
+                _CACHE.put(
+                    key,
+                    (
+                        encode_json_line(result),
+                        (workspace / "figure.pdf").read_bytes(),
+                        (workspace / "figure.tiff").read_bytes() if tiff else b"",
+                    ),
+                )
+            else:
+                self.cache_hits += 1
+            self.panels += 1
+            if (self.panels - self.cache_hits) % self.limit == 0 and payload is None:
+                self.close()
+            return result
         except BaseException:
             # Reap the private worker before removing the interrupted panel directory.
             self._stop(abort=True)
@@ -113,7 +207,6 @@ class Renderer:
     def _paint(self, ir, workspace, tiff, watch):
         self.prepare()
         proc = self.process
-        (workspace / "current.json").write_bytes(encode_json_line(ir))
         try:
             proc.stdin.write(
                 encode_json_line(
@@ -139,7 +232,13 @@ class Renderer:
                 or not all(isinstance(item, str) for item in result["missing"])
             ):
                 raise RenderError("Native failure receipt does not match the plot.")
-            raise NativeCategoryOmission(result["axis"], result["missing"], ir["ir_hash"])
+            raise NativeCategoryOmission(
+                result["axis"], result["missing"], ir["ir_hash"]
+            )
+        return result
+
+    @staticmethod
+    def _validate(result, ir, workspace, tiff):
         if (
             result["kind"] != "sciplot_generated_panel_pdf"
             or result["ir_hash"] != ir["ir_hash"]
@@ -160,7 +259,3 @@ class Renderer:
                 raise RenderError(
                     f"The exported {ext} does not match its audited plot."
                 )
-        self.panels += 1
-        if self.panels % self.limit == 0:
-            self._stop(abort=False)
-        return result

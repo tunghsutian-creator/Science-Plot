@@ -10,6 +10,7 @@ from . import journal, project, submission
 from .external_stats import require_current
 from .figure import compile_plot, change_kinds
 from .linked import preflight, panel_code, check_units
+from sciplot_core.rendering_contract.quantities import canonical_unit
 from .samples import identities
 from .prepare import only_keys
 from sciplot_core.foundation.file_hashing import file_sha256
@@ -99,6 +100,9 @@ def inputs(request, expected_generation=None):
             )
         owners.add(doc["project_id"])
         preflight(doc)
+        for key, value in doc.get("paper", {}).get("units", {}).items():
+            if units.setdefault(key, canonical_unit(value)) != canonical_unit(value):
+                raise ValueError(f"Conflicting paper unit declarations for {key}.")
         selected = item["panels"] if "panels" in item else named_panels(doc)
         if not selected:
             raise ValueError("Declare the panels for each project.")
@@ -137,10 +141,6 @@ def inputs(request, expected_generation=None):
             ):
                 raise ValueError("Use distinct paper panel codes and plot IDs.")
             seen.add(code.lower())
-            if len(config["projects"]) > 1 and any(
-                "link" in src for src in fig["sources"]
-            ):
-                check_units(fig, units)
             for src in fig["sources"]:
                 if "link" not in src:
                     continue
@@ -171,6 +171,8 @@ def inputs(request, expected_generation=None):
     # Inspect its effective style, including position-dependent defaults.
     for code, panel in panels.items():
         fig = panel.figure
+        if any("link" in src for src in fig["sources"]):
+            check_units(fig, units)
         selected = {
             src["dataset_id"]: src["sample_id"]
             for src in fig["sources"]

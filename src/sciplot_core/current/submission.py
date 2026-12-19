@@ -4,6 +4,7 @@ from itertools import chain, zip_longest
 from math import isclose
 from pathlib import Path
 
+from .panel import data_layers
 from . import project
 from .external_stats import require_current
 from .prepare import only_keys
@@ -58,7 +59,7 @@ def block(fig, region=None):
             keys = {src["link"]["z"]}
             expected_unit = fig["datasets"][src["dataset_id"]]["columns"]["z"]["unit"]
         else:
-            keys = {layer["mapping_semantics"]["xy"[i]] for layer in view["layers"]}
+            keys = {layer["mapping_semantics"]["xy"[i]] for layer in data_layers(view)}
             expected_unit = fig["spec"]["scales"][i]["unit"]
         if (
             keys != {quantity(fig["rule_id"], title)}
@@ -163,12 +164,12 @@ def block(fig, region=None):
                         for v in r[field] if field == "values" else [r[field]]:
                             yield [names.get(c, c), text, r["sample_id"], v]
     elif (
-        all(set(data["columns"]) == {"x", "y"} for data in fig["datasets"].values())
-        and "categories" not in src
-    ):
+        "mean_evidence" in src
+        or all(set(data["columns"]) == {"x", "y"} for data in fig["datasets"].values())
+    ) and "categories" not in src:
         columns, titles = [], []
         mode = region.get("sample_headers", "display")
-        for layer, s in zip(view["layers"], sources, strict=True):
+        for layer, s in zip(data_layers(view), sources, strict=True):
             cols = fig["datasets"][layer["dataset_id"]]["columns"]
             if mode == "display":
                 title = layer["label"]
@@ -188,7 +189,7 @@ def block(fig, region=None):
             titles.extend([title, None])
             columns.extend([cols[k]["values"] for k in ("x", "y")])
         yield titles
-        yield labels * len(view["layers"])
+        yield labels * len(data_layers(view))
         yield from zip_longest(*columns)
     else:
         raise ValueError(
@@ -349,7 +350,8 @@ def audit(path, workbook, mapping):
 def _shows_summary(fig):
     # Both native styles retain source:0. Only the mean ± SD view draws it.
     return any(
-        layer["dataset_id"] == "source:0" for layer in fig["spec"]["views"][0]["layers"]
+        layer["dataset_id"] == "source:0"
+        for layer in data_layers(fig["spec"]["views"][0])
     )
 
 
@@ -420,6 +422,7 @@ def sheet_rows(code, fig):
     if (
         src.get("link", {}).get("row_samples")
         or "statistics" in src
+        or "mean_evidence" in src
         or (
             "categories" not in src
             and all(set(d["columns"]) == {"x", "y"} for d in fig["datasets"].values())
@@ -445,7 +448,9 @@ def sheet_rows(code, fig):
         return
     from .samples import identities
 
-    for layer, s in zip(fig["spec"]["views"][0]["layers"], fig["sources"], strict=True):
+    for layer, s in zip(
+        data_layers(fig["spec"]["views"][0]), fig["sources"], strict=True
+    ):
         cols = fig["datasets"][s["dataset_id"]]["columns"]
         keys = [k for k in ("x", "y", "y_low", "y_high", "z") if k in cols]
         yield [layer["label"], s["y_quantity"]]

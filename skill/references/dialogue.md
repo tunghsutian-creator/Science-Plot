@@ -1,6 +1,6 @@
 # AI 从处理表出图
 
-直接用 `sciplot ai - --request - --json`，从标准输入传一条请求。把第一个 `-` 换成已有工程或已核验的交付目录，就会读取其中匹配的绘图偏好。也可用 style_from 指定偏好来源。路径相对当前目录，out 必须是新目录。
+直接用 `sciplot ai - --request - --json`，从标准输入传一条请求。把第一个 `-` 换成已有工程或已核验的交付目录，就会读取其中匹配的绘图偏好。也可用 style_from 指定偏好来源。路径相对当前目录。draw、try、refine 和 view 需要新的 out 目录。普通工程的 adjust、commit 默认原地保存。
 
 已确认物理量时直接 draw。按[建图说明](ordinary-create.md)传 figures，可带 paper、script。横纵轴有标准名称时省略 x_label、y_label。批量用同一条请求。
 
@@ -19,7 +19,7 @@
 连续交互用 `sciplot ai - --stream --json`，每行一问一答。plan 返回 ready 为真时，P 换成原样返回的短编号。单次命令则随 draw 一起重发原 figures 等输入及 plan。更改列、表、脚本或偏好后要重新核对。短编号仅在本会话有效。
 
 - 先查 ok。plan 还要查 ready，失败时集中处理 issues。panel、binding 从 1 起算，列号和数据点从 0 起算。select_column 要按实验意图选列，quantity_assumed 要补物理量。不可根据数值猜测，禁止静默换算。applied 列实际继承的偏好，explicit 列本次指定的偏好，ignored 说明未应用的字段。unit_default 表示采用图种默认单位，需核对来源。
-- draw 同样先检查输入，每图只交付一张编号 PDF 和共享的 Paper.sciplot。仅当原生绘制器漏画横轴类别名，允许按同高度下一档画幅加宽一次，核验通过才保留并返回 repair。失败时整批不交付。成功也要看 warnings 与实际 PDF。单图用顶层 ref，多图用各自 figures 内的 ref。整篇论文交付仍用 manuscript 和 verify。
+- draw 同样先检查输入，每图只交付一张编号 PDF 和共享的 Paper.sciplot。仅当未指定 panel_size 且原生绘制器漏画横轴类别名，允许按同高度下一档画幅加宽一次，核验通过才保留并返回 repair。失败时整批不交付。成功也要看 warnings 与实际 PDF。单图用顶层 ref，多图用各自 figures 内的 ref。整篇论文交付仍用 manuscript 和 verify。
 
 ## 在首次出图时查看指定位置
 
@@ -27,7 +27,7 @@
 
 ```jsonl
 {"op":"draw","figures":[{"name":"Loss","source":"sweep.csv","rule_id":"rheology_frequency_sweep","x":0,"y":3,"watch":{"s1":[{"i":2}]},"preview":{"box":"watch"}}],"out":"initial"}
-{"op":"adjust","ref":"R","edits":{"s1.every":1},"watch":{"s1":[{"i":2}]},"preview":{"box":"watch"},"out":"updated"}
+{"op":"adjust","ref":"R","edits":{"s1.every":1},"watch":{"s1":[{"i":2}]},"preview":{"box":"watch"}}
 ```
 
 第二行只在确认要逐点绘制时发送。把 R 换为第一行返回的 ref。adjust 的观察结果仍在回复顶层。失败时先处理同一次回复中 issues 的各项 field，有 expected 时可核对已绑定的标题。依赖组合结果的错误需在修正输入后复核。
@@ -36,14 +36,20 @@
 
 open 不指定 panel 时，若有 page，按[整页工程](study.md#整页工程)操作。若 open 返回 rule 为 study_mean_sd、study_curve 或 study_scatter，请按[实测点工程](study.md#实测点工程)查询、另存和核验。曲线和散点按原始组序逐层查询，默认只读所需的几行。
 
-运行 `sciplot ai 工程 --request - --json` 或 `sciplot ai 工程 --stream --json`。连续交互省略 dir，直接用本会话的 ref、proof。commit 返回的新 ref 指向另存工程。只需新建工程文件时仍可用原有 create。
+运行 `sciplot ai 工程 --request - --json` 或 `sciplot ai 工程 --stream --json`。连续交互省略 dir，直接用本会话的 ref、proof。从 `-` 启动的流会话在 draw 或 create 后自动打开生成的工程。create 可传 project_file 指定新工程路径。
 
-已确认的显示调整合并用一条 adjust。先 open 获取 ref，或直接用 draw 返回的 ref。可用 get 查值。ref 绑定原工程版本，adjust 返回另存工程的 ref 和实测结果，交付该图 PDF、完整可编辑工程和按需请求的预览。核对 warnings 和 PDF，保留原件。
+已确认的显示调整合并用一条 adjust。先 open 获取 ref，或直接用 draw 返回的 ref。可用 get 查值。省略 out 时 adjust 和 commit 都在校验后原子替换 .sciplot 草稿和同级 figures 下对应图名的 PDF。返回 project、pdf 路径和新 ref。核对 warnings 和 PDF。显式传新 out 时保存完整副本，返回的文件名相对 out。已交付的目录请用新 out 保留原件。发生版本冲突先重开，不盲目重试。
+
+`panel.size` 选择 60x55、120x55、180x55、60x110、120x110 或 180x110。用 `panel.reference_lines` 整组替换辅助线，`[]` 清除。s1.fill_color 控制点填充，s1.band 和 s1.band_opacity 控制已有阴影带的颜色与不透明度。
+
+```json
+{"op":"adjust","ref":"R","edits":{"panel.size":"60x110","panel.reference_lines":[{"axis":"y","value":1}],"s1.fill_color":"#ffffff"}}
+```
 
 ```jsonl
 {"op":"open","panel":"S7c"}
 {"op":"get","ref":"R","fields":["s1.every","s1.size"],"watch":{"s1":[10,15.8]}}
-{"op":"adjust","ref":"R","edits":{"*.every":1,"*.size":1.45},"watch":{"s1":[10,15.8]},"out":"revised"}
+{"op":"adjust","ref":"R","edits":{"*.every":1,"*.size":1.45},"watch":{"s1":[10,15.8]}}
 ```
 
 如需单独查看局部再决定是否保存，仍可显式试画。
@@ -51,12 +57,12 @@ open 不指定 panel 时，若有 page，按[整页工程](study.md#整页工程
 ```jsonl
 {"op":"try","ref":"R","out":"t1","watch":{"s1":[10,15.8]},"variants":{"A":{"*.size":1.45}}}
 {"op":"view","dir":"t1","proof":"P","pick":["A"],"box":"watch","width":480,"out":"zoom"}
-{"op":"commit","dir":"t1","proof":"P","pick":"A","out":"chosen"}
+{"op":"commit","dir":"t1","proof":"P","pick":"A"}
 ```
 
 ## 仅按需查阅
 
-- open 按唯一图名或 plot_id 定位。用 {"op":"open","ref":"R"} 查当前引用的图，同时给 panel 可在 R 所属的工程快照中定位另一张图。修改后沿用新 ref，旧 ref 始终指向旧工程。axes 给出标签、尺度和当前范围，layers 给出系列名、点数和图元类型。s1 等短名只随该 ref 使用。
+- open 按唯一图名或 plot_id 定位。用 {"op":"open","ref":"R"} 查当前引用的图，同时给 panel 可在 R 所属的工程快照中定位另一张图。修改后沿用新 ref。同一流会话内，其他面板的引用同步前进到最新工程。单次命令的旧 ref 在工程更新后失效。axes 给出标签、尺度和当前范围，layers 给出系列名、点数和图元类型。s1 等短名只随该 ref 使用。
 - get 查询同名属性。x、y 可用 min、max、ticks、label、padding，适用时用 y.phase_range_deg。legend 用 visible、columns、location。s1 或 * 指定一条或全部系列。size 和 width 分别为符号尺寸和线宽，单位 pt。every 为步长或 "auto"。marker、dash、line、point、bar、label 分别指定符号、线型、线色、点色、柱色和图例名。依图元支持范围为准。解除范围限制后再改端点，按请求顺序执行。
 - watch 最多 24 点。按唯一 x 精确选择，重复 x 用 {"i":3} 选从 0 起的序号。get 返回 [序号,x,y]。try 每轮最多 6 个备选，{} 保持起点。错误只淘汰该项，全部失败时不会创建目录。refine 继承所选修改和关注点，可另给 watch。保留裁切警告并核对用户意图。
 - points 与请求顺序一致。drawn 表示实际绘制了符号，shared 共用符号，thinned 被抽稀，clipped 中心越界，unknown 无可靠证据。symbols 为该面板可核实的符号总数。min_gap_bound_mm 是关注符号与其他符号的最小外接圆间距估计，负值提示可能重叠。

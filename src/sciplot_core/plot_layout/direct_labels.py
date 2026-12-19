@@ -7,13 +7,32 @@ estimate is never native evidence, and an infeasible fixed frame is a blocker.
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 from typing import cast
 
 from sciplot_core.foundation.rectangle_geometry import clip_segment, rectangle_distance
 from sciplot_core.plot_layout.decorations import PT_MM, text_width_mm
 from sciplot_core.policy.frame_export import DEFAULT_LEGEND_CURVE_CLEARANCE_MM
-from sciplot_core.studio_render.models import StudioPreparationBlocked, StudioSeries
+
 DIRECT_LABEL_EDGE_PADDING_MM = 0.25
+
+
+class DirectLabelBlocked(ValueError):
+    state = "needs_rule_repair"
+
+    def __init__(self, reason_code: str, message: str) -> None:
+        self.reason_code = reason_code
+        super().__init__(message)
+
+
+@dataclass(frozen=True)
+class LabelTrace:
+    label: str
+    x_values: tuple[float, ...]
+    y_values: tuple[float, ...]
+    color: str
+    line_width: float
+    line_style: str
 
 
 def _text_width(text: str, font_size_pt: float) -> float:
@@ -24,24 +43,24 @@ def _text_width(text: str, font_size_pt: float) -> float:
 
 
 def automatic_label_boxes_for_frame(
-    series: list[StudioSeries], *, bounds: tuple[float | None, float | None, float | None, float | None],
+    series: list[LabelTrace], *, bounds: tuple[float | None, float | None, float | None, float | None],
     width: float, height: float, font_size_pt: float, side: str, xlog: bool = False, ylog: bool = False,
-) -> list[tuple[float, float]]:
+) -> tuple[float, list[tuple[float, float]]]:
     """Use the same full-label clearance solver against resolved physical dimensions."""
     if any(value is None or not math.isfinite(value) for value in bounds):
-        raise StudioPreparationBlocked("direct_label_layout_unavailable", "Automatic labels require complete finite axis bounds.")
+        raise DirectLabelBlocked("direct_label_layout_unavailable", "Automatic labels require complete finite axis bounds.")
     xmin, xmax, ymin, ymax = (float(cast(float, value)) for value in bounds)
     if xmax == xmin or ymax == ymin:
-        raise StudioPreparationBlocked("direct_label_layout_unavailable", "Automatic labels require nonzero axis spans.")
+        raise DirectLabelBlocked("direct_label_layout_unavailable", "Automatic labels require nonzero axis spans.")
     if (xlog and min(xmin, xmax) <= 0) or (ylog and min(ymin, ymax) <= 0):
-        raise StudioPreparationBlocked("direct_label_layout_unavailable", "Logarithmic label axes require positive bounds.")
+        raise DirectLabelBlocked("direct_label_layout_unavailable", "Logarithmic label axes require positive bounds.")
     tx = math.log10 if xlog else float
     ty = math.log10 if ylog else float
     left, right, bottom, top = tx(xmin), tx(xmax), ty(ymin), ty(ymax)
     gap = DEFAULT_LEGEND_CURVE_CLEARANCE_MM
     edge = DIRECT_LABEL_EDGE_PADDING_MM
     if width <= 2*edge or height <= 2*edge:
-        raise StudioPreparationBlocked("direct_label_layout_infeasible", "The fixed graph frame cannot contain automatic labels.")
+        raise DirectLabelBlocked("direct_label_layout_infeasible", "The fixed graph frame cannot contain automatic labels.")
 
     def project(x: float, y: float) -> tuple[float, float]:
         u = (tx(x)-left)/(right-left)
@@ -65,12 +84,13 @@ def automatic_label_boxes_for_frame(
                     segments.append((*clipped, radius))
             previous = point
         if not points:
-            raise StudioPreparationBlocked("direct_label_layout_unavailable", "A labelled spectral curve has no finite points.")
+            raise DirectLabelBlocked("direct_label_layout_unavailable", "A labelled spectral curve has no finite points.")
         anchor_points.append(points)
     if not segments:
-        raise StudioPreparationBlocked("direct_label_layout_unavailable", "No visible spectral segments establish automatic label clearance.")
+        raise DirectLabelBlocked("direct_label_layout_unavailable", "No visible spectral segments establish automatic label clearance.")
 
     occupied: list[list[float]] = []
+    total = 0.0
     anchors = []
     for item, points in zip(series, anchor_points, strict=True):
         lines = str(item.label).splitlines() or [""]
@@ -78,7 +98,7 @@ def automatic_label_boxes_for_frame(
         label_height = font_size_pt*PT_MM*1.8*len(lines) + 2*edge
         limit_x, limit_y = width-edge-label_width, height-edge-label_height
         if limit_x < edge or limit_y < edge:
-            raise StudioPreparationBlocked("direct_label_layout_infeasible", "A complete inline label cannot fit inside the fixed frame; use an explicit legend or a larger figure.")
+            raise DirectLabelBlocked("direct_label_layout_infeasible", "A complete inline label cannot fit inside the fixed frame; use an explicit legend or a larger figure.")
         target_x = width*.06 if side == "left" else width*.94
         near = min(points, key=lambda point: abs(point[0]-target_x))
         preferred = near[0] if side == "left" else near[0]-label_width
@@ -117,8 +137,9 @@ def automatic_label_boxes_for_frame(
                 if best is None or candidate < best:
                     best = candidate
         if best is None:
-            raise StudioPreparationBlocked("direct_label_layout_infeasible", "No complete inline-label placement clears every visible curve and label inside the fixed frame; choose a legend or larger frame.")
-        _, x, y = best
+            raise DirectLabelBlocked("direct_label_layout_infeasible", "No complete inline-label placement clears every visible curve and label inside the fixed frame; choose a legend or larger frame.")
+        penalty, x, y = best
+        total += penalty
         occupied.append([x, y, x+label_width, y+label_height])
         # The reserve box is larger than native glyphs. Its top-left/right
         # anchor is inset by the recorded physical planning edge padding.
@@ -128,4 +149,4 @@ def automatic_label_boxes_for_frame(
         px = left+fraction*(right-left)
         py = top-yp/height*(top-bottom)
         anchors.append((10**px if xlog else px, 10**py if ylog else py))
-    return anchors
+    return total, anchors

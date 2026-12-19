@@ -1,6 +1,8 @@
 """Small messages over local snapshots. Only the engine holds the full drawing."""
 
+from contextlib import contextmanager
 from copy import deepcopy
+import os
 from hashlib import sha256
 from pathlib import Path
 import re
@@ -12,7 +14,7 @@ from .figure import compile_plot, token
 from .prepare import only_keys
 from .runtime import producer
 from .scene import Scene, index, reference
-from .snapshot import open_source
+from .snapshot import open_source, writable
 
 
 def _options(labels):
@@ -41,7 +43,68 @@ def _alternative(scene, edits):
     return doc, gen, fig
 
 
-def _adjust(scene, req):
+def _panel_slug(fig, doc):
+    def slug(item):
+        return re.sub(r"[^\w-]+", "_", item["name"]).strip("_")[:48] or "panel"
+
+    name = slug(fig)
+    if sum(slug(f).casefold() == name.casefold() for f in doc["figures"]) > 1:
+        name += "-" + fig["plot_id"].split(":")[-1]
+    return name
+
+
+def _in_place(scene, doc, gen, fig, stage, report, extra):
+    path = writable(scene.path)
+    folder = path.parent / "figures"
+    pdf = folder / (_panel_slug(fig, doc) + ".pdf")
+    if (
+        report["scientific_audit"] != "passed"
+        or report["publication_qa"] != "passed"
+        or _read(stage, "figure.pdf")[1] != report["pdf_sha256"]
+        or project.digest(doc) != gen
+    ):
+        raise ValueError("Staged project or audited PDF mismatch.")
+    files = [(stage / "figure.pdf", pdf)]
+    if "preview" in extra:
+        files.append((stage / extra["preview"], pdf.with_suffix(".png")))
+        extra["preview"] = str(files[-1][1])
+
+    @contextmanager
+    def install():
+        publication.recheck(scene.guards)
+        folder.mkdir(exist_ok=True)
+        if folder.is_symlink():
+            raise ValueError("Use a local figures directory without links.")
+        replaced = []
+        try:
+            for source, target in files:
+                if target.is_symlink() or target.exists() and not target.is_file():
+                    raise ValueError(f"Expected a regular file at {target}.")
+                backup = stage / ("old" + target.suffix)
+                if target.exists():
+                    os.link(target, backup)
+                with source.open("rb") as stream:
+                    os.fsync(stream.fileno())
+                os.replace(source, target)
+                replaced.append((target, backup))
+            with project.directory_lock(folder) as fd:
+                os.fsync(fd)
+            yield
+        except BaseException:
+            for target, backup in reversed(replaced):
+                if backup.exists():
+                    os.replace(backup, target)
+                else:
+                    target.unlink(missing_ok=True)
+            raise
+
+    saved = project.save(path, doc, scene.gen, install=install)
+    return dict(
+        ref=reference(path, saved, fig), project=str(path), pdf=str(pdf), **extra
+    )
+
+
+def _adjust(scene, req, renderer=None):
     """A single requested visual edit, with measured feedback and no trial state."""
     edits = req["edits"]
     if not isinstance(edits, dict) or not edits:
@@ -62,7 +125,21 @@ def _adjust(scene, req):
             error.reason_code, error.issues = "invalid_edits", issues
             raise error from exc
         raise
-    with publication.publish(req["out"], scene.guards, kind="adjust") as (
+    if "out" not in req:
+        with TemporaryDirectory(dir=writable(scene.path).parent) as tmp:
+            stage = Path(tmp)
+            with publication.worker(renderer) as renderer:
+                report = publication.render(fig, stage, False, renderer, watch=watch)
+            if report["scientific_hash"] != token(scene.fig)["scientific_hash"]:
+                raise ValueError("Submitted measurements changed.")
+            extra = feedback.facts(scene, report, watch)
+            extra.update(
+                feedback.preview(scene, stage / "figure.pdf", report, watch, view)
+            )
+            return _in_place(scene, doc, gen, fig, stage, report, extra)
+    with publication.publish(
+        req["out"], scene.guards, kind="adjust", renderer=renderer
+    ) as (
         dest,
         stage,
         renderer,
@@ -83,7 +160,7 @@ def _adjust(scene, req):
         )
 
 
-def _try(scene, req, base=None, folder=None):
+def _try(scene, req, base=None, folder=None, *, renderer=None):
     variants = req["variants"]
     if not isinstance(variants, dict):
         raise ValueError("Supply named options.")
@@ -100,7 +177,7 @@ def _try(scene, req, base=None, folder=None):
     origin = token(scene.fig)["scientific_hash"]
     external_stats.require_current(scene.doc, [scene.fig])
     with publication.publish(
-        req["out"], scene.guards, kind="trial", baseline=folder
+        req["out"], scene.guards, kind="trial", baseline=folder, renderer=renderer
     ) as (
         _,
         stage,
@@ -153,7 +230,7 @@ def _read(folder, name):
     return raw, sha256(raw).hexdigest()
 
 
-def _use(source, req):
+def _use(source, req, renderer=None):
     folder = Path(req["dir"]).expanduser().absolute()
     if folder.is_symlink():
         raise ValueError("Select an original trial directory.")
@@ -184,7 +261,7 @@ def _use(source, req):
         pdfs[name] = pdf
 
     if op == "refine":
-        return _try(scene, req, state, folder)
+        return _try(scene, req, state, folder, renderer=renderer)
     if op == "detail":
         publication.recheck(scene.guards)
         if "target" in req:
@@ -200,7 +277,25 @@ def _use(source, req):
             **feedback.facts(scene, record["evidence"], state["watch"], detail=True),
         )
 
-    with publication.publish(req["out"], scene.guards, kind=op, baseline=folder) as (
+    if op == "commit":
+        doc, gen, fig = _alternative(scene, record["edits"])
+        ir = compile_plot(fig)
+        evidence = record["evidence"]
+        if (
+            gen != record["generation"]
+            or ir["ir_hash"] != evidence["ir_hash"]
+            or ir["scientific_hash"] != evidence["scientific_hash"]
+        ):
+            raise project.Conflict("Drawing differs from trial. Repeat it.")
+        if "out" not in req:
+            with TemporaryDirectory(dir=writable(scene.path).parent) as tmp:
+                stage = Path(tmp)
+                (stage / "figure.pdf").write_bytes(pdf)
+                return _in_place(scene, doc, gen, fig, stage, evidence, {})
+
+    with publication.publish(
+        req["out"], scene.guards, kind=op, baseline=folder, renderer=renderer
+    ) as (
         dest,
         stage,
         _,
@@ -226,15 +321,6 @@ def _use(source, req):
                     ),
                 )
 
-        doc, gen, fig = _alternative(scene, record["edits"])
-        ir = compile_plot(fig)
-        evidence = record["evidence"]
-        if (
-            gen != record["generation"]
-            or ir["ir_hash"] != evidence["ir_hash"]
-            or ir["scientific_hash"] != evidence["scientific_hash"]
-        ):
-            raise project.Conflict("Drawing differs from trial. Repeat it.")
         if project.save(stage / "Paper.sciplot", doc) != gen:
             raise ValueError("Staged project mismatch.")
         (stage / "figure.pdf").write_bytes(pdf)
@@ -247,7 +333,7 @@ def _use(source, req):
         )
 
 
-def handle(source, req):
+def handle(source, req, *, renderer=None):
     op = req["op"]
     if op == "guide":
         from .guide import guide
@@ -256,16 +342,25 @@ def handle(source, req):
     if op in {"plan", "draw"}:
         from .planning import prepare
 
-        return prepare(source, req)
+        return prepare(source, req, renderer=renderer)
     if op == "create":
         from .service import create
 
-        only_keys(req, {"op", "figures", "paper", "style_from", "script"})
+        only_keys(
+            req, {"op", "figures", "paper", "style_from", "script", "project_file"}
+        )
+        if "project_file" in req and str(source) != "-":
+            raise ValueError("Select one project path.")
+        fresh = str(source) == "-"
+        if fresh:
+            source = req.get("project_file", "Paper.sciplot")
         result = create(
-            dict(project_file=source, **{k: v for k, v in req.items() if k != "op"})
+            {**{k: v for k, v in req.items() if k != "op"}, "project_file": source}
         )
         figures = result["figures"]
         response = dict(panels=index(figures))
+        if fresh:
+            response["project"] = result["project_file"]
         if len(figures) == 1:
             response["ref"] = reference(
                 project.project_path(source), result["generation"], figures[0]
@@ -311,9 +406,9 @@ def handle(source, req):
 
             return adjust(scene, req)
         if op == "adjust":
-            return _adjust(scene, req)
+            return _adjust(scene, req, renderer)
         if op == "try":
-            return _try(scene, req)
+            return _try(scene, req, renderer=renderer)
         fields = scene.properties(req.get("fields", []))
         indices, samples = scene.observe(req.get("watch", {}))
         if not fields and not samples:
@@ -331,7 +426,7 @@ def handle(source, req):
             "refine": {"watch", "variants", "out"},
         }
         only_keys(req, {"op", "dir", "proof", "pick"} | extra[op])
-        return _use(source, req)
+        return _use(source, req, renderer)
     raise ValueError(
         "Use guide, plan, draw, adjust, create, open, get, try, refine, detail, view or commit."
     )

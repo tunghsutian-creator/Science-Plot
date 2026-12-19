@@ -5,6 +5,7 @@ from typing import Any
 
 from sciplot_core.plot_document.errors import fail
 from sciplot_core.rendering_contract import contract_value, require_binding
+from sciplot_core.rendering_contract.registry import is_pre_band_binding
 from sciplot_core.plot_layout import resolve_axis_text, resolve_guides, solve_layout, structural_publication_qa
 
 from .house_legends import resolve_house_legends
@@ -91,7 +92,12 @@ def compile_figure(spec: Any, datasets: dict[str, dict[str, Any]], *, scientific
     spec = validate_figure_spec(spec)
     validate_bound_data(spec, datasets)
     display, geometry = _project(spec, datasets)
-    if _apply_domains(deepcopy(spec), geometry) != spec:
+    # Older snapshots can contain different automatic ticks. Require a
+    # complete, exact projection under one algorithm, including the domains.
+    if _apply_domains(deepcopy(spec), geometry) != spec and not (
+        is_pre_band_binding(spec.get("rendering_contract"))
+        and _apply_domains(deepcopy(spec), geometry, replay_ticks=True) == spec
+    ):
         fail("figure_stale_domain_projection", "Resolve the current endpoint rules and automatic ticks before sealing or compiling this document.",
              "/scales/domain", "current_projection")
     warnings = _viewport_warnings(spec, geometry)
@@ -230,7 +236,7 @@ def _compile_projected(spec: dict[str, Any], datasets: dict[str, dict[str, Any]]
     annotation_spec = spec
     if any("display_stack" in view for view in views):
         label_style = resolver.resolve("display-stack:label-size", "annotation", scopes, {})
-        labels = stack_labels(views, scales, layout, display, font_size_pt=label_style["font_size_pt"])
+        labels = stack_labels(views, scales, layout, display, guides, font_size_pt=label_style["font_size_pt"])
         annotation_spec = {**spec, "annotations": [*spec["annotations"], *labels]}
     annotations = _annotations(annotation_spec, layout, scopes, resolver, datasets)
     qa = structural_publication_qa(layout, annotations=annotations)
