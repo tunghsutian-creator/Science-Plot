@@ -16,11 +16,13 @@ def log_minor_ticks(minimum: float | None, maximum: float | None, *, scale: str,
         low, high = visible[0], visible[-1]
     elif visible:
         return []
+    if any(b / a > 10.01 for a,b in zip(visible,visible[1:],strict=False)):
+        multipliers = (1,2,5)
     ticks: list[float] = []
     for exponent in range(math.floor(math.log10(low)) - 1, math.ceil(math.log10(high)) + 2):
         decade = 10.0**exponent
         for multiplier in multipliers:
             value = multiplier * decade
-            if low < value < high:
+            if low < value < high and value not in visible:
                 ticks.append(value)
     return ticks

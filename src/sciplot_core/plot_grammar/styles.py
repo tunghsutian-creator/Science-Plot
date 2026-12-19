@@ -14,11 +14,12 @@ LINE = {"line_color": COLOR, "line_width_pt": POSITIVE, "line_style": {"enum": l
         "line_join": {"enum": ["bevel", "round"]}}
 FILL = {"fill_color": COLOR, "fill_opacity": {"type": "number", "minimum": 0, "maximum": 1},
         "border_color": COLOR, "border_width_pt": NONNEGATIVE}
+POINT_MARKERS = ("circle", "square", "diamond", "triangle", "cross", "plus", "triangledown", "star")
 STYLE_FIELDS: dict[str, dict[str, Any]] = {
     "line": LINE,
-    "point": {"marker": {"enum": ["circle", "square", "diamond", "triangle", "cross", "plus"]},
+    "point": {"marker": {"enum": list(POINT_MARKERS)},
               "marker_size_pt": POSITIVE, "marker_color": COLOR, "marker_line_width_pt": NONNEGATIVE},
-    "bar": FILL, "band": FILL,
+    "bar": FILL, "band": FILL, "boxplot": {**FILL, "line_color": COLOR, "line_width_pt": POSITIVE}, "scalar_grid": {},
     "errorbar": {"line_color": COLOR, "line_width_pt": POSITIVE, "cap_width_pt": NONNEGATIVE},
     "rule": {key: value for key, value in LINE.items() if key != "line_join"},
     "text": {**FONT, "align_h": {"enum": ["left", "center", "right"]},
@@ -35,7 +36,8 @@ _BASE_FILL = {"fill_color": "#4477aa", "fill_opacity": 1.0, "border_color": "#00
 DEFAULTS: dict[str, dict[str, Any]] = {
     "line": _BASE_LINE,
     "point": {"marker": "circle", "marker_size_pt": 3.0, "marker_color": "#000000", "marker_line_width_pt": 0.5},
-    "bar": _BASE_FILL, "band": {**_BASE_FILL, "fill_opacity": 0.25},
+    "bar": _BASE_FILL, "band": {**_BASE_FILL, "fill_opacity": 0.25}, "scalar_grid": {},
+    "boxplot": {**_BASE_FILL, "fill_opacity": .28, "line_color": "#000000", "line_width_pt": .7},
     "errorbar": {"line_color": "#000000", "line_width_pt": 0.7, "cap_width_pt": 4.0},
     "rule": {key: value for key, value in _BASE_LINE.items() if key != "line_join"},
     "text": {**_BASE_FONT, "align_h": "center", "align_v": "center"},
@@ -43,7 +45,8 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "legend": _BASE_FONT,
     "annotation": {**_BASE_FONT, "align_h": "left", "align_v": "center"},
 }
-MARK_TYPES = ("line", "point", "bar", "errorbar", "band", "rule", "text")
+POINT_MARKER_DENSITY = "style.point.marker_density"
+MARK_TYPES = ("line", "point", "bar", "errorbar", "band", "rule", "text", "scalar_grid", "boxplot")
 
 
 def style_schema(kind: str, *, resolved: bool = False) -> dict[str, Any]:
@@ -52,8 +55,9 @@ def style_schema(kind: str, *, resolved: bool = False) -> dict[str, Any]:
     additions: dict[str, dict[str, Any]] = {
         "bar": {"baseline_border_visible": {"type": "boolean"}},
         "line": {"line_opacity": {"type": "number", "minimum": 0, "maximum": 1}},
-        "point": {"marker_opacity": {"type": "number", "minimum": 0, "maximum": 1},
-                  "marker_thin_factor": {"type": "integer", "minimum": 1}},
+        "point": {"marker_fill_color": COLOR, "marker_opacity": {"type": "number", "minimum": 0, "maximum": 1},
+                  "marker_thin_factor": {"type": "integer", "minimum": 1},
+                  "marker_density": {"enum": ["manual", "physical"]}},
         "axis": {"major_tick_width_pt": POSITIVE, "minor_tick_width_pt": POSITIVE,
                  "tick_color": COLOR, "tick_notation": {"enum": ["general", "power10"]}, "grid_visible": {"type": "boolean"},
                  "minor_grid_visible": {"type": "boolean"}, "minor_ticks_visible": {"type": "boolean"},
@@ -65,6 +69,12 @@ def style_schema(kind: str, *, resolved: bool = False) -> dict[str, Any]:
     if kind in {"axis", "legend", "annotation", "text"}:
         fields["font_weight"] = {"enum": ["normal", "bold"]}
     return closed(fields, list(STYLE_FIELDS[kind]) if resolved else [])
+
+
+def line_marker_fields() -> dict[str, Any]:
+    """Common literal original-point controls for line/point curve producers."""
+    return {"marker_every": {"type": "integer", "minimum": 1, "maximum": 100000},
+            "line_only": {"const": True, "description": "Draw lines without markers; original values stay unchanged."}}
 
 
 def scope_schema(*, layer: bool = False) -> dict[str, Any]:

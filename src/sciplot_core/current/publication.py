@@ -1,0 +1,170 @@
+"""Single publication boundary for one plot, a selection, or a manuscript."""
+
+from contextlib import ExitStack, contextmanager
+from hashlib import sha256
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from sciplot_core.delivery.install import figure_stage, install_new_delivery
+from sciplot_core.foundation.file_hashing import file_sha256
+from sciplot_core.plot_backends.managed import Renderer
+from . import project
+from .delivery_index import table
+from .snapshot import writable
+from .figure import compile_plot, summary
+
+
+def destination(output_dir, baseline=None, *, portable=False):
+    if not isinstance(output_dir, (str, Path)) or not str(output_dir).strip():
+        raise ValueError("Select a fresh output directory.")
+    path = Path(output_dir).expanduser().absolute()
+    dest = path.parent.resolve() / path.name
+    if portable and dest.suffix.lower() == ".sciplot":
+        raise ValueError(
+            "Select a directory for --publish-to. Use --project-file to create a single .sciplot."
+        )
+    if dest.exists() or dest.is_symlink():
+        raise FileExistsError("Select a fresh output directory.")
+    if baseline and dest.is_relative_to(Path(baseline).expanduser().resolve()):
+        raise ValueError("Keep a new output outside its baseline delivery.")
+    return writable(dest)
+
+
+def recheck(files):
+    for p, digest in files.items():
+        actual = (
+            project.read(p)[1] if p.suffix.lower() == ".sciplot" else file_sha256(p)
+        )
+        if actual != digest:
+            raise project.Conflict(f"{p.name} changed during publication.")
+
+
+@contextmanager
+def publish(output_dir, inputs, *, kind, baseline=None):
+    """Release only after native shutdown and the final under-lock input checks."""
+    dest = destination(output_dir, baseline)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with figure_stage(dest, prefix=f".sciplot-{kind}-") as stage:
+        with Renderer() as renderer:
+            yield dest, stage, renderer
+        with ExitStack() as locks:
+            for directory in sorted(
+                {p.parent for p in inputs if p.suffix.lower() == ".sciplot"}
+            ):
+                locks.enter_context(project.directory_lock(directory))
+            recheck(inputs)
+            install_new_delivery(stage, dest)
+
+
+def render(fig, workspace, tiff, renderer, *, watch=None):
+    try:
+        renderer.prepare()  # Overlap private Qt startup with compilation.
+        ir = compile_plot(fig)
+        result = renderer.paint(
+            ir, workspace, tiff, **({"watch": watch} if watch else {})
+        )
+    except Exception as exc:
+        exc.panel = fig["name"]
+        raise
+    qa = result["publication_qa"]
+    warnings = list(ir["layout_qa"]["soft"])
+    warnings.extend(w for w in qa.get("soft", []) if w not in warnings)
+    counts = {k: v["counts"] for k, v in qa.get("physical_markers", {}).items()}
+    observed = {}
+    if watch is not None:
+        from .scene import observed_layout
+        from sciplot_core.plot_grammar.current_view import crossing_warnings
+
+        observed["layout"] = observed_layout(ir, qa)
+        warnings.extend(crossing_warnings(ir))
+    return {
+        key: result[key]
+        for key in ("ir_hash", "scientific_hash", "pdf_sha256", "tiff_300_sha256")
+        if key in result
+    } | {
+        "scientific_audit": result["scientific_audit"]["status"],
+        "publication_qa": qa["status"],
+        "warnings": warnings,
+        **observed,
+        **({"marker_counts": counts} if counts else {}),
+        **(
+            {
+                "watched": qa["watched"],
+                "observed_counts": qa["observed_counts"],
+                "regions": qa["regions"],
+            }
+            if watch
+            else {}
+        ),
+    }
+
+
+def panel_data(panel, evidence):
+    fig = panel.figure
+    state = summary(fig)
+    if evidence["scientific_hash"] != state["scientific_hash"]:
+        raise ValueError("Render and submitted data differ.")
+    return {
+        "project_id": panel.project_id,
+        "generation": panel.generation,
+        "rule_id": fig["rule_id"],
+        **{k: state[k] for k in ("recipe_origin", "style_origin") if k in state},
+        **state["revision_token"],
+        **evidence,
+        "sources": fig["sources"],
+        "script": fig["script"],
+        "datasets": fig["datasets"],
+        "series": state["series"],
+        "axes": state["axes"],
+    }
+
+
+def panel_files(stem, tiff, *, manuscript=False, with_data=True, csv=True):
+    image = f"figures/{stem}" if manuscript else stem
+    files = {"pdf": image + ".pdf"}
+    if tiff:
+        files["tiff_300"] = image + ".tiff"
+    if with_data:
+        files["json"] = f"data/{stem}.json" if manuscript else "figure.data.json"
+    if csv:
+        files["csv"] = f"data/{stem}.csv" if manuscript else "values.csv"
+    return files
+
+
+def study_delivery(stage, generation, *, tiff=False, with_data=False):
+    """Capture the actual rendered bytes while the output is still private."""
+    names = panel_files("figure", tiff, with_data=with_data, csv=False).values()
+    return dict(
+        project_generation=generation, files={n: file_sha256(stage / n) for n in names}
+    )
+
+
+def source_files(panel, evidence, files):
+    if "json" in files:
+        yield files["json"], project.encode(panel_data(panel, evidence))
+    if "csv" in files:
+        yield files["csv"], table(panel.figure)
+
+
+def expected_hashes(panel, evidence, files):
+    result = {
+        name: evidence[role + "_sha256"]
+        for role, name in files.items()
+        if role in ("pdf", "tiff_300")
+    }
+    for name, raw in source_files(panel, evidence, files):
+        result[name] = sha256(raw).hexdigest()
+    return result
+
+
+def write_panel(panel, stage, files, renderer):
+    with TemporaryDirectory(dir=stage) as tmp:
+        pdf = Path(tmp) / "figure.pdf"
+        evidence = render(panel.figure, pdf.parent, "tiff_300" in files, renderer)
+        for role in ("pdf", "tiff_300"):
+            if role in files:
+                target = stage / files[role]
+                pdf.with_suffix(target.suffix).rename(target)
+    for name, raw in source_files(panel, evidence, files):
+        (stage / name).write_bytes(raw)
+    return evidence

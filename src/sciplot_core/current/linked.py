@@ -1,0 +1,645 @@
+"""Paper series keyed by table, sample and quantity. Paths are never reopened implicitly."""
+
+import re
+from pathlib import Path
+from sciplot_core.plot_grammar.styles import POINT_MARKERS
+from sciplot_core.rendering_contract.quantities import (
+    catalog,
+    header,
+    unit_suffix,
+    canonical_unit,
+)
+from .contracts import quantity, rule_for
+from .prepare import only_keys, FIGURE, COLUMNS
+from .tables import snapshot
+
+
+def profiles(config):
+    only_keys(config, {"samples", "tables", "units"})
+    styles = config["samples"]
+    if not isinstance(styles, dict) or not styles:
+        raise ValueError("Declare paper sample IDs and styles.")
+    for key, style in styles.items():
+        only_keys(style, {"color", "marker", "label", "conditions"})
+        if (
+            not key.strip()
+            or key != key.strip()
+            or "||" in key
+            or style["marker"] not in POINT_MARKERS
+        ):
+            raise ValueError("Use a stable sample ID and a supported marker.")
+        conditions = style.get("conditions", {})
+        if not isinstance(conditions, dict) or any(
+            not k.strip() or k != k.strip() or "||" in k for k in conditions
+        ):
+            raise ValueError("Map each condition name to a colour.")
+        for color in [style["color"], *conditions.values()]:
+            if not re.fullmatch(r"#[a-fA-F0-9]{6}", color):
+                raise ValueError("Supply #RRGGBB sample colours.")
+    labels = [s.get("label", k) for k, s in styles.items()]
+    if any(not isinstance(v, str) or not v.strip() for v in labels) or len(
+        set(labels)
+    ) != len(labels):
+        raise ValueError("Give paper samples distinct display labels.")
+    if any(
+        v.strip() != v or (v in styles and v != k)
+        for k, v in zip(styles, labels, strict=True)
+    ):
+        raise ValueError("Do not borrow another sample ID as a display label.")
+    units = config.get("units", {})
+    if not isinstance(units, dict) or any(
+        key not in catalog()["axes"] or not isinstance(unit, str)
+        for key, unit in units.items()
+    ):
+        raise ValueError("Pin units by controlled quantity.")
+    return styles
+
+
+def source_label(sample, condition):
+    return sample if condition is None else f"{sample} || {condition}"
+
+
+TABLE_FIELDS = {"sheet", "layout", "samples", "conditions"}
+
+
+def include_sheets(doc, inputs, *, selected=None):
+    """Use the explicitly shared workbook once. Review stays scoped to its named table."""
+    checked = []
+    for group in doc.get("paper", {}).get("workbooks", []):
+        names = [k for k in group if selected is None or k in selected]
+        given = [k for k in names if k in inputs]
+        if not given:
+            continue
+        paths = {
+            Path(inputs[k]["source"]).expanduser().resolve(strict=True) for k in given
+        }
+        if len(paths) != 1:
+            raise ValueError(f"Supply one workbook for the linked tables {names}.")
+        shared = inputs[given[0]]
+        for k in names:
+            inputs.setdefault(
+                k,
+                {
+                    field: shared[field]
+                    for field in ("source", "script")
+                    if field in shared
+                },
+            )
+        checked.append(names)
+    return checked
+
+
+def _record_workbooks(policy, by_path):
+    # Co-declaration of the exact same file binds the tabs. Never infer a
+    # relationship from a file basename, sample name or identical values.
+    groups = [set(group) for group in policy.get("workbooks", [])]
+    for names in by_path.values():
+        if len(names) < 2:
+            continue
+        peers = [group for group in groups if names & group]
+        if len(peers) > 1:
+            raise ValueError(
+                "Do not merge two previously independent workbooks on append."
+            )
+        if peers:
+            peers[0].update(names)
+        else:
+            groups.append(names)
+    if groups:
+        policy["workbooks"] = sorted(sorted(group) for group in groups)
+
+
+def register(doc, supplied, cache, *, refreshing=False):
+    """An added panel may reuse a table only from the last checked input snapshot."""
+    existing = {
+        s["link"]["table"]: s["link"]
+        for f in doc["figures"]
+        for s in f["sources"]
+        if "link" in s
+    }
+    if refreshing and not supplied.keys() <= existing.keys():
+        raise ValueError(
+            f"Unknown paper tables: {sorted(supplied.keys() - existing.keys())}"
+        )
+    saved = doc["paper"].setdefault("tables", {})
+    tables, by_path = {}, {}
+    for name, item in supplied.items():
+        if not isinstance(name, str) or not name.strip() or name != name.strip():
+            raise ValueError("Use a nonempty, stable table ID.")
+        config = {"source": item} if isinstance(item, str) else item
+        only_keys(config, {"source", *TABLE_FIELDS})
+        before = saved.get(name, existing.get(name, {}))
+        defaults = {k: v for k, v in before.items() if k in TABLE_FIELDS}
+        config = {"layout": "paired", **defaults, **config}
+        path = Path(config["source"]).expanduser().resolve(strict=True)
+        data = snapshot(path, config.get("sheet"), cache)
+        if data.sheet is not None:
+            by_path.setdefault(path, set()).add(name)
+        settings = {k: v for k, v in config.items() if k in TABLE_FIELDS}
+        if name in existing and not refreshing:
+            if before.get("sha256") != data.sha256:
+                raise ValueError(
+                    f"{name}: refresh the original table before adding a panel from changed data."
+                )
+            if settings != defaults:
+                raise ValueError(
+                    f"{name}: reuse the saved layout. Select samples or conditions on the new panel."
+                )
+        elif before.get("sha256") != data.sha256:
+            saved[name] = dict(**settings, file=data.name, sha256=data.sha256)
+        tables[name] = {**settings, "source": data}
+    if not refreshing:
+        _record_workbooks(doc["paper"], by_path)
+    return tables
+
+
+def pair(table, rule, sample, link, cache):
+    if link.get("layout") == "records":
+        from .records import select
+
+        return select(table, rule, sample, link, cache)
+    sample = source_label(sample, link["condition"])
+    if len(table.rows) < 5:
+        raise ValueError(
+            "Linked tables require quantity, unit and sample rows before measured values."
+        )
+    cols = {}
+    for role in ("x", "y"):
+        q = link[role]
+        if q not in catalog()["axes"]:
+            raise ValueError(f"Declare a controlled {role} quantity, received {q!r}.")
+        found = [
+            i
+            for i, h in enumerate(table.headers)
+            if table.rows[2][i] == sample and quantity(rule, header(h)[0]) == q
+        ]
+        if len(found) != 1:
+            raise ValueError(
+                f"{table.name}: expected one {q} column for sample {sample}, found {len(found)}."
+            )
+        index = found[0]
+        if not str(table.rows[1][index] or "").strip():
+            raise ValueError(
+                f"{table.name}: missing unit for {sample}/{q}. Use 1 for dimensionless values."
+            )
+        cols[role] = index
+    return dict(source=table, sample_row=2, unit_row=1, **cols)
+
+
+def _legend(style, sid, condition):
+    title = style.get("label", sid)
+    return title if condition is None else f"{title} {condition}"
+
+
+GROUP_FIELDS = {"table", "samples", "condition", "conditions"}
+LINK_FIELDS = {
+    "require_statistics",
+    "groups",
+    "x",
+    "y",
+    "z",
+    "review_with",
+    "statistic",
+    "row_mask",
+}
+# Linked panels use the ordinary drawing options. The source table owns all channel labels.
+DRAWING_FIELDS = (
+    FIGURE
+    - COLUMNS
+    - {"series", "x_label", "y_label", "x_scale", "y_scale", "category_ids", "boxes"}
+)
+
+
+def _groups(req, tables, styles, *, is_grid, records):
+    if "groups" in req and GROUP_FIELDS.intersection(req):
+        raise ValueError("Put the table and samples in each group.")
+    groups = req.get("groups", [{k: req[k] for k in GROUP_FIELDS if k in req}])
+    if not isinstance(groups, list) or not groups:
+        raise ValueError("Supply one or more table groups.")
+    for group in groups:
+        only_keys(group, GROUP_FIELDS)
+        name = group["table"]
+        if not isinstance(name, str) or name not in tables:
+            raise ValueError("Select a declared table.")
+        config = tables[name]
+        if config["layout"] not in ("records", "paired") or (
+            records and config["layout"] != "records"
+        ):
+            raise ValueError(
+                "Use layout=records for summaries, categories, maps and row masks. Complete curves can also use paired tables."
+            )
+        samples = group.get("samples", config.get("samples"))
+        if "condition" in group and "conditions" in group:
+            raise ValueError("Use condition or conditions once.")
+        conditions = (
+            [group["condition"]]
+            if "condition" in group
+            else group.get("conditions", config.get("conditions", [None]))
+        )
+        for values in (samples, conditions):
+            if (
+                not isinstance(values, list)
+                or not values
+                or any(v is not None and not isinstance(v, str) for v in values)
+                or len(set(values)) != len(values)
+            ):
+                raise ValueError("Supply ordered, distinct samples and conditions.")
+        if is_grid and (len(groups) != 1 or len(conditions) != 1 or len(samples) < 2):
+            raise ValueError(
+                "A profile map requires one condition and at least two ordered samples from one table."
+            )
+        for sid in samples:
+            for condition in conditions:
+                if (
+                    sid not in styles
+                    or condition is not None
+                    and condition not in styles[sid].get("conditions", {})
+                ):
+                    raise ValueError(
+                        f"Undeclared sample or condition: {sid}, {condition}."
+                    )
+        yield name, config, samples, conditions
+
+
+def expand(req, tables, styles, cache):
+    name, rule = rule_for(req["rule_id"])
+    only_keys(req, GROUP_FIELDS | LINK_FIELDS | DRAWING_FIELDS)
+    categorical = rule["x"] == "category"
+    is_grid = rule.get("marks") == "grid"
+    if "custom" in (rule["x"], rule["y"]):
+        raise ValueError("Use a controlled rule for a linked table.")
+    if "review_with" in req and (
+        not categorical
+        or not isinstance(req["review_with"], str)
+        or not req["review_with"].strip()
+    ):
+        raise ValueError(
+            "Use review_with to identify a quantitative panel for a summary bar."
+        )
+    if "statistic" in req and (
+        categorical
+        or req["statistic"] != "mean"
+        or rule.get("marks") != "point"
+        or req.get("marks", "point") != "point"
+    ):
+        raise ValueError("Only a measured scatter panel can select statistic=mean.")
+    if "z" in req and not is_grid:
+        raise ValueError("Only heatmaps support a z channel.")
+    x = req.get("x", rule["x"])
+    y = req.get("y", rule["y"])
+    for key, q in (("x", x), ("y", y)):
+        choices = rule.get(key + "_options", [rule[key]])
+        if len(choices) > 1 and key not in req or q not in choices:
+            raise ValueError(f"{name}: specify {key} from {choices}.")
+    if categorical and (
+        req.get("marks", rule["marks"])
+        not in (("point",) if rule["marks"] == "point" else ("bar", "box"))
+    ):
+        raise ValueError(
+            "Use the declared categorical mark, switching only between bar and box."
+        )
+    base = dict(x=x, y=y)
+    if "row_mask" in req:
+        mask = req["row_mask"]
+        if (
+            categorical
+            or is_grid
+            or "statistic" in req
+            or not isinstance(mask, str)
+            or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,47}", mask)
+        ):
+            raise ValueError(
+                "A named row_mask selects measured XY rows only. Use a simple letter-led identifier."
+            )
+        base["row_mask"] = mask
+    if categorical:
+        base["form"] = req.get("marks", rule["marks"])
+        if "review_with" in req:
+            base["review_panel"] = req["review_with"]
+    if "statistic" in req:
+        base["statistic"] = req["statistic"]
+    if is_grid:
+        if req.get("z", rule["z"]) != rule["z"]:
+            raise ValueError("Select the heatmap quantity declared by the rule.")
+        base["z"] = rule["z"]
+    series, links = [], []
+    groups = _groups(
+        req,
+        tables,
+        styles,
+        is_grid=is_grid,
+        records=categorical or is_grid or "statistic" in req or "row_mask" in req,
+    )
+    for table, config, samples, conditions in groups:
+        binding = dict(base, table=table)
+        if config["layout"] == "records":
+            binding["layout"] = "records"
+        if "sheet" in config:
+            binding["sheet"] = config["sheet"]
+        if is_grid:
+            link = dict(binding, condition=conditions[0], row_samples=samples)
+            cols = pair(config["source"], name, samples[0], link, cache)
+            series.append(dict(**cols, label=table))
+            links.append(link)
+            continue
+        for sid in samples:
+            for condition in conditions:
+                link = dict(binding, condition=condition)
+                cols = pair(config["source"], name, sid, link, cache)
+                series.append(
+                    dict(
+                        **cols,
+                        sample_id=sid,
+                        label=_legend(styles[sid], sid, condition),
+                    )
+                )
+                links.append(link)
+    if categorical:
+        summaries = {"statistics" in s["source"].selection["details"] for s in series}
+        if len(summaries) != 1:
+            raise ValueError(
+                "Keep single measurements and mean ± SD summaries in separate panels."
+            )
+        if (
+            "require_statistics" in req
+            and req["require_statistics"] is not summaries.pop()
+        ):
+            raise ValueError(
+                "Repeat must preserve the original statistics and replicate requirements."
+            )
+    args = {k: v for k, v in req.items() if k in DRAWING_FIELDS}
+    if categorical:
+        args.setdefault("legend", False)
+    return {**args, "series": series}, links
+
+
+def style_panel(fig, styles, link=None, *, restyle=False):
+    """Project a shared style before fitting, then enforce it on later edits."""
+    view = fig["spec"]["views"][0]
+    used = set()
+    shared_condition = (
+        len(
+            {
+                item.get("condition")
+                for item in (link or [src.get("link", {}) for src in fig["sources"]])
+            }
+        )
+        == 1
+    )
+    for i, (src, layer) in enumerate(zip(fig["sources"], view["layers"], strict=True)):
+        if link is not None:
+            src["link"] = link[i]
+        if "link" not in src:
+            continue
+        condition = src["link"].get("condition")
+        if any(src["link"][k] != layer["mapping_semantics"][k] for k in ("x", "y")):
+            raise ValueError(
+                "Source quantity differs from the requested paper channel."
+            )
+        if "z" in src["link"]:
+            z = src["link"]["z"]
+            title, unit = catalog()["axes"][z][:2]
+            col = fig["datasets"][src["dataset_id"]]["columns"]["z"]
+            if col["unit"] != unit or layer["label"] != title + unit_suffix(unit):
+                raise ValueError(f"{fig['name']}: invalid heatmap quantity or unit.")
+            labels = [
+                _legend(styles[s], s, condition) for s in src["link"]["row_samples"]
+            ]
+            axis = view["axes"][1]
+            if link is not None or restyle:
+                axis.update(
+                    ticks=list(range(1, len(labels) + 1)),
+                    tick_labels=labels,
+                    ticks_mode="fixed",
+                )
+            if axis.get("tick_labels") != labels or axis["ticks"] != list(
+                range(1, len(labels) + 1)
+            ):
+                raise ValueError("Map rows must match the paper samples.")
+            used.add(("grid", z))
+            continue
+        sid = src["sample_id"]
+        style = styles[sid]
+        color = style["color"] if condition is None else style["conditions"][condition]
+        if restyle:
+            layer["label"] = layer["legend"]["label"] = _legend(style, sid, condition)
+        if layer["label"] != _legend(style, sid, condition):
+            raise ValueError(f"{sid}: legend differs from the paper sample.")
+        if "categories" in src:
+            ticks = view["axes"][0]["tick_labels"]
+            label = style.get("label", sid) if shared_condition else layer["label"]
+            if link is not None or restyle:
+                ticks[i] = label
+            if ticks[i] not in {label, layer["label"]}:
+                raise ValueError(
+                    f"{sid}: category label differs from the paper sample."
+                )
+        identity = (
+            color.lower(),
+            style["marker"]
+            if any(m["type"] == "point" for m in layer["marks"])
+            else None,
+        )
+        if identity in used and "categories" not in src:
+            raise ValueError(
+                "Two samples have indistinguishable paper styles in one panel."
+            )
+        used.add(identity)
+        for mark in layer["marks"]:
+            expected = {
+                "line": dict(line_color=color),
+                "point": dict(marker_color=color, marker=style["marker"]),
+                "bar": dict(fill_color=color),
+                "boxplot": dict(fill_color=color),
+                "errorbar": {},
+            }[mark["type"]]
+            if link is not None or restyle:
+                mark["style"].update(expected)
+            elif any(mark["style"].get(k) != v for k, v in expected.items()):
+                raise ValueError(f"{sid}: style differs from the paper profile.")
+    if not used:
+        return
+    for scale, axis in zip(fig["spec"]["scales"], view["axes"], strict=True):
+        key = scale["quantity"]
+        suffix = unit_suffix(scale["unit"])
+        label = catalog()["axes"][key][0] + suffix
+        actual = axis["label"]
+        if fig["rule_id"] == "dsc_curve" and key == "heat_flow":
+            actual = re.sub(r"\s+Endo [↑↓]$", "", actual)
+        runs = catalog()["label_runs"].get(key)
+        if runs and suffix:
+            runs = [*runs, {"text": suffix, "italic": False}]
+        if actual != label or axis.get("label_runs") != runs:
+            raise ValueError(
+                f"{fig['name']}: expected canonical label and typography {label}."
+            )
+
+
+def check_units(fig, units):
+    """One quantity must retain one unit across the selected paper."""
+    channels = [(s["quantity"], s["unit"]) for s in fig["spec"]["scales"]]
+    for src in fig["sources"]:
+        if z := src.get("link", {}).get("z"):
+            channels.append(
+                (z, fig["datasets"][src["dataset_id"]]["columns"]["z"]["unit"])
+            )
+    for key, unit in channels:
+        if units.setdefault(key, unit) != unit:
+            raise ValueError(
+                f"{fig['name']}: {key} requires {units[key]!r}, received {unit!r}. Convert explicitly."
+            )
+
+
+def preflight(doc):
+    if "paper" not in doc:
+        return {}
+    from .contracts import validate_labels
+
+    policy = doc["paper"]
+    units = {k: canonical_unit(v) for k, v in policy["units"].items()}
+    checked = []
+    independent = []
+    for fig in doc["figures"]:
+        validate_labels(fig)
+        if not any("link" in s for s in fig["sources"]):
+            independent.append(fig["plot_id"])
+            continue
+        style_panel(fig, policy["samples"])
+        check_units(fig, units)
+        checked.append(fig["plot_id"])
+    return {"linked_plots": checked, "independent_plots": independent, "units": units}
+
+
+def panel_code(code):
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,30}", code) or code.lower() in {
+        "contents",
+        "trace",
+        "history",
+    }:
+        raise ValueError(
+            "Use a short panel code valid for both a filename and an Excel sheet."
+        )
+    return code.lower()
+
+
+def repeat(request):
+    """Recover only the selected linked channels. Create fresh figures from new tables."""
+    from . import project
+
+    only_keys(request, {"file", "expected_generation", "panels", "tables"})
+    from .snapshot import open_source
+
+    path, source, generation, _ = open_source(request["file"])
+    if generation != request["expected_generation"]:
+        raise project.Conflict(
+            "Reopen the reference project and review its current panels."
+        )
+    panels = request.get("panels")
+    if "panels" not in request:
+        panels = {fig["name"]: fig["plot_id"] for fig in source["figures"]}
+        if len(panels) != len(source["figures"]):
+            raise ValueError(
+                "Specify distinct panel names before repeating a full paper."
+            )
+    if (
+        not isinstance(panels, dict)
+        or not panels
+        or len({panel_code(code) for code in panels}) != len(panels)
+        or len(set(panels.values())) != len(panels)
+    ):
+        raise ValueError("Use distinct panel codes and plot IDs.")
+    from .external_stats import require_current
+
+    codes = {pid: code for code, pid in panels.items()}
+    requested = [project.select(source, pid) for pid in panels.values()]
+    require_current(source, requested)
+    tables = {
+        k: dict(v) if isinstance(v, dict) else dict(source=v)
+        for k, v in request["tables"].items()
+    }
+    needed = {
+        s["link"]["table"] for f in requested for s in f["sources"] if "link" in s
+    }
+    include_sheets(source, tables, selected=needed)
+    specs = []
+    samples = {}
+    reviews = {}
+    selected = set()
+    units = {}
+    for code, pid in panels.items():
+        fig = project.select(source, pid)
+        if fig["rule_id"] == "dsc_curve" and any(
+            "Endo " in a["label"] for a in fig["spec"]["views"][0]["axes"]
+        ):
+            raise ValueError(
+                f"{code}: confirm the endotherm direction on the new data explicitly."
+            )
+        groups = []
+        channels = set()
+        settings = {}
+        for src in fig["sources"]:
+            if "link" not in src:
+                raise ValueError(
+                    f"{code}: only repeat panels linked to prepared tables."
+                )
+            link = src["link"]
+            table = link["table"]
+            if table not in tables:
+                raise ValueError(f"{code}: supply a new input for {table}.")
+            only_keys(tables[table], {"source", "layout", "sheet"})
+            for field in ("layout", "sheet"):
+                if field in link:
+                    tables[table].setdefault(field, link[field])
+            if tables[table].get("layout", "paired") != link.get("layout", "paired"):
+                raise ValueError("Repeat requires the same declared table layout.")
+            ids = link["row_samples"] if "row_samples" in link else [src["sample_id"]]
+            for sid in ids:
+                samples[sid] = source["paper"]["samples"][sid]
+            if "form" in link:
+                settings["marks"] = link["form"]
+                settings["require_statistics"] = "statistics" in src
+            for field in ("statistic", "row_mask"):
+                if field in link:
+                    settings[field] = link[field]
+            if "statistics" in src:
+                if "review_panel" in link:
+                    prior = src["statistics"][ids[0]]
+                    reviews[pid, ids[0], link["condition"]] = prior
+                    pid0 = prior["review_with"]["plot_id"]
+                    if pid0 not in codes:
+                        raise ValueError(
+                            f"{code}: include its review source {link['review_panel']}."
+                        )
+                    settings["review_with"] = codes[pid0]
+            channels.add((link["x"], link["y"]))
+            groups.append(dict(table=table, condition=link["condition"], samples=ids))
+        if len(channels) != 1:
+            raise ValueError(f"{code}: use a single quantity pair per panel.")
+        x, y = channels.pop()
+        selected.add((fig["rule_id"], x, (y,)))
+        for scale in fig["spec"]["scales"]:
+            q, u = scale["quantity"], scale["unit"]
+            if units.setdefault(q, u) != u:
+                raise ValueError(f"{code}: inconsistent units for {q}.")
+        specs.append(
+            dict(rule_id=fig["rule_id"], x=x, y=y, name=code, groups=groups, **settings)
+        )
+    origin = dict(
+        file=path,
+        project_id=source["project_id"],
+        generation=generation,
+        panels=panels,
+        reviews=reviews,
+    )
+    paper = dict(samples=samples, units=units, tables=tables)
+    saved = [
+        p
+        for p in source.get("preferences", [])
+        if (
+            p["scope"]["rule_id"],
+            p["scope"]["x_quantity"],
+            tuple(p["scope"]["y_quantities"]),
+        )
+        in selected
+    ]
+    return specs, paper, origin, saved

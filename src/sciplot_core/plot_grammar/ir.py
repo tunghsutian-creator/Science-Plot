@@ -9,13 +9,15 @@ from sciplot_core.plot_document.validation import validate_wire
 from sciplot_core.plot_layout import resolved_layout_schema, structural_publication_qa
 from sciplot_core.plot_transforms.datasets import dataset_schema
 
-from sciplot_core.rendering_contract import HOUSE_CONTRACT_ID, require_binding, resolved_style_defaults
+from sciplot_core.rendering_contract import require_binding, resolved_style_defaults
 from sciplot_core.rendering_contract.registry import CURRENT_HOUSE_CONTRACT_ID
 
-from .schema import rendering_binding_schema, annotation_schema, axis_schema, guide_schema, layer_schema, scale_schema
-from .styles import COLOR, style_schema
+from .schema import PAIR, TEXT, rendering_binding_schema, annotation_schema, axis_schema, guide_schema, layer_schema, scale_schema, scalar_centres_schema
+from .styles import COLOR, NUMBER, style_schema
+from .scalar_grids import require_visible_scalar_cells, resolve_scalar_grids, validate_scalar_scope
 from .validation import mark_mappings_match, validate_bound_data, validate_axis_presentation, scale_quantity_matches, validate_quantity_members
 from .display import resolve_display_curves, validate_stack_view
+from .peak_annotations import peak_positions, peak_text_alignment
 
 
 def ir_schema_v2() -> dict[str, Any]:
@@ -36,18 +38,28 @@ def ir_schema_v2() -> dict[str, Any]:
         "views": {"type": "array", "minItems": 1, "items": view}, "layout": resolved_layout_schema(),
         "guides": {"type": "array", "items": guide_schema(resolved=True)},
         "annotations": {"type": "array", "items": annotation_schema(resolved=True)}, "layout_qa": qa, "ir_hash": DIGEST,
-        "rendering_contract": rendering_binding_schema(HOUSE_CONTRACT_ID, CURRENT_HOUSE_CONTRACT_ID),
+        "rendering_contract": rendering_binding_schema(CURRENT_HOUSE_CONTRACT_ID),
         "composition_policy": rendering_binding_schema("sciplot-figure-composition-v1"),
         "style_provenance": {"type": "object"}}
     fields["display_curves"] = {"type": "object", "propertyNames": IDENTIFIER, "additionalProperties": {"type": "object"}}
-    return closed(fields, [key for key in fields if key not in {"ir_hash", "rendering_contract", "composition_policy", "style_provenance", "display_curves"}])
+    grid_dim = {"type": "integer", "minimum": 2}
+    scalar = closed({**scalar_centres_schema()["properties"], "z_values": {"type": "array", "minItems": 2,
+        "items": {"type": "array", "minItems": 2, "items": {"anyOf": [NUMBER, {"type": "null"}]}}},
+        "grid_shape": {"type": "array", "items": grid_dim, "minItems": 2, "maxItems": 2},
+        "z_label": TEXT, "z_unit": TEXT, "color_range": PAIR, "colormap_name": IDENTIFIER,
+        "colormap_colors": {"type": "array", "minItems": 2, "items": COLOR}})
+    scalar["properties"]["profile_rows"] = {"const": True}
+    fields["scalar_grids"] = {"type": "object", "propertyNames": IDENTIFIER, "additionalProperties": scalar}
+    return closed(fields, [key for key in fields if key not in {"ir_hash", "rendering_contract", "composition_policy",
+                                                               "style_provenance", "display_curves", "scalar_grids"}])
 
 
 def _invalid(message: str, path: str, **details: Any) -> None:
     fail("figure_ir_reference", message, path, "resolved_reference", **details)
 
 
-def _validate(value: Any, *, verify: bool) -> dict[str, Any]:
+def _validate(value: Any, *, verify: bool, compiled_display: dict[str, Any] | None = None,
+              compiled_scalar_grids: dict[str, Any] | None = None) -> dict[str, Any]:
     validate_wire(value, ir_schema_v2(), code="figure_ir_invalid")
     assert isinstance(value, dict)
     result = deepcopy(value)
@@ -149,8 +161,30 @@ def _validate(value: Any, *, verify: bool) -> dict[str, Any]:
                 if annotation[dimension + "_scale"] not in {layer[dimension + "_scale"] for layer in views[annotation["view_id"]]["layers"]}:
                     _invalid("Data annotations require explicit scales belonging to their view.", "/annotations")
     validate_quantity_members(result["scales"], result["views"])
+    validate_scalar_scope(result)
     validate_bound_data(result, result["datasets"])
-    if result.get("display_curves", {}) != resolve_display_curves(result["views"], result["datasets"]):
+    for annotation in result["annotations"]:
+        if "observed_peak" in annotation:
+            position = peak_positions(annotation, result["views"], scales, result["layout"], result["datasets"])
+            if (position != (annotation["anchor_mm"], annotation["position_mm"])
+                    or any(annotation["style"][key] != value for key, value in peak_text_alignment(annotation["offset_mm"]).items())):
+                _invalid("Resolved observed peak geometry must derive from its exact point and physical offset.", "/annotations")
+    expected_scalar = (resolve_scalar_grids(result["views"], result["datasets"])
+                       if compiled_scalar_grids is None else compiled_scalar_grids)
+    supplied_scalar = result.get("scalar_grids", {})
+    # On replay compare canonical bytes: Python treats -0.0 and +0.0 as equal
+    # while the measured binary64 value and native audit distinguish them.
+    scalar_matches = (canonical_json_sha256(supplied_scalar, allow_nan=False)
+                      == canonical_json_sha256(expected_scalar, allow_nan=False)
+                      if compiled_scalar_grids is None and expected_scalar else supplied_scalar == expected_scalar)
+    if not scalar_matches:
+        fail("figure_scalar_grid_binding", "Scalar cells and missing values must exactly derive from their bound original arrays.",
+             "/scalar_grids", "exact_scalar_projection")
+    if expected_scalar:
+        require_visible_scalar_cells(result["views"], scales, expected_scalar)
+    expected_display = (resolve_display_curves(result["views"], result["datasets"])
+                        if compiled_display is None else compiled_display)
+    if result.get("display_curves", {}) != expected_display:
         fail("figure_display_binding", "Display lines must be exactly derived from their declared original arrays and presentation settings.", "/display_curves", "exact_display_derivation")
     qa = structural_publication_qa(result["layout"], annotations=result["annotations"])
     if qa["hard"] or result["layout_qa"]["hard"] or result["layout_qa"]["status"] != "passed":
@@ -166,5 +200,6 @@ def validate_ir_v2(value: Any) -> dict[str, Any]:
     return _validate(value, verify=True)
 
 
-def seal_ir_v2(value: Any) -> dict[str, Any]:
-    return _validate(value, verify=False)
+def _seal_compiled_figure(value: Any, display: dict[str, Any], scalar_grids: dict[str, Any]) -> dict[str, Any]:
+    """Seal compiler-owned geometry; external IR always replays its derivation."""
+    return _validate(value, verify=False, compiled_display=display, compiled_scalar_grids=scalar_grids)

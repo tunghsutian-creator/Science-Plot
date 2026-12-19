@@ -1,0 +1,29 @@
+#canvasLive{display:inline-flex;align-items:center;gap:.5em;white-space:nowrap;color:#875007;font-size:.88em;font-weight:550}
+#canvasLive:before{content:"";width:.55em;height:.55em;border-radius:50%;background:#dc9328;box-shadow:0 0 0 4px #dc932814}
+#canvasLive[data-state=ok]{color:#283b35}
+#canvasLive[data-state=ok]:before{background:#215944;box-shadow:0 0 0 4px #21594415}
+.canvasTitleWrap{display:flex;gap:1.06em;align-items:center;min-width:0}
+#canvasTwin{display:inline-flex;align-items:center;gap:.46em}
+#canvasTwin svg{width:1.08em;height:1.08em}
+#canvasConflict{display:flex;align-items:center;gap:.8em;border-radius:14px;background:#fff4dd;padding:.65em 1em;font-size:.94em;color:#724103;flex-wrap:wrap}
+#canvasConflict span{flex:1;min-width:11em}
+#canvasConflict button{padding:.47em .94em;border-radius:10em;background:#fffe;color:#743c01;font-weight:580}
+#canvasConflict button:hover{background:#ffe2a4}
+#canvasDialog.projection{width:100vw;height:100dvh;border-radius:0;inset:0;background:#edf3ef}
+.projection .canvasPanes{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);min-height:0}
+.projection .canvasPane:first-child,.projection .canvasTools,.projection .canvasFooter,.projection .canvasActions>button:not(#canvasClose),.projection .canvasTile{display:none!important}
+.projection #canvasBoard{pointer-events:none}
+.projection .canvasPane{grid-template-rows:minmax(0,1fr);padding:0;border:0}
+.projection #canvasArea{background:#edf3ef}
+.projection .canvasHeader{flex-direction:row;align-items:center}
+#canvasBoard .received{animation:canvas-received 1.5s ease-out}
+@keyframes canvas-received{0%,30%{box-shadow:inset 0 0 0 2px #215944e0;background:#2159441c}100%{box-shadow:inset 0 0 0 2px transparent}}
+@media(prefers-reduced-motion:reduce){#canvasBoard .received{animation:none}}
+@media(max-width:950px){.canvasActions{gap:.78em}.canvasTitleWrap{gap:.7em}.canvasActions button{white-space:nowrap}.canvasFooter .sub{display:none}}
+@media(max-width:730px){
+ .canvasTitleWrap{padding-right:2.1em}.canvasTitleWrap #canvasTitle{padding-right:0}
+ #canvasTwin svg{display:none}.canvasActions{font-size:.92em}.canvasActions #canvasSave{padding:.64em .9em}
+ .canvasHeader{position:static}.canvasTools{gap:.45em}#canvasStatus{font-size:.84em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+}
+
+#canvasBoard .remoteBounds{position:absolute;pointer-events:none;z-index:5;outline:2px dashed #c45e0b;outline-offset:-2px;background:#ff95000d}

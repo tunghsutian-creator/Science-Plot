@@ -5,7 +5,7 @@ from typing import Any
 
 from sciplot_core.plot_backends.native_primitives import native_datasets, native_name
 from sciplot_core.plot_backends.figure_marks import graph_path, scale_name, mark_path, mark_geometry
-from sciplot_core.veusz_worker.numeric_evidence import dataset_evidence
+from sciplot_core.veusz_worker.numeric_evidence import dataset_evidence, scalar_grid_evidence
 
 
 def _same(actual: Any, expected: Any) -> bool:
@@ -21,17 +21,28 @@ def _same(actual: Any, expected: Any) -> bool:
 def scientific_audit(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
     from sciplot_core.foundation.json_hashing import canonical_json_sha256 as content_hash
 
-    loaded._sciplot_exact_1d = True
     arrays = native_datasets(ir)
-    if set(loaded.data) != set(arrays):
+    grids = ir.get("scalar_grids", {})
+    if grids:
+        from sciplot_core.plot_backends.scalar_grid import native_tiles, scalar_nodes
+
+    expected_grids = {name: (data, coords, grid["z_unit"]) for mid, grid in grids.items()
+                      for name, data, coords in native_tiles(mid, grid)}
+    if set(loaded.data) != set(arrays) | expected_grids.keys():
         raise ValueError("Managed Figure has undeclared or missing native datasets.")
-    for dataset in loaded.data.values():
+    for name in arrays:
+        dataset = loaded.data[name]
         if (type(dataset).__module__, type(dataset).__name__) != ("veusz.datasets.oned", "Dataset") or getattr(dataset, "linked", None) is not None:
             raise ValueError("Managed Figure datasets must be plain numeric arrays without native expressions or links.")
         if any(getattr(dataset, field, None) is not None for field in ("serr", "nerr", "perr")):
             raise ValueError("Managed Figure native datasets must not contain hidden uncertainty channels.")
     datasets = [dataset_evidence(loaded, dataset_name=name, expected_values=values, dimensions=1)
                 for name, values in arrays.items()]
+    for name, (data, coords, unit) in expected_grids.items():
+        evidence = scalar_grid_evidence(loaded, dataset_name=name, expected_z=data,
+                                        expected_x_centres=coords["xcent"], expected_y_centres=coords.get("ycent"),
+                                        expected_y_range=coords.get("yrange"))
+        datasets.append({**evidence, "unit": unit})
     scale_records = {item["id"]: item for item in ir["scales"]}
     layers = []
     for view in ir["views"]:
@@ -50,6 +61,20 @@ def scientific_audit(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
             marks = []
             for mark in layer["marks"]:
                 base_path = mark_path(view["id"], layer["id"], mark["id"])
+                if mark["type"] == "scalar_grid":
+                    nodes = scalar_nodes(ir, view, mark, base_path,
+                                         x_axis=scale_name(layer["x_scale"]), y_axis=scale_name(layer["y_scale"]))
+                    for expected in nodes:
+                        widget = loaded.resolveWidgetPath(None, expected["path"])
+                        if widget.typename != expected["type"] or any(
+                            not _same(loaded.resolveSettingPath(widget, key).get(), value)
+                            for key, value in expected["settings"].items()
+                        ):
+                            raise ValueError(f"Managed scalar grid {mark['id']} changed its image or bound colorbar settings.")
+                    marks.append({"id": mark["id"], "type": "scalar_grid", "native_primitive_count": len(nodes) - 1,
+                                  "geometry_hash": content_hash(nodes), "geometry_checked": True,
+                                  "color_range": grids[mark["id"]]["color_range"]})
+                    continue
                 base_name = native_name("mark", layer["id"] + "/" + mark["id"])
                 geometry = mark_geometry(ir, view, layer, mark)
                 actual_nodes = [child for child in graph.children if child.name == base_name or child.name.startswith(base_name + "_")]
@@ -57,6 +82,8 @@ def scientific_audit(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
                     raise ValueError(f"Managed Figure mark {mark['id']} changed its scientific primitive count.")
                 for index, expected_geometry in enumerate(geometry):
                     widget = loaded.resolveWidgetPath(None, base_path if index == 0 else f"{base_path}_{index}")
+                    if mark["type"] == "boxplot" and widget.typename != "boxplot":
+                        raise ValueError(f"Managed Figure mark {mark['id']} is not a native boxplot.")
                     for key, value in {"xAxis": scale_name(layer["x_scale"]), "yAxis": scale_name(layer["y_scale"]), **expected_geometry}.items():
                         if not _same(widget.settings.get(key).get(), value):
                             raise ValueError(f"Managed Figure mark {mark['id']} changed scientific geometry channel {key}.")

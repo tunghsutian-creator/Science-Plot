@@ -1,0 +1,5 @@
+Sample,Crystal mass fraction (%),Foam density (g/cm3),Cell diameter (µm),Cell density (cells/cm3),Specific tensile toughness (J/g),Flexural modulus (GPa),G′ at 1 rad s⁻¹ (Pa)
+A,14,0.76,123,610000,7,0.62,5
+B,10,0.63,88,6500000,9,0.71,25
+C,8,0.52,47,22000000,15,1.10,650
+D,6,0.59,18,3200000000,21,2.14,4200

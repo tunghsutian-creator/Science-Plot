@@ -838,7 +838,8 @@ class SimpleRead2D:
             xrange=self.params.xrange,
             yrange=self.params.yrange,
             xedge=self.xedge, yedge=self.yedge,
-            xcent=self.xcent, ycent=self.ycent
+            xcent=self.xcent, ycent=self.ycent,
+            preserve_centres=self.params.preserve_centres
         )
 
         ds.linked = linkedfile

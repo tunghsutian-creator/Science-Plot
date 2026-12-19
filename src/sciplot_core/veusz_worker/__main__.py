@@ -1,5 +1,42 @@
-from sciplot_core.veusz_worker import main
-from sciplot_core.veusz_worker.categorical_rejection import categorical_rejection_frame
+"""Sequential, process-private jobs. The only inputs are checked IR and fresh output slots."""
 
-with categorical_rejection_frame():
-    raise SystemExit(main())
+from pathlib import Path
+import sys
+
+from sciplot_core.foundation.strict_json import decode_json, encode_json_line
+from sciplot_core.plot_backends.managed import NativeCategoryOmission
+from sciplot_core.studio_core.runtime import load_renderer
+from .managed import render_panel_pdf
+
+
+def main():
+    load_renderer()
+    from PyQt6.QtWidgets import QApplication
+
+    app = QApplication.instance() or QApplication([])
+    try:
+        for line in sys.stdin.buffer:
+            job = decode_json(line)
+            folder = Path(job["directory"])
+            try:
+                result = render_panel_pdf(
+                    folder / "current.json",
+                    folder / "figure.pdf",
+                    tiff_300=folder / "figure.tiff" if job["tiff"] else None,
+                    watch=job.get("watch"),
+                )
+                status = b"+"
+            except NativeCategoryOmission as exc:
+                result = dict(kind=exc.reason_code, axis=exc.axis, missing=exc.missing,
+                              ir_hash=exc.ir_hash)
+                status = b"-"
+            with (folder / "receipt.json").open("xb") as stream:
+                stream.write(encode_json_line(result))
+            sys.stdout.buffer.write(status)
+            sys.stdout.buffer.flush()
+    finally:
+        app.quit()
+
+
+if __name__ == "__main__":
+    main()

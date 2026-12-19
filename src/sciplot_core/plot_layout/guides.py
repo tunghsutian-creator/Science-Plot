@@ -8,7 +8,7 @@ from typing import Any
 
 from sciplot_core.plot_document.errors import fail
 
-from .decorations import PT_MM, guide_size, text_width_mm
+from .decorations import PT_MM, guide_metrics, text_width_mm
 
 
 def _fraction(value: float, scale: dict[str, Any]) -> float:
@@ -42,6 +42,19 @@ def resolve_axis_text(layout: dict[str, Any], axes: list[dict[str, Any]],
                 "left": [x - tick - 2.0, y + (1.0 - fraction) * height],
                 "right": [x + width + tick + 2.0, y + (1.0 - fraction) * height],
             }[axis["side"]])
+        if (axis.get("tick_notation") == "labels" and axis["visible"]
+                and axis["id"] not in panel["suppressed_axis_ids"]):
+            # Veusz may silently skip alternate categorical labels when they overlap.
+            horizontal = axis["side"] in {"bottom", "top"}
+            end = -math.inf
+            for point, label in sorted(zip(positions, axis["tick_labels"], strict=True),
+                                       key=lambda item: item[0][0 if horizontal else 1]):
+                centre = point[0 if horizontal else 1]
+                size = text_width_mm(label, font) if horizontal else font * PT_MM * 1.3
+                if centre - size / 2 < end:
+                    fail("layout_insufficient_plot_space", "Leave room for every category label.",
+                         "/views/axes/tick_labels", "category_spacing", axis_id=axis["id"])
+                end = centre + size / 2
         widest = max((text_width_mm(label, font) for label in axis["tick_labels"]), default=0.0)
         label_offset = offset + font * PT_MM * 1.8 + 1.5
         vertical_offset = tick + 2.0 + widest + font * PT_MM * 1.0 + 1.5
@@ -58,11 +71,15 @@ def resolve_axis_text(layout: dict[str, Any], axes: list[dict[str, Any]],
     return result
 
 
-def resolve_guides(layout: dict[str, Any], guides: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def resolve_guides(layout: dict[str, Any], guides: list[dict[str, Any]], *,
+                   native_key_corner_budget: bool = False) -> list[dict[str, Any]]:
     panels = {panel["view_id"]: panel for panel in layout["panels"]}
     result = deepcopy(guides)
     for guide in result:
-        width, height = guide_size(guide)
+        width, height, key_inset = guide_metrics(guide)
+        # The native key's real inset is relevant for placement estimates.
+        # Retain the established resolved layout for a fixed/final guide.
+        inset = key_inset if native_key_corner_budget else 1.0
         view_id = guide.get("view_id")
         if view_id is None:
             rectangle = layout["figure_guide_bounds_mm"]
@@ -75,10 +92,16 @@ def resolve_guides(layout: dict[str, Any], guides: list[dict[str, Any]]) -> list
             x0, y0, plot_width, plot_height = panels[view_id]["plot_mm"]
             if guide["location"] not in {"top-left", "top-right", "bottom-left", "bottom-right"}:
                 fail("figure_layout_guide_location", "View legends need a view-corner location.", "/guides", "guide_scope")
-            if guide["visible"] and (width + 2.0 > plot_width or height + 2.0 > plot_height):
-                fail("figure_layout_legend_no_space", "The view legend exceeds its plot area.", "/guides", "legend_space", guide_id=guide["id"])
-            x = x0 + 1.0 if guide["location"].endswith("left") else x0 + plot_width - width - 1.0
-            y = y0 + 1.0 if guide["location"].startswith("top") else y0 + plot_height - height - 1.0
+            needed_width, needed_height = width + 2.0, height + 2.0
+            if guide["visible"] and (needed_width > plot_width or needed_height > plot_height):
+                fail("figure_layout_legend_no_space",
+                     f"The legend including clearance needs {needed_width:.2f} × {needed_height:.2f} mm. "
+                     f"The plot provides {plot_width:.2f} × {plot_height:.2f} mm. Review the labels and key layout. "
+                     "Keep every series and the requested axis limits.",
+                     "/guides", "legend_space", guide_id=guide["id"], entry_count=len(guide.get("entries", [])),
+                     required_size_mm=[needed_width, needed_height], available_size_mm=[plot_width, plot_height])
+            x = x0 + inset if guide["location"].endswith("left") else x0 + plot_width - width - inset
+            y = y0 + inset if guide["location"].startswith("top") else y0 + plot_height - height - inset
             rectangle = [x, y, width, height]
         guide["rect_mm"] = list(rectangle)
         columns = int(guide["columns"])

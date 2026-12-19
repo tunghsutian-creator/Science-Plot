@@ -1,170 +1,166 @@
-"""Backend compiler: complete neutral PlotIR to disposable Veusz artifacts."""
+"""A private, bounded Qt process for one export. No document or process crosses commands."""
 
-from contextlib import nullcontext
 import json
-from pathlib import Path
+from select import select
 import subprocess
 import sys
-from typing import Any
-from uuid import uuid4
+from tempfile import TemporaryFile
 
 from sciplot_core.foundation.file_hashing import file_sha256
-from sciplot_core.native_process import PersistentWorker, run_worker
-from sciplot_core.native_process.identity import current_identity
-from sciplot_core.plot_document import DocumentError
-from sciplot_core.plot_backends.managed_plan import validate_capabilities
-from sciplot_core.studio_core.export_execution import export_studio_document
+from sciplot_core.foundation.strict_json import encode_json_line
 from sciplot_core.veusz_runtime import veusz_worker_environment
-from .managed_artifacts import artifact_scope
 
 
-def _domain_failure(stderr: str | bytes | None) -> DocumentError | None:
-    text = stderr.decode(errors="replace") if isinstance(stderr, bytes) else stderr
-    for line in reversed((text or "").splitlines()):
+class RenderError(ValueError):
+    reason_code = "renderer_failed"
+
+
+class NativeCategoryOmission(RenderError):
+    """A native text measurement, never inferred from a renderer log."""
+
+    reason_code = "native_category_labels_omitted"
+
+    def __init__(self, axis, missing, ir_hash):
+        self.axis, self.missing, self.ir_hash = axis, missing, ir_hash
+        super().__init__(
+            f"{axis}: native output omitted category labels {missing}. Widen the panel or shorten labels."
+        )
+
+
+class Renderer:
+    """Send one private directory at a time. Recycle Qt after a bounded number of panels."""
+
+    limit = 8
+    timeout = 90
+
+    def __init__(self):
+        self.process = None
+        self.panels = self.starts = 0
+
+    def stats(self):
+        return dict(panels=self.panels, worker_starts=self.starts)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, kind, exc, tb):
+        self._stop(abort=kind is not None)
+
+    def _start(self):
+        self.log = TemporaryFile()
         try:
-            value = json.loads(line)
-        except ValueError:
-            continue
-        if (not isinstance(value, dict) or value.get("kind") != "sciplot_worker_failure"
-                or value.get("version") != 1 or not isinstance(value.get("reason_code"), str)
-                or not isinstance(value.get("message"), str) or not isinstance(value.get("issues"), list)
-                or not all(isinstance(issue, dict) for issue in value["issues"])
-                or not isinstance(value.get("repair"), dict)):
-            continue
-        error = DocumentError(value["reason_code"], value["message"], issues=value["issues"])
-        error.repair = value["repair"]
-        return error
-    return None
-
-
-def compiler_identity() -> dict[str, str]:
-    # Reuse the native runtime's byte identity, including shared helpers,
-    # vendored Veusz, interpreter/packages and relevant renderer environment.
-    # It is build metadata, never part of scientific or PlotIR identity.
-    return {"name": "sciplot.veusz.plot_ir", "version": "2", "content_hash": current_identity()}
-
-
-class ManagedVeuszCompiler:
-    """Own native process lifetime; data/semantic compilation is outside this boundary."""
-
-    def __init__(self, *, warm: bool = True) -> None:
-        self._worker = PersistentWorker() if warm else None
-
-    def close(self) -> None:
-        if self._worker is not None:
-            self._worker.close()
-
-    def native_scope(self) -> Any:
-        return self._worker.activate() if self._worker else nullcontext()
-
-    def _run(self, arguments: list[str]) -> dict[str, Any]:
-        try:
-            with self.native_scope():
-                result = run_worker([sys.executable, "-m", "sciplot_core.veusz_worker", *arguments],
-                                    text=True, capture_output=True, check=True, timeout=120,
-                                    env=veusz_worker_environment(), cold_runner=subprocess.run)
-        except subprocess.CalledProcessError as exc:
-            # The full original streams remain on the subprocess cause. Only a
-            # closed worker-domain envelope is promoted to a corrective reply.
-            error = _domain_failure(exc.stderr)
-            if error is not None:
-                raise error from exc
+            self.process = subprocess.Popen(
+                [
+                    sys.executable,
+                    "-P",
+                    *(["-S"] if sys.flags.no_site else []),
+                    "-m",
+                    "sciplot_core.veusz_worker",
+                ],
+                env=veusz_worker_environment(),
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=self.log,
+            )
+        except BaseException:
+            self.log.close()
             raise
-        payload: dict[str, Any] = json.loads(result.stdout)
-        return payload
+        self.starts += 1
 
-    def _write_ir(self, ir: dict[str, Any], output: Path) -> Path:
-        from sciplot_core.plot_ir import validate_ir
+    def _failure(self, detail):
+        self.log.seek(max(0, self.log.tell() - 1600))
+        return RenderError(
+            detail + " " + self.log.read(1600).decode(errors="replace").strip()
+        )
 
-        validate_ir(ir)
-        validate_capabilities(ir)
-        output.mkdir(parents=True, exist_ok=True)
-        path = output / f"plot-ir-{ir['ir_hash']}.json"
-        encoded = json.dumps(ir, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
-        if path.exists() and path.read_bytes() != encoded:
-            raise ValueError("Managed IR evidence file has changed.")
-        if not path.exists():
-            path.write_bytes(encoded)
-        return path
+    def _stop(self, *, abort):
+        if self.process is None:
+            return
+        proc, self.process = self.process, None
+        try:
+            if abort:
+                proc.kill()
+            try:
+                proc.stdin.close()
+            except BrokenPipeError:
+                pass
+            try:
+                code = proc.wait(timeout=5)
+            except subprocess.TimeoutExpired as exc:
+                raise RenderError("Native renderer did not exit.") from exc
+            if code and not abort:
+                raise self._failure("Native renderer exited abnormally.")
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+            proc.stdout.close()
+            self.log.close()
 
-    def compile_ir(self, ir: dict[str, Any], output: Path) -> dict[str, Any]:
-        output = output.expanduser().resolve()
-        ir_path = self._write_ir(ir, output)
-        preview = output / "preview.png"
-        if preview.exists():
-            preview = output / ("preview-" + uuid4().hex + ".png")
-        arguments = ["compile-plot-ir", str(ir_path), str(output / "document.vsz"), "--preview", str(preview)]
-        with artifact_scope(arguments, inputs={"ir": ir_path}, outputs={"document": output / "document.vsz", "preview": preview}):
-            result = self._run(arguments)
-        if result["ir_hash"] != ir["ir_hash"] or result["scientific_hash"] != ir["scientific_hash"]:
-            raise ValueError("Managed compiler response does not match its requested IR identity.")
-        result["compiler_identity"] = compiler_identity()
-        result["evidence_files"] = {str(ir_path): file_sha256(ir_path),
-                                     result["document"]: result["document_sha256"],
-                                     result["preview"]["path"]: result["preview"]["sha256"]}
+    def paint(self, ir, workspace, tiff, *, watch=None):
+        try:
+            return self._paint(ir, workspace, tiff, watch)
+        except BaseException:
+            # Reap the private worker before removing the interrupted panel directory.
+            self._stop(abort=True)
+            raise
+
+    def prepare(self):
+        """Load Qt in this export's private worker without submitting a panel."""
+        if self.process is None:
+            self._start()
+
+    def _paint(self, ir, workspace, tiff, watch):
+        self.prepare()
+        proc = self.process
+        (workspace / "current.json").write_bytes(encode_json_line(ir))
+        try:
+            proc.stdin.write(
+                encode_json_line(
+                    {"directory": str(workspace), "tiff": tiff, "watch": watch}
+                )
+            )
+            proc.stdin.flush()
+        except BrokenPipeError as exc:
+            raise self._failure("Native renderer stopped.") from exc
+        if not select([proc.stdout], [], [], self.timeout)[0]:
+            raise RenderError("Native export timed out.")
+        status = proc.stdout.read(1)
+        if status not in (b"+", b"-"):
+            raise self._failure("Native export failed.")
+        result = json.loads((workspace / "receipt.json").read_bytes())
+        if status == b"-":
+            if (
+                result.get("kind") != NativeCategoryOmission.reason_code
+                or result.get("ir_hash") != ir["ir_hash"]
+                or not isinstance(result.get("axis"), str)
+                or not isinstance(result.get("missing"), list)
+                or not result["missing"]
+                or not all(isinstance(item, str) for item in result["missing"])
+            ):
+                raise RenderError("Native failure receipt does not match the plot.")
+            raise NativeCategoryOmission(result["axis"], result["missing"], ir["ir_hash"])
+        if (
+            result["kind"] != "sciplot_generated_panel_pdf"
+            or result["ir_hash"] != ir["ir_hash"]
+            or result["scientific_hash"] != ir["scientific_hash"]
+            or result["scientific_audit"]["status"] != "passed"
+            or result["publication_qa"]["status"] != "passed"
+        ):
+            raise RenderError("Native receipt does not match the audited plot.")
+        for key, ext in (("pdf", "pdf"), ("tiff_300", "tiff")):
+            if key == "tiff_300" and not tiff:
+                continue
+            path = workspace / f"figure.{ext}"
+            if (
+                result.get(key) != str(path)
+                or path.is_symlink()
+                or file_sha256(path) != result.get(key + "_sha256")
+            ):
+                raise RenderError(
+                    f"The exported {ext} does not match its audited plot."
+                )
+        self.panels += 1
+        if self.panels % self.limit == 0:
+            self._stop(abort=False)
         return result
-
-    def inspect_ir(self, ir: dict[str, Any], document: Path) -> dict[str, Any]:
-        document = document.expanduser().resolve()
-        ir_path = self._write_ir(ir, document.parent)
-        arguments = ["inspect-plot-ir", str(ir_path), str(document)]
-        with artifact_scope(arguments, inputs={"ir": ir_path, "document": document}):
-            result = self._run(arguments)
-        if result["ir_hash"] != ir["ir_hash"]:
-            raise ValueError("Managed inspection response does not match its requested IR identity.")
-        return result
-
-    def _require_exact(self, ir: dict[str, Any], document: Path) -> dict[str, Any]:
-        result = self.inspect_ir(ir, document)
-        if result["status"] != "unchanged" or result["scientific_audit"]["status"] != "passed":
-            error = DocumentError("external_mutation", "Managed native artifact differs from its canonical PlotIR.")
-            error.repair = {"action": "inspect_external_mutation", "opaque_native_change": result["opaque_native_change"]}
-            raise error
-        if result.get("publication_qa", {}).get("status", "passed") != "passed":
-            raise DocumentError("publication_qa_failed", "Managed Figure fails deterministic native publication QA.",
-                                issues=result["publication_qa"].get("hard", []))
-        return result
-
-    def audit_ir(self, ir: dict[str, Any], document: Path) -> dict[str, Any]:
-        return dict(self._require_exact(ir, document)["scientific_audit"])
-
-    def export_ir(self, ir: dict[str, Any], document: Path, output: Path, *,
-                  formats: tuple[str, ...] = ("pdf", "tiff_300")) -> dict[str, Any]:
-        renderer = compiler_identity()
-        before = self._require_exact(ir, document)
-        output = output.expanduser().resolve()
-        if formats:
-            arguments = ["export-document", str(document), "--formats", ",".join(formats), "--out", str(output)]
-            with self.native_scope(), artifact_scope(arguments, inputs={"document": document}):
-                result = export_studio_document(document, formats=list(formats), output_dir=output)
-        else:
-            # A data or editable-source handoff needs the exact native audit,
-            # not raster/vector companions. Seal the native document itself.
-            result = {"exports": [{"path": str(document), "format": "vsz", "sha256": before["document_sha256"]}]}
-        if file_sha256(document) != before["document_sha256"]:
-            raise ValueError("Managed native artifact changed during export.")
-        evidence = {str(document): before["document_sha256"]}
-        evidence.update({record["path"]: record["sha256"] for record in result["exports"]})
-        # Reuse is optional; older or incomplete audits still require a live native inspection.
-        proof = ({"native_export_audit": {key: before[key] for key in ("native_state_hash", "document_sha256", "ir_hash")}
-                  | {"compiler_identity": renderer}}
-                 if all(key in before for key in ("native_state_hash", "document_sha256", "ir_hash"))
-                 and compiler_identity() == renderer else {})
-        return {**result, **proof, "status": "exported", "ready_to_use": True, "evidence_files": evidence,
-                "scientific_audit": before["scientific_audit"], "ir_hash": ir["ir_hash"],
-                **({"publication_qa": before["publication_qa"]} if "publication_qa" in before else {})}
-
-    def render_ir(self, ir: dict[str, Any], document: Path, output: Path) -> dict[str, Any]:
-        before = self._require_exact(ir, document)
-        output = output.expanduser().resolve()
-        output.parent.mkdir(parents=True, exist_ok=True)
-        arguments = ["preview-document", str(document), "--out", str(output)]
-        with artifact_scope(arguments, inputs={"document": document}, outputs={"out": output}):
-            result = self._run(arguments)
-        if (result["document"]["sha256"] != before["document_sha256"]
-                or file_sha256(document) != before["document_sha256"]):
-            raise ValueError("Managed native artifact changed between audit and preview.")
-        return {**result, "scientific_audit": before["scientific_audit"],
-                **({"native_state_hash": before["native_state_hash"], "compiler_identity": compiler_identity()}
-                   if "native_state_hash" in before else {}),
-                **({"publication_qa": before["publication_qa"]} if "publication_qa" in before else {})}

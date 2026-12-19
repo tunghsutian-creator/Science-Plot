@@ -1,0 +1,346 @@
+"""Check the exact drawing inputs, then deliver one verified drawing per panel."""
+
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from sciplot_core.rendering_contract.quantities import catalog, header, unit_suffix
+from . import external_stats, feedback, project, publication, width_repair
+from .brief import brief
+from .contracts import _check_axis, quantity, rule_for
+from .figure import token
+from .prepare import (
+    _bindings,
+    _column,
+    _metadata,
+    bound_axis,
+    bound_options,
+    extra_columns,
+    only_keys,
+)
+from .scene import Panel, reference
+from .service import assemble
+from .snapshot import open_source
+from .tables import Table, index_for, snapshot
+
+
+class Review:
+    """Collect independent failures. Never label a guessed quantity as confirmed."""
+
+    def __init__(self, definitions, discover):
+        self.definitions = definitions
+        self.discover = discover
+        self.observations = []
+        self.issues = []
+        self.facts = []
+        self.panel = {}
+
+    def start(self, number, definition):
+        self.panel = {"panel": number}
+        if isinstance(definition, dict) and isinstance(definition.get("name"), str):
+            self.panel["name"] = definition["name"]
+
+    def error(self, exc, **fields):
+        code = getattr(exc, "reason_code", None) or "invalid_figure"
+        fields.update(getattr(exc, "axis_policy", {}))
+        self.issues.append(
+            dict(self.panel, code=code, message=str(exc)[:280], **fields)
+        )
+
+    def reject(self):
+        error = ValueError(
+            "Resolve the reported issues before drawing. No output installed."
+        )
+        error.reason_code = "drawing_blocked"
+        error.issues = self.issues
+        raise error
+
+    def _identify(self, item, cache):
+        """Offer a unique rule in a read-only plan. Require that plan to draw it."""
+        from .guide import guide
+
+        if not self.discover or not item.get("source") or "series" in item:
+            self.issues.append(
+                dict(
+                    self.panel,
+                    code="rule_required",
+                    field="rule_id",
+                    message="Give the measurement rule or plan a single table first.",
+                )
+            )
+            return False
+        table = snapshot(item["source"], item.get("sheet"), cache)
+        headings = table.headers
+        if len(headings) == 2 and not {"x", "y"} & item.keys():
+            item.update(x=0, y=1)
+        missing = [role for role in ("x", "y") if role not in item]
+        if missing:
+            self.issues.append(
+                dict(
+                    self.panel,
+                    code="select_column",
+                    fields=missing,
+                    columns=[[j, h[:96]] for j, h in enumerate(headings[:8])],
+                    count=len(headings),
+                )
+            )
+            return False
+        cols = {role: index_for(headings, item[role]) for role in ("x", "y")}
+        _, _, ur = _metadata(table, cols, item)
+        labels = {}
+        for role, j in cols.items():
+            title = headings[j]
+            unit = table.rows[ur][j] if ur else item.get(role + "_unit")
+            if unit and header(title)[1] is None:
+                title += f" ({unit})"
+            labels[role] = title
+        match = guide(labels)
+        if "need" in match:
+            self.issues.append(
+                dict(
+                    self.panel,
+                    code="rule_required",
+                    field=match["need"],
+                    headers=labels,
+                    message=match["reason"],
+                )
+            )
+            return False
+        item.update(rule_id=match["rule_id"], **cols)
+        return True
+
+    def blocked(self, item, cache):
+        """Check both coordinates even if one fails. Use the builder's frozen tables."""
+        if "rule_id" not in item and not self._identify(item, cache):
+            return True
+        name, rule = rule_for(item.get("rule_id"))
+        before = len(self.issues)
+        missing = {}
+        for i, (table, opts) in enumerate(_bindings(item, name, rule, cache), 1):
+            names, cols = table.headers, {}
+            location = {"binding": i} if "series" in item else {}
+            for role in ("x", "y"):
+                key = opts.get(role)
+                if key is None:
+                    allowed = set(rule.get(role + "_options", [rule[role]])) | {role}
+                    found = [
+                        j
+                        for j, h in enumerate(names)
+                        if quantity(name, header(h)[0]) in allowed
+                    ]
+                    if len(found) > 1:
+                        self.issues.append(
+                            dict(
+                                self.panel,
+                                **location,
+                                code="select_column",
+                                field=role,
+                                columns=[[j, names[j]] for j in found[:8]],
+                                count=len(found),
+                            )
+                        )
+                        continue
+                try:
+                    cols[role] = _column(names, key, role, name, rule)
+                except ValueError as exc:
+                    self.error(exc, field=role, **location)
+            if not cols:
+                continue
+            extra = extra_columns(names, opts, rule.get("marks") == "grid")
+            _, _, ur = _metadata(table, {**cols, **extra}, opts)
+            for role, j in cols.items():
+                title, unit = header(names[j])
+                field = role + "_quantity"
+                try:
+                    if (
+                        len(rule.get(role + "_options", [])) > 1
+                        and quantity(name, title) not in catalog()["axes"]
+                        and quantity(name, title.partition("/")[0])
+                        not in catalog()["axes"]
+                        and bound_options(item, name, opts, role, title).get(field)
+                        is None
+                    ):
+                        missing.setdefault(field, []).append(i)
+                        continue
+                    observed = [unit]
+                    if ur:
+                        observed.append(str(table.rows[ur][j] or ""))
+                    axis = bound_axis(item, name, rule, opts, role, title, observed)
+                except ValueError as exc:
+                    self.error(exc, field=role, **location)
+                    continue
+                if role + "_label" not in item or (
+                    role == "y" and len(item.get("series", [])) > 1
+                ):
+                    continue
+                try:
+                    _check_axis(
+                        name,
+                        dict(axis, dimension=role),
+                        dict(id="axis:" + role, label=axis["label"]),
+                    )
+                except ValueError as exc:
+                    expected = catalog()["axes"].get(axis["quantity"], [title])[
+                        0
+                    ] + unit_suffix(axis["unit"])
+                    self.error(
+                        exc, field=role + "_label", expected=expected, **location
+                    )
+        for field, bindings in missing.items():
+            self.issues.append(
+                dict(
+                    self.panel, code="quantity_assumed", field=field, bindings=bindings
+                )
+            )
+        return len(self.issues) != before
+
+    def record(self, figure, item, doc):
+        original = self.definitions[self.panel["panel"] - 1]
+        self.observations.append(feedback.request(Panel(figure), original))
+        fact = dict(name=figure["name"], **brief(figure, item, doc))
+        if "rule_id" not in original:
+            fact["rule_from"] = "headers"
+        missing = [
+            w for w in fact.get("warnings", []) if w["code"] == "quantity_assumed"
+        ]
+        if missing:
+            for row in missing:
+                self.issues.append(dict(self.panel, field=row["need"], **row))
+        else:
+            self.facts.append(fact)
+
+
+def _context(source, req):
+    doc, guards, baseline = project.new(), {}, None
+    style = req.get("style_from", source)
+    if str(style) != "-" or "style_from" in req:
+        path, prefs, gen, release = open_source(style)
+        guards[path] = gen
+        if release:
+            baseline = Path(release["directory"])
+            guards[baseline / "manifest.json"] = release["manifest_sha256"]
+        if prefs.get("preferences"):
+            doc["preferences"] = prefs["preferences"]
+        elif "style_from" in req:
+            raise ValueError("The source project has no saved drawing preferences.")
+    return doc, guards, baseline
+
+
+def _inputs(cache, guards):
+    for key, value in cache.items():
+        if isinstance(value, Table) and isinstance(key[0], Path):
+            guards[key[0]] = value.sha256
+        elif key[0] == "script":
+            guards[key[1]] = value
+
+
+def _stamp(req, guards, figures):
+    snapshot = sorted((str(p), v) for p, v in guards.items())
+    hashes = [token(fig) for fig in figures]
+    spec = [[r["scientific_hash"], r["presentation_hash"]] for r in hashes]
+    definition = {k: v for k, v in req.items() if k not in {"op", "plan", "out"}}
+    return project.digest([definition, snapshot, spec])[:24]
+
+
+def _draw(req, review, doc, guards, baseline):
+    project_file = "Paper.sciplot"
+    rows = []
+    with publication.publish(req["out"], guards, kind="draw", baseline=baseline) as (
+        dest,
+        stage,
+        renderer,
+    ):
+        for i, (fig, fact) in enumerate(
+            zip(doc["figures"], review.facts, strict=True), 1
+        ):
+            review.start(i, fig)
+            watch, values, view = review.observations[i - 1]
+            pdf = f"{i:02}.pdf"
+            try:
+                with TemporaryDirectory(dir=stage) as tmp:
+                    report = width_repair.render(fig, Path(tmp), renderer, watch)
+                    Path(tmp, "figure.pdf").rename(stage / pdf)
+                panel = Panel(fig)
+                preview = feedback.preview(panel, stage / pdf, report, watch, view)
+            except ValueError as exc:
+                review.error(exc)
+                continue
+            row = dict(
+                name=fig["name"],
+                pdf=pdf,
+                axes=[fact[r]["label"] for r in ("x", "y", "z") if r in fact],
+                width_mm=fig["spec"]["layout"]["width_mm"],
+                **preview,
+            )
+            if watch:
+                observed = feedback.facts(panel, report, watch)
+                observed.pop("warnings", None)  # Already reported on the panel.
+                row["observed"] = dict(
+                    samples=values, **panel.channels(watch), **observed
+                )
+            if "repair" in report:
+                row["repair"] = report["repair"]
+            warnings = fact.get("warnings", []) + report["warnings"]
+            if warnings:
+                row["warnings"] = warnings
+            if "plan" not in req:
+                row["marks"] = fact["marks"]
+                if "applied" in fact:
+                    row["applied"] = fact["applied"]
+                ignored = {v["field"] for v in fact.get("ignored", [])} - fact.get(
+                    "applied", {}
+                ).keys()
+                if ignored:
+                    row["ignored"] = sorted(ignored)
+            rows.append(row)
+        if review.issues:
+            review.reject()
+        gen = project.save(stage / project_file, doc)
+    result = dict(project=project_file, figures=rows)
+    if len(rows) == 1:
+        result["ref"] = reference(dest / project_file, gen, doc["figures"][0])
+    else:
+        for row, fig in zip(rows, doc["figures"], strict=True):
+            row["ref"] = reference(dest / project_file, gen, fig)
+    return result
+
+
+def prepare(source, req):
+    drawing = req["op"] == "draw"
+    only_keys(
+        req,
+        {"op", "figures", "paper", "style_from", "script"}
+        | ({"out", "plan"} if drawing else set()),
+    )
+    figures = req.get("figures")
+    if not isinstance(figures, list) or not figures:
+        raise ValueError("Supply one or more prepared figures.")
+    if drawing and "out" not in req:
+        raise ValueError("Supply a fresh output directory.")
+    doc, guards, baseline = _context(source, req)
+    review = Review(figures, discover=not drawing or "plan" in req)
+    # Keep observation requests in the pinned plan, outside scientific inputs.
+    declarations = [
+        {k: v for k, v in row.items() if k not in {"watch", "preview"}}
+        if isinstance(row, dict)
+        else row
+        for row in figures
+    ]
+    added, unused, cache = assemble(doc, req, declarations, review=review)
+    if review.issues:
+        if drawing:
+            review.reject()
+        return dict(ready=False, issues=review.issues)
+    external_stats.require_current(doc, added)
+    _inputs(cache, guards)
+    publication.recheck(guards)
+    if not drawing or "plan" in req:
+        stamp = _stamp(req, guards, added)
+        if drawing and req["plan"] != stamp:
+            raise project.Conflict("The drawing or its inputs changed. Plan again.")
+    if drawing:
+        result = _draw(req, review, doc, guards, baseline)
+    else:
+        result = dict(ready=True, figures=review.facts, plan=stamp)
+    if unused:
+        result["unselected_records"] = unused
+    return result

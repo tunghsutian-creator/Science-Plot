@@ -1,0 +1,261 @@
+"""Select declared sample/condition rows without inferring experiments or filling gaps."""
+
+from collections import defaultdict
+from math import isclose
+from statistics import mean
+from dataclasses import replace
+
+from sciplot_core.rendering_contract.quantities import catalog, header, canonical_unit
+from .contracts import quantity
+from .observations import validate_statistics
+from .tables import normal, number
+
+
+def _field(names, key, *, required=False):
+    matches = [
+        i for i, name in enumerate(names) if normal(header(name)[0]) == normal(key)
+    ]
+    if not matches and not required:
+        return None
+    if len(matches) != 1 or header(names[matches[0]])[1]:
+        raise ValueError(f"Expected one unqualified {key} field.")
+    return matches[0]
+
+
+def _index(table):
+    names = table.headers
+    sample = _field(names, "Sample", required=True)
+    condition = _field(names, "Condition")
+    _field(names, "Statistic")
+    rows = defaultdict(list)
+    for n, row in enumerate(table.rows[1:], 1):
+        sid = row[sample]
+        group = row[condition] if condition is not None else None
+        if not isinstance(sid, str) or not sid.strip() or sid.strip() != sid:
+            raise ValueError(f"{table.name} row {n + 1}: a Sample ID is required.")
+        if group not in (None, "") and (
+            not isinstance(group, str) or group != group.strip()
+        ):
+            raise ValueError(f"{table.name} row {n + 1}: supply a text Condition.")
+        rows[(sid, group or None)].append(n)
+    return rows
+
+
+def _channel(table, rule, key):
+    if key not in catalog()["axes"]:
+        raise ValueError(f"Select a controlled quantity, received {key!r}.")
+    indices = [
+        i
+        for i, name in enumerate(table.headers)
+        if quantity(rule, header(name)[0]) == key
+    ]
+    if len(indices) != 1:
+        raise ValueError(
+            f"{table.name}: expected one {key} column, found {len(indices)}."
+        )
+    i = indices[0]
+    unit = header(table.headers[i])[1]
+    if not unit or not unit.strip():
+        raise ValueError(
+            f"{table.name}: give {key} a unit in its header. Use (1) for dimensionless data."
+        )
+    return i
+
+
+def _summary(table, rows, col, sid, condition, kind):
+    names = table.headers
+    unit = canonical_unit(header(names[col])[1])
+    parts = {}
+    stats = {}
+    values, observations = [], []
+    stat = _field(names, "Statistic", required=True)
+    for n in rows:
+        label = table.rows[n][stat]
+        val = number(table.rows[n][col], n, col)
+        if label == "value":
+            values.append(val)
+            observations.append(n)
+        elif label in parts:
+            raise ValueError(f"{table.name}/{sid}: duplicate statistic {label}.")
+        else:
+            parts[label] = n
+            stats[label] = val
+    detail = {"statistic_rows": {**parts, "value": observations}}
+    if kind == "box":
+        keys = ("whisker_low", "q1", "median", "q3", "whisker_high")
+        if set(stats) != {*keys, "mean"} or len(values) < 2:
+            raise ValueError(
+                f"{sid}: supply measured values, external whiskers, quartiles, median and mean."
+            )
+        order = [min(values), *(stats[k] for k in keys), max(values)]
+        if sorted(order) != order or not isclose(
+            stats["mean"], mean(values), rel_tol=1e-9, abs_tol=1e-12
+        ):
+            raise ValueError(
+                f"{sid}: box order, range or supplied mean differs from the measurements."
+            )
+        detail["boxes"] = {sid: stats}
+        return observations, detail, {}
+    if set(stats) != {"mean", "sd"}:
+        raise ValueError(
+            f"{sid}: use mean, sd and repeated value rows for a summary bar."
+        )
+    record = dict(values=values, unit=unit, sample_id=sid, condition=condition, **stats)
+    validate_statistics(record)
+    detail["statistics"] = {sid: record}
+    detail["interval"] = "mean ± sample SD"
+    return (
+        [parts["mean"]],
+        detail,
+        {"low": stats["mean"] - stats["sd"], "high": stats["mean"] + stats["sd"]},
+    )
+
+
+def _matrix(table, rule, link, index):
+    """Project named rows onto an existing scalar grid. Never interpolate or repeat cells."""
+    names = table.headers
+    x = _channel(table, rule, link["x"])
+    z = _channel(table, rule, link["z"])
+    y = _field(names, "Sample", required=True)
+    if _field(names, "Statistic") is not None:
+        raise ValueError("A map takes one measurement per coordinate.")
+    label, unit = catalog()["axes"][link["z"]][:2]
+    if canonical_unit(header(names[z])[1]) != unit:
+        raise ValueError("The map unit differs from the controlled colour scale.")
+    slots = {}
+    for i, sample in enumerate(link["row_samples"], 1):
+        rows = index.get((sample, link["condition"]))
+        if not rows:
+            raise ValueError(f"{table.name}: missing heatmap sample {sample}.")
+        slots.update(dict.fromkeys(rows, i))
+    ordered = sorted(slots)
+    raw = [[names[x], "Sample", f"{label} ({unit})"]]
+    raw.extend([table.rows[n][x], slots[n], table.rows[n][z]] for n in ordered)
+    trace = dict(
+        rows=ordered,
+        columns=dict(x=x, y=y, z=z),
+        start=ordered[0],
+        end=ordered[-1] + 1,
+        details={},
+    )
+    return dict(
+        source=replace(table, rows=raw, selection=trace), unit_row=None, x=0, y=1, z=2
+    )
+
+
+def _masked_rows(table, key, mask, rows, cache):
+    """Membership comes from prepared data, never from axis limits or display rounding."""
+    name = "Mask:" + mask
+    ident = ("mask", key, mask)
+    if ident not in cache:
+        if table.headers.count(name) != 1:
+            raise ValueError(f"{table.name}: expected one {name} column.")
+        col = table.headers.index(name)
+        keep = set()
+        for n, row in enumerate(table.rows[1:], 1):
+            flag = row[col]
+            if isinstance(flag, bool) or flag not in ("0", "1", 0, 1):
+                raise ValueError(f"{table.name} row {n + 1}: {name} must be 0 or 1.")
+            if flag in ("1", 1):
+                keep.add(n)
+        cache[ident] = keep
+    return [n for n in rows if n in cache[ident]]
+
+
+def select(table, rule, sid, link, cache):
+    """Return an internal Table view. Its provenance always refers to the input bytes."""
+    key = ("records", table.sha256, table.sheet)
+    if key not in cache:
+        cache[key] = _index(table)
+    ident = ("selected", link["table"])
+    if ident not in cache:
+        cache[ident] = (key, set())
+    data_key, selected = cache[ident]
+    if data_key != key:
+        raise ValueError(
+            "All panels consuming one named table require the same input snapshot."
+        )
+    if "row_samples" in link:
+        view = _matrix(table, rule, link, cache[key])
+        selected.update(view["source"].selection["rows"])
+        return view
+    condition = link["condition"]
+    rows = cache[key].get((sid, condition), [])
+    if "row_mask" in link:
+        rows = _masked_rows(table, key, link["row_mask"], rows, cache)
+    if not rows:
+        raise ValueError(
+            f"{table.name}: missing {sid} / {condition or '(no condition)'} after row selection."
+        )
+    selected.update(rows)
+    names = table.headers
+    details = {}
+    start, end = rows[0], rows[-1] + 1
+    columns = {"y": _channel(table, rule, link["y"])}
+    opts = {"unit_row": None}
+    if link["x"] == "category":
+        columns["x"] = _field(names, "Sample", required=True)
+        col = columns["y"]
+        bounds = {}
+        if _field(names, "Statistic") is not None:
+            rows, details, bounds = _summary(
+                table, rows, col, sid, condition, link["form"]
+            )
+        elif len(rows) != 1 or link["form"] == "box":
+            raise ValueError(
+                f"{sid}: supply one value or an explicit Statistic column."
+            )
+        details["category_ids"] = {sid: sid}
+        raw = [
+            ["Sample", names[col], *bounds],
+            *[[sid, table.rows[n][col], *bounds.values()] for n in rows],
+        ]
+        opts.update(x=0, y=1)
+        if bounds:
+            opts.update(low=2, high=3)
+            columns.update(y_low=col, y_high=col)
+    else:
+        if link.get("statistic") == "mean":
+            rows, evidence, _ = _summary(
+                table, rows, columns["y"], sid, condition, "bar"
+            )
+            details.update(
+                statistic_rows=evidence["statistic_rows"],
+                mean_evidence=evidence["statistics"][sid],
+            )
+        elif _field(names, "Statistic") is not None:
+            raise ValueError(
+                "Use a measurements table or explicitly select statistic=mean for summary points."
+            )
+        columns["x"] = _channel(table, rule, link["x"])
+        if "z" in link:
+            columns["z"] = _channel(table, rule, link["z"])
+        opts.update(columns)
+        raw = [names, *(table.rows[n] for n in rows)]
+    trace = dict(rows=rows, columns=columns, start=start, end=end, details=details)
+    return dict(source=replace(table, rows=raw, selection=trace), **opts)
+
+
+def coverage(cache, profiles):
+    """A typo on a single record must not silently drop an observation."""
+    excluded = []
+    for key, item in cache.items():
+        if key[0] != "selected":
+            continue
+        source, used = item
+        for (sid, condition), rows in cache[source].items():
+            unused = sum(n not in used for n in rows)
+            if not unused:
+                continue
+            if (
+                sid not in profiles
+                or condition is not None
+                and condition not in profiles[sid].get("conditions", {})
+            ):
+                raise ValueError(
+                    f"{key[1]} row {rows[0] + 1}: undeclared sample or condition {sid} / {condition}."
+                )
+            excluded.append(
+                dict(table=key[1], sample_id=sid, condition=condition, rows=unused)
+            )
+    return excluded

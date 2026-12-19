@@ -1,102 +1,26 @@
-#!/usr/bin/env bash
+#!/bin/bash
 set -euo pipefail
-
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO="${SCIPLOT_REPO:-$(cd "$SCRIPT_DIR/../.." && pwd)}"
-RUNTIME_REPO="${SCIPLOT_RUNTIME_REPO:-$REPO}"
-SOURCE_ROOT="${SCIPLOT_SOURCE_ROOT:-$REPO/src}"
-PYTHON="${SCIPLOT_PYTHON:-$RUNTIME_REPO/.venv/bin/python}"
-
-if [[ ! -x "$PYTHON" ]]; then
-  PYTHON="python3"
-fi
-
-if [[ "$(uname -s 2>/dev/null || true)" == "Darwin" && -z "${SCIPLOT_BUNDLED_QT_LIB:-}" &&
-      -d "$RUNTIME_REPO/.local/runtime/qt/lib" ]]; then
-  export SCIPLOT_BUNDLED_QT_LIB="$RUNTIME_REPO/.local/runtime/qt/lib"
-fi
-
-if [[ "$(uname -s 2>/dev/null || true)" == "Darwin" && -n "${SCIPLOT_BUNDLED_QT_LIB:-}" ]]; then
-  if [[ ! -d "$SCIPLOT_BUNDLED_QT_LIB" ]]; then
-    printf '%s\n' 'The bundled Qt library directory is missing; repair this installation.' >&2
+entry="$(/bin/realpath "$0")"
+root="$(cd -P -- "$(/usr/bin/dirname "$entry")" && cd ../.. && pwd -P)"
+missing() {
+    if [[ " $* " == *" --json "* ]]; then
+        echo '{"ok":false,"reason_code":"runtime_missing","message":"Missing SciPlot runtime. Check the selected package.","issues":[]}'
+    else
+        echo "Missing SciPlot runtime. Check the selected package." >&2
+    fi
     exit 1
-  fi
-  export DYLD_FRAMEWORK_PATH="$SCIPLOT_BUNDLED_QT_LIB"
-elif [[ "$(uname -s 2>/dev/null || true)" == "Darwin" ]] && command -v otool >/dev/null 2>&1; then
-  VEUSZ_RUNTIME_ROOT="${SCIPLOT_VEUSZ_ROOT:-$RUNTIME_REPO/third_party/veusz}"
-  QTLOOPS_EXTENSION=""
-  for candidate in "$VEUSZ_RUNTIME_ROOT"/veusz/helpers/qtloops*.so; do
-    if [[ -f "$candidate" ]]; then
-      QTLOOPS_EXTENSION="$candidate"
-      break
-    fi
-  done
-  if [[ -n "$QTLOOPS_EXTENSION" ]]; then
-    QT_CORE_LIBRARY="$(
-      otool -L "$QTLOOPS_EXTENSION" |
-        awk '/QtCore[.]framework/ { print $1; exit }'
-    )"
-    QT_FRAMEWORK_ROOT="${QT_CORE_LIBRARY%%/QtCore.framework/*}"
-    if [[ -n "$QT_FRAMEWORK_ROOT" && -d "$QT_FRAMEWORK_ROOT" ]]; then
-      QT_FRAMEWORK_PATH="$QT_FRAMEWORK_ROOT"
-      # qtbase omits QtSvg. Only add a complete Qt tree that resolves the exact
-      # helper-linked QtCore, so a custom runtime cannot mix unrelated Qt builds.
-      for candidate in "${QT_FRAMEWORK_ROOT%/qtbase/lib}/qt/lib" /opt/homebrew/opt/qt/lib /usr/local/opt/qt/lib; do
-        if [[ -f "$candidate/QtSvg.framework/Versions/A/QtSvg" &&
-              "$candidate/QtCore.framework/Versions/A/QtCore" -ef "$QT_CORE_LIBRARY" &&
-              "$candidate" != "$QT_FRAMEWORK_ROOT" ]]; then
-          QT_FRAMEWORK_PATH="$QT_FRAMEWORK_PATH:$candidate"
-          break
-        fi
-      done
-      case ":${DYLD_FRAMEWORK_PATH:-}:" in
-        *":$QT_FRAMEWORK_PATH:"*) ;;
-        *) export DYLD_FRAMEWORK_PATH="$QT_FRAMEWORK_PATH${DYLD_FRAMEWORK_PATH:+:$DYLD_FRAMEWORK_PATH}" ;;
-      esac
-    fi
-  fi
+}
+
+if [[ ! -f "$root/INSTALL.json" ]]; then
+    [[ -f "$root/development/build_candidate.py" && -x "$root/sciplot" ]] || missing "$@"
+    exec "$root/sciplot" "$@"
 fi
-
-if [[ "$(uname -s 2>/dev/null || true)" == "Darwin" ]] && command -v realpath >/dev/null 2>&1; then
-  PYTHON_EXECUTABLE="$PYTHON"
-  if [[ "$PYTHON_EXECUTABLE" != */* ]]; then
-    PYTHON_EXECUTABLE="$(command -v "$PYTHON_EXECUTABLE" || true)"
-  fi
-  PYTHON_REAL_PATH="$(realpath -- "$PYTHON_EXECUTABLE" 2>/dev/null || true)"
-  case "$PYTHON_REAL_PATH" in
-    */Python.framework/Versions/*/bin/python*)
-      PYTHON_FRAMEWORK_ROOT="${PYTHON_REAL_PATH%%/Python.framework/Versions/*}"
-      PYTHON_FRAMEWORK_LIBRARY="${PYTHON_REAL_PATH%/bin/python*}/Python"
-      if [[ -d "$PYTHON_FRAMEWORK_ROOT" && -f "$PYTHON_FRAMEWORK_LIBRARY" ]]; then
-        # Protected macOS shell entry points clear inherited DYLD variables.
-        # Restore the selected interpreter's actual framework after that entry.
-        case ":${DYLD_FRAMEWORK_PATH:-}:" in
-          *":$PYTHON_FRAMEWORK_ROOT:"*) ;;
-          *) export DYLD_FRAMEWORK_PATH="$PYTHON_FRAMEWORK_ROOT${DYLD_FRAMEWORK_PATH:+:$DYLD_FRAMEWORK_PATH}" ;;
-        esac
-      fi
-      ;;
-  esac
-fi
-
-if [[ -d "$SOURCE_ROOT" ]]; then
-  export PYTHONPATH="$SOURCE_ROOT${PYTHONPATH:+:$PYTHONPATH}"
-fi
-
-if [[ -n "${SCIPLOT_PUBLIC_INPUT_GUARD:-}" ]]; then
-  # Opt-in verification startup remains active after bootstrap controls clear
-  # PYTHONPATH. This owned shim composes supported observation before enforcement.
-  GUARD_BOOTSTRAP="$REPO/src/sciplot_core/verification/public_guard_bootstrap"
-  export PYTHONPATH="$GUARD_BOOTSTRAP${PYTHONPATH:+:$PYTHONPATH}"
-  # The shim validates and binds itself using only the standard library.
-  export SCIPLOT_PUBLIC_GUARD_WRAPPER_BOOTSTRAP="$GUARD_BOOTSTRAP/sitecustomize.py"
-fi
-
-export SCIPLOT_REPO="$REPO"
-export SCIPLOT_RUNTIME_REPO="$RUNTIME_REPO"
-export SCIPLOT_SOURCE_ROOT="$SOURCE_ROOT"
-
-export MPLCONFIGDIR="${MPLCONFIGDIR:-${TMPDIR:-/tmp}/sciplot-mpl}"
-mkdir -p "$MPLCONFIGDIR"
-
-exec "$PYTHON" -m sciplot_core.cli "$@"
+runtime="$root/runtime"
+plugins="$runtime/packages/PyQt6/Qt6/plugins"
+[[ -x "$runtime/bin/python" && -f "$runtime/lib/Python" && -d "$root/third_party/veusz/veusz/document" && -f "$plugins/platforms/libqoffscreen.dylib" ]] || missing "$@"
+# No site hooks, inherited plugin paths, venv, Homebrew or checkout at runtime.
+exec /usr/bin/env -i HOME="$HOME" USER="${USER:-}" TMPDIR="${TMPDIR:-/tmp}" \
+    PATH=/usr/bin:/bin:/usr/sbin:/sbin LANG=en_US.UTF-8 \
+    QT_QPA_PLATFORM=offscreen QT_PLUGIN_PATH="$plugins" \
+    PYTHONDONTWRITEBYTECODE=1 PYTHONHOME="$runtime" PYTHONPATH="$root/src:$runtime/packages" \
+    "$runtime/bin/python" -B -P -S -m sciplot_core.cli "$@"

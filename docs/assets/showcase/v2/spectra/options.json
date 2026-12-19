@@ -1,8 +1,0 @@
-{
-  "size": "60x55",
-  "x_label_override": "Wavelength (nm)",
-  "y_label_override": "Absorbance (a.u.)",
-  "y_min": 0,
-  "y_max": 1.5,
-  "legend_position": "upper_right"
-}

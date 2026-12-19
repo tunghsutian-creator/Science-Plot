@@ -1,11 +1,10 @@
 """Generic resolved mark lowering; scientific names never select native behavior."""
 
-from math import log10
 from typing import Any
 
 from sciplot_core.plot_backends.native_primitives import dataset_name, display_dataset_name, native_name, number_unit, _text
-from sciplot_core.style_values import normalize_line_style
-from sciplot_core.plot_grammar.mark_geometry import data_coordinates, mark_data_geometry
+from sciplot_core.style_values import marker_transparency, normalize_line_style
+from sciplot_core.plot_grammar.mark_geometry import data_coordinates, error_caps, fraction as fraction, mark_data_geometry, polygon_borders
 
 
 def graph_path(view_id: str) -> str:
@@ -20,49 +19,51 @@ def mark_path(view_id: str, layer_id: str, mark_id: str) -> str:
     return f"{graph_path(view_id)}/{native_name('mark', layer_id + '/' + mark_id)}"
 
 
-def fraction(value: float, scale: dict[str, Any]) -> float:
-    low, high = scale["domain"]
-    if scale["transform"] == "log":
-        value, low, high = log10(value), log10(low), log10(high)
-    result = (value - low) / (high - low)
-    return float(1 - result if scale["direction"] == "descending" else result)
-
-
 def coordinates(ir: dict[str, Any], layer: dict[str, Any]) -> dict[str, list[Any]]:
     return data_coordinates(ir["datasets"], layer)
 
 
+
 def mark_geometry(ir: dict[str, Any], view: dict[str, Any], layer: dict[str, Any], mark: dict[str, Any]) -> list[dict[str, Any]]:
     """Explicit mark geometry retains original source ordering and missing breaks."""
-    data = coordinates(ir, layer)
     kind = mark["type"]
-    if kind == "line" and ("interpolation" in mark or mark["id"] in ir.get("display_curves", {})):
+    if kind == "point" and mark["style"].get("marker_density") == "physical":
+        return [{role + "Data": display_dataset_name(mark["id"], role) for role in ("x", "y")}]
+    if kind == "line" and mark["id"] in ir.get("display_curves", {}):
         return [{"xData": display_dataset_name(mark["id"], "x"), "yData": display_dataset_name(mark["id"], "y")}]
     if kind in {"line", "point"}:
         return [{"xData": dataset_name(layer["dataset_id"], layer["mappings"]["x"]),
                  "yData": dataset_name(layer["dataset_id"], layer["mappings"]["y"])}]
+    data = coordinates(ir, layer)
     scales = {scale["id"]: scale for scale in ir["scales"]}
     x_scale, y_scale = scales[layer["x_scale"]], scales[layer["y_scale"]]
+    if kind == "boxplot":
+        from sciplot_core.plot_grammar.boxplots import box_summary
+
+        box = box_summary(mark)
+        low, high = x_scale["domain"]
+        # A single native artist uses half the plot width as its reference slot.
+        return [{"calculate": False, "direction": "vertical", "posn": [mark["position"]],
+                 "fillfraction": 2 * mark["width_data"] / (high - low), "median": [box.median],
+                 "mean": [box.mean], "boxmin": [box.q1], "boxmax": [box.q3],
+                 "whiskermin": [box.whisker_low], "whiskermax": [box.whisker_high]}]
     result: list[dict[str, Any]] = []
     for item in mark_data_geometry(data, mark):
         if kind in {"bar", "band"}:
             if kind == "bar" and mark["style"].get("baseline_border_visible") is False and mark["style"]["border_width_pt"] > 0:
                 # Separate three-sided outlines preserve the absence of a baseline
                 # stroke. Put them before the fill for native reverse paint order.
-                for a, b in ((0, 3), (1, 2), (3, 2)):
-                    (x1, y1), (x2, y2) = item.points[a], item.points[b]
+                for (x1, y1), (x2, y2) in polygon_borders(item.points, mark):
                     result.append({"xPos": [x1], "yPos": [y1], "xPos2": [x2], "yPos2": [y2]})
             result.append({"xPos": [x for x, _ in item.points], "yPos": [y for _, y in item.points]})
         elif kind == "errorbar":
             (x, low), (_, high) = item.points
             result.append({"xPos": [x], "yPos": [low], "xPos2": [x], "yPos2": [high]})
             panel = next(p for p in ir["layout"]["panels"] if p["view_id"] == view["id"])
-            half_cap = mark["style"]["cap_width_pt"] * 25.4 / 72 / panel["plot_mm"][2] / 2
             fx = fraction(x, x_scale)
-            for end in (low, high):
-                fy = fraction(end, y_scale)
-                result.append({"positioning": "relative", "xPos": [fx - half_cap], "yPos": [fy],
-                               "xPos2": [fx + half_cap], "yPos2": [fy]})
+            endpoints = ((fx, fraction(low, y_scale)), (fx, fraction(high, y_scale)))
+            for (x1, y1), (x2, y2) in error_caps(endpoints, mark["style"]["cap_width_pt"], panel["plot_mm"][2]):
+                result.append({"positioning": "relative", "xPos": [x1], "yPos": [y1], "xPos2": [x2], "yPos2": [y2]})
         elif kind == "rule":
             x, y = item.points[0]
             if mark["orientation"] == "vertical":
@@ -103,8 +104,13 @@ def mark_nodes(ir: dict[str, Any], view: dict[str, Any], layer: dict[str, Any], 
     kind, style = mark["type"], mark["style"]
     base: dict[str, Any] = {"hide": not layer.get("visible", True), "xAxis": scale_name(layer["x_scale"]),
                             "yAxis": scale_name(layer["y_scale"])}
+    if kind == "scalar_grid":
+        from sciplot_core.plot_backends.scalar_grid import scalar_nodes
+
+        return scalar_nodes(ir, view, mark, mark_path(view["id"], layer["id"], mark["id"]),
+                            x_axis=base["xAxis"], y_axis=base["yAxis"])
     native_type = {"line": "xy", "point": "xy", "bar": "polygon", "band": "polygon",
-                   "rule": "line", "errorbar": "line", "text": "label"}[kind]
+                   "rule": "line", "errorbar": "line", "text": "label", "boxplot": "boxplot"}[kind]
     if kind in {"line", "point"}:
         base.update({"key": "", "PlotLine/hide": kind != "line", "marker": "none",
                      "MarkerLine/hide": True, "MarkerFill/hide": True, "ErrorBarLine/hide": True,
@@ -114,12 +120,22 @@ def mark_nodes(ir: dict[str, Any], view: dict[str, Any], layer: dict[str, Any], 
         else:
             base.update({"marker": style["marker"], "markerSize": number_unit(style["marker_size_pt"], "pt"),
                          "MarkerLine/hide": False, "MarkerFill/hide": False,
-                         "MarkerLine/color": style["marker_color"], "MarkerFill/color": style["marker_color"],
+                         "MarkerLine/color": style["marker_color"], "MarkerFill/color": style.get("marker_fill_color", style["marker_color"]),
                          "MarkerLine/width": number_unit(style["marker_line_width_pt"], "pt")})
+            if style.get("marker_density") == "physical":
+                base.update({"MarkerFill/newMarkerSizes": True, "thinfactor": 1})
             if "marker_opacity" in style:
-                base.update({"MarkerFill/transparency": round((1 - style["marker_opacity"]) * 100),
-                    "MarkerLine/transparency": round((1 - style["marker_opacity"]) * 100),
-                    "thinfactor": style["marker_thin_factor"]})
+                transparency = marker_transparency(style["marker_opacity"])
+                base.update({"MarkerFill/transparency": transparency, "MarkerLine/transparency": transparency,
+                    "thinfactor": 1 if style.get("marker_density") == "physical" else style["marker_thin_factor"]})
+    elif kind == "boxplot":
+        base.update({"Fill/color": style["fill_color"], "Fill/transparency": round((1 - style["fill_opacity"]) * 100),
+                     "Fill/hide": False, "Border/color": style["border_color"],
+                     "Border/width": number_unit(style["border_width_pt"], "pt"),
+                     "Border/hide": style["border_width_pt"] == 0,
+                     "Whisker/color": style["line_color"], "Whisker/width": number_unit(style["line_width_pt"], "pt"),
+                     "Whisker/hide": False, "meanmarker": "none", "outliersmarker": "none",
+                     "MarkersLine/hide": True, "MarkersFill/hide": True})
     else:
         base["positioning"] = "axes"
         if kind in {"bar", "band"}:

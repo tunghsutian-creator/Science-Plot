@@ -1,7 +1,11 @@
 """Private native naming, numeric arrays and literal text shared by IR versions."""
 
 from hashlib import sha256
+import re
 from typing import Any
+
+
+NATIVE_MEASUREMENT_DPI = 150
 
 
 def native_name(prefix: str, identity: str) -> str:
@@ -22,12 +26,16 @@ def number_unit(value: float, unit: str) -> str:
 
 def _text(value: str) -> str:
     # Literal labels, never Veusz expression/format instructions.
-    from sciplot_core.studio_core.series_request import veusz_literal_text
-
-    return veusz_literal_text(value)
+    text = str(value).replace("\\", "\ue000")
+    text = re.sub(r"([_\^\[\]\{\}])", r"\\\1", text)
+    return text.replace("\ue000", "{\\backslash}")
 
 
 def native_datasets(ir: dict[str, Any]) -> dict[str, list[float]]:
+    if ir.get("scalar_grids"):
+        # The single scalar layer draws only the sealed 2D grid. Do not
+        # duplicate its original long table inside the native derivative.
+        return {}
     result = {dataset_name(identity, column): [float("nan") if value is None else float(value)
                                             for value in record["values"]]
             for identity, dataset in ir["datasets"].items() for column, record in dataset["columns"].items()}
@@ -35,6 +43,24 @@ def native_datasets(ir: dict[str, Any]) -> dict[str, list[float]]:
         for channel in ("x", "y"):
             result[display_dataset_name(identifier, channel)] = [float("nan") if value is None else float(value)
                                                                for value in display["curve"][channel]]
+    if any(mark["style"].get("marker_density") == "physical" for view in ir.get("views", ())
+           for layer in view["layers"] for mark in layer["marks"]):
+        from sciplot_core.plot_backends.physical_markers import physical_marker_occurrence
+        from sciplot_core.plot_grammar.mark_geometry import data_coordinates
+
+        for view in ir["views"]:
+            selection = physical_marker_occurrence(ir, view)
+            for layer in view["layers"]:
+                for mark in layer["marks"]:
+                    if mark["style"].get("marker_density") != "physical":
+                        continue
+                    indices = selection.indices(mark["id"])
+                    data = data_coordinates(ir["datasets"], layer)
+                    for channel in ("x", "y"):
+                        # Veusz drops truly empty arrays on VSZ reopen. Its native
+                        # missing value retains the display binding but cannot
+                        # paint or introduce an acquired (x, y) point.
+                        result[display_dataset_name(mark["id"], channel)] = (
+                            [float(data[channel][i]) for i in indices] if indices else [float("nan")]
+                        )
     return result
-
-

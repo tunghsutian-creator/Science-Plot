@@ -1,3 +1,1 @@
-# The read-only offline review still uses Tavotto-derived presentation.
-recursive-include third_party/tavotto-ui *
 include docs/THIRD_PARTY_NOTICES.md

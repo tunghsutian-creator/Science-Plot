@@ -1,0 +1,17 @@
+.canvasGuides,.canvasGuides *{pointer-events:none;user-select:none;-webkit-user-select:none}
+.canvasGuides{position:absolute;inset:0;z-index:5;font-variant-numeric:tabular-nums}
+.canvasGuide{position:absolute;background:#a434dce0;box-shadow:0 0 0 .5px #ffffff80}
+.canvasGuide.guideX{top:-5px;bottom:-5px;width:1px;transform:translateX(-.5px)}
+.canvasGuide.guideY{left:-5px;right:-5px;height:1px;transform:translateY(-.5px)}
+.canvasGuides .guideHint{
+ position:absolute;display:grid;align-content:center;justify-items:center;gap:3px;
+ width:140px;height:50px;line-height:1.2;white-space:nowrap;letter-spacing:0;
+ border-radius:12px;border:1px solid #ffffff69;color:white;
+ background:linear-gradient(125deg,#233e68ee,#10264bee);
+ box-shadow:inset 0 1px 2px #ffffff24,0 3px 12px #10274b26;
+ -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)
+}
+.canvasGuides .guideSize{font-size:13px;font-weight:600}
+.canvasGuides .guidePosition{font-size:11.5px;color:#dceaff}
+@media(prefers-reduced-transparency:reduce){.canvasGuides .guideHint{background:#162b50;backdrop-filter:none}}
+@media print{.canvasGuides{display:none}}

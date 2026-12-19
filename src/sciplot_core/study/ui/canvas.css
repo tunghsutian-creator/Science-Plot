@@ -1,0 +1,80 @@
+#openCanvas{background:#ffffffac;border:1px solid white;color:var(--accent);border-radius:50px;padding:.57em 1em;white-space:nowrap}
+#openCanvas:hover{background:#ffffffde;text-decoration:none}
+body:has(#canvasDialog[open]){overflow:hidden}
+#canvasDialog{
+ --space:clamp(10px,1.3vw,20px);
+ inset:0;width:100vw;height:100vh;height:100dvh;max-width:none;max-height:none;
+ padding:var(--space);background:var(--desk);border:0;border-radius:0;
+ box-shadow:none;font-size:clamp(14px,1.12vw,17px);
+ backdrop-filter:none;-webkit-backdrop-filter:none;
+}
+#canvasDialog[open]{display:flex;flex-direction:column;gap:var(--space)}
+/* The full-screen canvas hides the workspace behind an opaque backdrop.
+   Its translucent panes sit directly on a smooth gradient. Sampling the
+   entire workspace for blur on every paint is redundant here. */
+#canvasDialog::backdrop{background:#e9edea;backdrop-filter:none;-webkit-backdrop-filter:none}
+#canvasDialog .canvasSwitch button{transition:none}
+.canvasHeader,.canvasFooter,.canvasPane:first-child{
+ background:var(--glass);box-shadow:var(--edge);border:1px solid var(--stroke);
+ border-radius:var(--radius)
+}
+.canvasHeader,.canvasActions,.canvasTools,.canvasFooter{display:flex;align-items:center;gap:1em}
+.canvasHeader{justify-content:space-between;padding:.68em .85em .68em 1.35em;position:relative}
+.canvasTitleWrap svg{width:1.98em;height:1.98em;flex:none}
+#canvasNumber{font-size:1.17em;line-height:1.12;padding-right:1.15em;border-right:1px solid #243d3238;white-space:nowrap}
+#canvasNumber:has(+h2:empty){border:0}
+#canvasTitle{font-size:1.15em;font-weight:560;min-width:0;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+.canvasActions{flex:none;gap:1.3em}
+#canvasDialog .primary{margin:0;padding:.78em 1.32em}
+#canvasDialog button:disabled{cursor:default;opacity:.46;text-decoration:none}
+#canvasClose{width:1.53em;height:1.53em;display:grid;place-content:center;background:#ffffffa8;border-radius:50%;font-size:1.38em;line-height:1;box-shadow:0 2px 6px #23352e14,inset 0 1px 1px white}
+#canvasClose:hover{background:#fff}
+#canvasNotice{background:#fff1d9;color:#713f08;border-radius:13px;padding:.6em .95em}
+.canvasPanes{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:var(--space);flex:1;min-height:17em}
+.canvasPane{display:grid;grid-template-rows:auto minmax(0,1fr);min-width:0;min-height:0}
+.canvasPane:first-child{padding:.38em .62em .62em}
+.canvasPane:last-child{grid-template-columns:minmax(0,1fr)}
+#canvasArea{grid-row:2;background:transparent;border-radius:0}
+#canvasDialog .canvasPane:last-child .canvasTools{padding-inline:.26em}
+.canvasTools{padding:.6em .64em;min-height:3.85em}
+.canvasTools label,.canvasTools strong{font-size:1.06em;flex:none;font-weight:610}
+#canvasStatus{min-width:0;flex:1;color:var(--muted);line-height:1.35}
+#canvasStatus.error{color:#9b351a}
+.canvasTools .link{flex:none}
+.canvasField{position:relative;display:grid;place-items:center;overflow:hidden;border-radius:13px}
+#canvasRefArea{background:#edf3ef}
+#canvasRefHint{padding:1em;text-align:center}
+#canvasBoard,#canvasRefImage{position:absolute;background:white;box-shadow:0 3px 18px #213c300d,0 0 0 1px #162f2210}
+#canvasBoard{touch-action:none;user-select:none;-webkit-user-select:none}
+#canvasImage{display:block;width:100%;height:100%}
+.canvasTile{position:absolute;touch-action:none;cursor:grab;transition:none;outline:1px solid transparent}
+.canvasTile:hover{outline-color:#5075699e;z-index:1}
+.canvasTile[aria-pressed=true]{outline:1.5px solid #215944;z-index:2;background:#50756906}
+.canvasTile:focus-visible{outline:2px solid #215944;outline-offset:1px}
+.canvasTile:active{cursor:grabbing;transform:none}
+.tileBadge{position:absolute;left:5px;top:5px;border-radius:6px;min-width:1.65em;padding:0 .33em;font-size:.9em;font-weight:630;background:#215944;color:white;box-shadow:0 1px 4px #21594428;pointer-events:none}
+.canvasHandle{position:absolute;width:21px;height:21px;display:grid;place-items:center;touch-action:none;cursor:nwse-resize}
+.canvasHandle:after{content:"";width:8px;height:8px;border-radius:3px;border:1.5px solid #215944;background:white;box-shadow:0 1px 4px #283b3530}
+.canvasHandle[data-side^=n]{top:-10px}.canvasHandle[data-side^=s]{bottom:-10px}
+.canvasHandle[data-side$=e]{right:-10px}.canvasHandle[data-side$=w]{left:-10px}
+.canvasHandle[data-side=ne],.canvasHandle[data-side=sw]{cursor:nesw-resize}
+.canvasTile:not([aria-pressed=true]) .canvasHandle,.canvasTile:not([aria-pressed=true]) .tileBadge{display:none}
+.canvasFooter{padding:.58em 1.1em;color:var(--ink);font-size:1em;gap:.7em}
+.canvasFooter label,.canvasFooter .link{flex:none}
+#canvasDialog select{border-radius:11px;background:#ffffffc7;border:1px solid #c5d4ce;padding:.46em .6em;text-overflow:ellipsis;font-size:1em}
+#canvasPanel{width:clamp(10em,24vw,25em);margin-right:.7em}
+#canvasAsset,#canvasReference{flex:1;min-width:0;width:0}
+.canvasFooter .sub{margin-left:1em}
+@media(max-width:990px){.canvasFooter .sub{display:none}.canvasPanes{grid-template-columns:minmax(0,4fr) minmax(0,6fr)}}
+@media(max-width:730px){
+ #canvasDialog{padding:10px;--space:9px}
+ .canvasHeader{align-items:stretch;flex-direction:column;gap:.62em;padding:.78em .9em}
+ #canvasTitle{padding-right:2em;font-size:1.24em}
+ #canvasClose{position:absolute;right:19px;top:17px}
+ .canvasActions{justify-content:space-between;gap:.55em;flex-wrap:wrap}
+ .canvasPanes{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,2fr);min-height:29em}
+ .canvasTools{min-height:3em;padding:.35em .45em;gap:.8em}
+ .canvasFooter{display:grid;grid-template-columns:auto minmax(0,1fr) auto}
+ #canvasPanel{grid-column:2/-1;margin:0;width:100%}#canvasAsset{width:100%}
+ #canvasAsset:last-of-type:has(+[hidden]){grid-column:2/-1}
+}

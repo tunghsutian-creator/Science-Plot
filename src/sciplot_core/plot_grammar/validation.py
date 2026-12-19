@@ -7,8 +7,10 @@ from sciplot_core.plot_document.validation import validate_wire
 from sciplot_core.plot_transforms.datasets import validate_dataset
 from sciplot_core.plot_layout.grid import validate_grid_cells
 
-from .schema import figure_spec_schema, figure_layout_schema
-from .styles import STYLE_FIELDS
+from .domain_values import CURRENT_VIEW_VERSIONS
+from .schema import figure_spec_schema
+from .scalar_grids import validate_scalar_scope
+from .peak_annotations import peak_layer
 
 
 def _check(condition: bool, code: str, message: str, path: str) -> None:
@@ -19,6 +21,8 @@ def _check(condition: bool, code: str, message: str, path: str) -> None:
 def mark_mappings_match(layer: dict[str, Any]) -> bool:
     kinds = {mark["type"] for mark in layer["marks"]}
     channels = set(layer["mappings"])
+    if "scalar_grid" in kinds:
+        return kinds == {"scalar_grid"} and channels == {"x", "y", "z"} and len(set(layer["mappings"].values())) == 3
     bounds = {"x", "y_low", "y_high"}
     if kinds == {"band"} and channels == bounds:
         return True  # An independent envelope has no measured centre.
@@ -144,7 +148,7 @@ def validate_axis_presentation(axis: dict[str, Any], scale: dict[str, Any], *, b
 
 
 def _domain_rules(spec: dict[str, Any], *, pending_domains: bool) -> None:
-    current = spec.get("domain_semantics") == "current_view_v1"
+    current = spec.get("domain_semantics") in CURRENT_VIEW_VERSIONS
     for scale in spec["scales"]:
         _check(("domain_rule" in scale) == current, "figure_domain_rule_scope",
                "Current-view rules require the explicit figure marker and one complete rule per scale.", "/scales/domain_rule")
@@ -186,33 +190,8 @@ def validate_figure_spec(value: Any, *, pending_domains: bool = False) -> dict[s
             require_binding(spec[field])
     _check("composition_policy" not in spec or "rendering_contract" in spec and spec["composition"]["kind"] != "single",
         "figure_composition_policy_scope", "Composition policy requires a managed house multi-panel figure.", "/composition_policy")
-    if "rendering_contract" not in spec:
-        layout_schema = figure_layout_schema()
-        layout_schema["required"] = list(layout_schema["properties"])
-        validate_wire(spec["layout"], layout_schema, code="figure_legacy_layout_invalid")
-        def scope(value: dict[str, Any]) -> None:
-            for kind, item in value.items():
-                if kind in STYLE_FIELDS:
-                    _check(set(item) <= set(STYLE_FIELDS[kind]), "figure_contract_required",
-                           "Extended scoped visual settings require a pinned rendering contract.", "/style")
-        for theme_scope in ("project", "figure"):
-            scope(spec["theme"][theme_scope])
-        def styles(value: Any) -> None:
-            if isinstance(value, dict):
-                if "style" in value and isinstance(value["style"], dict):
-                    kind = value.get("type", "axis" if "scale_id" in value else "annotation" if "space" in value else None)
-                    if kind in STYLE_FIELDS:
-                        _check(set(value["style"]) <= set(STYLE_FIELDS[kind]), "figure_contract_required",
-                               "Extended visual settings require a pinned rendering contract.", "/style")
-                    else:
-                        scope(value["style"])
-                for item in value.values():
-                    styles(item)
-            elif isinstance(value, list):
-                for item in value:
-                    styles(item)
-        styles(spec)
     _identities(spec)
+    validate_scalar_scope(spec)
     scales = {scale["id"]: scale for scale in spec["scales"]}
     views = {view["id"]: view for view in spec["views"]}
     used: set[str] = set()
@@ -234,7 +213,8 @@ def validate_figure_spec(value: Any, *, pending_domains: bool = False) -> dict[s
                 used.add(name)
                 bound.add(name)
             _check(mark_mappings_match(layer), "figure_mark_mappings",
-                "Bounds require y_low and y_high at the same original x. Only a band-only layer may omit y; unused mappings are rejected.",
+                "Scalar grids require distinct x, y and z columns." if any(mark["type"] == "scalar_grid" for mark in layer["marks"])
+                else "Bounds require y_low and y_high at the same original x. Only a band-only layer may omit y; unused mappings are rejected.",
                 "/views/layers/mappings")
         sides = [axis["side"] for axis in view["axes"]]
         _check(len(sides) == len(set(sides)), "figure_axis_stack_unsupported", "This grammar version supports one axis guide per view side.", "/views/axes")
@@ -268,6 +248,8 @@ def validate_figure_spec(value: Any, *, pending_domains: bool = False) -> dict[s
             _check(annotation["view_id"] in views, "figure_annotation_reference", "Annotations require an existing view.", "/annotations")
         if annotation["space"] == "data":
             view = views[annotation["view_id"]]
+            if "observed_peak" in annotation:
+                peak_layer(annotation, spec["views"])
             for dimension in ("x", "y"):
                 names = {layer[dimension + "_scale"] for layer in view["layers"]}
                 _check(annotation[dimension + "_scale"] in names, "figure_annotation_scale", "Data annotations bind explicit view scales.", "/annotations")
@@ -289,6 +271,8 @@ def validate_bound_data(spec: dict[str, Any], datasets: dict[str, dict[str, Any]
             for channel, column_id in layer["mappings"].items():
                 _check(column_id in dataset["columns"], "figure_missing_mapped_data", "Mapped columns must exist in the immutable dataset.", "/views/layers/mappings")
                 column = dataset["columns"][column_id]
+                if channel == "z":
+                    continue  # The physical color scale uses the bound Z column's own unit.
                 dimension = "x" if channel == "x" else "y"
                 scale = scales[layer[dimension + "_scale"]]
                 _check(column["unit"] == scale["unit"], "figure_shared_scale_unit_conflict",
@@ -301,6 +285,13 @@ def validate_bound_data(spec: dict[str, Any], datasets: dict[str, dict[str, Any]
                 _check(any(x is not None and y is not None for x, y in zip(xs, ys, strict=True)),
                        "figure_empty_hidden_layer", "Hidden layers still require paired scientific measurements.", "/views/layers/mappings")
             for mark in layer["marks"]:
+                if mark["type"] == "boxplot":
+                    xs, ys = (dataset["columns"][layer["mappings"][name]]["values"] for name in ("x", "y"))
+                    x_scale = scales[layer["x_scale"]]
+                    _check(x_scale["transform"] == "linear" and x_scale["quantity"] == "category",
+                           "figure_box_category_required", "Box widths use a linear category axis.", "/views/layers/marks")
+                    _check(sum(x == mark["position"] and y is not None for x, y in zip(xs, ys, strict=True)) >= 2,
+                           "figure_box_sample_required", "A box requires two valid specimens.", "/views/layers/marks")
                 if mark["type"] == "bar" and scales[layer["y_scale"]]["transform"] == "log":
                     _check(mark["baseline"] > 0, "figure_log_bar_baseline",
                            "Every bar baseline must be positive on a log scale, including hidden bars.", "/views/layers/marks/baseline")
