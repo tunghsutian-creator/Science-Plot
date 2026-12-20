@@ -7,7 +7,8 @@ from sciplot_core.rendering_contract.quantities import canonical_unit, header
 from .tables import number
 
 
-def project(axes, values, role):
+def project(axes, values, role, policy=None):
+    policy = policy or {}
     if not isinstance(axes, list) or not 3 <= len(axes) <= 8:
         raise ValueError("Declare 3–8 ordered performance axes.")
     seen, vertices, spokes = set(), [], []
@@ -33,7 +34,7 @@ def project(axes, values, role):
         if direction == "lower_is_better":
             lo, hi = hi, lo
         spokes.append(dict(name=name, unit=unit, outer=hi))
-        if v is None and role == "reference":
+        if v is None and policy.get("allow_missing", role == "reference"):
             continue
         if type(v) not in (int, float) or not min(lo, hi) <= v <= max(lo, hi):
             raise ValueError(
@@ -42,7 +43,9 @@ def project(axes, values, role):
         r = (v - lo) / (hi - lo)
         vertices.append([-r * sin(tau * i / len(axes)), r * cos(tau * i / len(axes))])
     if not vertices:
-        raise ValueError("A reference needs at least one measured axis.")
+        raise ValueError("Each radar series needs at least one measured axis.")
+    if len(vertices) != len(axes) and policy.get("connect",False):
+        raise ValueError("Missing axes cannot form a closed polygon.")
     return vertices, spokes
 
 
@@ -61,7 +64,7 @@ def select_radar(table, sid, link, rows):
         v = table.rows[n][col]
         indices.append(col)
         values.append(None if v in ("", None) else number(v, n, col))
-    vertices, _ = project(link["axes"], values, link["role"])
+    vertices, _ = project(link["axes"], values, link["role"], link.get("radar"))
     raw = [["radial_x (1)", "radial_y (1)"], *vertices]
     trace = dict(
         rows=[n],
@@ -77,18 +80,20 @@ def select_radar(table, sid, link, rows):
 
 def check(fig, src, layer, style, write):
     link = src["link"]
-    vertices, spokes = project(link["axes"], src["radar_values"], link["role"])
+    vertices, spokes = project(link["axes"], src["radar_values"], link["role"], link.get("radar"))
     cols = fig["datasets"][src["dataset_id"]]["columns"]
     if (
         link["axes"] != fig["sources"][0]["link"]["axes"]
         or link["role"] != style.get("role", "sample")
+        or link.get("radar") != style.get("radar")
         or vertices
         != [list(p) for p in zip(cols["x"]["values"], cols["y"]["values"], strict=True)]
     ):
         raise ValueError("Radar vertices must exactly match the physical source.")
+    close = len(vertices) == len(spokes) and link.get("radar",{}).get("connect",link["role"] == "sample")
     if write:
-        layer.update(spokes=spokes, closed=link["role"] == "sample")
-    if layer.get("spokes") != spokes or layer["closed"] != (link["role"] == "sample"):
+        layer.update(spokes=spokes, closed=close)
+    if layer.get("spokes") != spokes or layer["closed"] != close:
         raise ValueError("Inconsistent radar axis or polygon.")
 
 
@@ -101,6 +106,10 @@ def extent(axes, panel_size, contract):
 
     em = contract_value("legend.font_size_pt", contract) * PT_MM
     half = 25 if panel_size == "120x55" else 17
+    from sciplot_core.plot_layout.physical import template
+    frame = template(contract)
+    if frame and panel_size == "120x55":
+        return half / frame["radar_mm"][2]
 
     def reserve(i):
         return (len(wrap(axes[i]["name"], 18)) + 2) * 1.2 * em + 1.1

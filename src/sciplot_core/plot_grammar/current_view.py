@@ -46,6 +46,9 @@ def resolve_current_view(value: Any, datasets: dict[str, dict[str, Any]]) -> dic
 def _apply_domains(spec: dict[str, Any], geometries: dict[str, list[Geometry]], *,
                    replay_ticks: bool = False) -> dict[str, Any]:
     caps = capabilities(spec.get("rendering_contract"))
+    from sciplot_core.plot_layout.physical import projection, key_correction
+    from sciplot_core.rendering_contract import require_binding
+    size = projection(spec, require_binding(spec["rendering_contract"])["properties"]) if caps.physical_layout else None
     ticks_by_scale = {}
     for scale in spec["scales"]:
         dimension = scale["dimension"]
@@ -90,10 +93,18 @@ def _apply_domains(spec: dict[str, Any], geometries: dict[str, list[Geometry]], 
             domain, ticks = numeric_axis(
                 values or [endpoints["minimum"], endpoints["maximum"]],
                 unified=caps.publication_bounds,
+                physical=size.get(dimension) if size else None,
+                quantity=scale["quantity"],
                 profile=profile if spec.get("publication_spacing") else None, rows=rows,
                 height=max(1, spec["layout"]["height_mm"] - 16.5),
                 transform=scale["transform"], dimension=dimension, padding=rule.get("padding"), **endpoints,
             )
+            if (size and "top_key" in size and dimension == "y" and automatic
+                    and endpoints["maximum"] is None and not rule.get("padding")):
+                adjusted = key_correction(size, spec, dict(scale, domain=domain), geometries, values)
+                if adjusted:
+                    domain, ticks = numeric_axis(values, physical=adjusted,
+                        quantity=scale["quantity"], transform=scale["transform"], dimension=dimension, **endpoints)
         except (ValueError, OverflowError) as exc:
             fail("figure_current_view_domain", str(exc), "/scales/domain_rule", "resolved_endpoints", scale_id=scale["id"])
         if (dimension == "x" and len(ticks) >= 5 and scale["transform"] == "linear"

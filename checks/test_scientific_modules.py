@@ -68,7 +68,7 @@ def test_radar_evidence(tmp_path, size):
         assert w * h >= 120 * 55 * 0.30
     sample, ref = ir["views"][0]["layers"]
     assert sample["closed"] and not ref["closed"]
-    assert ref["marks"][0]["style"]["marker_fill_color"] == "#c0a192"
+    assert ref["marks"][0]["style"]["marker_fill_color"] == "#ffffff"
     assert sum(n["type"] == "polygon" for n in plan) == 5
     assert fig["spec"]["layout"]["width_mm"] == SIZES[size]
     output = tmp_path / "out"
@@ -144,10 +144,7 @@ def test_components_bounds_and_replicates(tmp_path):
     assert key_text(calls(fs[0])) == ["U", "V"]
     bars = figure.compile_plot(fs[0])["views"][0]["layers"]
     assert [layer["marks"][0]["style"]["border_width_pt"] for layer in bars] == [
-        0,
-        0.65,
-        0,
-        0.65,
+        0.7, 0.7, 0.7, 0.7,
     ]
     layers = fs[1]["spec"]["views"][0]["layers"]
     assert all(

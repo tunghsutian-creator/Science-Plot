@@ -23,6 +23,7 @@ def content_hash(value: dict[str, Any]) -> str:
 
 @dataclass(frozen=True)
 class Capabilities:
+    physical_layout: bool = False
     replay_ticks: bool = False
     geometry_defaults: str | None = None
     publication_bounds: bool = False
@@ -38,10 +39,13 @@ _PRE_BAND = "3e8dc83b46fa84f6f836f18d6b6976770cb99592a2669f0b6fda37007686dfe9"
 _V32 = "fab5730974fff549bca38076828a384adb049d8b4a770fcb428cf775c5e03d47"
 _V330 = "cfa4b10e83756d86748cf5ebae1d1d7f0123933470e86b374bbaaa2c23aadf30"
 _V331 = "e3604c242daeca103e7ff32d929d4bcb6b01ed99820e64cbffa56bd12cc5327e"
+_V340 = "33916d495972f901a52da1ce121011c2ff2dee2d39052bacb9f57cc85c0864c1"
 _COMPOSITION = "345c47f305fc9e2b57defd08662abad0e6232a1ac00d649725ea20e8829bf283"
 
 _ARCHIVE = Capabilities(geometry_defaults=_V331)
 _PUBLICATION = replace(_ARCHIVE, publication_bounds=True, radar_label_budget=True, publication_marks=True)
+_MARKS = replace(_PUBLICATION, geometry_defaults=None, sample_fills=True, specimen_shapes=True,
+                 compact_facet_ticks=True, field_palette="viridis")
 _UNBOUND = Capabilities(field_palette="viridis")
 
 # The original v2 filename is permanently pinned to 3.3.1. Add a new file and
@@ -50,13 +54,12 @@ _RESOURCES = {
     (HOUSE_ID, _PRE_BAND): ("house-pre-band.json", replace(_ARCHIVE, replay_ticks=True)),
     (HOUSE_ID, _V32): ("house-3.2.0.json", _ARCHIVE),
     (HOUSE_ID, _V330): ("house-3.3.0.json", _PUBLICATION),
-    (HOUSE_ID, _V331): ("sciplot-house-style-v2.json",
-                        replace(_PUBLICATION, geometry_defaults=None, sample_fills=True, specimen_shapes=True,
-                                compact_facet_ticks=True, field_palette="viridis")),
+    (HOUSE_ID, _V331): ("sciplot-house-style-v2.json", _MARKS),
+    (HOUSE_ID, _V340): ("house-3.4.0.json", replace(_MARKS, physical_layout=True)),
     (COMPOSITION_CONTRACT_ID, _COMPOSITION): ("sciplot-figure-composition-v1.json", None),
 }
 HOUSE_CONTRACT_IDS = tuple(dict.fromkeys(cid for (cid, _), (_, caps) in _RESOURCES.items() if caps))
-_WRITERS = {HOUSE_ID: _V331, COMPOSITION_CONTRACT_ID: _COMPOSITION}
+_WRITERS = {HOUSE_ID: _V340, COMPOSITION_CONTRACT_ID: _COMPOSITION}
 
 
 @lru_cache(maxsize=None)

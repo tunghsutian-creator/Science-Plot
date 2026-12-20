@@ -93,13 +93,16 @@ sciplot study . --request '{"op":"impact","raw_id":"test"}' --json
 | `sciplot_panel_inspect` | 按 panel 读轴、图例与系列，可传 `"watch":{"s1":[{"i":0}]}` 抽查坐标 |
 | `sciplot_rules_catalog` | 查询内置绘图规则和单位 |
 
-## 3.3.1 出版排版
+## 出版排版
 
-- 主线和样线默认 1 pt，标记按 4.8 pt 外径圆等面积换算，单试样圆点约 3.5 pt。坐标轴与误差线 0.8 pt，轴标题及刻度 7 pt，图例、角标和雷达文字 6 pt。绘图参数 `marker_size_pt` 仍表示描边中心线以内的半径。普通柱无外框，堆叠柱的浅色顶层使用向内描绘的同色系细边。箱体内的试样点只在水平方向避让，中位线加深。
+3.4.0 新图先定区域。60 × 55 mm 单栏轴框从左 14、上 5.5 mm 起，宽 41.5、高 38.5 mm。120 × 55 mm 曲线框宽 101.5 mm，右栏对比图保留单栏框。雷达图优先选 120 × 55 mm，左右各 60 mm，右侧两列需使用短标签。四联剖面图选 180 × 55 mm。已有图按所存契约和摘要回放，修改程序版本不会升级其样式。
+
+- 线宽和误差棒默认 1 pt，轴线 0.8 pt。数据点、试样、均值、雷达和图例按同一个 4 pt 外径圆等面积换算。显式 `marker_size_pt` 是描边中心的半径。标题与刻度 7 pt，图例、角标、雷达文字 6 pt。柱外宽最多 2.70 mm，同色系描边 0.70 pt 内收，只有自由端使用圆角。箱线图箱体外宽上限 6.5 mm。
+- 自动量程按毫米留白，固定端点和显式留白优先。线性轴相邻主刻度间有一个次刻度，对数轴完整十倍区间内优先保留 2、4、6、8，主刻度不重复。刻度区间之外不补残段。
 - 图例与轴、数据的墨迹净距下限分别为 1.8、1.5 mm。出现 `legend_clearance` 时复核文字和误差帽位置，可在建图时精简条件名、调整图例列数、加大画幅或预留纵轴空间。末刻度可以低于上限。对称宽图上方留空时可自动居中。重合的同级曲线优先把深色画在上面，保留图例顺序。
-- 多样品双条件线图使用 `"legend_mode":"layered","condition_title":"Condition"`，条件值可通过 `condition_labels` 缩写。联合 `connect` 和 `show_values` 时，颜色表示条件，符号表示样品。默认均值点约 3 pt，底层试样点横向偏移不超过 0.14 个分类槽。使用 `"mean_marker":false` 可保留均值线、误差棒与底层试样点，隐藏均值符号。
+- 多样品双条件线图使用 `"legend_mode":"layered","condition_title":"Condition"`，条件值可通过 `condition_labels` 缩写。联合 `connect` 和 `show_values` 时，颜色表示条件，符号表示样品。均值点与试样点共用 4 pt 等面积基准，底层试样点横向偏移不超过 0.14 个分类槽。使用 `"mean_marker":false` 可保留均值线、误差棒与底层试样点，隐藏均值符号。
 - 性能比较图可用 `"group_order":["This work","Comparison"]` 排序。概览时可传 `"group_styles":{"This work":{"color":"#3568C0","marker":"circle"}}` 指定大类符号。对照默认使用淡实填、深色描边。
-- 多样品 records 剖面图可在 `slope_map` 或关联的 `heatmap` 面板指定 `"facet":"horizontal","panel_size":"180x55"`，保留实际采样间隔，各分面共享横坐标范围和 viridis 色标。相邻同色色块合并绘制，保留原始测点。
+- 多样品 records 剖面图可在 `slope_map` 或关联的 `heatmap` 面板指定 `"facet":"horizontal","panel_size":"180x55"`，保留实际采样间隔，各分面共享横坐标范围和同一色标。通过 `sciplot rules --json` 查询 `field_palettes`，默认 `viridis`，备选 `sciplot_cividis`、`grayscale`、`blue_white_red`。在面板声明 `"field_palette":"grayscale"`，或使用独立名称和有序实色节点，如 `"field_palette":{"id":"study_scale","colors":["#143166","#00B583","#FFE760"],"reverse":false}`。色域另用 `color_range` 指定。色阶和内容摘要随图保存。相邻同色色块合并绘制，保留原始测点。
 
 - 分组柱、堆叠柱的条件图例自动使用所有样品的色带。用 `condition_labels` 把原始条件值映射到简明的图例文本。双条件 × 多样品的线图可加 `"legend_mode":"layered"`，用条件色带和样品色线分两层显示。
 - `performance_comparison` 支持 `legend_mode` 为 `overview` 或 `detail`。概览按样品的 `group` 合并。详细模式按配方合并本工作，保留每种文献材料的独立符号。文献样品需声明 `"role":"reference"`。
@@ -111,7 +114,7 @@ sciplot study . --request '{"op":"impact","raw_id":"test"}' --json
 
 在 `paper.samples` 声明实验配方与对照。默认 `role="sample"`，文献对照使用独立 ID、`role="reference"`、`group`、短 `label`、全文献材料名 `material`、颜色和符号。不同材料请分开登记。`performance_comparison` 与雷达图共用分组图例。
 
-- 雷达使用 `layout="records"`，一行一个 Sample，其余列按量名和单位命名。必须提供 3 至 8 个有序轴，外侧为较优端。每个配方必须完整，对照可留空，越界值会被拒绝。用 inspect 的 `performance_axes` 和 `physical_values` 核对原值。
+- 雷达使用 `layout="records"`，一行一个 Sample，其余列按量名和单位命名。必须提供 3 至 8 个有序轴，外侧为较优端。本工作声明 `role="sample"` 用实心，对照声明 `role="reference"` 用白心。默认配方需要完整且闭合，对照允许缺测、只画点。可在样品下独立声明 `"radar":{"allow_missing":true,"connect":false}` 表示本工作稀疏数据。禁止缺测闭合、补零和超出量程。用 inspect 的 `performance_axes` 和 `physical_values` 核对原值。
 - 分类表按 Sample 聚合横轴。用 Condition 列与 `conditions` 选择各条件，用 Component 列与 `components` 指定由下至上的组分顺序。例 `{"name":"Fig2a","rule_id":"crystal_mass_fraction","table":"fractions","components":["A","B"]}`。绝对区间额外指定 `"bounds":["Low","High"]`，上下界与主值的表头单位相同。补图可用 `"evidence_for":"Fig2a"` 将区间附在同规则正文图的数据块后。
 - 在一配方一条件一个点的面板上，用 `"connect":true` 按条件跨配方连线。点图可选 `"point_labels":true`。分类汇总用 Statistic 列给出 value、mean 和样本 sd。选 marks 为 point 或 bar，配 `"show_values":true` 显示单试样。分类统计和箱线图可用 review_with 绑定上游代表曲线。
 - 对数轴仅用于全正值。流变图可显式传 x_scale 或 y_scale。每组的 series_role 可用 masked 或 flagged 画孤立灰点，fit 画虚线，baseline 画灰色虚线。分组必须明确指定相应的测量子集。

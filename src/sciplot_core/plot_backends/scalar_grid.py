@@ -6,6 +6,7 @@ from sciplot_core.plot_backends.native_primitives import native_name
 from sciplot_core.scalar_visual import opaque_color_to_veusz_rgba
 from .house_guides import native_axis_style
 from .scientific_labels import native_label
+from sciplot_core.plot_layout.physical import template
 
 
 COLORBAR_WIDTH_MM = 2.4
@@ -58,10 +59,17 @@ def scalar_nodes(ir: dict[str, Any], view: dict[str, Any],
             gap = (hi-lo)*3/bar_height
             colorbar["MajorTicks/manualTicks"] = [lo, *(t for t in ticks if lo+gap < t < hi-gap), hi]
         colorbar.update(horzManual=-(COLORBAR_WIDTH_MM+COLORBAR_GAP_MM)/width, otherPosition=0.)
+        frame = template(ir.get("rendering_contract"))
+        if frame:
+            bx,by,bw,bh = frame["scale_mm"]
+            colorbar.update(horzManual=(bx-left)/width, vertManual=by/height, width=f"{bw}mm", height=f"{bh}mm",
+                outerticks=False, **{"TickLabels/offset":"0pt","Label/offset":"0pt","MajorTicks/length":"1.8pt"})
+            ts = colorbar.get("MajorTicks/manualTicks", [])
+            colorbar["MinorTicks/manualTicks"] = [(a+b)/2 for a,b in zip(ts,ts[1:],strict=False)]
         bar["allowed_bounds_mm"]=[cell_left,cell_top,left-cell_left,cell_height]
         axes=[]
         for i,(image_node,y) in enumerate(zip(images,grid["y_values"],strict=True)):
-            a,b = facet_bounds(i,len(images))
+            a,b = facet_bounds(i,len(images),ir)
             xname,yname=f"fx{i}",f"fy{i}"
             image_node["settings"].update(xAxis=xname,yAxis=yname)
             for key,settings in ((xname,dict(direction="horizontal",min=ir["scales"][0]["domain"][0],
@@ -73,7 +81,16 @@ def scalar_nodes(ir: dict[str, Any], view: dict[str, Any],
     return [bar, *images]
 
 
-def facet_bounds(i,n):
+def facet_bounds(i,n,ir):
+    frame = template(ir.get("rendering_contract"))
+    if frame:
+        w = ir["layout"]["panels"][0]["plot_mm"][2]
+        gap = frame["facet_mm"][4]/w
+        tile = (1 - gap*(n-1))/n
+        if tile*w < 15:
+            raise ValueError("Profile labels need a wider frame or fewer facets.")
+        start = i*(tile+gap)
+        return start, min(1.,start+tile)
     gap=.09/(n-1)
     start=i*(.91/n+gap)
     return start,start+.91/n
@@ -86,7 +103,7 @@ def facet_guides(ir,view,panel,graph,page):
     x,y,w,_=panel["plot_mm"]
     labels=view["axes"][1]["tick_labels"]
     for i,label in enumerate(labels):
-        a,b=facet_bounds(i,len(labels))
+        a,b=facet_bounds(i,len(labels),ir)
         axis=view["axes"][0]
         node=axis_node(axis,ir["scales"][0],view,ir["layout"],panel)
         node["path"]+=f"_{i}"
@@ -94,6 +111,8 @@ def facet_guides(ir,view,panel,graph,page):
         node["settings"].update(lowerPosition=a,upperPosition=b)
         graph.append(node)
         style=dict(view["panel_label_style"],align_h="left",align_v="center",color="#ffffff")
+        if template(ir.get("rendering_contract")):
+            style["font_weight"] = "normal"
         page.append(page_label(f"profile:{i}",label,[x+a*w+2,y+2.7],style,ir["layout"],
                         role="panel_label",view_id=view["id"],allowed=[x+a*w,y,(b-a)*w,panel["plot_mm"][3]]))
 

@@ -46,7 +46,11 @@ def test_targets_match_real_exported_bar_and_both_caps(tmp_path):
     with Renderer() as worker:
         receipt = worker.paint(scene[0], tmp_path, False)
     with pymupdf.open(receipt["pdf"]) as pdf:
-        rects = [[v * 25.4 / 72 for v in d["rect"]] for d in pdf[0].get_drawings()]
+        rects = []
+        for d in pdf[0].get_drawings():
+            # Include the inset pen in the bar silhouette. Cap targets use centre lines.
+            half = (d["width"] or 0)/2 if d["type"] == "fs" else 0
+            rects.append([(v + sign*half) * 25.4/72 for v,sign in zip(d["rect"],(-1,-1,1,1),strict=True)])
     x, y, w, h = _target(scene, 1, 0)["box_mm"]
     a, b, c, d = _target(scene, 1, 1)["box_mm"]
     # Independently locate the four distinct vector objects of sample B.

@@ -51,12 +51,15 @@ def test_stack_outline_is_inside(worker, tmp_path):
             key=lambda d: d["rect"].x0,
         )
         a, b = sides
-        assert a["width"] == pytest.approx(0.65)
+        (top,) = [d for d in paths if rgb(d["color"]) == color and d["type"] == "fs"]
+        assert a["width"] == top["width"] == pytest.approx(0.70)
+        assert len(top["items"]) >= 12
+        assert (top["rect"].x0, top["rect"].x1) == pytest.approx((body.x0,body.x1),abs=.01)
         assert (
             a["rect"].x0 - a["width"] / 2,
             b["rect"].x1 + b["width"] / 2,
-        ) == pytest.approx((body.x0, body.x1), abs=0.01)
-        assert a["rect"].y1 == pytest.approx(body.y0, abs=0.01)
+        ) == pytest.approx((body.x0-.35, body.x1+.35), abs=0.01)
+        assert a["rect"].y0 == pytest.approx(top["rect"].y1, abs=0.01)
 
 
 def test_dark_platform_and_centered_key(worker, tmp_path):
@@ -135,7 +138,7 @@ def test_nonuniform_profile_runs(worker, tmp_path):
     peaks = [d["rect"] for d in paths if rgb(d["fill"]) == "fde725"]
     assert len(peaks) == 2
     for peak in peaks:
-        assert peak.width * MM == pytest.approx(72.8 * 0.15 / 2.11, abs=0.01)
+        assert peak.width * MM == pytest.approx(79.1 * 0.15 / 2.11, abs=0.01)
     for dpi in (300, 600):
         pix = page.get_pixmap(dpi=dpi)
         (solid,) = {
@@ -221,13 +224,12 @@ def test_compact_means_and_replicates(worker, tmp_path):
             [
                 d
                 for d in ds
-                if rgb(d["fill"]) == color
-                and d["rect"].width < 4
-                and len(d["items"]) > 4
+                if rgb(d["color"]) == color and d["width"] == pytest.approx(.8)
+                and 2.8 < d["rect"].width < 3.3 and d["rect"].height > 2.8
             ],
             key=lambda d: d["rect"].x0,
         )
-        assert len(means) == 2 and means[0]["rect"].width == pytest.approx(3, abs=0.01)
+        assert len(means) == 2 and means[0]["rect"].width + means[0]["width"] == pytest.approx(4, abs=0.01)
         assert means[0]["items"][0][0] != means[1]["items"][0][0]
         dots = [d for d in ds if rgb(d["fill"]) == tint and len(d["items"]) <= 4]
         assert len(dots) == 6
@@ -315,11 +317,11 @@ def test_boxes_keep_points_and_median_on_top(worker, tmp_path):
         dots = [
             d
             for d in ds
-            if abs(d["rect"].width - 3.5) < 0.01 and abs(d["rect"].x0 - r.x0) < r.width
+            if d["type"]=="fs" and abs(d["rect"].width + d["width"] - 4) < 0.01 and abs(d["rect"].x0 - r.x0) < r.width
         ]
         assert len(dots) == 5
         assert all(
-            r.x0 <= d["rect"].x0 < d["rect"].x1 <= r.x1 and d["seqno"] > b["seqno"]
+            r.x0 <= d["rect"].x0 - .125 < d["rect"].x1 + .125 <= r.x1 and d["seqno"] > b["seqno"]
             for d in dots
         )
         dx = [(d["rect"].x0 + d["rect"].x1 - r.x0 - r.x1) / r.width for d in dots]
@@ -365,6 +367,6 @@ def test_paper_appearance_roles(worker, tmp_path):
     )
     paths = paint(worker, tmp_path, radar).get_drawings()
     assert (
-        sum(rgb(d["fill"]) == "c24753" and 3 < d["rect"].width < 4 for d in paths) == 4
+        sum(rgb(d["color"]) == "c24753" and 3.6 < d["rect"].width + d["width"] < 3.7 for d in paths) == 4
     )
     assert any(rgb(d["color"]) == "c24753" and d["rect"].width > 10 for d in paths)

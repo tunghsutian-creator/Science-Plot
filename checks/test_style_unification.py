@@ -62,18 +62,19 @@ def test_native_key_paths(renderer, tmp_path, opts):
     for style in STYLES.values():
         rgb = tuple(v / 255 for v in bytes.fromhex(style["color"][1:]))
         group = [d for d in paths if d["fill"] == pytest.approx(rgb)]
-        # Outline and interior are separate filled paths in Qt PDF output.
+        # Opaque circles use a combined path. Squares use a separate outline.
         glyphs = [
-            d["rect"]
-            for d in group
-            if 4.1 < d["rect"].width < 5 and d["rect"].height > 4.1
+            d["rect"] + (-.4,-.4,.4,.4)
+            for d in paths
+            if d["color"] == pytest.approx(rgb) and d["width"] == pytest.approx(.8)
+            and 2.8 < d["rect"].width < 4.1 and d["rect"].height > 2.8
         ]
         assert (
             len(glyphs) == 5
             and max(g.width for g in glyphs) - min(g.width for g in glyphs) <= 0.15
         )
         if style["marker"] == "circle":
-            assert glyphs[0].width == pytest.approx(4.8, abs=0.02)
+            assert glyphs[0].width == pytest.approx(4.8 if "marker_size_pt" in opts else 4, abs=0.02)
         (key,) = [d["rect"] for d in group if 10 < d["rect"].width < 15]
         (curve,) = [d for d in group if d["rect"].width > 60]
         assert key.height == pytest.approx(weight, abs=0.01)
@@ -162,7 +163,7 @@ def test_strip_caps_and_boxes(renderer, tmp_path):
     ]
     assert len(strips) == 4
     caps = [d for d in paths if d["type"] == "s" and abs(d["rect"].width - 4) < 0.05]
-    assert len(caps) == 8 and all(abs(d["width"] - 0.8) < 0.01 for d in caps)
+    assert len(caps) == 8 and all(abs(d["width"] - 1.0) < 0.01 for d in caps)
     (axis,) = [
         d["rect"]
         for d in paths
@@ -174,7 +175,7 @@ def test_strip_caps_and_boxes(renderer, tmp_path):
     assert len(labels) == 2
     assert (min(r.x0 for r in strips) - axis.x0 - 0.4) * MM >= 1.8
     assert (
-        min(d["rect"].y0 for d in caps) - 0.4 - max(r.y1 for r in strips + labels)
+        min(d["rect"].y0 for d in caps) - 0.5 - max(r.y1 for r in strips + labels)
     ) * MM >= 1.5
     paths = paint(renderer, tmp_path, box).get_drawings()
     outlines = [
@@ -185,7 +186,7 @@ def test_strip_caps_and_boxes(renderer, tmp_path):
     assert len(outlines) == 2 and all(
         (d["rect"].width + d["width"]) * MM <= 6.501 for d in outlines
     )
-    assert len([d for d in paths if abs(d["rect"].width - 3.5) < 0.01]) == 10
+    assert len([d for d in paths if abs(d["rect"].width + (d["width"] or 0) - 4) < 0.01 and d["type"]=="fs"]) == 10
     paths = paint(renderer, tmp_path, trend).get_drawings()
     assert sum(d["type"] == "s" and abs(d["width"] - 1.3) < 0.01 for d in paths) >= 2
     assert not any(abs(d["rect"].width - 4.8) < 0.01 for d in paths)

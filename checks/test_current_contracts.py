@@ -296,12 +296,13 @@ def test_ambiguous_column_never_falls_back_to_another_channel(tmp_path):
         )
 
 
-def test_dense_scatter_changes_size_without_dropping_observations(tmp_path):
+def test_dense_scatter_keeps_size_without_dropping_observations(tmp_path):
     rows = "\n".join(f"{n + 1},{10 + 0.3 * n}" for n in range(151))
     fig = compile_table(tmp_path, "van_gurp_palmen", "modulus,phase\n" + rows, marks="point")
     (mark,) = fig["spec"]["views"][0]["layers"][0]["marks"]
     assert mark["type"] == "point" and mark["style"]["marker_thin_factor"] == 1
-    assert mark["style"]["marker_size_pt"] < 1
+    style = compile_plot(fig)["views"][0]["layers"][0]["marks"][0]["style"]
+    assert 2*style["marker_size_pt"] + style["marker_line_width_pt"] == pytest.approx(4)
     assert len(fig["datasets"]["source:0"]["columns"]["y"]["values"]) == 151
 
 

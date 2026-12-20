@@ -26,7 +26,7 @@ def profiles(config):
     for key, style in styles.items():
         only_keys(
             style,
-            {"color", "marker", "label", "conditions", "role", "group", "material", "appearance"},
+            {"color", "marker", "label", "conditions", "role", "group", "material", "appearance", "radar"},
         )
         if (
             not key.strip()
@@ -48,6 +48,10 @@ def profiles(config):
             not k.strip() or k != k.strip() or "||" in k for k in conditions
         ):
             raise ValueError("Map each condition name to a colour.")
+        radar = style.get("radar", {})
+        only_keys(radar, {"allow_missing", "connect"})
+        if any(type(v) is not bool for v in radar.values()):
+            raise ValueError("Radar allow_missing and connect must be booleans.")
         appearance = style.get("appearance", {})
         only_keys(appearance, {"bar_fill", "box_fill", "box_border", "box_point", "radar_color", "radar_marker"})
         if appearance.get("radar_marker", style["marker"]) not in POINT_MARKERS:
@@ -250,6 +254,7 @@ KEY_FIELDS = (
     "condition_title",
     "mean_marker",
     "facet",
+    "field_palette",
     "legend_mode",
     "condition_labels",
     "corner_label",
@@ -634,6 +639,8 @@ def expand(req, tables, styles, cache):
                     link.update(condition=None, component=condition)
                 if "axes" in binding:
                     link["role"] = styles[sid].get("role", "sample")
+                    if "radar" in styles[sid]:
+                        link["radar"] = styles[sid]["radar"]
                 if name in ("performance_comparison", "performance_radar"):
                     link["material"] = styles[sid].get(
                         "material", styles[sid].get("label", sid)
@@ -693,7 +700,7 @@ def expand(req, tables, styles, cache):
             raise ValueError(
                 "Layered keys require two curves per sample for the same two conditions."
             )
-    args = {k: v for k, v in req.items() if k in drawing}
+    args = {k: v for k, v in req.items() if k in drawing or k == "field_palette"}
     for dim in ("x", "y"):
         label, unit = args.get(dim + "_label"), args.get(dim + "_unit")
         if label and unit and header(label)[1] is None:
@@ -912,7 +919,9 @@ def style_panel(fig, styles, link=None, *, restyle=False):
             used[identity] = owner
         point = dict(marker_color=color, marker=marker)
         if publication and style.get("role") == "reference" and "material" in binding:
-            if caps.publication_marks:
+            if caps.physical_layout and "axes" in binding:
+                point.update(marker_fill_color="#ffffff")
+            elif caps.publication_marks:
                 point.update(
                     marker_fill_color=color
                     if palette_entry
@@ -940,6 +949,8 @@ def style_panel(fig, styles, link=None, *, restyle=False):
         box = dict(fill_color=color)
         if caps.sample_fills and binding.get("form") == "bar" and shared_condition and "component" not in binding:
             bar["fill_color"] = appearance.get("bar_fill", tint(color, contract_value("bar.single_tint", contract)))
+        if caps.physical_layout and binding.get("form") == "bar":
+            bar.update(border_color=style["color"])
         if caps.sample_fills and binding.get("form") == "box":
             box.update(
                 fill_color=appearance.get("box_fill", tint(color, contract_value("box.fill_tint", contract))),
@@ -957,7 +968,7 @@ def style_panel(fig, styles, link=None, *, restyle=False):
             bar.update(
                 border_color=base_color,
                 border_width_pt=contract_value("bar.stack_outline_pt", contract),
-                baseline_border_visible=False,
+                baseline_border_visible=caps.physical_layout,
             )
         for mark in layer["marks"]:
             expected = {

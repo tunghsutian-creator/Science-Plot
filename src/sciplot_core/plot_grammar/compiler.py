@@ -148,6 +148,10 @@ def fit_figure_width(
         packing = list(range(1, min(4, len(spec["views"][0]["layers"])) + 1))
     for width in widths:
         spec["layout"]["width_mm"] = width
+        if capabilities(spec.get("rendering_contract")).physical_layout:
+            spec = _apply_domains(spec, geometry)
+            guides = spec["guides"]
+            warnings = _viewport_warnings(spec, geometry)
         for columns in packing:
             if columns is not None:
                 guides[0]["columns"] = columns
@@ -237,16 +241,22 @@ def _compile_projected(spec: dict[str, Any], datasets: dict[str, dict[str, Any]]
     guides = [guide for guide in guides if guide not in composite]
     layout_input, panel_margins = resolved_layout_input(spec)
     first = views[0]["layers"][0]
+    from sciplot_core.plot_layout.physical import regions, template
+    frame = template(resolver.binding)
     side_key = None
+    if frame and panel_margins is not None:
+        panel_margins, side_key = regions(frame, layout_input, panel_margins, first,
+            any(g["visible"] for g in composite), contract_value("canvas.width_mm", resolver.binding))
     if "spokes" in first:
         resolver.resolve("radar:outline", "line", scopes, {})
+    if not frame and "spokes" in first:
         wide = layout_input["width_mm"]>=120
         radius, cx = (25, 33) if wide else (17, 19)
         if "key_group" not in first:
             cx = layout_input["width_mm"] / 2
         panel_margins = dict(left=cx-radius,right=layout_input["width_mm"]-cx-radius,
                              top=27.5-radius,bottom=27.5-radius)
-    elif "key_group" in first:
+    elif not frame and "key_group" in first:
         column = contract_value("canvas.width_mm", resolver.binding)
         reserve = layout_input["width_mm"] - column
         if reserve >= column and any(g["visible"] for g in composite):
@@ -257,9 +267,9 @@ def _compile_projected(spec: dict[str, Any], datasets: dict[str, dict[str, Any]]
     scalar_grids = resolve_scalar_grids(views, datasets, resolver.binding)
     if scalar_grids:
         assert panel_margins is not None  # validate_scalar_scope requires a bound house frame.
-        if first.get("facet"):
+        if first.get("facet") and not frame:
             panel_margins = dict(left=17, right=3, top=3, bottom=11)
-        else:
+        elif not first.get("facet"):
             panel_margins = {**panel_margins, "right": panel_margins["right"] + COLORBAR_RIGHT_MARGIN_MM}
     layout = solve_layout({**spec["composition"], **layout_input}, spec["views"], flat_axes, guides,
                           panel_margins_mm=panel_margins, secondary_axis_policy=spec.get("axis_layout_policy"))
@@ -268,6 +278,10 @@ def _compile_projected(spec: dict[str, Any], datasets: dict[str, dict[str, Any]]
     for view,panel in zip(views,layout["panels"],strict=True):
         for layer in view["layers"]:
             for mark in layer["marks"]:
+                if frame and mark["type"] == "bar":
+                    lo, hi = scales[layer["x_scale"]]["domain"]
+                    cap = contract_value("bar.max_width_mm", resolver.binding)*(hi-lo)/panel["plot_mm"][2]
+                    mark["width_data"] = min(mark["width_data"], cap)
                 if mark["type"]=="boxplot":
                     lo,hi=scales[layer["x_scale"]]["domain"]
                     stroke=mark["style"]["border_width_pt"]*25.4/72

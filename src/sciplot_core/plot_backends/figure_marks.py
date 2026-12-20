@@ -1,6 +1,8 @@
 """Generic resolved mark lowering; scientific names never select native behavior."""
 
+from math import cos, pi, sin
 from typing import Any
+from sciplot_core.rendering_contract.registry import capabilities
 from sciplot_core.rendering_contract.registry import render_value
 
 from sciplot_core.plot_backends.native_primitives import dataset_name, display_dataset_name, native_name, number_unit, _text
@@ -47,6 +49,36 @@ def _inset_bar(points, mark, scales, frame):
     return ((left,base), (right,base), (right,tip), (left,tip))
 
 
+def _bar_path(points, mark, scales, frame, radius, layer):
+    """Keep shared faces square. Only the segment above a seam draws that edge."""
+    (_, base), _, (_, tip), _ = points
+    if scales[1]["transform"] == "log" and base <= 0:
+        base = scales[1]["domain"][0]
+        points = tuple((x, base if i < 2 else y) for i, (x, y) in enumerate(points))
+    (a, b), _, (u, v), _ = _inset_bar(points, mark, scales, frame)
+    if "stack_inner" in layer and base:
+        b = base
+    if layer.get("stack_inner"):
+        return ((a, b), (u, b), (u, tip), (a, tip))
+    sx, sy = scales
+    w = frame[2] * abs(fraction(a, sx) - fraction(u, sx))
+    h = frame[3] * abs(fraction(b, sy) - fraction(v, sy))
+    # The visible outer radius includes half of the pen.
+    r = min(w / 2, h, radius - mark["style"]["border_width_pt"] * 25.4 / 144)
+    if r <= 0:
+        return ((a, b), (u, b), (u, v), (a, v))
+
+    def along(lo, hi, f, scale):
+        return (
+            lo * (hi / lo) ** f if scale["transform"] == "log" else lo + (hi - lo) * f
+        )
+
+    arc = [(1 - cos(i*pi/10), 1 - sin(i*pi/10)) for i in range(6)]
+    return ((a, b), (u, b),
+            *((along(u, a, dx*r/w, sx), along(v, b, dy*r/h, sy)) for dx,dy in arc),
+            *((along(a, u, dx*r/w, sx), along(v, b, dy*r/h, sy)) for dx,dy in reversed(arc)))
+
+
 def mark_geometry(ir: dict[str, Any], view: dict[str, Any], layer: dict[str, Any], mark: dict[str, Any]) -> list[dict[str, Any]]:
     """Explicit mark geometry retains original source ordering and missing breaks."""
     kind = mark["type"]
@@ -89,7 +121,15 @@ def mark_geometry(ir: dict[str, Any], view: dict[str, Any], layer: dict[str, Any
             points = item.points
             if kind == "bar" and mark["style"]["border_width_pt"] > 0:
                 frame = next(p["plot_mm"] for p in ir["layout"]["panels"] if p["view_id"] == view["id"])
-                points = _inset_bar(points, mark, (x_scale, y_scale), frame)
+                binding = ir.get("rendering_contract")
+                if capabilities(binding).physical_layout and mark["style"].get("baseline_border_visible", True):
+                    points = _bar_path(points, mark, (x_scale,y_scale), frame, render_value("bar.radius_mm", binding), layer)
+                    if layer.get("stack_inner"):
+                        for i,j in ((0,1),(0,3),(1,2)):
+                            (x1,y1),(x2,y2) = points[i],points[j]
+                            result.append(dict(xPos=[x1],yPos=[y1],xPos2=[x2],yPos2=[y2]))
+                else:
+                    points = _inset_bar(points, mark, (x_scale, y_scale), frame)
             if kind == "bar" and mark["style"].get("baseline_border_visible") is False and mark["style"]["border_width_pt"] > 0:
                 # Separate three-sided outlines preserve the absence of a baseline
                 # stroke. Put them before the fill for native reverse paint order.
@@ -190,7 +230,7 @@ def mark_nodes(ir: dict[str, Any], view: dict[str, Any], layer: dict[str, Any], 
                         "xAxis": base["xAxis"], "yAxis": base["yAxis"], **line_settings(style), **geometry}
             if index == 3:  # median, after the two stems
                 settings["Line/width"] = number_unit(render_value("box.median_width_pt", ir.get("rendering_contract")), "pt")
-        if kind == "bar" and style.get("baseline_border_visible") is False:
+        if kind == "bar" and (layer.get("stack_inner") or style.get("baseline_border_visible") is False):
             if "xPos2" in geometry:
                 node_type = "line"
                 settings = {"hide": False, "positioning": "axes", "xAxis": base["xAxis"], "yAxis": base["yAxis"],

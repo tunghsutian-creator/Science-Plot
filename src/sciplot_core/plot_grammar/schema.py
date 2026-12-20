@@ -67,9 +67,11 @@ def mark_schema(*, resolved: bool = False) -> dict[str, Any]:
             fields["grid"] = scalar_centres_schema()
             fields["automatic_color_range"] = {"type": "boolean"}
             fields["color_range"] = PAIR
+            fields["field_palette"] = closed({"id":IDENTIFIER, "sha256":DIGEST,
+                "colors":{"type":"array","minItems":2,"maxItems":1024,"items":COLOR}})
         elif kind == "text":
             fields["text"] = {"type": "string", "minLength": 1, "maxLength": 500}
-        branches.append(closed(fields))
+        branches.append(closed(fields, [k for k in fields if k != "field_palette"]))
     return {"oneOf": branches}
 
 
@@ -104,7 +106,7 @@ def layer_schema(*, resolved: bool = False) -> dict[str, Any]:
     if not resolved:
         fields["style"] = scope_schema(layer=True)
     required = [key for key in fields if key != "visible"]
-    fields.update(specimens=BOOL,key_rank={"type":"integer"}, condition_title=TEXT, facet={"const":"horizontal"}, condition_key=TEXT, key_group=TEXT, point_label=TEXT, closed=BOOL,
+    fields.update(specimens=BOOL,stack_inner=BOOL,key_rank={"type":"integer"}, condition_title=TEXT, facet={"const":"horizontal"}, condition_key=TEXT, key_group=TEXT, point_label=TEXT, closed=BOOL,
                   sample_key=TEXT, overview_key=TEXT, corner_label=TEXT, connected=BOOL,
                   model_span={"type":"array","minItems":2,"maxItems":2,"items":{"type":"integer","minimum":0}},
                   spokes={"type":"array","minItems":3,"maxItems":8,
@@ -157,7 +159,7 @@ def annotation_schema(*, resolved: bool = False) -> dict[str, Any]:
                 "layer_id": IDENTIFIER, "point_index": index, "polarity": {"enum": ["maximum", "minimum"]},
                 "source": closed({"x": coordinate, "y": coordinate})}), "offset_mm": offset,
                 **({"anchor_mm": PAIR} if resolved else {})}))
-        branches.append(closed(fields))
+        branches.append(closed(fields, [k for k in fields if k != "field_palette"]))
     return {"oneOf": branches}
 
 
