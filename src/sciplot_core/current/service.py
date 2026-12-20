@@ -35,43 +35,7 @@ STYLES = {
 def report(path, doc, generation, figures, *, full=False):
     entries = [summary(fig, full=full) for fig in figures]
     single = entries[0] if len(entries) == 1 else {}
-    if "study_page" in doc and not single and not full:
-        entries = [
-            {
-                k: e[k]
-                for k in (
-                    "name",
-                    "rule_id",
-                    "plot_id",
-                    "revision",
-                    "scientific_hash",
-                    "presentation_hash",
-                )
-            }
-            for e in entries
-        ]
-    elif single and "study_panel" in figures[0]:
-        # A standalone study panel has exactly one member. Keep its index small,
-        # and reserve all cell addresses for full reads or individual AI watches.
-        entries = [{k: single[k] for k in ("name", "rule_id", "plot_id", "revision")}]
-        if not full:
-            single = dict(
-                single,
-                sources=[
-                    {
-                        **{
-                            k: v for k, v in src.items() if k not in {"cells", "labels"}
-                        },
-                        **(
-                            {"cell_count": sum(map(len, src["cells"]))}
-                            if "cells" in src
-                            else {}
-                        ),
-                    }
-                    for src in single["sources"]
-                ],
-            )
-    elif single and full:
+    if single and full:
         entries = [
             {k: v for k, v in single.items() if k not in {"datasets", "figure_spec"}}
         ]
@@ -79,7 +43,6 @@ def report(path, doc, generation, figures, *, full=False):
         "project_file": str(project.project_path(path)),
         "project_id": doc["project_id"],
         "generation": generation,
-        **({"study_page": doc["study_page"]} if "study_page" in doc else {}),
         **(
             {"paper": doc["paper"], "preflight": preflight(doc)}
             if "paper" in doc
@@ -97,7 +60,7 @@ def report(path, doc, generation, figures, *, full=False):
 def inspect(path, plot_id=None, *, full=False, index=False):
     from .snapshot import open_source
 
-    path, doc, gen, release = open_source(path, allow_panel=True)
+    path, doc, gen, release = open_source(path)
     location = {"release": release} if release else {}
     figs = [project.select(doc, plot_id)] if plot_id else doc["figures"]
     if not index:
@@ -509,16 +472,8 @@ def export(
 
     from .snapshot import open_source, source_guards
 
-    path, doc, gen, release = open_source(path, allow_panel=True)
+    path, doc, gen, release = open_source(path)
     guards = source_guards(path, gen, release)
-    if "study_page" in doc:
-        from .study_page import export as export_page
-
-        if plot_id is not None:
-            raise ValueError("整页工程请整页导出。只需单图时请先另存单图工程。")
-        if revision is not None or expected_generation not in {None, gen}:
-            raise project.Conflict("请核对整页工程版本，单图版本只能用于指定分图。")
-        return export_page(guards, doc, gen, output_dir, tiff, with_data)
     fig = project.select(doc, plot_id)
     preflight(doc)
     external_stats.require_current(doc, [fig])
@@ -526,10 +481,6 @@ def export(
         revision is not None and revision != fig["revision"]
     ) or expected_generation not in {None, gen}:
         raise project.Conflict("The requested revision is not current.")
-    if "study_panel" in fig:
-        from .study_panel import export
-
-        return export(path, doc, gen, output_dir, tiff, with_data)
     with publish(output_dir, guards, kind="export") as (
         dest,
         stage,

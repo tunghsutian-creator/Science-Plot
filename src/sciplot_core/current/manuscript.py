@@ -16,7 +16,6 @@ from .prepare import only_keys
 from sciplot_core.foundation.file_hashing import file_sha256
 from .delivery_index import Panel
 from .snapshot import (
-    PAGE_FORMAT,
     PROJECT_FILE,
     DeliveryError,
     read_manifest,
@@ -220,14 +219,11 @@ def hashes(root):
     return result
 
 
-def receipt(root, digest, *, page=False):
+def receipt(root, digest):
     if not digest:
         raise ValueError("Provide the saved manifest SHA-256.")
     state, _ = read_manifest(root, digest)
-    formats = (
-        {PAGE_FORMAT} if page else {"sciplot-manuscript-2", "sciplot-manuscript-3"}
-    )
-    if state["format"] not in formats:
+    if state["format"] not in {"sciplot-manuscript-2", "sciplot-manuscript-3"}:
         raise ValueError(
             "Select a current manuscript release. For an earlier package, create a fresh baseline first."
         )
@@ -446,7 +442,7 @@ def check_replay(path, request, baseline):
 
 
 def verify_release(path, manifest_sha256=None):
-    source, doc, gen, baseline = open_source(path, allow_panel=True)
+    source, doc, gen, baseline = open_source(path)
     if not baseline:
         raise ValueError(
             "Select a portable release or specify --delivery for a selection."
@@ -482,31 +478,15 @@ def run(
     if not isinstance(request, Snapshot):
         path = Path(request).expanduser()
         if publish_to is not None or path.suffix.lower() == ".sciplot" or path.is_dir():
-            source, doc, gen, attached = open_source(path, allow_panel=True)
+            source, doc, gen, attached = open_source(path)
             selected = Snapshot(doc, gen, source_guards(source, gen, attached))
             if publish_to is not None:
                 request = selected
                 output_dir = destination(publish_to, portable=True)
-                if attached and not since and "study_page" not in doc:
+                if attached and not since:
                     since = attached["directory"]
                     if manifest_sha256 is None:
                         manifest_sha256 = attached["manifest_sha256"]
-    if isinstance(selected, Snapshot):
-        if "study_page" in selected.doc:
-            from .page_release import handoff
-
-            if since:
-                raise ValueError("整页请完整交接，不支持 --since。")
-            if (
-                expected_generation is not None
-                and selected.generation != expected_generation
-            ):
-                raise project.Conflict(
-                    "请重新核对整页版本。", generation=selected.generation
-                )
-            return handoff(selected, output_dir, verify, manifest_sha256)
-        if any("study_panel" in f for f in selected.doc["figures"]):
-            raise ValueError("单图画布工程请使用 export。整页工程可用 manuscript。")
     panels, files, reports, tiff, publication = inputs(selected, expected_generation)
     if verify:
         if since:

@@ -34,7 +34,7 @@
 
 ## 已有工程的局部返修
 
-open 不指定 panel 时，若有 page，按[整页工程](study.md#整页工程)操作。若 open 返回 rule 为 study_mean_sd、study_curve 或 study_scatter，请按[实测点工程](study.md#实测点工程)查询、另存和核验。曲线和散点按原始组序逐层查询，默认只读所需的几行。
+论文工作台中的分图请按[课题协议](study.md)先读 brief，再用 propose 提交修改。
 
 运行 `sciplot ai 工程 --request - --json` 或 `sciplot ai 工程 --stream --json`。连续交互省略 dir，直接用本会话的 ref、proof。从 `-` 启动的流会话在 draw 或 create 后自动打开生成的工程。create 可传 project_file 指定新工程路径。
 

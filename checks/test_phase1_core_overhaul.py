@@ -499,7 +499,7 @@ def test_custom_linked_fit_colour_hollow_point_and_shared_axes(tmp_path):
     )
     assert header("Potential / V") == ("Potential", "V")
     assert header("Time / min") == ("Time", "min")
-    assert header("Polymer A/B") == ("Polymer A/B", None)
+    assert header("PC/ABS") == ("PC/ABS", None)
     assert header("Stress (N/mm2)") == ("Stress", "N/mm2")
     with pytest.raises(ValueError, match="distinct"):
         service.create(

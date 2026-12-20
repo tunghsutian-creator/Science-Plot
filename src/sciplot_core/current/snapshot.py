@@ -43,7 +43,6 @@ def read_manifest(root, digest=None):
     return state, actual
 
 
-PAGE_FORMAT = "sciplot-manuscript-page-1"
 PROJECT_FILE = "internal/Paper.sciplot"
 
 
@@ -72,7 +71,7 @@ def source_guards(path, generation, release):
     return guards
 
 
-def open_source(value, *, allow_panel=False):
+def open_source(value):
     """Resolve a loose file or the fixed private member of a portable release."""
     path = Path(value).expanduser().absolute()
     if path.is_dir():
@@ -85,29 +84,17 @@ def open_source(value, *, allow_panel=False):
         root = _owner(path)
     if root is None:
         doc, gen = project.read(path)
-        if not allow_panel and any("study_panel" in fig for fig in doc["figures"]):
-            raise ValueError(
-                "画布工程支持 open、ai get、ai adjust 与 export，请勿按普通汇总图操作。"
-            )
         return path, doc, gen, None
     state, digest = read_manifest(root)
     if path != root / PROJECT_FILE or path.parent.is_symlink() or path.is_symlink():
         raise ValueError("Use the original internal project without links.")
-    if state.get("format") not in {
-        "sciplot-manuscript-3",
-        PAGE_FORMAT,
-    } or not isinstance(state.get("snapshot"), dict):
+    if state.get("format") != "sciplot-manuscript-3" or not isinstance(
+        state.get("snapshot"), dict
+    ):
         raise ValueError(
             "This delivery has no embedded project. Open the separate .sciplot file."
         )
     doc, gen = project.read(path)
-    page = "study_page" in doc
-    if page != (state["format"] == PAGE_FORMAT):
-        raise DeliveryError([dict(file=PROJECT_FILE, issue="snapshot_mismatch")])
-    if any("study_panel" in fig for fig in doc["figures"]) and not (
-        page and allow_panel
-    ):
-        raise ValueError("请使用画布工程的整页操作。")
     identity = state["snapshot"]
     if (
         identity.get("project_id") != doc["project_id"]

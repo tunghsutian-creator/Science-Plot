@@ -1,0 +1,437 @@
+"""Study 3.0 acceptance on synthetic, independently prepared tensile measurements."""
+
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import struct
+import subprocess
+import threading
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+import pymupdf
+import pytest
+
+from sciplot_core.current import figure, project
+from sciplot_core.study import handle
+from sciplot_core.study.server import Sidecar
+
+ROOT = Path(__file__).resolve().parents[1]
+CLI = Path(os.environ.get("SCIPLOT_TEST_COMMAND", ROOT / "sciplot"))
+NAMES = ["Fig1a", "Fig1b", "Fig1c"]
+PANELS = {
+    name: dict(name=name, rule_id="tensile_curve", table="curves", panel_size="60x55")
+    for name in NAMES[:2]
+}
+PANELS["Fig1c"] = dict(
+    name="Fig1c",
+    table="stats",
+    rule_id="tensile_strength",
+    review_with="Fig1a",
+    panel_size="60x55",
+)
+CREATE = dict(
+    kind="create",
+    title="Initial figures",
+    agent="client",
+    paper=dict(
+        samples={
+            "A": dict(color="#315b78", marker="circle"),
+            "B": dict(color="#c75330", marker="square"),
+        },
+        tables={
+            k: dict(source=f"prepared/{k}.csv", layout="records", samples=["A", "B"])
+            for k in ("curves", "stats")
+        },
+    ),
+    figures=list(PANELS.values()),
+)
+ADJUST = dict(
+    kind="adjust",
+    title="Review B",
+    edits={
+        "Fig1b": {
+            "panel.size": "120x55",
+            "panel.reference_lines": [dict(axis="x", value=1.5, line_style="dashed")],
+        }
+    },
+)
+
+
+def op(root, operation, **body):
+    return handle(root, dict(op=operation, **body))
+
+
+def command(root, operation, **body):
+    return [
+        CLI,
+        "study",
+        root,
+        "--request",
+        json.dumps(dict(op=operation, **body)),
+        "--json",
+    ]
+
+
+def cli(root, operation, **body):
+    return json.loads(
+        subprocess.check_output(command(root, operation, **body), timeout=45)
+    )
+
+
+def seed(root):
+    op(root, "init", title="Tensile series")
+    assert all(
+        (root / name).is_dir()
+        for name in ("raw", "scripts", "prepared", "figures", "delivery")
+    )
+    assert len((root / "AGENTS.md").read_text().splitlines()) < 40
+    (root / "raw/tensile.csv").write_text("id,extension,value\nA,1,4\nB,1,5\n")
+    (root / "scripts/clean.py").write_text("# verified offline\n")
+    op(
+        root,
+        "register",
+        raw=[dict(id="test", path="raw/tensile.csv", kind="tensile")],
+        scripts=[
+            dict(
+                id="prep",
+                path="scripts/clean.py",
+                inputs=["test"],
+                outputs=["prepared/curves.csv", "prepared/stats.csv"],
+            )
+        ],
+    )
+    (root / "prepared/curves.csv").write_text(
+        "Sample,Strain (%),Tensile stress (MPa)\nA,0,0\nA,1,4\nA,2,8\nB,0,0\nB,1,5\nB,2,12\n"
+    )
+    (root / "prepared/stats.csv").write_text(
+        "Sample,Statistic,Tensile strength (MPa)\n"
+        + "".join(
+            f"{sid},{stat},{x}\n"
+            for sid, v in (("A", 8), ("B", 12))
+            for stat, x in (
+                ("value", v - 1),
+                ("value", v),
+                ("value", v + 1),
+                ("sd", 1),
+                ("mean", v),
+            )
+        )
+    )
+    return op(root, "propose", **CREATE)
+
+
+@pytest.fixture
+def paper(tmp_path):
+    entry = seed(tmp_path)
+    op(tmp_path, "accept", proposal_id=entry["proposal_id"])
+    return tmp_path
+
+
+def fingerprint(root):
+    files = [root / "Paper.sciplot", *sorted((root / "figures").glob("*.pdf"))]
+    return {p.name: sha256(p.read_bytes()).hexdigest() for p in files}
+
+
+def change_curve(root):
+    path = root / "prepared/curves.csv"
+    path.write_text(path.read_text().replace("A,2,8", "A,2,7"))
+
+
+def test_five_layers_and_native_audits(tmp_path):
+    entry = seed(tmp_path)
+    key = entry["proposal_id"]
+    source = tmp_path / "Paper.sciplot"
+    assert not source.exists() and not list((tmp_path / "figures").iterdir())
+    assert op(tmp_path, "brief")["pending_proposals"][0]["proposal_id"] == key
+    adopted = op(tmp_path, "accept", proposal_id=key)
+    doc, gen = project.read(source)
+    assert gen == entry["generation"] == adopted["generation"]
+    assert [f["name"] for f in doc["figures"]] == NAMES
+    assert [p for p in tmp_path.rglob("*.sciplot") if p.is_file()] == [source]
+    for f in doc["figures"]:
+        name = f["name"]
+        receipt = entry["panels"][name]["receipt"]
+        assert receipt["scientific_audit"] == receipt["publication_qa"] == "passed"
+        assert receipt["ir_hash"] == figure.compile_plot(f)["ir_hash"]
+        pdf = tmp_path / "figures" / (name + ".pdf")
+        assert sha256(pdf.read_bytes()).hexdigest() == receipt["pdf_sha256"]
+        png = tmp_path / ".sciplot/cache" / (receipt["pdf_sha256"] + ".png")
+        assert struct.unpack(">II", png.read_bytes()[16:24]) == (600, 550)
+    assert not op(tmp_path, "brief")["drift"]
+
+
+def test_drift_impact_and_statistics(paper):
+    raw, script = paper / "raw/tensile.csv", paper / "scripts/clean.py"
+    for file, code, status in (
+        (raw, "raw_changed", "stale_upstream"),
+        (script, "script_changed", "stale_script"),
+    ):
+        old = file.read_bytes()
+        file.write_bytes(old + b"\n")
+        (issue,) = op(paper, "brief")["drift"]
+        assert (
+            issue["code"] == code
+            and issue["status"] == status
+            and issue["actual"] != issue["expected"]
+        )
+        assert issue["affected_scripts"] == ["prep"]
+        assert issue["prepared_paths"] == ["prepared/curves.csv", "prepared/stats.csv"]
+        assert issue["affected_tables"] == ["curves", "stats"]
+        assert issue["direct_panels"] == NAMES and issue["review_panels"] == ["Fig1c"]
+        file.write_bytes(old)
+    hit = op(paper, "impact", table="curves")
+    assert hit["direct_panels"] == NAMES[:2] and hit["review_panels"] == ["Fig1c"]
+    change_curve(paper)
+    assert op(paper, "brief")["drift"][0]["code"] == "prepared_changed"
+    op(paper, "context", lock="Fig1c")
+    with pytest.raises(ValueError, match="Fig1c") as err:
+        op(paper, "propose", kind="revise", refresh=[dict(table="curves")])
+    assert err.value.reason_code == "panel_locked"
+    op(paper, "context", unlock="Fig1c")
+    fresh = op(paper, "propose", kind="revise", refresh=[dict(table="curves")])
+    assert fresh["review_panels"] == ["Fig1c"]
+    op(paper, "accept", proposal_id=fresh["proposal_id"])
+    (issue,) = op(paper, "brief")["drift"]
+    assert (issue["code"], issue["name"]) == ("statistics_pending", "Fig1c")
+    with pytest.raises(ValueError):
+        op(paper, "deliver")
+    checked = op(
+        paper, "propose", kind="revise", refresh=[dict(table="stats", review=True)]
+    )
+    op(paper, "accept", proposal_id=checked["proposal_id"])
+    assert not op(paper, "brief")["drift"]
+
+
+def test_locked_panels_block_refresh_and_edit(paper):
+    op(paper, "context", lock="Fig1a")
+    assert op(paper, "impact", raw_id="test")["locked_panels"] == ["Fig1a"]
+    before = fingerprint(paper)
+    change_curve(paper)
+    for req in (
+        dict(kind="adjust", edits={"Fig1a": {"s1.line_width_pt": 1.2}}),
+        dict(kind="revise", refresh=[dict(table="curves")]),
+        dict(kind="revise", profiles=[dict(sample_id="A", color="#000000")]),
+    ):
+        with pytest.raises(ValueError, match="Fig1a") as err:
+            op(paper, "propose", **req)
+        assert err.value.reason_code == "panel_locked"
+    assert not op(paper, "brief")["pending_proposals"]
+    proposal = op(paper, "propose", **ADJUST)
+    assert list(proposal["panels"]) == ["Fig1b"]
+    assert before == fingerprint(paper)
+
+
+def test_concurrent_proposals_generation_conflict(paper):
+    before = fingerprint(paper)
+    alt = dict(kind="adjust", edits={"Fig1b": {"panel.size": "60x110"}})
+    with subprocess.Popen(
+        command(paper, "propose", **ADJUST), stdout=subprocess.PIPE
+    ) as proc:
+        second = cli(paper, "propose", **alt)
+        first = json.loads(proc.communicate(timeout=45)[0])
+        assert proc.returncode == 0
+    assert first["base_generation"] == second["base_generation"]
+    assert len(op(paper, "brief")["pending_proposals"]) == 2
+    assert before == fingerprint(paper)
+    accepted = cli(paper, "accept", proposal_id=first["proposal_id"])
+    assert accepted["generation"] != first["base_generation"]
+    saved = fingerprint(paper)
+    assert saved != before and saved["Fig1a.pdf"] == before["Fig1a.pdf"]
+    failure = subprocess.run(
+        command(paper, "accept", proposal_id=second["proposal_id"]),
+        capture_output=True,
+        timeout=30,
+    )
+    assert failure.returncode == 1
+    assert json.loads(failure.stdout)["reason_code"] == "project_conflict"
+    assert saved == fingerprint(paper)
+
+
+def test_new_process_handoff_and_exact_resize(paper):
+    note = "改成 120x55 并加 x=1.5 参考虚线"
+    op(
+        paper,
+        "context",
+        selected_panel="Fig1b",
+        note=note,
+        decisions=[dict(text="Keep palette")],
+    )
+    view = cli(paper, "brief")
+    assert view["context"]["selected_panel"] == "Fig1b"
+    assert view["context"]["panel_notes"] == {"Fig1b": note}
+    assert view["pinned_decisions"][0]["text"] == "Keep palette"
+    assert view["samples"]["A"]["count"] == 3 and "datasets" not in json.dumps(view)
+    proposal = cli(paper, "propose", base_generation=view["generation"], **ADJUST)
+    info = proposal["panels"]["Fig1b"]
+    assert info["change_kinds"] == ["presentation"]
+    assert {"panel.reference_lines", "panel.size"} <= {
+        v["field"] for v in info["changes"]
+    }
+    cli(paper, "accept", proposal_id=proposal["proposal_id"])
+    slot = cli(paper, "status")["grid"][0]["panels"][1]
+    assert slot["span"] == 2 and slot["panel_size"] == "120x55"
+    with pymupdf.open(paper / "figures/Fig1b.pdf") as pdf:
+        rect = pdf[0].rect
+        assert [s * 25.4 / 72 for s in [rect.width, rect.height]] == pytest.approx(
+            [120, 55], abs=0.001
+        )
+    assert (
+        project.read(paper / "Paper.sciplot")[0]["figures"][1]["reference_lines"][0][
+            "value"
+        ]
+        == 1.5
+    )
+
+
+def test_mcp_stdio_tools(paper):
+    calls = [
+        (
+            "initialize",
+            dict(
+                protocolVersion="2025-06-18",
+                capabilities={},
+                clientInfo=dict(name="test", version="1"),
+            ),
+        ),
+        ("tools/list", {}),
+        ("ping", {}),
+        ("tools/call", dict(name="sciplot_study_brief", arguments={})),
+        ("tools/call", dict(name="sciplot_study_propose", arguments=ADJUST)),
+        (
+            "tools/call",
+            dict(name="sciplot_study_impact", arguments=dict(raw_id="test")),
+        ),
+        ("tools/call", dict(name="sciplot_rules_catalog", arguments={})),
+        (
+            "tools/call",
+            dict(
+                name="sciplot_panel_inspect",
+                arguments=dict(panel="Fig1b", watch=dict(s1=[{"i": 1}])),
+            ),
+        ),
+    ]
+    items = [
+        dict(jsonrpc="2.0", id=i, method=m, params=params)
+        for i, (m, params) in enumerate(calls)
+    ]
+    items.insert(1, dict(jsonrpc="2.0", method="notifications/initialized"))
+    raw = b"".join((json.dumps(r) + "\n").encode() for r in items)
+    out = subprocess.check_output([CLI, "mcp", paper], input=raw, timeout=45)
+    responses = [json.loads(row) for row in out.splitlines()]
+    assert len(responses) == len(calls)
+    assert all(r["jsonrpc"] == "2.0" and r["id"] == i for i, r in enumerate(responses))
+    init, listing, ping, *results = [r["result"] for r in responses]
+    assert init["protocolVersion"] == "2025-06-18" and "tools" in init["capabilities"]
+    assert ping == {} and len(listing["tools"]) == 6
+    assert all(t["inputSchema"]["type"] == "object" for t in listing["tools"])
+    assert all(not v["isError"] and v["content"][0]["type"] == "text" for v in results)
+    view, pending, impact, rules, info = [
+        json.loads(v["content"][0]["text"]) for v in results
+    ]
+    assert view["figure_count"] == 3 and pending["status"] == "pending"
+    assert impact["direct_panels"] == NAMES and len(rules["rules"]) == 46
+    assert info["watch"]["s1"] == [[1, 1, 4]]
+
+
+def test_loopback_sse_and_external_proposal(paper):
+    with Sidecar(paper, port=0) as server:
+        assert server.server_address[0] == "127.0.0.1"
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+
+        def request(path, data=None, **headers):
+            return urlopen(
+                Request(
+                    server.url + "/api/" + path,
+                    headers={"Content-Type": "application/json", **headers},
+                    data=json.dumps(data).encode() if data is not None else None,
+                ),
+                timeout=10,
+            )
+
+        def api(*args):
+            with request(*args) as res:
+                return json.load(res)
+
+        def png(path):
+            with request(path) as res:
+                data = res.read()
+                assert res.headers["Content-Type"] == "image/png" and data.startswith(
+                    b"\x89PNG"
+                )
+                return struct.unpack(">II", data[16:24])
+
+        try:
+            assert api("state")["figure_count"] == 3
+            assert png("preview/Fig1a.png") == (600, 550)
+            with pytest.raises(HTTPError) as err:
+                request("context", dict(lock="Fig1a"), Origin="https://other.example")
+            assert err.value.code == 403 and not api("state")["locked_panels"]
+            api("context", dict(selected_panel="Fig1b", note="More width"))
+            assert op(paper, "brief")["context"]["panel_notes"]["Fig1b"] == "More width"
+            with request("events") as events:
+                assert events.headers["Content-Type"] == "text/event-stream"
+                assert (
+                    events.readline() == b"data: ready\n" and events.readline() == b"\n"
+                )
+                obj = cli(paper, "propose", **ADJUST)
+                assert events.readline() == b"data: change\n"
+            key = obj["proposal_id"]
+            assert api("state")["reviews"][0]["proposal_id"] == key
+            path = "proposal/" + key + "/"
+            assert png(path + "before/Fig1b.png") == (600, 550)
+            assert png(path + "after/Fig1b.png") == (1200, 550)
+            assert api(path + "accept", {})["status"] == "accepted"
+            assert png("preview/Fig1b.png") == (1200, 550)
+            with request("pdf/Fig1b.pdf") as res:
+                assert res.read() == (paper / "figures/Fig1b.pdf").read_bytes()
+            assert api("lock", dict(panel="Fig1b", locked=True))["locked_panels"] == [
+                "Fig1b"
+            ]
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+def test_delivery_verify_and_source_budget(paper):
+    report = cli(paper, "deliver", output_dir="delivery", tiff=False)
+    dest = paper / "delivery"
+    assert report["verified"] == 3
+    assert {p.stem for p in (dest / "figures").glob("*.pdf")} == set(NAMES)
+    for file in ("source-data.xlsx", "internal/trace.xlsx", "manifest.json"):
+        assert (dest / file).stat().st_size > 0
+    verified = json.loads(
+        subprocess.check_output(
+            [
+                CLI,
+                "manuscript",
+                "--request",
+                paper / "Paper.sciplot",
+                "--verify",
+                dest,
+                "--manifest-sha256",
+                report["manifest_sha256"],
+                "--json",
+            ],
+            timeout=30,
+        )
+    )
+    assert verified["ok"] and verified["verified"] == 3
+    study = ROOT / "src/sciplot_core/study"
+    files = [
+        p for p in study.rglob("*") if p.is_file() and "__pycache__" not in p.parts
+    ]
+    assert all(p.suffix in {".py", ".js", ".css", ".html"} for p in files)
+    assert sum(len(p.read_text().splitlines()) for p in files) <= 2500
+    for folder in ("src", "development", "skill", "checks"):
+        for path in (ROOT / folder).rglob("*"):
+            if (
+                path.suffix in (".py", ".js", ".css", ".html", ".cjs", ".json", ".md")
+                and path.is_file()
+            ):
+                content = path.read_text().lower()
+                assert (
+                    "pa" + "6" not in content and "weight " + "reduction" not in content
+                ), path

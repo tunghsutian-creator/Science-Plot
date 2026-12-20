@@ -1,0 +1,188 @@
+"""Forward dependencies only. No script execution or workbook inference."""
+
+from pathlib import Path
+from sciplot_core.current import external_stats, samples
+from sciplot_core.foundation.file_hashing import file_sha256
+from .state import install, read
+
+
+def register(study, req):
+    with study.locked():
+        state = read(study.state)
+        for key, field, folder in (("raw_files", "raw", "raw"), ("scripts", "scripts", "scripts")):
+            for item in req.get(field, []):
+                name = item.get("id") or item[field.rstrip("s") + "_id"]
+                if not isinstance(name, str) or not name.strip():
+                    raise ValueError("Supply a stable file ID.")
+                path = study.path(item["path"], folder)
+                data = dict(
+                    path=str(path.relative_to(study.root)),
+                    sha256=file_sha256(path),
+                    note=item.get("note", ""),
+                )
+                if field == "raw":
+                    data["kind"] = item.get("kind", "")
+                else:
+                    inputs, outputs = item["inputs"], item["outputs"]
+                    if (
+                        not isinstance(inputs, list)
+                        or not inputs
+                        or not set(inputs) <= state["raw_files"].keys()
+                        or not isinstance(outputs, list)
+                        or not outputs
+                    ):
+                        raise ValueError("Declare registered inputs and prepared outputs.")
+                    paths = [study.path(p, "prepared", exists=False) for p in outputs]
+                    data.update(
+                        inputs=inputs, outputs=[str(p.relative_to(study.root)) for p in paths]
+                    )
+                state[key][name] = data
+        install(study.root, {study.state: state})
+    return dict(raw_files=state["raw_files"], scripts=state["scripts"])
+
+
+def table_key(src):
+    return src.get("link", {}).get("table", "prepared/" + src["file"])
+
+
+def tables(doc, paths):
+    """Use accepted hashes, never the current disk hash as a substitute."""
+    result = {}
+    for f in doc["figures"]:
+        for src in f["sources"]:
+            key = table_key(src)
+            origin = f["datasets"][src["dataset_id"]]["provenance"]["sources"][0]
+            saved = doc.get("paper", {}).get("tables", {}).get(key, {})
+            path = paths.get(key, "prepared/" + src["file"])
+            item = dict(path=path, sha256=saved.get("sha256", origin["sha256"]))
+            if result.setdefault(key, item) != item:
+                raise ValueError(f"Use one prepared snapshot per table: {key}")
+    return result
+
+
+def graph(state, doc):
+    paths = {k: v["path"] for k, v in state["tables"].items()}
+    bound = tables(doc, paths)
+    panels = {}
+    by_id = {f["plot_id"]: f["name"] for f in doc["figures"]}
+    for f in doc["figures"]:
+        rows = list(samples.panel_entries(f))
+        keys = {table_key(s) for s in f["sources"]}
+        files = {bound[k]["path"] for k in keys}
+        scripts = {k for k, v in state["scripts"].items() if files.intersection(v["outputs"])}
+        raw = {name for key in scripts for name in state["scripts"][key]["inputs"]}
+        reviews = {by_id[r["review_with"]["plot_id"]] for r in rows if "review_with" in r}
+        colors = {}
+        for row in rows:
+            sid = row["sample_id"]
+            style = doc.get("paper", {}).get("samples", {}).get(sid)
+            if style:
+                condition = row["condition"]
+                paint = style.get("conditions", {}).get(condition, style["color"])
+                colors.setdefault(sid, {})[condition or ""] = paint
+        panels[f["name"]] = dict(
+            colors=colors,
+            tables=sorted(keys),
+            scripts=sorted(scripts),
+            raw=sorted(raw),
+            samples=sorted({r["sample_id"] for r in rows}),
+            reviews=sorted(reviews),
+        )
+    return dict(tables=bound, panels=panels)
+
+
+def impact(state, links, req):
+    keys = req.keys() & {"raw_id", "script_id", "table", "sample_id", "panel"}
+    if len(keys) != 1:
+        raise ValueError("Select a raw_id, script_id, table, sample_id or panel.")
+    key = keys.pop()
+    target = req[key]
+    scripts = {
+        name
+        for name, data in state["scripts"].items()
+        if (key == "raw_id" and target in data["inputs"]) or (key == "script_id" and name == target)
+    }
+    paths = {p for name in scripts for p in state["scripts"][name]["outputs"]}
+    if key == "table":
+        paths.add(links["tables"].get(target, {}).get("path", target))
+    affected = {name for name, data in links["tables"].items() if data["path"] in paths}
+    direct = {
+        name
+        for name, data in links["panels"].items()
+        if affected.intersection(data["tables"])
+        or (key == "sample_id" and target in data["samples"])
+        or (key == "panel" and name == target)
+    }
+    if key in {"panel", "sample_id"}:
+        affected = {k for name in direct for k in links["panels"][name]["tables"]}
+        paths = {links["tables"][k]["path"] for k in affected}
+    review = {
+        name for name, data in links["panels"].items() if direct.intersection(data["reviews"])
+    }
+    return dict(
+        affected_scripts=sorted(scripts),
+        affected_tables=sorted(affected),
+        prepared_paths=sorted(paths),
+        direct_panels=sorted(direct),
+        review_panels=sorted(review),
+        locked_panels=sorted((direct | review).intersection(state["locked_panels"])),
+    )
+
+
+def disk_hash(study, path):
+    try:
+        return file_sha256(study.path(path, Path(path).parts[0]))
+    except (ValueError, OSError):
+        return None
+
+
+def detect_drift(study, state, doc, links):
+    drift = []
+    for entries, field, code, status in (
+        (state["raw_files"], "raw_id", "raw_changed", "stale_upstream"),
+        (state["scripts"], "script_id", "script_changed", "stale_script"),
+        (links["tables"], "table", "prepared_changed", "needs_refresh"),
+    ):
+        for name, info in entries.items():
+            actual = disk_hash(study, info["path"])
+            if actual != info["sha256"]:
+                drift.append(
+                    dict(
+                        code=code,
+                        status=status,
+                        path=info["path"],
+                        expected=info["sha256"],
+                        actual=actual,
+                        **{field: name},
+                        **impact(state, links, {field: name}),
+                    )
+                )
+    for issue in external_stats.pending(doc):
+        drift.append(
+            dict(
+                code="statistics_pending",
+                status="statistics_pending",
+                direct_panels=[issue["name"]],
+                review_panels=[],
+                **issue,
+            )
+        )
+    return drift
+
+
+def untracked(study, state, links):
+    known = {
+        i["path"]
+        for group in (state["raw_files"], state["scripts"], links["tables"])
+        for i in group.values()
+    }
+    known.update(p for script in state["scripts"].values() for p in script["outputs"])
+    return sorted(
+        str(p.relative_to(study.root))
+        for folder in ("raw", "scripts", "prepared")
+        for p in (study.root / folder).rglob("*")
+        if not p.is_symlink()
+        and p.is_file()
+        and not p.name.startswith(".")
+        and str(p.relative_to(study.root)) not in known
+    )

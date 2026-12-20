@@ -6,6 +6,8 @@ from io import BytesIO
 from itertools import zip_longest
 from math import ceil
 import re
+from unicodedata import normalize
+from urllib.parse import unquote
 
 from openpyxl import Workbook, load_workbook
 from openpyxl.drawing.image import Image
@@ -24,6 +26,25 @@ MAIN = re.compile(r"fig(?:ure)?[-_]?([1-9][0-9]{0,5})(?:[-_]?([a-z]))?", re.I)
 SUPPLEMENT = re.compile(
     r"(?:fig(?:ure)?[-_]?)?si?[-_]?[1-9][0-9]*(?:[-_]?[a-z])?", re.I
 )
+
+
+_PRIVATE = re.compile(
+    r"file\s*:|(?:[a-z]:|~)/|//[^/ ]+/|/(?:users|volumes|home|private|tmp|var|mnt|root|opt)/"
+    r"|(?:^|[\s(])(?:\.{1,2}/|/[^\s/]+/)"
+    r"|(?:^|/)(?:internal/|trace\.xlsx|paper\.sciplot|figure\.data\.json)",
+    re.I,
+)
+UNFINISHED = re.compile(
+    r"(?<![a-z0-9])(?:todo|tbd|fixme|placeholder)(?![a-z0-9])|待补|待定|待确认|待核|未完成|占位|仅基准",
+    re.I,
+)
+
+
+def _label(value):
+    if isinstance(value, str):
+        text = normalize("NFKC", unquote(value)).replace("\\", "/")
+        if _PRIVATE.search(text) or UNFINISHED.search(text):
+            raise ValueError("图表文字含本地路径、内审标记或待补内容，请先核对。")
 
 
 def scope(codes, titles=None):
@@ -75,8 +96,6 @@ def scope(codes, titles=None):
 
 def _block(fig):
     """Project actual mark channels, without row IDs, instrument fields or hidden replicates."""
-    if "study_panel" in fig:
-        return submission.study_block(fig)
     view = fig["spec"]["views"][0]
     sources = fig["sources"]
     first = sources[0]
@@ -220,6 +239,7 @@ def write(root, panels, plan, *, preview=None):
             for j, v in enumerate(row, 1):
                 if v is None:
                     continue
+                _label(v)
                 cell = ws.cell(n, j, v)
                 if isinstance(v, str):
                     if len(v) > 32767:

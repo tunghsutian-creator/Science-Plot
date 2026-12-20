@@ -31,18 +31,19 @@ def commands(*, machine=False):
             name, allow_abbrev=False, argument_default=argparse.SUPPRESS
         )
 
-    sub("rules")
-    sub("doctor")
+    sub("mcp").add_argument("path", nargs="?", default=".")
     study = sub("study")
-    study.add_argument("path")
+    study.add_argument("path", nargs="?", default=".")
     mode = study.add_mutually_exclusive_group()
     mode.add_argument("--request")
     mode.add_argument("--serve", action="store_true")
-    mode.add_argument("--new", metavar="TITLE")
+    study.add_argument("--port", type=int)
     study.add_argument("--no-open", action="store_true")
+    sub("rules")
+    sub("doctor")
     ai = sub("ai")
     ai.epilog = (
-        'Open a page panel with {"op":"open","panel":"Fig2b"}. '
+        'Open a panel with {"op":"open","panel":"Fig2b"}. '
         "Use the returned ref and layer with zero-based indices. "
         '{"op":"get","ref":"R","watch":{"s1":[{"i":0}]}}'
     )
@@ -181,15 +182,12 @@ def run(action, opts):
     if action == "study":
         from sciplot_core.study import handle
 
-        if "new" in opts:
-            return handle(
-                opts["path"], {"op": "init", "title": opts["new"], "inbox": True}
-            )
-        request = request_data(opts["request"]) if "request" in opts else {"op": "sync"}
-        if request.get("op") == "discuss" and "wait" in request:
-            from sciplot_core.study.waiting import wait_for_discussion
-
-            return wait_for_discussion(opts["path"], request)
+        source = opts.get("request", "{}")
+        request = (
+            decode_json(source)
+            if source.lstrip().startswith("{")
+            else request_data(source)
+        )
         return handle(opts["path"], request)
     if action == "ai":
         from sciplot_core.current.dialogue import handle
@@ -317,13 +315,15 @@ def main(argv=None):
         args = args[1:]
     try:
         opts = vars(commands(machine=machine).parse_args(args))
-        if opts.get("no_open") and not opts.get("serve"):
-            raise UsageError("--no-open requires study --serve")
-        if opts.get("serve"):
-            from sciplot_core.study.local import serve
+        if opts.pop("serve", False):
+            from sciplot_core.study.server import serve
 
-            serve(Path(opts["path"]).expanduser(), open_browser=not opts.get("no_open"))
-            return 0
+            opts.pop("action")
+            return serve(**opts)
+        if opts["action"] == "mcp":
+            from sciplot_core.study.mcp import serve
+
+            return serve(opts["path"])
         if opts.get("stream"):
             return _stream(opts["path"])
         # Reserve stdout for the machine reply. Some readers (e.g. xlrd)
